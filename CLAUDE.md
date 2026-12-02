@@ -65,6 +65,11 @@ down gets paid for again.
   a change affects runs (see "CI budget"). CI confirms what the local gates already proved; it should never
   be where a failure is first found. (Said twice, 2 December 2026.)
 - Build in small, complete commits: each one passes the gates and leaves the docs true.
+- Every feature is tested by hand, end to end, before it is called done: the real binaries (control plane,
+  agent, router, CLI, MCP) wired together as a user or agent meets them, through the whole flow the feature is
+  part of, not only the piece that changed. Say in the commit message what was run and what it showed. The
+  core flows and how to run them are `docs/e2e.md`; a change to one of them runs that flow again and updates
+  its "Last run" line. (Said 2 December 2026.)
 
 ### Known fixes
 
@@ -229,9 +234,11 @@ in this order, every time. None is optional because a change feels small or urge
    below), a contract suite run over every adapter, fakes standing in for the outside world.
 6. **Run the gates.** `cargo xtask gates`. After a change to a spec or a state table, `cargo xtask specs` too.
    For anything a browser shows, the Playwright features as well.
-7. **Look at it working**, the way a user or an agent would meet it: run the binary, drive the CLI and the API
-   for real, read the output. Screens get looked at, at desktop and phone widths, before they are called done.
-   For what a program uses (an agent on the MCP server, a script on the API), drive the real program once.
+7. **Test it end to end by hand**, the way a user or an agent would meet it: the real binaries wired together
+   (control plane, agent, router, CLI), through the whole flow, reading every answer. Screens get looked at, at
+   desktop and phone widths, before they are called done. For what a program uses (an agent on the MCP server,
+   a script on the API), drive the real program once. The core flows are scripted in `docs/e2e.md`: run the
+   ones a change touches, and record the run there.
 8. **Commit one change**, with a message that says why. In the same commit, fix any doc the change makes untrue:
    this file (the map is generated), `README.md`, `specs/README.md`, `docs/`.
 9. **Merge.** Run the gates locally, push the work branch, fast-forward `main` to it. CI runs on `main` and

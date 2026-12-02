@@ -35,9 +35,13 @@ pub(crate) fn share(
 
 /// The link, and how long it lasts.
 pub(crate) fn shared(link: &ShareLinkView, now_ms: u64) -> String {
-    let days = link.expires_at.saturating_sub(now_ms) / 86_400_000;
+    // Read a moment after it was made, so the day it was made counts.
+    let days = match link.expires_at.saturating_sub(now_ms).div_ceil(86_400_000) {
+        1 => "1 day".to_owned(),
+        days => format!("{days} days"),
+    };
     format!(
-        "{}\nAnyone with this link can open the preview for {days} days. Stop every link at once with \
+        "{}\nAnyone with this link can open the preview for {days}. Stop every link at once with \
          `weft access deny <project> share-links`.",
         link.url
     )
@@ -56,4 +60,18 @@ pub(crate) fn shown(view: &AccessView) -> String {
         "Production is public.".to_owned()
     });
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_how_many_days_a_share_link_lasts_counting_the_day_it_was_made() {
+        let day = 86_400_000;
+        let link = |expires_at| ShareLinkView { url: "https://x".to_owned(), expires_at };
+        // Read a moment after it was made, a one-day link still lasts a day.
+        assert!(shared(&link(1_000 + day), 1_050).contains("for 1 day."));
+        assert!(shared(&link(1_000 + 7 * day), 1_050).contains("for 7 days."));
+    }
 }

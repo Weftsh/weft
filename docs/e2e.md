@@ -1,0 +1,135 @@
+# End-to-end runs by hand
+
+Every feature is tested by hand before it is called done (CLAUDE.md, "Standing instructions"): the real
+binaries wired together as a user or an agent meets them, through the whole flow. This file is how to run the
+core flows, what each should show, and when each last ran. A change to a flow runs it again and updates its
+"Last run".
+
+## The stack
+
+```sh
+cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli
+tools/e2e/repos.sh            # two git repositories: acme/site (static) and acme/shop (a Node server with a cron)
+tools/e2e/up.sh               # Postgres on :55432, control plane on :4700, agent srv_a, router on :8080
+source tools/e2e/env.sh       # $W is the CLI with the operator's token; r HOST PATH asks srv_a's router; ready PROJECT waits
+```
+
+Everything lives in `$WEFT_E2E` (`/tmp/weft-e2e` unless set). Tokens are made there, readable by you alone,
+and never put on a command line. `FREEZE_MINUTES=1 tools/e2e/up.sh` starts it with previews freezing after
+a minute. Postgres runs as the `postgres` user in `/tmp/weft-e2e-pg` (CLAUDE.md, "Known fixes").
+
+## The flows
+
+| # | Flow | Last run | Result |
+| --- | --- | --- | --- |
+| 1 | A static site: deploy, clean URLs, redirects, headers, image optimisation | 2026-12-02 | Pass |
+| 2 | A Node server: variables, logs, a cron | 2026-12-02 | Pass |
+| 3 | A protected preview: refused without sign-in, opened by a bypass token (header and cookie) and a share link | 2026-12-02 | Pass, after two fixes |
+| 4 | A second production deploy, rollback and promote, no rebuild | 2026-12-02 | Pass |
+| 5 | A custom domain serves production | 2026-12-02 | Pass |
+| 6 | A push GitHub signs deploys once; a redelivery deploys nothing; a forged one is refused | 2026-12-02 | Pass |
+| 7 | With the control plane down, apps serve and previews stay protected | 2026-12-02 | Pass |
+| 8 | Restart on Postgres keeps everything; an idle preview freezes and wakes | 2026-12-02 | Pass |
+| 9 | A second server: a new app placed by free memory, routed only where it runs | 2026-12-02 | Pass |
+| 10 | An agent over MCP with a previews-only token: deploy, retry with the same key, read, refused production | 2026-12-02 | Pass |
+| 11 | Connect a server over SSH; the install's preflight says what to change | 2026-12-02 | Pass (the install itself needs systemd) |
+| 12 | The agent restarts (an upgrade) and every app keeps serving | 2026-12-02 | **Fail**: a clean stop stops every app |
+| 13 | `weft link` and `weft dev` in a checkout | 2026-12-02 | Pass |
+
+### 1. A static site
+
+```sh
+$W projects create site --repo acme/site && $W deploy site && ready site
+r site.weft.localhost / -i                 # 200, x-weft-e2e: site, "site v1"
+r site.weft.localhost /about               # the about page (clean URLs)
+r site.weft.localhost /old -i              # 308 to /about; /about.html also 308s to /about
+r site.weft.localhost "/_vercel/image?url=%2Fphoto.png&w=64&q=75" -H "Accept: image/webp" -D - -o /dev/null
+                                           # 200 image/webp; w=65 (not in images.sizes) is 400
+```
+
+### 2. A Node server
+
+```sh
+$W projects create shop --repo acme/shop && $W env set shop GREETING hello && $W deploy shop && ready shop
+r shop.weft.localhost /cart                # "shop v1 greeting=hello path=/cart"
+sleep 70 && $W logs shop                   # "GET /cart" under web; "GET /api/tick answered 200" under cron
+```
+
+### 3. A protected preview
+
+Push a `feature/login` branch to `$WEFT_E2E/git/acme/shop.git`, then:
+
+```sh
+$W env set shop GREETING "hello preview" --environment preview
+$W deploy shop --branch feature/login && ready shop
+r feature-login--shop.preview.weft.localhost / -i         # 401: no sign-in
+B=$($W bypass create shop --json | jq -r .token); sleep 6  # a token reaches the router with its next refresh
+r feature-login--shop.preview.weft.localhost / -H "x-weft-protection-bypass: $B"   # the preview, its own variable
+$W access allow shop share-links && $W share shop --branch feature/login --days 1  # follow the link: 303, cookie, preview
+```
+
+The first run found two bugs, both fixed with a test: the bypass cookie was always `Secure`, so a router
+serving plain HTTP never got it back, and a one-day share link said "for 0 days".
+
+### 4–6. Rollback, a custom domain, a signed push
+
+```sh
+$W env set shop VERSION v2 --environment production && $W deploy shop && ready shop
+r shop.weft.localhost /                    # v2
+$W rollback shop; sleep 6; r shop.weft.localhost /         # v1, its own variables as built
+$W promote shop <v2 id>; sleep 6; r shop.weft.localhost /  # v2 again
+$W domains add shop shop.example.test; sleep 6; r shop.example.test /
+```
+
+Push a commit to `acme/site`, then send GitHub's delivery signed with the webhook secret (`openssl dgst
+-sha256 -hmac`): the answer names the new deployment; the same delivery again answers `"deployments":[]`; a
+wrong signature is 401.
+
+### 7–8. The control plane down, then back on Postgres
+
+Stop `weft-control-plane`: both apps still answer through the router, the preview still answers 401, and the
+CLI says it cannot reach the control plane. Start it again with `WEFT_FREEZE_PREVIEWS_AFTER=1`: projects and
+deployments are all there. After a minute idle the preview's process stops; a request without sign-in does not
+wake it; one with a bypass token wakes it (222 ms on the last run).
+
+### 9. A second server
+
+Start `weft-agent` as `srv_b` with `WEFT_MEMORY_MB=8192` and a router on :8081. A new project lands on `srv_b`
+(the most free memory), answers on :8081 and is 404 on :8080; `weft servers list` shows what each server holds.
+
+### 10. An agent over MCP
+
+Make a token (`weft tokens create --name claude --project shop`) and drive `weft mcp` with it, as a coding agent
+does: `deploy` a branch with an `idempotency_key`, the same call again (same deployment), `list_deployments`
+until ready, `get_logs`; `deploy` of production, `rollback` and another project's `list_env` are refused, and
+`weft activity` names the agent token.
+
+### 11. A server over SSH
+
+Run an `sshd` on :2222 with a `deploy` user, then `weft servers connect 127.0.0.1 --user deploy --port 2222`, add
+the printed key, and `weft servers install <id>`: in a container without systemd it installs nothing and says
+what to change (systemd, root or passwordless sudo).
+
+### 12. The agent restarts
+
+Stop `weft-agent` with `TERM`, as an upgrade does, and start it again: every app should keep answering
+throughout. On the last run a clean stop stopped every app (502 until the agent was back); a crash left them
+serving, and the new agent replaced them with a short gap.
+
+### 13. `weft link` and `weft dev`
+
+In a checkout whose `origin` is `git@github.com:acme/shop.git`: `weft link` finds the project from the remote and
+the folder's place in the repository; `weft dev` runs the dev command with the preview variables at
+`http://<branch>--shop.localhost`; `weft deploy --dry-run` names the linked project.
+
+## Not run here, and why
+
+The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against
+stand-ins and wait for a run on a real machine:
+
+- Signing in with GitHub, and preview sign-in through it: needs a GitHub OAuth app.
+- Pull request comments on GitHub itself: needs a token and a repository to comment on.
+- Autoscaling, and servers made in a cloud: needs a DigitalOcean, Hetzner or Vultr account.
+- Importing from Vercel: needs a Vercel token.
+- Certificates over ACME: needs an ACME server the sandbox may reach.
+- The install over SSH to the end: needs a server with systemd.

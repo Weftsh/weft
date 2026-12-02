@@ -39,11 +39,21 @@ fn data() -> (TempDir, String, String) {
 }
 
 async fn open(dir: &TempDir, path: &str, headers: &[(&str, &str)]) -> (StatusCode, HeaderMap, String) {
+    open_on("http", dir, path, headers).await
+}
+
+/// A request to a router serving `scheme`.
+async fn open_on(
+    scheme: &str,
+    dir: &TempDir,
+    path: &str,
+    headers: &[(&str, &str)],
+) -> (StatusCode, HeaderMap, String) {
     let mut request = Request::builder().uri(path).header("host", "x--shop.preview.test");
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
-    let response = router(std::sync::Arc::new(RouterState::new(dir.path())))
+    let response = router(std::sync::Arc::new(RouterState::new(dir.path()).with_scheme(scheme)))
         .oneshot(request.body(axum::body::Body::empty()).unwrap())
         .await
         .unwrap();
@@ -82,13 +92,17 @@ async fn refuses_no_token_a_wrong_one_another_projects_or_one_in_the_url() {
 #[tokio::test]
 async fn keeps_access_in_a_cookie_when_asked() {
     let (dir, shop, _) = data();
-    let (_, headers, _) =
-        open(&dir, "/", &[("x-weft-protection-bypass", &shop), ("x-weft-set-bypass-cookie", "true")]).await;
+    let asked = [("x-weft-protection-bypass", shop.as_str()), ("x-weft-set-bypass-cookie", "true")];
+    let (_, headers, _) = open_on("https", &dir, "/", &asked).await;
     let cookie = headers["set-cookie"].to_str().unwrap().to_owned();
     assert!(
         cookie.contains("HttpOnly") && cookie.contains("Secure") && cookie.contains("SameSite=Lax"),
         "{cookie}"
     );
+    // Over plain HTTP a browser never sends a Secure cookie back, so a router without TLS sets none.
+    let (_, headers, _) = open(&dir, "/", &asked).await;
+    let plain = headers["set-cookie"].to_str().unwrap().to_owned();
+    assert!(plain.contains("HttpOnly") && !plain.contains("Secure"), "{plain}");
     let pair = cookie.split(';').next().unwrap().to_owned();
     let (status, _, body) = open(&dir, "/", &[("cookie", &pair)]).await;
     assert_eq!((status, body.as_str()), (StatusCode::OK, "<h1>Preview</h1>"));

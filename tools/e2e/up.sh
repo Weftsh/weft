@@ -1,0 +1,32 @@
+#!/bin/bash
+# The whole stack on one machine, as real processes: Postgres, control plane, agent (srv_a), router.
+# Tokens are made here and kept in files only this user can read; nothing secret goes on a command line.
+set -u
+E=${WEFT_E2E:-/tmp/weft-e2e}; mkdir -p $E
+BIN=$(cd "$(dirname "$0")/../.." && pwd)/target/debug
+PG=/tmp/weft-e2e-pg
+cd $E
+pkill -f "$BIN/weft-" 2>/dev/null; sleep 0.5
+umask 077
+[ -f token ] || openssl rand -hex 32 > token
+[ -f agent-token ] || openssl rand -hex 32 > agent-token
+[ -f secret-key ] || openssl rand -hex 32 > secret-key
+[ -f webhook-secret ] || openssl rand -hex 32 > webhook-secret
+# Postgres, as the postgres user, in a folder it can reach (CLAUDE.md, Known fixes).
+if ! runuser -u postgres -- /usr/lib/postgresql/16/bin/pg_ctl -D $PG/data status >/dev/null 2>&1; then
+  rm -rf $PG && mkdir -p $PG && chown postgres $PG
+  runuser -u postgres -- /usr/lib/postgresql/16/bin/initdb -D $PG/data -U weft --auth=trust -E UTF8 --no-sync --no-instructions >/dev/null
+  runuser -u postgres -- /usr/lib/postgresql/16/bin/pg_ctl -D $PG/data -o "-p 55432 -k $PG -c listen_addresses=127.0.0.1" -l $PG/log -w -s start
+fi
+export WEFT_TOKEN=$(cat token) WEFT_AGENT_TOKEN=$(cat agent-token) WEFT_SECRET_KEY=$(cat secret-key) \
+  WEFT_GITHUB_WEBHOOK_SECRET=$(cat webhook-secret)
+export WEFT_DATABASE_URL=postgres://weft@127.0.0.1:55432/postgres WEFT_LISTEN=127.0.0.1:4700 \
+  WEFT_FREEZE_PREVIEWS_AFTER=${FREEZE_MINUTES:-15}
+nohup $BIN/weft-control-plane > cp.log 2>&1 &
+for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz && break; sleep 0.2; done
+mkdir -p data-a
+WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_a WEFT_DATA_DIR=$E/data-a WEFT_GIT_BASE=file://$E/git \
+  WEFT_MEMORY_MB=2048 WEFT_ROUTER_URL=http://127.0.0.1:8080 nohup $BIN/weft-agent > agent-a.log 2>&1 &
+WEFT_DATA_DIR=$E/data-a WEFT_ROUTER_LISTEN=127.0.0.1:8080 nohup $BIN/weft-router > router-a.log 2>&1 &
+sleep 1
+echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080"

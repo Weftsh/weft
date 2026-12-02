@@ -67,7 +67,8 @@ fn domains_and_bypass(done: &Done) -> String {
         Done::DomainRemoved(project, r) if r.removed => format!("Removed {} from {project}.", r.domain),
         Done::DomainRemoved(project, r) => format!("{project} has no domain {}: nothing changed.", r.domain),
         Done::BypassCreated(project, created) => format!(
-            "{}\nA bypass token for {project}'s {}, shown this once: keep it in your CI's secrets.\nSend it in the \
+            "{}\nA bypass token for {project}'s {}, shown this once: keep it in your CI's secrets. It opens \
+             them within seconds, once each server's router has it.\nSend it in the \
              x-weft-protection-bypass header; add x-weft-set-bypass-cookie: true to keep it in a browser.\n  id    {}",
             created.token, created.scope, created.id
         ),

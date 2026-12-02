@@ -211,7 +211,11 @@ fn bypass(
     }
     let wants_cookie = headers.get(SET_BYPASS_COOKIE_HEADER).and_then(|v| v.to_str().ok()) == Some("true");
     Some(match sent.filter(|_| wants_cookie) {
-        Some(token) => vec![format!("{BYPASS_COOKIE}={token}; Path=/; HttpOnly; Secure; SameSite=Lax")],
+        // Secure only where a browser would send it back: over HTTPS (as `set_cookie` does).
+        Some(token) => {
+            let secure = if state.scheme == "https" { "; Secure" } else { "" };
+            vec![format!("{BYPASS_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax{secure}")]
+        }
         None => Vec::new(),
     })
 }
