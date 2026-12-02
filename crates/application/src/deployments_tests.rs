@@ -103,6 +103,16 @@ fn finishes_a_build_only_once() {
 }
 
 #[test]
+fn takes_a_repeated_report_without_moving_production_back() {
+    let world = World::new();
+    let older = world.built("main", true);
+    let newer = world.built("main", true);
+    let repeated = block_on(world.deployments().finish(&project().id, &older, true, "main")).unwrap();
+    assert_eq!(repeated.status, RevisionStatus::Ready);
+    assert_eq!(world.production(), Some(newer), "a late, repeated report never rolls production back");
+}
+
+#[test]
 fn says_when_there_is_nothing_to_roll_back_to() {
     let world = World::new();
     world.built("main", true);

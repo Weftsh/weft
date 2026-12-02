@@ -72,6 +72,9 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
     }
 
     /// Records how a build ended. A ready build of the production branch goes live at once.
+    ///
+    /// Recording the same outcome again changes nothing and moves nothing, so a retried report is safe and
+    /// can never put an older build back over a newer one. Only the first transition promotes.
     pub async fn finish(
         &self,
         project: &ProjectId,
@@ -81,6 +84,9 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
     ) -> Result<Revision, DeployError> {
         let mut found = self.find(project, revision).await?;
         let to = if succeeded { RevisionStatus::Ready } else { RevisionStatus::Failed };
+        if found.status == to {
+            return Ok(found);
+        }
         found.status = found.status.finish(to)?;
         self.store.set_status(project, revision, found.status).await?;
         if found.status == RevisionStatus::Ready && found.branch == production_branch {

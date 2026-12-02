@@ -7,8 +7,34 @@
 
 use std::time::Duration;
 
-use crate::ids::ServerId;
+use crate::ids::{JobId, ProjectId, RevisionId, ServerId};
+use crate::project::RepoRef;
 use crate::time::Timestamp;
+
+/// What a job asks an agent to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JobKind {
+    /// Build a revision on the agent's server from its repository.
+    Build { project: ProjectId, revision: RevisionId, repo: RepoRef, branch: String, commit: Option<String> },
+}
+
+impl JobKind {
+    /// Enqueueing the same work twice yields one job: the key names the work, not the attempt.
+    pub fn idempotency_key(&self) -> String {
+        match self {
+            Self::Build { revision, .. } => format!("build:{revision}"),
+        }
+    }
+}
+
+/// A job and its lease.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Job {
+    pub id: JobId,
+    pub kind: JobKind,
+    pub lease: Lease,
+    pub created_at: Timestamp,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobState {

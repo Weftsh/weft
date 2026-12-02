@@ -46,6 +46,10 @@ id!(
     /// An immutable build of a project at one commit.
     RevisionId
 );
+id!(
+    /// Work handed to an agent: a build, a freeze, a restore.
+    JobId
+);
 
 impl TeamId {
     /// The team a fresh install starts with, before GitHub sign-in creates teams of their own.

@@ -1,0 +1,123 @@
+use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, SequentialIds};
+use weft_domain::{ProjectId, ProjectSlug, RepoRef, RevisionStatus, TeamId, Timestamp};
+use weft_ports::DeploymentStore;
+use weft_testkit::block_on;
+
+use super::*;
+
+struct World {
+    jobs: MemoryJobs,
+    deployments: MemoryDeployments,
+    ids: SequentialIds,
+    clock: ManualClock,
+}
+
+const POLICY: BuildPolicy = BuildPolicy { lease: Duration::from_secs(30), max_attempts: 2, max_renewals: 10 };
+
+impl World {
+    fn new() -> Self {
+        Self {
+            jobs: MemoryJobs::default(),
+            deployments: MemoryDeployments::default(),
+            ids: SequentialIds::default(),
+            clock: ManualClock::at(0),
+        }
+    }
+
+    fn builds(&self) -> Builds<'_, MemoryJobs, MemoryDeployments, SequentialIds, ManualClock> {
+        Builds {
+            jobs: &self.jobs,
+            deployments: &self.deployments,
+            ids: &self.ids,
+            clock: &self.clock,
+            policy: POLICY,
+            production_branch: "main",
+        }
+    }
+
+    fn status(&self, revision: &RevisionId) -> RevisionStatus {
+        block_on(self.deployments.revision(&project().id, revision)).unwrap().unwrap().status
+    }
+
+    fn production(&self) -> Option<RevisionId> {
+        block_on(self.deployments.alias(&project().id)).unwrap().current().cloned()
+    }
+
+    fn wait(&self, seconds: u64) {
+        self.clock.advance(Duration::from_secs(seconds));
+    }
+}
+
+fn project() -> Project {
+    Project {
+        id: ProjectId::parse("prj_1").unwrap(),
+        team: TeamId::first(),
+        name: ProjectSlug::parse("shop").unwrap(),
+        repo: RepoRef::parse("acme/shop").unwrap(),
+        created_at: Timestamp::from_millis(0),
+    }
+}
+
+fn server(id: &str) -> ServerId {
+    ServerId::parse(id).unwrap()
+}
+
+#[test]
+fn turns_a_deploy_into_a_building_revision_and_a_build_job() {
+    let world = World::new();
+    let (revision, job) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    assert_eq!(revision.status, RevisionStatus::Building);
+    assert_eq!(job.kind.idempotency_key(), format!("build:{}", revision.id));
+    assert_eq!(job.lease.state, JobState::Queued);
+}
+
+#[test]
+fn puts_a_build_live_when_the_server_holding_it_reports_success() {
+    let world = World::new();
+    let (revision, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    let job = block_on(world.builds().claim(&server("s1"))).unwrap().unwrap();
+    world.wait(20);
+    block_on(world.builds().renew(&job.id, &server("s1"))).unwrap();
+    world.wait(20);
+    block_on(world.builds().report(&job.id, &server("s1"), Ok(()))).unwrap();
+    assert_eq!((world.status(&revision.id), world.production()), (RevisionStatus::Ready, Some(revision.id)));
+}
+
+#[test]
+fn refuses_a_server_that_went_quiet_and_takes_its_successors_report() {
+    let world = World::new();
+    let (revision, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    let job = block_on(world.builds().claim(&server("s1"))).unwrap().unwrap();
+    world.wait(31);
+    let again = block_on(world.builds().claim(&server("s2"))).unwrap().unwrap();
+    assert_eq!(again.id, job.id);
+    let stale = block_on(world.builds().report(&job.id, &server("s1"), Ok(())));
+    assert_eq!(stale, Err(BuildError::Queue(JobQueueError::Lease(LeaseError::NotHolder))));
+    assert_eq!(world.status(&revision.id), RevisionStatus::Building);
+    block_on(world.builds().report(&job.id, &server("s2"), Err("npm run build exited 1".into()))).unwrap();
+    assert_eq!(world.status(&revision.id), RevisionStatus::Failed);
+}
+
+#[test]
+fn takes_a_retried_report_of_the_same_outcome_and_refuses_a_different_one() {
+    let world = World::new();
+    block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    let job = block_on(world.builds().claim(&server("s1"))).unwrap().unwrap();
+    block_on(world.builds().report(&job.id, &server("s1"), Ok(()))).unwrap();
+    assert!(block_on(world.builds().report(&job.id, &server("s1"), Ok(()))).is_ok(), "a retry is safe");
+    let changed = block_on(world.builds().report(&job.id, &server("s1"), Err("late".into())));
+    assert_eq!(changed, Err(BuildError::Queue(JobQueueError::Lease(LeaseError::Finished))));
+}
+
+#[test]
+fn fails_a_build_whose_servers_all_stopped_responding() {
+    let world = World::new();
+    let (revision, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    block_on(world.builds().claim(&server("s1"))).unwrap();
+    world.wait(31);
+    block_on(world.builds().claim(&server("s2"))).unwrap();
+    world.wait(31);
+    assert_eq!(block_on(world.builds().claim(&server("s3"))).unwrap(), None);
+    assert_eq!(world.status(&revision.id), RevisionStatus::Failed);
+    assert_eq!(world.production(), None);
+}

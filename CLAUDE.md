@@ -94,11 +94,11 @@ down gets paid for again.
 | `crates/adapters/fakes` (`weft-adapter-fakes`) | fake | In-memory fakes for every port: what tests and local runs use in place of the outside world | `weft-domain`, `weft-ports` |
 | `crates/adapters/fs` (`weft-adapter-fs`) | adapter | ObjectStore on local disk: what a server uses when no bucket is connected. Atomic, fsynced writes | `weft-domain`, `weft-ports` |
 | `crates/adapters/system` (`weft-adapter-system`) | adapter | Clock and Ids from the operating system: the wall clock, and ids from OS randomness | `weft-domain`, `weft-ports` |
-| `crates/application` (`weft-application`) | application | Use cases over the domain and ports: projects, deployments (promote, rollback), which deploy configuration wins, checking storage credentials | `weft-domain`, `weft-ports` |
+| `crates/application` (`weft-application`) | application | Use cases over the domain and ports: projects, deployments (promote, rollback), builds leased to agents, which deploy configuration wins, checking storage credentials | `weft-domain`, `weft-ports` |
 | `crates/contracts` (`weft-contracts`) | contracts | The one contract: every operation the platform offers and the types on the wire, which the API, CLI and MCP are checked against | `weft-domain` |
 | `crates/domain` (`weft-domain`) | domain | Entities and rules with no I/O: names and hostnames, ids, the app lifecycle table, the production alias, placement, preview access and routing, bucket keys | nothing |
 | `crates/features` (`weft-features`) | features | Runs the user promises in specs/features (Cucumber, as one test) against the real control plane, CLI and use cases, with fakes for the outside world | nothing |
-| `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, ConfigSource, DeploymentStore, Ids, ObjectStore, ProjectStore, RepoFiles, and one per capability as it arrives | `weft-domain` |
+| `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, ConfigSource, DeploymentStore, Ids, JobQueue, ObjectStore, ProjectStore, RepoFiles, and one per capability as it arrives | `weft-domain` |
 | `crates/testkit` (`weft-testkit`) | testkit | Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on and temporary directories | `weft-domain`, `weft-ports` |
 | `xtask` (`xtask`) | tool | The gate runner: formatting, lints, architecture, file sizes, the crate map, tests, licences and TLA+ specs, the same locally and in CI | nothing |
 

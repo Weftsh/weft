@@ -1,0 +1,111 @@
+//! The `JobQueue` contract: `weft_testkit::job_queue_contract!((queue, guard))`.
+
+use std::time::Duration;
+
+use weft_domain::{
+    Job, JobId, JobKind, JobState, Lease, LeaseError, ProjectId, RepoRef, RevisionId, ServerId, Timestamp,
+};
+use weft_ports::{JobQueue, JobQueueError};
+
+const LEASE: Duration = Duration::from_secs(30);
+
+pub fn build_job(id: &str, revision: &str, created: u64) -> Job {
+    Job {
+        id: JobId::parse(id).unwrap(),
+        kind: JobKind::Build {
+            project: ProjectId::parse("prj_1").unwrap(),
+            revision: RevisionId::parse(revision).unwrap(),
+            repo: RepoRef::parse("acme/shop").unwrap(),
+            branch: "main".to_owned(),
+            commit: None,
+        },
+        lease: Lease::new(2, 10),
+        created_at: Timestamp::from_millis(created),
+    }
+}
+
+fn server(id: &str) -> ServerId {
+    ServerId::parse(id).unwrap()
+}
+
+fn at(seconds: u64) -> Timestamp {
+    Timestamp::from_millis(seconds * 1_000)
+}
+
+pub async fn enqueues_the_same_work_once(queue: &impl JobQueue) {
+    queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
+    let again = queue.enqueue(build_job("job_2", "rev_1", 2)).await.unwrap();
+    assert_eq!(again.id.as_str(), "job_1");
+    assert_eq!(queue.get(&JobId::parse("job_2").unwrap()).await.unwrap(), None);
+}
+
+pub async fn hands_out_the_oldest_job_and_each_job_to_one_server(queue: &impl JobQueue) {
+    queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
+    queue.enqueue(build_job("job_2", "rev_2", 2)).await.unwrap();
+    let first = queue.claim(&server("s1"), at(0), LEASE).await.unwrap().unwrap();
+    let second = queue.claim(&server("s2"), at(0), LEASE).await.unwrap().unwrap();
+    assert_eq!((first.id.as_str(), second.id.as_str()), ("job_1", "job_2"));
+    assert_eq!(queue.claim(&server("s3"), at(0), LEASE).await.unwrap(), None);
+}
+
+pub async fn gives_an_expired_lease_to_another_server_and_refuses_the_first(queue: &impl JobQueue) {
+    queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
+    let id = queue.claim(&server("s1"), at(0), LEASE).await.unwrap().unwrap().id;
+    let taken = queue.claim(&server("s2"), at(31), LEASE).await.unwrap().unwrap();
+    assert_eq!(taken.id, id);
+    let late = queue.finish(&id, &server("s1"), at(32), Ok(())).await;
+    assert_eq!(late, Err(JobQueueError::Lease(LeaseError::NotHolder)));
+    let done = queue.finish(&id, &server("s2"), at(33), Ok(())).await.unwrap();
+    assert_eq!(done.lease.state, JobState::Succeeded);
+}
+
+pub async fn renews_only_for_the_holder(queue: &impl JobQueue) {
+    queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
+    let id = queue.claim(&server("s1"), at(0), LEASE).await.unwrap().unwrap().id;
+    queue.renew(&id, &server("s1"), at(25), LEASE).await.unwrap();
+    assert_eq!(queue.claim(&server("s2"), at(40), LEASE).await.unwrap(), None, "renewed until 55");
+    let stranger = queue.renew(&id, &server("s2"), at(40), LEASE).await;
+    assert_eq!(stranger, Err(JobQueueError::Lease(LeaseError::NotHolder)));
+    let unknown = JobId::parse("job_404").unwrap();
+    assert_eq!(
+        queue.renew(&unknown, &server("s1"), at(40), LEASE).await,
+        Err(JobQueueError::UnknownJob(unknown))
+    );
+}
+
+pub async fn fails_jobs_whose_last_attempt_ran_out(queue: &impl JobQueue) {
+    queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
+    queue.claim(&server("s1"), at(0), LEASE).await.unwrap();
+    assert_eq!(queue.expire(at(31)).await.unwrap(), vec![], "an attempt is left");
+    queue.claim(&server("s2"), at(31), LEASE).await.unwrap();
+    let expired = queue.expire(at(62)).await.unwrap();
+    assert_eq!(expired.len(), 1);
+    assert!(matches!(expired[0].lease.state, JobState::Failed { .. }));
+    assert_eq!(queue.expire(at(100)).await.unwrap(), vec![], "a failed job expires once");
+}
+
+#[macro_export]
+macro_rules! job_queue_contract {
+    ($make:expr) => {
+        mod job_queue_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::job_queue_contract!(@cases $make;
+                enqueues_the_same_work_once,
+                hands_out_the_oldest_job_and_each_job_to_one_server,
+                gives_an_expired_lease_to_another_server_and_refuses_the_first,
+                renews_only_for_the_holder,
+                fails_jobs_whose_last_attempt_ran_out
+            );
+        }
+    };
+    (@cases $make:expr; $($case:ident),+) => {
+        $(
+            #[test]
+            fn $case() {
+                let (queue, _guard) = $make;
+                $crate::block_on($crate::job_queue::$case(&queue));
+            }
+        )+
+    };
+}

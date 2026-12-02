@@ -34,8 +34,8 @@ pub use deploy_spec::{
     HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind, UrlStyle,
 };
 pub use hostname::{PreviewLabel, preview_host, production_host};
-pub use ids::{InvalidId, ProjectId, RevisionId, ServerId, TeamId};
-pub use job::{JobState, Lease, LeaseError};
+pub use ids::{InvalidId, JobId, ProjectId, RevisionId, ServerId, TeamId};
+pub use job::{Job, JobKind, JobState, Lease, LeaseError};
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use names::{BranchLabel, NameError, ProjectSlug};
 pub use placement::{Need, NoPlacement, ServerCapacity, ServerLabel, place};
