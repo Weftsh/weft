@@ -1,0 +1,81 @@
+#!/usr/bin/env node
+// A GitHub stand-in for the dashboard's browser tests and the flows in docs/e2e.md: GitHub's OAuth web flow and
+// the three API calls signing in makes (`/user`, `/user/orgs`, `/user/teams`). Its sign-in page takes whatever
+// login is typed. Never for production: point a control plane at it with
+//   WEFT_GITHUB_URL=http://127.0.0.1:4701 WEFT_GITHUB_API_URL=http://127.0.0.1:4701
+//   WEFT_GITHUB_CLIENT_ID=stand-in WEFT_GITHUB_CLIENT_SECRET=stand-in
+// Usage: node tools/e2e/github.mjs [port]   (4701 by default; 0 picks one and prints it)
+
+import http from "node:http";
+
+const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
+const escape = (text) =>
+  String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** A stable number for a login, as GitHub gives each account one. */
+const idOf = (login) =>
+  [...login.toLowerCase()].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 2_000_000_000, 7);
+
+const page = (state, redirect) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width"><title>Sign in to GitHub (stand-in)</title></head>
+<body><main><h1>Sign in to GitHub</h1><p>A stand-in for tests: any login is accepted.</p>
+<form method="get" action="/login/oauth/approve">
+<label for="login">GitHub login</label> <input id="login" name="login" autocomplete="username" required>
+<input type="hidden" name="state" value="${escape(state)}">
+<input type="hidden" name="redirect_uri" value="${escape(redirect)}">
+<button type="submit">Sign in</button></form></main></body></html>`;
+
+const send = (res, status, body, type = "application/json") => {
+  res.writeHead(status, { "content-type": type });
+  res.end(typeof body === "string" ? body : JSON.stringify(body));
+};
+
+/** The login a token the stand-in issued belongs to. */
+const loginOf = (req) => {
+  const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
+  const login = token.startsWith("gho_") ? token.slice(4) : "";
+  return LOGIN.test(login) ? login : null;
+};
+
+const readBody = (req) =>
+  new Promise((resolve) => {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => resolve(body));
+  });
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://stand-in");
+  const q = url.searchParams;
+  if (req.method === "GET" && url.pathname === "/login/oauth/authorize") {
+    return send(res, 200, page(q.get("state") ?? "", q.get("redirect_uri") ?? ""), "text/html; charset=utf-8");
+  }
+  if (req.method === "GET" && url.pathname === "/login/oauth/approve") {
+    const login = q.get("login") ?? "";
+    const back = q.get("redirect_uri") ?? "";
+    if (!LOGIN.test(login) || !/^https?:\/\//.test(back)) return send(res, 400, { error: "bad_request" });
+    const to = new URL(back);
+    to.searchParams.set("code", `code_${login}`);
+    to.searchParams.set("state", q.get("state") ?? "");
+    res.writeHead(302, { location: to.toString() });
+    return res.end();
+  }
+  if (req.method === "POST" && url.pathname === "/login/oauth/access_token") {
+    const form = new URLSearchParams(await readBody(req));
+    const login = (form.get("code") ?? "").replace(/^code_/, "");
+    if (!LOGIN.test(login)) return send(res, 200, { error: "bad_verification_code" });
+    return send(res, 200, { access_token: `gho_${login}`, token_type: "bearer", scope: "read:org" });
+  }
+  if (req.method === "GET" && url.pathname.startsWith("/user")) {
+    const login = loginOf(req);
+    if (!login) return send(res, 401, { message: "Bad credentials" });
+    if (url.pathname === "/user") return send(res, 200, { id: idOf(login), login, name: null });
+    if (url.pathname === "/user/orgs" || url.pathname === "/user/teams") return send(res, 200, []);
+  }
+  return send(res, 404, { message: "Not Found" });
+});
+
+server.listen(Number(process.argv[2] ?? 4701), "127.0.0.1", () => {
+  console.log(`GitHub stand-in on http://127.0.0.1:${server.address().port}`);
+});

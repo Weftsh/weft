@@ -43,6 +43,8 @@ pub struct Config {
     /// A GitHub token that may comment on the team's pull requests (`WEFT_GITHUB_TOKEN`; "Pull requests:
     /// write"), so each gets its preview's link (decision 0032); without one, nothing is commented.
     pub github_token: Option<String>,
+    /// Which GitHub: github.com unless `WEFT_GITHUB_URL` and `WEFT_GITHUB_API_URL` name another.
+    pub github_urls: GitHubUrls,
     /// The dashboard's built files (`WEFT_DASHBOARD_DIR`, decision 0042), served at every path the API does
     /// not answer; without it, `/` says how to turn the dashboard on.
     pub dashboard_dir: Option<std::path::PathBuf>,
@@ -95,6 +97,40 @@ pub enum ConfigError {
     BadPublicUrl,
     #[error("WEFT_FREEZE_PREVIEWS_AFTER `{0}` is not a number of minutes, or `never`")]
     BadFreezeAfter(String),
+    #[error("{0} must be an http:// or https:// URL, such as https://github.example.com")]
+    BadGitHubUrl(&'static str),
+}
+
+/// Which GitHub people sign in with and pull requests are on: github.com, or a GitHub Enterprise Server
+/// (`WEFT_GITHUB_URL` and `WEFT_GITHUB_API_URL`), or a stand-in for the dashboard's browser tests.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitHubUrls {
+    /// `https://github.com`: where people sign in.
+    pub web: String,
+    /// `https://api.github.com`: what the control plane asks.
+    pub api: String,
+}
+
+impl GitHubUrls {
+    pub fn github_com() -> Self {
+        Self { web: "https://github.com".to_owned(), api: "https://api.github.com".to_owned() }
+    }
+
+    fn from_env(get: &impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let url = |name: &'static str, default: String| {
+            let url = get(name).filter(|u| !u.is_empty()).unwrap_or(default).trim_end_matches('/').to_owned();
+            if url.starts_with("http://") || url.starts_with("https://") {
+                Ok(url)
+            } else {
+                Err(ConfigError::BadGitHubUrl(name))
+            }
+        };
+        let github_com = Self::github_com();
+        Ok(Self {
+            web: url("WEFT_GITHUB_URL", github_com.web)?,
+            api: url("WEFT_GITHUB_API_URL", github_com.api)?,
+        })
+    }
 }
 
 /// Previews freeze after this many idle minutes unless `WEFT_FREEZE_PREVIEWS_AFTER` says otherwise: the PRD
@@ -121,7 +157,8 @@ impl Config {
     /// Reads `WEFT_LISTEN`, `WEFT_PLATFORM_DOMAIN`, `WEFT_PREVIEWS_DOMAIN`, `WEFT_TOKEN`, `WEFT_AGENT_TOKEN`,
     /// `WEFT_DATABASE_URL`, `WEFT_SECRET_KEY`, `WEFT_GITHUB_WEBHOOK_SECRET`, `WEFT_PUBLIC_URL`,
     /// `WEFT_GITHUB_CLIENT_ID`, `WEFT_GITHUB_CLIENT_SECRET`, `WEFT_RELEASES_URL`, `WEFT_RELEASE_VERSION`,
-    /// `WEFT_FREEZE_PREVIEWS_AFTER` and `WEFT_DASHBOARD_DIR` through `get`.
+    /// `WEFT_FREEZE_PREVIEWS_AFTER`, `WEFT_DASHBOARD_DIR`, `WEFT_GITHUB_URL` and `WEFT_GITHUB_API_URL` through
+    /// `get`.
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let listen_text = get("WEFT_LISTEN").unwrap_or_else(|| Self::DEFAULT_LISTEN.to_owned());
         let listen = listen_text.parse().map_err(|_| ConfigError::BadListen(listen_text))?;
@@ -183,6 +220,7 @@ impl Config {
                 .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
             freeze_previews_after: freeze_previews_after(get("WEFT_FREEZE_PREVIEWS_AFTER"))?,
             github_token: get("WEFT_GITHUB_TOKEN").filter(|token| !token.is_empty()),
+            github_urls: GitHubUrls::from_env(&get)?,
             dashboard_dir: get("WEFT_DASHBOARD_DIR").filter(|dir| !dir.is_empty()).map(Into::into),
             posthog: get("WEFT_POSTHOG_KEY").filter(|key| !key.is_empty()).map(|key| PostHogSettings {
                 host: get("WEFT_POSTHOG_HOST").unwrap_or_else(|| "https://us.i.posthog.com".to_owned()),
@@ -247,6 +285,25 @@ mod tests {
         assert_eq!(Config::from_env(env(&half)), Err(ConfigError::HalfAGitHubApp));
         let ftp = [("WEFT_TOKEN", token.as_str()), ("WEFT_PUBLIC_URL", "ftp://x")];
         assert_eq!(Config::from_env(env(&ftp)), Err(ConfigError::BadPublicUrl));
+    }
+
+    #[test]
+    fn signs_in_with_github_com_unless_told_of_another_github() {
+        let token = "t".repeat(32);
+        let config = Config::from_env(env(&[("WEFT_TOKEN", &token)])).unwrap();
+        assert_eq!(config.github_urls, GitHubUrls::github_com());
+        let enterprise = [
+            ("WEFT_TOKEN", token.as_str()),
+            ("WEFT_GITHUB_URL", "https://github.acme.example/"),
+            ("WEFT_GITHUB_API_URL", "https://github.acme.example/api/v3"),
+        ];
+        let urls = Config::from_env(env(&enterprise)).unwrap().github_urls;
+        assert_eq!(
+            (urls.web.as_str(), urls.api.as_str()),
+            ("https://github.acme.example", "https://github.acme.example/api/v3")
+        );
+        let bad = [("WEFT_TOKEN", token.as_str()), ("WEFT_GITHUB_API_URL", "github.acme.example")];
+        assert_eq!(Config::from_env(env(&bad)), Err(ConfigError::BadGitHubUrl("WEFT_GITHUB_API_URL")));
     }
 
     #[test]

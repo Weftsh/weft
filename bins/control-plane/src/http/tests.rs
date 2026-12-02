@@ -36,6 +36,7 @@ pub(super) fn state() -> State {
         posthog: None,
         github_token: None,
         dashboard_dir: None,
+        github_urls: crate::config::GitHubUrls::github_com(),
     };
     let stores = (
         MemoryProjects::default(),

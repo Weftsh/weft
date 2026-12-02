@@ -10,14 +10,17 @@ core flows, what each should show, and when each last ran. A change to a flow ru
 ```sh
 cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli
 tools/e2e/repos.sh            # two git repositories: acme/site (static) and acme/shop (a Node server with a cron)
-tools/e2e/up.sh               # Postgres on :55432, control plane on :4700, agent srv_a, router on :8080
+tools/e2e/up.sh               # Postgres on :55432, a GitHub stand-in on :4701, control plane on :4700, agent srv_a, router on :8080
 source tools/e2e/env.sh       # $W is the CLI with the operator's token; r HOST PATH asks srv_a's router; ready PROJECT waits
 tools/e2e/down.sh             # afterwards: stops Weft and the apps its agents ran (they outlive the agent, decision 0034)
 ```
 
 Everything lives in `$WEFT_E2E` (`/tmp/weft-e2e` unless set). Tokens are made there, readable by you alone,
 and never put on a command line. `FREEZE_MINUTES=1 tools/e2e/up.sh` starts it with previews freezing after
-a minute. Postgres runs as the `postgres` user in `/tmp/weft-e2e-pg` (CLAUDE.md, "Known fixes").
+a minute. Postgres runs as the `postgres` user in `/tmp/weft-e2e-pg` (CLAUDE.md, "Known fixes"). Signing in with
+GitHub goes to a stand-in (`tools/e2e/github.mjs`) whose page takes any login typed in, so `weft login` and the
+dashboard can be signed in to as anyone; a member is added with `$W members add <login>`. When the dashboard
+has been built (`pnpm --dir web/dashboard build`), the control plane serves it at `http://127.0.0.1:4700/`.
 
 ## The flows
 

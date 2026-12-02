@@ -85,7 +85,10 @@ fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
     let state = match &config.github_token {
         Some(token) => {
             eprintln!("pull requests get their preview's link as a comment");
-            state.with_pull_requests(weft_adapter_github::GitHubPullRequests::new(token))
+            state.with_pull_requests(weft_adapter_github::GitHubPullRequests::at(
+                token,
+                &config.github_urls.api,
+            ))
         }
         None => state,
     };
@@ -104,7 +107,8 @@ fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
     match &config.github_app {
         Some(app) => {
             eprintln!("people sign in with GitHub at {}/v1/auth/github", config.public_url);
-            state.with_github(GitHubOAuth::new(&app.client_id, &app.client_secret))
+            let urls = &config.github_urls;
+            state.with_github(GitHubOAuth::at(&app.client_id, &app.client_secret, &urls.web, &urls.api))
         }
         None => {
             eprintln!(

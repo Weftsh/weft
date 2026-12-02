@@ -41,6 +41,7 @@ async fn start_control_plane(world: &mut Weft, sign_in: bool) {
         posthog: None,
         github_token: None,
         dashboard_dir: None,
+        github_urls: weft_control_plane::config::GitHubUrls::github_com(),
     };
     let stores = (
         MemoryProjects::default(),

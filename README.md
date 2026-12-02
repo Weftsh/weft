@@ -194,9 +194,11 @@ router asks the agent beside it over `<data>/agent.sock`; while apps are process
 People sign in with GitHub (decision 0013). Create a GitHub OAuth app whose callback is
 `<WEFT_PUBLIC_URL>/v1/auth/github/callback`, give the control plane `WEFT_GITHUB_CLIENT_ID`,
 `WEFT_GITHUB_CLIENT_SECRET` and `WEFT_PUBLIC_URL`, and add the team's members by GitHub login with the
-operator's token: `cargo run -p weft-cli -- members add <login>`. A member then runs `weft login`, signs in in
-the browser, and the CLI keeps a token of their own (in `~/.config/weft/credentials.json`). Anyone can sign in
-with GitHub, but only members get a token, and removing a member stops their token on its next use.
+operator's token: `cargo run -p weft-cli -- members add <login>`. On GitHub Enterprise Server, set
+`WEFT_GITHUB_URL` and `WEFT_GITHUB_API_URL` (`https://github.example.com` and `.../api/v3`) as well. A member
+then runs `weft login`, signs in in the browser, and the CLI keeps a token of their own (in
+`~/.config/weft/credentials.json`). Anyone can sign in with GitHub, but only members get a token, and removing a
+member stops their token on its next use.
 
 A browser signed in with GitHub uses the API with its session, as the dashboard does (decision 0042): a member's
 session acts for their team, a change it asks for must come from the control plane's own pages (another site's
