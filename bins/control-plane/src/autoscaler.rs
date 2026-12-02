@@ -23,7 +23,7 @@ pub async fn autoscale_once<S: Stores>(state: &AppState<S>) -> Result<Option<Act
         releases: &state.releases_url,
         version: &state.release_version,
     };
-    state.autoscaling().tick(|kind| state.provider(kind), &release).await.map_err(|e| e.to_string())
+    state.autoscaling(&team).tick(|kind| state.provider(kind), &release).await.map_err(|e| e.to_string())
 }
 
 /// Looks at the pool every `EVERY` until the process stops, saying in its log what it did.

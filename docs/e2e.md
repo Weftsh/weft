@@ -39,7 +39,7 @@ a minute. Postgres runs as the `postgres` user in `/tmp/weft-e2e-pg` (CLAUDE.md,
 | 14 | A server that lost its builds (a new data folder) builds its apps again, from the commits they were deployed at, and one that failed in the next round | 2026-12-02 | Pass, after two fixes (decisions 0036 and 0039) |
 | 15 | Replicas: a spike adds them on the same server, light traffic spreads over them, a deploy under load drops nothing, calm removes them one a minute | 2026-12-02 | Pass, after a fix (decision 0035) |
 | 16 | A server's own key: the agent it installs builds and serves as that server, and no other; a changed key is refused; keys outlive a restart | 2026-12-02 | Pass (decision 0041) |
-| 17 | Two teams on one control plane: each sees and changes only its own projects, tokens and members; a name one has is taken for the other; a push deploys both teams' projects of its repository | 2026-12-02 | Pass (decision 0041) |
+| 17 | Two teams on one control plane: each sees and changes only its own projects, tokens, members and servers, and its apps go only to its own servers; a name one has is taken for the other; a push deploys both teams' projects of its repository | 2026-12-02 | Pass (decision 0041) |
 
 ### 1. A static site
 
@@ -196,7 +196,15 @@ create blog --repo acme/site` works, and the operator's list still shows only it
 token `ci` is not in the other team's `tokens list`, and its `tokens revoke` of it changes nothing (the token
 still works); `members list` shows only `octocat`, and `members remove hubot` (the operator's member) says
 hubot was not a member. A signed push to `Acme/Site` deploys both `site` and the other team's `blog`; `blog`'s
-build waits, because the only server is the first team's until servers are kept per team.
+build waits, because the team has no server of its own and an app is placed only on its own team's.
+
+Then its servers. With the other token, `servers list` is empty; `servers install-script`, `servers install` of
+the operator's connection and `servers label srv_a preview` are 5. `servers connect 127.0.0.1 --user deploy
+--port 2222` connects one, which the operator's `servers list` does not show; its install script's key is
+`wsa1.team_other.<id>.<signature>`. Start an agent with that key as `<id>` and a router on :8081: within a second
+both of `blog`'s waiting builds are claimed and built there, `blog` answers on :8081 and is 404 on :8080, and
+`site` is 404 on :8081. An agent started with that key as `srv_a` logs "this agent's key is <id>'s: it cannot act
+as srv_a"; a deploy of `site` is still built by `srv_a` alone.
 
 ## Not run here, and why
 

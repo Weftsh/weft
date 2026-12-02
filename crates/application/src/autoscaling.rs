@@ -13,7 +13,7 @@ use weft_domain::autoscale::decide;
 use weft_domain::{
     Activity, CloudAccount, CloudKind, CloudServer, Connection, EnvTarget, HoldReason, Job, Need, Placement,
     Pool, PoolServer, PoolState, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerRecord, Standing,
-    Timestamp, capacities, explain, place,
+    TeamId, Timestamp, capacities, explain, place,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, Clock, CloudStore, ComputeProvider, Ids, JobQueue, JobQueueError,
@@ -46,6 +46,8 @@ pub enum AutoscaleError {
 
 #[derive(Debug)]
 pub struct Autoscaling<'a, Sv, Cl, Q, A, X: ?Sized, I: ?Sized, C: ?Sized> {
+    /// The team whose pool this is (decision 0041): it weighs, makes and removes only that team's servers.
+    pub team: &'a TeamId,
     pub servers: &'a Sv,
     pub clouds: &'a Cl,
     pub jobs: &'a Q,
@@ -91,7 +93,7 @@ where
             .into_iter()
             .filter(|s| s.kind == account.kind)
             .collect();
-        let records = self.servers.list().await?;
+        let records = self.servers.list(self.team).await?;
         // Its own entries only: people's changes share the log (decision 0029), and must not push its last
         // action out of sight of the cooldown.
         let recent = self.activity.recent_by(AUTOSCALER, 50).await?;
@@ -213,7 +215,7 @@ where
         provider: &P,
         server: &CloudServer,
     ) -> Result<(), AutoscaleError> {
-        let records = self.servers.list().await?;
+        let records = self.servers.list(self.team).await?;
         if let Some(record) = records.iter().find(|r| r.id == server.id) {
             let drained = record.standing == Standing::Draining
                 || self.servers.stand(&server.id, Standing::Active, Standing::Draining, false).await?;

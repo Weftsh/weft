@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, SshTarget, Standing, Timestamp,
+    Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, SshTarget, Standing, TeamId, Timestamp,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
@@ -15,21 +15,22 @@ pub(crate) fn unavailable(error: impl std::fmt::Display) -> ServerStoreError {
 /// The columns a connection is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! connection_columns {
     () => {
-        "id, host, ssh_user, port, public_key, sealed_key, host_key, created_at"
+        "id, team, host, ssh_user, port, public_key, sealed_key, host_key, created_at"
     };
 }
 
-/// A server as `list` reads it: id, agent version, first and last call, memory, standing, labels.
-type ServerRow = (String, String, i64, i64, Option<i64>, String, Option<String>);
+/// A server as `list` reads it: id, team, agent version, first and last call, memory, standing, labels.
+type ServerRow = (String, String, String, i64, i64, Option<i64>, String, Option<String>);
 
-type ConnectionRow = (String, String, String, i32, String, Vec<u8>, Option<String>, i64);
+type ConnectionRow = (String, String, String, String, i32, String, Vec<u8>, Option<String>, i64);
 
 fn connection(
-    (id, host, user, port, public_key, sealed_key, host_key, created_at): ConnectionRow,
+    (id, team, host, user, port, public_key, sealed_key, host_key, created_at): ConnectionRow,
 ) -> Result<ServerConnection, ServerStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("server_connections", e));
     Ok(ServerConnection {
         id: ServerId::parse(&id).map_err(|e| bad(&e))?,
+        team: TeamId::parse(&team).map_err(|e| bad(&e))?,
         target: SshTarget::parse(&host, Some(&user), Some(&port.to_string())).map_err(|e| bad(&e))?,
         public_key,
         sealed_key,
@@ -39,37 +40,44 @@ fn connection(
 }
 
 impl ServerStore for PgStores {
+    /// One upsert: a known server is updated only if it is the same team's, so another team's agent changes
+    /// nothing and is told so.
     async fn seen(
         &self,
         server: &ServerId,
+        team: &TeamId,
         agent_version: &str,
         memory_mb: Option<u64>,
         now: Timestamp,
-    ) -> Result<(), ServerStoreError> {
-        sqlx::query(
-            "INSERT INTO servers (id, agent_version, first_seen, last_seen, memory_mb) VALUES ($1, $2, $3, $3, $4) \
+    ) -> Result<bool, ServerStoreError> {
+        let done = sqlx::query(
+            "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb) \
+             VALUES ($1, $2, $3, $4, $4, $5) \
              ON CONFLICT (id) DO UPDATE SET agent_version = EXCLUDED.agent_version, \
-             last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb",
+             last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb WHERE servers.team = EXCLUDED.team",
         )
         .bind(server.as_str())
+        .bind(team.as_str())
         .bind(agent_version)
         .bind(millis(now))
         .bind(memory_mb.map(megabytes))
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
-        Ok(())
+        Ok(done.rows_affected() == 1)
     }
 
-    async fn list(&self) -> Result<Vec<ServerRecord>, ServerStoreError> {
+    async fn list(&self, team: &TeamId) -> Result<Vec<ServerRecord>, ServerStoreError> {
         let rows: Vec<ServerRow> = sqlx::query_as(
-            "SELECT id, agent_version, first_seen, last_seen, memory_mb, standing, labels FROM servers ORDER BY id",
+            "SELECT id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels FROM servers \
+             WHERE team = $1 ORDER BY id",
         )
+        .bind(team.as_str())
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
         rows.into_iter()
-            .map(|(id, agent_version, first_seen, last_seen, memory_mb, standing, labels)| {
+            .map(|(id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels)| {
                 let labels = match labels {
                     None => ServerLabel::every(),
                     Some(text) => ServerLabel::parse_set(&text)
@@ -79,6 +87,7 @@ impl ServerStore for PgStores {
                     .ok_or_else(|| unavailable(corrupt("servers", format!("standing {standing}"))))?;
                 Ok(ServerRecord {
                     id: ServerId::parse(&id).map_err(|e| unavailable(corrupt("servers", e)))?,
+                    team: TeamId::parse(&team).map_err(|e| unavailable(corrupt("servers", e)))?,
                     agent_version,
                     first_seen: timestamp(first_seen),
                     last_seen: timestamp(last_seen),
@@ -94,9 +103,10 @@ impl ServerStore for PgStores {
         sqlx::query(concat!(
             "INSERT INTO server_connections (",
             connection_columns!(),
-            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"
+            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
         ))
         .bind(connection.id.as_str())
+        .bind(connection.team.as_str())
         .bind(&connection.target.host)
         .bind(&connection.target.user)
         .bind(i32::from(connection.target.port))
@@ -110,22 +120,31 @@ impl ServerStore for PgStores {
         Ok(())
     }
 
-    async fn connections(&self) -> Result<Vec<ServerConnection>, ServerStoreError> {
-        let rows: Vec<ConnectionRow> =
-            sqlx::query_as(concat!("SELECT ", connection_columns!(), " FROM server_connections ORDER BY id"))
-                .fetch_all(&self.pool)
-                .await
-                .map_err(unavailable)?;
+    async fn connections(&self, team: &TeamId) -> Result<Vec<ServerConnection>, ServerStoreError> {
+        let rows: Vec<ConnectionRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            connection_columns!(),
+            " FROM server_connections WHERE team = $1 ORDER BY id"
+        ))
+        .bind(team.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
         rows.into_iter().map(connection).collect()
     }
 
-    async fn connection(&self, server: &ServerId) -> Result<Option<ServerConnection>, ServerStoreError> {
+    async fn connection(
+        &self,
+        team: &TeamId,
+        server: &ServerId,
+    ) -> Result<Option<ServerConnection>, ServerStoreError> {
         let row: Option<ConnectionRow> = sqlx::query_as(concat!(
             "SELECT ",
             connection_columns!(),
-            " FROM server_connections WHERE id = $1"
+            " FROM server_connections WHERE id = $1 AND team = $2"
         ))
         .bind(server.as_str())
+        .bind(team.as_str())
         .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -158,13 +177,15 @@ impl ServerStore for PgStores {
 
     async fn label(
         &self,
+        team: &TeamId,
         server: &ServerId,
         labels: BTreeSet<ServerLabel>,
     ) -> Result<bool, ServerStoreError> {
         let text: Vec<&str> = labels.iter().map(ServerLabel::as_str).collect();
-        let changed = sqlx::query("UPDATE servers SET labels = $2 WHERE id = $1")
+        let changed = sqlx::query("UPDATE servers SET labels = $2 WHERE id = $1 AND team = $3")
             .bind(server.as_str())
             .bind(text.join(","))
+            .bind(team.as_str())
             .execute(&self.pool)
             .await
             .map_err(unavailable)?;
@@ -177,13 +198,14 @@ impl ServerStore for PgStores {
 
     /// One insert-if-absent: an agent's first call (`seen`, an upsert on the same key) and this cannot both
     /// make the record; whichever comes second finds it there.
-    async fn bury(&self, server: &ServerId, now: Timestamp) -> Result<bool, ServerStoreError> {
+    async fn bury(&self, server: &ServerId, team: &TeamId, now: Timestamp) -> Result<bool, ServerStoreError> {
         let done = sqlx::query(
-            "INSERT INTO servers (id, agent_version, first_seen, last_seen, standing) \
-             VALUES ($1, '', $2, 0, 'retired') ON CONFLICT (id) DO NOTHING",
+            "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, standing) \
+             VALUES ($1, $3, '', $2, 0, 'retired') ON CONFLICT (id) DO NOTHING",
         )
         .bind(server.as_str())
         .bind(millis(now))
+        .bind(team.as_str())
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;

@@ -137,11 +137,12 @@ pub(super) async fn create_server<S: Stores>(
 
 pub(super) async fn destroy_server<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(id): Path<String>,
 ) -> Result<Json<CloudServerDestroyed>, Failure> {
     let server = state.clouds().server(&id).await?;
     let (_, cloud) = kind_and_provider(&state, server.kind.as_str())?;
     // Drained and retired first, as the autoscaler does: refused while an app is placed on it.
-    state.autoscaling().remove(cloud, &server).await?;
+    state.autoscaling(&team).remove(cloud, &server).await?;
     Ok(Json(CloudServerDestroyed { id: server.id.to_string(), provider: server.kind.as_str().to_owned() }))
 }

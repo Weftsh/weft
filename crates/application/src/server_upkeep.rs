@@ -36,7 +36,7 @@ where
         let now = self.clock.now();
         let record = |row: &CloudServer| records.iter().find(|r| r.id == row.id);
         for row in made.iter().filter(|row| lost(row, record(row), now)) {
-            if self.servers.bury(&row.id, now).await? {
+            if self.servers.bury(&row.id, self.team, now).await? {
                 let minutes = weft_domain::BOOT_DEADLINE.as_secs() / 60;
                 return Ok(Some((
                     format!("gave up on {}", row.id),

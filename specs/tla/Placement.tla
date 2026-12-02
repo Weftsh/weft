@@ -13,6 +13,16 @@
 (* acts on whichever placement won.                                        *)
 (*                                                                         *)
 (* Naive = TRUE records with a plain write and acts on its own choice.      *)
+(*                                                                         *)
+(* Every server and app is a team's (decision 0041). A server asks only    *)
+(* about its own team's builds, and placement weighs only the app's team's *)
+(* servers. The best place for an app is what the loads say, which move   *)
+(* (a bounded number of times) as other apps come and go; a server chooses *)
+(* itself only when the loads it read point at it, so two servers can both *)
+(* choose themselves when the loads move between their reads.              *)
+(*                                                                         *)
+(* Teamless = TRUE weighs every team's servers; Unfiltered = TRUE has a    *)
+(* server ask about every team's builds.                                   *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -20,41 +30,60 @@ CONSTANTS
     Servers,    \* servers whose agents ask for work
     Apps,       \* apps with builds waiting
     Builds,     \* builds queued per app at the start
-    Naive
+    TeamOf,     \* TeamOf[x]: the team server or app x is
+    Shifts,     \* how many times the loads may move
+    Naive,
+    Teamless,
+    Unfiltered
 
 VARIABLES
     placed,     \* placed[a]: the server app a is placed on, or None
     queued,     \* queued[a]: builds of a not claimed yet
     builtOn,    \* builtOn[a]: the servers that claimed a build of a
-    chose       \* chose[s]: the app s read as unplaced and chose itself for, or None
+    chose,      \* chose[s]: the app s read as unplaced and chose itself for, or None
+    best,       \* best[a]: the server the loads point at for unplaced app a
+    shifted     \* how many times the loads have moved
 
-vars == <<placed, queued, builtOn, chose>>
+vars == <<placed, queued, builtOn, chose, best, shifted>>
 
 None == "none"
+
+\* The servers placement weighs for app a: its team's, or every team's in the teamless version.
+Candidates(a) == IF Teamless THEN Servers ELSE {s \in Servers : TeamOf[s] = TeamOf[a]}
+
+\* Whether server s asks about app a's builds: its own team's, or every team's when unfiltered.
+Asks(s, a) == Unfiltered \/ TeamOf[s] = TeamOf[a]
 
 Init ==
     /\ placed = [a \in Apps |-> None]
     /\ queued = [a \in Apps |-> Builds]
     /\ builtOn = [a \in Apps |-> {}]
     /\ chose = [s \in Servers |-> None]
+    /\ best \in {f \in [Apps -> Servers] : \A a \in Apps : f[a] \in Candidates(a)}
+    /\ shifted = 0
 
 \* Server s reads app a's placement. Placed on s: it claims a build. Unplaced: the loads it read point at s.
 Read(s, a) ==
     /\ chose[s] = None
     /\ queued[a] > 0
+    /\ Asks(s, a)
     /\ \/ /\ placed[a] = s
           /\ queued' = [queued EXCEPT ![a] = @ - 1]
           /\ builtOn' = [builtOn EXCEPT ![a] = @ \cup {s}]
-          /\ UNCHANGED <<placed, chose>>
+          /\ UNCHANGED <<placed, chose, best, shifted>>
        \/ /\ placed[a] = None
+          /\ best[a] = s
           /\ chose' = [chose EXCEPT ![s] = a]
-          /\ UNCHANGED <<placed, queued, builtOn>>
+          /\ UNCHANGED <<placed, queued, builtOn, best, shifted>>
 
-\* The loads another server read point elsewhere: s leaves the app alone this time.
-Pass(s, a) ==
-    /\ chose[s] = None
+\* The loads move: another app came or went, so the best place for an unplaced app is another of its
+\* candidates. A server that read the loads before keeps the choice it made then.
+Shift(a) ==
+    /\ shifted < Shifts
     /\ placed[a] = None
-    /\ UNCHANGED vars
+    /\ \E t \in Candidates(a) \ {best[a]} : best' = [best EXCEPT ![a] = t]
+    /\ shifted' = shifted + 1
+    /\ UNCHANGED <<placed, queued, builtOn, chose>>
 
 \* s records itself as the app's server, then claims a build if the app is placed on s.
 Record(s) ==
@@ -67,6 +96,7 @@ Record(s) ==
                   /\ builtOn' = [builtOn EXCEPT ![a] = @ \cup {s}]
              ELSE UNCHANGED <<queued, builtOn>>
     /\ chose' = [chose EXCEPT ![s] = None]
+    /\ UNCHANGED <<best, shifted>>
 
 \* Every build is claimed: a place to rest.
 Done ==
@@ -74,8 +104,9 @@ Done ==
     /\ UNCHANGED vars
 
 Next ==
-    \/ \E s \in Servers, a \in Apps : Read(s, a) \/ Pass(s, a)
+    \/ \E s \in Servers, a \in Apps : Read(s, a)
     \/ \E s \in Servers : Record(s)
+    \/ \E a \in Apps : Shift(a)
     \/ Done
 
 Spec ==
@@ -90,12 +121,19 @@ TypeOK ==
     /\ queued \in [Apps -> 0..Builds]
     /\ builtOn \in [Apps -> SUBSET Servers]
     /\ chose \in [Servers -> Apps \cup {None}]
+    /\ best \in [Apps -> Servers]
+    /\ shifted \in 0..Shifts
 
 \* One app runs on one server: every build of an app is claimed by the same server.
 OneServerPerApp == \A a \in Apps : Cardinality(builtOn[a]) <= 1
 
 \* And that server is the one the app is placed on.
 BuiltWherePlaced == \A a \in Apps : builtOn[a] \subseteq {placed[a]}
+
+\* An app is placed only on a server of its own team, so no other team's server builds it, nor holds its code
+\* and variables.
+PlacedInTeam == \A a \in Apps : placed[a] # None => TeamOf[placed[a]] = TeamOf[a]
+BuiltInTeam == \A a \in Apps : \A s \in builtOn[a] : TeamOf[s] = TeamOf[a]
 
 \* A placement, once made, stays: moving an app is the autoscaler's drain, not a race between agents.
 PlacementStays == [][\A a \in Apps : placed[a] # None => placed'[a] = placed[a]]_vars

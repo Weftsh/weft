@@ -26,6 +26,18 @@ Feature: Signing in with GitHub
     And `weft projects get shop` with their saved token fails with exit code 5
     And `weft projects create shop --repo other/shop` with their saved token fails with exit code 6
 
+  Scenario: A member of another team never sees this team's servers, nor labels them
+    Given I ran `weft servers connect 203.0.113.7`
+    And another server, srv_big, with 8192 MB calls in
+    And octocat is a member of another team
+    And octocat ran `weft login` and signed in with GitHub in the browser
+    Then `weft servers list` with their saved token does not say "203.0.113.7"
+    And `weft servers list` with their saved token does not say "srv_big"
+    And `weft servers label srv_big preview` with their saved token fails with exit code 5
+    When I run `weft servers list`
+    Then it prints "srv_big"
+    And it prints "203.0.113.7"
+
   Scenario: Removing a member stops their token on the next request
     Given I ran `weft members add octocat`
     And octocat ran `weft login` and signed in with GitHub in the browser

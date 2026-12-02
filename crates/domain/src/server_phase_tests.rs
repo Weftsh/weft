@@ -20,6 +20,7 @@ fn row(machine: &str, created_s: u64) -> CloudServer {
 fn record(standing: Standing) -> ServerRecord {
     ServerRecord {
         id: ServerId::parse("srv_1").unwrap(),
+        team: crate::ids::TeamId::first(),
         agent_version: "0.1.0".to_owned(),
         first_seen: Timestamp::from_millis(0),
         last_seen: Timestamp::from_millis(0),

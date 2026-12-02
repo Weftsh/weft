@@ -1,6 +1,6 @@
 //! Connecting a server (decision 0016): a key of its own, sealed, and the script that installs Weft on it.
 
-use weft_domain::{ServerConnection, ServerId, SshTarget, TargetError};
+use weft_domain::{ServerConnection, ServerId, SshTarget, TargetError, TeamId};
 use weft_ports::{Clock, Ids, Sealer, ServerStore, ServerStoreError, SshKeys};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -41,6 +41,7 @@ impl<S: ServerStore, K: SshKeys + ?Sized, X: Sealer + ?Sized, I: Ids + ?Sized, C
     /// Records a server at `host` and makes it a key of its own; the private half is sealed before it is kept.
     pub async fn connect(
         &self,
+        team: &TeamId,
         host: &str,
         user: Option<&str>,
         port: Option<&str>,
@@ -52,6 +53,7 @@ impl<S: ServerStore, K: SshKeys + ?Sized, X: Sealer + ?Sized, I: Ids + ?Sized, C
         let sealed_key = self.sealer.seal(&pair.private, &ssh_key_context(&id));
         let connection = ServerConnection {
             id,
+            team: team.clone(),
             target,
             public_key: pair.public,
             sealed_key,
@@ -62,9 +64,10 @@ impl<S: ServerStore, K: SshKeys + ?Sized, X: Sealer + ?Sized, I: Ids + ?Sized, C
         Ok(connection)
     }
 
-    pub async fn connection(&self, id: &str) -> Result<ServerConnection, ConnectError> {
+    /// One of `team`'s connections; another team's is not found.
+    pub async fn connection(&self, team: &TeamId, id: &str) -> Result<ServerConnection, ConnectError> {
         let server = ServerId::parse(id).map_err(|_| ConnectError::NotFound(id.to_owned()))?;
-        self.store.connection(&server).await?.ok_or_else(|| ConnectError::NotFound(id.to_owned()))
+        self.store.connection(team, &server).await?.ok_or_else(|| ConnectError::NotFound(id.to_owned()))
     }
 }
 
@@ -85,15 +88,18 @@ mod tests {
             ManualClock::at(5),
         );
         let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
-        let first = block_on(connect.connect("203.0.113.10", Some("deploy"), None)).unwrap();
-        let second = block_on(connect.connect("203.0.113.11", None, Some("2222"))).unwrap();
+        let team = TeamId::first();
+        let first = block_on(connect.connect(&team, "203.0.113.10", Some("deploy"), None)).unwrap();
+        let second = block_on(connect.connect(&team, "203.0.113.11", None, Some("2222"))).unwrap();
         assert_ne!(first.public_key, second.public_key);
         assert!(first.public_key.ends_with(&format!("weft@{}", first.id)));
         let private = sealer.open(&first.sealed_key, &ssh_key_context(&first.id)).unwrap();
         assert!(private.starts_with("test-private-key-"));
         assert!(sealer.open(&first.sealed_key, &ssh_key_context(&second.id)).is_err());
-        assert_eq!(block_on(connect.connection(first.id.as_str())), Ok(first));
-        assert!(matches!(block_on(connect.connection("srv_nope")), Err(ConnectError::NotFound(_))));
+        assert_eq!(block_on(connect.connection(&team, first.id.as_str())), Ok(first.clone()));
+        assert!(matches!(block_on(connect.connection(&team, "srv_nope")), Err(ConnectError::NotFound(_))));
+        let theirs = block_on(connect.connection(&TeamId::parse("team_other").unwrap(), first.id.as_str()));
+        assert!(matches!(theirs, Err(ConnectError::NotFound(_))), "another team's connection is not found");
     }
 
     #[test]
@@ -106,7 +112,7 @@ mod tests {
             ManualClock::at(5),
         );
         let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
-        let refused = block_on(connect.connect("a.example; reboot", None, None));
+        let refused = block_on(connect.connect(&TeamId::first(), "a.example; reboot", None, None));
         assert!(matches!(refused, Err(ConnectError::InvalidTarget(_))));
     }
 }

@@ -113,12 +113,14 @@ pub(crate) async fn stand(
     keep_one_active: bool,
 ) -> Result<bool, ServerStoreError> {
     let mut tx = locked(stores).await?;
-    let (others,): (i64,) =
-        sqlx::query_as("SELECT count(*) FROM servers WHERE standing = 'active' AND id <> $1")
-            .bind(server.as_str())
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(unavailable)?;
+    let (others,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM servers WHERE standing = 'active' AND id <> $1 \
+             AND team = (SELECT team FROM servers WHERE id = $1)",
+    )
+    .bind(server.as_str())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(unavailable)?;
     let allowed = standing_of(&mut tx, server).await? == Some(from) && (!keep_one_active || others > 0);
     if allowed {
         sqlx::query("UPDATE servers SET standing = $2 WHERE id = $1")

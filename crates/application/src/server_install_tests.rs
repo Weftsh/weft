@@ -1,5 +1,5 @@
 use weft_adapter_fakes::{FakeServers, ManualClock, MemoryServers, SequentialIds, TestSealer, TestSshKeys};
-use weft_domain::{Arch, ServerConnection};
+use weft_domain::{Arch, ServerConnection, TeamId};
 use weft_ports::ServerStore;
 use weft_testkit::block_on;
 
@@ -22,7 +22,8 @@ fn world(facts: &'static str, script: (u32, &'static str)) -> World {
     let (store, keys, sealer) = (MemoryServers::default(), TestSshKeys::default(), TestSealer::default());
     let (ids, clock) = (SequentialIds::default(), ManualClock::at(5));
     let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
-    let connection = block_on(connect.connect("203.0.113.10", Some("deploy"), None)).unwrap();
+    let connection =
+        block_on(connect.connect(&TeamId::first(), "203.0.113.10", Some("deploy"), None)).unwrap();
     let servers = FakeServers::default();
     servers.add("203.0.113.10", move |command, _stdin| {
         if command == FACTS_COMMAND {
@@ -68,7 +69,7 @@ fn checks_the_server_then_runs_the_script_as_root_and_pins_its_key() {
     let release = test_release();
     let named = crate::ServerKeys { auth: release.keys }.check(key).expect("a key the control plane signed");
     assert_eq!((named.server, named.team), (world.connection.id.clone(), weft_domain::TeamId::first()));
-    let pinned = block_on(world.store.connection(&world.connection.id)).unwrap().unwrap();
+    let pinned = block_on(world.store.connection(&TeamId::first(), &world.connection.id)).unwrap().unwrap();
     assert!(pinned.host_key.is_some_and(|key| key.starts_with("ssh-ed25519 ")));
 }
 
@@ -111,6 +112,17 @@ fn says_what_the_script_said_when_it_stops() {
     let Err(InstallError::ScriptFailed { status, log }) = install(&world) else { panic!("it stopped") };
     assert_eq!(status, Some(22));
     assert!(log.contains("404"));
+}
+
+#[test]
+fn installs_nothing_on_a_server_another_team_connected() {
+    let world = world(UBUNTU, (0, "done"));
+    let install = Install { store: &world.store, sealer: &world.sealer, shell: &world.servers };
+    let other = TeamId::parse("team_other").unwrap();
+    let theirs = Release { team: &other, ..test_release() };
+    let refused = block_on(install.install(world.connection.id.as_str(), &theirs));
+    assert!(matches!(refused, Err(InstallError::Connect(ConnectError::NotFound(_)))), "{refused:?}");
+    assert!(commands(&world).is_empty(), "nothing ran on the server");
 }
 
 #[test]

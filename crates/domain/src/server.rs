@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use std::collections::BTreeSet;
 
-use crate::ids::ServerId;
+use crate::ids::{ServerId, TeamId};
 use crate::placement::ServerLabel;
 use crate::time::Timestamp;
 
@@ -14,6 +14,9 @@ pub const OFFLINE_AFTER: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerRecord {
     pub id: ServerId,
+    /// The team whose server it is (decision 0041): only its apps are placed there, built there and routed
+    /// there, and only its members see it.
+    pub team: TeamId,
     /// The agent's version, as it reported it.
     pub agent_version: String,
     pub first_seen: Timestamp,
@@ -73,6 +76,7 @@ mod tests {
     fn goes_offline_when_its_agent_stops_calling() {
         let record = ServerRecord {
             id: ServerId::parse("srv_1").unwrap(),
+            team: crate::ids::TeamId::first(),
             agent_version: "0.1.0".into(),
             first_seen: Timestamp::from_millis(0),
             last_seen: Timestamp::from_millis(10_000),

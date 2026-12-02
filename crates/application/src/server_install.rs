@@ -130,12 +130,13 @@ pub struct Install<'a, S, X: ?Sized, R: ?Sized> {
 }
 
 impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Install<'_, S, X, R> {
-    /// Checks the server `id` and, if it can run Weft, installs the agent and router on it.
+    /// Checks the server `id`, one the release's team connected, and, if it can run Weft, installs the agent
+    /// and router on it. Another team's connection is not found.
     pub async fn install(&self, id: &str, release: &Release<'_>) -> Result<Installed, InstallError> {
         let server = ServerId::parse(id).map_err(|_| ConnectError::NotFound(id.to_owned()))?;
         let connection = self
             .store
-            .connection(&server)
+            .connection(release.team, &server)
             .await
             .map_err(ConnectError::from)?
             .ok_or_else(|| ConnectError::NotFound(id.to_owned()))?;

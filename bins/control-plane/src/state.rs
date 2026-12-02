@@ -9,7 +9,7 @@ use weft_application::{
     Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, Projects, Servers,
 };
 use weft_contracts::Domains;
-use weft_domain::CloudKind;
+use weft_domain::{CloudKind, TeamId};
 use weft_ports::{
     Clock, ComputeProvider, GitHubSignIn, Ids, Importer, MessageAuth, PullRequests, RemoteShell, Sealer,
     Signer, SshKeys, Tokens,
@@ -272,8 +272,10 @@ impl<S: Stores> AppState<S> {
         Servers { store: &self.servers, clock: &*self.clock }
     }
 
-    pub fn autoscaling(&self) -> AutoscalingOf<'_, S> {
+    /// `team`'s pool (decision 0041).
+    pub fn autoscaling<'a>(&'a self, team: &'a TeamId) -> AutoscalingOf<'a, S> {
         Autoscaling {
+            team,
             servers: &self.servers,
             clouds: &self.clouds,
             jobs: &self.jobs,

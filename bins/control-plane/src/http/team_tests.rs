@@ -85,3 +85,32 @@ async fn a_member_lists_and_revokes_only_their_own_teams_tokens_and_members() {
     let ours = call(&app, Method::GET, "/v1/members", None, Some(TOKEN)).await.1;
     assert_eq!(ours["members"][0]["login"], "hubot");
 }
+
+#[tokio::test]
+async fn a_member_never_sees_nor_touches_another_teams_servers() {
+    let state = state();
+    let app = router(state.clone());
+    let at = json!({"host": "203.0.113.10", "user": "deploy"});
+    let (status, connected) = call(&app, Method::POST, "/v1/servers", Some(at), Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::CREATED, "{connected}");
+    let id = connected["id"].as_str().unwrap().to_owned();
+    let theirs = member_of(&state, "team_other", "octocat").await;
+
+    assert_eq!(call(&app, Method::GET, "/v1/servers", None, Some(&theirs)).await.1, json!([]));
+    for (method, path, body) in [
+        (Method::GET, format!("/v1/servers/{id}/install-script"), None),
+        (Method::POST, format!("/v1/servers/{id}/install"), None),
+        (Method::PUT, format!("/v1/servers/{id}/labels"), Some(json!({"labels": "preview"}))),
+    ] {
+        let (status, answer) = call(&app, method.clone(), &path, body, Some(&theirs)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {answer}");
+    }
+    let mine = json!({"host": "198.51.100.7"});
+    assert_eq!(
+        call(&app, Method::POST, "/v1/servers", Some(mine), Some(&theirs)).await.0,
+        StatusCode::CREATED
+    );
+    let ours = call(&app, Method::GET, "/v1/servers", None, Some(TOKEN)).await.1;
+    let ids: Vec<&str> = ours.as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, [id.as_str()], "the other team's server is theirs alone");
+}

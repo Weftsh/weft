@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{
-    EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing,
+    EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId,
     Timestamp,
 };
 use weft_ports::{ServerStore, ServerStoreError};
@@ -25,13 +25,15 @@ impl ServerStore for MemoryServers {
     async fn seen(
         &self,
         server: &ServerId,
+        team: &TeamId,
         agent_version: &str,
         memory_mb: Option<u64>,
         now: Timestamp,
-    ) -> Result<(), ServerStoreError> {
+    ) -> Result<bool, ServerStoreError> {
         let mut servers = lock(&self.0);
         let record = servers.entry(server.clone()).or_insert_with(|| ServerRecord {
             id: server.clone(),
+            team: team.clone(),
             agent_version: agent_version.to_owned(),
             first_seen: now,
             last_seen: now,
@@ -39,14 +41,17 @@ impl ServerStore for MemoryServers {
             standing: Standing::Active,
             labels: ServerLabel::every(),
         });
+        if &record.team != team {
+            return Ok(false);
+        }
         record.agent_version = agent_version.to_owned();
         record.last_seen = now;
         record.memory_mb = memory_mb;
-        Ok(())
+        Ok(true)
     }
 
-    async fn list(&self) -> Result<Vec<ServerRecord>, ServerStoreError> {
-        Ok(lock(&self.0).values().cloned().collect())
+    async fn list(&self, team: &TeamId) -> Result<Vec<ServerRecord>, ServerStoreError> {
+        Ok(lock(&self.0).values().filter(|s| &s.team == team).cloned().collect())
     }
 
     async fn connect(&self, connection: ServerConnection) -> Result<(), ServerStoreError> {
@@ -54,12 +59,16 @@ impl ServerStore for MemoryServers {
         Ok(())
     }
 
-    async fn connections(&self) -> Result<Vec<ServerConnection>, ServerStoreError> {
-        Ok(lock(&self.1).values().cloned().collect())
+    async fn connections(&self, team: &TeamId) -> Result<Vec<ServerConnection>, ServerStoreError> {
+        Ok(lock(&self.1).values().filter(|c| &c.team == team).cloned().collect())
     }
 
-    async fn connection(&self, server: &ServerId) -> Result<Option<ServerConnection>, ServerStoreError> {
-        Ok(lock(&self.1).get(server).cloned())
+    async fn connection(
+        &self,
+        team: &TeamId,
+        server: &ServerId,
+    ) -> Result<Option<ServerConnection>, ServerStoreError> {
+        Ok(lock(&self.1).get(server).filter(|c| &c.team == team).cloned())
     }
 
     async fn pin_host_key(&self, server: &ServerId, host_key: &str) -> Result<(), ServerStoreError> {
@@ -91,7 +100,9 @@ impl ServerStore for MemoryServers {
         keep_one_active: bool,
     ) -> Result<bool, ServerStoreError> {
         let mut servers = lock(&self.0);
-        let others_active = servers.values().any(|s| &s.id != server && s.standing == Standing::Active);
+        let Some(team) = servers.get(server).map(|s| s.team.clone()) else { return Ok(false) };
+        let others_active =
+            servers.values().any(|s| &s.id != server && s.team == team && s.standing == Standing::Active);
         let Some(record) = servers.get_mut(server) else { return Ok(false) };
         if record.standing != from || (keep_one_active && !others_active) {
             return Ok(false);
@@ -102,11 +113,12 @@ impl ServerStore for MemoryServers {
 
     async fn label(
         &self,
+        team: &TeamId,
         server: &ServerId,
         labels: BTreeSet<ServerLabel>,
     ) -> Result<bool, ServerStoreError> {
         let mut servers = lock(&self.0);
-        let Some(record) = servers.get_mut(server) else { return Ok(false) };
+        let Some(record) = servers.get_mut(server).filter(|s| &s.team == team) else { return Ok(false) };
         record.labels = labels;
         Ok(true)
     }
@@ -122,7 +134,7 @@ impl ServerStore for MemoryServers {
         Ok(true)
     }
 
-    async fn bury(&self, server: &ServerId, now: Timestamp) -> Result<bool, ServerStoreError> {
+    async fn bury(&self, server: &ServerId, team: &TeamId, now: Timestamp) -> Result<bool, ServerStoreError> {
         let mut servers = lock(&self.0);
         if servers.contains_key(server) {
             return Ok(false);
@@ -130,6 +142,7 @@ impl ServerStore for MemoryServers {
         // Its agent never called: it was last seen at the epoch, so it reads as offline.
         let tombstone = ServerRecord {
             id: server.clone(),
+            team: team.clone(),
             agent_version: String::new(),
             first_seen: now,
             last_seen: Timestamp::from_millis(0),

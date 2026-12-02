@@ -28,7 +28,7 @@ pub(super) async fn claim<S: Stores>(
     let ours: std::collections::BTreeSet<_> =
         state.projects().list(&agent.team).await?.into_iter().map(|p| p.id).collect();
     rebuild_missing(&state, &agent.team, &server, &hello).await?;
-    let claimed = state.builds().claim(&server, |project| ours.contains(project)).await?;
+    let claimed = state.builds().claim(&server, &agent.team, |project| ours.contains(project)).await?;
     let Some(job) = claimed else { return Ok(Json(Claimed { job: None })) };
     let JobKind::Build { project, branch, .. } = &job.kind;
     let target = EnvTarget::for_branch(branch, PRODUCTION_BRANCH);
@@ -73,11 +73,15 @@ async fn heartbeat<S: Stores>(
     hello: &AgentHello,
 ) -> Result<(), Failure> {
     let new = match state.analytics {
-        Some(_) => !state.servers.list().await.map_err(unavailable)?.iter().any(|r| &r.id == server),
+        Some(_) => !state.servers.list(team).await.map_err(unavailable)?.iter().any(|r| &r.id == server),
         None => false,
     };
     let version = hello.version.as_deref().unwrap_or("unknown");
-    state.servers().heartbeat(server, version, hello.memory_mb).await.map_err(unavailable)?;
+    // A server is the team's whose agent first called for it: another team's agent naming it is turned away.
+    if !state.servers().heartbeat(server, team, version, hello.memory_mb).await.map_err(unavailable)? {
+        let why = format!("{server} is another team's server: this agent cannot act for it");
+        return Err(Failure::new(weft_contracts::ErrorCode::Forbidden, why));
+    }
     if new {
         let properties = std::collections::BTreeMap::from([("server".to_owned(), server.to_string())]);
         state.capture(team, weft_domain::funnel::SERVER_CONNECTED, properties);

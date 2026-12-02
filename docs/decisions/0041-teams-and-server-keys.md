@@ -51,9 +51,13 @@ The first step, the server keys, lands first: until each server has a key of its
 share the first team's builds. The second, the team of each request, follows: every token carries its team,
 and members, tokens, projects and everything under a project are read and written for it. Open sign-up, and
 servers, clouds and the activity log kept per team follow, each a change of its own, under this decision.
-Until servers are kept per team, the autoscaler and the cloud accounts are the first team's, and a second
-team must not be made: servers and their SSH connections are still shared, so one team could install onto a
-server another connected. Open sign-up waits for that step.
+The third, servers and their SSH connections, is done: each is its team's, listed, labelled and installed
+only by it, and an app is placed only on its own team's servers, however much room another team's have
+(`specs/tla/Placement.tla`: placing across teams lets one team's apps fill another's servers and starve its
+builds, `must-fail-teamless`). A server's record keeps the team it first called in for; an agent of another
+team naming it is refused. Until cloud accounts and the activity log are kept per team, the autoscaler and
+the cloud accounts are the first team's, and a second team must not be made: it would see the first team's
+activity, and the autoscaler would count only the first team's pool. Open sign-up waits for that step.
 
 ## Consequences
 

@@ -99,6 +99,7 @@ proptest! {
 fn record(id: &str, last_seen_ms: u64, memory_mb: Option<u64>) -> ServerRecord {
     ServerRecord {
         id: ServerId::parse(id).unwrap(),
+        team: crate::ids::TeamId::first(),
         agent_version: "0.1.0".to_owned(),
         first_seen: Timestamp::from_millis(0),
         last_seen: Timestamp::from_millis(last_seen_ms),

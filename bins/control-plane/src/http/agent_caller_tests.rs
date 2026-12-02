@@ -107,3 +107,20 @@ async fn the_install_script_carries_the_servers_own_key() {
     let key = script.lines().find_map(|line| line.strip_prefix("WEFT_AGENT_TOKEN=")).unwrap();
     assert_eq!(key, key_for(&state, "team_default", &id));
 }
+
+/// A server is the team's whose agent first called for it: another team's key naming it is turned away, and
+/// the server stays as it was.
+#[tokio::test]
+async fn another_teams_key_naming_this_teams_server_is_turned_away() {
+    let (app, state) = waiting_deploy().await;
+    let ours = key_for(&state, "team_default", "srv_1");
+    let hello = json!({"server": "srv_1", "version": "0.1.0", "memory_mb": 2048});
+    as_agent(&app, &ours, "/v1/agent/claim", hello).await;
+    let theirs = key_for(&state, "team_other", "srv_1");
+    let forged = json!({"server": "srv_1", "version": "6.6.6", "memory_mb": 1});
+    let (status, answer) = as_agent(&app, &theirs, "/v1/agent/claim", forged).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert!(answer["message"].as_str().unwrap().contains("another team's server"), "{answer}");
+    let servers = state.servers().list(&TeamId::first()).await.unwrap();
+    assert_eq!((servers[0].0.agent_version.as_str(), servers[0].0.memory_mb), ("0.1.0", Some(2048)));
+}

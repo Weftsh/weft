@@ -4,12 +4,14 @@
 //! waiting is either placed already, or placed now: `weft_domain::place` picks the server with the most free
 //! memory, and if that is the server asking, the placement is recorded with a compare-and-set
 //! (`ServerStore::place`). The server then builds only apps placed on it, by whichever placement won, so two
-//! servers that both read an app as unplaced never both build it (`specs/tla/Placement.tla`).
+//! servers that both read an app as unplaced never both build it (`specs/tla/Placement.tla`). Only the app's
+//! team's servers are weighed (decision 0041): a server of another team never asks about this team's builds,
+//! so choosing it would leave the app unbuilt for ever.
 
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    EnvTarget, Job, JobKind, Need, NoPlacement, Placement, ProjectId, ServerId, capacities, place,
+    EnvTarget, Job, JobKind, Need, NoPlacement, Placement, ProjectId, ServerId, TeamId, capacities, place,
 };
 use weft_ports::{Clock, ServerStore, ServerStoreError};
 
@@ -31,6 +33,7 @@ impl<S: ServerStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
     /// one placement would choose now. Reads only, so a dry run places nothing.
     pub async fn server_for(
         &self,
+        team: &TeamId,
         project: &ProjectId,
         environment: EnvTarget,
     ) -> Result<Result<ServerId, NoPlacement>, ServerStoreError> {
@@ -40,21 +43,23 @@ impl<S: ServerStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
         {
             return Ok(Ok(placed.server.clone()));
         }
-        let records = self.servers.list().await?;
+        let records = self.servers.list(team).await?;
         let room = capacities(&records, &placements, None, self.clock.now());
         Ok(place(&Need::for_environment(environment), &room))
     }
 
-    /// The apps among `waiting`'s that `server` may build now: those placed on it, and those it is the best
-    /// place for, which are placed on it on the way unless another server placed them first.
+    /// The apps among `waiting`'s (all of them `team`'s) that `server`, one of `team`'s, may build now: those
+    /// placed on it, and those it is the best of the team's servers for, which are placed on it on the way
+    /// unless another server placed them first.
     pub async fn apps_for(
         &self,
         server: &ServerId,
+        team: &TeamId,
         waiting: &[Job],
     ) -> Result<BTreeSet<(ProjectId, EnvTarget)>, ServerStoreError> {
         let now = self.clock.now();
         let mut placements = self.servers.placements().await?;
-        let records = self.servers.list().await?;
+        let records = self.servers.list(team).await?;
         let mut apps: Vec<(ProjectId, EnvTarget)> = Vec::new();
         for app in waiting.iter().map(|job| app_of(job, self.production_branch)) {
             if !apps.contains(&app) {

@@ -44,9 +44,9 @@ pub(super) async fn list<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
 ) -> Result<Json<Vec<ServerView>>, Failure> {
-    let servers = state.servers().list().await.map_err(unavailable)?;
+    let servers = state.servers().list(&team).await.map_err(unavailable)?;
     let placed = placed_apps(&state, &team).await?;
-    let connections = state.servers.connections().await.map_err(unavailable)?;
+    let connections = state.servers.connections(&team).await.map_err(unavailable)?;
     let host = |id: &weft_domain::ServerId| {
         connections.iter().find(|c| c.id == *id).map(|c| format!("{}@{}", c.target.user, c.target.host))
     };
@@ -106,11 +106,12 @@ pub(super) async fn list<S: Stores>(
 
 pub(super) async fn connect<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     body: Result<Json<ConnectServer>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ServerConnected>), Failure> {
     let Json(input) = body?;
     let connection =
-        state.connect().connect(&input.host, input.user.as_deref(), input.port.as_deref()).await?;
+        state.connect().connect(&team, &input.host, input.user.as_deref(), input.port.as_deref()).await?;
     let target = &connection.target;
     let ssh = if target.port == 22 {
         format!("ssh {}@{}", target.user, target.host)
@@ -149,7 +150,7 @@ pub(super) async fn install_script_of<S: Stores>(
     Team(team): Team,
     Path(id): Path<String>,
 ) -> Result<Json<InstallScript>, Failure> {
-    let connection = state.connect().connection(&id).await?;
+    let connection = state.connect().connection(&team, &id).await?;
     let script = release(&state, &team)
         .script_for(&connection.id)
         .map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
@@ -180,7 +181,7 @@ pub(super) async fn label<S: Stores>(
     body: Result<Json<LabelServer>, JsonRejection>,
 ) -> Result<Json<ServerView>, Failure> {
     let Json(input) = body?;
-    state.servers().label(&id, &input.labels).await.map_err(|error| {
+    state.servers().label(&team, &id, &input.labels).await.map_err(|error| {
         let code = match &error {
             LabelServerError::Label(_) => ErrorCode::InvalidInput,
             LabelServerError::NoSuchServer(_) => ErrorCode::NotFound,

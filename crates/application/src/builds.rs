@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use weft_domain::{
     EnvTarget, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project, ProjectId, Revision,
-    RevisionId, RevisionStatus, ServerId,
+    RevisionId, RevisionStatus, ServerId, TeamId,
 };
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, ServerStore, ServerStoreError};
 
@@ -106,7 +106,7 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
         };
         let placing =
             Placing { servers: self.servers, clock: self.clock, production_branch: self.production_branch };
-        let server = placing.server_for(&project.id, environment).await?;
+        let server = placing.server_for(&project.team, &project.id, environment).await?;
         Ok(DeployPlan { environment, replaces, server })
     }
 
@@ -128,11 +128,13 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
 
     /// The next job for `server`, if there is one: the oldest build of an app placed on it, placing waiting
     /// apps it is the best server for on the way.
-    /// The next build for `server`, among the projects `ours` says are its team's (decision 0041): another
-    /// team's builds are never placed on it or handed to it.
+    /// The next build for `server`, one of `team`'s, among the projects `ours` says are that team's (decision
+    /// 0041): another team's builds are never placed on it or handed to it, and its team's are placed only on
+    /// its team's servers.
     pub async fn claim(
         &self,
         server: &ServerId,
+        team: &TeamId,
         ours: impl Fn(&ProjectId) -> bool + Send + Sync,
     ) -> Result<Option<Job>, BuildError> {
         self.expire().await?;
@@ -146,7 +148,7 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
             Placing { servers: self.servers, clock: self.clock, production_branch: self.production_branch };
         // A rebuild is for the one server that asked for it, and places nothing.
         let deploys: Vec<Job> = waiting.into_iter().filter(|job| job.kind.only_for().is_none()).collect();
-        let mine = placing.apps_for(server, &deploys).await?;
+        let mine = placing.apps_for(server, team, &deploys).await?;
         let eligible = |job: &Job| {
             theirs(job)
                 && match job.kind.only_for() {

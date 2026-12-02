@@ -4,7 +4,9 @@ use std::future::Future;
 
 use std::collections::BTreeSet;
 
-use weft_domain::{Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, Timestamp};
+use weft_domain::{
+    Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ServerStoreError {
@@ -12,13 +14,15 @@ pub enum ServerStoreError {
     Unavailable(String),
 }
 
-/// Servers, by id.
+/// Servers, by id, each a team's (decision 0041).
 ///
-/// - `seen` records an agent's call: a new server is added, a known one gets its version, memory and last
-///   contact updated (its first contact is kept).
-/// - `list` returns every server, sorted by id.
-/// - `connect` keeps a server connected over SSH but not installed yet (decision 0016); `connections`
-///   lists them by id, and `connection` finds one.
+/// - `seen` records an agent's call for a server of `team`: a new server is added as that team's, a known
+///   one of that team gets its version, memory and last contact updated (its first contact is kept). A known
+///   server of another team is left as it is, and `seen` says `false`: an agent never takes over another
+///   team's server.
+/// - `list` returns a team's servers, sorted by id.
+/// - `connect` keeps a server connected over SSH but not installed yet (decision 0016), as its team's;
+///   `connections` lists a team's by id, and `connection` finds one of a team's.
 /// - `pin_host_key` keeps the key the server presented on its first SSH connection, which every later
 ///   connection is held to. Pinning a server that was never connected does nothing.
 /// - `place` is a compare-and-set (`specs/tla/Placement.tla`): it records the placement only if the app (its
@@ -27,33 +31,39 @@ pub enum ServerStoreError {
 ///   `placements` lists them all, by project, then environment by name.
 /// - `stand` and `retire` are the autoscaler's compare-and-sets (`specs/tla/Autoscaler.tla`): `stand` moves a
 ///   server from one standing to another only if it stands as `from` and, with `keep_one_active`, another
-///   server stays active; `retire` moves a draining server on which no app is placed to retired. Each says
+///   server of the same team stays active; `retire` moves a draining server on which no app is placed to retired. Each says
 ///   whether it did. An agent's call (`seen`) never changes a server's standing.
 /// - `bury` gives up on a server whose agent never called in (`specs/tla/ServerLifecycle.tla`): it writes a
-///   record for it, retired, only if there is none, and says whether it did. An agent that calls in first keeps
+///   record for it, retired and its team's, only if there is none, and says whether it did. An agent that calls in first keeps
 ///   its server; one that calls in after finds it retired, and nothing is placed on it.
-/// - `label` sets what a server takes (a new server takes everything), and says whether there was such a
-///   server; an agent's call never changes its labels either.
+/// - `label` sets what one of a team's servers takes (a new server takes everything), and says whether the
+///   team had such a server; an agent's call never changes its labels either.
 pub trait ServerStore: Send + Sync {
     fn seen(
         &self,
         server: &ServerId,
+        team: &TeamId,
         agent_version: &str,
         memory_mb: Option<u64>,
         now: Timestamp,
-    ) -> impl Future<Output = Result<(), ServerStoreError>> + Send;
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
-    fn list(&self) -> impl Future<Output = Result<Vec<ServerRecord>, ServerStoreError>> + Send;
+    fn list(&self, team: &TeamId)
+    -> impl Future<Output = Result<Vec<ServerRecord>, ServerStoreError>> + Send;
 
     fn connect(
         &self,
         connection: ServerConnection,
     ) -> impl Future<Output = Result<(), ServerStoreError>> + Send;
 
-    fn connections(&self) -> impl Future<Output = Result<Vec<ServerConnection>, ServerStoreError>> + Send;
+    fn connections(
+        &self,
+        team: &TeamId,
+    ) -> impl Future<Output = Result<Vec<ServerConnection>, ServerStoreError>> + Send;
 
     fn connection(
         &self,
+        team: &TeamId,
         server: &ServerId,
     ) -> impl Future<Output = Result<Option<ServerConnection>, ServerStoreError>> + Send;
 
@@ -81,11 +91,13 @@ pub trait ServerStore: Send + Sync {
     fn bury(
         &self,
         server: &ServerId,
+        team: &TeamId,
         now: Timestamp,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn label(
         &self,
+        team: &TeamId,
         server: &ServerId,
         labels: BTreeSet<ServerLabel>,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;

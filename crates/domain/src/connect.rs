@@ -1,7 +1,7 @@
 //! Connecting a server over SSH, once (decision 0016): where to reach it, the key it was given, and what it
 //! must be before anything is installed on it.
 
-use crate::ids::ServerId;
+use crate::ids::{ServerId, TeamId};
 use crate::time::Timestamp;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -54,6 +54,8 @@ impl SshTarget {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerConnection {
     pub id: ServerId,
+    /// The team that connected it: only its members may see it, fetch its install script or install on it.
+    pub team: TeamId,
     pub target: SshTarget,
     /// The public half, in OpenSSH's form (`ssh-ed25519 AAAA… weft@srv_…`), for `authorized_keys`.
     pub public_key: String,
