@@ -27,7 +27,7 @@ http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler)
     )
 }
 
-fn app_files(greeting: &str) -> Vec<(String, String)> {
+pub(crate) fn app_files(greeting: &str) -> Vec<(String, String)> {
     vec![
         ("Procfile".to_owned(), "web: python3 server.py\n".to_owned()),
         ("server.py".to_owned(), app_answering(greeting)),

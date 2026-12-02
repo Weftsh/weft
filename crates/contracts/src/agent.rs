@@ -1,6 +1,8 @@
 //! What agents and the control plane say to each other (`docs/decisions/0003-agent-transport.md`). These are
 //! not user operations, so they are not in `OPERATIONS`; `AGENT_ROUTES` lists them for the routing test.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use weft_domain::{Job, JobKind};
 
@@ -42,6 +44,9 @@ pub enum Work {
         branch: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         commit: Option<String>,
+        /// The project's variables for the environment this branch builds in, for the build and the app.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        env: BTreeMap<String, String>,
     },
 }
 
@@ -54,7 +59,7 @@ pub struct AssignedJob {
 }
 
 impl AssignedJob {
-    pub fn of(job: &Job, lease_seconds: u64) -> Self {
+    pub fn of(job: &Job, lease_seconds: u64, env: BTreeMap<String, String>) -> Self {
         let work = match &job.kind {
             JobKind::Build { project, revision, repo, branch, commit } => Work::Build {
                 project: project.to_string(),
@@ -62,6 +67,7 @@ impl AssignedJob {
                 repo: repo.to_string(),
                 branch: branch.clone(),
                 commit: commit.clone(),
+                env,
             },
         };
         Self { id: job.id.to_string(), work, lease_seconds }

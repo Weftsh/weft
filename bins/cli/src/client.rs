@@ -38,6 +38,17 @@ impl Client {
         self.read(response)
     }
 
+    pub(crate) fn put<B: Serialize, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, ApiError> {
+        let response =
+            self.agent.put(&self.url(path)).header("Authorization", &self.bearer()).send_json(body);
+        self.read(response)
+    }
+
+    pub(crate) fn delete<T: DeserializeOwned>(&self, path: &str) -> Result<T, ApiError> {
+        let response = self.agent.delete(&self.url(path)).header("Authorization", &self.bearer()).call();
+        self.read(response)
+    }
+
     /// Performs `op` with `inputs`: those named in its path fill it, the rest are its JSON body.
     pub(crate) fn operation(&self, op: &Operation, inputs: &Map<String, Value>) -> Result<Value, ApiError> {
         let mut path = op.path.to_owned();
@@ -53,6 +64,8 @@ impl Client {
         match op.method {
             Method::Get => self.get(&path),
             Method::Post => self.post(&path, &Value::Object(body)),
+            Method::Put => self.put(&path, &Value::Object(body)),
+            Method::Delete => self.delete(&path),
         }
     }
 

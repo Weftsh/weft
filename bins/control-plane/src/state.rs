@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use weft_adapter_fakes::{MemoryDeployments, MemoryJobs, MemoryProjects, MemoryServers};
+use weft_adapter_fakes::{MemoryDeployments, MemoryEnv, MemoryJobs, MemoryProjects, MemoryServers};
 use weft_adapter_postgres::PgStores;
-use weft_application::{BuildPolicy, Builds, Deployments, Projects, Servers};
+use weft_application::{BuildPolicy, Builds, Deployments, EnvVars, Projects, Servers};
 use weft_contracts::Domains;
 use weft_domain::TeamId;
-use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, ProjectStore, ServerStore};
+use weft_ports::{Clock, DeploymentStore, EnvStore, Ids, JobQueue, ProjectStore, Sealer, ServerStore};
 
 use crate::config::Config;
 
@@ -20,6 +20,7 @@ pub trait Stores: Send + Sync + 'static {
     type Deployments: DeploymentStore + 'static;
     type Jobs: JobQueue + 'static;
     type Servers: ServerStore + 'static;
+    type Env: EnvStore + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -31,6 +32,7 @@ impl Stores for InMemory {
     type Deployments = MemoryDeployments;
     type Jobs = MemoryJobs;
     type Servers = MemoryServers;
+    type Env = MemoryEnv;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -43,13 +45,26 @@ impl Stores for Postgres {
     type Deployments = PgStores;
     type Jobs = PgStores;
     type Servers = PgStores;
+    type Env = PgStores;
 }
+
+/// One of each store, as `AppState::new` takes them.
+pub type StoreSet<S> = (
+    <S as Stores>::Projects,
+    <S as Stores>::Deployments,
+    <S as Stores>::Jobs,
+    <S as Stores>::Servers,
+    <S as Stores>::Env,
+);
 
 pub struct AppState<S: Stores> {
     pub projects: Arc<S::Projects>,
     pub deployments: Arc<S::Deployments>,
     pub jobs: Arc<S::Jobs>,
     pub servers: Arc<S::Servers>,
+    pub env: Arc<S::Env>,
+    /// Seals variable values before they are stored, and opens them for `env pull` and builds.
+    pub sealer: Arc<dyn Sealer>,
     pub ids: Arc<dyn Ids>,
     pub clock: Arc<dyn Clock>,
     pub domains: Domains,
@@ -63,17 +78,20 @@ pub struct AppState<S: Stores> {
 
 impl<S: Stores> AppState<S> {
     pub fn new(
-        stores: (S::Projects, S::Deployments, S::Jobs, S::Servers),
+        stores: StoreSet<S>,
         ids: impl Ids + 'static,
         clock: impl Clock + 'static,
+        sealer: impl Sealer + 'static,
         config: &Config,
     ) -> Self {
-        let (projects, deployments, jobs, servers) = stores;
+        let (projects, deployments, jobs, servers, env) = stores;
         Self {
             projects: Arc::new(projects),
             deployments: Arc::new(deployments),
             jobs: Arc::new(jobs),
             servers: Arc::new(servers),
+            env: Arc::new(env),
+            sealer: Arc::new(sealer),
             ids: Arc::new(ids),
             clock: Arc::new(clock),
             domains: Domains {
@@ -93,6 +111,10 @@ impl<S: Stores> AppState<S> {
 
     pub fn deployments(&self) -> Deployments<'_, S::Deployments, dyn Ids, dyn Clock> {
         Deployments { store: &self.deployments, ids: &*self.ids, clock: &*self.clock }
+    }
+
+    pub fn env_vars(&self) -> EnvVars<'_, S::Env, dyn Sealer, dyn Clock> {
+        EnvVars { store: &self.env, sealer: &*self.sealer, clock: &*self.clock }
     }
 
     pub fn servers(&self) -> Servers<'_, S::Servers, dyn Clock> {
@@ -118,6 +140,8 @@ impl<S: Stores> Clone for AppState<S> {
             deployments: Arc::clone(&self.deployments),
             jobs: Arc::clone(&self.jobs),
             servers: Arc::clone(&self.servers),
+            env: Arc::clone(&self.env),
+            sealer: Arc::clone(&self.sealer),
             ids: Arc::clone(&self.ids),
             clock: Arc::clone(&self.clock),
             domains: self.domains.clone(),

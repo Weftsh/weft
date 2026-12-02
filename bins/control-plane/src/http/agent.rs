@@ -6,10 +6,12 @@ use axum::extract::{Path, State};
 use weft_contracts::{
     AgentHello, AssignedJob, Claimed, ErrorCode, HostRoute, Report, RouteEnvironment, RoutingTable,
 };
-use weft_domain::{BranchLabel, JobId, RevisionStatus, ServerId, preview_host, production_host};
+use weft_domain::{
+    BranchLabel, EnvTarget, JobId, JobKind, RevisionStatus, ServerId, preview_host, production_host,
+};
 
 use super::failure::Failure;
-use crate::state::{AppState, Stores};
+use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
 
 pub(super) async fn claim<S: Stores>(
     State(state): State<AppState<S>>,
@@ -23,9 +25,19 @@ pub(super) async fn claim<S: Stores>(
         .heartbeat(&server, hello.version.as_deref().unwrap_or("unknown"))
         .await
         .map_err(unavailable)?;
-    let job = state.builds().claim(&server).await?;
+    let Some(job) = state.builds().claim(&server).await? else { return Ok(Json(Claimed { job: None })) };
+    let JobKind::Build { project, branch, .. } = &job.kind;
+    let target = EnvTarget::for_branch(branch, PRODUCTION_BRANCH);
+    let env = match state.env_vars().values(project, target).await {
+        Ok(env) => env,
+        Err(error) => {
+            // A build without its variables would go live misconfigured: it fails, saying which one.
+            state.builds().report(&job.id, &server, Err(error.to_string())).await?;
+            return Ok(Json(Claimed { job: None }));
+        }
+    };
     let lease_seconds = state.build_policy.lease.as_secs();
-    Ok(Json(Claimed { job: job.map(|job| AssignedJob::of(&job, lease_seconds)) }))
+    Ok(Json(Claimed { job: Some(AssignedJob::of(&job, lease_seconds, env)) }))
 }
 
 pub(super) async fn renew<S: Stores>(

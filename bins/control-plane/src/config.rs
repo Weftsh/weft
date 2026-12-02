@@ -17,6 +17,10 @@ pub struct Config {
     /// Where projects, deployments and jobs are kept (`WEFT_DATABASE_URL`, a `postgres://` URL); without one
     /// they are kept in memory and lost when the control plane stops.
     pub database_url: Option<String>,
+    /// The key environment variables are sealed under (`WEFT_SECRET_KEY`, 64 hexadecimal characters).
+    /// Required with a database, since values sealed under a lost key never open again; without one, a
+    /// fresh key lives as long as the control plane's memory does.
+    pub secret_key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -33,6 +37,11 @@ pub enum ConfigError {
     WeakAgentToken,
     #[error("WEFT_DATABASE_URL must be a postgres:// URL, such as postgres://weft@127.0.0.1/weft")]
     BadDatabaseUrl,
+    #[error(
+        "WEFT_SECRET_KEY is not set: with a database it is required, or saved secrets could never be opened \
+         again (make one with `openssl rand -hex 32` and keep it safe)"
+    )]
+    MissingSecretKey,
 }
 
 impl Config {
@@ -40,8 +49,8 @@ impl Config {
     pub const DEFAULT_PLATFORM_DOMAIN: &str = "weft.localhost";
     pub const DEFAULT_PREVIEWS_DOMAIN: &str = "preview.weft.localhost";
 
-    /// Reads `WEFT_LISTEN`, `WEFT_PLATFORM_DOMAIN`, `WEFT_PREVIEWS_DOMAIN`, `WEFT_TOKEN`, `WEFT_AGENT_TOKEN`
-    /// and `WEFT_DATABASE_URL` through `get`.
+    /// Reads `WEFT_LISTEN`, `WEFT_PLATFORM_DOMAIN`, `WEFT_PREVIEWS_DOMAIN`, `WEFT_TOKEN`, `WEFT_AGENT_TOKEN`,
+    /// `WEFT_DATABASE_URL` and `WEFT_SECRET_KEY` through `get`.
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let listen_text = get("WEFT_LISTEN").unwrap_or_else(|| Self::DEFAULT_LISTEN.to_owned());
         let listen = listen_text.parse().map_err(|_| ConfigError::BadListen(listen_text))?;
@@ -63,7 +72,11 @@ impl Config {
         {
             return Err(ConfigError::BadDatabaseUrl);
         }
-        Ok(Self { listen, platform_domain, previews_domain, token, agent_token, database_url })
+        let secret_key = get("WEFT_SECRET_KEY").filter(|key| !key.is_empty());
+        if database_url.is_some() && secret_key.is_none() {
+            return Err(ConfigError::MissingSecretKey);
+        }
+        Ok(Self { listen, platform_domain, previews_domain, token, agent_token, database_url, secret_key })
     }
 }
 
@@ -89,8 +102,12 @@ mod tests {
     fn keeps_its_data_in_postgres_when_given_one() {
         let token = "t".repeat(32);
         let url = "postgres://weft@127.0.0.1/weft";
-        let config = Config::from_env(env(&[("WEFT_TOKEN", &token), ("WEFT_DATABASE_URL", url)])).unwrap();
+        let key = "ab".repeat(32);
+        let with = [("WEFT_TOKEN", token.as_str()), ("WEFT_DATABASE_URL", url), ("WEFT_SECRET_KEY", &key)];
+        let config = Config::from_env(env(&with)).unwrap();
         assert_eq!(config.database_url.as_deref(), Some(url));
+        let keyless = Config::from_env(env(&[("WEFT_TOKEN", &token), ("WEFT_DATABASE_URL", url)]));
+        assert_eq!(keyless, Err(ConfigError::MissingSecretKey));
         let mysql = Config::from_env(env(&[("WEFT_TOKEN", &token), ("WEFT_DATABASE_URL", "mysql://x/y")]));
         assert_eq!(mysql, Err(ConfigError::BadDatabaseUrl));
     }

@@ -144,7 +144,7 @@ impl Agent {
     }
 
     fn work(&self, job: &AssignedJob) -> Result<(), String> {
-        let Work::Build { project, revision, repo, branch, commit } = &job.work;
+        let Work::Build { project, revision, repo, branch, commit, env } = &job.work;
         let repo = RepoRef::parse(repo).map_err(|e| e.to_string())?;
         let builds = self.config.data_dir.join("builds").join(project);
         let workdir = builds.join(revision);
@@ -158,6 +158,7 @@ impl Agent {
             commit: commit.as_deref(),
             workdir: &workdir,
             timeout: self.config.build_timeout,
+            env,
         };
         let outcome = run_build(&request, &tools);
         outcome.result?;
@@ -166,6 +167,7 @@ impl Agent {
             std::fs::write(builds.join(format!("{revision}.deploy.json")), json).map_err(|e| e.to_string())
         });
         saved.map_err(|e| format!("built, but could not save its deploy spec: {e}"))?;
+        self.apps.save_env(project, revision, env)?;
         self.apps.launch(project, revision, &spec)
     }
 

@@ -2820,6 +2820,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tower",
+ "weft-adapter-crypto",
  "weft-adapter-fakes",
  "weft-adapter-postgres",
  "weft-adapter-system",

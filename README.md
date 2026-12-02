@@ -36,7 +36,8 @@ SSH is used once to install the agent, then only for OS upgrades and break-glass
 
 Everything runs on one machine: the control plane, an agent that builds deploys, and the router that serves
 them (plain HTTP for now: TLS and DNS come next). The control plane keeps its data in memory unless you set
-`WEFT_DATABASE_URL` to a Postgres database, which it migrates at start.
+`WEFT_DATABASE_URL` to a Postgres database, which it migrates at start, and `WEFT_SECRET_KEY`
+(`openssl rand -hex 32`) to seal environment variables under.
 
 ```sh
 export WEFT_TOKEN=$(openssl rand -hex 32) WEFT_AGENT_TOKEN=$(openssl rand -hex 32)
@@ -47,6 +48,15 @@ WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_laptop WEFT_DATA_DIR
 cargo run -p weft-cli -- projects create hello --repo <owner>/<a public repo with a vercel.json>
 cargo run -p weft-cli -- deploy hello
 curl -H "Host: hello.weft.localhost" http://127.0.0.1:8080/        # the build, with its own redirects and headers
+```
+
+Configuration and secrets are environment variables, set for production, previews or both, kept encrypted,
+and given to builds and apps from the next deploy (decision 0006):
+
+```sh
+cargo run -p weft-cli -- env set hello DATABASE_URL postgres://...     # or pipe the value in, out of shell history
+cargo run -p weft-cli -- env list hello                                # names and environments, never values
+cargo run -p weft-cli -- env pull hello --environment preview > .env
 ```
 
 A repository whose Procfile has a `web:` line is an app: the agent starts it with a `PORT` once it is built,

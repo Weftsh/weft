@@ -2,10 +2,11 @@
 
 mod access;
 mod agents;
-mod apps;
+pub(crate) mod apps;
 mod builds;
 mod config;
 mod deployments;
+mod env;
 pub(crate) mod projects;
 mod routing;
 mod storage;

@@ -20,6 +20,14 @@ fn open(dir: &Path) -> Box<dyn RepoFiles> {
 }
 
 fn build(source: &FixtureSource, runner: &ScriptedRunner) -> BuildOutcome {
+    build_with(source, runner, &BTreeMap::new())
+}
+
+fn build_with(
+    source: &FixtureSource,
+    runner: &ScriptedRunner,
+    env: &BTreeMap<String, String>,
+) -> BuildOutcome {
     let dir = TempDir::new("server-build");
     let repo = RepoRef::parse("acme/shop").unwrap();
     let request = BuildRequest {
@@ -28,8 +36,24 @@ fn build(source: &FixtureSource, runner: &ScriptedRunner) -> BuildOutcome {
         commit: None,
         workdir: dir.path(),
         timeout: Duration::from_secs(60),
+        env,
     };
     run_build(&request, &BuildTools { source, runner, open: &open, configs: &CONFIGS })
+}
+
+#[test]
+fn gives_the_build_the_projects_variables_over_the_config_files() {
+    let config = r#"{"buildCommand": "make", "build": {"env": {"API_URL": "from-config", "MODE": "ci"}}}"#;
+    let source = FixtureSource::new("acme/shop", &[("vercel.json", config)]);
+    let runner = ScriptedRunner::default();
+    let env: BTreeMap<String, String> = [("API_URL", "from-project"), ("SECRET", "s")]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+    assert_eq!(build_with(&source, &runner, &env).result, Ok(()));
+    let seen: BTreeMap<String, String> = runner.env().remove(0).into_iter().collect();
+    assert_eq!(seen["API_URL"], "from-project");
+    assert_eq!((seen["MODE"].as_str(), seen["SECRET"].as_str()), ("ci", "s"));
 }
 
 #[test]

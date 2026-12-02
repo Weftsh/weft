@@ -1,6 +1,7 @@
 //! `weft-control-plane`: serve the API until interrupted.
 
-use weft_adapter_fakes::{MemoryDeployments, MemoryJobs, MemoryProjects, MemoryServers};
+use weft_adapter_crypto::XChaChaSealer;
+use weft_adapter_fakes::{MemoryDeployments, MemoryEnv, MemoryJobs, MemoryProjects, MemoryServers};
 use weft_adapter_postgres::PgStores;
 use weft_adapter_system::{RandomIds, SystemClock};
 use weft_control_plane::{AppState, Config, InMemory, Postgres, Stores, router};
@@ -8,25 +9,31 @@ use weft_control_plane::{AppState, Config, InMemory, Postgres, Stores, router};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let config = Config::from_env(|key| std::env::var(key).ok())?;
+    let sealer = match &config.secret_key {
+        Some(key) => XChaChaSealer::from_hex(key)?,
+        None => XChaChaSealer::ephemeral(),
+    };
     match &config.database_url {
         Some(url) => {
             let stores =
                 PgStores::connect(url).await.map_err(|e| anyhow::anyhow!("WEFT_DATABASE_URL: {e}"))?;
-            eprintln!("projects, deployments and jobs are kept in Postgres");
-            let stores = (stores.clone(), stores.clone(), stores.clone(), stores);
-            serve(AppState::<Postgres>::new(stores, RandomIds, SystemClock, &config), &config).await
+            eprintln!("projects, deployments, jobs and variables are kept in Postgres");
+            let stores = (stores.clone(), stores.clone(), stores.clone(), stores.clone(), stores);
+            serve(AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config), &config).await
         }
         None => {
             eprintln!(
-                "projects, deployments and jobs are kept in memory: set WEFT_DATABASE_URL to keep them"
+                "projects, deployments, jobs and variables are kept in memory: set WEFT_DATABASE_URL and \
+                 WEFT_SECRET_KEY to keep them"
             );
             let stores = (
                 MemoryProjects::default(),
                 MemoryDeployments::default(),
                 MemoryJobs::default(),
                 MemoryServers::default(),
+                MemoryEnv::default(),
             );
-            serve(AppState::<InMemory>::new(stores, RandomIds, SystemClock, &config), &config).await
+            serve(AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config), &config).await
         }
     }
 }

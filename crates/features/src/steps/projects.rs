@@ -3,7 +3,8 @@
 use clap::CommandFactory;
 use cucumber::{given, then, when};
 use weft_adapter_fakes::{
-    ManualClock, MemoryDeployments, MemoryJobs, MemoryProjects, MemoryServers, SequentialIds,
+    ManualClock, MemoryDeployments, MemoryEnv, MemoryJobs, MemoryProjects, MemoryServers, SequentialIds,
+    TestSealer,
 };
 use weft_contracts::OPERATIONS;
 use weft_control_plane::{AppState, Config, InMemory, router};
@@ -19,16 +20,19 @@ async fn the_control_plane_is_running(world: &mut Weft) {
         token: TOKEN.to_owned(),
         agent_token: Some(AGENT_TOKEN.to_owned()),
         database_url: None,
+        secret_key: None,
     };
     let stores = (
         MemoryProjects::default(),
         MemoryDeployments::default(),
         MemoryJobs::default(),
         MemoryServers::default(),
+        MemoryEnv::default(),
     );
     let clock = std::sync::Arc::new(ManualClock::at(1_000));
     world.clock = Some(std::sync::Arc::clone(&clock));
-    let state = AppState::<InMemory>::new(stores, SequentialIds::default(), clock, &config);
+    let state =
+        AppState::<InMemory>::new(stores, SequentialIds::default(), clock, TestSealer::default(), &config);
     let listener = tokio::net::TcpListener::bind(config.listen).await.unwrap();
     let address = listener.local_addr().unwrap();
     let app = router(state.clone());

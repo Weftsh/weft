@@ -53,11 +53,50 @@ pub enum Command {
         /// The project's name
         project: String,
     },
+    /// Set, list, remove and pull a project's environment variables
+    #[command(subcommand)]
+    Env(EnvCommand),
     /// List the servers whose agents have connected
     #[command(subcommand)]
     Servers(ServersCommand),
     /// Serve every operation as an MCP tool over stdin and stdout, for coding agents
     Mcp,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum EnvCommand {
+    /// List a project's variables and the environments each is set for, never their values
+    List {
+        /// The project's name
+        project: String,
+    },
+    /// Set a variable for production, previews or both; it applies from the next deploy
+    Set {
+        /// The project's name
+        project: String,
+        /// The variable's name, such as DATABASE_URL
+        key: String,
+        /// The value; read from standard input when left out, so it stays out of shell history
+        value: Option<String>,
+        /// production, preview, or both comma-separated [default: both]
+        #[arg(long)]
+        environment: Option<String>,
+    },
+    /// Remove a variable from every environment; it applies from the next deploy
+    Unset {
+        /// The project's name
+        project: String,
+        /// The variable's name
+        key: String,
+    },
+    /// Print every variable's value in one environment, as a .env file
+    Pull {
+        /// The project's name
+        project: String,
+        /// production or preview
+        #[arg(long, default_value = "production")]
+        environment: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

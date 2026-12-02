@@ -1,6 +1,7 @@
 //! What an agent does with a build job, on the customer's server: fetch the code, read its deploy
 //! configuration (whatever host it was written for), run its install and build commands.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
@@ -21,6 +22,9 @@ pub struct BuildRequest<'a> {
     pub workdir: &'a Path,
     /// The time limit for each command.
     pub timeout: Duration,
+    /// The project's variables for the environment this build is for. They win over the config file's own
+    /// build environment.
+    pub env: &'a BTreeMap<String, String>,
 }
 
 /// How a build went: the outcome to report, and the configuration it followed (with its warnings).
@@ -58,7 +62,9 @@ pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOut
         // Framework detection decides what to run once it lands; until then, nothing to build.
         return BuildOutcome { result: Ok(()), spec: None };
     };
-    let env: Vec<(String, String)> = spec.build.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let mut merged = spec.build.env.clone();
+    merged.extend(request.env.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let env: Vec<(String, String)> = merged.into_iter().collect();
     let commands: Vec<String> =
         [&spec.build.install_command, &spec.build.build_command].into_iter().flatten().cloned().collect();
     for command in &commands {

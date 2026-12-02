@@ -5,6 +5,8 @@
 pub enum Method {
     Get,
     Post,
+    Put,
+    Delete,
 }
 
 /// One input an operation takes: a `{placeholder}` in its path, or a field of its JSON body.
@@ -16,6 +18,11 @@ pub struct Input {
 }
 
 const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true };
+const ENV_KEY: Input = Input {
+    name: "key",
+    summary: "The variable's name: letters, digits and `_`, such as DATABASE_URL",
+    required: true,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Operation {
@@ -123,6 +130,51 @@ pub const OPERATIONS: &[Operation] = &[
         mcp_tool: "rollback",
         summary: "Move production back to the deployment it served before, without rebuilding",
         inputs: &[PROJECT],
+    },
+    Operation {
+        id: "env.list",
+        method: Method::Get,
+        path: "/v1/projects/{name}/env",
+        cli: &["env", "list"],
+        mcp_tool: "list_env",
+        summary: "List a project's environment variables and the environments each is set for, never their values",
+        inputs: &[PROJECT],
+    },
+    Operation {
+        id: "env.set",
+        method: Method::Put,
+        path: "/v1/projects/{name}/env/{key}",
+        cli: &["env", "set"],
+        mcp_tool: "set_env",
+        summary: "Set an environment variable for production, previews or both; it applies from the next deploy",
+        inputs: &[
+            PROJECT,
+            ENV_KEY,
+            Input { name: "value", summary: "The value, kept encrypted", required: true },
+            Input {
+                name: "environments",
+                summary: "production, preview, or both comma-separated (default: both)",
+                required: false,
+            },
+        ],
+    },
+    Operation {
+        id: "env.unset",
+        method: Method::Delete,
+        path: "/v1/projects/{name}/env/{key}",
+        cli: &["env", "unset"],
+        mcp_tool: "unset_env",
+        summary: "Remove an environment variable from every environment; it applies from the next deploy",
+        inputs: &[PROJECT, ENV_KEY],
+    },
+    Operation {
+        id: "env.pull",
+        method: Method::Get,
+        path: "/v1/projects/{name}/env/values/{environment}",
+        cli: &["env", "pull"],
+        mcp_tool: "pull_env",
+        summary: "Show every environment variable's value in one environment, as a .env file",
+        inputs: &[PROJECT, Input { name: "environment", summary: "production or preview", required: true }],
     },
     Operation {
         id: "servers.list",

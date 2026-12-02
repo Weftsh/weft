@@ -54,6 +54,7 @@ impl Source for FixtureSource {
 #[derive(Debug, Default)]
 pub struct ScriptedRunner {
     ran: Mutex<Vec<String>>,
+    env: Mutex<Vec<Vec<(String, String)>>>,
     failing: Mutex<Vec<(String, String)>>,
 }
 
@@ -67,11 +68,17 @@ impl ScriptedRunner {
     pub fn ran(&self) -> Vec<String> {
         lock(&self.ran).clone()
     }
+
+    /// The environment each command ran with, in order.
+    pub fn env(&self) -> Vec<Vec<(String, String)>> {
+        lock(&self.env).clone()
+    }
 }
 
 impl CommandRunner for ScriptedRunner {
     fn run(&self, spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
         lock(&self.ran).push(spec.command.to_owned());
+        lock(&self.env).push(spec.env.to_vec());
         let failure =
             lock(&self.failing).iter().find(|(needle, _)| spec.command.contains(needle.as_str())).cloned();
         Ok(match failure {

@@ -10,15 +10,17 @@ use std::io::{BufRead, Write};
 
 use clap::Parser;
 use weft_contracts::{
-    ApiError, CreateProject, DeploymentView, ErrorCode, ProjectView, ServerView, StartDeploy,
+    ApiError, CreateProject, DeploymentView, EnvChanged, EnvList, EnvValues, ErrorCode, ProjectView,
+    ServerView, SetEnv, StartDeploy,
 };
 
-pub use args::{Cli, Command, DeploymentsCommand, ProjectsCommand, ServersCommand};
+pub use args::{Cli, Command, DeploymentsCommand, EnvCommand, ProjectsCommand, ServersCommand};
 use client::{Client, segment};
 
 pub const DEFAULT_API: &str = "http://127.0.0.1:4700";
 
-/// Runs one command and returns the process exit code. `input` is read only by `weft mcp`.
+/// Runs one command and returns the process exit code. `input` is read by `weft mcp`, and by `weft env set`
+/// when the value is not on the command line.
 pub fn run(
     argv: impl IntoIterator<Item = String>,
     env: impl Fn(&str) -> Option<String>,
@@ -39,7 +41,7 @@ pub fn run(
         return serve_mcp(&cli, &env, input, out, err);
     }
     let json = cli.json;
-    let result = execute(cli, &env).and_then(|done| {
+    let result = execute(cli, &env, input).and_then(|done| {
         let text = if json { output::json(&done) } else { output::text(&done) };
         writeln!(out, "{text}")
             .map_err(|e| ApiError::new(ErrorCode::Internal, format!("cannot write output: {e}")))
@@ -67,6 +69,9 @@ pub(crate) enum Done {
     Live(String, DeploymentView),
     /// The servers, and the time now (milliseconds since the epoch) for "last seen".
     Servers(Vec<ServerView>, u64),
+    EnvList(String, EnvList),
+    EnvChanged(String, EnvChanged),
+    EnvValues(String, EnvValues),
 }
 
 fn connect(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Client, ApiError> {
@@ -100,9 +105,14 @@ fn serve_mcp(
     }
 }
 
-fn execute(cli: Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Done, ApiError> {
+fn execute(
+    cli: Cli,
+    env: &impl Fn(&str) -> Option<String>,
+    input: &mut dyn BufRead,
+) -> Result<Done, ApiError> {
     let client = connect(&cli, env)?;
     match cli.command {
+        Command::Env(command) => execute_env(&client, command, input),
         Command::Projects(ProjectsCommand::Create { name, repo }) => {
             client.post("/v1/projects", &CreateProject { name, repo }).map(Done::Created)
         }
@@ -131,7 +141,55 @@ fn execute(cli: Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Done, ApiE
     }
 }
 
+fn execute_env(client: &Client, command: EnvCommand, input: &mut dyn BufRead) -> Result<Done, ApiError> {
+    match command {
+        EnvCommand::List { project } => {
+            client.get(&format!("/v1/projects/{}/env", segment(&project))).map(|l| Done::EnvList(project, l))
+        }
+        EnvCommand::Set { project, key, value, environment } => {
+            let value = match value {
+                Some(value) => value,
+                None => read_value(input)?,
+            };
+            let path = format!("/v1/projects/{}/env/{}", segment(&project), segment(&key));
+            client
+                .put(&path, &SetEnv { value, environments: environment })
+                .map(|c| Done::EnvChanged(project, c))
+        }
+        EnvCommand::Unset { project, key } => client
+            .delete(&format!("/v1/projects/{}/env/{}", segment(&project), segment(&key)))
+            .map(|c| Done::EnvChanged(project, c)),
+        EnvCommand::Pull { project, environment } => client
+            .get(&format!("/v1/projects/{}/env/values/{}", segment(&project), segment(&environment)))
+            .map(|v| Done::EnvValues(project, v)),
+    }
+}
+
+/// A value from standard input, without the newline that ends it (`echo $SECRET | weft env set ...`).
+fn read_value(input: &mut dyn BufRead) -> Result<String, ApiError> {
+    let mut value = String::new();
+    input.read_to_string(&mut value).map_err(|e| {
+        ApiError::new(ErrorCode::InvalidInput, format!("cannot read the value from standard input: {e}"))
+    })?;
+    let trimmed = value.strip_suffix('\n').map(|v| v.strip_suffix('\r').unwrap_or(v)).unwrap_or(&value);
+    Ok(trimmed.to_owned())
+}
+
 fn now_millis() -> u64 {
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_value;
+
+    #[test]
+    fn reads_a_value_from_standard_input_without_its_line_ending() {
+        for (input, value) in
+            [("s3cret\n", "s3cret"), ("s3cret\r\n", "s3cret"), ("two\nlines\n", "two\nlines")]
+        {
+            assert_eq!(read_value(&mut input.as_bytes()).unwrap(), value);
+        }
+    }
 }

@@ -1,6 +1,8 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
-use weft_contracts::{ApiError, DeploymentStatus, DeploymentView, ProjectView, ServerView};
+use weft_contracts::{
+    ApiError, DeploymentStatus, DeploymentView, EnvChanged, EnvList, EnvValues, ProjectView, ServerView,
+};
 
 use crate::Done;
 
@@ -25,6 +27,12 @@ pub(crate) fn text(done: &Done) -> String {
             "No servers yet. Start `weft-agent` on a server with this control plane's address and agent token.".to_owned()
         }
         Done::Servers(list, now) => servers(list, *now),
+        Done::EnvList(project, list) if list.variables.is_empty() => {
+            format!("{project} has no variables yet. Set one with `weft env set {project} <NAME> <value>`.")
+        }
+        Done::EnvList(_, list) => env_table(list),
+        Done::EnvChanged(project, changed) => env_changed(project, changed),
+        Done::EnvValues(project, values) => dotenv(project, values),
     }
 }
 
@@ -35,8 +43,57 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Deploying(_, d) | Done::Live(_, d) => serde_json::to_string_pretty(d),
         Done::Deployments(list) => serde_json::to_string_pretty(list),
         Done::Servers(list, _) => serde_json::to_string_pretty(list),
+        Done::EnvList(_, list) => serde_json::to_string_pretty(list),
+        Done::EnvChanged(_, changed) => serde_json::to_string_pretty(changed),
+        Done::EnvValues(_, values) => serde_json::to_string_pretty(values),
     };
     value.unwrap_or_else(|error| format!("{{\"code\":\"internal\",\"message\":\"{error}\"}}"))
+}
+
+fn env_table(list: &EnvList) -> String {
+    let width = list.variables.iter().map(|v| v.name.len()).max().unwrap_or(0).max(4);
+    let mut lines = vec![format!("{:width$}  ENVIRONMENTS", "NAME")];
+    lines.extend(list.variables.iter().map(|v| format!("{:width$}  {}", v.name, v.environments.join(", "))));
+    lines.join("\n")
+}
+
+fn env_changed(project: &str, changed: &EnvChanged) -> String {
+    match changed.removed {
+        Some(true) => format!("Removed {} from {project}. It applies from the next deploy.", changed.name),
+        Some(false) => format!("{project} has no variable {}: nothing changed.", changed.name),
+        None => format!(
+            "Set {} for {} on {project}. It applies from the next deploy.",
+            changed.name,
+            changed.environments.join(", ")
+        ),
+    }
+}
+
+/// A .env file: `NAME=value`, quoted only when a value needs it, so most lines read as they were set.
+fn dotenv(project: &str, values: &EnvValues) -> String {
+    let mut lines = vec![format!("# weft env pull {project} --environment {}", values.environment)];
+    lines.extend(values.values.iter().map(|(name, value)| format!("{name}={}", dotenv_value(value))));
+    lines.join("\n")
+}
+
+fn dotenv_value(value: &str) -> String {
+    let plain = value.chars().all(|c| c.is_ascii_alphanumeric() || "_-./:@%+,=?&".contains(c));
+    if plain {
+        return value.to_owned();
+    }
+    let mut quoted = String::from("\"");
+    for c in value.chars() {
+        match c {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '$' => quoted.push_str("\\$"),
+            other => quoted.push(other),
+        }
+    }
+    quoted.push('"');
+    quoted
 }
 
 pub(crate) fn json_error(error: &ApiError) -> String {
@@ -201,5 +258,27 @@ mod tests {
     fn prints_json_a_program_can_read_back() {
         let printed = json(&Done::Project(project("shop")));
         assert_eq!(serde_json::from_str::<ProjectView>(&printed).unwrap(), project("shop"));
+    }
+
+    #[test]
+    fn writes_a_dotenv_file_quoting_only_what_needs_it() {
+        let values = EnvValues {
+            environment: "production".to_owned(),
+            values: [
+                ("DATABASE_URL", "postgres://u:p@db:5432/shop?sslmode=require"),
+                ("GREETING", "hello world"),
+                ("TRICKY", "say \"hi\"\nthen $HOME\\"),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .collect(),
+        };
+        assert_eq!(
+            dotenv("shop", &values),
+            "# weft env pull shop --environment production\n\
+             DATABASE_URL=postgres://u:p@db:5432/shop?sslmode=require\n\
+             GREETING=\"hello world\"\n\
+             TRICKY=\"say \\\"hi\\\"\\nthen \\$HOME\\\\\""
+        );
     }
 }

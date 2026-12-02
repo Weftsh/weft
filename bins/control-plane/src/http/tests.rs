@@ -4,7 +4,8 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_fakes::{
-    ManualClock, MemoryDeployments, MemoryJobs, MemoryProjects, MemoryServers, SequentialIds,
+    ManualClock, MemoryDeployments, MemoryEnv, MemoryJobs, MemoryProjects, MemoryServers, SequentialIds,
+    TestSealer,
 };
 use weft_contracts::{AGENT_ROUTES, OPERATIONS, Operation};
 
@@ -25,14 +26,16 @@ fn state() -> State {
         token: TOKEN.to_owned(),
         agent_token: Some(AGENT_TOKEN.to_owned()),
         database_url: None,
+        secret_key: None,
     };
     let stores = (
         MemoryProjects::default(),
         MemoryDeployments::default(),
         MemoryJobs::default(),
         MemoryServers::default(),
+        MemoryEnv::default(),
     );
-    AppState::new(stores, SequentialIds::default(), ManualClock::at(1_000), &config)
+    AppState::new(stores, SequentialIds::default(), ManualClock::at(1_000), TestSealer::default(), &config)
 }
 
 fn app() -> Router {
@@ -131,9 +134,15 @@ async fn serves_every_operation_in_the_contract() {
 }
 
 fn method(op: &Operation) -> Method {
-    match op.method {
+    http_method(op.method)
+}
+
+fn http_method(method: weft_contracts::Method) -> Method {
+    match method {
         weft_contracts::Method::Get => Method::GET,
         weft_contracts::Method::Post => Method::POST,
+        weft_contracts::Method::Put => Method::PUT,
+        weft_contracts::Method::Delete => Method::DELETE,
     }
 }
 
@@ -273,10 +282,7 @@ async fn serves_every_agent_route_in_the_contract() {
     let app = app();
     for (method, path) in AGENT_ROUTES {
         let path = path.replace("{id}", "job_probe");
-        let method = match method {
-            weft_contracts::Method::Get => Method::GET,
-            weft_contracts::Method::Post => Method::POST,
-        };
+        let method = http_method(*method);
         let body = Some(json!({"server": "srv_1", "succeeded": true}));
         let (status, answer) = call(&app, method, &path, body, Some(AGENT_TOKEN)).await;
         assert_ne!(status, StatusCode::METHOD_NOT_ALLOWED, "{path}");

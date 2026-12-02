@@ -2,6 +2,7 @@
 
 mod agent;
 mod deployments;
+mod env;
 mod failure;
 mod projects;
 mod servers;
@@ -11,7 +12,7 @@ use axum::extract::{Request, State};
 use axum::http::header;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use weft_contracts::ErrorCode;
 
 use self::failure::Failure;
@@ -24,6 +25,9 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/deployments", post(deployments::start::<S>).get(deployments::list::<S>))
         .route("/v1/projects/{name}/deployments/{id}/promote", post(deployments::promote::<S>))
         .route("/v1/projects/{name}/rollback", post(deployments::rollback::<S>))
+        .route("/v1/projects/{name}/env", get(env::list::<S>))
+        .route("/v1/projects/{name}/env/{key}", put(env::set::<S>).delete(env::unset::<S>))
+        .route("/v1/projects/{name}/env/values/{environment}", get(env::pull::<S>))
         .route("/v1/servers", get(servers::list::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token::<S>));
     let agents = Router::new()
