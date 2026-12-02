@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use weft_adapter_fakes::{MemoryDeployments, MemoryJobs, MemoryProjects, MemoryServers};
+use weft_adapter_postgres::PgStores;
 use weft_application::{BuildPolicy, Builds, Deployments, Projects, Servers};
 use weft_contracts::Domains;
 use weft_domain::TeamId;
@@ -13,7 +14,7 @@ use crate::config::Config;
 /// The branch whose ready builds go live. One per project, configurable once projects carry settings.
 pub const PRODUCTION_BRANCH: &str = "main";
 
-/// Which store implements each port: in memory today, Postgres when its adapter lands.
+/// Which store implements each port: Postgres when the control plane is given one, memory otherwise.
 pub trait Stores: Send + Sync + 'static {
     type Projects: ProjectStore + 'static;
     type Deployments: DeploymentStore + 'static;
@@ -21,7 +22,7 @@ pub trait Stores: Send + Sync + 'static {
     type Servers: ServerStore + 'static;
 }
 
-/// Everything in memory: tests, and the control plane until the Postgres adapter lands.
+/// Everything in memory: tests, and a control plane started without a database (lost when it stops).
 #[derive(Debug)]
 pub struct InMemory;
 
@@ -30,6 +31,18 @@ impl Stores for InMemory {
     type Deployments = MemoryDeployments;
     type Jobs = MemoryJobs;
     type Servers = MemoryServers;
+}
+
+/// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
+/// instances can share.
+#[derive(Debug)]
+pub struct Postgres;
+
+impl Stores for Postgres {
+    type Projects = PgStores;
+    type Deployments = PgStores;
+    type Jobs = PgStores;
+    type Servers = PgStores;
 }
 
 pub struct AppState<S: Stores> {

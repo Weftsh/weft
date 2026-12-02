@@ -8,6 +8,7 @@ use std::time::Instant;
 use crate::affected::{self, Plan, Scope};
 use crate::architecture::Architecture;
 use crate::metadata::{self, cargo};
+use crate::postgres::{self, Throwaway};
 use crate::{Result, map, scan};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +59,7 @@ fn describe(changed: Option<&[String]>, plan: &Plan) {
         None => println!("plan: everything (no base commit to compare against)"),
         Some(files) => {
             let rust = match &plan.rust {
-                Scope::Everything => "every crate (a global input changed)".to_owned(),
+                Scope::Everything | Scope::AllBut(_) => "every crate (a global input changed)".to_owned(),
                 Scope::Packages(names) if names.is_empty() => "no crate".to_owned(),
                 Scope::Packages(names) => names.iter().cloned().collect::<Vec<_>>().join(", "),
             };
@@ -76,6 +77,7 @@ const fn ran(yes: bool) -> &'static str {
 fn selection(scope: &Scope) -> Option<Vec<String>> {
     match scope {
         Scope::Everything => Some(vec!["--workspace".to_owned()]),
+        Scope::AllBut(name) => Some(["--workspace", "--exclude", name].map(str::to_owned).to_vec()),
         Scope::Packages(names) if names.is_empty() => None,
         Scope::Packages(names) => Some(names.iter().flat_map(|n| ["-p".to_owned(), n.clone()]).collect()),
     }
@@ -126,12 +128,14 @@ fn clippy(root: &Path, scope: &Scope) -> Result {
 }
 
 fn tests(root: &Path, scope: &Scope, mode: Mode) -> Result {
-    let Some(selected) = selection(scope) else { return skip("no crate changed") };
+    let (database, scope) = database_for(scope, mode)?;
+    let env: Vec<(&str, &str)> = database.iter().map(|db| (postgres::URL_VAR, db.url.as_str())).collect();
+    let Some(selected) = selection(&scope) else { return skip("no crate changed") };
     let selected: Vec<&str> = selected.iter().map(String::as_str).collect();
     if has_tool(&cargo(), &["nextest", "--version"]) {
         let mut args = vec!["nextest", "run", "--locked", "--no-tests=pass", "--status-level", "fail"];
         args.extend(&selected);
-        return run(root, &cargo(), &args);
+        return run_with(root, &cargo(), &args, &env);
     }
     if mode == Mode::Ci {
         return missing("cargo-nextest", mode);
@@ -141,7 +145,28 @@ fn tests(root: &Path, scope: &Scope, mode: Mode) -> Result {
     );
     let mut args = vec!["test", "--locked"];
     args.extend(&selected);
-    run(root, &cargo(), &args)
+    run_with(root, &cargo(), &args, &env)
+}
+
+/// A throwaway Postgres when the Postgres adapter's tests are in scope (unless one is given), and the scope
+/// to test. Without Postgres a laptop leaves that crate out, loudly; CI fails.
+fn database_for(scope: &Scope, mode: Mode) -> Result<(Option<Throwaway>, Scope)> {
+    let needed = match scope {
+        Scope::Everything => true,
+        Scope::AllBut(name) => *name != postgres::CRATE,
+        Scope::Packages(names) => names.contains(postgres::CRATE),
+    };
+    if !needed || std::env::var_os(postgres::URL_VAR).is_some() {
+        return Ok((None, scope.clone()));
+    }
+    match Throwaway::start() {
+        Ok(database) => Ok((Some(database), scope.clone())),
+        Err(error) if mode == Mode::Local => {
+            eprintln!("  SKIPPED {}'s tests: {error}. CI runs them.", postgres::CRATE);
+            Ok((None, scope.without(postgres::CRATE)))
+        }
+        Err(error) => Err(format!("{} needs Postgres in CI: {error}", postgres::CRATE).into()),
+    }
 }
 
 fn skip(why: &str) -> Result {
@@ -180,7 +205,11 @@ fn step(name: &str, gate: impl FnOnce() -> Result) -> Result {
 }
 
 fn run(root: &Path, program: &str, args: &[&str]) -> Result {
-    let status = Command::new(program).args(args).current_dir(root).status()?;
+    run_with(root, program, args, &[])
+}
+
+fn run_with(root: &Path, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result {
+    let status = Command::new(program).args(args).envs(env.iter().copied()).current_dir(root).status()?;
     if status.success() {
         Ok(())
     } else {

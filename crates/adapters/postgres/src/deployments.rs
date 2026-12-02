@@ -1,0 +1,160 @@
+use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus};
+use weft_ports::{DeploymentStore, DeploymentStoreError};
+
+use crate::{PgStores, corrupt, millis, timestamp};
+
+type Row = (String, String, String, Option<String>, String, Option<String>, i64);
+/// The columns a revision is read from, as a macro so every query stays a literal `concat!` builds.
+macro_rules! columns {
+    () => {
+        "id, project, branch, commit_sha, status, failure, created_at"
+    };
+}
+
+fn unavailable(error: impl std::fmt::Display) -> DeploymentStoreError {
+    DeploymentStoreError::Unavailable(error.to_string())
+}
+
+fn status_text(status: RevisionStatus) -> &'static str {
+    match status {
+        RevisionStatus::Building => "building",
+        RevisionStatus::Ready => "ready",
+        RevisionStatus::Failed => "failed",
+    }
+}
+
+fn revision(
+    (id, project, branch, commit, status, failure, created_at): Row,
+) -> Result<Revision, DeploymentStoreError> {
+    let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("revisions", e));
+    Ok(Revision {
+        id: RevisionId::parse(&id).map_err(|e| bad(&e))?,
+        project: ProjectId::parse(&project).map_err(|e| bad(&e))?,
+        branch,
+        commit,
+        status: match status.as_str() {
+            "building" => RevisionStatus::Building,
+            "ready" => RevisionStatus::Ready,
+            "failed" => RevisionStatus::Failed,
+            other => return Err(bad(&format!("status `{other}`"))),
+        },
+        failure,
+        created_at: timestamp(created_at),
+    })
+}
+
+impl DeploymentStore for PgStores {
+    async fn add_revision(&self, r: Revision) -> Result<(), DeploymentStoreError> {
+        sqlx::query(concat!("INSERT INTO revisions (", columns!(), ") VALUES ($1, $2, $3, $4, $5, $6, $7)"))
+            .bind(r.id.as_str())
+            .bind(r.project.as_str())
+            .bind(&r.branch)
+            .bind(&r.commit)
+            .bind(status_text(r.status))
+            .bind(&r.failure)
+            .bind(millis(r.created_at))
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn set_status(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+        status: RevisionStatus,
+        failure: Option<String>,
+    ) -> Result<(), DeploymentStoreError> {
+        let done =
+            sqlx::query("UPDATE revisions SET status = $3, failure = $4 WHERE project = $1 AND id = $2")
+                .bind(project.as_str())
+                .bind(revision.as_str())
+                .bind(status_text(status))
+                .bind(failure)
+                .execute(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        if done.rows_affected() == 0 {
+            return Err(DeploymentStoreError::UnknownRevision(revision.clone()));
+        }
+        Ok(())
+    }
+
+    async fn revision(
+        &self,
+        project: &ProjectId,
+        id: &RevisionId,
+    ) -> Result<Option<Revision>, DeploymentStoreError> {
+        let row: Option<Row> =
+            sqlx::query_as(concat!("SELECT ", columns!(), " FROM revisions WHERE project = $1 AND id = $2"))
+                .bind(project.as_str())
+                .bind(id.as_str())
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        row.map(revision).transpose()
+    }
+
+    async fn revisions(&self, project: &ProjectId) -> Result<Vec<Revision>, DeploymentStoreError> {
+        let rows: Vec<Row> = sqlx::query_as(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM revisions WHERE project = $1 ORDER BY seq DESC"
+        ))
+        .bind(project.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter().map(revision).collect()
+    }
+
+    async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {
+        let row: Option<(Option<String>, Vec<String>, i32, i64)> =
+            sqlx::query_as("SELECT current, previous, keep, version FROM aliases WHERE project = $1")
+                .bind(project.as_str())
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        let Some((current, previous, keep, version)) = row else { return Ok(ProductionAlias::default()) };
+        let parse = |id: &str| RevisionId::parse(id).map_err(|e| unavailable(corrupt("aliases", e)));
+        Ok(ProductionAlias::from_parts(
+            current.as_deref().map(parse).transpose()?,
+            previous.iter().map(|id| parse(id)).collect::<Result<_, _>>()?,
+            usize::try_from(keep).unwrap_or(0),
+            u64::try_from(version).unwrap_or(0),
+        ))
+    }
+
+    /// The compare-and-set: written only if the stored version is still `read_at` (no row counts as 0).
+    async fn save_alias(
+        &self,
+        project: &ProjectId,
+        alias: &ProductionAlias,
+        read_at: u64,
+    ) -> Result<(), DeploymentStoreError> {
+        let read = i64::try_from(read_at).map_err(unavailable)?;
+        let sql = if read == 0 {
+            "INSERT INTO aliases (project, current, previous, keep, version) VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (project) DO UPDATE SET current = EXCLUDED.current, previous = EXCLUDED.previous, \
+             keep = EXCLUDED.keep, version = EXCLUDED.version WHERE aliases.version = $6"
+        } else {
+            "UPDATE aliases SET current = $2, previous = $3, keep = $4, version = $5 WHERE project = $1 AND version = $6"
+        };
+        let previous: Vec<&str> = alias.previous().iter().map(RevisionId::as_str).collect();
+        let done = sqlx::query(sql)
+            .bind(project.as_str())
+            .bind(alias.current().map(RevisionId::as_str))
+            .bind(previous)
+            .bind(i32::try_from(alias.keep()).unwrap_or(i32::MAX))
+            .bind(i64::try_from(alias.version()).map_err(unavailable)?)
+            .bind(read)
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        if done.rows_affected() == 0 {
+            return Err(DeploymentStoreError::Conflict);
+        }
+        Ok(())
+    }
+}

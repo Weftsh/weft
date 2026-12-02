@@ -14,6 +14,9 @@ pub struct Config {
     pub token: String,
     /// The token agents send (`WEFT_AGENT_TOKEN`); without one, the agent API refuses every call.
     pub agent_token: Option<String>,
+    /// Where projects, deployments and jobs are kept (`WEFT_DATABASE_URL`, a `postgres://` URL); without one
+    /// they are kept in memory and lost when the control plane stops.
+    pub database_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -28,6 +31,8 @@ pub enum ConfigError {
     BadListen(String),
     #[error("WEFT_AGENT_TOKEN must be at least 32 characters, and not the same as WEFT_TOKEN")]
     WeakAgentToken,
+    #[error("WEFT_DATABASE_URL must be a postgres:// URL, such as postgres://weft@127.0.0.1/weft")]
+    BadDatabaseUrl,
 }
 
 impl Config {
@@ -35,7 +40,8 @@ impl Config {
     pub const DEFAULT_PLATFORM_DOMAIN: &str = "weft.localhost";
     pub const DEFAULT_PREVIEWS_DOMAIN: &str = "preview.weft.localhost";
 
-    /// Reads `WEFT_LISTEN`, `WEFT_PLATFORM_DOMAIN`, `WEFT_PREVIEWS_DOMAIN` and `WEFT_TOKEN` through `get`.
+    /// Reads `WEFT_LISTEN`, `WEFT_PLATFORM_DOMAIN`, `WEFT_PREVIEWS_DOMAIN`, `WEFT_TOKEN`, `WEFT_AGENT_TOKEN`
+    /// and `WEFT_DATABASE_URL` through `get`.
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let listen_text = get("WEFT_LISTEN").unwrap_or_else(|| Self::DEFAULT_LISTEN.to_owned());
         let listen = listen_text.parse().map_err(|_| ConfigError::BadListen(listen_text))?;
@@ -51,7 +57,13 @@ impl Config {
         if agent_token.as_ref().is_some_and(|t| t.len() < 32 || *t == token) {
             return Err(ConfigError::WeakAgentToken);
         }
-        Ok(Self { listen, platform_domain, previews_domain, token, agent_token })
+        let database_url = get("WEFT_DATABASE_URL").filter(|url| !url.is_empty());
+        if let Some(url) = &database_url
+            && !(url.starts_with("postgres://") || url.starts_with("postgresql://"))
+        {
+            return Err(ConfigError::BadDatabaseUrl);
+        }
+        Ok(Self { listen, platform_domain, previews_domain, token, agent_token, database_url })
     }
 }
 
@@ -70,6 +82,17 @@ mod tests {
         let config = Config::from_env(env(&[("WEFT_TOKEN", &"t".repeat(32))])).unwrap();
         assert_eq!(config.listen.to_string(), "127.0.0.1:4700");
         assert_eq!(config.platform_domain, "weft.localhost");
+        assert_eq!(config.database_url, None);
+    }
+
+    #[test]
+    fn keeps_its_data_in_postgres_when_given_one() {
+        let token = "t".repeat(32);
+        let url = "postgres://weft@127.0.0.1/weft";
+        let config = Config::from_env(env(&[("WEFT_TOKEN", &token), ("WEFT_DATABASE_URL", url)])).unwrap();
+        assert_eq!(config.database_url.as_deref(), Some(url));
+        let mysql = Config::from_env(env(&[("WEFT_TOKEN", &token), ("WEFT_DATABASE_URL", "mysql://x/y")]));
+        assert_eq!(mysql, Err(ConfigError::BadDatabaseUrl));
     }
 
     #[test]

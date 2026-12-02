@@ -1,0 +1,59 @@
+//! Forward-only migrations, embedded in the binary and applied in order at start. Several control-plane
+//! instances starting at once take turns on an advisory lock, so each migration runs exactly once.
+
+use sqlx::PgPool;
+
+/// Every migration, in order. A new one is appended here; an applied one is never edited.
+const MIGRATIONS: &[(i32, &str, &str)] = &[(1, "initial", include_str!("../migrations/0001_initial.sql"))];
+
+/// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.
+const LOCK: i64 = 0x7765_6674;
+
+pub(crate) async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(LOCK).execute(&mut *tx).await?;
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS weft_migrations (version integer PRIMARY KEY, name text NOT NULL, \
+         applied_at timestamptz NOT NULL DEFAULT now())",
+    )
+    .execute(&mut *tx)
+    .await?;
+    let (applied,): (i32,) =
+        sqlx::query_as("SELECT COALESCE(MAX(version), 0) FROM weft_migrations").fetch_one(&mut *tx).await?;
+    for (version, name, sql) in MIGRATIONS.iter().filter(|(v, _, _)| *v > applied) {
+        // Our own migrations, compiled into the binary: nothing from outside reaches this string.
+        sqlx::raw_sql(sqlx::AssertSqlSafe(*sql)).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO weft_migrations (version, name) VALUES ($1, $2)")
+            .bind(version)
+            .bind(name)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MIGRATIONS;
+
+    #[test]
+    fn numbers_migrations_one_by_one_from_one() {
+        for (i, (version, name, sql)) in MIGRATIONS.iter().enumerate() {
+            assert_eq!(usize::try_from(*version).unwrap(), i + 1);
+            assert!(!name.is_empty() && !sql.trim().is_empty());
+        }
+    }
+
+    #[test]
+    fn only_ever_adds_to_the_schema() {
+        for (_, name, sql) in MIGRATIONS {
+            let upper = sql.to_ascii_uppercase();
+            for removal in ["DROP TABLE", "DROP COLUMN", "RENAME"] {
+                assert!(
+                    !upper.contains(removal),
+                    "migration {name} has {removal}: expand first, contract in a later release"
+                );
+            }
+        }
+    }
+}

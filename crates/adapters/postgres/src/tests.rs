@@ -1,0 +1,111 @@
+//! The port contracts, run against a real Postgres: each test gets a database of its own.
+//!
+//! `cargo xtask` starts a throwaway Postgres and sets `WEFT_TEST_DATABASE_URL` whenever this crate is
+//! affected; to run these by hand, point it at a server where the user may create databases.
+
+use std::future::Future;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+use weft_domain::{RevisionId, RevisionStatus, ServerId, TeamId, Timestamp};
+use weft_ports::{DeploymentStore, JobQueue, ProjectStore};
+
+use super::*;
+
+/// Drives a test on a runtime of its own, as each test runs in its own process under nextest.
+fn run<F: Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(future)
+}
+
+/// A fresh, migrated database for one test.
+async fn fresh() -> (PgStores, ()) {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let admin = std::env::var("WEFT_TEST_DATABASE_URL")
+        .expect("set WEFT_TEST_DATABASE_URL to a Postgres where databases can be created (`cargo xtask` does this for you)");
+    let name = format!("weft_test_{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let pool = PgPool::connect(&admin).await.unwrap();
+    // The name is ours (a prefix, a process id and a counter), so building the statement is safe.
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&pool).await.unwrap();
+    pool.close().await;
+    let base = admin.rsplit_once('/').map_or(admin.as_str(), |(base, _)| base);
+    (PgStores::connect(&format!("{base}/{name}")).await.unwrap(), ())
+}
+
+weft_testkit::project_store_contract!(async fresh(), run);
+weft_testkit::deployment_store_contract!(async fresh(), run);
+weft_testkit::job_queue_contract!(async fresh(), run);
+weft_testkit::server_store_contract!(async fresh(), run);
+
+/// Connects again to the database `stores` uses, as a restarted control plane would.
+async fn reconnect(stores: &PgStores) -> PgStores {
+    let database = stores.pool.connect_options().get_database().map(str::to_owned).unwrap();
+    let admin = std::env::var("WEFT_TEST_DATABASE_URL").unwrap();
+    let base = admin.rsplit_once('/').map_or(admin.as_str(), |(base, _)| base);
+    PgStores::connect(&format!("{base}/{database}")).await.unwrap()
+}
+
+#[test]
+fn migrates_once_however_often_it_connects() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        reconnect(&stores).await;
+        let (applied,): (i64,) =
+            sqlx::query_as("SELECT count(*) FROM weft_migrations").fetch_one(&stores.pool).await.unwrap();
+        assert_eq!(applied, 1);
+    });
+}
+
+/// What a restarted control plane finds: everything the last one wrote.
+#[test]
+fn keeps_projects_deployments_and_jobs_across_a_restart() {
+    run(async {
+        let (before, ()) = fresh().await;
+        before.create(weft_testkit::project_store::project("prj_a", "team_1", "shop")).await.unwrap();
+        let ready = weft_testkit::deployment_store::revision("rev_1", "prj_a", RevisionStatus::Ready, 1);
+        before.add_revision(ready.clone()).await.unwrap();
+        let project = ready.project.clone();
+        let mut alias = before.alias(&project).await.unwrap();
+        alias.promote(&ready.id, RevisionStatus::Ready, 0).unwrap();
+        before.save_alias(&project, &alias, 0).await.unwrap();
+        let job = before.enqueue(weft_testkit::job_queue::build_job("job_1", "rev_2", 2)).await.unwrap();
+        before.pool.close().await;
+
+        let after = reconnect(&before).await;
+        let team = TeamId::parse("team_1").unwrap();
+        assert_eq!(after.list(&team).await.unwrap().len(), 1);
+        assert_eq!(after.revisions(&project).await.unwrap(), [ready]);
+        assert_eq!(after.alias(&project).await.unwrap(), alias);
+        assert_eq!(
+            after.alias(&project).await.unwrap().current(),
+            Some(&RevisionId::parse("rev_1").unwrap())
+        );
+        assert_eq!(after.get(&job.id).await.unwrap(), Some(job));
+    });
+}
+
+/// Real concurrency, which the fakes cannot show: many servers claiming at once never share a job.
+#[test]
+fn hands_each_job_to_one_of_many_servers_claiming_at_once() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        for n in 0..5 {
+            stores
+                .enqueue(weft_testkit::job_queue::build_job(&format!("job_{n}"), &format!("rev_{n}"), n))
+                .await
+                .unwrap();
+        }
+        let claims = (0..20).map(|s| {
+            let stores = stores.clone();
+            tokio::spawn(async move {
+                let server = ServerId::parse(&format!("srv_{s}")).unwrap();
+                stores.claim(&server, Timestamp::from_millis(0), Duration::from_secs(30)).await.unwrap()
+            })
+        });
+        let mut claimed = Vec::new();
+        for claim in claims {
+            claimed.extend(claim.await.unwrap().map(|job| job.id.to_string()));
+        }
+        claimed.sort();
+        assert_eq!(claimed, ["job_0", "job_1", "job_2", "job_3", "job_4"]);
+    });
+}

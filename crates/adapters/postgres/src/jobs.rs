@@ -1,0 +1,238 @@
+//! The job queue. Every change reads the job's row with `FOR UPDATE`, applies the domain's lease rules
+//! (`weft_domain::Lease`) and writes it back in the same transaction, so two control-plane instances can
+//! never both hand out, renew or finish one job. Claiming skips rows another transaction holds.
+
+use std::time::Duration;
+
+use sqlx::postgres::PgRow;
+use sqlx::{Postgres, Row, Transaction};
+use weft_domain::{
+    Job, JobId, JobKind, JobState, Lease, ProjectId, RepoRef, RevisionId, ServerId, Timestamp,
+};
+use weft_ports::{JobQueue, JobQueueError};
+
+use crate::{PgStores, corrupt, millis, timestamp};
+
+/// The columns a job is read from, as a macro so every query stays a literal `concat!` builds.
+macro_rules! columns {
+    () => {
+        "id, kind, project, revision, repo, branch, commit_sha, state, holder, lease_until, reason, \
+         attempts, max_attempts, renewals, max_renewals, created_at"
+    };
+}
+
+fn unavailable(error: impl std::fmt::Display) -> JobQueueError {
+    JobQueueError::Unavailable(error.to_string())
+}
+
+fn number(value: u32) -> i32 {
+    i32::try_from(value).unwrap_or(i32::MAX)
+}
+
+fn count(row: &PgRow, column: &str) -> Result<u32, JobQueueError> {
+    let value: i32 = row.try_get(column).map_err(unavailable)?;
+    u32::try_from(value).map_err(|e| unavailable(corrupt("jobs", e)))
+}
+
+fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
+    let text = |column: &str| -> Result<String, JobQueueError> { row.try_get(column).map_err(unavailable) };
+    let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("jobs", e));
+    let state = match text("state")?.as_str() {
+        "queued" => JobState::Queued,
+        "leased" => {
+            let holder: Option<String> = row.try_get("holder").map_err(unavailable)?;
+            let until: Option<i64> = row.try_get("lease_until").map_err(unavailable)?;
+            JobState::Leased {
+                server: ServerId::parse(&holder.unwrap_or_default()).map_err(|e| bad(&e))?,
+                until: timestamp(until.unwrap_or(0)),
+            }
+        }
+        "succeeded" => JobState::Succeeded,
+        "failed" => JobState::Failed {
+            reason: row.try_get::<Option<String>, _>("reason").map_err(unavailable)?.unwrap_or_default(),
+        },
+        other => return Err(bad(&format!("state `{other}`"))),
+    };
+    let kind = match text("kind")?.as_str() {
+        "build" => JobKind::Build {
+            project: ProjectId::parse(&text("project")?).map_err(|e| bad(&e))?,
+            revision: RevisionId::parse(&text("revision")?).map_err(|e| bad(&e))?,
+            repo: RepoRef::parse(&text("repo")?).map_err(|e| bad(&e))?,
+            branch: text("branch")?,
+            commit: row.try_get("commit_sha").map_err(unavailable)?,
+        },
+        other => return Err(bad(&format!("kind `{other}`"))),
+    };
+    Ok(Job {
+        id: JobId::parse(&text("id")?).map_err(|e| bad(&e))?,
+        kind,
+        lease: Lease {
+            state,
+            attempts: count(row, "attempts")?,
+            max_attempts: count(row, "max_attempts")?,
+            renewals: count(row, "renewals")?,
+            max_renewals: count(row, "max_renewals")?,
+        },
+        created_at: timestamp(row.try_get("created_at").map_err(unavailable)?),
+    })
+}
+
+/// Writes a job's lease back, inside the transaction that read it.
+async fn write(tx: &mut Transaction<'_, Postgres>, job: &Job) -> Result<(), JobQueueError> {
+    let (state, holder, until, reason) = match &job.lease.state {
+        JobState::Queued => ("queued", None, None, None),
+        JobState::Leased { server, until } => {
+            ("leased", Some(server.to_string()), Some(millis(*until)), None)
+        }
+        JobState::Succeeded => ("succeeded", None, None, None),
+        JobState::Failed { reason } => ("failed", None, None, Some(reason.clone())),
+    };
+    sqlx::query(
+        "UPDATE jobs SET state = $2, holder = $3, lease_until = $4, reason = $5, attempts = $6, renewals = $7 \
+         WHERE id = $1",
+    )
+    .bind(job.id.as_str())
+    .bind(state)
+    .bind(holder)
+    .bind(until)
+    .bind(reason)
+    .bind(number(job.lease.attempts))
+    .bind(number(job.lease.renewals))
+    .execute(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
+impl PgStores {
+    /// Locks one job's row, applies `change` to it and writes it back, all in one transaction.
+    async fn change(
+        &self,
+        id: &JobId,
+        change: impl FnOnce(&mut Job) -> Result<(), JobQueueError>,
+    ) -> Result<Job, JobQueueError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let row = sqlx::query(concat!("SELECT ", columns!(), " FROM jobs WHERE id = $1 FOR UPDATE"))
+            .bind(id.as_str())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(unavailable)?
+            .ok_or_else(|| JobQueueError::UnknownJob(id.clone()))?;
+        let mut found = read_job(&row)?;
+        change(&mut found)?;
+        write(&mut tx, &found).await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(found)
+    }
+}
+
+impl JobQueue for PgStores {
+    async fn enqueue(&self, job: Job) -> Result<Job, JobQueueError> {
+        let key = job.kind.idempotency_key();
+        let JobKind::Build { project, revision, repo, branch, commit } = &job.kind;
+        sqlx::query(
+            "INSERT INTO jobs (id, work_key, kind, project, revision, repo, branch, commit_sha, state, attempts, \
+             max_attempts, renewals, max_renewals, created_at) \
+             VALUES ($1, $2, 'build', $3, $4, $5, $6, $7, 'queued', 0, $8, 0, $9, $10) ON CONFLICT (work_key) DO NOTHING",
+        )
+        .bind(job.id.as_str())
+        .bind(&key)
+        .bind(project.as_str())
+        .bind(revision.as_str())
+        .bind(repo.to_string())
+        .bind(branch)
+        .bind(commit)
+        .bind(number(job.lease.max_attempts))
+        .bind(number(job.lease.max_renewals))
+        .bind(millis(job.created_at))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let row = sqlx::query(concat!("SELECT ", columns!(), " FROM jobs WHERE work_key = $1"))
+            .bind(&key)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        read_job(&row)
+    }
+
+    async fn claim(
+        &self,
+        server: &ServerId,
+        now: Timestamp,
+        lease: Duration,
+    ) -> Result<Option<Job>, JobQueueError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let rows = sqlx::query(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM jobs WHERE state IN ('queued', 'leased') ORDER BY seq LIMIT 100 FOR UPDATE SKIP LOCKED"
+        ))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        for row in &rows {
+            let mut candidate = read_job(row)?;
+            if candidate.lease.claimable(now) {
+                candidate.lease.claim(server, now, lease)?;
+                write(&mut tx, &candidate).await?;
+                tx.commit().await.map_err(unavailable)?;
+                return Ok(Some(candidate));
+            }
+        }
+        tx.commit().await.map_err(unavailable)?;
+        Ok(None)
+    }
+
+    async fn renew(
+        &self,
+        id: &JobId,
+        server: &ServerId,
+        now: Timestamp,
+        lease: Duration,
+    ) -> Result<(), JobQueueError> {
+        self.change(id, |job| Ok(job.lease.renew(server, now, lease)?)).await.map(|_| ())
+    }
+
+    async fn finish(
+        &self,
+        id: &JobId,
+        server: &ServerId,
+        now: Timestamp,
+        outcome: Result<(), String>,
+    ) -> Result<Job, JobQueueError> {
+        self.change(id, |job| Ok(job.lease.finish(server, now, outcome)?)).await
+    }
+
+    async fn expire(&self, now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let rows = sqlx::query(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM jobs WHERE state = 'leased' AND lease_until <= $1 ORDER BY seq FOR UPDATE SKIP LOCKED"
+        ))
+        .bind(millis(now))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let mut expired = Vec::new();
+        for row in &rows {
+            let mut candidate = read_job(row)?;
+            if candidate.lease.expire(now) {
+                write(&mut tx, &candidate).await?;
+                expired.push(candidate);
+            }
+        }
+        tx.commit().await.map_err(unavailable)?;
+        Ok(expired)
+    }
+
+    async fn get(&self, id: &JobId) -> Result<Option<Job>, JobQueueError> {
+        let row = sqlx::query(concat!("SELECT ", columns!(), " FROM jobs WHERE id = $1"))
+            .bind(id.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        row.as_ref().map(read_job).transpose()
+    }
+}

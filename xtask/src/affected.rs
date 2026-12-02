@@ -18,8 +18,20 @@ const READ_BY: [(&str, &str); 2] = [("specs/tla/", "weft-domain"), ("specs/featu
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Scope {
     Everything,
+    /// Every package but this one (a laptop without what its tests need).
+    AllBut(&'static str),
     /// Only these packages (possibly none).
     Packages(BTreeSet<String>),
+}
+
+impl Scope {
+    /// The same scope without `name`.
+    pub(crate) fn without(&self, name: &'static str) -> Self {
+        match self {
+            Self::Everything | Self::AllBut(_) => Self::AllBut(name),
+            Self::Packages(names) => Self::Packages(names.iter().filter(|n| *n != name).cloned().collect()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

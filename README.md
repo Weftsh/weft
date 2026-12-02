@@ -35,7 +35,8 @@ SSH is used once to install the agent, then only for OS upgrades and break-glass
 ## Try it
 
 Everything runs on one machine: the control plane, an agent that builds deploys, and the router that serves
-them (plain HTTP for now: TLS and DNS come next).
+them (plain HTTP for now: TLS and DNS come next). The control plane keeps its data in memory unless you set
+`WEFT_DATABASE_URL` to a Postgres database, which it migrates at start.
 
 ```sh
 export WEFT_TOKEN=$(openssl rand -hex 32) WEFT_AGENT_TOKEN=$(openssl rand -hex 32)
@@ -60,8 +61,9 @@ Every command takes `--json`, and exit codes say what happened: 0 success, 2 usa
 cargo xtask gates   # every gate CI runs
 ```
 
-You need Rust (rustup installs the version pinned in `rust-toolchain.toml`), and for the full set of gates `cargo-nextest`, `cargo-deny` and Java 11+ (for the
-TLA+ model checker). `CLAUDE.md` is the working guide for people and agents: architecture, the development
+You need Rust (rustup installs the version pinned in `rust-toolchain.toml`), and for the full set of gates
+`cargo-nextest`, `cargo-deny`, Java 11+ (for the TLA+ model checker) and Postgres (the gates start a throwaway
+server for the Postgres adapter's tests). `CLAUDE.md` is the working guide for people and agents: architecture, the development
 flow, testing standards and the gates.
 
 ## License

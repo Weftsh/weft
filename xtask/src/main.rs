@@ -6,6 +6,7 @@ mod architecture;
 mod gates;
 mod map;
 mod metadata;
+mod postgres;
 mod scan;
 
 use std::path::{Path, PathBuf};

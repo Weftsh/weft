@@ -55,25 +55,24 @@ pub async fn lists_only_the_teams_projects_sorted_by_name(store: &impl ProjectSt
 
 #[macro_export]
 macro_rules! project_store_contract {
+    (async $make:expr, $run:path) => {
+        mod project_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(project_store; async $make, $run; finds_a_project_it_created,
+                refuses_a_second_project_with_the_same_name_in_a_team,
+                lets_two_teams_use_the_same_name,
+                lists_only_the_teams_projects_sorted_by_name);
+        }
+    };
     ($make:expr) => {
         mod project_store_contract {
             #[allow(unused_imports)]
             use super::*;
-            $crate::project_store_contract!(@cases $make;
-                finds_a_project_it_created,
+            $crate::__contract_cases!(project_store; sync $make; finds_a_project_it_created,
                 refuses_a_second_project_with_the_same_name_in_a_team,
                 lets_two_teams_use_the_same_name,
-                lists_only_the_teams_projects_sorted_by_name
-            );
+                lists_only_the_teams_projects_sorted_by_name);
         }
-    };
-    (@cases $make:expr; $($case:ident),+) => {
-        $(
-            #[test]
-            fn $case() {
-                let (store, _guard) = $make;
-                $crate::block_on($crate::project_store::$case(&store));
-            }
-        )+
     };
 }

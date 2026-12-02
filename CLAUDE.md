@@ -20,15 +20,18 @@ cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11
 cargo nextest run -p weft-domain    # one crate's tests
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
 git config core.hooksPath .githooks # once per clone: runs `cargo xtask pre-commit` before each commit
-WEFT_TOKEN=$(openssl rand -hex 32) cargo run -p weft-control-plane   # the API on 127.0.0.1:4700
+WEFT_TOKEN=$(openssl rand -hex 32) cargo run -p weft-control-plane   # the API on 127.0.0.1:4700, data in memory
+WEFT_DATABASE_URL=postgres://weft@127.0.0.1/weft ...                 # the same, data in Postgres (migrates at start)
 cargo run -p weft-cli -- projects list         # the CLI against it (needs the same WEFT_TOKEN)
 WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_dev WEFT_AGENT_TOKEN=... WEFT_DATA_DIR=/tmp/weft \
   cargo run -p weft-agent                      # an agent that claims and runs builds (WEFT_GIT_BASE=file://... for local repos)
 WEFT_DATA_DIR=/tmp/weft cargo run -p weft-router   # serves the agent's builds on 127.0.0.1:8080 (send a Host header)
 ```
 
-Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, Java 11+ for TLC. A
-local `gates` run skips a gate whose tool is missing and says so; CI never skips.
+Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, Java 11+ for TLC,
+and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
+for them on its own (decision 0004). A local `gates` run skips a gate or crate whose tool is missing and says
+so; CI never skips.
 
 ## Rules for agents working here
 
@@ -92,6 +95,12 @@ down gets paid for again.
   The runner now starts the shell with `exec 2>&1`, so both share one pipe in the order they were written.
 - The cloud sandbox's GitHub proxy refuses repository settings (default branch, Actions settings). Ask the
   maintainer to change them.
+- sqlx 0.9 refuses a query built at run time ("dynamic SQL strings should be audited", `SqlSafeStr` not
+  implemented for `&String`). Keep queries literal: shared column lists are a `columns!()` macro joined with
+  `concat!`. Wrap a string in `sqlx::AssertSqlSafe` only when nothing from outside can reach it, and say so.
+- Postgres will not run as root, and the `postgres` user cannot reach the session's scratchpad. The xtask
+  launcher runs `initdb` and `pg_ctl` through `runuser -u postgres` when it is root, in a directory under the
+  system temp dir that it hands to `postgres`.
 
 ## Map
 
@@ -100,13 +109,14 @@ down gets paid for again.
 | --- | --- | --- | --- |
 | `bins/agent` (`weft-agent`) | bin | The agent on each customer server: dials out to the control plane, claims build jobs under leases and runs them | `weft-adapter-config-procfile`, `weft-adapter-config-vercel`, `weft-adapter-fs`, `weft-adapter-git`, `weft-adapter-process`, `weft-application`, `weft-contracts`, `weft-domain`, `weft-ports` |
 | `bins/cli` (`weft-cli`) | bin | The `weft` command: every API operation as a command, `--json` on all of them, exit codes a script can branch on | `weft-contracts` |
-| `bins/control-plane` (`weft-control-plane`) | bin | The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents). Never runs customer code | `weft-adapter-fakes`, `weft-adapter-system`, `weft-application`, `weft-contracts`, `weft-domain`, `weft-ports` |
+| `bins/control-plane` (`weft-control-plane`) | bin | The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents). Never runs customer code | `weft-adapter-fakes`, `weft-adapter-postgres`, `weft-adapter-system`, `weft-application`, `weft-contracts`, `weft-domain`, `weft-ports` |
 | `bins/router` (`weft-router`) | bin | The edge on each customer server: maps hostnames to builds and serves them with the deploy's own redirects, rewrites and headers | `weft-contracts`, `weft-domain` |
 | `crates/adapters/config-procfile` (`weft-adapter-config-procfile`) | adapter | ConfigSource for a Procfile: web and worker processes, and the release phase | `weft-domain`, `weft-ports` |
 | `crates/adapters/config-vercel` (`weft-adapter-config-vercel`) | adapter | ConfigSource for vercel.json: honoured key by key, every key it does not apply listed as a warning | `weft-domain`, `weft-ports` |
 | `crates/adapters/fakes` (`weft-adapter-fakes`) | fake | In-memory fakes for every port: what tests and local runs use in place of the outside world | `weft-domain`, `weft-ports` |
 | `crates/adapters/fs` (`weft-adapter-fs`) | adapter | Local disk: ObjectStore for servers with no bucket (atomic, fsynced writes), and RepoFiles over a checkout | `weft-domain`, `weft-ports` |
 | `crates/adapters/git` (`weft-adapter-git`) | adapter | Source over the git command line: a shallow clone of a branch, or exactly one commit | `weft-domain`, `weft-ports` |
+| `crates/adapters/postgres` (`weft-adapter-postgres`) | adapter | The control plane's stores on Postgres: projects, deployments and aliases (compare-and-set), the job queue (row locks), servers; with its migrations | `weft-domain`, `weft-ports` |
 | `crates/adapters/process` (`weft-adapter-process`) | adapter | CommandRunner over `sh -c`: a build's commands, with a time limit and the tail of their output | `weft-ports` |
 | `crates/adapters/system` (`weft-adapter-system`) | adapter | Clock and Ids from the operating system: the wall clock, and ids from OS randomness | `weft-domain`, `weft-ports` |
 | `crates/application` (`weft-application`) | application | Use cases over the domain and ports: projects, deployments (promote, rollback), builds leased to agents and run on servers, which deploy configuration wins, checking storage credentials | `weft-domain`, `weft-ports` |
@@ -214,12 +224,14 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Spec conformance | Code transition tables equal the model's | Tests in `domain` that read `specs/tla` | Every CI run |
 | Unit | One module's logic | `#[cfg(test)]` beside the code | Every CI run |
 | Property | Invariants over generated inputs (parsing, state machines, placement) | `proptest` beside the code | Every CI run |
-| Contract | Every adapter of a port behaves the same | Suites in `crates/testkit`, run once per adapter | Fakes every run; real vendors on demand |
+| Contract | Every adapter of a port behaves the same | Suites in `crates/testkit`, run once per adapter | Fakes and Postgres every affected run; other real vendors on demand |
 | Behaviour | A user promise holds | `specs/features/*.feature`, steps in `crates/features` (cucumber-rs; Playwright for UI) | Every CI run that can affect them, against the real control plane and CLI with fakes behind them |
 | Integration | SSH install → agent → build → route → freeze → wake on real VMs | VM matrix | On demand, then before release |
 
 - **Test through the public interface**: a crate's `lib.rs` exports, an HTTP route, the CLI.
 - **No vendor in a test.** Use the fakes. Real S3, SSH and cloud APIs run only in the on-demand contract job.
+  Postgres is the one exception (decision 0004): its adapter runs the same contracts on a throwaway local
+  server, because the guarantees the models need are its locks.
 - **A new adapter passes the port's contract unchanged**: one line, `weft_testkit::object_store_contract!(make())`,
   generates a `#[test]` per case. If the contract must change, it changes for every
   adapter in the same commit.
@@ -239,7 +251,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | rustfmt | Yes | Yes |
 | Architecture (dependencies, and no I/O calls in pure layers), file sizes, crate map, secret scan (`cargo xtask check`) | Yes | Yes |
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |
-| Unit, property, contract (fakes), conformance tests (nextest) | | Affected crates |
+| Unit, property, contract (fakes, and Postgres on a throwaway server), conformance tests (nextest) | | Affected crates |
 | Cucumber features in `specs/features` (one nextest test in `weft-features`) | | When a scenario or anything the runner uses changed |
 | cargo-deny: licences, advisories, bans, sources | | When a manifest changed |
 | TLA+ model check, including every `must-fail` config breaking | | When a spec changed |

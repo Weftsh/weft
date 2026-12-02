@@ -55,6 +55,28 @@ impl ProductionAlias {
         Self { current: None, previous: Vec::new(), keep, version: 0 }
     }
 
+    /// An alias as a store kept it. `previous` is oldest first and is trimmed to `keep`.
+    pub fn from_parts(
+        current: Option<RevisionId>,
+        mut previous: Vec<RevisionId>,
+        keep: usize,
+        version: u64,
+    ) -> Self {
+        let excess = previous.len().saturating_sub(keep);
+        previous.drain(..excess);
+        Self { current, previous, keep, version }
+    }
+
+    /// The revisions production served before, oldest first.
+    pub fn previous(&self) -> &[RevisionId] {
+        &self.previous
+    }
+
+    /// How many earlier revisions it keeps.
+    pub const fn keep(&self) -> usize {
+        self.keep
+    }
+
     /// Whether `revision`'s image must be kept: production serves it, or a rollback could return to it.
     pub fn retains(&self, revision: &RevisionId) -> bool {
         self.current.as_ref() == Some(revision) || self.previous.contains(revision)

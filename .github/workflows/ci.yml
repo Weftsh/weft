@@ -7,7 +7,8 @@ name: CI
 #   depends on them, TLC only when a spec changed, cargo-deny only when a manifest changed. A change to a
 #   global input (toolchain, lockfile, workspace config, this workflow, xtask) or an unknown base runs
 #   everything;
-# - the pinned toolchain, dependencies, tools and the TLC jar come from caches saved by main.
+# - the pinned toolchain, dependencies, tools and the TLC jar come from caches saved by main;
+# - the Postgres adapter's tests get a throwaway Postgres from the runner's own binaries (decision 0004).
 
 on:
   push:

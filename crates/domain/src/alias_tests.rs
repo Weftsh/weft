@@ -69,6 +69,18 @@ fn keeps_only_as_much_history_as_it_was_told() {
     assert_eq!(alias.rollback(alias.version()), Err(AliasError::NothingToRollBackTo));
 }
 
+#[test]
+fn comes_back_whole_from_what_a_store_kept() {
+    let alias = promoted(&[1, 2, 3]);
+    let stored = ProductionAlias::from_parts(
+        alias.current().cloned(),
+        alias.previous().to_vec(),
+        alias.keep(),
+        alias.version(),
+    );
+    assert_eq!(stored, alias);
+}
+
 #[derive(Debug, Clone)]
 enum Op {
     Promote(u32, bool),

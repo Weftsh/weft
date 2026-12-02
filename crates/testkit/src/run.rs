@@ -41,3 +41,31 @@ impl Drop for TempDir {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+/// Expands one `#[test]` per contract case. Used by every `*_contract!` macro:
+/// `sync <(store, guard) expr>` for stores that need no reactor, or
+/// `async <future of (store, guard)>, <runner>` for adapters that need a runtime (the runner drives a future to
+/// completion on one, and the store is built inside it, on the runtime it will use).
+#[macro_export]
+macro_rules! __contract_cases {
+    ($module:ident; sync $make:expr; $($case:ident),+) => {
+        $(
+            #[test]
+            fn $case() {
+                let (store, _guard) = $make;
+                $crate::block_on($crate::$module::$case(&store));
+            }
+        )+
+    };
+    ($module:ident; async $make:expr, $run:path; $($case:ident),+) => {
+        $(
+            #[test]
+            fn $case() {
+                $run(async {
+                    let (store, _guard) = $make.await;
+                    $crate::$module::$case(&store).await;
+                });
+            }
+        )+
+    };
+}

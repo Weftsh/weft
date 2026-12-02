@@ -73,26 +73,26 @@ pub async fn keeps_each_projects_alias_apart(store: &impl DeploymentStore) {
 
 #[macro_export]
 macro_rules! deployment_store_contract {
+    (async $make:expr, $run:path) => {
+        mod deployment_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(deployment_store; async $make, $run; lists_a_projects_revisions_newest_first,
+                records_how_a_build_finished,
+                starts_every_project_with_an_empty_alias,
+                saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
+                keeps_each_projects_alias_apart);
+        }
+    };
     ($make:expr) => {
         mod deployment_store_contract {
             #[allow(unused_imports)]
             use super::*;
-            $crate::deployment_store_contract!(@cases $make;
-                lists_a_projects_revisions_newest_first,
+            $crate::__contract_cases!(deployment_store; sync $make; lists_a_projects_revisions_newest_first,
                 records_how_a_build_finished,
                 starts_every_project_with_an_empty_alias,
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
-                keeps_each_projects_alias_apart
-            );
+                keeps_each_projects_alias_apart);
         }
-    };
-    (@cases $make:expr; $($case:ident),+) => {
-        $(
-            #[test]
-            fn $case() {
-                let (store, _guard) = $make;
-                $crate::block_on($crate::deployment_store::$case(&store));
-            }
-        )+
     };
 }

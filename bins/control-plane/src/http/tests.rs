@@ -24,6 +24,7 @@ fn state() -> State {
         previews_domain: "preview.test".to_owned(),
         token: TOKEN.to_owned(),
         agent_token: Some(AGENT_TOKEN.to_owned()),
+        database_url: None,
     };
     let stores = (
         MemoryProjects::default(),

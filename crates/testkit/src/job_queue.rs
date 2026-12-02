@@ -86,26 +86,26 @@ pub async fn fails_jobs_whose_last_attempt_ran_out(queue: &impl JobQueue) {
 
 #[macro_export]
 macro_rules! job_queue_contract {
+    (async $make:expr, $run:path) => {
+        mod job_queue_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(job_queue; async $make, $run; enqueues_the_same_work_once,
+                hands_out_the_oldest_job_and_each_job_to_one_server,
+                gives_an_expired_lease_to_another_server_and_refuses_the_first,
+                renews_only_for_the_holder,
+                fails_jobs_whose_last_attempt_ran_out);
+        }
+    };
     ($make:expr) => {
         mod job_queue_contract {
             #[allow(unused_imports)]
             use super::*;
-            $crate::job_queue_contract!(@cases $make;
-                enqueues_the_same_work_once,
+            $crate::__contract_cases!(job_queue; sync $make; enqueues_the_same_work_once,
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
                 renews_only_for_the_holder,
-                fails_jobs_whose_last_attempt_ran_out
-            );
+                fails_jobs_whose_last_attempt_ran_out);
         }
-    };
-    (@cases $make:expr; $($case:ident),+) => {
-        $(
-            #[test]
-            fn $case() {
-                let (queue, _guard) = $make;
-                $crate::block_on($crate::job_queue::$case(&queue));
-            }
-        )+
     };
 }

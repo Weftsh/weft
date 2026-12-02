@@ -32,24 +32,22 @@ pub async fn lists_servers_by_id(store: &impl ServerStore) {
 
 #[macro_export]
 macro_rules! server_store_contract {
+    (async $make:expr, $run:path) => {
+        mod server_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(server_store; async $make, $run; adds_a_new_server_on_its_first_call,
+                keeps_the_first_contact_and_updates_the_rest,
+                lists_servers_by_id);
+        }
+    };
     ($make:expr) => {
         mod server_store_contract {
             #[allow(unused_imports)]
             use super::*;
-            $crate::server_store_contract!(@cases $make;
-                adds_a_new_server_on_its_first_call,
+            $crate::__contract_cases!(server_store; sync $make; adds_a_new_server_on_its_first_call,
                 keeps_the_first_contact_and_updates_the_rest,
-                lists_servers_by_id
-            );
+                lists_servers_by_id);
         }
-    };
-    (@cases $make:expr; $($case:ident),+) => {
-        $(
-            #[test]
-            fn $case() {
-                let (store, _guard) = $make;
-                $crate::block_on($crate::server_store::$case(&store));
-            }
-        )+
     };
 }

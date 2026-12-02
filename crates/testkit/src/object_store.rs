@@ -73,28 +73,30 @@ pub async fn round_trips_empty_and_large_objects(store: &impl ObjectStore) {
 /// One `#[test]` per contract case, each on a fresh store.
 #[macro_export]
 macro_rules! object_store_contract {
-    ($make:expr) => {
+    (async $make:expr, $run:path) => {
         mod object_store_contract {
             #[allow(unused_imports)]
             use super::*;
-            $crate::object_store_contract!(@cases $make;
-                returns_what_was_put,
+            $crate::__contract_cases!(object_store; async $make, $run; returns_what_was_put,
                 reads_a_missing_key_as_none,
                 replaces_an_object_on_a_second_put,
                 deletes_and_treats_a_missing_delete_as_done,
                 lists_keys_under_a_prefix_in_order,
                 keeps_a_key_and_keys_beneath_it_apart,
-                round_trips_empty_and_large_objects
-            );
+                round_trips_empty_and_large_objects);
         }
     };
-    (@cases $make:expr; $($case:ident),+) => {
-        $(
-            #[test]
-            fn $case() {
-                let (store, _guard) = $make;
-                $crate::block_on($crate::object_store::$case(&store));
-            }
-        )+
+    ($make:expr) => {
+        mod object_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(object_store; sync $make; returns_what_was_put,
+                reads_a_missing_key_as_none,
+                replaces_an_object_on_a_second_put,
+                deletes_and_treats_a_missing_delete_as_done,
+                lists_keys_under_a_prefix_in_order,
+                keeps_a_key_and_keys_beneath_it_apart,
+                round_trips_empty_and_large_objects);
+        }
     };
 }

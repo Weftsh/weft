@@ -1,0 +1,169 @@
+//! A throwaway Postgres for the tests of `weft-adapter-postgres`: started only when that crate's tests run,
+//! on a free port, in a temporary directory, with durability off (it lives for one run), and stopped and
+//! deleted when the run ends, red or green.
+
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::Result;
+
+/// The crate whose tests need a database.
+pub(crate) const CRATE: &str = "weft-adapter-postgres";
+/// Where those tests look for it.
+pub(crate) const URL_VAR: &str = "WEFT_TEST_DATABASE_URL";
+
+pub(crate) struct Throwaway {
+    bin: PathBuf,
+    dir: PathBuf,
+    as_postgres: bool,
+    pub(crate) url: String,
+}
+
+impl Throwaway {
+    /// Starts one, or says why it cannot (no Postgres installed).
+    pub(crate) fn start() -> Result<Self> {
+        let bin =
+            binaries().ok_or("no Postgres here: install it (initdb and pg_ctl), or set WEFT_POSTGRES_BIN")?;
+        // Postgres refuses to run as root, so a root shell (a container, a sandbox) runs it as `postgres`.
+        let as_postgres = is_root();
+        let dir = std::env::temp_dir().join(format!("weft-postgres-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        std::fs::create_dir_all(&dir)?;
+        if as_postgres {
+            check(Command::new("chown").arg("postgres").arg(&dir), "chown")?;
+        }
+        let port = free_port()?;
+        let this = Self { bin, dir, as_postgres, url: format!("postgres://weft@127.0.0.1:{port}/postgres") };
+        let data = this.dir.join("data");
+        let initdb = this.tool("initdb");
+        this.run(
+            &initdb,
+            &[
+                "-D".as_ref(),
+                data.as_os_str(),
+                "-U".as_ref(),
+                "weft".as_ref(),
+                "--auth=trust".as_ref(),
+                "-E".as_ref(),
+                "UTF8".as_ref(),
+                "--no-sync".as_ref(),
+                "--no-instructions".as_ref(),
+            ],
+        )?;
+        let options = format!(
+            "-p {port} -k {} -c listen_addresses=127.0.0.1 -c max_connections=300 -c fsync=off \
+             -c synchronous_commit=off -c full_page_writes=off",
+            this.dir.display()
+        );
+        let log = this.dir.join("log");
+        let pg_ctl = this.tool("pg_ctl");
+        this.run(
+            &pg_ctl,
+            &[
+                "-D".as_ref(),
+                data.as_os_str(),
+                "-o".as_ref(),
+                options.as_ref(),
+                "-l".as_ref(),
+                log.as_os_str(),
+                "-w".as_ref(),
+                "-s".as_ref(),
+                "start".as_ref(),
+            ],
+        )
+        .map_err(|e| format!("{e}; the server's log is {}", log.display()))?;
+        Ok(this)
+    }
+
+    fn tool(&self, name: &str) -> PathBuf {
+        self.bin.join(name)
+    }
+
+    fn run(&self, program: &Path, args: &[&std::ffi::OsStr]) -> Result {
+        let mut command = if self.as_postgres {
+            let mut c = Command::new("runuser");
+            c.args(["-u", "postgres", "--"]).arg(program);
+            c
+        } else {
+            Command::new(program)
+        };
+        command.args(args).current_dir(&self.dir);
+        check(&mut command, &program.display().to_string())
+    }
+}
+
+impl Drop for Throwaway {
+    fn drop(&mut self) {
+        let data = self.dir.join("data");
+        let pg_ctl = self.tool("pg_ctl");
+        let stopped = self.run(
+            &pg_ctl,
+            &[
+                "-D".as_ref(),
+                data.as_os_str(),
+                "-m".as_ref(),
+                "immediate".as_ref(),
+                "-s".as_ref(),
+                "stop".as_ref(),
+            ],
+        );
+        if let Err(error) = stopped {
+            eprintln!("  could not stop the test Postgres: {error}");
+        }
+        if let Err(error) = std::fs::remove_dir_all(&self.dir) {
+            eprintln!("  could not remove {}: {error}", self.dir.display());
+        }
+    }
+}
+
+/// The directory holding `initdb` and `pg_ctl`: `WEFT_POSTGRES_BIN`, then the newest Debian or Ubuntu
+/// install (as on GitHub's runners), then whatever is on `PATH`.
+fn binaries() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("WEFT_POSTGRES_BIN") {
+        return Some(PathBuf::from(dir));
+    }
+    let mut versions: Vec<(u32, PathBuf)> = std::fs::read_dir("/usr/lib/postgresql")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let version = entry.file_name().to_str()?.parse().ok()?;
+            let bin = entry.path().join("bin");
+            bin.join("initdb").exists().then_some((version, bin))
+        })
+        .collect();
+    versions.sort();
+    if let Some((_, bin)) = versions.pop() {
+        return Some(bin);
+    }
+    let found = Command::new("sh").args(["-c", "command -v initdb"]).output().ok()?;
+    let path = String::from_utf8(found.stdout).ok()?;
+    Path::new(path.trim()).parent().filter(|_| found.status.success()).map(Path::to_path_buf)
+}
+
+fn is_root() -> bool {
+    Command::new("id").arg("-u").output().is_ok_and(|out| out.stdout.trim_ascii() == b"0")
+}
+
+/// A port nothing is listening on. Another process could take it before Postgres does; then the start
+/// fails and says so, which is rare enough not to retry.
+fn free_port() -> Result<u16> {
+    Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
+}
+
+fn check(command: &mut Command, name: &str) -> Result {
+    let output = command.output()?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "{name} failed ({}): {}{}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+    .into())
+}
