@@ -3,7 +3,9 @@ Feature: Servers scale with load
   fill the ones there are, and says what it did and why in the activity log. A dry run only says what it
   would do. A server Weft made that runs no apps is drained and destroyed once the load is low; one that runs
   apps is kept, since apps cannot move between servers yet. Servers the team connected itself are never
-  removed (decision 0025).
+  removed (decision 0025). A server whose agent never calls in is given up on and destroyed, and a server
+  whose creation went unanswered is found by asking the cloud, so none is billed unseen or made twice
+  (decision 0038).
 
   Background:
     Given the control plane is running
@@ -66,3 +68,34 @@ Feature: Servers scale with load
     When I try to destroy the server Weft made
     Then the command fails with exit code 6
     And it says "Weft cannot move apps between servers yet"
+
+  Scenario: A server whose agent never calls in is given up on and destroyed, and scaling carries on
+    Given a server with 4096 MB is connected
+    And the server took its next job
+    And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    When 16 minutes pass
+    And the autoscaler looks at the pool
+    And the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "gave up on srv_"
+    And it prints "never called in within 15 minutes"
+    And it prints "destroyed srv_"
+    And the cloud holds no servers of Weft's
+
+  Scenario: A server made while the cloud's answer was lost is found, and never made twice
+    Given a server with 4096 MB is connected
+    And the server took its next job
+    And I ran `weft clouds connect hetzner --region fra1 --max-servers 1` with the hetzner token "provider-token"
+    And the cloud will make the next server but lose its answer
+    When I run `weft servers create hetzner`
+    Then the command fails with exit code 7 saying "may have been made: it keeps its place under the limit"
+    When I run `weft servers create hetzner`
+    Then it says "at its limit of 1"
+    And the cloud holds 1 server of Weft's
+    When 11 minutes pass
+    And the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "found srv_"
+    And the cloud holds 1 server of Weft's
+

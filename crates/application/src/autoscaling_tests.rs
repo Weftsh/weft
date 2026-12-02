@@ -240,3 +240,36 @@ fn removes_by_hand_only_a_server_on_which_no_app_is_placed() {
     block_on(world.autoscaling().remove(&world.cloud, &idle)).unwrap();
     assert_eq!((world.machines(), world.standing(&idle.id)), (1, Standing::Retired));
 }
+
+/// `specs/tla/ServerLifecycle.tla`, `must-fail-nodeadline`: a machine whose first boot never calls in.
+#[test]
+fn gives_up_on_a_server_whose_agent_never_calls_in_then_destroys_it() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let clouds = Clouds { store: &world.clouds, sealer: &world.sealer, ids: &world.ids, clock: &world.clock };
+    let (made, _) = block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &RELEASE)).unwrap();
+    assert_eq!(world.tick(), None, "booting: the autoscaler waits for it");
+    world.clock.advance(weft_domain::BOOT_DEADLINE);
+    let given_up = world.tick().expect("it acts");
+    assert_eq!(given_up.what, format!("gave up on {}", made.id));
+    assert!(given_up.why.contains("never called in within 15 minutes"), "{given_up:?}");
+    assert_eq!(world.standing(&made.id), Standing::Retired);
+    let destroyed = world.tick().expect("it acts");
+    assert_eq!(destroyed.what, format!("destroyed {} in hetzner", made.id));
+    assert_eq!(world.machines(), 0);
+    assert!(
+        block_on(world.clouds.servers()).unwrap().is_empty(),
+        "and nothing holds the autoscaler any more"
+    );
+}
+
+#[test]
+fn keeps_a_server_whose_agent_calls_in_however_late() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let clouds = Clouds { store: &world.clouds, sealer: &world.sealer, ids: &world.ids, clock: &world.clock };
+    let (made, _) = block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &RELEASE)).unwrap();
+    world.clock.advance(weft_domain::BOOT_DEADLINE);
+    block_on(world.servers.seen(&made.id, "0.1.0", Some(4096), world.clock.now())).unwrap();
+    let next = world.tick();
+    assert!(next.as_ref().is_none_or(|e| !e.what.starts_with("gave up")), "{next:?}");
+    assert_eq!(world.machines(), 1);
+}

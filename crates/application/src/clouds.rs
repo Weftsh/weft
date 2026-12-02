@@ -2,7 +2,7 @@
 //! script as its cloud-init, so it installs Weft on its first boot with no SSH, and its agent dials out as an
 //! SSH-installed one does. The account's token is checked when it is connected and kept sealed.
 
-use weft_domain::{CloudAccount, CloudKind, CloudServer, ScalingMode, ServerId};
+use weft_domain::{CloudAccount, CloudKind, CloudServer, ScalingMode, ServerId, machine_name, unsettled};
 use weft_ports::{
     Clock, CloudStore, CloudStoreError, ComputeProvider, Ids, Machine, NewMachine, ProviderError, Sealer,
 };
@@ -25,7 +25,7 @@ pub enum CloudError {
     #[error("max servers must be a number from 1 to {LARGEST_LIMIT}, not `{0}`")]
     InvalidLimit(String),
     #[error(
-        "{kind} already runs {limit} servers for Weft, its limit: raise it with `weft clouds connect {kind} \
+        "{kind} is at its limit of {limit} for the servers Weft runs there: raise it with `weft clouds connect {kind} \
          --max-servers <more>`"
     )]
     AtLimit { kind: &'static str, limit: u32 },
@@ -41,6 +41,11 @@ pub enum CloudError {
     TokenDoesNotOpen,
     #[error("cloud accounts are unavailable right now: {0}")]
     Unavailable(String),
+    #[error(
+        "{kind} did not answer in time ({detail}), so {server} may have been made: it keeps its place under the \
+         limit, and the autoscaler asks {kind} what it holds within 10 minutes. `weft activity` will say"
+    )]
+    Unanswered { kind: &'static str, server: String, detail: String },
 }
 
 impl From<CloudStoreError> for CloudError {
@@ -168,8 +173,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             releases: release.releases,
             version: release.version,
         })?;
-        // Host names take no underscores.
-        let name = format!("weft-{}", id.as_str().replace('_', "-"));
+        let name = machine_name(&id);
         let new = NewMachine {
             name: &name,
             region: &account.region,
@@ -191,6 +195,15 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         }
         let machine = match provider.create(&token, &new).await {
             Ok(machine) => machine,
+            // A lost answer may hide a machine that was made: the reservation stays, counting against the limit,
+            // until `settle` finds the machine or finds there is none (`specs/tla/ServerLifecycle.tla`).
+            Err(ProviderError::Unavailable(detail)) => {
+                return Err(CloudError::Unanswered {
+                    kind: kind.as_str(),
+                    server: reserved.id.to_string(),
+                    detail,
+                });
+            }
             Err(error) => {
                 self.store.forget(&reserved.id).await?;
                 return Err(error.into());
@@ -199,6 +212,43 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         let server = CloudServer { machine: machine.id.clone(), ..reserved };
         self.store.created(server.clone()).await?;
         Ok((server, machine))
+    }
+
+    /// Settles the reservations among `rows` whose provider answer never came, by listing the provider's machines:
+    /// one whose machine is there becomes that server; one whose machine is not there is freed. Tagged machines
+    /// with no reservation are left alone: another Weft may share the account. Says what it did, a line each.
+    pub async fn settle(
+        &self,
+        provider: &impl ComputeProvider,
+        kind: CloudKind,
+        rows: &[CloudServer],
+    ) -> Result<Vec<String>, CloudError> {
+        let now = self.clock.now();
+        let open: Vec<&CloudServer> = rows.iter().filter(|r| r.kind == kind && unsettled(r, now)).collect();
+        if open.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (_, token) = self.account(kind).await?;
+        let machines = provider.list(&token, CLOUD_TAG).await?;
+        let mut done = Vec::new();
+        for row in open {
+            let name = machine_name(&row.id);
+            match machines.iter().find(|m| m.name == name) {
+                Some(machine) => {
+                    self.store.created(CloudServer { machine: machine.id.clone(), ..row.clone() }).await?;
+                    done.push(format!(
+                        "found {}: {} made it, though its answer was lost",
+                        row.id,
+                        kind.as_str()
+                    ));
+                }
+                None => {
+                    self.store.forget(&row.id).await?;
+                    done.push(format!("freed {}'s place: {} never made it", row.id, kind.as_str()));
+                }
+            }
+        }
+        Ok(done)
     }
 
     /// The server Weft created as `id`, if it did.

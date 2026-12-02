@@ -24,6 +24,7 @@ pub mod projects;
 pub mod rebuilds;
 pub mod server_build;
 pub mod server_install;
+mod server_upkeep;
 pub mod servers;
 pub mod storage_check;
 

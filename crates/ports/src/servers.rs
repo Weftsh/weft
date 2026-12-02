@@ -29,6 +29,9 @@ pub enum ServerStoreError {
 ///   server from one standing to another only if it stands as `from` and, with `keep_one_active`, another
 ///   server stays active; `retire` moves a draining server on which no app is placed to retired. Each says
 ///   whether it did. An agent's call (`seen`) never changes a server's standing.
+/// - `bury` gives up on a server whose agent never called in (`specs/tla/ServerLifecycle.tla`): it writes a
+///   record for it, retired, only if there is none, and says whether it did. An agent that calls in first keeps
+///   its server; one that calls in after finds it retired, and nothing is placed on it.
 /// - `label` sets what a server takes (a new server takes everything), and says whether there was such a
 ///   server; an agent's call never changes its labels either.
 pub trait ServerStore: Send + Sync {
@@ -74,6 +77,12 @@ pub trait ServerStore: Send + Sync {
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn retire(&self, server: &ServerId) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn bury(
+        &self,
+        server: &ServerId,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn label(
         &self,

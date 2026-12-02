@@ -95,6 +95,9 @@ where
         // Its own entries only: people's changes share the log (decision 0029), and must not push its last
         // action out of sight of the cooldown.
         let recent = self.activity.recent_by(AUTOSCALER, 50).await?;
+        if let Some(note) = self.upkeep(provider, account.kind, &made, &records).await? {
+            return self.write(&recent, note).await;
+        }
         if let Some(note) = self.finish_retired(provider, &made, &records).await? {
             return self.write(&recent, note).await;
         }

@@ -94,7 +94,9 @@ room for, it adds a server there, within the limit. `weft activity` says what it
 figures, beside every change people made, under who made it (decision 0029). `weft clouds scaling hetzner dry-run` makes it only say what it would do (`off` leaves the account to
 you). When the load is low, a server Weft made that runs no apps is drained and then destroyed; one that runs
 apps is kept, since apps do not move between servers yet, and `weft servers destroy` refuses it too. Servers
-you connected yourself are never removed.
+you connected yourself are never removed. A server whose agent has not called in 15 minutes after it was made
+is given up on and destroyed, and a server whose creation went unanswered keeps its place under the limit until
+the provider is asked what it holds, so nothing is billed unseen or made twice (decision 0038).
 
 To deploy on every push, set `WEFT_GITHUB_WEBHOOK_SECRET` on the control plane and add a webhook to the
 repository on GitHub: payload URL `https://<control plane>/v1/webhooks/github`, content type

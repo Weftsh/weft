@@ -175,6 +175,21 @@ impl ServerStore for PgStores {
         crate::pool::retire(self, server).await
     }
 
+    /// One insert-if-absent: an agent's first call (`seen`, an upsert on the same key) and this cannot both
+    /// make the record; whichever comes second finds it there.
+    async fn bury(&self, server: &ServerId, now: Timestamp) -> Result<bool, ServerStoreError> {
+        let done = sqlx::query(
+            "INSERT INTO servers (id, agent_version, first_seen, last_seen, standing) \
+             VALUES ($1, '', $2, 0, 'retired') ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(server.as_str())
+        .bind(millis(now))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(done.rows_affected() == 1)
+    }
+
     async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {
         crate::pool::placements(self).await
     }

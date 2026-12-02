@@ -1,0 +1,57 @@
+# 0038: A server's whole life, modelled
+
+Date: 2026-12-02. Status: accepted.
+
+## Question
+
+The maintainer asked for server scaling and infrastructure to be treated as state machines, with TLA+ across
+the key workflows. The autoscaler's model (`Autoscaler.tla`) treats making a server as one step that always
+works. In the code it is four steps against two systems that can each fail on their own: a reservation under the
+account's limit, the provider's create call, recording the machine's id, and the machine's agent calling in. What
+happens between those steps?
+
+## What the model found
+
+`specs/tla/ServerLifecycle.tla` models every step, with the provider's answer lost (a timeout after it acted, or
+before), a control plane crashing between any two steps, a first boot that never calls in, and two control
+planes at once. Against the code as it was, it found three faults:
+
+- **A dead server held the autoscaler for ever.** While any server Weft made had not called in, the policy held
+  ("a server is booting"), and nothing ever gave up on one whose first boot failed. One bad boot stopped all
+  scaling, and the customer paid for the dead machine indefinitely (`must-fail-nodeadline`).
+- **A lost answer could pass the customer's limit.** On any error from the provider, the reservation was freed.
+  An answer lost after the provider had made the machine left a machine that counted for nothing, and the next
+  create made a second one over the limit (`must-fail-forget`).
+- **A crash between making the machine and recording it left a machine nobody managed**, billed and never
+  destroyed (`must-fail-noreconcile`).
+
+## Decision
+
+- **A server has phases, and a table says how it moves between them.** `crates/domain/src/server_phase.rs`
+  holds them as data: reserved, booting, active, draining, retired, gone. Its transition table equals the model's
+  `Transitions`, and a conformance test fails if they differ. The model also checks that every step it takes
+  between phases is in that table.
+- **Only a definite refusal frees a reservation.** When the provider's answer is lost, the reservation keeps its
+  place under the limit, and the person creating the server is told so.
+- **Every autoscaler pass settles reservations it has waited 10 minutes on**, by listing the provider's machines
+  by tag and name. A machine that is there becomes the server it is. A reservation with no machine is freed. A
+  tagged machine with no reservation is left alone: another Weft may share the account, and its servers are not
+  ours to remove.
+- **A server whose agent has not called in 15 minutes after creation is given up on** with a tombstone
+  (`ServerStore::bury`): a retired record, written only if no record exists. An agent that calls in first keeps
+  its server. One that calls in after finds itself retired, and nothing is placed on it. The next pass destroys
+  it, through the same path as any retired server. Destroying without the tombstone could remove a server that
+  had just called in and taken an app (`must-fail-unfenced`).
+
+## Why
+
+- These are the failures a customer pays for with no warning: machines they did not ask for, or a pool that
+  silently stops scaling.
+- The limits are generous on purpose. A create call takes seconds, and a first boot takes a few minutes.
+- Leaving unknown tagged machines alone costs at worst an orphan the customer can see in their cloud console.
+  Destroying another installation's server is not recoverable.
+
+## What this leaves for later
+
+- Telling the person, not only the activity log, when a server is given up on (the PRD's alerts).
+- Tags that name the installation, so its own orphans can be removed safely.

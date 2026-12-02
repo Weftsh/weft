@@ -116,3 +116,54 @@ fn keeps_how_an_account_is_scaled_when_it_is_connected_again() {
     let missing = block_on(world.clouds().set_scaling(CloudKind::Vultr, ScalingMode::Off));
     assert_eq!(missing, Err(CloudError::NotConnected("vultr")));
 }
+
+/// `specs/tla/ServerLifecycle.tla`, `must-fail-forget`: an answer lost after the provider made the machine.
+#[test]
+fn keeps_its_place_under_the_limit_when_the_providers_answer_is_lost() {
+    let world = world();
+    world.connect("1").unwrap();
+    world.cloud.lose_next_answer();
+    let lost = block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &RELEASE));
+    assert!(matches!(lost, Err(CloudError::Unanswered { .. })), "{lost:?}");
+    let again = block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &RELEASE));
+    assert!(
+        matches!(again, Err(CloudError::AtLimit { .. })),
+        "the machine may exist: no second one {again:?}"
+    );
+    assert_eq!(block_on(world.cloud.list("provider-token", "weft")).unwrap().len(), 1);
+}
+
+#[test]
+fn settles_a_lost_answer_by_asking_the_provider_what_it_holds() {
+    let world = world();
+    world.connect("2").unwrap();
+    world.cloud.lose_next_answer();
+    block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &RELEASE)).unwrap_err();
+    let rows = block_on(world.store.servers()).unwrap();
+    let early = block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, &rows)).unwrap();
+    assert!(early.is_empty(), "a create may still be on its way: {early:?}");
+    world.clock.advance(weft_domain::RESERVATION_SETTLES);
+    let done = block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, &rows)).unwrap();
+    assert!(done[0].starts_with("found srv_"), "{done:?}");
+    let machine = &block_on(world.cloud.list("provider-token", "weft")).unwrap()[0];
+    assert_eq!(block_on(world.store.servers()).unwrap()[0].machine, machine.id, "now it is the server it is");
+}
+
+#[test]
+fn frees_the_place_of_a_reservation_whose_machine_was_never_made() {
+    let world = world();
+    world.connect("1").unwrap();
+    // A control plane that stopped after reserving, before asking the provider.
+    let reserved = CloudServer {
+        id: ServerId::parse("srv_half").unwrap(),
+        kind: CloudKind::Hetzner,
+        machine: String::new(),
+        region: "fra1".to_owned(),
+        created_at: world.clock.now(),
+    };
+    assert!(block_on(world.store.reserve(reserved.clone(), 1)).unwrap());
+    world.clock.advance(weft_domain::RESERVATION_SETTLES);
+    let done = block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, &[reserved])).unwrap();
+    assert_eq!(done, ["freed srv_half's place: hetzner never made it"]);
+    assert!(block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &RELEASE)).is_ok());
+}

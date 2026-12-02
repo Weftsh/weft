@@ -140,6 +140,26 @@ pub async fn retires_only_a_draining_server_that_runs_no_apps(store: &impl Serve
     assert_eq!(standings, [Standing::Retired, Standing::Draining]);
 }
 
+/// Giving up on a server whose agent never called in: a retired record, only where there is none, which an agent
+/// calling in afterwards does not bring back to active.
+pub async fn buries_only_a_server_with_no_record(store: &impl ServerStore) {
+    seen(store, "srv_called").await;
+    let (called, quiet) = (server("srv_called"), server("srv_quiet"));
+    assert!(!store.bury(&called, Timestamp::from_millis(5_000)).await.unwrap(), "its agent called in first");
+    assert!(store.bury(&quiet, Timestamp::from_millis(5_000)).await.unwrap());
+    assert!(!store.bury(&quiet, Timestamp::from_millis(6_000)).await.unwrap(), "once");
+    store.seen(&quiet, "0.1.0", Some(2048), Timestamp::from_millis(7_000)).await.unwrap();
+    let standings: Vec<(String, Standing)> =
+        store.list().await.unwrap().iter().map(|r| (r.id.to_string(), r.standing)).collect();
+    assert_eq!(
+        standings,
+        [("srv_called".to_owned(), Standing::Active), ("srv_quiet".to_owned(), Standing::Retired)],
+        "a late call does not bring a buried server back"
+    );
+    let placed = store.place(placement("prj_1", EnvTarget::Production, "srv_quiet", 8)).await.unwrap();
+    assert_eq!(placed, None, "nothing is placed on it");
+}
+
 /// A server takes everything until it is labelled, and keeps its labels however often its agent calls.
 pub async fn keeps_a_servers_labels_through_its_agents_calls(store: &impl ServerStore) {
     seen(store, "srv_a").await;
@@ -166,6 +186,7 @@ macro_rules! server_store_contract {
                 places_nothing_on_a_server_that_does_not_stand_active,
                 drains_and_undrains_only_as_the_autoscaler_model_allows,
                 retires_only_a_draining_server_that_runs_no_apps,
+                buries_only_a_server_with_no_record,
                 keeps_a_servers_labels_through_its_agents_calls);
         }
     };
@@ -182,6 +203,7 @@ macro_rules! server_store_contract {
                 places_nothing_on_a_server_that_does_not_stand_active,
                 drains_and_undrains_only_as_the_autoscaler_model_allows,
                 retires_only_a_draining_server_that_runs_no_apps,
+                buries_only_a_server_with_no_record,
                 keeps_a_servers_labels_through_its_agents_calls);
         }
     };

@@ -77,6 +77,7 @@ impl From<CloudError> for Failure {
             CloudError::Provider(ProviderError::Unavailable(_))
             | CloudError::Unsafe(_)
             | CloudError::TokenDoesNotOpen
+            | CloudError::Unanswered { .. }
             | CloudError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())

@@ -109,6 +109,9 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     async fn retire(&self, s: &ServerId) -> Result<bool, ServerStoreError> {
         self.0.retire(s).await
     }
+    async fn bury(&self, s: &ServerId, now: Timestamp) -> Result<bool, ServerStoreError> {
+        self.0.bury(s, now).await
+    }
     async fn label(
         &self,
         s: &ServerId,

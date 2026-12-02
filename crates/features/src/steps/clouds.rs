@@ -57,6 +57,18 @@ async fn destroy_it(world: &mut Weft) {
     world.last = Some(outcome);
 }
 
+#[given("the cloud will make the next server but lose its answer")]
+fn the_cloud_loses_the_next_answer(world: &mut Weft) {
+    world.cloud.as_ref().expect("no cloud in this scenario").lose_next_answer();
+}
+
+#[then(regex = r"^the cloud holds (\d+) servers? of Weft's$")]
+async fn the_cloud_holds(world: &mut Weft, count: usize) {
+    use weft_ports::ComputeProvider;
+    let cloud = world.cloud.clone().unwrap();
+    assert_eq!(cloud.list("provider-token", "weft").await.unwrap().len(), count);
+}
+
 #[then("the cloud holds no servers of Weft's")]
 async fn none_left(world: &mut Weft) {
     use weft_ports::ComputeProvider;

@@ -239,6 +239,15 @@ async fn the_list_says(world: &mut Weft, text: String) {
     assert!(outcome.stdout.contains(&text), "{}", outcome.stdout);
 }
 
+#[when(regex = r"^(\d+) minutes pass$")]
+fn minutes_pass(world: &mut Weft, minutes: u64) {
+    world
+        .clock
+        .as_ref()
+        .expect("the control plane is not running")
+        .advance(Duration::from_secs(minutes * 60));
+}
+
 #[when("two minutes pass")]
 fn two_minutes_pass(world: &mut Weft) {
     world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(120));

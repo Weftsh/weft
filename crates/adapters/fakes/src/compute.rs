@@ -14,12 +14,25 @@ pub struct FakeCloud {
     /// By id: the server, its tag and its user data.
     machines: Mutex<BTreeMap<String, (Machine, String, String)>>,
     made: Mutex<u64>,
+    /// The next create makes its machine and then answers as if the provider could not be reached.
+    lose_next: Mutex<bool>,
 }
 
 impl FakeCloud {
     /// An account that `token` may use.
     pub fn for_token(token: &str) -> Self {
-        Self { token: token.to_owned(), machines: Mutex::default(), made: Mutex::new(0) }
+        Self {
+            token: token.to_owned(),
+            machines: Mutex::default(),
+            made: Mutex::new(0),
+            lose_next: Mutex::new(false),
+        }
+    }
+
+    /// The next server is made, but the answer saying so is lost, as when the call times out after the provider
+    /// has acted.
+    pub fn lose_next_answer(&self) {
+        *lock(&self.lose_next) = true;
     }
 
     /// What the server named `name` runs on its first boot.
@@ -49,6 +62,9 @@ impl ComputeProvider for FakeCloud {
         };
         let kept = (server.clone(), machine.tag.to_owned(), machine.user_data.to_owned());
         lock(&self.machines).insert(id, kept);
+        if std::mem::take(&mut *lock(&self.lose_next)) {
+            return Err(ProviderError::Unavailable("the request timed out".to_owned()));
+        }
         Ok(server)
     }
 
