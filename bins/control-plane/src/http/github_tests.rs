@@ -6,8 +6,8 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_fakes::{
-    ManualClock, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs, MemoryProjects,
-    MemoryServers, SequentialIds, TestMessageAuth, TestSealer,
+    ManualClock, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs,
+    MemoryProjects, MemoryServers, SequentialIds, TestMessageAuth, TestSealer,
 };
 use weft_application::NewProject;
 use weft_ports::MessageAuth;
@@ -37,6 +37,7 @@ async fn state() -> AppState<InMemory> {
         MemoryEnv::default(),
         MemoryLogs::default(),
         MemoryDomains::default(),
+        MemoryBypass::default(),
     );
     let state =
         AppState::new(stores, SequentialIds::default(), ManualClock::at(1), TestSealer::default(), &config)

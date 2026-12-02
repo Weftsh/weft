@@ -1,6 +1,7 @@
 //! The HTTP API: the routes in `weft_contracts::OPERATIONS`, behind a bearer token.
 
 mod agent;
+mod bypass;
 mod deployments;
 mod domains;
 mod env;
@@ -32,6 +33,8 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/env/{key}", put(env::set::<S>).delete(env::unset::<S>))
         .route("/v1/projects/{name}/env/values/{environment}", get(env::pull::<S>))
         .route("/v1/projects/{name}/logs", get(logs::get::<S>))
+        .route("/v1/projects/{name}/bypass-tokens", post(bypass::create::<S>).get(bypass::list::<S>))
+        .route("/v1/projects/{name}/bypass-tokens/{id}", axum::routing::delete(bypass::revoke::<S>))
         .route("/v1/projects/{name}/domains", post(domains::add::<S>).get(domains::list::<S>))
         .route("/v1/projects/{name}/domains/{domain}", axum::routing::delete(domains::remove::<S>))
         .route("/v1/servers", get(servers::list::<S>))

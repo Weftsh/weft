@@ -213,6 +213,43 @@ pub const OPERATIONS: &[Operation] = &[
         inputs: &[PROJECT, Input { name: "domain", summary: "The domain to remove", required: true }],
     },
     Operation {
+        id: "bypass.create",
+        method: Method::Post,
+        path: "/v1/projects/{name}/bypass-tokens",
+        cli: &["bypass", "create"],
+        mcp_tool: "create_bypass_token",
+        summary: "Make a token that opens a project's protected previews from CI, Playwright or an agent; shown once",
+        inputs: &[
+            PROJECT,
+            Input {
+                name: "scope",
+                summary: "previews (the default), or previews-and-production",
+                required: false,
+            },
+        ],
+    },
+    Operation {
+        id: "bypass.list",
+        method: Method::Get,
+        path: "/v1/projects/{name}/bypass-tokens",
+        cli: &["bypass", "list"],
+        mcp_tool: "list_bypass_tokens",
+        summary: "List a project's bypass tokens (their ids and scopes; tokens are never shown again)",
+        inputs: &[PROJECT],
+    },
+    Operation {
+        id: "bypass.revoke",
+        method: Method::Delete,
+        path: "/v1/projects/{name}/bypass-tokens/{id}",
+        cli: &["bypass", "revoke"],
+        mcp_tool: "revoke_bypass_token",
+        summary: "Revoke a bypass token; routers refuse it from their next refresh",
+        inputs: &[
+            PROJECT,
+            Input { name: "id", summary: "The token's id, from `weft bypass list`", required: true },
+        ],
+    },
+    Operation {
         id: "logs.get",
         method: Method::Get,
         path: "/v1/projects/{name}/logs",

@@ -10,12 +10,14 @@ use std::io::{BufRead, Write};
 
 use clap::Parser;
 use weft_contracts::{
-    AddDomain, ApiError, CreateProject, DeploymentView, DomainList, DomainRemoved, DomainView, EnvChanged,
-    EnvList, EnvValues, ErrorCode, LogView, ProjectView, ServerView, SetEnv, StartDeploy,
+    AddDomain, ApiError, BypassCreated, BypassList, BypassRevoked, CreateBypass, CreateProject,
+    DeploymentView, DomainList, DomainRemoved, DomainView, EnvChanged, EnvList, EnvValues, ErrorCode,
+    LogView, ProjectView, ServerView, SetEnv, StartDeploy,
 };
 
 pub use args::{
-    Cli, Command, DeploymentsCommand, DomainsCommand, EnvCommand, ProjectsCommand, ServersCommand,
+    BypassCommand, Cli, Command, DeploymentsCommand, DomainsCommand, EnvCommand, ProjectsCommand,
+    ServersCommand,
 };
 use client::{Client, segment};
 
@@ -81,6 +83,9 @@ pub(crate) enum Done {
     DomainAdded(String, DomainView),
     Domains(String, DomainList),
     DomainRemoved(String, DomainRemoved),
+    BypassCreated(String, BypassCreated),
+    BypassList(String, BypassList),
+    BypassRevoked(String, BypassRevoked),
 }
 
 fn connect(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Client, ApiError> {
@@ -122,6 +127,7 @@ fn execute(
     let client = connect(&cli, env)?;
     match cli.command {
         Command::Env(command) => execute_env(&client, command, input),
+        Command::Bypass(command) => execute_bypass(&client, command),
         Command::Domains(DomainsCommand::Add { project, domain }) => client
             .post(&format!("/v1/projects/{}/domains", segment(&project)), &AddDomain { domain })
             .map(|d| Done::DomainAdded(project, d)),
@@ -202,6 +208,20 @@ fn follow_logs(
         }
         after = Some(view.next);
         std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
+fn execute_bypass(client: &Client, command: BypassCommand) -> Result<Done, ApiError> {
+    match command {
+        BypassCommand::Create { project, scope } => client
+            .post(&format!("/v1/projects/{}/bypass-tokens", segment(&project)), &CreateBypass { scope })
+            .map(|created| Done::BypassCreated(project, created)),
+        BypassCommand::List { project } => client
+            .get(&format!("/v1/projects/{}/bypass-tokens", segment(&project)))
+            .map(|list| Done::BypassList(project, list)),
+        BypassCommand::Revoke { project, id } => client
+            .delete(&format!("/v1/projects/{}/bypass-tokens/{}", segment(&project), segment(&id)))
+            .map(|revoked| Done::BypassRevoked(project, revoked)),
     }
 }
 

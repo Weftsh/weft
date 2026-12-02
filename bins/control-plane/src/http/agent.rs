@@ -4,13 +4,14 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use weft_contracts::{
-    AgentHello, AssignedJob, Claimed, ErrorCode, HostRoute, Report, RouteEnvironment, RoutingTable,
+    AgentHello, AssignedJob, BypassDigest, Claimed, ErrorCode, HostRoute, Report, RouteEnvironment,
+    RoutingTable,
 };
 use weft_domain::{
     BranchLabel, EnvTarget, JobId, JobKind, RevisionStatus, ServerId, preview_host, production_host,
 };
 
-use weft_ports::DomainStore;
+use weft_ports::{BypassStore, DomainStore};
 
 use super::failure::Failure;
 use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
@@ -113,7 +114,19 @@ pub(super) async fn routes<S: Stores>(
             });
         }
     }
-    Ok(Json(RoutingTable { routes }))
+    let bypass = state
+        .bypass_tokens
+        .all()
+        .await
+        .map_err(unavailable)?
+        .into_iter()
+        .map(|(project, token)| BypassDigest {
+            project: project.to_string(),
+            digest: token.digest,
+            scope: token.scope.as_str().to_owned(),
+        })
+        .collect();
+    Ok(Json(RoutingTable { routes, bypass }))
 }
 
 /// The most warnings one build records.

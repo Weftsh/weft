@@ -3,6 +3,7 @@
 //! UI-only or CLI-only feature cannot land.
 
 pub mod agent;
+pub mod bypass;
 pub mod deployments;
 pub mod domains;
 pub mod env;
@@ -14,6 +15,10 @@ pub mod projects;
 pub use agent::{
     AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, Report, RouteEnvironment, RoutingTable,
     Upstreams, WEBHOOK_ROUTES, Work,
+};
+pub use bypass::{
+    BYPASS_COOKIE, BYPASS_HEADER, BypassCreated, BypassDigest, BypassList, BypassRevoked, BypassView,
+    CreateBypass, SET_BYPASS_COOKIE_HEADER,
 };
 pub use deployments::{DeploymentStatus, DeploymentView, Domains, StartDeploy};
 pub use domains::{AddDomain, DomainList, DomainRemoved, DomainView};

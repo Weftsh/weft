@@ -2,6 +2,7 @@
 //! that hold everywhere else are lifted here, and only here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+pub mod bypass_store;
 pub mod config_source;
 pub mod deployment_store;
 pub mod domain_store;
@@ -15,5 +16,6 @@ mod run;
 pub mod runtime;
 pub mod sealer;
 pub mod server_store;
+pub mod tokens;
 
 pub use run::{TempDir, block_on};

@@ -1,0 +1,66 @@
+use weft_domain::{BypassToken, ProjectId, TokenScope};
+use weft_ports::{BypassStore, BypassStoreError};
+
+use crate::{PgStores, corrupt, millis, timestamp};
+
+type Row = (String, String, String, String, i64);
+
+fn unavailable(error: impl std::fmt::Display) -> BypassStoreError {
+    BypassStoreError::Unavailable(error.to_string())
+}
+
+fn read((project, id, digest, scope, created_at): Row) -> Result<(ProjectId, BypassToken), BypassStoreError> {
+    let bad = |what: &dyn std::fmt::Display| unavailable(corrupt("bypass_tokens", what));
+    let scope = TokenScope::parse(&scope).ok_or_else(|| bad(&format!("scope `{scope}`")))?;
+    let project = ProjectId::parse(&project).map_err(|e| bad(&e))?;
+    Ok((project, BypassToken { id, digest, scope, created_at: timestamp(created_at) }))
+}
+
+impl BypassStore for PgStores {
+    async fn add(&self, project: &ProjectId, token: BypassToken) -> Result<(), BypassStoreError> {
+        sqlx::query(
+            "INSERT INTO bypass_tokens (id, project, digest, scope, created_at) VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(&token.id)
+        .bind(project.as_str())
+        .bind(&token.digest)
+        .bind(token.scope.as_str())
+        .bind(millis(token.created_at))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn revoke(&self, project: &ProjectId, id: &str) -> Result<bool, BypassStoreError> {
+        let done = sqlx::query("DELETE FROM bypass_tokens WHERE project = $1 AND id = $2")
+            .bind(project.as_str())
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    async fn list(&self, project: &ProjectId) -> Result<Vec<BypassToken>, BypassStoreError> {
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT project, id, digest, scope, created_at FROM bypass_tokens WHERE project = $1 \
+             ORDER BY created_at, id",
+        )
+        .bind(project.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter().map(|row| read(row).map(|(_, token)| token)).collect()
+    }
+
+    async fn all(&self) -> Result<Vec<(ProjectId, BypassToken)>, BypassStoreError> {
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT project, id, digest, scope, created_at FROM bypass_tokens ORDER BY project, created_at, id",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter().map(read).collect()
+    }
+}

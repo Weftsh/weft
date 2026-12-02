@@ -2,18 +2,20 @@
 
 use std::sync::Arc;
 
+use weft_adapter_crypto::RandomTokens;
 use weft_adapter_fakes::{
-    MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs, MemoryProjects, MemoryServers,
+    MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs, MemoryProjects,
+    MemoryServers,
 };
 use weft_adapter_postgres::PgStores;
 use weft_application::{
-    BuildPolicy, Builds, Deployments, Domains as CustomDomains, EnvVars, Logs, Projects, Servers,
+    BuildPolicy, Builds, Bypass, Deployments, Domains as CustomDomains, EnvVars, Logs, Projects, Servers,
 };
 use weft_contracts::Domains;
 use weft_domain::TeamId;
 use weft_ports::{
-    Clock, DeploymentStore, DomainStore, EnvStore, Ids, JobQueue, LogStore, MessageAuth, ProjectStore,
-    Sealer, ServerStore,
+    BypassStore, Clock, DeploymentStore, DomainStore, EnvStore, Ids, JobQueue, LogStore, MessageAuth,
+    ProjectStore, Sealer, ServerStore, Tokens,
 };
 
 use crate::config::Config;
@@ -30,6 +32,7 @@ pub trait Stores: Send + Sync + 'static {
     type Env: EnvStore + 'static;
     type Logs: LogStore + 'static;
     type Domains: DomainStore + 'static;
+    type Bypass: BypassStore + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -44,6 +47,7 @@ impl Stores for InMemory {
     type Env = MemoryEnv;
     type Logs = MemoryLogs;
     type Domains = MemoryDomains;
+    type Bypass = MemoryBypass;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -59,6 +63,7 @@ impl Stores for Postgres {
     type Env = PgStores;
     type Logs = PgStores;
     type Domains = PgStores;
+    type Bypass = PgStores;
 }
 
 /// One of each store, as `AppState::new` takes them.
@@ -70,6 +75,7 @@ pub type StoreSet<S> = (
     <S as Stores>::Env,
     <S as Stores>::Logs,
     <S as Stores>::Domains,
+    <S as Stores>::Bypass,
 );
 
 pub struct AppState<S: Stores> {
@@ -80,6 +86,9 @@ pub struct AppState<S: Stores> {
     pub env: Arc<S::Env>,
     pub logs: Arc<S::Logs>,
     pub custom_domains: Arc<S::Domains>,
+    pub bypass_tokens: Arc<S::Bypass>,
+    /// Issues bypass tokens and digests them: SHA-256 everywhere, since routers check the same digests.
+    pub tokens: Arc<dyn Tokens>,
     /// Seals variable values before they are stored, and opens them for `env pull` and builds.
     pub sealer: Arc<dyn Sealer>,
     /// Checks GitHub's webhook signatures; `None` turns the webhook off.
@@ -103,7 +112,7 @@ impl<S: Stores> AppState<S> {
         sealer: impl Sealer + 'static,
         config: &Config,
     ) -> Self {
-        let (projects, deployments, jobs, servers, env, logs, custom_domains) = stores;
+        let (projects, deployments, jobs, servers, env, logs, custom_domains, bypass_tokens) = stores;
         Self {
             projects: Arc::new(projects),
             deployments: Arc::new(deployments),
@@ -112,6 +121,8 @@ impl<S: Stores> AppState<S> {
             env: Arc::new(env),
             logs: Arc::new(logs),
             custom_domains: Arc::new(custom_domains),
+            bypass_tokens: Arc::new(bypass_tokens),
+            tokens: Arc::new(RandomTokens),
             sealer: Arc::new(sealer),
             github_webhook: None,
             ids: Arc::new(ids),
@@ -156,6 +167,10 @@ impl<S: Stores> AppState<S> {
         }
     }
 
+    pub fn bypass(&self) -> Bypass<'_, S::Bypass, dyn Tokens, dyn Ids, dyn Clock> {
+        Bypass { store: &self.bypass_tokens, tokens: &*self.tokens, ids: &*self.ids, clock: &*self.clock }
+    }
+
     pub fn logs(&self) -> Logs<'_, S::Logs> {
         Logs { store: &self.logs }
     }
@@ -186,6 +201,8 @@ impl<S: Stores> Clone for AppState<S> {
             env: Arc::clone(&self.env),
             logs: Arc::clone(&self.logs),
             custom_domains: Arc::clone(&self.custom_domains),
+            bypass_tokens: Arc::clone(&self.bypass_tokens),
+            tokens: Arc::clone(&self.tokens),
             sealer: Arc::clone(&self.sealer),
             github_webhook: self.github_webhook.clone(),
             ids: Arc::clone(&self.ids),

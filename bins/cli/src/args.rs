@@ -67,6 +67,9 @@ pub enum Command {
         #[arg(long, short)]
         follow: bool,
     },
+    /// Make, list and revoke tokens that open a project's protected previews from CI and agents
+    #[command(subcommand)]
+    Bypass(BypassCommand),
     /// Add, list and remove a project's custom domains
     #[command(subcommand)]
     Domains(DomainsCommand),
@@ -78,6 +81,30 @@ pub enum Command {
     Servers(ServersCommand),
     /// Serve every operation as an MCP tool over stdin and stdout, for coding agents
     Mcp,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum BypassCommand {
+    /// Make a token that opens the project's previews; it is shown this once
+    Create {
+        /// The project's name
+        project: String,
+        /// previews, or previews-and-production [default: previews]
+        #[arg(long)]
+        scope: Option<String>,
+    },
+    /// List the project's tokens: their ids and scopes, never the tokens
+    List {
+        /// The project's name
+        project: String,
+    },
+    /// Revoke a token; routers refuse it from their next refresh
+    Revoke {
+        /// The project's name
+        project: String,
+        /// The token's id, from `weft bypass list`
+        id: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

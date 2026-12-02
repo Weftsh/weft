@@ -27,3 +27,14 @@ pub trait MessageAuth: Send + Sync {
 
     fn verify(&self, message: &[u8], tag: &[u8]) -> bool;
 }
+
+/// Bearer tokens (preview bypass tokens): issued from the OS's randomness and kept only as digests, so a
+/// copy of the store, or of a server's routing table, opens nothing.
+///
+/// - `issue` gives a printable token with at least 128 random bits, never the same twice.
+/// - `digest` is the same for the same token, differs for different ones, and does not contain the token.
+pub trait Tokens: Send + Sync {
+    fn issue(&self) -> String;
+
+    fn digest(&self, token: &str) -> String;
+}

@@ -32,7 +32,8 @@ pub mod url_style;
 mod lifecycle_conformance;
 
 pub use access::{
-    AccessPolicy, AllowedBy, Decision, Denied, Environment, GitHubIdentity, TokenScope, Visitor, decide,
+    AccessPolicy, AllowedBy, BypassToken, Decision, Denied, Environment, GitHubIdentity, TokenScope, Visitor,
+    decide,
 };
 pub use alias::{AliasError, ProductionAlias, RevisionStatus};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, still_valid};

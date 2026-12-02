@@ -49,6 +49,19 @@ pub(crate) fn text(done: &Done) -> String {
         Done::Domains(_, list) => list.domains.iter().map(|d| d.domain.clone()).collect::<Vec<_>>().join("\n"),
         Done::DomainRemoved(project, r) if r.removed => format!("Removed {} from {project}.", r.domain),
         Done::DomainRemoved(project, r) => format!("{project} has no domain {}: nothing changed.", r.domain),
+        Done::BypassCreated(project, created) => format!(
+            "{}\nA bypass token for {project}'s {}, shown this once: keep it in your CI's secrets.\nSend it in the \
+             x-weft-protection-bypass header; add x-weft-set-bypass-cookie: true to keep it in a browser.\n  id    {}",
+            created.token, created.scope, created.id
+        ),
+        Done::BypassList(project, list) if list.tokens.is_empty() => {
+            format!("{project} has no bypass tokens. Make one with `weft bypass create {project}`.")
+        }
+        Done::BypassList(_, list) => {
+            list.tokens.iter().map(|t| format!("{}  {}", t.id, t.scope)).collect::<Vec<_>>().join("\n")
+        }
+        Done::BypassRevoked(project, r) if r.revoked => format!("Revoked {} on {project}.", r.id),
+        Done::BypassRevoked(project, r) => format!("{project} has no bypass token {}: nothing changed.", r.id),
     }
 }
 
@@ -73,6 +86,9 @@ pub(crate) fn json(done: &Done) -> String {
         Done::DomainAdded(_, d) => serde_json::to_string_pretty(d),
         Done::Domains(_, list) => serde_json::to_string_pretty(list),
         Done::DomainRemoved(_, r) => serde_json::to_string_pretty(r),
+        Done::BypassCreated(_, created) => serde_json::to_string_pretty(created),
+        Done::BypassList(_, list) => serde_json::to_string_pretty(list),
+        Done::BypassRevoked(_, r) => serde_json::to_string_pretty(r),
     };
     value.unwrap_or_else(|error| format!("{{\"code\":\"internal\",\"message\":\"{error}\"}}"))
 }

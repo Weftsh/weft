@@ -56,10 +56,38 @@ pub struct GitHubIdentity {
 }
 
 /// What a bypass token may reach.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TokenScope {
     Previews,
     PreviewsAndProduction,
+}
+
+impl TokenScope {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Previews => "previews",
+            Self::PreviewsAndProduction => "previews-and-production",
+        }
+    }
+
+    /// `previews`, or `previews-and-production` (`production` for short); empty means previews.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim() {
+            "" | "previews" => Some(Self::Previews),
+            "previews-and-production" | "production" => Some(Self::PreviewsAndProduction),
+            _ => None,
+        }
+    }
+}
+
+/// A bypass token as kept: never the token itself, only its digest (`weft_ports::Tokens`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BypassToken {
+    /// Names the token for listing and revoking: `byp_...`.
+    pub id: String,
+    pub digest: String,
+    pub scope: TokenScope,
+    pub created_at: Timestamp,
 }
 
 /// What the router knows about whoever sent the request, after verifying any cookie, link or token.

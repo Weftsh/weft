@@ -4,6 +4,7 @@ mod access;
 mod agents;
 pub(crate) mod apps;
 mod builds;
+mod bypass;
 mod config;
 mod deployments;
 mod domains;

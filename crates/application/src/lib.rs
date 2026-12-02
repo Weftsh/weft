@@ -1,6 +1,7 @@
 //! Use cases: what Weft does, written against ports so every one runs in tests with fakes.
 
 pub mod builds;
+pub mod bypass;
 pub mod deploy_config;
 pub mod deployments;
 pub mod domains;
@@ -14,6 +15,7 @@ pub mod servers;
 pub mod storage_check;
 
 pub use builds::{BuildError, BuildPolicy, Builds};
+pub use bypass::{Bypass, BypassError};
 pub use deploy_config::resolve_config;
 pub use deployments::{DeployError, DeploymentList, Deployments};
 pub use domains::{Domains, DomainsError};

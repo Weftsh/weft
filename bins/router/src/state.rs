@@ -8,8 +8,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use serde::de::DeserializeOwned;
+use weft_adapter_crypto::RandomTokens;
 use weft_contracts::{HostRoute, RoutingTable, Upstreams};
 use weft_domain::{DeploySpec, RouteTable};
+use weft_ports::Tokens;
 
 use crate::files::Site;
 use crate::proxy::{AppClient, client};
@@ -69,6 +71,14 @@ impl RouterState {
         let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
         let table = routes.current(&self.data_dir.join("routes.json"));
         table.routes.iter().find(|r| r.host.eq_ignore_ascii_case(host)).cloned()
+    }
+
+    /// Whether `token` is one of the project's bypass tokens, by its digest in the newest routes.json.
+    pub(crate) fn bypass_allows(&self, project: &str, token: &str) -> bool {
+        let digest = RandomTokens.digest(token);
+        let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
+        let table = routes.current(&self.data_dir.join("routes.json"));
+        table.bypass.iter().any(|entry| entry.project == project && entry.digest == digest)
     }
 
     /// Where the app serving `route` listens, from the newest upstreams.json; `None` while it starts.

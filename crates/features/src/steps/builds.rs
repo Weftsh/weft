@@ -110,6 +110,15 @@ fn it_had_nothing_to_do(world: &mut Weft) {
 
 /// One request through the router on the connected server, as a browser would send it.
 pub(crate) async fn through_the_router(world: &Weft, host_and_path: &str) -> (u16, String) {
+    through_the_router_with(world, host_and_path, &[]).await
+}
+
+/// The same, with extra headers.
+pub(crate) async fn through_the_router_with(
+    world: &Weft,
+    host_and_path: &str,
+    headers: &[(&str, &str)],
+) -> (u16, String) {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
@@ -117,11 +126,11 @@ pub(crate) async fn through_the_router(world: &Weft, host_and_path: &str) -> (u1
         host_and_path.split_once('/').map_or((host_and_path, "/".to_owned()), |(h, p)| (h, format!("/{p}")));
     let data = world.agent_data.as_ref().expect("no server is connected").path();
     let app = weft_router::router(std::sync::Arc::new(weft_router::RouterState::new(data)));
-    let request = axum::http::Request::builder()
-        .uri(path)
-        .header("host", host)
-        .body(axum::body::Body::empty())
-        .unwrap();
+    let mut request = axum::http::Request::builder().uri(path).header("host", host);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let request = request.body(axum::body::Body::empty()).unwrap();
     let response = app.oneshot(request).await.unwrap();
     let status = response.status().as_u16();
     let body = response.into_body().collect().await.unwrap().to_bytes();

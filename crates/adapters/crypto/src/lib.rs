@@ -8,8 +8,10 @@
 //! rotate keys or algorithms without guessing what old values are.
 
 mod hmac;
+mod tokens;
 
 pub use crate::hmac::HmacSha256;
+pub use crate::tokens::RandomTokens;
 
 use chacha20poly1305::aead::{Aead, AeadCore, KeyInit, OsRng, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};

@@ -104,10 +104,13 @@ pub struct HostRoute {
     pub environment: RouteEnvironment,
 }
 
-/// What every router should serve: production for each project, and the latest ready build of each branch.
+/// What every router should serve: production for each project, and the latest ready build of each branch;
+/// and the digests of the bypass tokens that open each project's previews.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoutingTable {
     pub routes: Vec<HostRoute>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bypass: Vec<crate::BypassDigest>,
 }
 
 /// Where each running app listens on this server, from the agent to the router beside it

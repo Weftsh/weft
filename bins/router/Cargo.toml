@@ -18,8 +18,10 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+weft-adapter-crypto.workspace = true
 weft-contracts.workspace = true
 weft-domain.workspace = true
+weft-ports.workspace = true
 
 [dev-dependencies]
 http-body-util.workspace = true

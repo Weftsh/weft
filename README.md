@@ -68,6 +68,10 @@ Production also answers on custom domains: `cargo run -p weft-cli -- domains add
 point the domain's DNS at the server. A domain belongs to one project, and the platform's own domains are
 never a project's to claim. Certificates for them (ACME HTTP-01 at the router) come with TLS.
 
+Previews are closed to anyone the router cannot identify. Until GitHub sign-in lands, CI and coding agents
+open them with a bypass token (decision 0009): `cargo run -p weft-cli -- bypass create hello` prints one,
+once; send it in the `x-weft-protection-bypass` header.
+
 What every process prints is in one stream, with variables' values redacted (decision 0008):
 `cargo run -p weft-cli -- logs hello --follow`, or the `get_logs` MCP tool.
 

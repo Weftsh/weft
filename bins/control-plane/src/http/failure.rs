@@ -4,7 +4,9 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use weft_application::{BuildError, DeployError, DomainsError, EnvVarError, LogsError, ProjectError};
+use weft_application::{
+    BuildError, BypassError, DeployError, DomainsError, EnvVarError, LogsError, ProjectError,
+};
 use weft_contracts::{ApiError, ErrorCode};
 use weft_domain::AliasError;
 use weft_ports::JobQueueError;
@@ -82,6 +84,16 @@ impl From<DomainsError> for Failure {
             DomainsError::Invalid(_) => ErrorCode::InvalidInput,
             DomainsError::Taken { .. } => ErrorCode::Conflict,
             DomainsError::Unavailable(_) => ErrorCode::Unavailable,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
+impl From<BypassError> for Failure {
+    fn from(error: BypassError) -> Self {
+        let code = match &error {
+            BypassError::UnknownScope(_) => ErrorCode::InvalidInput,
+            BypassError::Store(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
     }

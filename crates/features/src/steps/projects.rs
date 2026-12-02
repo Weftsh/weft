@@ -3,8 +3,8 @@
 use clap::CommandFactory;
 use cucumber::{given, then, when};
 use weft_adapter_fakes::{
-    ManualClock, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs, MemoryProjects,
-    MemoryServers, SequentialIds, TestSealer,
+    ManualClock, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs,
+    MemoryProjects, MemoryServers, SequentialIds, TestSealer,
 };
 use weft_contracts::OPERATIONS;
 use weft_control_plane::{AppState, Config, InMemory, router};
@@ -31,6 +31,7 @@ async fn the_control_plane_is_running(world: &mut Weft) {
         MemoryEnv::default(),
         MemoryLogs::default(),
         MemoryDomains::default(),
+        MemoryBypass::default(),
     );
     let clock = std::sync::Arc::new(ManualClock::at(1_000));
     world.clock = Some(std::sync::Arc::clone(&clock));
@@ -48,13 +49,16 @@ async fn the_control_plane_is_running(world: &mut Weft) {
 
 #[when(regex = r"^I run `(.+)`$")]
 async fn i_run(world: &mut Weft, command: String) {
-    world.last = Some(weft(world, &command, TOKEN).await);
+    let outcome = weft(world, &command, TOKEN).await;
+    world.history.push((command, outcome.clone()));
+    world.last = Some(outcome);
 }
 
 #[given(regex = r"^I ran `(.+)`$")]
 async fn i_ran(world: &mut Weft, command: String) {
     let outcome = weft(world, &command, TOKEN).await;
     assert_eq!(outcome.code, 0, "`{command}` failed: {}", outcome.stderr);
+    world.history.push((command, outcome));
 }
 
 #[when(regex = r#"^I run `(.+)` with the token "(.+)"$"#)]

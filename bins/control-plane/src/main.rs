@@ -2,7 +2,8 @@
 
 use weft_adapter_crypto::{HmacSha256, XChaChaSealer};
 use weft_adapter_fakes::{
-    MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs, MemoryProjects, MemoryServers,
+    MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs, MemoryProjects,
+    MemoryServers,
 };
 use weft_adapter_postgres::PgStores;
 use weft_adapter_system::{RandomIds, SystemClock};
@@ -22,7 +23,7 @@ async fn main() -> anyhow::Result<()> {
             eprintln!("projects, deployments, jobs and variables are kept in Postgres");
             // One pool serves every store.
             let s = stores;
-            let stores = (s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s);
+            let stores = (s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s);
             let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config);
             serve(with_webhook(state, &config), &config).await
         }
@@ -39,6 +40,7 @@ async fn main() -> anyhow::Result<()> {
                 MemoryEnv::default(),
                 MemoryLogs::default(),
                 MemoryDomains::default(),
+                MemoryBypass::default(),
             );
             let state = AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config);
             serve(with_webhook(state, &config), &config).await

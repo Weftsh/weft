@@ -2901,8 +2901,10 @@ dependencies = [
  "thiserror",
  "tokio",
  "tower",
+ "weft-adapter-crypto",
  "weft-contracts",
  "weft-domain",
+ "weft-ports",
  "weft-testkit",
 ]
 
