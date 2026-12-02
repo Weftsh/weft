@@ -44,3 +44,12 @@ Feature: Deployments
     When I promote the latest deployment
     Then the command fails with exit code 6
     And it says "is not ready"
+
+  Scenario: A branch or commit that git could take for an option is refused before anything is built
+    When I run `weft deploy shop --commit="--upload-pack=touch /tmp/weft-pwned"`
+    Then the command fails with exit code 3
+    And it says "is not a commit id"
+    When I run `weft deploy shop --branch="--upload-pack=touch /tmp/weft-pwned"`
+    Then the command fails with exit code 3
+    And it says "is not a branch name git allows"
+    And the project has 0 deployments

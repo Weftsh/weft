@@ -56,6 +56,9 @@ async fn state() -> AppState<InMemory> {
     state
 }
 
+/// A commit as GitHub sends it: its full id.
+const COMMIT: &str = "1a2b3c0000000000000000000000000000000000";
+
 fn push(reference: &str, after: &str) -> String {
     json!({ "ref": reference, "after": after, "deleted": false, "repository": { "full_name": "acme/shop" } })
         .to_string()
@@ -91,20 +94,20 @@ async fn deployments(state: &AppState<InMemory>) -> usize {
 #[tokio::test]
 async fn deploys_the_pushed_branch_at_its_commit() {
     let state = state().await;
-    let body = push("refs/heads/feature/login", "1a2b3c");
+    let body = push("refs/heads/feature/login", COMMIT);
     let (status, answer) = deliver(&state, "push", &body, Some(&signature(SECRET, &body))).await;
     assert_eq!(status, StatusCode::ACCEPTED);
     assert_eq!(answer["deployments"][0]["project"], "shop");
     let project = state.projects().get(&state.team, "shop").await.unwrap();
     let revision = state.deployments().list(&project.id).await.unwrap().revisions.remove(0);
-    assert_eq!((revision.branch.as_str(), revision.commit.as_deref()), ("feature/login", Some("1a2b3c")));
+    assert_eq!((revision.branch.as_str(), revision.commit.as_deref()), ("feature/login", Some(COMMIT)));
 }
 
 #[tokio::test]
 async fn refuses_an_unsigned_a_forged_or_a_tampered_delivery() {
     let state = state().await;
-    let body = push("refs/heads/main", "1a2b3c");
-    let tampered = push("refs/heads/main", "evil00");
+    let body = push("refs/heads/main", COMMIT);
+    let tampered = push("refs/heads/main", "e7110000000000000000000000000000000000ff");
     for (body, signature) in [
         (body.clone(), None),
         (body.clone(), Some(signature("another secret", &body))),
@@ -137,7 +140,7 @@ async fn answers_pings_and_ignores_other_events() {
 async fn is_off_without_a_secret() {
     let mut state = state().await;
     state.github_webhook = None;
-    let body = push("refs/heads/main", "1a2b3c");
+    let body = push("refs/heads/main", COMMIT);
     let (status, answer) = deliver(&state, "push", &body, Some(&signature(SECRET, &body))).await;
     assert_eq!((status, answer["code"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")));
 }

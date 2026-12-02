@@ -51,6 +51,10 @@ impl World {
     }
 }
 
+/// Commits as GitHub sends them: full ids.
+const PUSHED: &str = "abc1230000000000000000000000000000000000";
+const NEXT: &str = "def4560000000000000000000000000000000000";
+
 fn project() -> Project {
     Project {
         id: ProjectId::parse("prj_1").unwrap(),
@@ -139,23 +143,37 @@ fn fails_a_build_whose_server_stopped_responding_on_every_attempt() {
 #[test]
 fn deploys_a_pushed_commit_once_however_often_it_is_delivered() {
     let world = World::new();
-    let first = block_on(world.builds().deploy_push(&project(), "feature/x", "abc123")).unwrap();
+    let first = block_on(world.builds().deploy_push(&project(), "feature/x", PUSHED)).unwrap();
     let (revision, job) = first.expect("the first delivery deploys");
-    assert_eq!(revision.commit.as_deref(), Some("abc123"));
+    assert_eq!(revision.commit.as_deref(), Some(PUSHED));
     let JobKind::Build { commit, .. } = &job.kind;
-    assert_eq!(commit.as_deref(), Some("abc123"));
-    assert!(block_on(world.builds().deploy_push(&project(), "feature/x", "abc123")).unwrap().is_none());
+    assert_eq!(commit.as_deref(), Some(PUSHED));
+    assert!(block_on(world.builds().deploy_push(&project(), "feature/x", PUSHED)).unwrap().is_none());
     // The same commit on another branch, or the next commit, is a deploy of its own.
-    assert!(block_on(world.builds().deploy_push(&project(), "main", "abc123")).unwrap().is_some());
-    assert!(block_on(world.builds().deploy_push(&project(), "feature/x", "def456")).unwrap().is_some());
+    assert!(block_on(world.builds().deploy_push(&project(), "main", PUSHED)).unwrap().is_some());
+    assert!(block_on(world.builds().deploy_push(&project(), "feature/x", NEXT)).unwrap().is_some());
 }
 
 #[test]
 fn deploys_a_pushed_commit_again_after_it_failed() {
     let world = World::new();
-    let (_, job) = block_on(world.builds().deploy_push(&project(), "main", "abc123")).unwrap().unwrap();
+    let (_, job) = block_on(world.builds().deploy_push(&project(), "main", PUSHED)).unwrap().unwrap();
     let claimed = block_on(world.builds().claim(&server("s1"))).unwrap().unwrap();
     assert_eq!(claimed.id, job.id);
     block_on(world.builds().report(&job.id, &server("s1"), Err("flaky".into()), Vec::new())).unwrap();
-    assert!(block_on(world.builds().deploy_push(&project(), "main", "abc123")).unwrap().is_some());
+    assert!(block_on(world.builds().deploy_push(&project(), "main", PUSHED)).unwrap().is_some());
+}
+
+#[test]
+fn refuses_a_branch_or_commit_git_could_take_for_an_option_and_queues_nothing() {
+    let world = World::new();
+    let attack = "--upload-pack=touch /tmp/x";
+    let by_commit = block_on(world.builds().deploy(&project(), "main", Some(attack.to_owned())));
+    assert!(matches!(by_commit, Err(BuildError::Deploy(DeployError::Ref(_)))), "{by_commit:?}");
+    let by_branch = block_on(world.builds().deploy(&project(), attack, None));
+    assert!(matches!(by_branch, Err(BuildError::Deploy(DeployError::Ref(_)))), "{by_branch:?}");
+    let by_push = block_on(world.builds().deploy_push(&project(), "main", attack));
+    assert!(by_push.is_err(), "{by_push:?}");
+    assert!(block_on(world.deployments.revisions(&project().id)).unwrap().is_empty());
+    assert!(block_on(world.builds().claim(&server("s1"))).unwrap().is_none());
 }

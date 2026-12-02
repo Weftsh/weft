@@ -107,6 +107,7 @@ impl From<DeployError> for Failure {
     fn from(error: DeployError) -> Self {
         let code = match &error {
             DeployError::UnknownRevision(_) => ErrorCode::NotFound,
+            DeployError::Ref(_) => ErrorCode::InvalidInput,
             DeployError::Alias(AliasError::Conflict { .. })
             | DeployError::Busy
             | DeployError::Unavailable(_) => ErrorCode::Unavailable,

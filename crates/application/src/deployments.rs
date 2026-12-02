@@ -4,7 +4,8 @@
 //! `specs/tla/AliasSwap.tla` models.
 
 use weft_domain::{
-    AliasError, Project, ProjectId, Revision, RevisionId, RevisionStatus, StatusChangeRefused,
+    AliasError, Project, ProjectId, RefError, Revision, RevisionId, RevisionStatus, StatusChangeRefused,
+    check_branch, check_commit,
 };
 use weft_ports::{Clock, DeploymentStore, DeploymentStoreError, Ids};
 
@@ -15,6 +16,8 @@ const ATTEMPTS: usize = 3;
 pub enum DeployError {
     #[error("no deployment {0} in this project")]
     UnknownRevision(RevisionId),
+    #[error("{0}")]
+    Ref(#[from] RefError),
     #[error("{0}")]
     Alias(#[from] AliasError),
     #[error("{0}")]
@@ -33,6 +36,12 @@ impl From<DeploymentStoreError> for DeployError {
             DeploymentStoreError::Unavailable(detail) => Self::Unavailable(detail),
         }
     }
+}
+
+/// Refuses a branch or commit no repository could hold, or that `git` on a server could read as an option.
+fn check(branch: &str, commit: Option<&str>) -> Result<(), RefError> {
+    check_branch(branch)?;
+    commit.map_or(Ok(()), check_commit)
 }
 
 /// A project's revisions with the one production serves.
@@ -57,6 +66,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         branch: &str,
         commit: Option<String>,
     ) -> Result<Revision, DeployError> {
+        check(branch, commit.as_deref())?;
         let id =
             RevisionId::parse(&self.ids.next("rev")).map_err(|e| DeployError::Unavailable(e.to_string()))?;
         let revision = Revision {

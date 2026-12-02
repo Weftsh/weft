@@ -121,7 +121,7 @@ pub const OPERATIONS: &[Operation] = &[
             },
             Input {
                 name: "commit",
-                summary: "The commit to deploy (default: the branch's latest)",
+                summary: "The commit to deploy, by its full id (default: the branch's latest)",
                 required: false,
             },
         ],

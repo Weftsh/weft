@@ -48,7 +48,8 @@ fn project() -> Project {
 #[test]
 fn starts_a_deploy_as_a_building_revision() {
     let world = World::new();
-    let revision = block_on(world.deployments().start(&project(), "main", Some("abc".into()))).unwrap();
+    let revision =
+        block_on(world.deployments().start(&project(), "main", Some("abc".repeat(13) + "d"))).unwrap();
     assert_eq!(
         (revision.id.as_str(), revision.status, revision.created_at.as_millis()),
         ("rev_1", RevisionStatus::Building, 5)

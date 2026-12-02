@@ -31,6 +31,7 @@ impl Source for GitSource {
         into: &Path,
     ) -> Result<(), SourceError> {
         let url = format!("{}/{}/{}.git", self.base, repo.owner(), repo.name());
+        // `--` before the repository and the commit: whatever they say, git never reads them as options.
         let into_text = into.to_string_lossy().into_owned();
         match commit {
             None => git(&[
@@ -41,13 +42,14 @@ impl Source for GitSource {
                 "--single-branch",
                 "--branch",
                 branch,
+                "--",
                 &url,
                 &into_text,
             ]),
             Some(sha) => {
                 std::fs::create_dir_all(into).map_err(|e| SourceError::Failed(e.to_string()))?;
                 git(&["-C", &into_text, "init", "--quiet"])?;
-                git(&["-C", &into_text, "fetch", "--quiet", "--depth", "1", &url, sha])?;
+                git(&["-C", &into_text, "fetch", "--quiet", "--depth", "1", "--", &url, sha])?;
                 git(&["-C", &into_text, "checkout", "--quiet", "FETCH_HEAD"])
             }
         }
@@ -151,5 +153,17 @@ mod tests {
             matches!(missing_repo, Err(SourceError::NotFound(ref m)) if m == "acme/other at main"),
             "{missing_repo:?}"
         );
+    }
+
+    #[test]
+    fn never_reads_a_commit_or_branch_as_an_option() {
+        let dir = TempDir::new("git-inject");
+        upstream(dir.path());
+        let marker = dir.path().join("pwned");
+        let attack = format!("--upload-pack=touch {}", marker.display());
+        let by_commit = source(&dir).fetch(&shop(), "main", Some(&attack), &dir.path().join("a"));
+        let by_branch = source(&dir).fetch(&shop(), &attack, None, &dir.path().join("b"));
+        assert!(!marker.exists(), "git ran the injected command");
+        assert!(by_commit.is_err() && by_branch.is_err(), "{by_commit:?} {by_branch:?}");
     }
 }

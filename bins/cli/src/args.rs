@@ -36,7 +36,7 @@ pub enum Command {
         /// The branch to deploy [default: the production branch]
         #[arg(long)]
         branch: Option<String>,
-        /// The commit to deploy [default: the branch's latest]
+        /// The commit to deploy, by its full id [default: the branch's latest]
         #[arg(long)]
         commit: Option<String>,
     },
