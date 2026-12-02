@@ -1,0 +1,78 @@
+{
+  "$comment": "The shape of the workspace, checked by `cargo xtask check` against every crate's declared dependencies. A new crate gets a layer here before it gets code; a new cross-layer dependency or vendor is a deliberate change to this file, made in the same commit as the code that needs it.",
+  "layers": {
+    "domain": {
+      "description": "Entities and state machines. No I/O, no async, only small pure crates",
+      "mayUse": [],
+      "external": ["serde", "thiserror"],
+      "devExternal": ["proptest", "serde_json"]
+    },
+    "ports": {
+      "description": "Traits the application needs from the outside world, one per capability",
+      "mayUse": ["domain"],
+      "external": ["serde", "thiserror"],
+      "devExternal": ["proptest"]
+    },
+    "application": {
+      "description": "Use cases and policies over domain and ports; never touches a vendor",
+      "mayUse": ["domain", "ports"],
+      "external": ["serde", "thiserror", "tracing"],
+      "devMayUse": ["adapter", "testkit"],
+      "devExternal": ["proptest", "tokio"]
+    },
+    "contracts": {
+      "description": "API types: the one contract the API, SDK, CLI and MCP are generated from",
+      "mayUse": ["domain"],
+      "external": ["serde", "serde_json", "thiserror", "utoipa"],
+      "devExternal": ["insta", "proptest"]
+    },
+    "adapter": {
+      "description": "One port implemented over one vendor or system; adapters never depend on each other",
+      "mayUse": ["domain", "ports"],
+      "external": "*",
+      "devMayUse": ["testkit"]
+    },
+    "testkit": {
+      "description": "Port contract suites, fixtures and builders, shared by every adapter's tests",
+      "mayUse": ["domain", "ports"],
+      "external": "*"
+    },
+    "telemetry": {
+      "description": "Tracing, metrics and product events",
+      "mayUse": ["domain"],
+      "external": "*"
+    },
+    "bin": {
+      "description": "Composition roots: wire adapters into the application and serve it",
+      "mayUse": ["domain", "ports", "application", "contracts", "adapter", "telemetry"],
+      "external": "*",
+      "devMayUse": ["testkit"]
+    },
+    "ee": {
+      "description": "Hosted-only code under a separate licence; nothing public may depend on it",
+      "mayUse": ["domain", "ports", "application", "contracts", "adapter", "telemetry", "ee"],
+      "external": "*"
+    },
+    "tool": {
+      "description": "Repository tooling that ships nowhere",
+      "mayUse": [],
+      "external": "*"
+    }
+  },
+  "vendors": [
+    "aws-config",
+    "aws-sdk-s3",
+    "object_store",
+    "russh",
+    "sqlx",
+    "octocrab",
+    "async-stripe",
+    "posthog-rs",
+    "bollard",
+    "containerd-client"
+  ],
+  "crates": {
+    "weft-domain": "domain",
+    "xtask": "tool"
+  }
+}

@@ -1,0 +1,14 @@
+[package]
+name = "xtask"
+description = "The gate runner: formatting, lints, architecture, file sizes, the crate map, tests, licences and TLA+ specs, the same locally and in CI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

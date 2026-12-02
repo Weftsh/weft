@@ -1,0 +1,53 @@
+name: CI
+
+# CI confirms what `cargo xtask gates` already proved locally. It is kept to one job on one runner, stops at the
+# first red gate, and skips runs that cannot change the outcome. See CLAUDE.md, "CI budget".
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "!LICENSE.md"
+      - "CLAUDE.md"
+  pull_request:
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "!LICENSE.md"
+      - "CLAUDE.md"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  RUST_BACKTRACE: short
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      # Only main writes the cache; pull requests restore it and never pay for an upload.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Prebuilt binaries: seconds, where `cargo install` would take minutes.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest,cargo-deny
+      # Format, static checks, clippy, tests, cargo-deny, TLA+ (the runner's Java runs TLC).
+      - name: Every gate
+        run: cargo xtask ci

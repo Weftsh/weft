@@ -1,0 +1,7 @@
+[alias]
+# One entry point for every gate: `cargo xtask --help`.
+xtask = "run --quiet --package xtask --"
+
+[env]
+# The Unslop Rust pack keeps clippy's configuration in .unslop/.
+CLIPPY_CONF_DIR = { value = ".unslop", relative = true }

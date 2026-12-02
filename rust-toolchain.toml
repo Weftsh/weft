@@ -1,0 +1,5 @@
+# The stable toolchain the machine already has: CI runners ship one, so no download per run.
+[toolchain]
+channel = "stable"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

@@ -1,0 +1,67 @@
+use proptest::prelude::*;
+
+use super::*;
+
+#[test]
+fn accepts_an_ordinary_project_name() {
+    assert_eq!(
+        ProjectSlug::parse("my-app-2").map(|s| s.to_string()),
+        Ok("my-app-2".to_owned())
+    );
+}
+
+#[test]
+fn refuses_project_names_that_would_break_urls() {
+    assert_eq!(ProjectSlug::parse(""), Err(NameError::Empty));
+    assert_eq!(ProjectSlug::parse("My-App"), Err(NameError::InvalidCharacter));
+    assert_eq!(ProjectSlug::parse("2fast"), Err(NameError::MustStartWithLetter));
+    assert_eq!(ProjectSlug::parse("app-"), Err(NameError::TrailingHyphen));
+    assert_eq!(ProjectSlug::parse("my--app"), Err(NameError::DoubleHyphen));
+    assert_eq!(
+        ProjectSlug::parse(&"a".repeat(MAX_PROJECT_LEN + 1)),
+        Err(NameError::TooLong)
+    );
+}
+
+#[test]
+fn turns_a_branch_into_a_readable_label() {
+    assert_eq!(
+        BranchLabel::from_branch("feature/Login_v2").as_str(),
+        "feature-login-v2"
+    );
+    assert_eq!(BranchLabel::from_branch("--fix--it--").as_str(), "fix-it");
+}
+
+#[test]
+fn gives_a_branch_with_no_usable_characters_a_stable_label() {
+    let label = BranchLabel::from_branch("///");
+    assert_eq!(label, BranchLabel::from_branch("///"));
+    assert!(label.as_str().starts_with("b-"));
+}
+
+#[test]
+fn keeps_long_branches_that_share_a_prefix_apart() {
+    let a = BranchLabel::from_branch("feature/a-very-long-branch-name-about-checkout-one");
+    let b = BranchLabel::from_branch("feature/a-very-long-branch-name-about-checkout-two");
+    assert_ne!(a, b);
+    assert!(a.as_str().len() <= MAX_BRANCH_LEN);
+}
+
+proptest! {
+    #[test]
+    fn every_branch_label_is_dns_safe(branch in ".{0,120}") {
+        let label = BranchLabel::from_branch(&branch);
+        let text = label.as_str();
+        prop_assert!(!text.is_empty() && text.len() <= MAX_BRANCH_LEN);
+        prop_assert!(text.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'));
+        prop_assert!(!text.starts_with('-') && !text.ends_with('-'));
+        prop_assert!(!text.contains(SEPARATOR));
+        prop_assert_eq!(BranchLabel::parse_label(text), Some(label.clone()));
+    }
+
+    #[test]
+    fn every_valid_project_name_round_trips(name in "[a-z]([a-z0-9]|-[a-z0-9]){0,14}") {
+        let slug = ProjectSlug::parse(&name).unwrap();
+        prop_assert_eq!(slug.as_str(), name.as_str());
+    }
+}

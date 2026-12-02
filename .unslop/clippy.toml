@@ -1,0 +1,8 @@
+# Unslop Rust pack: clippy configuration for the whole workspace (found through CLIPPY_CONF_DIR in .cargo/config.toml).
+# Tests may unwrap, expect and panic: a failing test should fail loudly. Nothing else may.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+too-many-lines-threshold = 80
+cognitive-complexity-threshold = 20

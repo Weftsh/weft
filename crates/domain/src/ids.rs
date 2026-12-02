@@ -1,0 +1,72 @@
+//! Identifiers. Generated outside the domain (an `Ids` port) and only checked here, so tests can choose them.
+
+use std::fmt;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("`{0}` is not an id: ids are 1 to 64 characters of a-z, 0-9, `_` and `-`")]
+pub struct InvalidId(pub String);
+
+macro_rules! id {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub struct $name(String);
+
+        impl $name {
+            pub fn parse(value: &str) -> Result<Self, InvalidId> {
+                if is_id(value) { Ok(Self(value.to_owned())) } else { Err(InvalidId(value.to_owned())) }
+            }
+
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(&self.0)
+            }
+        }
+    };
+}
+
+id!(
+    /// A team: the owner of servers, projects and tokens.
+    TeamId
+);
+id!(
+    /// A project: one repo deployed as one app.
+    ProjectId
+);
+id!(
+    /// A server the team connected or the autoscaler created.
+    ServerId
+);
+id!(
+    /// An immutable build of a project at one commit.
+    RevisionId
+);
+
+fn is_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_generated_ids_and_refuses_anything_else() {
+        assert_eq!(
+            RevisionId::parse("rev_01hx").map(|id| id.to_string()),
+            Ok("rev_01hx".to_owned())
+        );
+        assert!(RevisionId::parse("").is_err());
+        assert!(RevisionId::parse("Rev 1").is_err());
+        assert!(RevisionId::parse(&"a".repeat(65)).is_err());
+    }
+}

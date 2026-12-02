@@ -1,0 +1,213 @@
+# Weft
+
+Weft is a Vercel-simple app platform on servers people bring: any Linux box over SSH, storage in their own S3.
+Sign in with GitHub, connect a server, pick a repo, get a URL; every branch gets a protected preview; idle apps
+freeze so one server holds many. Open source under FSL; the hosted version runs only the control plane. The
+product spec is the PRD ("App Platform PRD"); where this file and the code disagree with it, say so and ask.
+
+This repo is held to the gates below from the first commit. No change, by an agent or a person, merges unless
+every gate is green.
+
+## Working here
+
+```sh
+cargo xtask gates          # every gate CI runs, in CI's order: green here means green in CI
+cargo xtask check          # static checks only, no compiling (seconds): architecture, file sizes, crate map, secrets
+cargo xtask pre-commit     # formatting, static checks, clippy: what the git hook runs
+cargo xtask map --write    # rewrite the crate map below from Cargo.toml descriptions and architecture.json
+cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11+)
+cargo nextest run -p weft-domain    # one crate's tests
+git config core.hooksPath .githooks # once per clone: runs `cargo xtask pre-commit` before each commit
+```
+
+Tools: Rust stable (rustup reads `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, Java 11+ for TLC. A
+local `gates` run skips a gate whose tool is missing and says so; CI never skips.
+
+## Rules for agents working here
+
+These come first because they are how the repo learns. Follow them without being asked.
+
+### Said twice, written down
+
+If the maintainer has to tell you something a second time (a preference, a correction, a way of working, a
+thing not to do), that is a missing rule. In the same turn, before carrying on, write it into this file: under
+"Standing instructions" below, or in the section it belongs to. Commit it with the work. Do not wait to be
+asked, and do not ask whether to. If you are not sure it was said before, write it down anyway; a rule
+nobody needed costs one line.
+
+### Stuck, then solved: write it down
+
+When something blocks you for more than two attempts (a build or link error, a flaky test, a tool that
+misbehaves, a sandbox or network quirk, a confusing API) and you find the way through, record it before
+moving on: one line under "Known fixes" below, symptom then fix. If it takes more than a line, write
+`docs/solutions/<short-slug>.md` (what you saw, why it happened, what fixed it, how to check) and link it from
+that line. When you get stuck, search "Known fixes" and `docs/solutions/` first. A fix that is not written
+down gets paid for again.
+
+### Standing instructions
+
+- Merge to `main` yourself once every gate is green; do not wait for a review to land green work.
+- Keep CI as fast and cheap as possible (see "CI budget"). CI confirms what the local gates already proved;
+  it should never be where a failure is first found.
+- Build in small, complete commits: each one passes the gates and leaves the docs true.
+
+### Known fixes
+
+- `fsl.software` is unreachable from the cloud sandbox: the FSL-1.1-ALv2 text comes from the npm package
+  `spdx-license-list` (`licenses/FSL-1.1-ALv2.json`), which is how `LICENSE.md` was made.
+- cargo-deny 0.22 takes `--config` before the subcommand: `cargo deny --config .unslop/deny.toml check`.
+  `check --config` (in older docs) fails with "unexpected argument".
+- In the cloud sandbox, copying downloaded tool binaries into `~/.cargo/bin` is refused by the permission
+  checker. `cargo install --locked cargo-nextest cargo-deny` works (about five minutes; run it in the
+  background).
+- TLC says "Could not find declaration or definition of symbol '<='": the module needs `EXTENDS Naturals`.
+
+## Map
+
+<!-- weft:crates:start -->
+| Crate | Layer | What it is | Depends on |
+| --- | --- | --- | --- |
+| `crates/domain` (`weft-domain`) | domain | Entities and state machines: names and preview hostnames, ids, the app lifecycle table and the production alias. No I/O, no async | nothing |
+| `xtask` (`xtask`) | tool | The gate runner: formatting, lints, architecture, file sizes, the crate map, tests, licences and TLA+ specs, the same locally and in CI | nothing |
+
+Generated from `cargo metadata` and `architecture.json` by `cargo xtask map --write`; a crate's line is the `description` in its `Cargo.toml`.
+<!-- weft:crates:end -->
+
+Planned layout (PRD, "Repo layout"): `crates/` holds domain, application, ports, contracts, adapters (one crate
+per vendor, plus `fakes`), frameworks, telemetry and testkit; `bins/` holds control-plane, agent, router and
+cli; `web/` the pnpm workspace (dashboard, ui, sdk); `ee/` hosted-only crates; `specs/tla` and
+`specs/features`; `install/`, `skills/`, `docs/`. A crate is added to the workspace when it gets its first code,
+never as an empty shell.
+
+## Architecture
+
+Hexagonal, enforced by machines, so reviews can be about intent. `architecture.json` gives every crate a layer
+and every layer what it may depend on; `cargo xtask check` reads `cargo metadata` and fails on any declared
+dependency the file does not allow. Cargo refuses an undeclared dependency, so checking declarations is
+checking the code.
+
+| Layer | May depend on | May not depend on |
+| --- | --- | --- |
+| `domain` | std, small pure crates (serde, thiserror) | tokio, any I/O crate, adapters |
+| `ports` | `domain` | adapters |
+| `application` | `domain`, `ports` | adapters, bins, vendor crates |
+| `contracts` | `domain` | everything else |
+| `adapter` | `ports`, `domain`, vendor crates | other adapters, bins |
+| `bin` | everything above, wired at the composition root | other bins |
+| `ee` | public crates | nothing public may depend on `ee` |
+
+- **Every vendor behind a port.** A port is a trait in `ports` with an in-memory fake in `adapters/fakes` and a
+  contract suite in `testkit` that the fake and every real adapter pass unchanged. Vendor SDKs (the `vendors`
+  list in `architecture.json`) may be imported only by adapters.
+- **State machines are data.** Transition tables live in `domain`, mirrored 1:1 by the TLA+ specs, and a
+  conformance test fails if the two differ. Enums and typestate make illegal states unrepresentable.
+- **One contract, many surfaces.** API, TS SDK, CLI and MCP are generated from `crates/contracts`; a parity
+  check fails a UI-only or CLI-only action.
+- **Errors.** `thiserror` in libraries, `anyhow` only in bins. No `unwrap`, `expect`, `panic!`, `todo!`, or
+  unchecked indexing outside tests: clippy denies them (`Cargo.toml` `[workspace.lints]`, `.unslop/clippy.toml`).
+- **No unsafe.** `unsafe_code` is forbidden workspace-wide; an exception needs a per-crate allow with a written
+  safety note and the maintainer's agreement.
+- **Idempotent, observable jobs.** Every job has an idempotency key, a `tracing` span and a telemetry event.
+- **Config is declarative.** `platform.json` per project, schema-validated; secrets only through the
+  environment, never in code or in a committed file (the static checks scan for credential shapes).
+- **Migrations expand, then contract**, checked by a migration lint once Postgres lands.
+- **Small files, one job each.** Under 400 lines (`.rs`, `.ts`, `.tsx`, `.tla`), enforced. Split by
+  responsibility before a file takes on a second job; tests for a large module go in a sibling
+  `<module>_tests.rs` included with `#[path]`.
+
+## From a feature to main
+
+We build to the standard the PRD sets, learned from Unslop: scenarios first, models before races, declared
+homes, ports and contracts, small files, a test for every claim, and proof by running it. These steps happen
+in this order, every time. None is optional because a change feels small or urgent.
+
+1. **Say what changes for the user, before any code.** A user-facing behaviour starts as a scenario in a
+   `.feature` file in `specs/features`, in the user's words (Given, When, Then). A scenario whose surface does
+   not exist yet is tagged `@pending`, and nothing else is. Anything not user-facing starts as a failing test.
+2. **Model what can happen at once, before building it.** When two processes, servers, people or programs can
+   act on the same thing at the same time (lifecycle and wake, alias swap, auth sessions, agent rollout, the
+   autoscaler, the job queue), write it in TLA+ in `specs/tla` first: what must never happen as invariants,
+   what must eventually happen as properties. Keep a `must-fail` config of the naive or previous version so the
+   check has teeth. A race TLC finds becomes a test that fails for its reason before it is fixed. List the
+   spec and its claims in `specs/README.md`.
+3. **Find its home in `architecture.json`, first.** The crate that owns the domain. A new crate is declared
+   (layer, `description` in its `Cargo.toml`) before its code exists. A new vendor gets a port, an adapter
+   crate that alone imports it, a `vendors` entry and a contract suite every adapter passes. Then
+   `cargo xtask map --write`: CI fails on a stale map.
+4. **Small files, one job each.** Under 400 lines. The domain stays apart from the wire (HTTP, CLI, agent
+   protocol) and from storage (a port and its adapters). Search for what exists before writing logic; delete
+   what stops being used.
+5. **Build it behind the port.** Tests beside the code at the lowest level that proves each claim (table
+   below), a contract suite run over every adapter, fakes standing in for the outside world.
+6. **Run the gates.** `cargo xtask gates`. After a change to a spec or a state table, `cargo xtask specs` too.
+   For anything a browser shows, the Playwright features as well.
+7. **Look at it working**, the way a user or an agent would meet it: run the binary, drive the CLI and the API
+   for real, read the output. Screens get looked at, at desktop and phone widths, before they are called done.
+   For what a program uses (an agent on the MCP server, a script on the API), drive the real program once.
+8. **Commit one change**, with a message that says why. In the same commit, fix any doc the change makes untrue:
+   this file (the map is generated), `README.md`, `specs/README.md`, `docs/`.
+9. **Merge.** Run the gates locally, push the work branch, fast-forward `main` to it. CI runs on `main` and
+   confirms. A red `main` is fixed or reverted before anything else lands. A gate is never bypassed; the only
+   override is a logged break-glass by two maintainers.
+
+## Testing standards
+
+Each kind of test has one job. Prove a thing at the lowest level that can prove it.
+
+| Level | What it proves | Where it lives | Runs |
+| --- | --- | --- | --- |
+| Formal | No interleaving breaks an invariant | `specs/tla`, checked by TLC | Every CI run (seconds) |
+| Spec conformance | Code transition tables equal the model's | Tests in `domain` that read `specs/tla` | Every CI run |
+| Unit | One module's logic | `#[cfg(test)]` beside the code | Every CI run |
+| Property | Invariants over generated inputs (parsing, state machines, placement) | `proptest` beside the code | Every CI run |
+| Contract | Every adapter of a port behaves the same | Suites in `crates/testkit`, run once per adapter | Fakes every run; real vendors on demand |
+| Behaviour | A user promise holds | `specs/features/*.feature` via cucumber-rs (Playwright for UI) | Every CI run against fakes |
+| Integration | SSH install → agent → build → route → freeze → wake on real VMs | VM matrix | On demand, then before release |
+
+- **Test through the public interface**: a crate's `lib.rs` exports, an HTTP route, the CLI.
+- **No vendor in a test.** Use the fakes. Real S3, SSH and cloud APIs run only in the on-demand contract job.
+- **A new adapter passes the port's contract unchanged.** If the contract must change, it changes for every
+  adapter in the same commit.
+- **A bug fix starts with a test that fails for the bug's reason.**
+- **Name a test for what the thing does**, in plain words: `refuses_a_preview_for_someone_outside_the_org`.
+- **Time and ids are injected** (a `Clock` port, an id generator). No sleeps; wait on a condition.
+- **Never skip, delete, `#[ignore]` or loosen a test to get green.** `@pending` marks a scenario whose surface
+  does not exist yet, and nothing else.
+- **A security claim needs a test that tries the attack**: the forged header, the other tenant's token, the
+  revoked session.
+- **Doc examples are not run** (`doctest = false` keeps CI fast); put examples in tests.
+
+## Quality gates
+
+| Gate | Pre-commit hook | CI (pull request and `main`) |
+| --- | --- | --- |
+| rustfmt, clippy with `-D warnings` and the deny lints | Yes | Yes |
+| Architecture, file sizes, crate map, secret scan (`cargo xtask check`) | Yes | Yes |
+| Unit, property, contract (fakes), conformance tests (nextest) | | Yes |
+| cargo-deny: licences, advisories, bans, sources | | Yes |
+| TLA+ model check, including every `must-fail` config breaking | | Yes |
+
+Planned as the code arrives (PRD, "Quality gates"): Cucumber features, coverage (domain and application ≥ 90%,
+adapters ≥ 75%), API/CLI/MCP parity, migration lint, accessibility for the dashboard. Mutation testing, fuzzing,
+the VM matrix, benchmarks and real-vendor contracts run in an on-demand workflow, not on every push, until the
+maintainer agrees to a schedule.
+
+## CI budget
+
+CI minutes are a cost we keep as low as possible. CI confirms; it does not discover.
+
+- One job, one runner, `timeout-minutes: 10`. The gates run in order and the first red one stops the run.
+- Runs on pushes to `main` and on pull requests only; work-branch pushes run nothing. Run `cargo xtask gates`
+  before pushing.
+- `concurrency` cancels a superseded run on the same branch.
+- Changes that touch only docs (`**/*.md`, `docs/`) skip CI, except `CLAUDE.md`, whose map is checked.
+- The Rust build cache is saved only from `main` and restored everywhere; tools come as prebuilt binaries
+  (`taiki-e/install-action`), never `cargo install` in CI. The toolchain is the runner's own stable.
+- No scheduled workflow without the maintainer's agreement. Heavy suites go to `workflow_dispatch` first.
+- A change that adds more than 30 seconds to a warm CI run says why in its commit message. A warm run over
+  5 minutes is a problem to fix, not to live with.
+
+## Decisions
+
+Recorded in `docs/decisions/` (one file each, numbered). Open questions from the PRD that a decision settles
+are answered there, never silently in code.

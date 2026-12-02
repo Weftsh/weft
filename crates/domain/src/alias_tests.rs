@@ -1,0 +1,111 @@
+use proptest::prelude::*;
+
+use super::*;
+
+fn rev(n: u32) -> RevisionId {
+    RevisionId::parse(&format!("rev-{n}")).unwrap()
+}
+
+fn promoted(revisions: &[u32]) -> ProductionAlias {
+    let mut alias = ProductionAlias::default();
+    for n in revisions {
+        alias
+            .promote(&rev(*n), RevisionStatus::Ready, alias.version())
+            .unwrap();
+    }
+    alias
+}
+
+#[test]
+fn points_production_at_a_ready_revision() {
+    let alias = promoted(&[1]);
+    assert_eq!(alias.current(), Some(&rev(1)));
+    assert_eq!(alias.rollback_target(), None);
+}
+
+#[test]
+fn refuses_a_revision_that_is_not_ready() {
+    let mut alias = promoted(&[1]);
+    let read = alias.version();
+    assert_eq!(
+        alias.promote(&rev(2), RevisionStatus::Building, read),
+        Err(AliasError::NotReady(rev(2)))
+    );
+    assert_eq!(
+        alias.promote(&rev(2), RevisionStatus::Failed, read),
+        Err(AliasError::NotReady(rev(2)))
+    );
+    assert_eq!(alias.current(), Some(&rev(1)));
+}
+
+#[test]
+fn rolls_back_to_the_previous_revision_without_a_rebuild() {
+    let mut alias = promoted(&[1, 2]);
+    assert_eq!(alias.rollback(alias.version()), Ok(rev(1)));
+    assert_eq!(alias.current(), Some(&rev(1)));
+}
+
+#[test]
+fn says_when_there_is_nothing_to_roll_back_to() {
+    let mut alias = promoted(&[1]);
+    assert_eq!(
+        alias.rollback(alias.version()),
+        Err(AliasError::NothingToRollBackTo)
+    );
+    assert_eq!(alias.current(), Some(&rev(1)));
+}
+
+#[test]
+fn lets_only_one_of_two_racing_promotes_win() {
+    let mut alias = promoted(&[1]);
+    let read = alias.version();
+    assert_eq!(alias.promote(&rev(2), RevisionStatus::Ready, read), Ok(()));
+    assert_eq!(
+        alias.promote(&rev(3), RevisionStatus::Ready, read),
+        Err(AliasError::Conflict { read, now: read + 1 })
+    );
+    assert_eq!(alias.current(), Some(&rev(2)));
+}
+
+#[derive(Debug, Clone)]
+enum Op {
+    Promote(u32, bool),
+    Rollback,
+}
+
+fn op() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        (0..6u32, any::<bool>()).prop_map(|(n, ready)| Op::Promote(n, ready)),
+        Just(Op::Rollback)
+    ]
+}
+
+proptest! {
+    /// Production always points at a revision that was ready when promoted, and once it points anywhere it
+    /// never points nowhere again.
+    #[test]
+    fn production_always_serves_a_ready_revision(ops in prop::collection::vec(op(), 0..40)) {
+        let mut alias = ProductionAlias::default();
+        let mut ready = std::collections::BTreeSet::new();
+        for op in ops {
+            let had_current = alias.current().is_some();
+            match op {
+                Op::Promote(n, is_ready) => {
+                    let status = if is_ready { RevisionStatus::Ready } else { RevisionStatus::Failed };
+                    if alias.promote(&rev(n), status, alias.version()).is_ok() {
+                        ready.insert(rev(n));
+                    }
+                }
+                Op::Rollback => {
+                    let before = alias.rollback_target().cloned();
+                    let result = alias.rollback(alias.version());
+                    prop_assert_eq!(result.ok(), before);
+                }
+            }
+            if let Some(current) = alias.current() {
+                prop_assert!(ready.contains(current));
+            }
+            prop_assert!(!had_current || alias.current().is_some());
+        }
+    }
+}

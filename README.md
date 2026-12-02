@@ -1,0 +1,51 @@
+# Weft
+
+Vercel simplicity on your own servers.
+
+Weft is an app platform that runs on servers you bring: any Linux box you can reach over SSH, with storage in
+your own S3-compatible bucket (or local disk). Sign in with GitHub, connect a server, pick a repo, get a URL.
+Every branch gets a preview protected by GitHub sign-in. Idle apps freeze to storage and wake on the next
+request, so one small server holds many projects.
+
+> **Status: pre-alpha.** We are in Phase 0 (spikes and the core domain). Nothing here deploys an app yet.
+
+## How it fits together
+
+Two Rust binaries do the work:
+
+- **The control plane** holds accounts, projects, deployments and domains. It never runs your code. If it goes
+  down, deploys pause and every app keeps serving.
+- **The agent** runs on each of your servers and dials out to the control plane. It builds your apps, runs them
+  in containers (functions in isolates), routes and authenticates traffic, issues certificates, and freezes
+  idle apps to your bucket.
+
+SSH is used once to install the agent, then only for OS upgrades and break-glass.
+
+## Roadmap
+
+| Phase | What ships | Gate to move on |
+| --- | --- | --- |
+| 0. Spikes | Checkpoint/restore on small servers, SSH install and outbound agent, isolate functions, TLA+ models | Wake p95 under 2 s, or a spin-down fallback chosen |
+| 1. Core deploy | Control plane, SSH connector, agent, router, domains and TLS, CLI, GitHub App, builds on your servers | Server connected to a live URL in under 5 minutes |
+| 2. Previews and lifecycle | Zero-trust previews, freeze and wake, rollback, streaming logs, dashboard, MCP server, bring-your-own S3 | Every v1 user promise passes |
+| 3. Hosted beta | Per-server billing, managed DNS, signed staged agent updates, autoscaling on DigitalOcean, Hetzner and Vultr | 30 days on staging with chaos runs passing |
+| 4. GA | External pentest, upgrade tests, docs | GA gates met |
+
+## Building
+
+```sh
+cargo xtask gates   # every gate CI runs
+```
+
+You need Rust (stable), and for the full set of gates `cargo-nextest`, `cargo-deny` and Java 11+ (for the
+TLA+ model checker). `CLAUDE.md` is the working guide for people and agents: architecture, the development
+flow, testing standards and the gates.
+
+## License
+
+Weft is available under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE.md)
+(FSL-1.1-ALv2). You can use, modify and self-host it for any purpose other than offering a competing commercial
+service. Each release becomes available under the Apache License 2.0 two years after it is published.
+
+Contributions are welcome; we will ask external contributors to sign a contributor license agreement on their
+first pull request.

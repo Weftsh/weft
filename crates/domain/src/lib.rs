@@ -1,0 +1,19 @@
+//! Weft's domain: the nouns and state machines every other crate builds on.
+//!
+//! Nothing here performs I/O or awaits anything. A rule that can be decided from values alone lives here,
+//! so it can be tested in microseconds and mirrored by the TLA+ specs in `specs/tla`.
+
+pub mod alias;
+pub mod hostname;
+pub mod ids;
+pub mod lifecycle;
+pub mod names;
+
+#[cfg(test)]
+mod lifecycle_conformance;
+
+pub use alias::{AliasError, ProductionAlias, RevisionStatus};
+pub use hostname::{PreviewLabel, preview_host, production_host};
+pub use ids::{InvalidId, ProjectId, RevisionId, ServerId, TeamId};
+pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
+pub use names::{BranchLabel, NameError, ProjectSlug};
