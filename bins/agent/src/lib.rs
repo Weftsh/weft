@@ -81,16 +81,17 @@ impl Agent {
         let Some(job) = self.client.claim()? else { return Ok(None) };
         let lost = AtomicBool::new(false);
         let finished = AtomicBool::new(false);
-        let outcome = std::thread::scope(|scope| {
+        let (outcome, warnings) = std::thread::scope(|scope| {
             scope.spawn(|| self.keep_renewing(&job, &finished, &lost));
-            let outcome = self.work(&job);
+            let mut warnings = Vec::new();
+            let outcome = self.work(&job, &mut warnings);
             finished.store(true, Ordering::SeqCst);
-            outcome
+            (outcome, warnings)
         });
         if lost.load(Ordering::SeqCst) {
             return Ok(Some(Done { job: job.id, outcome, reported: false }));
         }
-        match self.client.report(&job.id, &outcome) {
+        match self.client.report(&job.id, &outcome, warnings) {
             Ok(()) => {
                 // A ready build may have gone live: tell the router now rather than on the next turn, and
                 // stop what it replaced.
@@ -143,7 +144,9 @@ impl Agent {
         Ok(table)
     }
 
-    fn work(&self, job: &AssignedJob) -> Result<(), String> {
+    /// Builds and launches the job's revision. `warnings` gets what its configuration asked for that Weft
+    /// did not do, whether or not the build then succeeds.
+    fn work(&self, job: &AssignedJob, warnings: &mut Vec<String>) -> Result<(), String> {
         let Work::Build { project, revision, repo, branch, commit, env } = &job.work;
         let repo = RepoRef::parse(repo).map_err(|e| e.to_string())?;
         let builds = self.config.data_dir.join("builds").join(project);
@@ -161,6 +164,9 @@ impl Agent {
             env,
         };
         let outcome = run_build(&request, &tools);
+        if let Some(spec) = &outcome.spec {
+            warnings.extend(spec.warnings.iter().map(|w| format!("{}: {}: {}", w.file, w.key, w.message)));
+        }
         outcome.result?;
         let spec = outcome.spec.unwrap_or_else(|| DeploySpec::empty(ConfigKind::Detected));
         let saved = serde_json::to_vec_pretty(&spec).map_err(|e| e.to_string()).and_then(|json| {

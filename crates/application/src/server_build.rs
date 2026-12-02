@@ -10,6 +10,7 @@ use weft_domain::{DeploySpec, RepoRef};
 use weft_ports::{CommandRunner, CommandSpec, ConfigSource, RepoFiles, Source};
 
 use crate::deploy_config::resolve_config;
+use crate::not_run_yet::note_what_is_not_run_yet;
 
 /// The lines of a failing command's output kept in the report.
 const REPORTED_LINES: usize = 20;
@@ -59,10 +60,11 @@ pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOut
         Ok(spec) => spec,
         Err(error) => return failed(error.to_string(), None),
     };
-    let Some(spec) = spec else {
+    let Some(mut spec) = spec else {
         // Framework detection decides what to run once it lands; until then, nothing to build.
         return BuildOutcome { result: Ok(()), spec: None };
     };
+    note_what_is_not_run_yet(&mut spec);
     let mut merged = spec.build.env.clone();
     merged.extend(request.env.iter().map(|(k, v)| (k.clone(), v.clone())));
     let env: Vec<(String, String)> = merged.into_iter().collect();

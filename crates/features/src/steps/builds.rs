@@ -26,6 +26,12 @@ fn the_repository_builds_into(world: &mut Weft, repo: String, command: String, o
     world.repository = Some((repo, vec![("vercel.json".to_owned(), config)]));
 }
 
+#[given(regex = r"^the repository (\S+) has this vercel.json:$")]
+fn the_repository_has_this_vercel_json(world: &mut Weft, step: &cucumber::gherkin::Step, repo: String) {
+    let config = step.docstring.clone().expect("the step needs the file as a docstring");
+    world.repository = Some((repo, vec![("vercel.json".to_owned(), config)]));
+}
+
 #[given("a server is connected")]
 fn a_server_is_connected(world: &mut Weft) {
     let data = TempDir::new("features-agent");

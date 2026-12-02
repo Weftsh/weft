@@ -33,6 +33,18 @@ Feature: Builds on your servers
     And `weft deployments list shop` says "Error: DATABASE_URL is not set"
     And nothing is in production
 
+  Scenario: What a deploy asks for and Weft does not do is listed on the deployment
+    Given the repository acme/shop has this vercel.json:
+      """
+      { "buildCommand": "true", "regions": ["iad1"], "crons": [{ "path": "/api/nightly", "schedule": "0 3 * * *" }] }
+      """
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And `weft deployments list shop` says "vercel.json: regions: ignored: autoscaling decides placement"
+    And `weft deployments list shop` says "vercel.json: crons: read, but not run yet"
+
   Scenario: With nothing to build, a server waits
     Given a server is connected
     When the server takes its next job

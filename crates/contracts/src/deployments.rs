@@ -40,6 +40,9 @@ pub struct DeploymentView {
     /// Why the build failed, when it did: the command, how it ended, the end of its output.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// What its configuration asked for that Weft did not do, one line each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
     /// Whether production serves this deployment now.
     pub production: bool,
     /// The branch's preview URL; production's URL when `production` is true.
@@ -67,6 +70,7 @@ impl DeploymentView {
             commit: revision.commit.clone(),
             status: revision.status.into(),
             error: revision.failure.clone(),
+            warnings: revision.warnings.clone(),
             production,
             url: format!("https://{host}"),
             created_at: revision.created_at.as_millis(),

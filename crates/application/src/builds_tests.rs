@@ -79,7 +79,7 @@ fn puts_a_build_live_when_the_server_holding_it_reports_success() {
     world.wait(20);
     block_on(world.builds().renew(&job.id, &server("s1"))).unwrap();
     world.wait(20);
-    block_on(world.builds().report(&job.id, &server("s1"), Ok(()))).unwrap();
+    block_on(world.builds().report(&job.id, &server("s1"), Ok(()), Vec::new())).unwrap();
     assert_eq!((world.status(&revision.id), world.production()), (RevisionStatus::Ready, Some(revision.id)));
 }
 
@@ -91,10 +91,11 @@ fn refuses_a_server_that_went_quiet_and_takes_its_successors_report() {
     world.wait(31);
     let again = block_on(world.builds().claim(&server("s2"))).unwrap().unwrap();
     assert_eq!(again.id, job.id);
-    let stale = block_on(world.builds().report(&job.id, &server("s1"), Ok(())));
+    let stale = block_on(world.builds().report(&job.id, &server("s1"), Ok(()), Vec::new()));
     assert_eq!(stale, Err(BuildError::Queue(JobQueueError::Lease(LeaseError::NotHolder))));
     assert_eq!(world.status(&revision.id), RevisionStatus::Building);
-    block_on(world.builds().report(&job.id, &server("s2"), Err("npm run build exited 1".into()))).unwrap();
+    block_on(world.builds().report(&job.id, &server("s2"), Err("npm run build exited 1".into()), Vec::new()))
+        .unwrap();
     assert_eq!(world.status(&revision.id), RevisionStatus::Failed);
 }
 
@@ -103,9 +104,12 @@ fn takes_a_retried_report_of_the_same_outcome_and_refuses_a_different_one() {
     let world = World::new();
     block_on(world.builds().deploy(&project(), "main", None)).unwrap();
     let job = block_on(world.builds().claim(&server("s1"))).unwrap().unwrap();
-    block_on(world.builds().report(&job.id, &server("s1"), Ok(()))).unwrap();
-    assert!(block_on(world.builds().report(&job.id, &server("s1"), Ok(()))).is_ok(), "a retry is safe");
-    let changed = block_on(world.builds().report(&job.id, &server("s1"), Err("late".into())));
+    block_on(world.builds().report(&job.id, &server("s1"), Ok(()), Vec::new())).unwrap();
+    assert!(
+        block_on(world.builds().report(&job.id, &server("s1"), Ok(()), Vec::new())).is_ok(),
+        "a retry is safe"
+    );
+    let changed = block_on(world.builds().report(&job.id, &server("s1"), Err("late".into()), Vec::new()));
     assert_eq!(changed, Err(BuildError::Queue(JobQueueError::Lease(LeaseError::Finished))));
 }
 

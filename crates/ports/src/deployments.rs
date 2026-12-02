@@ -26,13 +26,15 @@ pub trait DeploymentStore: Send + Sync {
         revision: Revision,
     ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
 
-    /// Records how a build ended, with why it failed when it did.
+    /// Records how a build ended: why it failed when it did, and what its configuration asked for that Weft
+    /// did not do.
     fn set_status(
         &self,
         project: &ProjectId,
         revision: &RevisionId,
         status: RevisionStatus,
         failure: Option<String>,
+        warnings: Vec<String>,
     ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
 
     fn revision(

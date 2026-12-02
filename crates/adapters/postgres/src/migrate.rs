@@ -7,6 +7,7 @@ use sqlx::PgPool;
 const MIGRATIONS: &[(i32, &str, &str)] = &[
     (1, "initial", include_str!("../migrations/0001_initial.sql")),
     (2, "env", include_str!("../migrations/0002_env.sql")),
+    (3, "revision_warnings", include_str!("../migrations/0003_revision_warnings.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.

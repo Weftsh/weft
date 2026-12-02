@@ -73,7 +73,7 @@ Feature: Vercel config compatibility
       | /logo.png                 | served as it is                           |
       | /.well-known/security.txt | served as it is                           |
 
-  Scenario: vercel.json crons become cron jobs
+  Scenario: vercel.json crons are read as cron jobs
     Given a repository whose vercel.json is
       """
       { "crons": [{ "path": "/api/nightly-report", "schedule": "0 3 * * *" }] }

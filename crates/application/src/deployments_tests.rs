@@ -23,7 +23,8 @@ impl World {
     fn built(&self, branch: &str, ok: bool) -> RevisionId {
         let revision = block_on(self.deployments().start(&project(), branch, None)).unwrap();
         let outcome = if ok { Ok(()) } else { Err("the build failed".to_owned()) };
-        block_on(self.deployments().finish(&project().id, &revision.id, outcome, "main")).unwrap();
+        block_on(self.deployments().finish(&project().id, &revision.id, outcome, Vec::new(), "main"))
+            .unwrap();
         revision.id
     }
 
@@ -99,7 +100,8 @@ fn refuses_to_promote_a_failed_or_unknown_revision() {
 fn finishes_a_build_only_once() {
     let world = World::new();
     let id = world.built("main", true);
-    let again = block_on(world.deployments().finish(&project().id, &id, Err("late".into()), "main"));
+    let again =
+        block_on(world.deployments().finish(&project().id, &id, Err("late".into()), Vec::new(), "main"));
     assert!(matches!(again, Err(DeployError::Status(_))), "{again:?}");
 }
 
@@ -108,7 +110,8 @@ fn takes_a_repeated_report_without_moving_production_back() {
     let world = World::new();
     let older = world.built("main", true);
     let newer = world.built("main", true);
-    let repeated = block_on(world.deployments().finish(&project().id, &older, Ok(()), "main")).unwrap();
+    let repeated =
+        block_on(world.deployments().finish(&project().id, &older, Ok(()), Vec::new(), "main")).unwrap();
     assert_eq!(repeated.status, RevisionStatus::Ready);
     assert_eq!(world.production(), Some(newer), "a late, repeated report never rolls production back");
 }
@@ -137,8 +140,9 @@ impl DeploymentStore for AlwaysRacing {
         r: &RevisionId,
         s: RevisionStatus,
         f: Option<String>,
+        w: Vec<String>,
     ) -> Result<(), DeploymentStoreError> {
-        self.0.set_status(p, r, s, f).await
+        self.0.set_status(p, r, s, f, w).await
     }
     async fn revision(
         &self,
@@ -169,6 +173,6 @@ fn gives_up_with_a_clear_answer_when_production_keeps_changing() {
     let (ids, clock) = (SequentialIds::default(), ManualClock::at(0));
     let deployments = Deployments { store: &store, ids: &ids, clock: &clock };
     let revision = block_on(deployments.start(&project(), "feature", None)).unwrap();
-    block_on(deployments.finish(&project().id, &revision.id, Ok(()), "main")).unwrap();
+    block_on(deployments.finish(&project().id, &revision.id, Ok(()), Vec::new(), "main")).unwrap();
     assert_eq!(block_on(deployments.promote(&project().id, &revision.id)), Err(DeployError::Busy));
 }

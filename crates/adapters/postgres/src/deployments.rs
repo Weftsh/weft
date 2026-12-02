@@ -3,11 +3,11 @@ use weft_ports::{DeploymentStore, DeploymentStoreError};
 
 use crate::{PgStores, corrupt, millis, timestamp};
 
-type Row = (String, String, String, Option<String>, String, Option<String>, i64);
+type Row = (String, String, String, Option<String>, String, Option<String>, Vec<String>, i64);
 /// The columns a revision is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
     () => {
-        "id, project, branch, commit_sha, status, failure, created_at"
+        "id, project, branch, commit_sha, status, failure, warnings, created_at"
     };
 }
 
@@ -24,7 +24,7 @@ fn status_text(status: RevisionStatus) -> &'static str {
 }
 
 fn revision(
-    (id, project, branch, commit, status, failure, created_at): Row,
+    (id, project, branch, commit, status, failure, warnings, created_at): Row,
 ) -> Result<Revision, DeploymentStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("revisions", e));
     Ok(Revision {
@@ -39,23 +39,29 @@ fn revision(
             other => return Err(bad(&format!("status `{other}`"))),
         },
         failure,
+        warnings,
         created_at: timestamp(created_at),
     })
 }
 
 impl DeploymentStore for PgStores {
     async fn add_revision(&self, r: Revision) -> Result<(), DeploymentStoreError> {
-        sqlx::query(concat!("INSERT INTO revisions (", columns!(), ") VALUES ($1, $2, $3, $4, $5, $6, $7)"))
-            .bind(r.id.as_str())
-            .bind(r.project.as_str())
-            .bind(&r.branch)
-            .bind(&r.commit)
-            .bind(status_text(r.status))
-            .bind(&r.failure)
-            .bind(millis(r.created_at))
-            .execute(&self.pool)
-            .await
-            .map_err(unavailable)?;
+        sqlx::query(concat!(
+            "INSERT INTO revisions (",
+            columns!(),
+            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"
+        ))
+        .bind(r.id.as_str())
+        .bind(r.project.as_str())
+        .bind(&r.branch)
+        .bind(&r.commit)
+        .bind(status_text(r.status))
+        .bind(&r.failure)
+        .bind(&r.warnings)
+        .bind(millis(r.created_at))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
         Ok(())
     }
 
@@ -65,16 +71,19 @@ impl DeploymentStore for PgStores {
         revision: &RevisionId,
         status: RevisionStatus,
         failure: Option<String>,
+        warnings: Vec<String>,
     ) -> Result<(), DeploymentStoreError> {
-        let done =
-            sqlx::query("UPDATE revisions SET status = $3, failure = $4 WHERE project = $1 AND id = $2")
-                .bind(project.as_str())
-                .bind(revision.as_str())
-                .bind(status_text(status))
-                .bind(failure)
-                .execute(&self.pool)
-                .await
-                .map_err(unavailable)?;
+        let done = sqlx::query(
+            "UPDATE revisions SET status = $3, failure = $4, warnings = $5 WHERE project = $1 AND id = $2",
+        )
+        .bind(project.as_str())
+        .bind(revision.as_str())
+        .bind(status_text(status))
+        .bind(failure)
+        .bind(warnings)
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
         if done.rows_affected() == 0 {
             return Err(DeploymentStoreError::UnknownRevision(revision.clone()));
         }

@@ -16,6 +16,8 @@ pub struct Revision {
     pub status: RevisionStatus,
     /// Why the build failed, in the words a person needs to fix it (the end of its output).
     pub failure: Option<String>,
+    /// What its configuration asked for that Weft did not do, one line each (`vercel.json: regions: ...`).
+    pub warnings: Vec<String>,
     pub created_at: Timestamp,
 }
 

@@ -42,9 +42,18 @@ impl Client {
         Ok(())
     }
 
-    pub(crate) fn report(&self, job: &str, outcome: &Result<(), String>) -> Result<(), ApiError> {
-        let report =
-            Report { server: self.server.clone(), succeeded: outcome.is_ok(), detail: outcome.clone().err() };
+    pub(crate) fn report(
+        &self,
+        job: &str,
+        outcome: &Result<(), String>,
+        warnings: Vec<String>,
+    ) -> Result<(), ApiError> {
+        let report = Report {
+            server: self.server.clone(),
+            succeeded: outcome.is_ok(),
+            detail: outcome.clone().err(),
+            warnings,
+        };
         let _: serde_json::Value = self.post(&format!("/v1/agent/jobs/{job}/report"), &report)?;
         Ok(())
     }

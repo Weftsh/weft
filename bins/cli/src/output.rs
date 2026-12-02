@@ -142,12 +142,17 @@ fn deployments(list: &[DeploymentView]) -> String {
             DeploymentStatus::Failed => "failed",
         };
         let live = if d.production { "*" } else { " " };
-        let row = format!("{live} {:<id_width$}  {:<branch_width$}  {status:<8}  {}", d.id, d.branch, d.url);
+        let mut row =
+            format!("{live} {:<id_width$}  {:<branch_width$}  {status:<8}  {}", d.id, d.branch, d.url);
         // The last line of a failed build's output is usually the error itself.
-        match d.error.as_deref().and_then(|e| e.lines().rev().find(|l| !l.trim().is_empty())) {
-            Some(reason) => format!("{row}\n    {}", reason.trim()),
-            None => row,
+        if let Some(reason) = d.error.as_deref().and_then(|e| e.lines().rev().find(|l| !l.trim().is_empty()))
+        {
+            row.push_str(&format!("\n    {}", reason.trim()));
         }
+        for warning in &d.warnings {
+            row.push_str(&format!("\n    warning: {warning}"));
+        }
+        row
     }));
     if list.iter().any(|d| d.production) {
         lines.push("* production".to_owned());
@@ -198,6 +203,7 @@ mod tests {
             commit: None,
             status,
             error: None,
+            warnings: Vec::new(),
             production,
             url: format!("https://{id}.test"),
             created_at: 1,

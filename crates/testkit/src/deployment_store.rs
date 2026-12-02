@@ -19,6 +19,7 @@ pub fn revision(id: &str, project_id: &str, status: RevisionStatus, at: u64) -> 
         commit: Some("abc123".to_owned()),
         status,
         failure: None,
+        warnings: Vec::new(),
         created_at: Timestamp::from_millis(at),
     }
 }
@@ -36,14 +37,22 @@ pub async fn lists_a_projects_revisions_newest_first(store: &impl DeploymentStor
 pub async fn records_how_a_build_finished(store: &impl DeploymentStore) {
     store.add_revision(revision("rev_1", "prj_a", RevisionStatus::Building, 1)).await.unwrap();
     store.add_revision(revision("rev_2", "prj_a", RevisionStatus::Building, 2)).await.unwrap();
-    store.set_status(&project("prj_a"), &rev("rev_1"), RevisionStatus::Ready, None).await.unwrap();
+    let warnings = vec!["vercel.json: regions: ignored".to_owned(), "vercel.json: crons: not run".to_owned()];
+    store
+        .set_status(&project("prj_a"), &rev("rev_1"), RevisionStatus::Ready, None, warnings.clone())
+        .await
+        .unwrap();
     let why = Some("`npm run build` exited with 1".to_owned());
-    store.set_status(&project("prj_a"), &rev("rev_2"), RevisionStatus::Failed, why.clone()).await.unwrap();
+    store
+        .set_status(&project("prj_a"), &rev("rev_2"), RevisionStatus::Failed, why.clone(), Vec::new())
+        .await
+        .unwrap();
     let found = store.revision(&project("prj_a"), &rev("rev_1")).await.unwrap().unwrap();
-    assert_eq!((found.status, found.failure), (RevisionStatus::Ready, None));
+    assert_eq!((found.status, found.failure, found.warnings), (RevisionStatus::Ready, None, warnings));
     let failed = store.revision(&project("prj_a"), &rev("rev_2")).await.unwrap().unwrap();
-    assert_eq!((failed.status, failed.failure), (RevisionStatus::Failed, why));
-    let missing = store.set_status(&project("prj_a"), &rev("rev_9"), RevisionStatus::Ready, None).await;
+    assert_eq!((failed.status, failed.failure, failed.warnings), (RevisionStatus::Failed, why, Vec::new()));
+    let missing =
+        store.set_status(&project("prj_a"), &rev("rev_9"), RevisionStatus::Ready, None, Vec::new()).await;
     assert_eq!(missing, Err(DeploymentStoreError::UnknownRevision(rev("rev_9"))));
 }
 

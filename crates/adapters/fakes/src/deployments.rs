@@ -29,6 +29,7 @@ impl DeploymentStore for MemoryDeployments {
         revision: &RevisionId,
         status: RevisionStatus,
         failure: Option<String>,
+        warnings: Vec<String>,
     ) -> Result<(), DeploymentStoreError> {
         let mut data = lock(&self.0);
         let found =
@@ -36,6 +37,7 @@ impl DeploymentStore for MemoryDeployments {
         let found = found.ok_or_else(|| DeploymentStoreError::UnknownRevision(revision.clone()))?;
         found.status = status;
         found.failure = failure;
+        found.warnings = warnings;
         Ok(())
     }
 

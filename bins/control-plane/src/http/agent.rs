@@ -32,7 +32,7 @@ pub(super) async fn claim<S: Stores>(
         Ok(env) => env,
         Err(error) => {
             // A build without its variables would go live misconfigured: it fails, saying which one.
-            state.builds().report(&job.id, &server, Err(error.to_string())).await?;
+            state.builds().report(&job.id, &server, Err(error.to_string()), Vec::new()).await?;
             return Ok(Json(Claimed { job: None }));
         }
     };
@@ -61,7 +61,10 @@ pub(super) async fn report<S: Stores>(
     } else {
         Err(report.detail.unwrap_or_else(|| "the build failed".into()))
     };
-    let revision = state.builds().report(&job(&id)?, &server(&report.server)?, outcome).await?;
+    // A report is small: a misbehaving agent cannot fill the store with warnings.
+    let warnings: Vec<String> =
+        report.warnings.into_iter().take(MAX_WARNINGS).map(|w| w.chars().take(500).collect()).collect();
+    let revision = state.builds().report(&job(&id)?, &server(&report.server)?, outcome, warnings).await?;
     Ok(Json(serde_json::json!({ "revision": revision.id.to_string() })))
 }
 
@@ -95,6 +98,9 @@ pub(super) async fn routes<S: Stores>(
     }
     Ok(Json(RoutingTable { routes }))
 }
+
+/// The most warnings one build records.
+const MAX_WARNINGS: usize = 50;
 
 pub(super) fn unavailable(error: impl std::fmt::Display) -> Failure {
     Failure::new(ErrorCode::Unavailable, error.to_string())

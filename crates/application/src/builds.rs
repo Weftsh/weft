@@ -87,6 +87,7 @@ impl<Q: JobQueue, D: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Builds
         id: &JobId,
         server: &ServerId,
         outcome: Result<(), String>,
+        warnings: Vec<String>,
     ) -> Result<Revision, BuildError> {
         let job = match self.jobs.finish(id, server, self.clock.now(), outcome.clone()).await {
             Ok(job) => job,
@@ -99,26 +100,26 @@ impl<Q: JobQueue, D: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Builds
             }
             Err(error) => return Err(error.into()),
         };
-        self.apply(&job).await
+        self.apply(&job, warnings).await
     }
 
     /// Fails the builds whose last attempt ran out of lease, and returns their revisions.
     pub async fn expire(&self) -> Result<Vec<RevisionId>, BuildError> {
         let mut failed = Vec::new();
         for job in self.jobs.expire(self.clock.now()).await? {
-            failed.push(self.apply(&job).await?.id);
+            failed.push(self.apply(&job, Vec::new()).await?.id);
         }
         Ok(failed)
     }
 
-    async fn apply(&self, job: &Job) -> Result<Revision, BuildError> {
+    async fn apply(&self, job: &Job, warnings: Vec<String>) -> Result<Revision, BuildError> {
         let JobKind::Build { project, revision, .. } = &job.kind;
         let outcome = match &job.lease.state {
             JobState::Succeeded => Ok(()),
             JobState::Failed { reason } => Err(reason.clone()),
             other => Err(format!("the build ended in an unexpected state: {other:?}")),
         };
-        Ok(self.deployments().finish(project, revision, outcome, self.production_branch).await?)
+        Ok(self.deployments().finish(project, revision, outcome, warnings, self.production_branch).await?)
     }
 }
 

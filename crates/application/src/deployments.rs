@@ -66,6 +66,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             commit,
             status: RevisionStatus::Building,
             failure: None,
+            warnings: Vec::new(),
             created_at: self.clock.now(),
         };
         self.store.add_revision(revision.clone()).await?;
@@ -81,6 +82,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         project: &ProjectId,
         revision: &RevisionId,
         outcome: Result<(), String>,
+        warnings: Vec<String>,
         production_branch: &str,
     ) -> Result<Revision, DeployError> {
         let mut found = self.find(project, revision).await?;
@@ -90,7 +92,10 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         }
         found.status = found.status.finish(to)?;
         found.failure = outcome.err();
-        self.store.set_status(project, revision, found.status, found.failure.clone()).await?;
+        found.warnings = warnings;
+        self.store
+            .set_status(project, revision, found.status, found.failure.clone(), found.warnings.clone())
+            .await?;
         if found.status == RevisionStatus::Ready && found.branch == production_branch {
             self.promote(project, revision).await?;
         }
