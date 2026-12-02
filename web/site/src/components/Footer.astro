@@ -1,8 +1,9 @@
 ---
+import Mark from "./Mark.astro";
 import { LINKS, SITE } from "../content";
 ---
 
 <footer class="wrap site-footer">
-  <span>{SITE.footer}</span>
+  <span class="foot-mark"><Mark size={16} />{SITE.footer}</span>
   <span><a href={LINKS.repo}>Source on GitHub</a> · <a href={LINKS.docs}>Docs</a></span>
 </footer>

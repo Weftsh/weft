@@ -1,0 +1,16 @@
+---
+// Weft's mark: three threads of each colour woven plain, the clay weft over and under the ink warp.
+interface Props {
+  size?: number;
+}
+const { size = 22 } = Astro.props;
+const at = [3, 9, 15];
+// Where the weft (row) lies over the warp (column): every other crossing, as plain weave does.
+const over = at.flatMap((y, r) => at.filter((_, c) => (r + c) % 2 === 0).map((x) => ({ x, y })));
+---
+
+<svg class="mark" width={size} height={size} viewBox="0 0 21 21" aria-hidden="true" focusable="false">
+  {at.map((y) => <rect x="0.5" y={y - 1.4} width="20" height="2.8" rx="1.4" fill="var(--clay)" />)}
+  {at.map((x) => <rect x={x - 1.4} y="0.5" width="2.8" height="20" rx="1.4" fill="var(--ink)" />)}
+  {over.map(({ x, y }) => <rect x={x - 2.2} y={y - 1.4} width="4.4" height="2.8" fill="var(--clay)" />)}
+</svg>

@@ -2,8 +2,15 @@
 
 The marketing site: three static pages (Home, Pricing, Move from Vercel) that say one thing, Vercel
 simplicity on your own servers, and push one action, Deploy with GitHub. The spec is the PRD's "Marketing
-site" section; the look and the copy come from the mockups canvas (Marketing site page). All copy lives in
-`src/content.ts`.
+site" section; the copy comes from the mockups canvas (Marketing site page), and lives in `src/content.ts`.
+
+The look is its own (decision 0037): warm paper and ink, one clay accent, Newsreader for what is said and
+Schibsted Grotesk for the rest, both self-hosted. Its one picture is a loom (`src/loom.ts`): in weaving the
+weft is the thread carried across the warp, so the servers are the warp and each app a thread across them,
+with a knot where it runs; the share picture draws the same loom. The other pieces are made of the product
+itself: a push as the server reports it, a vercel.json with what Weft does with it in the margin, the bill
+as a receipt. No stock images, no gradients, no cards in rows. Motion is movement only (never fading text),
+and none for a visitor who asks for less.
 
 ```sh
 pnpm --dir web install            # once (Node 22 from web/.node-version; `corepack enable` for pnpm)

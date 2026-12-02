@@ -1,0 +1,45 @@
+---
+// Small drawings beside the reasons to move: an ink line drawing over a clay shape, drawn as SVG so they cost
+// no request and stay sharp at any size. Decorative: the words beside them say everything.
+interface Props {
+  kind: "bill" | "branch" | "unlock";
+}
+const { kind } = Astro.props;
+const blobs = {
+  bill: "M20 30c6-16 30-22 48-14s30 22 22 40-30 30-50 24S14 46 20 30z",
+  branch: "M24 24c14-12 40-10 52 4s14 38-2 50-42 10-52-6S10 36 24 24z",
+  unlock: "M18 40c4-18 28-28 48-22s32 24 24 42-34 26-52 18S14 58 18 40z",
+};
+---
+
+<svg class="spot" viewBox="0 0 112 96" width="98" height="84" aria-hidden="true" focusable="false">
+  <path class="blob" d={blobs[kind]} />
+  {
+    kind === "bill" && (
+      <g class="line">
+        <path class="fill" d="M38 18h34v58l-5.7-4-5.7 4-5.6-4-5.7 4-5.6-4-5.7 4z" />
+        <path d="M45 31h20M45 39h20M45 47h11M45 60h20" />
+      </g>
+    )
+  }
+  {
+    kind === "branch" && (
+      <g class="line">
+        <path d="M40 21v54M40 62c0-14 28-12 28-28v-7" />
+        <circle class="fill" cx="40" cy="16" r="5" />
+        <circle class="fill" cx="40" cy="80" r="5" />
+        <circle class="fill" cx="68" cy="22" r="5" />
+      </g>
+    )
+  }
+  {
+    kind === "unlock" && (
+      <g class="line">
+        <path d="M42 44V32a12 12 0 0 1 23.4-3.7" />
+        <rect class="fill" x="34" y="44" width="40" height="32" rx="5" />
+        <path d="M54 58v7" />
+        <circle cx="54" cy="57" r="2.5" class="dot" />
+      </g>
+    )
+  }
+</svg>

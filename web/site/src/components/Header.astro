@@ -1,5 +1,6 @@
 ---
 import Cta from "./Cta.astro";
+import Mark from "./Mark.astro";
 import { NAV, SITE } from "../content";
 import { SIGN_IN_URL } from "../config";
 
@@ -11,7 +12,7 @@ const { current } = Astro.props;
 ---
 
 <header class="wrap site-header">
-  <a class="logo" href="/">{SITE.name}</a>
+  <a class="logo" href="/"><Mark />{SITE.name}</a>
   <nav class="nav" aria-label="Main">
     {
       NAV.map((item) => (
@@ -21,6 +22,6 @@ const { current } = Astro.props;
       ))
     }
     <a href={SIGN_IN_URL} data-cta="sign-in" data-position="header" data-signup>Sign in</a>
-    <Cta position="header" />
   </nav>
+  <Cta position="header" />
 </header>

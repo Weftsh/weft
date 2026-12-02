@@ -1,10 +1,10 @@
 ---
 // Every page's shell: meta for search and sharing, self-hosted fonts (preloaded, never swapped in after
 // the first paint), the stylesheet inlined, the header, the footer and the analytics script.
-import interRegular from "@fontsource/inter/files/inter-latin-400-normal.woff2?url";
-import interMedium from "@fontsource/inter/files/inter-latin-500-normal.woff2?url";
-import interSemibold from "@fontsource/inter/files/inter-latin-600-normal.woff2?url";
-import groteskBold from "@fontsource/space-grotesk/files/space-grotesk-latin-700-normal.woff2?url";
+import serifRegular from "@fontsource/newsreader/files/newsreader-latin-400-normal.woff2?url";
+import serifItalic from "@fontsource/newsreader/files/newsreader-latin-400-italic.woff2?url";
+import sansRegular from "@fontsource/schibsted-grotesk/files/schibsted-grotesk-latin-400-normal.woff2?url";
+import sansMedium from "@fontsource/schibsted-grotesk/files/schibsted-grotesk-latin-500-normal.woff2?url";
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";
 import { HOME, SHARE_IMAGE, SITE, type Page } from "../content";
@@ -19,13 +19,14 @@ const canonical = new URL(page.path, SITE.url).toString();
 const image = new URL(SHARE_IMAGE.path, SITE.url).toString();
 const imageAlt = `${SITE.name}: ${HOME.headline.join(" ")}`;
 // `optional`: a font that is not there for the first paint is not swapped in later, so nothing moves.
-const face = (family: string, weight: number, url: string) =>
-  `@font-face{font-family:"${family}";font-style:normal;font-weight:${weight};font-display:optional;src:url(${url}) format("woff2")}`;
+// Newsreader, an editorial serif, for headings and asides; Schibsted Grotesk, drawn for a newspaper, for text.
+const face = (family: string, weight: number, url: string, style = "normal") =>
+  `@font-face{font-family:"${family}";font-style:${style};font-weight:${weight};font-display:optional;src:url(${url}) format("woff2")}`;
 const fonts = [
-  face("Inter", 400, interRegular),
-  face("Inter", 500, interMedium),
-  face("Inter", 600, interSemibold),
-  face("Space Grotesk", 700, groteskBold),
+  face("Newsreader", 400, serifRegular),
+  face("Newsreader", 400, serifItalic, "italic"),
+  face("Schibsted Grotesk", 400, sansRegular),
+  face("Schibsted Grotesk", 500, sansMedium),
 ].join("");
 ---
 
@@ -48,10 +49,10 @@ const fonts = [
     <meta property="og:image:alt" content={imageAlt} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content={image} />
-    <meta name="theme-color" content="#f7f7f5" />
+    <meta name="theme-color" content="#f4f1ea" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="preload" href={groteskBold} as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href={interRegular} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={serifRegular} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={sansRegular} as="font" type="font/woff2" crossorigin />
     <style is:inline set:html={fonts}></style>
   </head>
   <body>

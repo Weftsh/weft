@@ -1,0 +1,31 @@
+---
+// The whole bill as a receipt: every line a month on Weft can have, the markup on compute among them.
+import Mark from "./Mark.astro";
+import { HOME, SITE } from "../content";
+
+const { title, lines, footer } = HOME.bill.receipt;
+---
+
+<figure class="receipt">
+  <div class="receipt-head" aria-hidden="true"><Mark size={18} /><span>{new URL(SITE.url).host}</span></div>
+  <table>
+    <caption>{title}</caption>
+    <tbody>
+      {
+        lines.map((line) => (
+          <tr>
+            <th scope="row">
+              <span class="item">
+                <span>{line.item}</span>
+                <span class="leader" aria-hidden="true" />
+              </span>
+              {line.note && <small>{line.note}</small>}
+            </th>
+            <td>{line.amount}</td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+  <p class="receipt-foot">{footer}</p>
+</figure>

@@ -16,12 +16,10 @@ import { NO_CARD, PAGES, PRICING } from "../content";
       PRICING.plans.map((plan) => (
         <article class={plan.action.primary ? "plan featured" : "plan"} aria-labelledby={`plan-${plan.id}`}>
           <div class="plan-top">
-            <h2 id={`plan-${plan.id}`} style="font-family: var(--body); font-size: 19px; font-weight: 600;">
-              {plan.name}
-            </h2>
+            <h2 id={`plan-${plan.id}`}>{plan.name}</h2>
             {plan.badge && <span class="pill">{plan.badge}</span>}
           </div>
-          <p class="price" style="color: var(--ink);">
+          <p class={plan.price.startsWith("[") ? "price pending" : "price"}>
             {plan.price}
             {plan.unit && <small>{plan.unit}</small>}
           </p>
@@ -34,7 +32,7 @@ import { NO_CARD, PAGES, PRICING } from "../content";
           <div class="actions">
             {plan.action.primary ? (
               <>
-                <Cta position="plan" variant="green" />
+                <Cta position="plan" variant="featured" />
                 <p class="note">{NO_CARD}</p>
               </>
             ) : (

@@ -71,6 +71,14 @@ export const HOME = {
     { text: "✓ Preview protected", note: "GitHub · acme org" },
   ],
   terminalLive: "Live → https://acme-web.com",
+  terminalTitle: "One push, as your server sees it",
+  /** The picture beside the headline: weft is the thread carried across the warp. */
+  loom: {
+    servers: ["ash-1", "oak-2", "elm-3", "yew-4"],
+    apps: ["acme-web", "api", "docs"],
+    alt: "Four servers drawn as the vertical threads of a loom, and three apps woven across them as horizontal threads, each with a knot on the server it runs on.",
+    caption: "In weaving, the weft is the thread carried across the warp. Your servers are the warp; every app is a thread woven across them.",
+  },
   deploys: ["Next.js", "Astro", "SvelteKit", "Node", "Static sites", "Dockerfiles"],
   runsOn: ["DigitalOcean", "Hetzner", "Vultr", "Any Linux server"],
   why: {
@@ -105,20 +113,51 @@ export const HOME = {
     title: "Your vercel.json already works",
     body: "Rewrites, redirects, headers and crons carry over as written. Frameworks that build for Vercel build for Weft. Anything we don't support gets a clear warning, never a silent skip.",
     link: "See how moving works →",
-    sample: `{
-  "rewrites": [{ "source": "/blog/:slug", "destination": "/posts/:slug" }],
-  "crons": [{ "path": "/api/digest", "schedule": "0 8 * * *" }],
-  "headers": [{ "source": "/(.*)", "headers": [{ "key": "X-Frame-Options", "value": "DENY" }] }]
-}`,
+    /** A vercel.json, a few lines at a time, each with what Weft does with it. */
+    file: "vercel.json",
+    lines: [
+      { code: "{", note: "" },
+      {
+        code: `  "rewrites": [{
+    "source": "/blog/:slug",
+    "destination": "/posts/:slug"
+  }],`,
+        note: "Served as written, by the router on your server",
+      },
+      {
+        code: `  "crons": [{
+    "path": "/api/digest",
+    "schedule": "0 8 * * *"
+  }],`,
+        note: "Called at 08:00 UTC, once, however many replicas run",
+      },
+      {
+        code: `  "headers": [{
+    "source": "/(.*)",
+    "headers": [{
+      "key": "X-Frame-Options",
+      "value": "DENY"
+    }]
+  }]`,
+        note: "On every response",
+      },
+      { code: "}", note: "" },
+    ],
   },
   bill: {
     title: "The whole bill, up front",
+    body: "Your cloud bills you for servers at its price. Weft adds one small line, or none if you run it yourself.",
     link: "Compare plans →",
-    items: [
-      { name: "Self-host", price: "Free", unit: "", body: "Run everything yourself with one command.", featured: false },
-      { name: "Hosted", price: "$5", unit: " /month", body: "Includes 2 servers, then $3 per server.", featured: true },
-      { name: "Your servers", price: "At cost", unit: "", body: "Billed by your cloud provider. No markup from us.", featured: false },
-    ],
+    receipt: {
+      title: "Your month on Weft",
+      lines: [
+        { item: "Your servers", note: "billed by your cloud, at its price", amount: "at cost" },
+        { item: "Weft, hosted", note: "2 servers included", amount: "$5.00" },
+        { item: "Each server after that", note: "", amount: "$3.00" },
+        { item: "Markup on your compute", note: "", amount: "$0.00" },
+      ],
+      footer: "Or run Weft yourself, free",
+    },
   },
   faqTitle: "Questions",
   /** The five objections the PRD names: security, Weft disappearing, DigitalOcean, Next.js, total cost. */
@@ -204,6 +243,7 @@ export const PRICING = {
 };
 
 export const MOVE = {
+  eyebrow: "Moving from Vercel",
   headline: "Keep your code. Keep your vercel.json. Move to servers you own.",
   lead: "Same push-to-deploy, previews and rollbacks. Your cloud bills you for servers at its price, and Weft is $5 a month.",
   stepsTitle: "How the move works",
