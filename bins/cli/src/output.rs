@@ -1,6 +1,6 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
-use weft_contracts::{ApiError, ProjectView};
+use weft_contracts::{ApiError, DeploymentStatus, DeploymentView, ProjectView};
 
 use crate::Done;
 
@@ -12,6 +12,15 @@ pub(crate) fn text(done: &Done) -> String {
             "No projects yet. Create one with `weft projects create <name> --repo <owner/name>`.".to_owned()
         }
         Done::Projects(projects) => table(projects),
+        Done::Deploying(project, d) => format!(
+            "Deploying {project} ({}) as {}: building.\nIt serves at its URL once a server has built it.\n  url   {}",
+            d.branch, d.id, d.url
+        ),
+        Done::Deployments(list) if list.is_empty() => {
+            "No deployments yet. Start one with `weft deploy <project>`.".to_owned()
+        }
+        Done::Deployments(list) => deployments(list),
+        Done::Live(project, d) => format!("{project} now serves {} ({})\n  url   {}", d.id, d.branch, d.url),
     }
 }
 
@@ -19,6 +28,8 @@ pub(crate) fn json(done: &Done) -> String {
     let value = match done {
         Done::Created(project) | Done::Project(project) => serde_json::to_string_pretty(project),
         Done::Projects(projects) => serde_json::to_string_pretty(projects),
+        Done::Deploying(_, d) | Done::Live(_, d) => serde_json::to_string_pretty(d),
+        Done::Deployments(list) => serde_json::to_string_pretty(list),
     };
     value.unwrap_or_else(|error| format!("{{\"code\":\"internal\",\"message\":\"{error}\"}}"))
 }
@@ -38,6 +49,25 @@ fn table(projects: &[ProjectView]) -> String {
     lines.extend(
         projects.iter().map(|p| format!("{:<name_width$}  {:<repo_width$}  {}", p.name, p.repo, p.url)),
     );
+    lines.join("\n")
+}
+
+fn deployments(list: &[DeploymentView]) -> String {
+    let id_width = list.iter().map(|d| d.id.len()).max().unwrap_or(0).max(2);
+    let branch_width = list.iter().map(|d| d.branch.len()).max().unwrap_or(0).max(6);
+    let mut lines = vec![format!("  {:<id_width$}  {:<branch_width$}  {:<8}  URL", "ID", "BRANCH", "STATUS")];
+    lines.extend(list.iter().map(|d| {
+        let status = match d.status {
+            DeploymentStatus::Building => "building",
+            DeploymentStatus::Ready => "ready",
+            DeploymentStatus::Failed => "failed",
+        };
+        let live = if d.production { "*" } else { " " };
+        format!("{live} {:<id_width$}  {:<branch_width$}  {status:<8}  {}", d.id, d.branch, d.url)
+    }));
+    if list.iter().any(|d| d.production) {
+        lines.push("* production".to_owned());
+    }
     lines.join("\n")
 }
 
@@ -75,6 +105,37 @@ mod tests {
     #[test]
     fn says_what_to_do_when_there_are_no_projects() {
         assert!(text(&Done::Projects(vec![])).contains("weft projects create"));
+    }
+
+    fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool) -> DeploymentView {
+        DeploymentView {
+            id: id.to_owned(),
+            branch: branch.to_owned(),
+            commit: None,
+            status,
+            production,
+            url: format!("https://{id}.test"),
+            created_at: 1,
+        }
+    }
+
+    #[test]
+    fn marks_the_deployment_production_serves() {
+        let printed = text(&Done::Deployments(vec![
+            deployment("rev_2", "feature/x", DeploymentStatus::Building, false),
+            deployment("rev_1", "main", DeploymentStatus::Ready, true),
+        ]));
+        assert_eq!(
+            printed,
+            "  ID     BRANCH     STATUS    URL\n  rev_2  feature/x  building  https://rev_2.test\n* rev_1  main       ready     https://rev_1.test\n* production"
+        );
+    }
+
+    #[test]
+    fn shows_the_production_legend_only_when_something_is_in_production() {
+        let printed =
+            text(&Done::Deployments(vec![deployment("rev_1", "main", DeploymentStatus::Building, false)]));
+        assert!(!printed.contains("* production"), "{printed}");
     }
 
     #[test]

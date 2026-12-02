@@ -1,0 +1,57 @@
+//! Errors as responses: the status from the code, and the `ApiError` body every client reads.
+
+use axum::Json;
+use axum::extract::rejection::JsonRejection;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use weft_application::{DeployError, ProjectError};
+use weft_contracts::{ApiError, ErrorCode};
+use weft_domain::AliasError;
+
+#[derive(Debug)]
+pub(crate) struct Failure(ApiError);
+
+impl Failure {
+    pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self(ApiError::new(code, message))
+    }
+}
+
+impl From<JsonRejection> for Failure {
+    fn from(rejection: JsonRejection) -> Self {
+        Self::new(ErrorCode::InvalidInput, rejection.body_text())
+    }
+}
+
+impl From<ProjectError> for Failure {
+    fn from(error: ProjectError) -> Self {
+        let code = match &error {
+            ProjectError::InvalidName(_) | ProjectError::InvalidRepo(_) => ErrorCode::InvalidInput,
+            ProjectError::NameTaken(_) => ErrorCode::Conflict,
+            ProjectError::NotFound(_) => ErrorCode::NotFound,
+            ProjectError::Unavailable(_) => ErrorCode::Unavailable,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
+impl From<DeployError> for Failure {
+    fn from(error: DeployError) -> Self {
+        let code = match &error {
+            DeployError::UnknownRevision(_) => ErrorCode::NotFound,
+            DeployError::Alias(AliasError::Conflict { .. })
+            | DeployError::Busy
+            | DeployError::Unavailable(_) => ErrorCode::Unavailable,
+            DeployError::Alias(_) | DeployError::Status(_) => ErrorCode::Conflict,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        let status =
+            StatusCode::from_u16(self.0.code.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        (status, Json(self.0)).into_response()
+    }
+}

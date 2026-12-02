@@ -2,6 +2,7 @@
 
 mod access;
 mod config;
-mod projects;
+mod deployments;
+pub(crate) mod projects;
 mod routing;
 mod storage;

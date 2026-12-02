@@ -1,0 +1,74 @@
+//! `deployments.feature`. Servers report builds through the control plane's own use case until agents exist.
+
+use cucumber::{given, then, when};
+use weft_control_plane::PRODUCTION_BRANCH;
+use weft_domain::{ProjectId, RevisionId};
+
+use super::projects::weft;
+use crate::world::{TOKEN, Weft};
+
+async fn shop(world: &Weft) -> ProjectId {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    state.projects().get(&state.team, "shop").await.unwrap().id
+}
+
+/// Every deployment of `shop`, newest first, and the one production serves.
+async fn deployments(world: &Weft) -> (Vec<RevisionId>, Option<RevisionId>) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let list = state.deployments().list(&shop(world).await).await.unwrap();
+    (list.revisions.into_iter().map(|r| r.id).collect(), list.production)
+}
+
+async fn report_latest(world: &Weft, succeeded: bool) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let latest = deployments(world).await.0.into_iter().next().expect("nothing was deployed");
+    state.deployments().finish(&shop(world).await, &latest, succeeded, PRODUCTION_BRANCH).await.unwrap();
+}
+
+#[when("a server reports the latest build succeeded")]
+async fn latest_build_succeeded(world: &mut Weft) {
+    report_latest(world, true).await;
+}
+
+#[given("a server reports the latest build failed")]
+#[when("a server reports the latest build failed")]
+async fn latest_build_failed(world: &mut Weft) {
+    report_latest(world, false).await;
+}
+
+#[given("a deploy of main whose build succeeded")]
+async fn a_successful_deploy_of_main(world: &mut Weft) {
+    let outcome = weft(world, "weft deploy shop", TOKEN).await;
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    report_latest(world, true).await;
+}
+
+#[when("I promote the latest deployment")]
+async fn i_promote_the_latest(world: &mut Weft) {
+    let latest = deployments(world).await.0.into_iter().next().expect("nothing was deployed");
+    world.last = Some(weft(world, &format!("weft promote shop {latest}"), TOKEN).await);
+}
+
+#[then("production serves the latest deployment")]
+async fn production_serves_the_latest(world: &mut Weft) {
+    let (all, production) = deployments(world).await;
+    assert_eq!(production.as_ref(), all.first());
+}
+
+#[then("production serves the first deployment")]
+async fn production_serves_the_first(world: &mut Weft) {
+    let (all, production) = deployments(world).await;
+    assert_eq!(production.as_ref(), all.last());
+}
+
+#[then(expr = "the project has {int} deployments")]
+async fn the_project_has(world: &mut Weft, count: usize) {
+    assert_eq!(deployments(world).await.0.len(), count);
+}
+
+#[then(regex = r#"^`weft deployments list shop` marks it with "\*"$"#)]
+async fn the_list_marks_production(world: &mut Weft) {
+    let latest = deployments(world).await.0.into_iter().next().unwrap();
+    let outcome = weft(world, "weft deployments list shop", TOKEN).await;
+    assert!(outcome.stdout.contains(&format!("* {latest}")), "{}", outcome.stdout);
+}

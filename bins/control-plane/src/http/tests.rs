@@ -1,9 +1,9 @@
 use axum::body::Body;
-use axum::http::{Method, Request};
+use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use weft_adapter_fakes::{ManualClock, MemoryProjects, SequentialIds};
+use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryProjects, SequentialIds};
 use weft_contracts::{OPERATIONS, Operation};
 
 use super::*;
@@ -11,18 +11,26 @@ use crate::config::Config;
 
 const TOKEN: &str = "test-token-test-token-test-token-0";
 
-fn app() -> Router {
+type State = AppState<MemoryProjects, MemoryDeployments>;
+
+fn state() -> State {
     let config = Config {
         listen: "127.0.0.1:0".parse().unwrap(),
         platform_domain: "weft.test".to_owned(),
+        previews_domain: "preview.test".to_owned(),
         token: TOKEN.to_owned(),
     };
-    router(AppState::new(
+    AppState::new(
         MemoryProjects::default(),
+        MemoryDeployments::default(),
         SequentialIds::default(),
         ManualClock::at(1_000),
         &config,
-    ))
+    )
+}
+
+fn app() -> Router {
+    router(state())
 }
 
 async fn call(
@@ -124,7 +132,7 @@ fn method(op: &Operation) -> Method {
 }
 
 fn path(op: &Operation) -> String {
-    op.path.replace("{name}", "parity-probe")
+    op.path.replace("{name}", "parity-probe").replace("{id}", "rev_probe")
 }
 
 #[test]
@@ -132,4 +140,72 @@ fn compares_tokens_without_short_circuiting_on_length_alone() {
     assert!(same(b"abc", b"abc"));
     assert!(!same(b"abc", b"abd"));
     assert!(!same(b"abc", b"abcd"));
+}
+
+/// A project with one finished build per entry: (branch, succeeded). Returns the app and the revision ids.
+async fn project_with_builds(builds: &[(&str, bool)]) -> (Router, Vec<String>) {
+    let state = state();
+    let app = router(state.clone());
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
+    let project = state.projects().get(&state.team, "shop").await.unwrap();
+    let mut ids = Vec::new();
+    for (branch, ok) in builds {
+        let (_, started) =
+            authed(&app, Method::POST, "/v1/projects/shop/deployments", Some(json!({"branch": branch})))
+                .await;
+        let id = weft_domain::RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
+        state.deployments().finish(&project.id, &id, *ok, crate::state::PRODUCTION_BRANCH).await.unwrap();
+        ids.push(id.to_string());
+    }
+    (app, ids)
+}
+
+#[tokio::test]
+async fn starts_a_deploy_that_builds_before_it_serves() {
+    let (app, _) = project_with_builds(&[]).await;
+    let (status, body) = authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(
+        body,
+        json!({"id": "rev_2", "branch": "main", "status": "building", "production": false,
+               "url": "https://main--shop.preview.test", "created_at": 1000})
+    );
+}
+
+#[tokio::test]
+async fn lists_deployments_and_marks_the_one_production_serves() {
+    let (app, ids) = project_with_builds(&[("main", true), ("feature/login", true)]).await;
+    let (_, list) = authed(&app, Method::GET, "/v1/projects/shop/deployments", None).await;
+    assert_eq!(list[0]["url"], "https://feature-login--shop.preview.test");
+    assert_eq!((list[0]["production"].as_bool(), list[1]["production"].as_bool()), (Some(false), Some(true)));
+    assert_eq!(list[1]["id"], ids[0].as_str());
+    assert_eq!(list[1]["url"], "https://shop.weft.test");
+}
+
+#[tokio::test]
+async fn promotes_and_rolls_back_without_rebuilding() {
+    let (app, ids) = project_with_builds(&[("main", true), ("main", true)]).await;
+    let (status, live) = authed(&app, Method::POST, "/v1/projects/shop/rollback", None).await;
+    assert_eq!((status, live["id"].as_str()), (StatusCode::OK, Some(ids[0].as_str())));
+    let promote = format!("/v1/projects/shop/deployments/{}/promote", ids[1]);
+    let (status, live) = authed(&app, Method::POST, &promote, None).await;
+    assert_eq!(
+        (status, live["id"].as_str(), live["production"].as_bool()),
+        (StatusCode::OK, Some(ids[1].as_str()), Some(true))
+    );
+}
+
+#[tokio::test]
+async fn explains_what_cannot_be_promoted_or_rolled_back() {
+    let (app, ids) = project_with_builds(&[("main", false)]).await;
+    let promote = format!("/v1/projects/shop/deployments/{}/promote", ids[0]);
+    let (status, body) = authed(&app, Method::POST, &promote, None).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("conflict")));
+    let (status, _) = authed(&app, Method::POST, "/v1/projects/shop/deployments/rev_404/promote", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, body) = authed(&app, Method::POST, "/v1/projects/shop/rollback", None).await;
+    assert_eq!(
+        (status, body["message"].as_str()),
+        (StatusCode::CONFLICT, Some("there is no earlier revision to roll back to"))
+    );
 }

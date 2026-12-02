@@ -8,9 +8,9 @@ mod output;
 use std::io::Write;
 
 use clap::Parser;
-use weft_contracts::{ApiError, CreateProject, ErrorCode, ProjectView};
+use weft_contracts::{ApiError, CreateProject, DeploymentView, ErrorCode, ProjectView, StartDeploy};
 
-pub use args::{Cli, Command, ProjectsCommand};
+pub use args::{Cli, Command, DeploymentsCommand, ProjectsCommand};
 use client::{Client, segment};
 
 pub const DEFAULT_API: &str = "http://127.0.0.1:4700";
@@ -55,6 +55,9 @@ pub(crate) enum Done {
     Created(ProjectView),
     Project(ProjectView),
     Projects(Vec<ProjectView>),
+    Deploying(String, DeploymentView),
+    Deployments(Vec<DeploymentView>),
+    Live(String, DeploymentView),
 }
 
 fn execute(cli: Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Done, ApiError> {
@@ -71,5 +74,19 @@ fn execute(cli: Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Done, ApiE
         Command::Projects(ProjectsCommand::Get { name }) => {
             client.get(&format!("/v1/projects/{}", segment(&name))).map(Done::Project)
         }
+        Command::Deploy { project, branch, commit } => client
+            .post(&format!("/v1/projects/{}/deployments", segment(&project)), &StartDeploy { branch, commit })
+            .map(|d| Done::Deploying(project, d)),
+        Command::Deployments(DeploymentsCommand::List { project }) => {
+            client.get(&format!("/v1/projects/{}/deployments", segment(&project))).map(Done::Deployments)
+        }
+        Command::Promote { project, deployment } => {
+            let path =
+                format!("/v1/projects/{}/deployments/{}/promote", segment(&project), segment(&deployment));
+            client.post(&path, &serde_json::json!({})).map(|d| Done::Live(project, d))
+        }
+        Command::Rollback { project } => client
+            .post(&format!("/v1/projects/{}/rollback", segment(&project)), &serde_json::json!({}))
+            .map(|d| Done::Live(project, d)),
     }
 }

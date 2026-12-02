@@ -7,6 +7,9 @@ pub struct Config {
     pub listen: SocketAddr,
     /// Production URLs are `https://<project>.<platform_domain>`.
     pub platform_domain: String,
+    /// Preview URLs are `https://<branch>--<project>.<previews_domain>`; a domain of its own, on the Public
+    /// Suffix List in production, so previews can never share cookies with anything else.
+    pub previews_domain: String,
     /// The bearer token every API client must send.
     pub token: String,
 }
@@ -26,8 +29,9 @@ pub enum ConfigError {
 impl Config {
     pub const DEFAULT_LISTEN: &str = "127.0.0.1:4700";
     pub const DEFAULT_PLATFORM_DOMAIN: &str = "weft.localhost";
+    pub const DEFAULT_PREVIEWS_DOMAIN: &str = "preview.weft.localhost";
 
-    /// Reads `WEFT_LISTEN`, `WEFT_PLATFORM_DOMAIN` and `WEFT_TOKEN` through `get`.
+    /// Reads `WEFT_LISTEN`, `WEFT_PLATFORM_DOMAIN`, `WEFT_PREVIEWS_DOMAIN` and `WEFT_TOKEN` through `get`.
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let listen_text = get("WEFT_LISTEN").unwrap_or_else(|| Self::DEFAULT_LISTEN.to_owned());
         let listen = listen_text.parse().map_err(|_| ConfigError::BadListen(listen_text))?;
@@ -37,7 +41,9 @@ impl Config {
         }
         let platform_domain =
             get("WEFT_PLATFORM_DOMAIN").unwrap_or_else(|| Self::DEFAULT_PLATFORM_DOMAIN.to_owned());
-        Ok(Self { listen, platform_domain, token })
+        let previews_domain =
+            get("WEFT_PREVIEWS_DOMAIN").unwrap_or_else(|| Self::DEFAULT_PREVIEWS_DOMAIN.to_owned());
+        Ok(Self { listen, platform_domain, previews_domain, token })
     }
 }
 

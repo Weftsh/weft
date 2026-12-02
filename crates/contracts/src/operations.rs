@@ -47,6 +47,38 @@ pub const OPERATIONS: &[Operation] = &[
         mcp_tool: "get_project",
         summary: "Show one project and its URL",
     },
+    Operation {
+        id: "deployments.create",
+        method: Method::Post,
+        path: "/v1/projects/{name}/deployments",
+        cli: &["deploy"],
+        mcp_tool: "deploy",
+        summary: "Deploy a branch of a project; production's branch goes live when its build is ready",
+    },
+    Operation {
+        id: "deployments.list",
+        method: Method::Get,
+        path: "/v1/projects/{name}/deployments",
+        cli: &["deployments", "list"],
+        mcp_tool: "list_deployments",
+        summary: "List a project's deployments, newest first, with the one production serves",
+    },
+    Operation {
+        id: "deployments.promote",
+        method: Method::Post,
+        path: "/v1/projects/{name}/deployments/{id}/promote",
+        cli: &["promote"],
+        mcp_tool: "promote_deployment",
+        summary: "Point production at a ready deployment, without rebuilding",
+    },
+    Operation {
+        id: "projects.rollback",
+        method: Method::Post,
+        path: "/v1/projects/{name}/rollback",
+        cli: &["rollback"],
+        mcp_tool: "rollback",
+        summary: "Move production back to the deployment it served before, without rebuilding",
+    },
 ];
 
 #[cfg(test)]

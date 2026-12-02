@@ -27,6 +27,41 @@ pub enum Command {
     /// Create, list and inspect projects
     #[command(subcommand)]
     Projects(ProjectsCommand),
+    /// Deploy a branch of a project; production's branch goes live when its build is ready
+    Deploy {
+        /// The project's name
+        project: String,
+        /// The branch to deploy [default: the production branch]
+        #[arg(long)]
+        branch: Option<String>,
+        /// The commit to deploy [default: the branch's latest]
+        #[arg(long)]
+        commit: Option<String>,
+    },
+    /// List a project's deployments
+    #[command(subcommand)]
+    Deployments(DeploymentsCommand),
+    /// Point production at a ready deployment, without rebuilding
+    Promote {
+        /// The project's name
+        project: String,
+        /// The deployment's id, from `weft deployments list`
+        deployment: String,
+    },
+    /// Move production back to the deployment it served before, without rebuilding
+    Rollback {
+        /// The project's name
+        project: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DeploymentsCommand {
+    /// List a project's deployments, newest first, with the one production serves
+    List {
+        /// The project's name
+        project: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

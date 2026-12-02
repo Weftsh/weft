@@ -2,7 +2,7 @@
 
 use clap::CommandFactory;
 use cucumber::{given, then, when};
-use weft_adapter_fakes::{ManualClock, MemoryProjects, SequentialIds};
+use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryProjects, SequentialIds};
 use weft_contracts::OPERATIONS;
 use weft_control_plane::{AppState, Config, router};
 
@@ -13,14 +13,22 @@ async fn the_control_plane_is_running(world: &mut Weft) {
     let config = Config {
         listen: "127.0.0.1:0".parse().unwrap(),
         platform_domain: "weft.test".to_owned(),
+        previews_domain: "preview.test".to_owned(),
         token: TOKEN.to_owned(),
     };
-    let state =
-        AppState::new(MemoryProjects::default(), SequentialIds::default(), ManualClock::at(1_000), &config);
+    let state = AppState::new(
+        MemoryProjects::default(),
+        MemoryDeployments::default(),
+        SequentialIds::default(),
+        ManualClock::at(1_000),
+        &config,
+    );
     let listener = tokio::net::TcpListener::bind(config.listen).await.unwrap();
     let address = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, router(state)).await });
+    let app = router(state.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await });
     world.api = Some(format!("http://{address}"));
+    world.control_plane = Some(state);
 }
 
 #[when(regex = r"^I run `(.+)`$")]
@@ -80,7 +88,7 @@ fn every_operation_has_every_surface(_world: &mut Weft) {
 }
 
 /// Runs a `weft` command line against the scenario's control plane, as a shell would.
-async fn weft(world: &Weft, command: &str, token: &str) -> Outcome {
+pub(crate) async fn weft(world: &Weft, command: &str, token: &str) -> Outcome {
     let argv = split(command);
     let (api, token) = (world.api.clone(), token.to_owned());
     tokio::task::spawn_blocking(move || {
