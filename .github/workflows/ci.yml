@@ -7,7 +7,7 @@ name: CI
 #   depends on them, TLC only when a spec changed, cargo-deny only when a manifest changed. A change to a
 #   global input (toolchain, lockfile, workspace config, this workflow, xtask) or an unknown base runs
 #   everything;
-# - dependencies, tools and the TLC jar come from caches saved by main.
+# - the pinned toolchain, dependencies, tools and the TLC jar come from caches saved by main.
 
 on:
   push:
@@ -53,6 +53,16 @@ jobs:
       # Only the base commit's tree is needed to diff against: one shallow fetch, not the history.
       - name: Fetch the base commit
         run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+      # The toolchain pinned in rust-toolchain.toml, from the cache instead of a download per run. The
+      # runner's own stable changes when GitHub rolls out an image, which would miss every cache below.
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}
       # Only main writes the cache; pull requests restore it and never pay for an upload.
       - uses: Swatinem/rust-cache@v2
         with:

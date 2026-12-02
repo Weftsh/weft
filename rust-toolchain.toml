@@ -1,5 +1,7 @@
-# The stable toolchain the machine already has: CI runners ship one, so no download per run.
+# Pinned, so every machine and every CI runner builds with the same compiler and lints, and the build cache
+# keeps hitting when GitHub rolls out a runner image with a newer stable. CI caches this toolchain. Raise it
+# in a commit of its own (expect new clippy lints to fix in the same commit).
 [toolchain]
-channel = "stable"
+channel = "1.100.1"
 components = ["clippy", "rustfmt"]
 profile = "minimal"

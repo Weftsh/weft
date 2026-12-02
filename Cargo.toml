@@ -20,10 +20,8 @@ members = [
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.100"
 license-file = "LICENSE.md"
-repository = "https://github.com/Weftsh/weft"
-publish = false
 
 [workspace.dependencies]
 # Internal crates. Every dependency between them must also be allowed by architecture.json.
@@ -34,7 +32,6 @@ weft-application = { path = "crates/application" }
 weft-cli = { path = "bins/cli" }
 weft-contracts = { path = "crates/contracts" }
 weft-control-plane = { path = "bins/control-plane" }
-weft-adapter-fs = { path = "crates/adapters/fs" }
 weft-adapter-system = { path = "crates/adapters/system" }
 weft-domain = { path = "crates/domain" }
 weft-ports = { path = "crates/ports" }

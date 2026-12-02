@@ -24,7 +24,7 @@ WEFT_TOKEN=$(openssl rand -hex 32) cargo run -p weft-control-plane   # the API o
 cargo run -p weft-cli -- projects list         # the CLI against it (needs the same WEFT_TOKEN)
 ```
 
-Tools: Rust stable (rustup reads `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, Java 11+ for TLC. A
+Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, Java 11+ for TLC. A
 local `gates` run skips a gate whose tool is missing and says so; CI never skips.
 
 ## Rules for agents working here
@@ -75,6 +75,10 @@ down gets paid for again.
   separate `cargo run` of a Cucumber binary rebuilds in another profile. Run Cucumber inside one ordinary
   `#[test]` with `.with_default_cli()` (so it ignores the test harness's arguments) and assert on
   `writer::Stats::execution_has_failed()`: see `crates/features/src/lib.rs`.
+- A CI run that should take 40s takes over two minutes with "No cache found": the compiler version is part
+  of the cache key, and GitHub rolls runner images out gradually, so runners alternated between Rust 1.100.0
+  and 1.100.1 and every switch missed the cache. The toolchain is pinned in `rust-toolchain.toml` and cached
+  in CI for that reason. Bump it deliberately, in a commit of its own.
 - The cloud sandbox's GitHub proxy refuses repository settings (default branch, Actions settings). Ask the
   maintainer to change them.
 
@@ -246,9 +250,9 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
   `cargo xtask affected` (or `gates`) before pushing.
 - `concurrency` cancels a superseded run on the same branch.
 - Changes that touch only docs (`**/*.md`, `docs/`) do not start CI, except `CLAUDE.md`, whose map is checked.
-- Caches: Rust dependencies and the TLC jar are saved only from `main` and restored everywhere; tools come as
-  prebuilt binaries (`taiki-e/install-action`), never `cargo install` in CI. The toolchain is the runner's
-  own stable, so nothing downloads it.
+- Caches: the pinned toolchain (`rust-toolchain.toml`), Rust dependencies and the TLC jar come from caches;
+  dependencies are saved only from `main`. Tools come as prebuilt binaries (`taiki-e/install-action`), never
+  `cargo install` in CI. Never build with the runner's floating stable: see "Known fixes".
 - No scheduled workflow without the maintainer's agreement. Heavy suites go to `workflow_dispatch` first.
 - GitHub bills each job rounded up to a whole minute, so the target is every run under one minute. A change
   that adds more than 30 seconds to a warm run says why in its commit message.

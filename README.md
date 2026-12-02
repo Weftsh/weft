@@ -52,7 +52,7 @@ Every command takes `--json`, and exit codes say what happened: 0 success, 2 usa
 cargo xtask gates   # every gate CI runs
 ```
 
-You need Rust (stable), and for the full set of gates `cargo-nextest`, `cargo-deny` and Java 11+ (for the
+You need Rust (rustup installs the version pinned in `rust-toolchain.toml`), and for the full set of gates `cargo-nextest`, `cargo-deny` and Java 11+ (for the
 TLA+ model checker). `CLAUDE.md` is the working guide for people and agents: architecture, the development
 flow, testing standards and the gates.
 
