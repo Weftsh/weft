@@ -14,6 +14,7 @@ Two kinds of specification live here, and both are executable.
 | `Lifecycle.tla` | One app across two servers (`crates/domain/src/lifecycle.rs`): build, serve, idle, checkpoint and upload, freeze, a wake that may land on the other server, the local restore when a request beats the upload, the cold-start fallback, crashes, redeploys, a lapsed subscription; requests arriving in every state and the router's hold timeout | **Yes**, every CI run: every state of `LifecycleMC` (689 of them, three requests, two servers), with held requests always answered. Marking Frozen before the upload is confirmed must break |
 | `Autoscaler.tla` | The server pool (`crates/domain/src/autoscale.rs`): two control-plane instances each deciding (scale out, drain, undrain, destroy) from what they read and applying later, while the scheduler places waiting apps and moves apps off draining servers, and new servers boot. Thresholds are abstracted: any proposal the policy's guards allow | **Yes**, every CI run: every state of `AutoscalerMC` (5,091 of them: three server ids against a limit of two, two apps, two instances), with every waiting app placed. Applying decisions without the re-check must break |
 | `AliasSwap.tla` | A project's production alias (`crates/domain/src/alias.rs`): builds finishing ready or failed, two actors each reading the alias and promoting or rolling back with a compare-and-set, a bounded rollback history, and image garbage collection alongside | **Yes**, every CI run that touches a spec: every state of `AliasSwapMC` (74,144 of them: three revisions, two actors, one revision kept for rollback), deadlock checking on. A collector deleting from what it read earlier must break |
+| `JobLease.tla` | One job handed to agents under leases (`crates/domain/src/job.rs`): agents claiming, renewing, finishing, crashing, and losing the network and coming back after their lease ran out; leases ticking down; the last attempt expiring | **Yes**, every CI run that touches a spec: every state of `JobLeaseMC` (601 of them: two agents, three attempts, two renewals per attempt), with every job settling. Accepting a report from any agent that was working on the job must break |
 
 ## What `Lifecycle` claims
 
@@ -40,6 +41,19 @@ The collector must decide each deletion against the alias as it is (`ProductionA
 transaction as the delete). Deleting from the set it read earlier breaks both safety claims: a promote in
 between makes it delete the image production now serves, or the one a rollback would return to.
 `AliasSwapMC.must-fail.cfg` keeps that version.
+
+## What `JobLease` claims
+
+- `AttemptsWithinLimit`: a job is never tried more often than allowed.
+- `AcceptedOnce`: a job's outcome is accepted once. An agent that lost its lease cannot report over its
+  successor; the control plane accepts a report only from the agent holding a live lease (`Lease::finish`).
+- `FinishedStays`: a finished job stays finished.
+- `EveryJobSettles`: every job ends, succeeded or failed after its attempts ran out.
+
+Two things the model taught. Renewals are capped per attempt (`max_renewals`, a job's time limit): without
+the cap a hung agent renews for ever and `EveryJobSettles` fails (checked by removing it). And claiming needs
+strong fairness: an agent whose network keeps flapping makes a job claimable only now and then.
+`JobLeaseMC.must-fail.cfg` keeps the naive control plane that takes any working agent's word.
 
 ## What `Autoscaler` claims
 

@@ -1,0 +1,115 @@
+//! Jobs the control plane hands to agents (build, run, freeze, restore), with leases.
+//!
+//! An agent claims a job for a lease and renews it while it works. A lease that runs out puts the job back
+//! for another agent, until it has been tried `max_attempts` times. Only the agent holding the current lease
+//! can renew or finish a job, so an agent that went quiet and came back cannot report over its successor.
+//! `specs/tla/JobLease.tla` models agents claiming, renewing, finishing and going quiet at once.
+
+use std::time::Duration;
+
+use crate::ids::ServerId;
+use crate::time::Timestamp;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JobState {
+    Queued,
+    Leased { server: ServerId, until: Timestamp },
+    Succeeded,
+    Failed { reason: String },
+}
+
+/// A job's progress, separate from what it does, so the lease rules are the same for every kind of job.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lease {
+    pub state: JobState,
+    pub attempts: u32,
+    pub max_attempts: u32,
+    /// Renewals in the current attempt; capped, so a hung job cannot hold its lease for ever.
+    pub renewals: u32,
+    pub max_renewals: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LeaseError {
+    #[error("the job is not waiting for a server")]
+    NotClaimable,
+    #[error("this server no longer holds the job's lease")]
+    NotHolder,
+    #[error("the job has already finished")]
+    Finished,
+    #[error("the job ran out of time: its lease can no longer be renewed")]
+    TimeLimit,
+}
+
+impl Lease {
+    pub const fn new(max_attempts: u32, max_renewals: u32) -> Self {
+        Self { state: JobState::Queued, attempts: 0, max_attempts, renewals: 0, max_renewals }
+    }
+
+    /// Whether `claim` would succeed at `now`: queued, or leased to someone whose lease has run out.
+    pub fn claimable(&self, now: Timestamp) -> bool {
+        match &self.state {
+            JobState::Queued => true,
+            JobState::Leased { until, .. } => *until <= now && self.attempts < self.max_attempts,
+            JobState::Succeeded | JobState::Failed { .. } => false,
+        }
+    }
+
+    pub fn claim(&mut self, server: &ServerId, now: Timestamp, lease: Duration) -> Result<(), LeaseError> {
+        if !self.claimable(now) {
+            return Err(LeaseError::NotClaimable);
+        }
+        self.attempts += 1;
+        self.renewals = 0;
+        self.state = JobState::Leased { server: server.clone(), until: now.plus(lease) };
+        Ok(())
+    }
+
+    /// Extends the lease of the server that holds it, while it still does and the job has time left.
+    pub fn renew(&mut self, server: &ServerId, now: Timestamp, lease: Duration) -> Result<(), LeaseError> {
+        self.check_holder(server, now)?;
+        if self.renewals >= self.max_renewals {
+            return Err(LeaseError::TimeLimit);
+        }
+        self.renewals += 1;
+        self.state = JobState::Leased { server: server.clone(), until: now.plus(lease) };
+        Ok(())
+    }
+
+    pub fn finish(
+        &mut self,
+        server: &ServerId,
+        now: Timestamp,
+        outcome: Result<(), String>,
+    ) -> Result<(), LeaseError> {
+        self.check_holder(server, now)?;
+        self.state = match outcome {
+            Ok(()) => JobState::Succeeded,
+            Err(reason) => JobState::Failed { reason },
+        };
+        Ok(())
+    }
+
+    /// Fails a job whose last allowed attempt ran out of lease. Returns whether it did.
+    pub fn expire(&mut self, now: Timestamp) -> bool {
+        let out_of_attempts = matches!(&self.state, JobState::Leased { until, .. } if *until <= now)
+            && self.attempts >= self.max_attempts;
+        if out_of_attempts {
+            self.state =
+                JobState::Failed { reason: "the server stopped responding on every attempt".to_owned() };
+        }
+        out_of_attempts
+    }
+
+    fn check_holder(&self, server: &ServerId, now: Timestamp) -> Result<(), LeaseError> {
+        match &self.state {
+            JobState::Leased { server: holder, until } if holder == server && now < *until => Ok(()),
+            JobState::Succeeded | JobState::Failed { .. } => Err(LeaseError::Finished),
+            _ => Err(LeaseError::NotHolder),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "job_tests.rs"]
+mod tests;

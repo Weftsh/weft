@@ -9,6 +9,7 @@ pub mod autoscale;
 pub mod deploy_spec;
 pub mod hostname;
 pub mod ids;
+pub mod job;
 pub mod lifecycle;
 pub mod names;
 pub mod placement;
@@ -34,6 +35,7 @@ pub use deploy_spec::{
 };
 pub use hostname::{PreviewLabel, preview_host, production_host};
 pub use ids::{InvalidId, ProjectId, RevisionId, ServerId, TeamId};
+pub use job::{JobState, Lease, LeaseError};
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use names::{BranchLabel, NameError, ProjectSlug};
 pub use placement::{Need, NoPlacement, ServerCapacity, ServerLabel, place};
