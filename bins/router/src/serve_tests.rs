@@ -185,3 +185,12 @@ async fn never_serves_version_control_or_secrets_from_a_checkout() {
     assert_eq!(get(&dir, "GET", "plain.weft.test", "/").await.2, "home");
     assert_eq!(get(&dir, "GET", "plain.weft.test", "/.well-known/security.txt").await.2, "contact");
 }
+
+#[tokio::test]
+async fn never_shows_a_visitor_where_a_missing_build_would_be_on_disk() {
+    let dir = data();
+    std::fs::remove_file(dir.path().join("builds/prj_1/rev_1.deploy.json")).unwrap();
+    let (status, _, body) = get(&dir, "GET", "shop.weft.test", "/").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(!body.contains(&*dir.path().to_string_lossy()) && !body.contains("deploy.json"), "{body}");
+}

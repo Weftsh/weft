@@ -35,6 +35,7 @@ a minute. Postgres runs as the `postgres` user in `/tmp/weft-e2e-pg` (CLAUDE.md,
 | 11 | Connect a server over SSH; the install's preflight says what to change | 2026-12-02 | Pass (the install itself needs systemd) |
 | 12 | The agent restarts (an upgrade) and every app keeps serving | 2026-12-02 | Pass, after a fix (decision 0034) |
 | 13 | `weft link` and `weft dev` in a checkout | 2026-12-02 | Pass |
+| 14 | A server that lost its builds (a new data folder) still has apps placed on it | 2026-12-02 | **Fail**: they answer 503 until redeployed |
 
 ### 1. A static site
 
@@ -123,6 +124,14 @@ until the agent was back), and systemd's default `KillMode` would have killed th
 In a checkout whose `origin` is `git@github.com:acme/shop.git`: `weft link` finds the project from the remote and
 the folder's place in the repository; `weft dev` runs the dev command with the preview variables at
 `http://<branch>--shop.localhost`; `weft deploy --dry-run` names the linked project.
+
+### 14. A server that lost its builds
+
+Start the stack again with a new `$WEFT_E2E` but the same Postgres: apps placed on `srv_a` before have no build
+in the new data folder. They should be rebuilt there, as moving an app to a new server will need (PRD, "Move an
+app between servers": rebuild on the target without S3). On the last run they answered 503, with nothing
+rebuilding them; the router's answer had shown the build's path on disk to visitors, now fixed (it is in the
+router's log instead).
 
 ## Not run here, and why
 

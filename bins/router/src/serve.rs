@@ -43,10 +43,12 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
     };
     let compiled = match state.compiled(&route) {
         Ok(compiled) => compiled,
+        // The reason (a path on this server) is for the operator's log, never for a visitor.
         Err(reason) => {
+            eprintln!("{host}: this build cannot be served: {reason}");
             return text(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                &format!("This build cannot be served: {reason}"),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "This app is not ready on this server yet. Try again in a moment.",
             );
         }
     };
