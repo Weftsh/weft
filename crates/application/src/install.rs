@@ -70,6 +70,9 @@ Wants=network-online.target
 User=weft
 EnvironmentFile=/etc/weft/agent.env
 ExecStart=/usr/local/bin/weft-agent
+# Stopping or restarting the agent signals the agent alone: the apps it runs keep serving, and the next agent
+# takes them over (decision 0034). systemd's default would kill every process the agent started.
+KillMode=process
 Restart=always
 RestartSec=2
 
@@ -152,6 +155,10 @@ mod tests {
             "HTTPS, with certificates issued here"
         );
         assert!(script.contains("systemctl enable --now weft-agent weft-router"));
+        // Restarting the agent (an upgrade) signals it alone, so the apps it runs keep serving.
+        let agent_unit = script.split("weft-agent.service").nth(1).unwrap_or_default();
+        let agent_unit = agent_unit.split("WEFT_UNIT").nth(1).unwrap_or_default();
+        assert!(agent_unit.contains("KillMode=process"), "{agent_unit}");
         for placeholder in ["{releases}", "{version}", "{control_plane}", "{server}", "{agent_token}"] {
             assert!(!script.contains(placeholder), "{placeholder} is left in");
         }

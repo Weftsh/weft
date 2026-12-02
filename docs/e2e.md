@@ -33,7 +33,7 @@ a minute. Postgres runs as the `postgres` user in `/tmp/weft-e2e-pg` (CLAUDE.md,
 | 9 | A second server: a new app placed by free memory, routed only where it runs | 2026-12-02 | Pass |
 | 10 | An agent over MCP with a previews-only token: deploy, retry with the same key, read, refused production | 2026-12-02 | Pass |
 | 11 | Connect a server over SSH; the install's preflight says what to change | 2026-12-02 | Pass (the install itself needs systemd) |
-| 12 | The agent restarts (an upgrade) and every app keeps serving | 2026-12-02 | **Fail**: a clean stop stops every app |
+| 12 | The agent restarts (an upgrade) and every app keeps serving | 2026-12-02 | Pass, after a fix (decision 0034) |
 | 13 | `weft link` and `weft dev` in a checkout | 2026-12-02 | Pass |
 
 ### 1. A static site
@@ -112,9 +112,11 @@ what to change (systemd, root or passwordless sudo).
 
 ### 12. The agent restarts
 
-Stop `weft-agent` with `TERM`, as an upgrade does, and start it again: every app should keep answering
-throughout. On the last run a clean stop stopped every app (502 until the agent was back); a crash left them
-serving, and the new agent replaced them with a short gap.
+Send requests every 50 ms while you stop `weft-agent` with `TERM`, as an upgrade does, and start it again:
+every request answers, and the app is the same process before and after (`pgrep -f '^node server.js'`).
+Count the project's log lines, restart the agent with no traffic, and count again: the same number. On the
+last run all 200 requests answered 200. The first run of this flow failed: a clean stop stopped every app (502
+until the agent was back), and systemd's default `KillMode` would have killed them anyway (decision 0034).
 
 ### 13. `weft link` and `weft dev`
 

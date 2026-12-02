@@ -1,7 +1,8 @@
 //! `weft-agent`: claim and run jobs until stopped.
 //!
-//! Ctrl-C or SIGTERM finishes the job under way, stops the apps this agent runs, and exits; a second signal
-//! exits at once (the next agent stops the apps it left).
+//! Ctrl-C or SIGTERM finishes the job under way and exits, leaving the apps running for the next agent to take
+//! over (an upgrade or a restart keeps them serving, decision 0034); a second signal exits at once, and the next
+//! agent takes them over all the same.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,12 +18,15 @@ fn main() -> anyhow::Result<()> {
         if signalled.swap(true, Ordering::SeqCst) {
             std::process::exit(130);
         }
-        eprintln!("stopping: the job under way finishes, then the apps stop (signal again to leave now)");
+        eprintln!(
+            "stopping: the job under way finishes; the apps keep running for the next agent (signal again to leave now)"
+        );
     })?;
     let agent = Agent::standard(config)?;
     // The router asks here for idle apps to be frozen and woken.
     agent.listen()?;
     agent.run_until(&stop);
+    agent.hand_over_apps();
     drop(agent);
     eprintln!("stopped");
     Ok(())

@@ -28,6 +28,8 @@ use weft_ports::{Clock, ProcessSpec, ProcessStatus, Runtime};
 
 #[path = "freezing.rs"]
 mod freezing;
+#[path = "remembered.rs"]
+mod remembered;
 
 use freezing::FrozenApps;
 
@@ -80,14 +82,16 @@ impl Apps {
         start_timeout: Duration,
         clock: Box<dyn Clock + Send + Sync>,
     ) -> Self {
+        // What the agent before this one ran and sent: its processes are taken over as they are.
+        let remembered = remembered::load(&data_dir);
         Self {
             frozen: FrozenApps::load(&data_dir),
             changes: Mutex::new(()),
             data_dir,
             runtime,
             start_timeout,
-            listening: Mutex::default(),
-            sent: Mutex::default(),
+            listening: Mutex::new(remembered.listening),
+            sent: Mutex::new(remembered.sent),
             clock,
             crashes: Mutex::default(),
             notes: Notes::default(),
@@ -163,6 +167,7 @@ impl Apps {
     /// Records that collected lines reached the control plane; forgets processes that are gone.
     pub(crate) fn sent(&self, collected: Collected) {
         *self.sent.lock().unwrap_or_else(PoisonError::into_inner) = collected.reached;
+        self.remember();
         let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner);
         let taken = collected.notes.min(notes.len());
         notes.drain(..taken);
@@ -289,7 +294,25 @@ impl Apps {
         }
         let key = Upstreams::key(&process.project, &process.revision);
         self.listening().insert(process.id.clone(), (key, port));
+        self.remember();
         Ok(())
+    }
+
+    /// Leaves every app running when this agent stops, for the next one to take over (an upgrade).
+    pub(crate) fn hand_over(&self) {
+        self.remember();
+        self.runtime.hand_over();
+    }
+
+    /// Keeps the ports and how far output was sent, for the next agent here.
+    fn remember(&self) {
+        let remembered = remembered::Remembered {
+            listening: self.listening().clone(),
+            sent: self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+        };
+        if let Err(reason) = remembered::save(&self.data_dir, &remembered) {
+            eprintln!("{reason}");
+        }
     }
 
     fn stop(&self, id: &str) {

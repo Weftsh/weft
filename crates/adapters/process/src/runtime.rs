@@ -2,9 +2,11 @@
 //! process group, with a clean environment and its output in `<dir>/<id>.log`. Containers (containerd)
 //! are the production runtime; this one isolates nothing and limits nothing.
 //!
-//! Its processes do not outlive it: dropping the runtime stops them, and a runtime started after an agent
-//! that died without stopping them stops the leftovers it recorded (`<dir>/<id>.pid`), once it has checked
-//! through `/proc` that the process group is still the one it started.
+//! Dropping the runtime stops its processes, unless it handed them over first (`hand_over`, as an agent stopping
+//! for an upgrade does): then they keep serving, and the next runtime in the same `dir` takes them over from
+//! what it recorded (`<dir>/<id>.pid`: the process group and a fingerprint of what it was started as), once it
+//! has checked through `/proc` that each group is still its own. So does a runtime started after an agent that
+//! died. A process taken over is kept when it is started again the same way, and replaced when not.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -13,6 +15,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -29,6 +32,17 @@ const GRACE: Duration = Duration::from_secs(5);
 pub struct ProcessRuntime {
     dir: PathBuf,
     processes: Mutex<BTreeMap<String, Child>>,
+    /// Processes a runtime before this one left running, by id.
+    taken_over: Mutex<BTreeMap<String, TakenOver>>,
+    /// Set by `hand_over`: dropping stops nothing.
+    handed_over: AtomicBool,
+}
+
+/// A process an earlier runtime started: its process group, and what it was started as.
+#[derive(Debug, Clone)]
+struct TakenOver {
+    group: u32,
+    fingerprint: String,
 }
 
 impl ProcessRuntime {
@@ -37,8 +51,12 @@ impl ProcessRuntime {
     pub fn new(dir: impl Into<PathBuf>) -> std::io::Result<Self> {
         let dir = dir.into();
         std::fs::create_dir_all(&dir)?;
-        stop_leftovers(&dir)?;
-        Ok(Self { dir, processes: Mutex::default() })
+        let taken_over = Mutex::new(take_over(&dir)?);
+        Ok(Self { dir, processes: Mutex::default(), taken_over, handed_over: AtomicBool::new(false) })
+    }
+
+    fn taken(&self) -> MutexGuard<'_, BTreeMap<String, TakenOver>> {
+        self.taken_over.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn table(&self) -> MutexGuard<'_, BTreeMap<String, Child>> {
@@ -71,7 +89,7 @@ impl ProcessRuntime {
         #[cfg(unix)]
         command.process_group(0);
         let child = command.spawn()?;
-        std::fs::write(self.record(&spec.id), child.id().to_string())?;
+        std::fs::write(self.record(&spec.id), format!("{}\n{}\n", child.id(), fingerprint(spec)))?;
         Ok(child)
     }
 }
@@ -84,6 +102,16 @@ impl Runtime for ProcessRuntime {
         {
             return Ok(());
         }
+        // One taken over is kept when it was started the same way and still runs; otherwise it is replaced.
+        // Out of the lock first: the guard of an `if let`'s scrutinee lives through its block.
+        let earlier = self.taken().remove(&spec.id);
+        if let Some(earlier) = earlier {
+            if earlier.fingerprint == fingerprint(spec) && ours(earlier.group, &spec.id) {
+                self.taken().insert(spec.id.clone(), earlier);
+                return Ok(());
+            }
+            stop_group(earlier.group, &spec.id);
+        }
         let child = self
             .spawn(spec)
             .map_err(|e| RuntimeError::Start { id: spec.id.clone(), reason: e.to_string() })?;
@@ -92,6 +120,11 @@ impl Runtime for ProcessRuntime {
     }
 
     fn stop(&self, id: &str) -> Result<(), RuntimeError> {
+        let earlier = self.taken().remove(id);
+        if let Some(earlier) = earlier {
+            stop_group(earlier.group, id);
+            let _ = std::fs::remove_file(self.record(id));
+        }
         let Some(mut child) = self.table().remove(id) else { return Ok(()) };
         terminate(&mut child).map_err(|e| RuntimeError::Stop { id: id.to_owned(), reason: e.to_string() })?;
         let _ = std::fs::remove_file(self.record(id));
@@ -99,7 +132,8 @@ impl Runtime for ProcessRuntime {
     }
 
     fn processes(&self) -> Vec<(String, ProcessStatus)> {
-        self.table()
+        let mut all: Vec<(String, ProcessStatus)> = self
+            .table()
             .iter_mut()
             .map(|(id, child)| {
                 let status = match child.try_wait() {
@@ -111,7 +145,19 @@ impl Runtime for ProcessRuntime {
                 };
                 (id.clone(), status)
             })
-            .collect()
+            .collect();
+        // One taken over is not this runtime's child: how it ended is unknown, only that it did.
+        let taken = self.taken().clone();
+        for (id, earlier) in &taken {
+            let status = if ours(earlier.group, id) {
+                ProcessStatus::Running
+            } else {
+                ProcessStatus::Exited { code: None, output_tail: tail(&self.log(id)) }
+            };
+            all.push((id.clone(), status));
+        }
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
     }
 
     fn output_tail(&self, id: &str) -> String {
@@ -137,17 +183,25 @@ impl Runtime for ProcessRuntime {
         bytes.truncate(whole);
         (String::from_utf8_lossy(&bytes).into_owned(), start + bytes.len() as u64)
     }
+
+    fn hand_over(&self) {
+        self.handed_over.store(true, Ordering::SeqCst);
+    }
 }
 
 impl ProcessRuntime {
     fn known(&self, id: &str) -> bool {
-        self.table().contains_key(id)
+        self.table().contains_key(id) || self.taken().contains_key(id)
     }
 }
 
 impl Drop for ProcessRuntime {
     fn drop(&mut self) {
-        let ids: Vec<String> = self.table().keys().cloned().collect();
+        if self.handed_over.load(Ordering::SeqCst) {
+            return;
+        }
+        let mut ids: Vec<String> = self.table().keys().cloned().collect();
+        ids.extend(self.taken().keys().cloned());
         for id in ids {
             let _ = Runtime::stop(self, &id);
         }
@@ -179,22 +233,57 @@ fn signal_group(group: u32, signal: &str) {
         .status();
 }
 
-/// Stops the groups a previous runtime in `dir` recorded and did not stop, if they are still its own.
-fn stop_leftovers(dir: &Path) -> std::io::Result<()> {
+/// What an earlier runtime in `dir` recorded and left running, if each group is still its own; a record with
+/// no fingerprint (an older runtime's) is stopped, as are records whose group is gone or is a stranger's.
+fn take_over(dir: &Path) -> std::io::Result<BTreeMap<String, TakenOver>> {
+    let mut taken = BTreeMap::new();
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
         let Some(id) = path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".pid")) else {
             continue;
         };
-        if let Ok(group) = std::fs::read_to_string(&path).map(|text| text.trim().to_owned())
-            && let Ok(group) = group.parse::<u32>()
-            && ours(group, id)
-        {
-            signal_group(group, "KILL");
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let mut lines = text.lines();
+        let group = lines.next().and_then(|line| line.trim().parse::<u32>().ok());
+        let fingerprint = lines.next().map(str::trim).filter(|f| !f.is_empty());
+        match (group, fingerprint) {
+            (Some(group), Some(fingerprint)) if ours(group, id) => {
+                taken.insert(id.to_owned(), TakenOver { group, fingerprint: fingerprint.to_owned() });
+                continue;
+            }
+            (Some(group), None) if ours(group, id) => signal_group(group, "KILL"),
+            _ => {}
         }
         std::fs::remove_file(&path)?;
     }
-    Ok(())
+    Ok(taken)
+}
+
+/// `TERM` to a group this runtime did not start, then `KILL` after the grace period.
+fn stop_group(group: u32, id: &str) {
+    signal_group(group, "TERM");
+    let started = Instant::now();
+    while ours(group, id) && started.elapsed() < GRACE {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    signal_group(group, "KILL");
+}
+
+/// What a process was started as (its command, folder and environment), as a hash that stays the same across
+/// builds of the agent, so an upgraded one recognises what the last one started: FNV-1a, 64 bits.
+fn fingerprint(spec: &ProcessSpec) -> String {
+    let mut env = spec.env.clone();
+    env.sort();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let parts = [spec.command.clone(), spec.dir.to_string_lossy().into_owned()]
+        .into_iter()
+        .chain(env.into_iter().map(|(k, v)| format!("{k}={v}")));
+    for part in parts {
+        for byte in part.bytes().chain([0]) {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    format!("{hash:016x}")
 }
 
 /// Whether process `pid` carries this runtime's mark for `id` (Linux; elsewhere nothing is ever ours).

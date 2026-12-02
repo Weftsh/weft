@@ -55,6 +55,11 @@ pub trait Runtime {
     /// process that was started again begins a new output: a `from` beyond its end reads from the start.
     /// An unknown id has printed nothing.
     fn read_output(&self, id: &str, from: u64) -> (String, u64);
+
+    /// Leaves every process running when this runtime goes, for the next one on this server to take over: what
+    /// an agent stopping for an upgrade does, so its apps keep serving. A runtime whose processes outlive it
+    /// anyway (containers) has nothing to do.
+    fn hand_over(&self);
 }
 
 /// A shared runtime is a runtime, so a test can keep a handle on what it hands over.
@@ -77,5 +82,9 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
 
     fn read_output(&self, id: &str, from: u64) -> (String, u64) {
         (**self).read_output(id, from)
+    }
+
+    fn hand_over(&self) {
+        (**self).hand_over();
     }
 }

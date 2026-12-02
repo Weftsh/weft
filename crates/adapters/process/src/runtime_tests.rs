@@ -119,14 +119,60 @@ fn stops_its_processes_when_dropped() {
     eventually(|| !alive("p.r.drop"));
 }
 
+/// The process group a runtime in `dir` recorded for `id`.
+fn recorded(dir: &TempDir, id: &str) -> String {
+    let text = std::fs::read_to_string(dir.path().join(format!("run/{id}.pid"))).unwrap();
+    text.lines().next().unwrap_or_default().to_owned()
+}
+
 #[test]
-fn stops_the_leftovers_of_a_runtime_that_was_not_dropped() {
+fn hands_its_processes_over_to_the_next_runtime_which_keeps_the_same_ones() {
+    let (first, dir) = runtime();
+    let web = spec("p.r.handed", "sleep 60", &dir);
+    first.start(&web).unwrap();
+    eventually(|| alive("p.r.handed"));
+    let group = recorded(&dir, "p.r.handed");
+    // An agent stopping for an upgrade leaves its apps serving.
+    first.hand_over();
+    drop(first);
+    assert!(alive("p.r.handed"), "a process handed over outlives its runtime");
+    let second = ProcessRuntime::new(dir.path().join("run")).unwrap();
+    assert_eq!(second.processes(), [("p.r.handed".to_owned(), ProcessStatus::Running)]);
+    second.start(&web).unwrap();
+    assert_eq!(recorded(&dir, "p.r.handed"), group, "the same process, not a new one");
+    second.stop("p.r.handed").unwrap();
+    eventually(|| !alive("p.r.handed"));
+}
+
+#[test]
+fn replaces_a_process_it_took_over_when_asked_to_start_it_differently() {
+    let (first, dir) = runtime();
+    first.start(&spec("p.r.replaced", "sleep 60", &dir)).unwrap();
+    eventually(|| alive("p.r.replaced"));
+    let group = recorded(&dir, "p.r.replaced");
+    first.hand_over();
+    drop(first);
+    let second = ProcessRuntime::new(dir.path().join("run")).unwrap();
+    second.start(&spec("p.r.replaced", "sleep 61", &dir)).unwrap();
+    assert_ne!(recorded(&dir, "p.r.replaced"), group);
+    // Stopped: a zombie here, since the earlier "agent" is this test, but no longer running as ours.
+    let old: u32 = group.parse().unwrap();
+    eventually(|| !ours(old, "p.r.replaced"));
+    drop(second);
+    eventually(|| !alive("p.r.replaced"));
+}
+
+#[test]
+fn takes_over_the_processes_of_a_runtime_that_died_and_stops_them_when_dropped() {
     let (first, dir) = runtime();
     first.start(&spec("p.r.left", "sleep 60", &dir)).unwrap();
     eventually(|| alive("p.r.left"));
-    // An agent killed outright never runs its destructor.
+    // An agent killed outright never runs its destructor: its apps keep serving for the next one.
     std::mem::forget(first);
-    let _second = ProcessRuntime::new(dir.path().join("run")).unwrap();
+    let second = ProcessRuntime::new(dir.path().join("run")).unwrap();
+    assert!(alive("p.r.left"));
+    assert_eq!(second.processes(), [("p.r.left".to_owned(), ProcessStatus::Running)]);
+    drop(second);
     eventually(|| !alive("p.r.left"));
 }
 

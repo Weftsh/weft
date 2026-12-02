@@ -120,6 +120,12 @@ down gets paid for again.
 - Postgres will not run as root, and the `postgres` user cannot reach the session's scratchpad. The xtask
   launcher runs `initdb` and `pg_ctl` through `runuser -u postgres` when it is root, in a directory under the
   system temp dir that it hands to `postgres`.
+- A test waiting for `ProcessRuntime` processes to be gone never saw them go: `alive()` scans `/proc` for the
+  runtime's mark, and nextest runs other tests at the same time with the same process id. Give each test its
+  own id. A process the test itself started stays a zombie once killed (nobody reaps it): wait for
+  `!ours(pid, id)`, not for `/proc/<pid>` to disappear.
+- `if let Some(x) = mutex.lock().remove(..) { mutex.lock()… }` hangs: the scrutinee's guard lives to the end
+  of the `if let` block. Take the value out first (`let x = mutex.lock().remove(..);`), then match on it.
 
 ## Map
 

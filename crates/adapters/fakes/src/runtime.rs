@@ -63,6 +63,9 @@ impl Runtime for MemoryRuntime {
         let text = output.get(usize::try_from(start).unwrap_or(0)..).unwrap_or_default().to_owned();
         (text, end)
     }
+
+    /// Its processes are only records, kept as they are.
+    fn hand_over(&self) {}
 }
 
 #[cfg(test)]

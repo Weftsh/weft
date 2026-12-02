@@ -175,6 +175,12 @@ impl Agent {
     /// Runs jobs until `stop` is set, waiting `poll` between empty claims and after errors. A job under way
     /// is finished first. Crons are checked every second on a thread of their own, so a long build never
     /// holds them up.
+    /// Leaves this server's apps running when the agent stops, for the next agent to take over: what an
+    /// upgrade or a restart does, so every app keeps serving (decision 0034).
+    pub fn hand_over_apps(&self) {
+        self.apps.hand_over();
+    }
+
     pub fn run_until(&self, stop: &AtomicBool) {
         std::thread::scope(|scope| {
             scope.spawn(|| {
