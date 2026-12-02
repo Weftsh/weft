@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId};
 use crate::names::{NameError, ProjectSlug};
-use crate::server::{Connection, ServerRecord};
+use crate::server::{Connection, ServerRecord, Standing};
 use crate::time::Timestamp;
 
 /// Memory set aside on its server for a project's production, until apps say what they need.
@@ -90,9 +90,10 @@ pub struct Placement {
     pub placed_at: Timestamp,
 }
 
-/// What the scheduler knows of each server: online by its agent's last call, every label (until a team can
-/// set them), the memory its agent reported, and what the apps placed on it set aside. `asking` is the server
-/// calling now: it is online, and counted even before its first call is on record.
+/// What the scheduler knows of each server: online by its agent's last call (and only while it stands active:
+/// a draining or retired server takes no new apps), every label (until a team can set them), the memory its
+/// agent reported, and what the apps placed on it set aside. `asking` is the server calling now: it is
+/// online, and counted even before its first call is on record.
 pub fn capacities(
     servers: &[ServerRecord],
     placements: &[Placement],
@@ -110,7 +111,8 @@ pub fn capacities(
     let mut known: Vec<ServerCapacity> = servers
         .iter()
         .map(|s| {
-            let online = Some(&s.id) == asking || s.connection(now) == Connection::Online;
+            let calling = Some(&s.id) == asking || s.connection(now) == Connection::Online;
+            let online = calling && s.standing == Standing::Active;
             capacity(&s.id, online, s.memory_mb)
         })
         .collect();

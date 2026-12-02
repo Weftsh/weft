@@ -11,9 +11,9 @@ use std::collections::BTreeSet;
 
 use weft_domain::autoscale::decide;
 use weft_domain::{
-    Activity, CloudAccount, CloudServer, Connection, EnvTarget, HoldReason, Job, Need, Placement, Pool,
-    PoolServer, PoolState, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerRecord, Timestamp,
-    capacities, explain, place,
+    Activity, CloudAccount, CloudKind, CloudServer, Connection, EnvTarget, HoldReason, Job, Need, Placement,
+    Pool, PoolServer, PoolState, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerRecord, Standing,
+    Timestamp, capacities, explain, place,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, Clock, CloudStore, ComputeProvider, Ids, JobQueue, JobQueueError,
@@ -37,6 +37,11 @@ pub enum AutoscaleError {
     Jobs(#[from] JobQueueError),
     #[error(transparent)]
     Activity(#[from] ActivityStoreError),
+    #[error(
+        "{server} runs {apps} app(s), and Weft cannot move apps between servers yet: it is kept. Remove the \
+         projects it runs first, or keep it"
+    )]
+    RunsApps { server: String, apps: usize },
 }
 
 #[derive(Debug)]
@@ -69,13 +74,14 @@ where
     /// One look at the pool and what came of it: the entry it wrote in the activity log, if it wrote one.
     pub async fn tick<'p, P: ComputeProvider + 'p>(
         &self,
-        provider_for: impl Fn(weft_domain::CloudKind) -> Option<&'p P>,
+        provider_for: impl Fn(CloudKind) -> Option<&'p P>,
         release: &Release<'_>,
     ) -> Result<Option<Activity>, AutoscaleError> {
         let accounts = self.clouds.accounts().await.map_err(CloudError::from)?;
         let Some(account) = accounts.into_iter().find(|a| a.scaling != ScalingMode::Off) else {
             return Ok(None);
         };
+        let Some(provider) = provider_for(account.kind) else { return Ok(None) };
         let now = self.clock.now();
         let made: Vec<CloudServer> = self
             .clouds
@@ -86,38 +92,136 @@ where
             .filter(|s| s.kind == account.kind)
             .collect();
         let records = self.servers.list().await?;
+        let recent = self.activity.recent(50).await?;
+        if let Some(note) = self.finish_retired(provider, &made, &records).await? {
+            return self.write(&recent, note).await;
+        }
         let placements = self.servers.placements().await?;
         let waiting = self.jobs.waiting(now).await?;
         let pool = pool_of(&account, &made, &records, &placements, &waiting, self.production_branch, now);
-        let recent = self.activity.recent(50).await?;
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = decide(&self.policy, &pool, last_action, now);
         let why = explain(&decision, &self.policy, &pool);
-        let kind = account.kind.as_str();
-        let (what, done) = match (&decision, account.scaling) {
-            (Scaling::Hold(HoldReason::AtMaxServers), _) => {
-                (format!("held at the limit of {} servers in {kind}", account.max_servers), false)
-            }
-            (Scaling::Hold(_), _) => return Ok(None),
-            (Scaling::ScaleOut, ScalingMode::On) => {
-                let Some(provider) = provider_for(account.kind) else { return Ok(None) };
-                match self.cloud().create_server(provider, account.kind, release).await {
-                    Ok((server, _)) => (format!("added {} in {kind}", server.id), true),
-                    // Another control plane, or a person, took the last place first: nothing to say.
-                    Err(CloudError::AtLimit { .. }) => return Ok(None),
-                    Err(error) => (format!("could not add a server in {kind}: {error}"), false),
-                }
-            }
-            (other, ScalingMode::On) => (format!("{}: scaling in is not on yet", would(other, kind)), false),
-            (other, _) => (would(other, kind), false),
+        let what = match account.scaling {
+            ScalingMode::On => self.act(&decision, &account, &pool, &made, provider, release).await?,
+            _ => Some((would(&decision, account.kind.as_str()), false)),
         };
+        let Some((what, done)) =
+            what.filter(|_| !matches!(decision, Scaling::Hold(r) if r != HoldReason::AtMaxServers))
+        else {
+            return Ok(None);
+        };
+        self.write(&recent, (what, why, done)).await
+    }
+
+    /// Does what `decision` says, through the store's compare-and-sets: what it did, in the activity log's
+    /// words, or `None` when another control plane (or a person) got there first.
+    async fn act<P: ComputeProvider>(
+        &self,
+        decision: &Scaling,
+        account: &CloudAccount,
+        pool: &Pool,
+        made: &[CloudServer],
+        provider: &P,
+        release: &Release<'_>,
+    ) -> Result<Option<(String, bool)>, AutoscaleError> {
+        let kind = account.kind.as_str();
+        Ok(match decision {
+            Scaling::Hold(HoldReason::AtMaxServers) => {
+                Some((format!("held at the limit of {} servers in {kind}", account.max_servers), false))
+            }
+            Scaling::Hold(_) => None,
+            Scaling::ScaleOut => match self.cloud().create_server(provider, account.kind, release).await {
+                Ok((server, _)) => Some((format!("added {} in {kind}", server.id), true)),
+                Err(CloudError::AtLimit { .. }) => None,
+                Err(error) => Some((format!("could not add a server in {kind}: {error}"), false)),
+            },
+            Scaling::Drain(id) if pool.servers.iter().any(|s| &s.id == id && s.apps > 0) => Some((
+                format!("{}: moving apps between servers is not built yet", would(decision, kind)),
+                false,
+            )),
+            Scaling::Drain(id) => self
+                .servers
+                .stand(id, Standing::Active, Standing::Draining, true)
+                .await?
+                .then(|| (format!("draining {id}, which runs no apps, to remove it"), true)),
+            Scaling::Undrain(id) => self
+                .servers
+                .stand(id, Standing::Draining, Standing::Active, false)
+                .await?
+                .then(|| (format!("kept {id}, which was being removed"), true)),
+            Scaling::Destroy(id) => {
+                let Some(server) = made.iter().find(|m| &m.id == id) else { return Ok(None) };
+                if !self.servers.retire(id).await? {
+                    return Ok(None);
+                }
+                Some(self.destroy(provider, server).await)
+            }
+        })
+    }
+
+    /// Asks the provider to destroy a retired server: what came of it.
+    async fn destroy<P: ComputeProvider>(&self, provider: &P, server: &CloudServer) -> (String, bool) {
+        let kind = server.kind.as_str();
+        match self.cloud().destroy_server(provider, server).await {
+            Ok(()) => (format!("destroyed {} in {kind}", server.id), true),
+            Err(error) => {
+                (format!("retired {}, which {kind} has not destroyed yet: {error}", server.id), false)
+            }
+        }
+    }
+
+    /// A server retired earlier that its provider has not destroyed yet is asked for again, first.
+    async fn finish_retired<P: ComputeProvider>(
+        &self,
+        provider: &P,
+        made: &[CloudServer],
+        records: &[ServerRecord],
+    ) -> Result<Option<(String, String, bool)>, AutoscaleError> {
+        let retired =
+            |m: &&CloudServer| records.iter().any(|r| r.id == m.id && r.standing == Standing::Retired);
+        let Some(server) = made.iter().find(retired) else { return Ok(None) };
+        let (what, done) = self.destroy(provider, server).await;
+        Ok(Some((what, format!("{} was retired: it runs no apps and takes none", server.id), done)))
+    }
+
+    /// Writes an entry, unless it is a hold or a dry run that says what the newest entry says already.
+    async fn write(
+        &self,
+        recent: &[Activity],
+        (what, why, done): (String, String, bool),
+    ) -> Result<Option<Activity>, AutoscaleError> {
         let newest = recent.iter().find(|e| e.by == AUTOSCALER);
         if !done && newest.is_some_and(|e| !e.done && e.what == what) {
             return Ok(None);
         }
-        let entry = Activity { at: now, by: AUTOSCALER.to_owned(), what, why, done };
+        let entry = Activity { at: self.clock.now(), by: AUTOSCALER.to_owned(), what, why, done };
         self.activity.record(entry.clone()).await?;
         Ok(Some(entry))
+    }
+
+    /// A person removing a server Weft made: only one on which no app is placed, through the same
+    /// compare-and-sets as the autoscaler (drained, then retired), so an app is never left on a server that is
+    /// gone. A server whose agent never called in has nothing placed on it.
+    pub async fn remove<P: ComputeProvider>(
+        &self,
+        provider: &P,
+        server: &CloudServer,
+    ) -> Result<(), AutoscaleError> {
+        let records = self.servers.list().await?;
+        if let Some(record) = records.iter().find(|r| r.id == server.id) {
+            let drained = record.standing == Standing::Draining
+                || self.servers.stand(&server.id, Standing::Active, Standing::Draining, false).await?;
+            if record.standing != Standing::Retired && !(drained && self.servers.retire(&server.id).await?) {
+                if record.standing == Standing::Active {
+                    self.servers.stand(&server.id, Standing::Draining, Standing::Active, false).await?;
+                }
+                let apps = self.servers.placements().await?.iter().filter(|p| p.server == server.id).count();
+                return Err(AutoscaleError::RunsApps { server: server.id.to_string(), apps });
+            }
+        }
+        self.cloud().destroy_server(provider, server).await?;
+        Ok(())
     }
 }
 
@@ -144,14 +248,22 @@ pub fn pool_of(
     production_branch: &str,
     now: Timestamp,
 ) -> Pool {
-    let online: Vec<ServerRecord> =
-        records.iter().filter(|r| r.connection(now) == Connection::Online).cloned().collect();
+    let online: Vec<ServerRecord> = records
+        .iter()
+        .filter(|r| r.connection(now) == Connection::Online && r.standing != Standing::Retired)
+        .cloned()
+        .collect();
     let room = capacities(&online, placements, None, now);
     let mut servers: Vec<PoolServer> = room
         .iter()
-        .map(|c| PoolServer {
+        .zip(&online)
+        .map(|(c, record)| PoolServer {
             id: c.id.clone(),
-            state: PoolState::Active,
+            state: if record.standing == Standing::Draining {
+                PoolState::Draining
+            } else {
+                PoolState::Active
+            },
             removable: made.iter().any(|m| m.id == c.id),
             memory_total_mb: c.memory_total_mb,
             memory_reserved_mb: c.memory_reserved_mb,

@@ -60,7 +60,8 @@ impl<S: ServerStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
                         placed_at: now,
                     };
                     // The compare-and-set: whichever placement is there afterwards is the one that counts.
-                    let won = self.servers.place(mine).await?;
+                    // Nothing placed: the server stopped standing active since it was read.
+                    let Some(won) = self.servers.place(mine).await? else { continue };
                     placements.push(won.clone());
                     won.server
                 }

@@ -103,6 +103,7 @@ fn record(id: &str, last_seen_ms: u64, memory_mb: Option<u64>) -> ServerRecord {
         first_seen: Timestamp::from_millis(0),
         last_seen: Timestamp::from_millis(last_seen_ms),
         memory_mb,
+        standing: crate::server::Standing::Active,
     }
 }
 
@@ -139,4 +140,21 @@ fn counts_a_server_asking_for_the_first_time_and_one_that_cannot_tell_its_memory
     let need = Need::for_environment(EnvTarget::Preview);
     assert_eq!(place(&need, &known), Ok(s9), "taken to have room for anything");
     assert!(ServerLabel::every().contains(&need.label));
+}
+
+#[test]
+fn places_nothing_on_a_server_that_is_draining_or_retired() {
+    let mut draining = record("s1", 0, Some(65_536));
+    draining.standing = crate::server::Standing::Draining;
+    let mut retired = record("s2", 0, Some(65_536));
+    retired.standing = crate::server::Standing::Retired;
+    let small = record("s3", 0, Some(1024));
+    let room =
+        capacities(&[draining.clone(), retired, small], &[], Some(&draining.id), Timestamp::from_millis(0));
+    let need = Need::for_environment(EnvTarget::Production);
+    assert_eq!(
+        place(&need, &room),
+        Ok(ServerId::parse("s3").unwrap()),
+        "even asking, a draining server takes none"
+    );
 }

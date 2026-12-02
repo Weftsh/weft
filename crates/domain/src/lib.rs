@@ -89,7 +89,7 @@ pub use rollout::{Health, Rollout, RolloutError, Stage, cohort};
 pub use route_pattern::{Captures, PathPattern, PatternError, fill};
 pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};
 pub use routing::{RouterAction, route};
-pub use server::{Connection, OFFLINE_AFTER, ServerRecord};
+pub use server::{Connection, OFFLINE_AFTER, ServerRecord, Standing};
 pub use session::{Revocations, SESSION_LENGTH, Session, SessionCheck, check_session};
 pub use storage::{BucketArea, KeyError, ObjectKey};
 pub use time::Timestamp;

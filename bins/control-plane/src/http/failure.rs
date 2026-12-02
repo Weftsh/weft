@@ -182,3 +182,14 @@ impl IntoResponse for Failure {
         (status, Json(self.0)).into_response()
     }
 }
+
+impl From<weft_application::AutoscaleError> for Failure {
+    fn from(error: weft_application::AutoscaleError) -> Self {
+        use weft_application::AutoscaleError;
+        match error {
+            AutoscaleError::Clouds(error) => error.into(),
+            AutoscaleError::RunsApps { .. } => Self::new(ErrorCode::Conflict, error.to_string()),
+            other => Self::new(ErrorCode::Unavailable, other.to_string()),
+        }
+    }
+}

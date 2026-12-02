@@ -1,5 +1,7 @@
 use weft_adapter_fakes::{ManualClock, MemoryServers};
-use weft_domain::{JobId, Lease, Placement, RepoRef, RevisionId, ServerConnection, ServerRecord, Timestamp};
+use weft_domain::{
+    JobId, Lease, Placement, RepoRef, RevisionId, ServerConnection, ServerRecord, Standing, Timestamp,
+};
 use weft_testkit::block_on;
 
 use super::*;
@@ -97,8 +99,14 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     async fn pin_host_key(&self, s: &ServerId, k: &str) -> Result<(), ServerStoreError> {
         self.0.pin_host_key(s, k).await
     }
-    async fn place(&self, p: Placement) -> Result<Placement, ServerStoreError> {
+    async fn place(&self, p: Placement) -> Result<Option<Placement>, ServerStoreError> {
         self.0.place(p).await
+    }
+    async fn stand(&self, s: &ServerId, f: Standing, t: Standing, k: bool) -> Result<bool, ServerStoreError> {
+        self.0.stand(s, f, t, k).await
+    }
+    async fn retire(&self, s: &ServerId) -> Result<bool, ServerStoreError> {
+        self.0.retire(s).await
     }
     async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {
         Ok(Vec::new())

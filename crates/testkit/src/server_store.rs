@@ -1,6 +1,8 @@
 //! The `ServerStore` contract: `weft_testkit::server_store_contract!((store, guard))`.
 
-use weft_domain::{EnvTarget, Placement, ProjectId, ServerConnection, ServerId, SshTarget, Timestamp};
+use weft_domain::{
+    EnvTarget, Placement, ProjectId, ServerConnection, ServerId, SshTarget, Standing, Timestamp,
+};
 use weft_ports::ServerStore;
 
 fn server(id: &str) -> ServerId {
@@ -74,14 +76,68 @@ fn placement(project: &str, environment: EnvTarget, on: &str, at: u64) -> Placem
 /// first placement stays, and the second is told which one won.
 pub async fn keeps_the_first_placement_of_an_app_and_says_which_won(store: &impl ServerStore) {
     let first = placement("prj_1", EnvTarget::Production, "srv_a", 1);
-    assert_eq!(store.place(first.clone()).await.unwrap(), first);
+    assert_eq!(store.place(first.clone()).await.unwrap(), Some(first.clone()));
     let late = placement("prj_1", EnvTarget::Production, "srv_b", 2);
-    assert_eq!(store.place(late).await.unwrap(), first, "the first placement stays");
+    assert_eq!(store.place(late).await.unwrap(), Some(first.clone()), "the first placement stays");
     let preview = placement("prj_1", EnvTarget::Preview, "srv_b", 3);
-    assert_eq!(store.place(preview.clone()).await.unwrap(), preview, "previews are an app of their own");
+    let previews = store.place(preview.clone()).await.unwrap();
+    assert_eq!(previews, Some(preview.clone()), "previews are an app of their own");
     let other = placement("prj_0", EnvTarget::Production, "srv_b", 4);
     store.place(other.clone()).await.unwrap();
     assert_eq!(store.placements().await.unwrap(), [other, preview, first], "by project, then environment");
+}
+
+async fn seen(store: &impl ServerStore, id: &str) {
+    store.seen(&server(id), "0.1.0", Some(1024), Timestamp::from_millis(1)).await.unwrap();
+}
+
+/// `Autoscaler.tla`'s `Place`: an app is placed only on a server that stands active, so a placement and a
+/// drain that meet never leave an app on a server on its way out.
+pub async fn places_nothing_on_a_server_that_does_not_stand_active(store: &impl ServerStore) {
+    seen(store, "srv_a").await;
+    seen(store, "srv_b").await;
+    assert!(store.stand(&server("srv_a"), Standing::Active, Standing::Draining, true).await.unwrap());
+    let refused = store.place(placement("prj_1", EnvTarget::Production, "srv_a", 1)).await.unwrap();
+    assert_eq!(refused, None);
+    assert!(store.placements().await.unwrap().is_empty());
+    seen(store, "srv_a").await;
+    assert_eq!(
+        store.list().await.unwrap()[0].standing,
+        Standing::Draining,
+        "an agent's call changes nothing"
+    );
+}
+
+/// The re-checks of `Autoscaler.tla`'s `Valid` for drain and undrain: drain only an active server, and only
+/// while another stays active; undrain only a draining one.
+pub async fn drains_and_undrains_only_as_the_autoscaler_model_allows(store: &impl ServerStore) {
+    seen(store, "srv_a").await;
+    seen(store, "srv_b").await;
+    let (a, b) = (server("srv_a"), server("srv_b"));
+    assert!(!store.stand(&a, Standing::Draining, Standing::Active, false).await.unwrap(), "not draining");
+    assert!(store.stand(&a, Standing::Active, Standing::Draining, true).await.unwrap());
+    assert!(
+        !store.stand(&b, Standing::Active, Standing::Draining, true).await.unwrap(),
+        "the last active one"
+    );
+    assert!(store.stand(&a, Standing::Draining, Standing::Active, false).await.unwrap(), "put back to work");
+    let standings: Vec<Standing> = store.list().await.unwrap().iter().map(|r| r.standing).collect();
+    assert_eq!(standings, [Standing::Active, Standing::Active]);
+}
+
+/// And for destroy: retire only a draining server on which no app is placed.
+pub async fn retires_only_a_draining_server_that_runs_no_apps(store: &impl ServerStore) {
+    seen(store, "srv_a").await;
+    seen(store, "srv_b").await;
+    let (a, b) = (server("srv_a"), server("srv_b"));
+    assert!(!store.retire(&b).await.unwrap(), "an active server is not retired");
+    store.place(placement("prj_1", EnvTarget::Production, "srv_b", 1)).await.unwrap();
+    store.stand(&b, Standing::Active, Standing::Draining, false).await.unwrap();
+    assert!(!store.retire(&b).await.unwrap(), "an app is placed on it");
+    store.stand(&a, Standing::Active, Standing::Draining, false).await.unwrap();
+    assert!(store.retire(&a).await.unwrap());
+    let standings: Vec<Standing> = store.list().await.unwrap().iter().map(|r| r.standing).collect();
+    assert_eq!(standings, [Standing::Retired, Standing::Draining]);
 }
 
 #[macro_export]
@@ -95,7 +151,10 @@ macro_rules! server_store_contract {
                 lists_servers_by_id,
                 keeps_connections_until_asked_for,
                 pins_the_host_key_a_server_first_presented,
-                keeps_the_first_placement_of_an_app_and_says_which_won);
+                keeps_the_first_placement_of_an_app_and_says_which_won,
+                places_nothing_on_a_server_that_does_not_stand_active,
+                drains_and_undrains_only_as_the_autoscaler_model_allows,
+                retires_only_a_draining_server_that_runs_no_apps);
         }
     };
     ($make:expr) => {
@@ -107,7 +166,10 @@ macro_rules! server_store_contract {
                 lists_servers_by_id,
                 keeps_connections_until_asked_for,
                 pins_the_host_key_a_server_first_presented,
-                keeps_the_first_placement_of_an_app_and_says_which_won);
+                keeps_the_first_placement_of_an_app_and_says_which_won,
+                places_nothing_on_a_server_that_does_not_stand_active,
+                drains_and_undrains_only_as_the_autoscaler_model_allows,
+                retires_only_a_draining_server_that_runs_no_apps);
         }
     };
 }

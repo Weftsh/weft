@@ -12,6 +12,7 @@ mod env;
 mod jobs;
 mod logs;
 mod migrate;
+mod pool;
 mod projects;
 mod servers;
 

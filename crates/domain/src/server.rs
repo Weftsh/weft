@@ -17,6 +17,34 @@ pub struct ServerRecord {
     pub last_seen: Timestamp,
     /// The server's memory, as its agent last said; `None` from an agent that cannot tell.
     pub memory_mb: Option<u64>,
+    /// Whether apps may be placed on it (decision 0025). Its agent's calls never change this.
+    pub standing: Standing,
+}
+
+/// Where a server stands in the pool, as the autoscaler (or a person removing it) leaves it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Standing {
+    /// Takes new apps.
+    #[default]
+    Active,
+    /// Takes no new apps, on its way out.
+    Draining,
+    /// Out of the pool for good: it ran no apps when it was retired, and is destroyed, or being destroyed.
+    Retired,
+}
+
+impl Standing {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Draining => "draining",
+            Self::Retired => "retired",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Active, Self::Draining, Self::Retired].into_iter().find(|s| s.as_str() == text)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +72,7 @@ mod tests {
             first_seen: Timestamp::from_millis(0),
             last_seen: Timestamp::from_millis(10_000),
             memory_mb: None,
+            standing: Standing::Active,
         };
         assert_eq!(record.connection(Timestamp::from_millis(69_999)), Connection::Online);
         assert_eq!(record.connection(Timestamp::from_millis(70_000)), Connection::Offline);

@@ -1,7 +1,9 @@
 Feature: Servers scale with load
   Connect a cloud account once, with the most servers Weft may run there, and Weft adds a server when apps
   fill the ones there are, and says what it did and why in the activity log. A dry run only says what it
-  would do. Servers the team connected itself are never removed (decision 0025).
+  would do. A server Weft made that runs no apps is drained and destroyed once the load is low; one that runs
+  apps is kept, since apps cannot move between servers yet. Servers the team connected itself are never
+  removed (decision 0025).
 
   Background:
     Given the control plane is running
@@ -39,3 +41,28 @@ Feature: Servers scale with load
     And I run `weft activity`
     Then it prints "Nothing yet"
     And the cloud holds no servers of Weft's
+
+  Scenario: A server Weft made that runs no apps is drained, then destroyed
+    Given a server with 4096 MB is connected
+    And the server took its next job
+    And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    And the server Weft made calls in with 4096 MB
+    When the autoscaler looks at the pool
+    And the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "draining srv_"
+    And it prints "destroyed srv_"
+    And the cloud holds no servers of Weft's
+    And `weft servers list` shows the new server as "removed"
+
+  Scenario: A server running an app is not destroyed, even by hand
+    Given a server with 600 MB is connected
+    And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    And the server Weft made calls in with 8192 MB
+    And I ran `weft deploy shop`
+    And the server Weft made asks for work
+    When I try to destroy the server Weft made
+    Then the command fails with exit code 6
+    And it says "Weft cannot move apps between servers yet"

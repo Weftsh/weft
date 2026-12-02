@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use weft_domain::{Placement, ServerConnection, ServerId, ServerRecord, Timestamp};
+use weft_domain::{Placement, ServerConnection, ServerId, ServerRecord, Standing, Timestamp};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ServerStoreError {
@@ -20,8 +20,13 @@ pub enum ServerStoreError {
 /// - `pin_host_key` keeps the key the server presented on its first SSH connection, which every later
 ///   connection is held to. Pinning a server that was never connected does nothing.
 /// - `place` is a compare-and-set (`specs/tla/Placement.tla`): it records the placement only if the app (its
-///   project and environment) has none, and returns the placement the app has afterwards, whichever won.
+///   project and environment) has none and its server stands active (one never seen counts as active), and
+///   returns the placement the app has afterwards, whichever won, or `None` if it has none.
 ///   `placements` lists them all, by project, then environment by name.
+/// - `stand` and `retire` are the autoscaler's compare-and-sets (`specs/tla/Autoscaler.tla`): `stand` moves a
+///   server from one standing to another only if it stands as `from` and, with `keep_one_active`, another
+///   server stays active; `retire` moves a draining server on which no app is placed to retired. Each says
+///   whether it did. An agent's call (`seen`) never changes a server's standing.
 pub trait ServerStore: Send + Sync {
     fn seen(
         &self,
@@ -51,8 +56,20 @@ pub trait ServerStore: Send + Sync {
         host_key: &str,
     ) -> impl Future<Output = Result<(), ServerStoreError>> + Send;
 
-    fn place(&self, placement: Placement)
-    -> impl Future<Output = Result<Placement, ServerStoreError>> + Send;
+    fn place(
+        &self,
+        placement: Placement,
+    ) -> impl Future<Output = Result<Option<Placement>, ServerStoreError>> + Send;
+
+    fn stand(
+        &self,
+        server: &ServerId,
+        from: Standing,
+        to: Standing,
+        keep_one_active: bool,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn retire(&self, server: &ServerId) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn placements(&self) -> impl Future<Output = Result<Vec<Placement>, ServerStoreError>> + Send;
 }

@@ -4,7 +4,7 @@ use weft_adapter_fakes::{
     FakeCloud, ManualClock, MemoryActivity, MemoryClouds, MemoryJobs, MemoryServers, SequentialIds,
     TestSealer,
 };
-use weft_domain::{CloudKind, JobId, JobKind, Lease, RepoRef, RevisionId, ServerId};
+use weft_domain::{CloudKind, JobId, JobKind, Lease, RepoRef, RevisionId, ServerId, Standing};
 use weft_testkit::block_on;
 
 use super::*;
@@ -172,4 +172,70 @@ fn leaves_an_account_alone_when_its_scaling_is_off() {
     world.place("prj_1", 1000);
     assert_eq!(world.tick(), None);
     assert_eq!(world.machines(), 0);
+}
+
+impl World {
+    /// A server Weft made in the account, called in with `memory_mb`.
+    fn made_and_called_in(&self, memory_mb: u64) -> CloudServer {
+        let clouds = Clouds { store: &self.clouds, sealer: &self.sealer, ids: &self.ids, clock: &self.clock };
+        let (server, _) = block_on(clouds.create_server(&self.cloud, CloudKind::Hetzner, &RELEASE)).unwrap();
+        block_on(self.servers.seen(&server.id, "0.1.0", Some(memory_mb), self.clock.now())).unwrap();
+        server
+    }
+
+    fn standing(&self, server: &ServerId) -> Standing {
+        block_on(self.servers.list()).unwrap().into_iter().find(|r| &r.id == server).unwrap().standing
+    }
+}
+
+#[test]
+fn drains_a_server_it_made_that_runs_no_apps_and_then_destroys_it() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let made = world.made_and_called_in(4096);
+    let drained = world.tick().expect("it acts");
+    assert_eq!(drained.what, format!("draining {}, which runs no apps, to remove it", made.id));
+    assert!(drained.done && drained.why.ends_with("below 30%"), "{drained:?}");
+    assert_eq!(world.standing(&made.id), Standing::Draining);
+    let destroyed = world.tick().expect("it acts");
+    assert_eq!(destroyed.what, format!("destroyed {} in hetzner", made.id));
+    assert_eq!((world.machines(), world.standing(&made.id)), (0, Standing::Retired));
+    assert!(block_on(world.clouds.servers()).unwrap().is_empty());
+    assert_eq!(world.tick(), None, "the team's own server is never drained");
+}
+
+#[test]
+fn never_drains_a_server_that_runs_apps_since_apps_cannot_move_yet() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let made = world.made_and_called_in(4096);
+    let placement = Placement {
+        project: ProjectId::parse("prj_1").unwrap(),
+        environment: EnvTarget::Production,
+        server: made.id.clone(),
+        memory_mb: 512,
+        placed_at: world.clock.now(),
+    };
+    block_on(world.servers.place(placement)).unwrap();
+    let held = world.tick().expect("it says so");
+    assert!(!held.done && held.what.contains("moving apps between servers is not built yet"), "{held:?}");
+    assert_eq!(world.standing(&made.id), Standing::Active);
+}
+
+#[test]
+fn removes_by_hand_only_a_server_on_which_no_app_is_placed() {
+    let world = World::new(4096, "2", ScalingMode::Off);
+    let busy = world.made_and_called_in(2048);
+    let placement = Placement {
+        project: ProjectId::parse("prj_1").unwrap(),
+        environment: EnvTarget::Preview,
+        server: busy.id.clone(),
+        memory_mb: 256,
+        placed_at: world.clock.now(),
+    };
+    block_on(world.servers.place(placement)).unwrap();
+    let refused = block_on(world.autoscaling().remove(&world.cloud, &busy));
+    assert_eq!(refused, Err(AutoscaleError::RunsApps { server: busy.id.to_string(), apps: 1 }));
+    assert_eq!(world.standing(&busy.id), Standing::Active, "it goes back to work");
+    let idle = world.made_and_called_in(2048);
+    block_on(world.autoscaling().remove(&world.cloud, &idle)).unwrap();
+    assert_eq!((world.machines(), world.standing(&idle.id)), (1, Standing::Retired));
 }

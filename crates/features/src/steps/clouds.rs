@@ -15,7 +15,7 @@ async fn connect_with_token(world: &mut Weft, command: String, provider: String,
 }
 
 /// The server the scenario's last `weft servers create` made, or the autoscaler did: its id.
-fn created(world: &Weft) -> String {
+pub(super) fn created(world: &Weft) -> String {
     if let Some(id) = &world.made_by_autoscaler {
         return id.clone();
     }

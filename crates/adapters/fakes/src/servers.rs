@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::{EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerRecord, Timestamp};
+use weft_domain::{
+    EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerRecord, Standing, Timestamp,
+};
 use weft_ports::{ServerStore, ServerStoreError};
 
 use crate::lock;
@@ -33,6 +35,7 @@ impl ServerStore for MemoryServers {
             first_seen: now,
             last_seen: now,
             memory_mb,
+            standing: Standing::Active,
         });
         record.agent_version = agent_version.to_owned();
         record.last_seen = now;
@@ -64,8 +67,46 @@ impl ServerStore for MemoryServers {
         Ok(())
     }
 
-    async fn place(&self, placement: Placement) -> Result<Placement, ServerStoreError> {
-        Ok(lock(&self.2).entry(key(&placement)).or_insert(placement).clone())
+    // Every compare-and-set takes the servers' lock, then the placements', as one transaction would.
+    async fn place(&self, placement: Placement) -> Result<Option<Placement>, ServerStoreError> {
+        let servers = lock(&self.0);
+        let mut placements = lock(&self.2);
+        if let Some(existing) = placements.get(&key(&placement)) {
+            return Ok(Some(existing.clone()));
+        }
+        if servers.get(&placement.server).is_some_and(|s| s.standing != Standing::Active) {
+            return Ok(None);
+        }
+        placements.insert(key(&placement), placement.clone());
+        Ok(Some(placement))
+    }
+
+    async fn stand(
+        &self,
+        server: &ServerId,
+        from: Standing,
+        to: Standing,
+        keep_one_active: bool,
+    ) -> Result<bool, ServerStoreError> {
+        let mut servers = lock(&self.0);
+        let others_active = servers.values().any(|s| &s.id != server && s.standing == Standing::Active);
+        let Some(record) = servers.get_mut(server) else { return Ok(false) };
+        if record.standing != from || (keep_one_active && !others_active) {
+            return Ok(false);
+        }
+        record.standing = to;
+        Ok(true)
+    }
+
+    async fn retire(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
+        let mut servers = lock(&self.0);
+        let placements = lock(&self.2);
+        let Some(record) = servers.get_mut(server) else { return Ok(false) };
+        if record.standing != Standing::Draining || placements.values().any(|p| &p.server == server) {
+            return Ok(false);
+        }
+        record.standing = Standing::Retired;
+        Ok(true)
     }
 
     async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {

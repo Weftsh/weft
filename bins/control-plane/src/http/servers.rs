@@ -8,7 +8,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use weft_application::{InstallSettings, Release, install_script};
 use weft_contracts::{ConnectServer, ErrorCode, InstallScript, ServerConnected, ServerInstalled, ServerView};
-use weft_domain::{Connection, EnvTarget, ServerId};
+use weft_domain::{Connection, EnvTarget, ServerId, Standing};
 use weft_ports::{ProjectStore, ServerStore};
 
 use super::agent::unavailable;
@@ -50,9 +50,11 @@ pub(super) async fn list<S: Stores>(
         .map(|(record, connection)| ServerView {
             id: record.id.to_string(),
             agent_version: record.agent_version.clone(),
-            status: match connection {
-                Connection::Online => "online".to_owned(),
-                Connection::Offline => "offline".to_owned(),
+            status: match (record.standing, connection) {
+                (Standing::Retired, _) => "removed".to_owned(),
+                (Standing::Draining, _) => "draining".to_owned(),
+                (Standing::Active, Connection::Online) => "online".to_owned(),
+                (Standing::Active, Connection::Offline) => "offline".to_owned(),
             },
             host: host(&record.id),
             first_seen: record.first_seen.as_millis(),

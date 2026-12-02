@@ -1,11 +1,10 @@
-use weft_domain::{
-    EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerRecord, SshTarget, Timestamp,
-};
+use weft_domain::{Placement, ServerConnection, ServerId, ServerRecord, SshTarget, Standing, Timestamp};
 use weft_ports::{ServerStore, ServerStoreError};
 
+use crate::pool::megabytes;
 use crate::{PgStores, corrupt, millis, timestamp};
 
-fn unavailable(error: impl std::fmt::Display) -> ServerStoreError {
+pub(crate) fn unavailable(error: impl std::fmt::Display) -> ServerStoreError {
     ServerStoreError::Unavailable(error.to_string())
 }
 
@@ -14,37 +13,6 @@ macro_rules! connection_columns {
     () => {
         "id, host, ssh_user, port, public_key, sealed_key, host_key, created_at"
     };
-}
-
-/// The columns a placement is read from.
-macro_rules! placement_columns {
-    () => {
-        "project, environment, server, memory_mb, placed_at"
-    };
-}
-
-type PlacementRow = (String, String, String, i64, i64);
-
-fn placed(
-    (project, environment, server, memory_mb, placed_at): PlacementRow,
-) -> Result<Placement, ServerStoreError> {
-    let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("placements", e));
-    let environment = EnvTarget::ALL
-        .into_iter()
-        .find(|target| target.as_str() == environment)
-        .ok_or_else(|| bad(&format!("no environment {environment}")))?;
-    Ok(Placement {
-        project: ProjectId::parse(&project).map_err(|e| bad(&e))?,
-        environment,
-        server: ServerId::parse(&server).map_err(|e| bad(&e))?,
-        memory_mb: u64::try_from(memory_mb).map_err(|e| bad(&e))?,
-        placed_at: timestamp(placed_at),
-    })
-}
-
-/// Megabytes as Postgres keeps them; no server has more than `i64::MAX` of them.
-fn megabytes(mb: u64) -> i64 {
-    i64::try_from(mb).unwrap_or(i64::MAX)
 }
 
 type ConnectionRow = (String, String, String, i32, String, Vec<u8>, Option<String>, i64);
@@ -87,20 +55,23 @@ impl ServerStore for PgStores {
     }
 
     async fn list(&self) -> Result<Vec<ServerRecord>, ServerStoreError> {
-        let rows: Vec<(String, String, i64, i64, Option<i64>)> = sqlx::query_as(
-            "SELECT id, agent_version, first_seen, last_seen, memory_mb FROM servers ORDER BY id",
+        let rows: Vec<(String, String, i64, i64, Option<i64>, String)> = sqlx::query_as(
+            "SELECT id, agent_version, first_seen, last_seen, memory_mb, standing FROM servers ORDER BY id",
         )
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
         rows.into_iter()
-            .map(|(id, agent_version, first_seen, last_seen, memory_mb)| {
+            .map(|(id, agent_version, first_seen, last_seen, memory_mb, standing)| {
+                let standing = Standing::parse(&standing)
+                    .ok_or_else(|| unavailable(corrupt("servers", format!("standing {standing}"))))?;
                 Ok(ServerRecord {
                     id: ServerId::parse(&id).map_err(|e| unavailable(corrupt("servers", e)))?,
                     agent_version,
                     first_seen: timestamp(first_seen),
                     last_seen: timestamp(last_seen),
                     memory_mb: memory_mb.and_then(|mb| u64::try_from(mb).ok()),
+                    standing,
                 })
             })
             .collect()
@@ -158,43 +129,25 @@ impl ServerStore for PgStores {
         Ok(())
     }
 
-    async fn place(&self, placement: Placement) -> Result<Placement, ServerStoreError> {
-        // Two statements, not one: the read must see a placement another transaction committed while the
-        // insert waited on it, which a read in the same statement would not (it keeps the statement's snapshot).
-        sqlx::query(
-            "INSERT INTO placements (project, environment, server, memory_mb, placed_at) \
-             VALUES ($1, $2, $3, $4, $5) ON CONFLICT (project, environment) DO NOTHING",
-        )
-        .bind(placement.project.as_str())
-        .bind(placement.environment.as_str())
-        .bind(placement.server.as_str())
-        .bind(megabytes(placement.memory_mb))
-        .bind(millis(placement.placed_at))
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        let row: PlacementRow = sqlx::query_as(concat!(
-            "SELECT ",
-            placement_columns!(),
-            " FROM placements WHERE project = $1 AND environment = $2"
-        ))
-        .bind(placement.project.as_str())
-        .bind(placement.environment.as_str())
-        .fetch_one(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        placed(row)
+    async fn place(&self, placement: Placement) -> Result<Option<Placement>, ServerStoreError> {
+        crate::pool::place(self, placement).await
+    }
+
+    async fn stand(
+        &self,
+        server: &ServerId,
+        from: Standing,
+        to: Standing,
+        keep_one_active: bool,
+    ) -> Result<bool, ServerStoreError> {
+        crate::pool::stand(self, server, from, to, keep_one_active).await
+    }
+
+    async fn retire(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
+        crate::pool::retire(self, server).await
     }
 
     async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {
-        let rows: Vec<PlacementRow> = sqlx::query_as(concat!(
-            "SELECT ",
-            placement_columns!(),
-            " FROM placements ORDER BY project, environment"
-        ))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        rows.into_iter().map(placed).collect()
+        crate::pool::placements(self).await
     }
 }

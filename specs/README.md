@@ -141,7 +141,9 @@ claims breaks: two instances scale out past the limit together, or a destroy dec
 lands after it was put back to work. `AutoscalerMC.must-fail.cfg` keeps that version. The re-check must be a
 compare-and-set in the store (one transaction that reads the pool, checks, and writes), not a read followed
 by a separate write. For scaling out it is `CloudStore::reserve` (decision 0025), which people creating
-servers by hand go through too; draining, undraining and destroying get theirs with scaling in.
+servers by hand go through too; for draining, undraining, placing and destroying it is `ServerStore::stand`,
+`place` and `retire`, which share one lock (decision 0025). Apps do not move between servers yet, so only a
+server that runs no apps is drained.
 
 Every model the PRD lists is written: lifecycle, alias swap, auth session, agent update and autoscaler, plus
 the job lease the agent protocol needed, the cron firing the agents do, and the placement agents race for. Each gets a row

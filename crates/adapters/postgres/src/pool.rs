@@ -1,0 +1,164 @@
+//! The pool's compare-and-sets on Postgres (`specs/tla/Placement.tla`, `specs/tla/Autoscaler.tla`): placing an
+//! app, a server's standing changing, and a server retiring each run in a transaction that holds one advisory
+//! lock, so none of them reads what another is half-way through changing.
+
+use weft_domain::{EnvTarget, Placement, ProjectId, ServerId, Standing};
+use weft_ports::ServerStoreError;
+
+use crate::servers::unavailable;
+use crate::{PgStores, corrupt, millis, timestamp};
+
+/// Held by every change to placements and standings, for the length of its transaction.
+const POOL: i64 = 0x7765_6674_706c_6163;
+
+/// The columns a placement is read from.
+macro_rules! placement_columns {
+    () => {
+        "project, environment, server, memory_mb, placed_at"
+    };
+}
+
+type PlacementRow = (String, String, String, i64, i64);
+
+pub(crate) fn placed(
+    (project, environment, server, memory_mb, placed_at): PlacementRow,
+) -> Result<Placement, ServerStoreError> {
+    let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("placements", e));
+    let environment = EnvTarget::ALL
+        .into_iter()
+        .find(|target| target.as_str() == environment)
+        .ok_or_else(|| bad(&format!("no environment {environment}")))?;
+    Ok(Placement {
+        project: ProjectId::parse(&project).map_err(|e| bad(&e))?,
+        environment,
+        server: ServerId::parse(&server).map_err(|e| bad(&e))?,
+        memory_mb: u64::try_from(memory_mb).map_err(|e| bad(&e))?,
+        placed_at: timestamp(placed_at),
+    })
+}
+
+/// Megabytes as Postgres keeps them; no server has more than `i64::MAX` of them.
+pub(crate) fn megabytes(mb: u64) -> i64 {
+    i64::try_from(mb).unwrap_or(i64::MAX)
+}
+
+async fn locked(stores: &PgStores) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, ServerStoreError> {
+    let mut tx = stores.pool.begin().await.map_err(unavailable)?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(POOL)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+    Ok(tx)
+}
+
+async fn standing_of(
+    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+    server: &ServerId,
+) -> Result<Option<Standing>, ServerStoreError> {
+    let row: Option<(String,)> = sqlx::query_as("SELECT standing FROM servers WHERE id = $1")
+        .bind(server.as_str())
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(unavailable)?;
+    row.map(|(text,)| {
+        Standing::parse(&text).ok_or_else(|| unavailable(corrupt("servers", format!("standing {text}"))))
+    })
+    .transpose()
+}
+
+pub(crate) async fn place(
+    stores: &PgStores,
+    placement: Placement,
+) -> Result<Option<Placement>, ServerStoreError> {
+    let mut tx = locked(stores).await?;
+    let existing: Option<PlacementRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        placement_columns!(),
+        " FROM placements WHERE project = $1 AND environment = $2"
+    ))
+    .bind(placement.project.as_str())
+    .bind(placement.environment.as_str())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(unavailable)?;
+    if let Some(row) = existing {
+        tx.commit().await.map_err(unavailable)?;
+        return placed(row).map(Some);
+    }
+    if standing_of(&mut tx, &placement.server).await?.is_some_and(|s| s != Standing::Active) {
+        tx.commit().await.map_err(unavailable)?;
+        return Ok(None);
+    }
+    sqlx::query(
+        "INSERT INTO placements (project, environment, server, memory_mb, placed_at) VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(placement.project.as_str())
+    .bind(placement.environment.as_str())
+    .bind(placement.server.as_str())
+    .bind(megabytes(placement.memory_mb))
+    .bind(millis(placement.placed_at))
+    .execute(&mut *tx)
+    .await
+    .map_err(unavailable)?;
+    tx.commit().await.map_err(unavailable)?;
+    Ok(Some(placement))
+}
+
+pub(crate) async fn stand(
+    stores: &PgStores,
+    server: &ServerId,
+    from: Standing,
+    to: Standing,
+    keep_one_active: bool,
+) -> Result<bool, ServerStoreError> {
+    let mut tx = locked(stores).await?;
+    let (others,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM servers WHERE standing = 'active' AND id <> $1")
+            .bind(server.as_str())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+    let allowed = standing_of(&mut tx, server).await? == Some(from) && (!keep_one_active || others > 0);
+    if allowed {
+        sqlx::query("UPDATE servers SET standing = $2 WHERE id = $1")
+            .bind(server.as_str())
+            .bind(to.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+    }
+    tx.commit().await.map_err(unavailable)?;
+    Ok(allowed)
+}
+
+pub(crate) async fn retire(stores: &PgStores, server: &ServerId) -> Result<bool, ServerStoreError> {
+    let mut tx = locked(stores).await?;
+    let (hosting,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM placements WHERE server = $1)")
+        .bind(server.as_str())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+    let allowed = !hosting && standing_of(&mut tx, server).await? == Some(Standing::Draining);
+    if allowed {
+        sqlx::query("UPDATE servers SET standing = 'retired' WHERE id = $1")
+            .bind(server.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+    }
+    tx.commit().await.map_err(unavailable)?;
+    Ok(allowed)
+}
+
+pub(crate) async fn placements(stores: &PgStores) -> Result<Vec<Placement>, ServerStoreError> {
+    let rows: Vec<PlacementRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        placement_columns!(),
+        " FROM placements ORDER BY project, environment"
+    ))
+    .fetch_all(&stores.pool)
+    .await
+    .map_err(unavailable)?;
+    rows.into_iter().map(placed).collect()
+}

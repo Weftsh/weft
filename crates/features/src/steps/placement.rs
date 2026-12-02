@@ -37,7 +37,7 @@ async fn agent_call(
     .unwrap()
 }
 
-async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
+pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
     let memory_mb = world.other_servers.iter().find(|(id, _)| id == server).map(|(_, mb)| *mb);
     let hello = AgentHello { server: server.to_owned(), version: Some("0.1.0".to_owned()), memory_mb };
     let body =

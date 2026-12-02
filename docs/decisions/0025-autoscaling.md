@@ -29,6 +29,17 @@ keeps two runners from passing the limit?
 - **A mode per account**: `on` (what connecting means), `dry-run` (the activity log says what it would do,
   nothing is done) or `off` (only people make and remove servers): `weft clouds scaling <provider> <mode>`.
   Connecting again keeps it.
+- **Scaling in, through the same kind of re-checks.** A server stands active, draining or retired, and an
+  agent's calls never change that. Draining is a compare-and-set from active (only while another server stays
+  active), undraining one back, and placing an app is refused on a server that does not stand active, all in
+  the store under one lock (on Postgres, a transaction-scoped advisory lock). A server is destroyed only after
+  retiring it, a compare-and-set from draining that holds only while no app is placed there; a destroy the
+  provider refuses is asked again on the next ticks. These are `Autoscaler.tla`'s `Valid` re-checks for
+  drain, undrain, place and destroy. Since apps cannot move between servers yet, only a server that runs no
+  apps is drained; a decision to drain one that runs apps is written to the activity log as such.
+- **A person removing a server goes the same way**: `weft servers destroy` drains and retires it first, and
+  is refused (exit code 6) while an app is placed on it, so a person can no longer destroy a server an app
+  runs on. The server list shows `draining` and `removed` servers.
 - **The activity log** (`weft activity`, `GET /v1/activity`, the `list_activity` MCP tool) has every action
   with its reason and the figures that decided it ("apps set aside 512 of 600 MB on active servers (85%),
   above 80%"), every dry-run action, holding at the limit, and a provider's refusal. A hold or a dry-run line
@@ -37,9 +48,9 @@ keeps two runners from passing the limit?
 
 ## What this leaves for later
 
-- **Scaling in**: draining a server (no new placements, apps moved off by a rebuild on another server, a
-  move modelled first), and destroying it once empty, each a compare-and-set as the model requires. Until
-  then a decision to scale in is written to the activity log as not on yet.
+- **Moving apps between servers**, so a busy server can be drained: a rebuild (or a restore from the bucket)
+  on another server, the placement and routes switched, the old copy stopped. It changes a placement, which
+  `Placement.tla` says agents never do, so it gets its own model first.
 - A forecast from the recent trend, warm spare capacity, and request rate, latency and CPU as signals: memory
   set aside and apps waiting are the signals today. Thresholds and cooldowns are tuned from load tests.
 - An alert near the limit, the estimated monthly cost shown with it, and a one-click raise.
