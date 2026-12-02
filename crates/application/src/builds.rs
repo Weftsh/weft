@@ -64,6 +64,7 @@ impl<Q: JobQueue, D: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Builds
             repo: project.repo.clone(),
             branch: branch.to_owned(),
             commit,
+            root: project.root.clone(),
         };
         let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
         let job = self.jobs.enqueue(Job { id, kind, lease, created_at: self.clock.now() }).await?;

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
-use weft_domain::{DeploySpec, RepoRef};
+use weft_domain::{ConfigKind, DeploySpec, RepoRef, RootDirectory};
 use weft_ports::{CommandRunner, CommandSpec, ConfigSource, FrameworkDetector, RepoFiles, Source};
 
 use crate::deploy_config::resolve_deploy;
@@ -22,6 +22,8 @@ pub struct BuildRequest<'a> {
     pub commit: Option<&'a str>,
     /// An empty directory to build in.
     pub workdir: &'a Path,
+    /// Where in the repository the project lives: its config is read, and its commands run, there.
+    pub root: Option<&'a RootDirectory>,
     /// The time limit for each command.
     pub timeout: Duration,
     /// The project's variables for the environment this build is for. They win over the config file's own
@@ -56,15 +58,30 @@ pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOut
     if let Err(error) = tools.source.fetch(request.repo, request.branch, request.commit, request.workdir) {
         return failed(error.to_string(), None);
     }
-    let files = (tools.open)(request.workdir);
+    let dir = request
+        .root
+        .map_or_else(|| request.workdir.to_path_buf(), |root| request.workdir.join(root.as_str()));
+    if let Some(root) = request.root
+        && !dir.is_dir()
+    {
+        return failed(
+            format!("the root directory {root} is not in the repository on {}", request.branch),
+            None,
+        );
+    }
+    let files = (tools.open)(&dir);
     let spec = match resolve_deploy(tools.configs, tools.detector, &*files) {
         Ok(spec) => spec,
         Err(error) => return failed(error.to_string(), None),
     };
+    let root = request.root.map(ToString::to_string);
     let Some(mut spec) = spec else {
-        // No config file and no package.json: the checkout is served as it is.
-        return BuildOutcome { result: Ok(()), spec: None };
+        // No config file and no package.json: the project's directory is served as it is.
+        let mut spec = DeploySpec::empty(ConfigKind::Detected);
+        spec.build.root_directory = root;
+        return BuildOutcome { result: Ok(()), spec: Some(spec) };
     };
+    spec.build.root_directory = root;
     note_what_is_not_run_yet(&mut spec);
     let mut merged = spec.build.env.clone();
     merged.extend(request.env.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -76,7 +93,7 @@ pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOut
             .cloned()
             .collect();
     for command in &commands {
-        let run = CommandSpec { command, dir: request.workdir, env: &env, timeout: request.timeout };
+        let run = CommandSpec { command, dir: &dir, env: &env, timeout: request.timeout };
         let outcome = match tools.runner.run(&run) {
             Ok(outcome) => outcome,
             Err(error) => return failed(error.to_string(), Some(spec)),

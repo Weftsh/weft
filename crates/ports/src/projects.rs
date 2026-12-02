@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use weft_domain::{Project, ProjectSlug, TeamId};
+use weft_domain::{Project, ProjectId, ProjectSlug, RootDirectory, TeamId};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProjectStoreError {
@@ -17,6 +17,8 @@ pub enum ProjectStoreError {
 /// - `create` refuses a second project with the same name in the same team, atomically: two creates racing
 ///   for one name leave exactly one project.
 /// - `list` returns a team's projects sorted by name.
+/// - `set_root` changes a project's root directory (`None`: the repository's root), and says whether the
+///   project exists.
 pub trait ProjectStore: Send + Sync {
     fn create(&self, project: Project) -> impl Future<Output = Result<(), ProjectStoreError>> + Send;
 
@@ -27,4 +29,10 @@ pub trait ProjectStore: Send + Sync {
     ) -> impl Future<Output = Result<Option<Project>, ProjectStoreError>> + Send;
 
     fn list(&self, team: &TeamId) -> impl Future<Output = Result<Vec<Project>, ProjectStoreError>> + Send;
+
+    fn set_root(
+        &self,
+        project: &ProjectId,
+        root: Option<&RootDirectory>,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
 }

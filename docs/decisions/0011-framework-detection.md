@@ -39,4 +39,3 @@ detected, and how does what it finds combine with a config file?
 - Deploying from `.vercel/output` (the Build Output API), which the Vercel adapters of SvelteKit, Astro and
   Nuxt produce: until then they are told to switch adapters.
 - Next.js through an OpenNext-style adapter (image optimisation, ISR); today it runs with `next start`.
-- Monorepos: a project builds from the repository's root until the root directory setting lands.

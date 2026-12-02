@@ -42,7 +42,7 @@ async fn state() -> AppState<InMemory> {
     let state =
         AppState::new(stores, SequentialIds::default(), ManualClock::at(1), TestSealer::default(), &config)
             .with_github_webhook(TestMessageAuth::new(SECRET));
-    let shop = NewProject { name: "shop".to_owned(), repo: "acme/shop".to_owned() };
+    let shop = NewProject { name: "shop".to_owned(), repo: "acme/shop".to_owned(), root_directory: None };
     state.projects().create(&state.team, &shop).await.unwrap();
     state
 }

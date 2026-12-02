@@ -34,3 +34,21 @@ Feature: Projects
 
   Scenario: Every dashboard action has a CLI and MCP equivalent
     Then every operation in the contract has a CLI command and an MCP tool name
+
+  Scenario: A project in a monorepo deploys from its root directory
+    When I run `weft projects create site --repo acme/monorepo --root-directory web/site`
+    Then the command succeeds
+    And it prints "root  web/site"
+
+  Scenario: The root directory is changed for the next deploy, or cleared
+    Given I ran `weft projects create site --repo acme/monorepo`
+    When I run `weft projects update site --root-directory apps/web/`
+    Then the command succeeds
+    And it prints "root  apps/web"
+    When I run `weft projects update site --root-directory ""`
+    Then it prints "root  (the repository's root)"
+
+  Scenario: A root directory that leaves the repository is refused
+    When I run `weft projects create site --repo acme/monorepo --root-directory ../elsewhere`
+    Then the command fails with exit code 3
+    And it says "a directory inside the repository"

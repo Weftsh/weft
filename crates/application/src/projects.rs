@@ -1,6 +1,8 @@
 //! Creating and reading projects.
 
-use weft_domain::{NameError, Project, ProjectId, ProjectSlug, RepoError, RepoRef, TeamId};
+use weft_domain::{
+    NameError, Project, ProjectId, ProjectSlug, RepoError, RepoRef, RootDirectory, RootDirectoryError, TeamId,
+};
 use weft_ports::{Clock, Ids, ProjectStore, ProjectStoreError};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -9,6 +11,8 @@ pub enum ProjectError {
     InvalidName(#[from] NameError),
     #[error("{0}")]
     InvalidRepo(#[from] RepoError),
+    #[error("{0}")]
+    InvalidRoot(#[from] RootDirectoryError),
     #[error("the team already has a project called {0}: pick another name")]
     NameTaken(ProjectSlug),
     #[error("no project called {0}")]
@@ -26,11 +30,13 @@ impl From<ProjectStoreError> for ProjectError {
     }
 }
 
-/// What it takes to start a project: a name and the repository it deploys.
+/// What it takes to start a project: a name, the repository it deploys, and where in it the project lives
+/// (`None` or empty: the repository's root).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewProject {
     pub name: String,
     pub repo: String,
+    pub root_directory: Option<String>,
 }
 
 /// The ports project use cases need.
@@ -45,9 +51,10 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
     pub async fn create(&self, team: &TeamId, new: &NewProject) -> Result<Project, ProjectError> {
         let name = ProjectSlug::parse(new.name.trim())?;
         let repo = RepoRef::parse(&new.repo)?;
+        let root = RootDirectory::parse(new.root_directory.as_deref().unwrap_or_default())?;
         let id =
             ProjectId::parse(&self.ids.next("prj")).map_err(|e| ProjectError::Unavailable(e.to_string()))?;
-        let project = Project { id, team: team.clone(), name, repo, created_at: self.clock.now() };
+        let project = Project { id, team: team.clone(), name, repo, root, created_at: self.clock.now() };
         self.store.create(project.clone()).await?;
         Ok(project)
     }
@@ -59,6 +66,17 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
 
     pub async fn list(&self, team: &TeamId) -> Result<Vec<Project>, ProjectError> {
         Ok(self.store.list(team).await?)
+    }
+
+    /// Moves the project to another directory of its repository (empty: the root), from its next deploy.
+    pub async fn set_root(&self, team: &TeamId, name: &str, root: &str) -> Result<Project, ProjectError> {
+        let root = RootDirectory::parse(root)?;
+        let mut project = self.get(team, name).await?;
+        if !self.store.set_root(&project.id, root.as_ref()).await? {
+            return Err(ProjectError::NotFound(name.to_owned()));
+        }
+        project.root = root;
+        Ok(project)
     }
 }
 
@@ -94,7 +112,7 @@ mod tests {
     }
 
     fn new(name: &str, repo: &str) -> NewProject {
-        NewProject { name: name.to_owned(), repo: repo.to_owned() }
+        NewProject { name: name.to_owned(), repo: repo.to_owned(), root_directory: None }
     }
 
     #[test]
@@ -135,5 +153,37 @@ mod tests {
             block_on(world.projects().get(&team(), "Not A Slug")),
             Err(ProjectError::NotFound("Not A Slug".to_owned()))
         );
+    }
+
+    #[test]
+    fn keeps_where_in_the_repository_the_project_lives() {
+        let world = World::new();
+        let mut site = new("site", "acme/monorepo");
+        site.root_directory = Some("web/site/".to_owned());
+        let created = block_on(world.projects().create(&team(), &site)).unwrap();
+        assert_eq!(created.root.map(|r| r.to_string()).as_deref(), Some("web/site"));
+        let moved = block_on(world.projects().set_root(&team(), "site", "apps/web")).unwrap();
+        assert_eq!(moved.root.map(|r| r.to_string()).as_deref(), Some("apps/web"));
+        let cleared = block_on(world.projects().set_root(&team(), "site", "")).unwrap();
+        assert_eq!(cleared.root, None);
+        assert_eq!(block_on(world.projects().get(&team(), "site")).unwrap().root, None);
+    }
+
+    #[test]
+    fn refuses_a_root_directory_outside_the_repository() {
+        let world = World::new();
+        let mut site = new("site", "acme/monorepo");
+        site.root_directory = Some("../elsewhere".to_owned());
+        assert!(matches!(
+            block_on(world.projects().create(&team(), &site)),
+            Err(ProjectError::InvalidRoot(_))
+        ));
+        block_on(world.projects().create(&team(), &new("site", "acme/monorepo"))).unwrap();
+        let moved = block_on(world.projects().set_root(&team(), "site", "/etc"));
+        assert!(matches!(moved, Err(ProjectError::InvalidRoot(_))));
+        assert!(matches!(
+            block_on(world.projects().set_root(&team(), "nothing", "web")),
+            Err(ProjectError::NotFound(_))
+        ));
     }
 }

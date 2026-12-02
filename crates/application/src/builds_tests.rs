@@ -54,6 +54,7 @@ fn project() -> Project {
         team: TeamId::first(),
         name: ProjectSlug::parse("shop").unwrap(),
         repo: RepoRef::parse("acme/shop").unwrap(),
+        root: None,
         created_at: Timestamp::from_millis(0),
     }
 }

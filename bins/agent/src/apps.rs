@@ -227,10 +227,13 @@ impl Apps {
         if let Some(port) = port {
             env.insert("PORT".to_owned(), port.to_string());
         }
+        let checkout = self.data_dir.join("builds").join(&process.project).join(&process.revision);
+        let root = self.spec(&process.project, &process.revision).map(|spec| spec.root()).transpose();
+        let root = root.map_err(|e| format!("not starting {}: {e}", process.id))?.flatten();
         let spec = ProcessSpec {
             id: process.id.clone(),
             command: process.service.command.clone(),
-            dir: self.data_dir.join("builds").join(&process.project).join(&process.revision),
+            dir: root.map_or_else(|| checkout.clone(), |root| checkout.join(root.as_str())),
             env: env.into_iter().collect(),
         };
         self.runtime.start(&spec).map_err(|e| e.to_string())?;

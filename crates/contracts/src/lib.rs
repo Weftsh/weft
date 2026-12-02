@@ -26,4 +26,4 @@ pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv};
 pub use errors::{ApiError, ErrorCode};
 pub use logs::{AgentLogLine, LogBatch, LogLineView, LogView};
 pub use operations::{Input, Method, OPERATIONS, Operation};
-pub use projects::{CreateProject, ProjectView, ServerView};
+pub use projects::{CreateProject, ProjectView, ServerView, UpdateProject};

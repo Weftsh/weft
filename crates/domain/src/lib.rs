@@ -52,7 +52,7 @@ pub use names::{BranchLabel, NameError, ProjectSlug};
 pub use never_served::never_served;
 pub use placement::{Need, NoPlacement, ServerCapacity, ServerLabel, place};
 pub use preset::Preset;
-pub use project::{Project, RepoError, RepoRef};
+pub use project::{Project, RepoError, RepoRef, RootDirectory, RootDirectoryError};
 pub use revision::{Revision, StatusChangeRefused};
 pub use rollout::{Health, Rollout, RolloutError, Stage, cohort};
 pub use route_pattern::{Captures, PathPattern, PatternError, fill};

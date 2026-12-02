@@ -2,7 +2,7 @@ use weft_adapter_config_procfile::Procfile;
 use weft_adapter_config_vercel::VercelJson;
 use weft_adapter_fakes::{FixtureSource, MemoryFiles, ScriptedRunner};
 use weft_adapter_frameworks::PackageJson;
-use weft_domain::ConfigKind;
+use weft_domain::{ConfigKind, RootDirectory};
 use weft_testkit::TempDir;
 
 use super::*;
@@ -24,18 +24,32 @@ fn build(source: &FixtureSource, runner: &ScriptedRunner) -> BuildOutcome {
     build_with(source, runner, &BTreeMap::new())
 }
 
+fn build_in(source: &FixtureSource, runner: &ScriptedRunner, root: Option<&RootDirectory>) -> BuildOutcome {
+    build_full(source, runner, &BTreeMap::new(), root)
+}
+
 fn build_with(
     source: &FixtureSource,
     runner: &ScriptedRunner,
     env: &BTreeMap<String, String>,
 ) -> BuildOutcome {
+    build_full(source, runner, env, None)
+}
+
+fn build_full(
+    source: &FixtureSource,
+    runner: &ScriptedRunner,
+    env: &BTreeMap<String, String>,
+    root: Option<&RootDirectory>,
+) -> BuildOutcome {
     let dir = TempDir::new("server-build");
-    let repo = RepoRef::parse("acme/shop").unwrap();
+    let repo = RepoRef::parse(if root.is_some() { "acme/monorepo" } else { "acme/shop" }).unwrap();
     let request = BuildRequest {
         repo: &repo,
         branch: "main",
         commit: None,
         workdir: dir.path(),
+        root,
         timeout: Duration::from_secs(60),
         env,
     };
@@ -142,6 +156,36 @@ fn installs_and_builds_a_repository_with_only_a_package_json() {
 fn builds_nothing_for_a_repository_with_nothing_to_detect() {
     let source = FixtureSource::new("acme/shop", &[("index.html", "<h1>hi</h1>")]);
     let runner = ScriptedRunner::default();
-    assert_eq!(build(&source, &runner), BuildOutcome { result: Ok(()), spec: None });
+    let outcome = build(&source, &runner);
+    assert_eq!(outcome, BuildOutcome { result: Ok(()), spec: Some(DeploySpec::empty(ConfigKind::Detected)) });
     assert!(runner.ran().is_empty());
+}
+
+#[test]
+fn reads_the_config_and_runs_the_commands_in_the_projects_root_directory() {
+    let source = FixtureSource::new(
+        "acme/monorepo",
+        &[
+            ("vercel.json", r#"{"buildCommand": "wrong: the repository's root"}"#),
+            ("web/site/vercel.json", r#"{"buildCommand": "make site"}"#),
+        ],
+    );
+    let runner = ScriptedRunner::default();
+    let root = RootDirectory::parse("web/site").unwrap();
+    let outcome = build_in(&source, &runner, root.as_ref());
+    assert_eq!(outcome.result, Ok(()));
+    assert_eq!(runner.ran(), ["make site"]);
+    assert!(runner.dirs().iter().all(|dir| dir.ends_with("web/site")), "{:?}", runner.dirs());
+    assert_eq!(outcome.spec.unwrap().build.root_directory.as_deref(), Some("web/site"));
+}
+
+#[test]
+fn fails_when_the_root_directory_is_not_in_the_repository() {
+    let source = FixtureSource::new("acme/monorepo", &[("README.md", "hi")]);
+    let root = RootDirectory::parse("web/site").unwrap();
+    let outcome = build_in(&source, &ScriptedRunner::default(), root.as_ref());
+    assert_eq!(
+        outcome.result,
+        Err("the root directory web/site is not in the repository on main".to_owned())
+    );
 }

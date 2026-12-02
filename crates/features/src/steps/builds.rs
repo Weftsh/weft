@@ -26,6 +26,16 @@ fn the_repository_builds_into(world: &mut Weft, repo: String, command: String, o
     world.repository = Some((repo, vec![("vercel.json".to_owned(), config)]));
 }
 
+#[given(regex = r#"^the repository (\S+) has a site in "([^"]+)" that builds "([^"]+)" into "([^"]+)"$"#)]
+fn a_site_in_a_directory(world: &mut Weft, repo: String, dir: String, page: String, output: String) {
+    let build = format!("mkdir -p {output} && echo '{page}' > {output}/index.html");
+    let config = serde_json::json!({ "buildCommand": build, "outputDirectory": output }).to_string();
+    // At the repository's root, a config that would build something else: the project must not use it.
+    let decoy = serde_json::json!({ "buildCommand": "echo 'built from the root' >&2; exit 1" }).to_string();
+    world.repository =
+        Some((repo, vec![("vercel.json".to_owned(), decoy), (format!("{dir}/vercel.json"), config)]));
+}
+
 #[given(regex = r"^the repository (\S+) has this vercel.json:$")]
 fn the_repository_has_this_vercel_json(world: &mut Weft, step: &cucumber::gherkin::Step, repo: String) {
     let config = step.docstring.clone().expect("the step needs the file as a docstring");

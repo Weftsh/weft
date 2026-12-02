@@ -7,7 +7,7 @@ use std::time::Duration;
 use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row, Transaction};
 use weft_domain::{
-    Job, JobId, JobKind, JobState, Lease, ProjectId, RepoRef, RevisionId, ServerId, Timestamp,
+    Job, JobId, JobKind, JobState, Lease, ProjectId, RepoRef, RevisionId, RootDirectory, ServerId, Timestamp,
 };
 use weft_ports::{JobQueue, JobQueueError};
 
@@ -16,8 +16,8 @@ use crate::{PgStores, corrupt, millis, timestamp};
 /// The columns a job is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
     () => {
-        "id, kind, project, revision, repo, branch, commit_sha, state, holder, lease_until, reason, \
-         attempts, max_attempts, renewals, max_renewals, created_at"
+        "id, kind, project, revision, repo, branch, commit_sha, root_directory, state, holder, lease_until, \
+         reason, attempts, max_attempts, renewals, max_renewals, created_at"
     };
 }
 
@@ -60,6 +60,10 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
             repo: RepoRef::parse(&text("repo")?).map_err(|e| bad(&e))?,
             branch: text("branch")?,
             commit: row.try_get("commit_sha").map_err(unavailable)?,
+            root: RootDirectory::parse(
+                &row.try_get::<Option<String>, _>("root_directory").map_err(unavailable)?.unwrap_or_default(),
+            )
+            .map_err(|e| bad(&e))?,
         },
         other => return Err(bad(&format!("kind `{other}`"))),
     };
@@ -129,11 +133,12 @@ impl PgStores {
 impl JobQueue for PgStores {
     async fn enqueue(&self, job: Job) -> Result<Job, JobQueueError> {
         let key = job.kind.idempotency_key();
-        let JobKind::Build { project, revision, repo, branch, commit } = &job.kind;
+        let JobKind::Build { project, revision, repo, branch, commit, root } = &job.kind;
         sqlx::query(
             "INSERT INTO jobs (id, work_key, kind, project, revision, repo, branch, commit_sha, state, attempts, \
-             max_attempts, renewals, max_renewals, created_at) \
-             VALUES ($1, $2, 'build', $3, $4, $5, $6, $7, 'queued', 0, $8, 0, $9, $10) ON CONFLICT (work_key) DO NOTHING",
+             max_attempts, renewals, max_renewals, created_at, root_directory) \
+             VALUES ($1, $2, 'build', $3, $4, $5, $6, $7, 'queued', 0, $8, 0, $9, $10, $11) \
+             ON CONFLICT (work_key) DO NOTHING",
         )
         .bind(job.id.as_str())
         .bind(&key)
@@ -145,6 +150,7 @@ impl JobQueue for PgStores {
         .bind(number(job.lease.max_attempts))
         .bind(number(job.lease.max_renewals))
         .bind(millis(job.created_at))
+        .bind(root.as_ref().map(RootDirectory::as_str))
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;

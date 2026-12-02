@@ -24,7 +24,7 @@ use weft_adapter_process::{ProcessRuntime, ShellRunner};
 use weft_adapter_system::SystemClock;
 use weft_application::{BuildRequest, BuildTools, run_build};
 use weft_contracts::{ApiError, AssignedJob, ErrorCode, RoutingTable, Work};
-use weft_domain::{ConfigKind, DeploySpec, RepoRef};
+use weft_domain::{ConfigKind, DeploySpec, RepoRef, RootDirectory};
 use weft_ports::{CommandRunner, ConfigSource, RepoFiles, Runtime, Source};
 
 use crate::apps::Apps;
@@ -185,8 +185,9 @@ impl Agent {
     /// Builds and launches the job's revision. `warnings` gets what its configuration asked for that Weft
     /// did not do, whether or not the build then succeeds.
     fn work(&self, job: &AssignedJob, warnings: &mut Vec<String>) -> Result<(), String> {
-        let Work::Build { project, revision, repo, branch, commit, env } = &job.work;
+        let Work::Build { project, revision, repo, branch, commit, env, root } = &job.work;
         let repo = RepoRef::parse(repo).map_err(|e| e.to_string())?;
+        let root = RootDirectory::parse(root.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
         let builds = self.config.data_dir.join("builds").join(project);
         let workdir = builds.join(revision);
         fresh(&workdir).map_err(|e| format!("cannot prepare {}: {e}", workdir.display()))?;
@@ -203,6 +204,7 @@ impl Agent {
             branch,
             commit: commit.as_deref(),
             workdir: &workdir,
+            root: root.as_ref(),
             timeout: self.config.build_timeout,
             env,
         };

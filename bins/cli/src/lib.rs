@@ -12,7 +12,7 @@ use clap::Parser;
 use weft_contracts::{
     AddDomain, ApiError, BypassCreated, BypassList, BypassRevoked, CreateBypass, CreateProject,
     DeploymentView, DomainList, DomainRemoved, DomainView, EnvChanged, EnvList, EnvValues, ErrorCode,
-    LogView, ProjectView, ServerView, SetEnv, StartDeploy,
+    LogView, ProjectView, ServerView, SetEnv, StartDeploy, UpdateProject,
 };
 
 pub use args::{
@@ -71,6 +71,7 @@ pub(crate) enum Done {
     Created(ProjectView),
     Project(ProjectView),
     Projects(Vec<ProjectView>),
+    Updated(ProjectView),
     Deploying(String, DeploymentView),
     Deployments(Vec<DeploymentView>),
     Live(String, DeploymentView),
@@ -140,9 +141,12 @@ fn execute(
         Command::Logs { project, lines, after, .. } => {
             client.get(&logs_path(&project, lines, after)).map(|view| Done::Logs(project, view))
         }
-        Command::Projects(ProjectsCommand::Create { name, repo }) => {
-            client.post("/v1/projects", &CreateProject { name, repo }).map(Done::Created)
+        Command::Projects(ProjectsCommand::Create { name, repo, root_directory }) => {
+            client.post("/v1/projects", &CreateProject { name, repo, root_directory }).map(Done::Created)
         }
+        Command::Projects(ProjectsCommand::Update { name, root_directory }) => client
+            .put(&format!("/v1/projects/{}", segment(&name)), &UpdateProject { root_directory })
+            .map(Done::Updated),
         Command::Projects(ProjectsCommand::List) => client.get("/v1/projects").map(Done::Projects),
         Command::Projects(ProjectsCommand::Get { name }) => {
             client.get(&format!("/v1/projects/{}", segment(&name))).map(Done::Project)

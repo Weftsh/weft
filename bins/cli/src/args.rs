@@ -190,6 +190,17 @@ pub enum ProjectsCommand {
         /// The repository, as owner/name
         #[arg(long)]
         repo: String,
+        /// Where in the repository the project lives, such as web/site [default: the repository's root]
+        #[arg(long)]
+        root_directory: Option<String>,
+    },
+    /// Change a project's settings; they apply from its next deploy
+    Update {
+        /// The project's name
+        name: String,
+        /// Where in the repository the project lives, such as web/site; "" for the repository's root
+        #[arg(long)]
+        root_directory: Option<String>,
     },
     /// List the team's projects
     List,

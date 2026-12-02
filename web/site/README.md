@@ -52,5 +52,7 @@ GitHub's runners and in this repo's sandbox).
   to change, before the site goes live.
 - **Analytics consent**: PostHog runs with its defaults (a first-party cookie) once a key is set. Whether
   EU visitors need a consent prompt first is open.
-- **Deploying it on Weft**: `vercel.json` here is its deploy configuration, but Weft builds from a
-  repository's root and has no root-directory setting (Vercel's "Root Directory") yet.
+- **Deploying it on Weft**: `vercel.json` here is its deploy configuration, and the project names this
+  directory as its root: `weft projects create weft-sh --repo weftsh/weft --root-directory web/site`. The
+  server needs Node 22 and pnpm (`corepack enable`) for the build; TLS and DNS for weft.sh come with the
+  product's TLS work.

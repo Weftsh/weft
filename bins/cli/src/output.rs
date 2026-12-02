@@ -11,6 +11,9 @@ pub(crate) fn text(done: &Done) -> String {
     match done {
         Done::Created(project) => format!("Created {}\n{}", project.name, details(project)),
         Done::Project(project) => format!("{}\n{}", project.name, details(project)),
+        Done::Updated(project) => {
+            format!("Updated {}: from its next deploy\n{}", project.name, details(project))
+        }
         Done::Projects(projects) if projects.is_empty() => {
             "No projects yet. Create one with `weft projects create <name> --repo <owner/name>`.".to_owned()
         }
@@ -74,7 +77,9 @@ pub(crate) fn log_line(line: &LogLineView) -> String {
 
 pub(crate) fn json(done: &Done) -> String {
     let value = match done {
-        Done::Created(project) | Done::Project(project) => serde_json::to_string_pretty(project),
+        Done::Created(project) | Done::Project(project) | Done::Updated(project) => {
+            serde_json::to_string_pretty(project)
+        }
         Done::Projects(projects) => serde_json::to_string_pretty(projects),
         Done::Deploying(_, d) | Done::Live(_, d) => serde_json::to_string_pretty(d),
         Done::Deployments(list) => serde_json::to_string_pretty(list),
@@ -144,7 +149,8 @@ pub(crate) fn json_error(error: &ApiError) -> String {
 }
 
 fn details(project: &ProjectView) -> String {
-    format!("  repo  {}\n  url   {}", project.repo, project.url)
+    let root = project.root_directory.as_deref().unwrap_or("(the repository's root)");
+    format!("  repo  {}\n  root  {root}\n  url   {}", project.repo, project.url)
 }
 
 fn table(projects: &[ProjectView]) -> String {
@@ -212,6 +218,7 @@ mod tests {
             id: format!("prj_{name}"),
             name: name.to_owned(),
             repo: format!("acme/{name}"),
+            root_directory: None,
             url: format!("https://{name}.weft.test"),
             created_at: 1,
         }
@@ -221,7 +228,7 @@ mod tests {
     fn prints_a_created_project_with_its_url() {
         assert_eq!(
             text(&Done::Created(project("shop"))),
-            "Created shop\n  repo  acme/shop\n  url   https://shop.weft.test"
+            "Created shop\n  repo  acme/shop\n  root  (the repository's root)\n  url   https://shop.weft.test"
         );
     }
 

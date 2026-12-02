@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use weft_domain::{
-    Job, JobId, JobKind, JobState, Lease, LeaseError, ProjectId, RepoRef, RevisionId, ServerId, Timestamp,
+    Job, JobId, JobKind, JobState, Lease, LeaseError, ProjectId, RepoRef, RevisionId, RootDirectory,
+    ServerId, Timestamp,
 };
 use weft_ports::{JobQueue, JobQueueError};
 
@@ -18,6 +19,7 @@ pub fn build_job(id: &str, revision: &str, created: u64) -> Job {
             repo: RepoRef::parse("acme/shop").unwrap(),
             branch: "main".to_owned(),
             commit: None,
+            root: None,
         },
         lease: Lease::new(2, 10),
         created_at: Timestamp::from_millis(created),
@@ -30,6 +32,15 @@ fn server(id: &str) -> ServerId {
 
 fn at(seconds: u64) -> Timestamp {
     Timestamp::from_millis(seconds * 1_000)
+}
+
+pub async fn keeps_everything_a_job_asks_for(queue: &impl JobQueue) {
+    let mut job = build_job("job_1", "rev_1", 1);
+    let JobKind::Build { commit, root, .. } = &mut job.kind;
+    *commit = Some("0123abc".to_owned());
+    *root = RootDirectory::parse("web/site").unwrap();
+    queue.enqueue(job.clone()).await.unwrap();
+    assert_eq!(queue.get(&job.id).await.unwrap().map(|j| j.kind), Some(job.kind));
 }
 
 pub async fn enqueues_the_same_work_once(queue: &impl JobQueue) {
@@ -90,7 +101,8 @@ macro_rules! job_queue_contract {
         mod job_queue_contract {
             #[allow(unused_imports)]
             use super::*;
-            $crate::__contract_cases!(job_queue; async $make, $run; enqueues_the_same_work_once,
+            $crate::__contract_cases!(job_queue; async $make, $run; keeps_everything_a_job_asks_for,
+                enqueues_the_same_work_once,
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
                 renews_only_for_the_holder,
@@ -101,7 +113,8 @@ macro_rules! job_queue_contract {
         mod job_queue_contract {
             #[allow(unused_imports)]
             use super::*;
-            $crate::__contract_cases!(job_queue; sync $make; enqueues_the_same_work_once,
+            $crate::__contract_cases!(job_queue; sync $make; keeps_everything_a_job_asks_for,
+                enqueues_the_same_work_once,
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
                 renews_only_for_the_holder,

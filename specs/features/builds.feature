@@ -23,6 +23,15 @@ Feature: Builds on your servers
     Then the router on that server answers "shop.weft.test/" with "<h1>Hello from Weft</h1>"
     And the router on that server asks for sign-in at "main--shop.preview.test/"
 
+  Scenario: A project with a root directory is built and served from it
+    Given I ran `weft projects create site --repo acme/monorepo --root-directory web/site`
+    And the repository acme/monorepo has a site in "web/site" that builds "<h1>The site, from its own directory</h1>" into "dist"
+    And a server is connected
+    When I run `weft deploy site`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "site.weft.test/" with "<h1>The site, from its own directory</h1>"
+
   Scenario: A failing build says why and production stays as it was
     Given the repository acme/shop builds with "echo 'Error: DATABASE_URL is not set' >&2; exit 1"
     And a server is connected

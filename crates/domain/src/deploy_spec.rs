@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::project::{RootDirectory, RootDirectoryError};
+
 /// Which configuration a spec was read from, in precedence order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum ConfigKind {
@@ -37,6 +39,10 @@ impl ConfigKind {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildSettings {
+    /// Where in the repository the project lives: its commands run there, and what it serves is found
+    /// there. The project's setting (`RootDirectory`), never a config file's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_directory: Option<String>,
     pub install_command: Option<String>,
     pub build_command: Option<String>,
     pub output_directory: Option<String>,
@@ -192,6 +198,12 @@ impl DeploySpec {
             branches: BranchRules { deployments_enabled: true, ..BranchRules::default() },
             warnings: Vec::new(),
         }
+    }
+
+    /// The project's directory in the checkout, checked again: a deploy spec is read back from disk, and a
+    /// root that would leave the checkout is refused.
+    pub fn root(&self) -> Result<Option<RootDirectory>, RootDirectoryError> {
+        RootDirectory::parse(self.build.root_directory.as_deref().unwrap_or_default())
     }
 
     /// The service that receives HTTP traffic, if the deploy is an app rather than files.

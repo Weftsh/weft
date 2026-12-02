@@ -8,14 +8,22 @@
 use std::time::Duration;
 
 use crate::ids::{JobId, ProjectId, RevisionId, ServerId};
-use crate::project::RepoRef;
+use crate::project::{RepoRef, RootDirectory};
 use crate::time::Timestamp;
 
 /// What a job asks an agent to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobKind {
-    /// Build a revision on the agent's server from its repository.
-    Build { project: ProjectId, revision: RevisionId, repo: RepoRef, branch: String, commit: Option<String> },
+    /// Build a revision on the agent's server from its repository, in the project's root directory as it
+    /// was when the deploy started.
+    Build {
+        project: ProjectId,
+        revision: RevisionId,
+        repo: RepoRef,
+        branch: String,
+        commit: Option<String>,
+        root: Option<RootDirectory>,
+    },
 }
 
 impl JobKind {

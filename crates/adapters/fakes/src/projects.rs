@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::{Project, ProjectSlug, TeamId};
+use weft_domain::{Project, ProjectId, ProjectSlug, RootDirectory, TeamId};
 use weft_ports::{ProjectStore, ProjectStoreError};
 
 use crate::lock;
@@ -27,6 +27,17 @@ impl ProjectStore for MemoryProjects {
 
     async fn list(&self, team: &TeamId) -> Result<Vec<Project>, ProjectStoreError> {
         Ok(lock(&self.0).iter().filter(|((t, _), _)| t == team).map(|(_, p)| p.clone()).collect())
+    }
+
+    async fn set_root(
+        &self,
+        project: &ProjectId,
+        root: Option<&RootDirectory>,
+    ) -> Result<bool, ProjectStoreError> {
+        let mut projects = lock(&self.0);
+        let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
+        found.root = root.cloned();
+        Ok(true)
     }
 }
 

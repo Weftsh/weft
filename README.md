@@ -79,7 +79,10 @@ A repository needs no deploy config. Weft reads `package.json` and the lockfile,
 (npm, pnpm, Yarn or Bun) and the framework (Next.js, Astro, SvelteKit, React Router, Nuxt, Remix, Vite, Gatsby,
 Create React App, or a Node server with a `start` script), then installs, builds and serves it with that
 framework's preset, as Vercel does. A `vercel.json` or Procfile that leaves build settings out gets them from
-the same preset; what it sets always wins (decision 0011).
+the same preset; what it sets always wins (decision 0011). A project in a monorepo names its directory, as
+Vercel's Root Directory does: `weft projects create site --repo acme/monorepo --root-directory web/site`
+(`weft projects update` changes it for the next deploy). Its config is read, its commands run and what it
+serves is found there.
 
 A repository whose Procfile has a `web:` line is an app: the agent starts it with a `PORT` once it is built,
 the deploy goes live only when it listens there, and the router passes it every request its files do not

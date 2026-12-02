@@ -25,7 +25,7 @@ use crate::state::{AppState, Stores};
 pub fn router<S: Stores>(state: AppState<S>) -> Router {
     let api = Router::new()
         .route("/v1/projects", post(projects::create::<S>).get(projects::list::<S>))
-        .route("/v1/projects/{name}", get(projects::show::<S>))
+        .route("/v1/projects/{name}", get(projects::show::<S>).put(projects::update::<S>))
         .route("/v1/projects/{name}/deployments", post(deployments::start::<S>).get(deployments::list::<S>))
         .route("/v1/projects/{name}/deployments/{id}/promote", post(deployments::promote::<S>))
         .route("/v1/projects/{name}/rollback", post(deployments::rollback::<S>))

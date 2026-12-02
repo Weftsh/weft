@@ -55,6 +55,7 @@ impl Source for FixtureSource {
 pub struct ScriptedRunner {
     ran: Mutex<Vec<String>>,
     env: Mutex<Vec<Vec<(String, String)>>>,
+    dirs: Mutex<Vec<std::path::PathBuf>>,
     failing: Mutex<Vec<(String, String)>>,
 }
 
@@ -73,12 +74,18 @@ impl ScriptedRunner {
     pub fn env(&self) -> Vec<Vec<(String, String)>> {
         lock(&self.env).clone()
     }
+
+    /// The directory each command ran in, in order.
+    pub fn dirs(&self) -> Vec<std::path::PathBuf> {
+        lock(&self.dirs).clone()
+    }
 }
 
 impl CommandRunner for ScriptedRunner {
     fn run(&self, spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
         lock(&self.ran).push(spec.command.to_owned());
         lock(&self.env).push(spec.env.to_vec());
+        lock(&self.dirs).push(spec.dir.to_path_buf());
         let failure =
             lock(&self.failing).iter().find(|(needle, _)| spec.command.contains(needle.as_str())).cloned();
         Ok(match failure {

@@ -128,16 +128,23 @@ pub(crate) async fn weft(world: &Weft, command: &str, token: &str) -> Outcome {
     .unwrap()
 }
 
-/// Splits a command line on spaces, keeping "double-quoted words" together.
+/// Splits a command line on spaces, keeping "double-quoted words" together; `""` is an empty word.
 fn split(command: &str) -> Vec<String> {
-    let (mut words, mut word, mut quoted) = (Vec::new(), String::new(), false);
+    let (mut words, mut word, mut quoted, mut started) = (Vec::new(), String::new(), false, false);
     for c in command.chars() {
         match c {
-            '"' => quoted = !quoted,
-            ' ' if !quoted => words.extend((!word.is_empty()).then(|| std::mem::take(&mut word))),
+            '"' => (quoted, started) = (!quoted, true),
+            ' ' if !quoted => {
+                if started || !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                started = false;
+            }
             _ => word.push(c),
         }
     }
-    words.extend((!word.is_empty()).then_some(word));
+    if started || !word.is_empty() {
+        words.push(word);
+    }
     words
 }

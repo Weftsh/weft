@@ -32,4 +32,4 @@ Lighthouse, LCP, axe and analytics gates. How does it fit a repository whose gat
 ## Consequences
 
 - The site's gate costs about 40 seconds, and only on changes that reach it.
-- Deploying it on Weft needs a root-directory setting for monorepos, which Weft does not have yet.
+- Deploying it on Weft: done by the project's root directory (`--root-directory web/site`), which landed the same day.

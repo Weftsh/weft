@@ -105,8 +105,13 @@ impl RouterState {
 
     /// The files a build serves: its output directory, or the checkout itself. An app with no output
     /// directory serves no files: its checkout is its source code, and the app answers everything.
+    /// Both are found in the project's root directory; a root that would leave the checkout serves nothing.
     pub(crate) fn site(&self, route: &HostRoute, spec: &DeploySpec) -> Option<Site> {
         let checkout = self.builds(route).join(&route.revision);
+        let checkout = match spec.root().ok()? {
+            Some(root) => checkout.join(root.as_str()),
+            None => checkout,
+        };
         let clean_urls = spec.url_style.clean_urls;
         match &spec.build.output_directory {
             Some(dir)

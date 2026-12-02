@@ -19,6 +19,11 @@ pub struct Input {
 }
 
 const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true };
+const ROOT_DIRECTORY: Input = Input {
+    name: "root_directory",
+    summary: "Where in the repository the project lives, such as web/site; empty for the repository's root",
+    required: false,
+};
 const ENV_KEY: Input = Input {
     name: "key",
     summary: "The variable's name: letters, digits and `_`, such as DATABASE_URL",
@@ -69,6 +74,7 @@ pub const OPERATIONS: &[Operation] = &[
                 required: true,
             },
             Input { name: "repo", summary: "The GitHub repository, as owner/name", required: true },
+            ROOT_DIRECTORY,
         ],
     },
     Operation {
@@ -88,6 +94,15 @@ pub const OPERATIONS: &[Operation] = &[
         mcp_tool: "get_project",
         summary: "Show one project and its URL",
         inputs: &[PROJECT],
+    },
+    Operation {
+        id: "projects.update",
+        method: Method::Put,
+        path: "/v1/projects/{name}",
+        cli: &["projects", "update"],
+        mcp_tool: "update_project",
+        summary: "Change a project's settings; they apply from its next deploy",
+        inputs: &[PROJECT, ROOT_DIRECTORY],
     },
     Operation {
         id: "deployments.create",

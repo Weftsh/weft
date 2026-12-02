@@ -1,6 +1,6 @@
 //! The `ProjectStore` contract: `weft_testkit::project_store_contract!((store, guard))`.
 
-use weft_domain::{Project, ProjectId, ProjectSlug, RepoRef, TeamId, Timestamp};
+use weft_domain::{Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId, Timestamp};
 use weft_ports::{ProjectStore, ProjectStoreError};
 
 pub fn project(id: &str, team: &str, name: &str) -> Project {
@@ -9,6 +9,7 @@ pub fn project(id: &str, team: &str, name: &str) -> Project {
         team: TeamId::parse(team).unwrap(),
         name: ProjectSlug::parse(name).unwrap(),
         repo: RepoRef::parse(&format!("acme/{name}")).unwrap(),
+        root: None,
         created_at: Timestamp::from_millis(1),
     }
 }
@@ -53,6 +54,21 @@ pub async fn lists_only_the_teams_projects_sorted_by_name(store: &impl ProjectSt
     assert_eq!(names, ["blog", "web"]);
 }
 
+pub async fn changes_a_projects_root_directory(store: &impl ProjectStore) {
+    let mut site = project("prj_1", "team_a", "site");
+    site.root = RootDirectory::parse("web/site").unwrap();
+    store.create(site.clone()).await.unwrap();
+    assert_eq!(store.find(&team("team_a"), &slug("site")).await.unwrap(), Some(site.clone()));
+    let moved = RootDirectory::parse("apps/web").unwrap();
+    assert!(store.set_root(&site.id, moved.as_ref()).await.unwrap());
+    let found = store.find(&team("team_a"), &slug("site")).await.unwrap().unwrap();
+    assert_eq!(found.root, moved);
+    assert!(store.set_root(&site.id, None).await.unwrap());
+    assert_eq!(store.list(&team("team_a")).await.unwrap()[0].root, None);
+    let missing = ProjectId::parse("prj_9").unwrap();
+    assert!(!store.set_root(&missing, moved.as_ref()).await.unwrap());
+}
+
 #[macro_export]
 macro_rules! project_store_contract {
     (async $make:expr, $run:path) => {
@@ -62,7 +78,8 @@ macro_rules! project_store_contract {
             $crate::__contract_cases!(project_store; async $make, $run; finds_a_project_it_created,
                 refuses_a_second_project_with_the_same_name_in_a_team,
                 lets_two_teams_use_the_same_name,
-                lists_only_the_teams_projects_sorted_by_name);
+                lists_only_the_teams_projects_sorted_by_name,
+                changes_a_projects_root_directory);
         }
     };
     ($make:expr) => {
@@ -72,7 +89,8 @@ macro_rules! project_store_contract {
             $crate::__contract_cases!(project_store; sync $make; finds_a_project_it_created,
                 refuses_a_second_project_with_the_same_name_in_a_team,
                 lets_two_teams_use_the_same_name,
-                lists_only_the_teams_projects_sorted_by_name);
+                lists_only_the_teams_projects_sorted_by_name,
+                changes_a_projects_root_directory);
         }
     };
 }

@@ -58,12 +58,59 @@ impl fmt::Display for RepoRef {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the root directory must be a directory inside the repository, such as web/site: `{0}` is not")]
+pub struct RootDirectoryError(String);
+
+/// Where in the repository a project lives (Vercel's Root Directory): `web/site`. Its config files are read
+/// there, its commands run there, and what it serves is found there. Always a directory inside the
+/// repository: never absolute, never `..`, never `.git`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RootDirectory(String);
+
+impl RootDirectory {
+    /// The directory `text` names, with surrounding slashes dropped, or `None` for the repository's root
+    /// (empty, `/` or `.`).
+    pub fn parse(text: &str) -> Result<Option<Self>, RootDirectoryError> {
+        let trimmed = text.trim();
+        let refused = || RootDirectoryError(trimmed.to_owned());
+        if trimmed.starts_with('/') && !trimmed.trim_matches('/').is_empty() {
+            return Err(refused());
+        }
+        let path = trimmed.trim_matches('/');
+        if path.is_empty() || path == "." {
+            return Ok(None);
+        }
+        let fine = path.len() <= 255
+            && path.split('/').all(|segment| {
+                !segment.is_empty()
+                    && segment != "."
+                    && segment != ".."
+                    && segment != ".git"
+                    && !segment.chars().any(|c| c == '\\' || c.is_control())
+            });
+        if fine { Ok(Some(Self(path.to_owned()))) } else { Err(refused()) }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for RootDirectory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Project {
     pub id: ProjectId,
     pub team: TeamId,
     pub name: ProjectSlug,
     pub repo: RepoRef,
+    /// `None`: the repository's root.
+    pub root: Option<RootDirectory>,
     pub created_at: Timestamp,
 }
 
@@ -85,5 +132,25 @@ mod tests {
         assert_eq!(RepoRef::parse("acme/sh op"), Err(RepoError::Name("sh op".to_owned())));
         assert_eq!(RepoRef::parse("acme/.."), Err(RepoError::Name("..".to_owned())));
         assert_eq!(RepoRef::parse("acme/a/b"), Err(RepoError::Name("a/b".to_owned())));
+    }
+
+    #[test]
+    fn reads_a_root_directory_inside_the_repository() {
+        let root = |text: &str| RootDirectory::parse(text).map(|r| r.map(|r| r.to_string()));
+        assert_eq!(root("web/site"), Ok(Some("web/site".to_owned())));
+        assert_eq!(root(" apps/web/ "), Ok(Some("apps/web".to_owned())));
+        for top in ["", "/", ".", "./"] {
+            assert_eq!(root(top), Ok(None), "{top:?}");
+        }
+    }
+
+    #[test]
+    fn refuses_a_root_directory_that_leaves_the_repository() {
+        for outside in
+            ["../elsewhere", "web/../../etc", "/etc", "web//site", ".git/hooks", "a\\b", "web/./site"]
+        {
+            assert!(RootDirectory::parse(outside).is_err(), "{outside}");
+        }
+        assert!(RootDirectory::parse(&"a/".repeat(200)).is_err());
     }
 }
