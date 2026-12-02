@@ -3,7 +3,8 @@
 use weft_contracts::{
     BypassCreated, BypassList, BypassRevoked, DeployPlan, DeploymentView, DomainList, DomainRemoved,
     DomainView, EnvChanged, EnvList, EnvValues, ImportReport, InstallScript, LogView, MemberAdded,
-    MemberList, MemberRemoved, ProjectView, ServerConnected, ServerInstalled, ServerView, WhoAmI,
+    MemberList, MemberRemoved, ProjectView, ServerConnected, ServerInstalled, ServerView, TokenCreated,
+    TokenRevoked, TokenView, WhoAmI,
 };
 
 /// What a command produced, for `output` to print.
@@ -34,7 +35,12 @@ pub(crate) enum Done {
     LoggedIn(String, String),
     /// Whether there was a token to forget.
     LoggedOut(bool),
-    WhoAmI(WhoAmI),
+    /// Who the API takes the token to be, and the time now for an agent token's last day.
+    WhoAmI(WhoAmI, u64),
+    /// A token for an agent, shown this once, and the time now.
+    TokenCreated(TokenCreated, u64),
+    Tokens(Vec<TokenView>, u64),
+    TokenRevoked(TokenRevoked),
     MemberAdded(MemberAdded),
     Members(MemberList),
     MemberRemoved(MemberRemoved),

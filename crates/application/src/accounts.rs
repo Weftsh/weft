@@ -1,7 +1,9 @@
-//! Members, sign-in sessions and personal API tokens (decision 0013): anyone may prove who they are with
+//! Members, sign-in sessions and personal API tokens (decision 0013; agents' tokens are `agent_tokens`): anyone may prove who they are with
 //! GitHub; only the team's members act. Sessions and tokens are random, and kept as digests.
 
-use weft_domain::{ApiToken, GitHubLogin, GitHubUser, LoginError, Member, SESSION_LENGTH, SignedIn, TeamId};
+use weft_domain::{
+    ApiToken, GitHubLogin, GitHubUser, LoginError, Member, SESSION_LENGTH, SignedIn, TeamId, TokenError,
+};
 use weft_ports::{AccountStore, AccountStoreError, Clock, Ids, Tokens};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -10,6 +12,10 @@ pub enum AccountError {
     InvalidLogin(#[from] LoginError),
     #[error("{0} is not a member of this team: a member can add them with `weft members add {0}`")]
     NotAMember(GitHubLogin),
+    #[error("{0}")]
+    Token(#[from] TokenError),
+    #[error("an agent token cannot make tokens: a person's token or the operator's can")]
+    AgentsCannotMakeTokens,
     #[error("accounts are unavailable right now: {0}")]
     Unavailable(String),
 }
@@ -83,18 +89,12 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
         let kept = ApiToken {
             id,
             digest: self.tokens.digest(&token),
-            login: login.clone(),
+            login: Some(login.clone()),
             created_at: self.clock.now(),
+            agent: None,
         };
         self.store.add_token(kept).await?;
         Ok(token)
-    }
-
-    /// The member a personal token acts for: `None` for a token never issued, or one whose login has since
-    /// left the team.
-    pub async fn member_for(&self, team: &TeamId, token: &str) -> Result<Option<GitHubLogin>, AccountError> {
-        let Some(found) = self.store.token(&self.tokens.digest(token)).await? else { return Ok(None) };
-        Ok(self.is_member(team, &found.login).await?.then_some(found.login))
     }
 }
 
@@ -107,6 +107,7 @@ mod tests {
     use weft_testkit::block_on;
 
     use super::*;
+    use weft_domain::Caller;
 
     struct World {
         store: MemoryAccounts,
@@ -152,9 +153,9 @@ mod tests {
         assert_eq!(refused, Err(AccountError::NotAMember(login.clone())));
         block_on(world.accounts().add_member(&team(), "OctoCat")).unwrap();
         let token = block_on(world.accounts().issue_token(&team(), &login)).unwrap();
-        assert_eq!(block_on(world.accounts().member_for(&team(), &token)), Ok(Some(login)));
+        assert_eq!(block_on(world.accounts().caller_for(&team(), &token)), Ok(Some(Caller::Member(login))));
         block_on(world.accounts().remove_member(&team(), "octocat")).unwrap();
-        assert_eq!(block_on(world.accounts().member_for(&team(), &token)), Ok(None));
+        assert_eq!(block_on(world.accounts().caller_for(&team(), &token)), Ok(None));
     }
 
     #[test]
@@ -162,9 +163,9 @@ mod tests {
         let world = World::new();
         block_on(world.accounts().add_member(&team(), "octocat")).unwrap();
         let token = block_on(world.accounts().issue_token(&team(), &octocat().login)).unwrap();
-        assert_eq!(block_on(world.accounts().member_for(&team(), "made-up")), Ok(None));
+        assert_eq!(block_on(world.accounts().caller_for(&team(), "made-up")), Ok(None));
         let other = TeamId::parse("team_b").unwrap();
-        assert_eq!(block_on(world.accounts().member_for(&other, &token)), Ok(None));
+        assert_eq!(block_on(world.accounts().caller_for(&other, &token)), Ok(None));
     }
 
     #[test]

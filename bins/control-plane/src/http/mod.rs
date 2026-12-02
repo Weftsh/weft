@@ -20,6 +20,7 @@ mod preview_sign_in;
 mod projects;
 mod servers;
 mod sign_in;
+mod tokens;
 
 use axum::Router;
 use axum::extract::{Request, State};
@@ -30,7 +31,7 @@ use axum::routing::{delete, get, post, put};
 use weft_contracts::ErrorCode;
 use weft_domain::Caller;
 
-use self::failure::Failure;
+pub(crate) use self::failure::Failure;
 use crate::state::{AppState, Stores};
 
 pub fn router<S: Stores>(state: AppState<S>) -> Router {
@@ -63,11 +64,18 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/clouds/{provider}/scaling", put(clouds::scaling::<S>))
         .route("/v1/activity", get(clouds::activity::<S>))
         .route("/v1/clouds/{provider}/servers", post(clouds::create_server::<S>))
-        .route("/v1/me", get(members::whoami))
+        .route("/v1/me", get(members::whoami::<S>))
         .route("/v1/import/vercel", post(import::vercel::<S>))
         .route("/v1/members", post(members::add::<S>).get(members::list::<S>))
         .route("/v1/members/{login}", axum::routing::delete(members::remove::<S>))
-        // Inside the token check (layers added later run first), so it sees who called.
+        .route("/v1/tokens", post(tokens::create::<S>).get(tokens::list::<S>))
+        .route("/v1/tokens/{id}", delete(tokens::revoke::<S>))
+        // Inside the token check (layers added later run first), so both see who called. An agent token is
+        // held to its scope innermost, so a request it may not make is neither run nor counted.
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::scopes::hold_agents_to_their_scope::<S>,
+        ))
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::analytics::capture_operations::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token::<S>));
     let agents = Router::new()
@@ -95,8 +103,8 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .with_state(state)
 }
 
-/// The operator's token, or the personal token of someone still on the team; the caller goes with the
-/// request for the handlers that ask who it is.
+/// The operator's token, the personal token of someone still on the team, or an agent token that has not run
+/// out (held to its scope further in); the caller goes with the request for the handlers that ask who it is.
 async fn require_token<S: Stores>(
     State(state): State<AppState<S>>,
     mut request: Request,
@@ -106,8 +114,8 @@ async fn require_token<S: Stores>(
     let caller = if same(token.as_bytes(), state.token.as_bytes()) {
         Caller::Operator
     } else {
-        match state.accounts().member_for(&state.team, &token).await {
-            Ok(Some(login)) => Caller::Member(login),
+        match state.accounts().caller_for(&state.team, &token).await {
+            Ok(Some(caller)) => caller,
             Ok(None) => return unauthorized(),
             Err(error) => return Failure::from(error).into_response(),
         }

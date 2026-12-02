@@ -40,3 +40,19 @@ fn declares_every_path_placeholder_as_an_input() {
         }
     }
 }
+
+/// An operation on a project names it as `{name}`, which is how an agent token's reach is checked; one on the
+/// team's own things is for people and the operator alone.
+#[test]
+fn every_project_guard_names_its_project_in_the_path() {
+    for op in OPERATIONS {
+        let on_project = op.path.starts_with("/v1/projects/{name}");
+        match op.guard {
+            Guard::Anyone | Guard::Team => {}
+            _ => assert!(on_project, "{} is guarded as a project's but its path names none", op.id),
+        }
+        if on_project {
+            assert_ne!(op.guard, Guard::Team, "{} is on a project: guard it by what it touches", op.id);
+        }
+    }
+}

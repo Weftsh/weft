@@ -6,6 +6,7 @@
 pub mod access;
 pub mod account;
 pub mod activity;
+pub mod agent_token;
 pub mod alias;
 pub mod analytics;
 pub mod autoscale;
@@ -51,8 +52,12 @@ pub use access::{
     AccessPolicy, AllowedBy, BypassToken, Decision, Denied, Environment, GitHubIdentity, TokenScope, Visitor,
     decide,
 };
-pub use account::{ApiToken, Caller, Member, SignedIn};
+pub use account::{AgentGrant, ApiToken, Caller, Member, SignedIn};
 pub use activity::Activity;
+pub use agent_token::{
+    AgentScope, DEFAULT_DAYS, MOST_DAYS, Needs, Reach, Refused, TokenError, allows, check_token_name,
+    expires_at,
+};
 pub use alias::{AliasError, ProductionAlias, RevisionStatus};
 pub use analytics::{ATTRIBUTION, Captured, funnel};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, explain, still_valid};

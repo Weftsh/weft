@@ -4,6 +4,7 @@
 use clap::{Parser, Subcommand};
 
 pub use crate::args_servers::{CloudsCommand, ServersCommand};
+pub use crate::tokens::TokensCommand;
 
 #[derive(Debug, Parser)]
 #[command(name = "weft", version, about = "Weft Deploy: Vercel simplicity on your own servers")]
@@ -105,11 +106,14 @@ pub enum Command {
     },
     /// Forget the token `weft login` kept for this control plane
     Logout,
-    /// Say who the API takes you to be: a member's GitHub login, or the operator's token
+    /// Say who the API takes you to be: a member's GitHub login, the operator's token, or an agent token
     Whoami,
     /// Add, list and remove the team's members, by GitHub login
     #[command(subcommand)]
     Members(MembersCommand),
+    /// Make, list and revoke tokens for agents: one project, its previews or production too, for some days
+    #[command(subcommand)]
+    Tokens(TokensCommand),
     /// Who may open a project's previews, and whether production asks for sign-in too
     #[command(subcommand)]
     Access(AccessCommand),

@@ -86,8 +86,9 @@ impl From<CloudError> for Failure {
 impl From<AccountError> for Failure {
     fn from(error: AccountError) -> Self {
         let code = match &error {
-            AccountError::InvalidLogin(_) => ErrorCode::InvalidInput,
+            AccountError::InvalidLogin(_) | AccountError::Token(_) => ErrorCode::InvalidInput,
             AccountError::NotAMember(_) => ErrorCode::Unauthorized,
+            AccountError::AgentsCannotMakeTokens => ErrorCode::Forbidden,
             AccountError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())

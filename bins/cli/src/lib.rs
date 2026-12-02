@@ -13,6 +13,7 @@ mod login;
 mod mcp;
 mod output;
 mod secret;
+mod tokens;
 
 use std::io::{BufRead, Write};
 
@@ -24,7 +25,7 @@ use weft_contracts::{
 
 pub use args::{
     AccessCommand, BypassCommand, Cli, CloudsCommand, Command, DeploymentsCommand, DomainsCommand,
-    EnvCommand, ImportCommand, MembersCommand, ProjectsCommand, ServersCommand,
+    EnvCommand, ImportCommand, MembersCommand, ProjectsCommand, ServersCommand, TokensCommand,
 };
 use client::{Client, segment};
 pub(crate) use done::Done;
@@ -164,7 +165,8 @@ fn execute(
     }
     let client = connect(&cli, env)?;
     match cli.command {
-        Command::Whoami => client.get("/v1/me").map(Done::WhoAmI),
+        Command::Whoami => client.get("/v1/me").map(|who| Done::WhoAmI(who, now_millis())),
+        Command::Tokens(command) => tokens::execute(&client, command),
         Command::Import(command) => execute_import(&client, command, env, input),
         Command::Access(command) => access::execute(&client, command),
         Command::Clouds(command) => clouds::execute(&client, command, env, input),
@@ -344,7 +346,7 @@ fn read_value(input: &mut dyn BufRead) -> Result<String, ApiError> {
     Ok(trimmed.to_owned())
 }
 
-fn now_millis() -> u64 {
+pub(crate) fn now_millis() -> u64 {
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
 }

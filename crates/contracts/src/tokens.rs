@@ -1,0 +1,56 @@
+//! Tokens for agents on the wire (decision 0030). The token itself is in the answer to `tokens.create` alone.
+
+use serde::{Deserialize, Serialize};
+
+/// The body of `tokens.create`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateToken {
+    /// What the agent is called: `claude`, `ci-release`.
+    pub name: String,
+    /// The one project it reaches.
+    pub project: String,
+    /// `previews` (absent) or `production`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<String>,
+    /// How many days it works for, as text (30 when absent, at most 365).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<String>,
+}
+
+/// A token as listed: what it is and reaches, never the token.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenView {
+    pub id: String,
+    /// The agent's name; absent for a personal token from `weft login`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Whose it is: a member's login; absent for one made with the operator's token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// For an agent's: the project it reaches, and `previews` or `production`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<String>,
+    /// Milliseconds since the Unix epoch.
+    pub created_at: u64,
+    /// When an agent's stops working; a personal token lasts while its person is a member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
+}
+
+/// The answer to `tokens.create`: the token, shown this once, and what it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenCreated {
+    pub token: String,
+    #[serde(flatten)]
+    pub view: TokenView,
+}
+
+/// The answer to `tokens.revoke`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenRevoked {
+    pub id: String,
+    /// False when there was no token with that id.
+    pub revoked: bool,
+}

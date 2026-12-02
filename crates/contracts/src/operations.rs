@@ -53,6 +53,32 @@ pub struct Operation {
     pub summary: &'static str,
     /// What it takes. Inputs named in the path fill it; the rest form the JSON body.
     pub inputs: &'static [Input],
+    /// What a token needs to be allowed it (decision 0030): every operation says, so none is open to an agent
+    /// token by being forgotten.
+    pub guard: Guard,
+}
+
+/// What an operation needs from the token that asks for it. People's and the operator's tokens may do
+/// everything; an agent token may do what its scope reaches (decision 0030). An operation on a project names
+/// it as `{name}` in its path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Guard {
+    /// Any token: who it is.
+    Anyone,
+    /// The team's own things: members, servers, clouds, tokens, new projects, the activity log.
+    Team,
+    /// Reading a project.
+    Read,
+    /// Changing what production serves, or who may open it.
+    Production,
+    /// A deploy: production's when its `branch` input is the production branch, or left out.
+    Branch,
+    /// A variable set: production's when its `environments` input names production, or is left out.
+    Environments,
+    /// A pull: production's when its `environment` path input is production.
+    Environment,
+    /// A bypass token: production's when its `scope` input opens production.
+    BypassScope,
 }
 
 impl Operation {

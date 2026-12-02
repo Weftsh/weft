@@ -1,13 +1,14 @@
 //! Cloud accounts' operations (decision 0021), how the autoscaler treats each, and the activity log it writes
 //! (decision 0025), and what each server takes (decision 0024), listed in `OPERATIONS`.
 
-use crate::operations::{Input, Method, Operation};
+use crate::operations::{Guard, Input, Method, Operation};
 
 const PROVIDER: Input =
     Input { name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false };
 
 pub(crate) const CONNECT: Operation = Operation {
     id: "clouds.connect",
+    guard: Guard::Team,
     method: Method::Post,
     path: "/v1/clouds",
     cli: &["clouds", "connect"],
@@ -38,6 +39,7 @@ pub(crate) const CONNECT: Operation = Operation {
 
 pub(crate) const LIST: Operation = Operation {
     id: "clouds.list",
+    guard: Guard::Team,
     method: Method::Get,
     path: "/v1/clouds",
     cli: &["clouds", "list"],
@@ -48,6 +50,7 @@ pub(crate) const LIST: Operation = Operation {
 
 pub(crate) const DISCONNECT: Operation = Operation {
     id: "clouds.disconnect",
+    guard: Guard::Team,
     method: Method::Delete,
     path: "/v1/clouds/{provider}",
     cli: &["clouds", "disconnect"],
@@ -58,6 +61,7 @@ pub(crate) const DISCONNECT: Operation = Operation {
 
 pub(crate) const SCALING: Operation = Operation {
     id: "clouds.scaling",
+    guard: Guard::Team,
     method: Method::Put,
     path: "/v1/clouds/{provider}/scaling",
     cli: &["clouds", "scaling"],
@@ -68,6 +72,7 @@ pub(crate) const SCALING: Operation = Operation {
 
 pub(crate) const ACTIVITY: Operation = Operation {
     id: "activity.list",
+    guard: Guard::Team,
     method: Method::Get,
     path: "/v1/activity",
     cli: &["activity"],
@@ -78,6 +83,7 @@ pub(crate) const ACTIVITY: Operation = Operation {
 
 pub(crate) const LABEL_SERVER: Operation = Operation {
     id: "servers.label",
+    guard: Guard::Team,
     method: Method::Put,
     path: "/v1/servers/{id}/labels",
     cli: &["servers", "label"],
@@ -101,6 +107,7 @@ pub(crate) const LABEL_SERVER: Operation = Operation {
 
 pub(crate) const CREATE_SERVER: Operation = Operation {
     id: "servers.create",
+    guard: Guard::Team,
     method: Method::Post,
     path: "/v1/clouds/{provider}/servers",
     cli: &["servers", "create"],
@@ -111,6 +118,7 @@ pub(crate) const CREATE_SERVER: Operation = Operation {
 
 pub(crate) const DESTROY_SERVER: Operation = Operation {
     id: "servers.destroy",
+    guard: Guard::Team,
     method: Method::Delete,
     path: "/v1/servers/{id}",
     cli: &["servers", "destroy"],

@@ -1,6 +1,7 @@
 //! Use cases: what Weft does, written against ports so every one runs in tests with fakes.
 
 pub mod accounts;
+pub mod agent_tokens;
 pub mod autoscaling;
 pub mod builds;
 pub mod bypass;
@@ -24,6 +25,7 @@ pub mod servers;
 pub mod storage_check;
 
 pub use accounts::{AccountError, Accounts};
+pub use agent_tokens::NewAgentToken;
 pub use autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling, pool_of};
 pub use builds::{BuildError, BuildPolicy, Builds, DeployPlan};
 pub use bypass::{Bypass, BypassError};

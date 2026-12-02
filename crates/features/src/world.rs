@@ -31,6 +31,8 @@ pub(crate) struct Weft {
     /// The control plane's clock, so a scenario can let time pass.
     pub(crate) clock: Option<Arc<weft_adapter_fakes::ManualClock>>,
     pub(crate) last: Option<Outcome>,
+    /// The agent token a scenario made: its id and the token, which the agent's commands send.
+    pub(crate) agent_token: Option<(String, String)>,
     /// Every command the scenario ran, with what it printed, for steps that need an earlier answer.
     pub(crate) history: Vec<(String, Outcome)>,
     /// The status and body of the last request a scenario's agent made through the router.

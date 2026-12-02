@@ -1,8 +1,8 @@
 //! Every operation, once, as `OPERATIONS`: the control plane routes each, the CLI has a command for each,
 //! the MCP server a tool for each. Adding one here is how a new action starts.
 
-use crate::operations::{Input, Method, Operation};
-use crate::{catalog_access, catalog_clouds, catalog_servers};
+use crate::operations::{Guard, Input, Method, Operation};
+use crate::{catalog_access, catalog_clouds, catalog_members, catalog_servers, catalog_tokens};
 
 const ENV_KEY: Input = Input {
     name: "key",
@@ -10,9 +10,6 @@ const ENV_KEY: Input = Input {
     required: true,
     flag: false,
 };
-
-const LOGIN: Input =
-    Input { name: "login", summary: "A GitHub login, such as octocat", required: true, flag: false };
 
 const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true, flag: false };
 
@@ -47,6 +44,7 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_clouds::DESTROY_SERVER,
     Operation {
         id: "projects.create",
+        guard: Guard::Team,
         method: Method::Post,
         path: "/v1/projects",
         cli: &["projects", "create"],
@@ -70,6 +68,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "import.vercel",
+        guard: Guard::Team,
         method: Method::Post,
         path: "/v1/import/vercel",
         cli: &["import", "vercel"],
@@ -105,6 +104,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "projects.list",
+        guard: Guard::Team,
         method: Method::Get,
         path: "/v1/projects",
         cli: &["projects", "list"],
@@ -114,6 +114,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "projects.get",
+        guard: Guard::Read,
         method: Method::Get,
         path: "/v1/projects/{name}",
         cli: &["projects", "get"],
@@ -123,6 +124,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "projects.update",
+        guard: Guard::Production,
         method: Method::Put,
         path: "/v1/projects/{name}",
         cli: &["projects", "update"],
@@ -132,6 +134,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "deployments.create",
+        guard: Guard::Branch,
         method: Method::Post,
         path: "/v1/projects/{name}/deployments",
         cli: &["deploy"],
@@ -156,6 +159,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "deployments.list",
+        guard: Guard::Read,
         method: Method::Get,
         path: "/v1/projects/{name}/deployments",
         cli: &["deployments", "list"],
@@ -165,6 +169,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "deployments.promote",
+        guard: Guard::Production,
         method: Method::Post,
         path: "/v1/projects/{name}/deployments/{id}/promote",
         cli: &["promote"],
@@ -174,6 +179,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "projects.rollback",
+        guard: Guard::Production,
         method: Method::Post,
         path: "/v1/projects/{name}/rollback",
         cli: &["rollback"],
@@ -183,6 +189,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "env.list",
+        guard: Guard::Read,
         method: Method::Get,
         path: "/v1/projects/{name}/env",
         cli: &["env", "list"],
@@ -192,6 +199,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "env.set",
+        guard: Guard::Environments,
         method: Method::Put,
         path: "/v1/projects/{name}/env/{key}",
         cli: &["env", "set"],
@@ -212,6 +220,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "env.unset",
+        guard: Guard::Production,
         method: Method::Delete,
         path: "/v1/projects/{name}/env/{key}",
         cli: &["env", "unset"],
@@ -221,6 +230,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "env.pull",
+        guard: Guard::Environment,
         method: Method::Get,
         path: "/v1/projects/{name}/env/values/{environment}",
         cli: &["env", "pull"],
@@ -233,6 +243,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "domains.add",
+        guard: Guard::Production,
         method: Method::Post,
         path: "/v1/projects/{name}/domains",
         cli: &["domains", "add"],
@@ -250,6 +261,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "domains.list",
+        guard: Guard::Read,
         method: Method::Get,
         path: "/v1/projects/{name}/domains",
         cli: &["domains", "list"],
@@ -259,6 +271,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "domains.remove",
+        guard: Guard::Production,
         method: Method::Delete,
         path: "/v1/projects/{name}/domains/{domain}",
         cli: &["domains", "remove"],
@@ -271,6 +284,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "bypass.create",
+        guard: Guard::BypassScope,
         method: Method::Post,
         path: "/v1/projects/{name}/bypass-tokens",
         cli: &["bypass", "create"],
@@ -288,6 +302,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "bypass.list",
+        guard: Guard::Read,
         method: Method::Get,
         path: "/v1/projects/{name}/bypass-tokens",
         cli: &["bypass", "list"],
@@ -297,6 +312,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "bypass.revoke",
+        guard: Guard::Production,
         method: Method::Delete,
         path: "/v1/projects/{name}/bypass-tokens/{id}",
         cli: &["bypass", "revoke"],
@@ -314,6 +330,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "logs.get",
+        guard: Guard::Read,
         method: Method::Get,
         path: "/v1/projects/{name}/logs",
         cli: &["logs"],
@@ -335,46 +352,17 @@ pub const OPERATIONS: &[Operation] = &[
             },
         ],
     },
-    Operation {
-        id: "auth.whoami",
-        method: Method::Get,
-        path: "/v1/me",
-        cli: &["whoami"],
-        mcp_tool: "whoami",
-        summary: "Say who the API takes you to be: a member's GitHub login, or the operator's token",
-        inputs: &[],
-    },
-    Operation {
-        id: "members.add",
-        method: Method::Post,
-        path: "/v1/members",
-        cli: &["members", "add"],
-        mcp_tool: "add_member",
-        summary: "Add someone to the team by GitHub login: they can sign in, use the API and open previews",
-        inputs: &[LOGIN],
-    },
-    Operation {
-        id: "members.list",
-        method: Method::Get,
-        path: "/v1/members",
-        cli: &["members", "list"],
-        mcp_tool: "list_members",
-        summary: "List the team's members",
-        inputs: &[],
-    },
-    Operation {
-        id: "members.remove",
-        method: Method::Delete,
-        path: "/v1/members/{login}",
-        cli: &["members", "remove"],
-        mcp_tool: "remove_member",
-        summary: "Remove someone from the team: their tokens and sessions stop on their next request",
-        inputs: &[LOGIN],
-    },
+    catalog_members::WHOAMI,
+    catalog_members::ADD,
+    catalog_members::LIST,
+    catalog_members::REMOVE,
     catalog_servers::CONNECT,
     catalog_servers::INSTALL_SCRIPT,
     catalog_servers::INSTALL,
     catalog_servers::LIST,
+    catalog_tokens::CREATE,
+    catalog_tokens::LIST,
+    catalog_tokens::REVOKE,
 ];
 
 #[cfg(test)]

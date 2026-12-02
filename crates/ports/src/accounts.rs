@@ -1,5 +1,5 @@
-//! Where the team's members, sign-in sessions and personal API tokens are kept (decision 0013). Sessions
-//! and tokens are kept as digests only.
+//! Where the team's members, sign-in sessions and API tokens are kept (decisions 0013, 0030). Sessions and
+//! tokens are kept as digests only.
 
 use std::future::Future;
 
@@ -47,4 +47,10 @@ pub trait AccountStore: Send + Sync {
 
     fn token(&self, digest: &str)
     -> impl Future<Output = Result<Option<ApiToken>, AccountStoreError>> + Send;
+
+    /// Every token, by id.
+    fn tokens(&self) -> impl Future<Output = Result<Vec<ApiToken>, AccountStoreError>> + Send;
+
+    /// Forgets a token, so it is unknown from then on; whether there was one with that id.
+    fn revoke_token(&self, id: &str) -> impl Future<Output = Result<bool, AccountStoreError>> + Send;
 }

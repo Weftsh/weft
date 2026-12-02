@@ -1,7 +1,7 @@
 use weft_domain::{ApiToken, GitHubLogin, GitHubUser, Member, SignedIn, TeamId};
 use weft_ports::{AccountStore, AccountStoreError};
 
-use crate::{PgStores, corrupt, millis, timestamp};
+use crate::{PgStores, api_tokens, corrupt, millis, timestamp};
 
 fn unavailable(error: impl std::fmt::Display) -> AccountStoreError {
     AccountStoreError::Unavailable(error.to_string())
@@ -89,27 +89,18 @@ impl AccountStore for PgStores {
     }
 
     async fn add_token(&self, token: ApiToken) -> Result<(), AccountStoreError> {
-        sqlx::query("INSERT INTO api_tokens (id, digest, login, created_at) VALUES ($1, $2, $3, $4)")
-            .bind(&token.id)
-            .bind(&token.digest)
-            .bind(token.login.as_str())
-            .bind(millis(token.created_at))
-            .execute(&self.pool)
-            .await
-            .map_err(unavailable)?;
-        Ok(())
+        api_tokens::add(&self.pool, token).await
     }
 
     async fn token(&self, digest: &str) -> Result<Option<ApiToken>, AccountStoreError> {
-        let row: Option<(String, String, String, i64)> =
-            sqlx::query_as("SELECT id, digest, login, created_at FROM api_tokens WHERE digest = $1")
-                .bind(digest)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(unavailable)?;
-        row.map(|(id, digest, name, at)| {
-            Ok(ApiToken { id, digest, login: login("api_tokens", &name)?, created_at: timestamp(at) })
-        })
-        .transpose()
+        api_tokens::by_digest(&self.pool, digest).await
+    }
+
+    async fn tokens(&self) -> Result<Vec<ApiToken>, AccountStoreError> {
+        api_tokens::all(&self.pool).await
+    }
+
+    async fn revoke_token(&self, id: &str) -> Result<bool, AccountStoreError> {
+        api_tokens::revoke(&self.pool, id).await
     }
 }

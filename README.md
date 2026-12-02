@@ -172,6 +172,13 @@ operator's token: `cargo run -p weft-cli -- members add <login>`. A member then 
 the browser, and the CLI keeps a token of their own (in `~/.config/weft/credentials.json`). Anyone can sign in
 with GitHub, but only members get a token, and removing a member stops their token on its next use.
 
+A coding agent gets a token of its own, which reaches one project, its previews only unless you say production
+too, for 30 days unless you say otherwise (decision 0030): `weft tokens create --name claude --project shop`
+prints it once (`--reach production`, `--days 7`). With it the agent can deploy branches, read logs, set preview
+variables and make preview bypass tokens; deploying the production branch, rolling back or touching another
+project is refused with exit code 4. `weft tokens list` shows what each token reaches and until when, `weft
+tokens revoke <id>` stops one at once, and `weft activity` names the agent token behind every change.
+
 Moving from Vercel: `VERCEL_TOKEN=... cargo run -p weft-cli -- import vercel <project>` makes a Weft project
 with the Vercel project's repository and root directory, sets its variables for production and previews, and
 adds its custom domains (decision 0015). What cannot carry over is listed with what to do instead: values

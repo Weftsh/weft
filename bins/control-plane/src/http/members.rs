@@ -33,9 +33,18 @@ pub(super) async fn remove<S: Stores>(
     Ok(Json(MemberRemoved { login: login.to_string(), removed }))
 }
 
-pub(super) async fn whoami(Extension(caller): Extension<Caller>) -> Json<WhoAmI> {
-    Json(match caller {
-        Caller::Operator => WhoAmI { login: None, operator: true },
-        Caller::Member(login) => WhoAmI { login: Some(login.to_string()), operator: false },
-    })
+pub(super) async fn whoami<S: Stores>(
+    State(state): State<AppState<S>>,
+    Extension(caller): Extension<Caller>,
+) -> Result<Json<WhoAmI>, Failure> {
+    Ok(Json(match caller {
+        Caller::Operator => WhoAmI { login: None, operator: true, agent: None },
+        Caller::Member(login) => WhoAmI { login: Some(login.to_string()), operator: false, agent: None },
+        // An agent token says what it reaches and until when, as the list shows it.
+        Caller::Agent { id, of, .. } => {
+            let tokens = state.accounts().tokens().await?;
+            let agent = tokens.iter().find(|token| token.id == id).map(super::tokens::view);
+            WhoAmI { login: of.map(|login| login.to_string()), operator: false, agent }
+        }
+    }))
 }

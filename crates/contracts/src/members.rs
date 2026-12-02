@@ -49,4 +49,7 @@ pub struct WhoAmI {
     pub login: Option<String>,
     /// True for the operator's own token (`WEFT_TOKEN`).
     pub operator: bool,
+    /// For an agent token: its id, name, and what it reaches, as `tokens.list` shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<crate::TokenView>,
 }

@@ -4,6 +4,7 @@
 
 mod accounts;
 mod activity;
+mod api_tokens;
 mod bypass;
 mod clouds;
 mod deployments;

@@ -1,10 +1,11 @@
 //! Servers connected over SSH and the install that makes them Weft servers (decision 0016), and the list of
 //! servers whose agents have called in, listed in `OPERATIONS`.
 
-use crate::operations::{Input, Method, Operation};
+use crate::operations::{Guard, Input, Method, Operation};
 
 pub(crate) const CONNECT: Operation = Operation {
     id: "servers.connect",
+    guard: Guard::Team,
     method: Method::Post,
     path: "/v1/servers",
     cli: &["servers", "connect"],
@@ -24,6 +25,7 @@ pub(crate) const CONNECT: Operation = Operation {
 
 pub(crate) const INSTALL_SCRIPT: Operation = Operation {
     id: "servers.install_script",
+    guard: Guard::Team,
     method: Method::Get,
     path: "/v1/servers/{id}/install-script",
     cli: &["servers", "install-script"],
@@ -39,6 +41,7 @@ pub(crate) const INSTALL_SCRIPT: Operation = Operation {
 
 pub(crate) const INSTALL: Operation = Operation {
     id: "servers.install",
+    guard: Guard::Team,
     method: Method::Post,
     path: "/v1/servers/{id}/install",
     cli: &["servers", "install"],
@@ -54,6 +57,7 @@ pub(crate) const INSTALL: Operation = Operation {
 
 pub(crate) const LIST: Operation = Operation {
     id: "servers.list",
+    guard: Guard::Team,
     method: Method::Get,
     path: "/v1/servers",
     cli: &["servers", "list"],

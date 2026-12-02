@@ -69,10 +69,13 @@ pub(crate) async fn capture_operations<S: Stores>(
         .extensions()
         .get::<MatchedPath>()
         .and_then(|path| operation_at(request.method().as_str(), path.as_str()));
-    let (by, who) = match request.extensions().get::<Caller>() {
-        Some(Caller::Member(login)) => ("member", login.to_string()),
-        _ => ("operator", "the operator's token".to_owned()),
+    let caller = request.extensions().get::<Caller>().cloned().unwrap_or(Caller::Operator);
+    let by = match caller {
+        Caller::Operator => "operator",
+        Caller::Member(_) => "member",
+        Caller::Agent { .. } => "agent",
     };
+    let who = caller.named();
     let path = request.uri().path().to_owned();
     let response = next.run(request).await;
     if let Some(operation) = operation.filter(|_| response.status().is_success()) {

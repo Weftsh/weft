@@ -2,6 +2,7 @@
 
 mod access;
 mod access_policy;
+mod agent_tokens;
 mod agents;
 pub(crate) mod apps;
 mod autoscaling;

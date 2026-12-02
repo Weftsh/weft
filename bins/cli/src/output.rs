@@ -7,16 +7,20 @@ use weft_contracts::{
 
 use crate::Done;
 
-/// Signing in, and the team's members.
+/// Signing in, tokens, and the team's members.
 fn people(done: &Done) -> String {
     match done {
         Done::LoggedIn(login, path) => format!("Signed in as {login}. Your token is kept in {path}."),
         Done::LoggedOut(true) => "Signed out: the token for this control plane is forgotten.".to_owned(),
         Done::LoggedOut(false) => "There was no token for this control plane to forget.".to_owned(),
-        Done::WhoAmI(who) => match &who.login {
-            Some(login) => format!("{login} (a member of this team)"),
-            None => "the operator's token (WEFT_TOKEN)".to_owned(),
+        Done::WhoAmI(who, now) => match (&who.agent, &who.login) {
+            (Some(agent), _) => crate::tokens::agent(who, agent, *now),
+            (None, Some(login)) => format!("{login} (a member of this team)"),
+            (None, None) => "the operator's token (WEFT_TOKEN)".to_owned(),
         },
+        Done::TokenCreated(created, now) => crate::tokens::created(created, *now),
+        Done::Tokens(list, now) => crate::tokens::listed(list, *now),
+        Done::TokenRevoked(revoked) => crate::tokens::revoked(revoked),
         Done::MemberAdded(added) if added.added => {
             format!("Added {}: they can sign in with GitHub, use the API and open previews.", added.login)
         }
@@ -42,6 +46,41 @@ fn access_and_clouds(done: &Done) -> String {
         Done::CloudServerDestroyed(gone) => format!("Destroyed {} in {}.", gone.id, gone.provider),
         Done::CloudScaling(view) => crate::clouds::scaling(view),
         Done::Activity(entries) => crate::clouds::activity(entries, crate::now_millis()),
+        _ => String::new(),
+    }
+}
+
+/// A project's custom domains, and its bypass tokens.
+fn domains_and_bypass(done: &Done) -> String {
+    match done {
+        Done::DomainAdded(project, d) => format!(
+            "Added {} to {project}.\nPoint its DNS at the server running {project} (an A or AAAA record, or a CNAME \
+             to its address); production answers on it from then on.\n  url   {}",
+            d.domain, d.url
+        ),
+        Done::Domains(project, list) if list.domains.is_empty() => {
+            format!("{project} has no custom domains. Add one with `weft domains add {project} <domain>`.")
+        }
+        Done::Domains(_, list) => {
+            list.domains.iter().map(|d| d.domain.clone()).collect::<Vec<_>>().join("\n")
+        }
+        Done::DomainRemoved(project, r) if r.removed => format!("Removed {} from {project}.", r.domain),
+        Done::DomainRemoved(project, r) => format!("{project} has no domain {}: nothing changed.", r.domain),
+        Done::BypassCreated(project, created) => format!(
+            "{}\nA bypass token for {project}'s {}, shown this once: keep it in your CI's secrets.\nSend it in the \
+             x-weft-protection-bypass header; add x-weft-set-bypass-cookie: true to keep it in a browser.\n  id    {}",
+            created.token, created.scope, created.id
+        ),
+        Done::BypassList(project, list) if list.tokens.is_empty() => {
+            format!("{project} has no bypass tokens. Make one with `weft bypass create {project}`.")
+        }
+        Done::BypassList(_, list) => {
+            list.tokens.iter().map(|t| format!("{}  {}", t.id, t.scope)).collect::<Vec<_>>().join("\n")
+        }
+        Done::BypassRevoked(project, r) if r.revoked => format!("Revoked {} on {project}.", r.id),
+        Done::BypassRevoked(project, r) => {
+            format!("{project} has no bypass token {}: nothing changed.", r.id)
+        }
         _ => String::new(),
     }
 }
@@ -73,7 +112,10 @@ pub(crate) fn text(done: &Done) -> String {
         Done::Servers(list, now) => servers(list, *now),
         Done::LoggedIn(..)
         | Done::LoggedOut(_)
-        | Done::WhoAmI(_)
+        | Done::WhoAmI(..)
+        | Done::TokenCreated(..)
+        | Done::Tokens(..)
+        | Done::TokenRevoked(_)
         | Done::MemberAdded(_)
         | Done::Members(_)
         | Done::MemberRemoved(_) => people(done),
@@ -101,30 +143,12 @@ pub(crate) fn text(done: &Done) -> String {
             format!("Nothing in {project}'s logs yet: its processes have printed nothing a server has sent.")
         }
         Done::Logs(_, view) => view.lines.iter().map(log_line).collect::<Vec<_>>().join("\n"),
-        Done::DomainAdded(project, d) => format!(
-            "Added {} to {project}.\nPoint its DNS at the server running {project} (an A or AAAA record, or a CNAME \
-             to its address); production answers on it from then on.\n  url   {}",
-            d.domain, d.url
-        ),
-        Done::Domains(project, list) if list.domains.is_empty() => {
-            format!("{project} has no custom domains. Add one with `weft domains add {project} <domain>`.")
-        }
-        Done::Domains(_, list) => list.domains.iter().map(|d| d.domain.clone()).collect::<Vec<_>>().join("\n"),
-        Done::DomainRemoved(project, r) if r.removed => format!("Removed {} from {project}.", r.domain),
-        Done::DomainRemoved(project, r) => format!("{project} has no domain {}: nothing changed.", r.domain),
-        Done::BypassCreated(project, created) => format!(
-            "{}\nA bypass token for {project}'s {}, shown this once: keep it in your CI's secrets.\nSend it in the \
-             x-weft-protection-bypass header; add x-weft-set-bypass-cookie: true to keep it in a browser.\n  id    {}",
-            created.token, created.scope, created.id
-        ),
-        Done::BypassList(project, list) if list.tokens.is_empty() => {
-            format!("{project} has no bypass tokens. Make one with `weft bypass create {project}`.")
-        }
-        Done::BypassList(_, list) => {
-            list.tokens.iter().map(|t| format!("{}  {}", t.id, t.scope)).collect::<Vec<_>>().join("\n")
-        }
-        Done::BypassRevoked(project, r) if r.revoked => format!("Revoked {} on {project}.", r.id),
-        Done::BypassRevoked(project, r) => format!("{project} has no bypass token {}: nothing changed.", r.id),
+        Done::DomainAdded(..)
+        | Done::Domains(..)
+        | Done::DomainRemoved(..)
+        | Done::BypassCreated(..)
+        | Done::BypassList(..)
+        | Done::BypassRevoked(..) => domains_and_bypass(done),
     }
 }
 
@@ -151,7 +175,10 @@ pub(crate) fn json(done: &Done) -> String {
         Done::LoggedOut(forgotten) => {
             serde_json::to_string_pretty(&serde_json::json!({ "forgotten": forgotten }))
         }
-        Done::WhoAmI(who) => serde_json::to_string_pretty(who),
+        Done::WhoAmI(who, _) => serde_json::to_string_pretty(who),
+        Done::TokenCreated(created, _) => serde_json::to_string_pretty(created),
+        Done::Tokens(list, _) => serde_json::to_string_pretty(list),
+        Done::TokenRevoked(revoked) => serde_json::to_string_pretty(revoked),
         Done::MemberAdded(added) => serde_json::to_string_pretty(added),
         Done::Members(list) => serde_json::to_string_pretty(list),
         Done::Imported(report) => serde_json::to_string_pretty(report),

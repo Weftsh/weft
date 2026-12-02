@@ -11,8 +11,10 @@ Weft deploys a GitHub repository to the team's own servers. Every branch gets a 
 called as an MCP tool: `weft mcp` serves each one, with the tool name given beside it.
 
 Set `WEFT_API_URL` (the control plane) and `WEFT_TOKEN` (a token from `weft login`, or one the team gave
-you). Add `--json` to any command to read its answer; exit codes say what happened without parsing text:
-0 done, 2 the command was mistyped, 3 an input was refused, 4 the token was refused, 5 no such thing,
+you; ask for an agent token, `weft tokens create --name <you> --project <project>`, which reaches one project's
+previews). Add `--json` to any command to read its answer; exit codes say what happened without parsing text:
+0 done, 2 the command was mistyped, 3 an input was refused, 4 the token was refused or does not reach this
+(`weft whoami` says what it reaches: ask your person for a wider one rather than another way round), 5 no such thing,
 6 it conflicts with what is there (a name taken, a server that still runs apps), 7 the control plane is
 unreachable: try again.
 

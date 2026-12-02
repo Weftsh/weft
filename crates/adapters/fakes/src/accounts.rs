@@ -50,6 +50,19 @@ impl AccountStore for MemoryAccounts {
     async fn token(&self, digest: &str) -> Result<Option<ApiToken>, AccountStoreError> {
         Ok(lock(&self.tokens).get(digest).cloned())
     }
+
+    async fn tokens(&self) -> Result<Vec<ApiToken>, AccountStoreError> {
+        let mut all: Vec<ApiToken> = lock(&self.tokens).values().cloned().collect();
+        all.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(all)
+    }
+
+    async fn revoke_token(&self, id: &str) -> Result<bool, AccountStoreError> {
+        let mut tokens = lock(&self.tokens);
+        let before = tokens.len();
+        tokens.retain(|_, token| token.id != id);
+        Ok(tokens.len() < before)
+    }
 }
 
 #[cfg(test)]

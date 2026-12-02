@@ -2,7 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use weft_domain::{ApiToken, GitHubLogin, GitHubUser, Member, SignedIn, TeamId, Timestamp};
+use weft_domain::{
+    AgentGrant, AgentScope, ApiToken, GitHubLogin, GitHubUser, Member, ProjectSlug, Reach, SignedIn, TeamId,
+    Timestamp,
+};
 use weft_ports::AccountStore;
 
 fn team(id: &str) -> TeamId {
@@ -59,12 +62,48 @@ pub async fn finds_a_token_by_its_digest(store: &impl AccountStore) {
     let token = ApiToken {
         id: "tok_1".to_owned(),
         digest: "digest-1".to_owned(),
-        login: login("octocat"),
+        login: Some(login("octocat")),
         created_at: Timestamp::from_millis(5),
+        agent: None,
     };
     store.add_token(token.clone()).await.unwrap();
     assert_eq!(store.token("digest-1").await.unwrap(), Some(token));
     assert_eq!(store.token("digest-2").await.unwrap(), None);
+}
+
+fn agent_token(id: &str, digest: &str, login: Option<GitHubLogin>, reach: Reach) -> ApiToken {
+    ApiToken {
+        id: id.to_owned(),
+        digest: digest.to_owned(),
+        login,
+        created_at: Timestamp::from_millis(5),
+        agent: Some(AgentGrant {
+            name: "claude".to_owned(),
+            scope: AgentScope { project: ProjectSlug::parse("shop").unwrap(), reach },
+            expires_at: Timestamp::from_millis(86_400_005),
+        }),
+    }
+}
+
+pub async fn keeps_an_agent_token_with_its_scope_and_last_day(store: &impl AccountStore) {
+    let members = agent_token("tok_1", "digest-1", Some(login("octocat")), Reach::Previews);
+    let operators = agent_token("tok_2", "digest-2", None, Reach::Production);
+    store.add_token(members.clone()).await.unwrap();
+    store.add_token(operators.clone()).await.unwrap();
+    assert_eq!(store.token("digest-1").await.unwrap(), Some(members));
+    assert_eq!(store.token("digest-2").await.unwrap(), Some(operators));
+}
+
+pub async fn lists_tokens_by_id_and_revokes_one(store: &impl AccountStore) {
+    let second = agent_token("tok_2", "digest-2", None, Reach::Previews);
+    let first = agent_token("tok_1", "digest-1", Some(login("octocat")), Reach::Previews);
+    store.add_token(second.clone()).await.unwrap();
+    store.add_token(first.clone()).await.unwrap();
+    assert_eq!(store.tokens().await.unwrap(), vec![first, second.clone()]);
+    assert!(store.revoke_token("tok_1").await.unwrap());
+    assert!(!store.revoke_token("tok_1").await.unwrap());
+    assert_eq!(store.token("digest-1").await.unwrap(), None);
+    assert_eq!(store.tokens().await.unwrap(), vec![second]);
 }
 
 #[macro_export]
@@ -78,7 +117,9 @@ macro_rules! account_store_contract {
                 keeps_the_first_addition_of_a_member,
                 removes_a_member_from_one_team_only,
                 finds_a_session_by_its_digest,
-                finds_a_token_by_its_digest);
+                finds_a_token_by_its_digest,
+                keeps_an_agent_token_with_its_scope_and_last_day,
+                lists_tokens_by_id_and_revokes_one);
         }
     };
     ($make:expr) => {
@@ -90,7 +131,9 @@ macro_rules! account_store_contract {
                 keeps_the_first_addition_of_a_member,
                 removes_a_member_from_one_team_only,
                 finds_a_session_by_its_digest,
-                finds_a_token_by_its_digest);
+                finds_a_token_by_its_digest,
+                keeps_an_agent_token_with_its_scope_and_last_day,
+                lists_tokens_by_id_and_revokes_one);
         }
     };
 }

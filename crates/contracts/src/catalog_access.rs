@@ -1,6 +1,6 @@
 //! The access policy's operations (decision 0019), listed in `OPERATIONS`.
 
-use crate::operations::{Input, Method, Operation};
+use crate::operations::{Guard, Input, Method, Operation};
 
 const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true, flag: false };
 
@@ -13,6 +13,7 @@ const WHO: Input = Input {
 
 pub(crate) const SHOW: Operation = Operation {
     id: "access.show",
+    guard: Guard::Read,
     method: Method::Get,
     path: "/v1/projects/{name}/access",
     cli: &["access", "show"],
@@ -23,6 +24,7 @@ pub(crate) const SHOW: Operation = Operation {
 
 pub(crate) const ALLOW: Operation = Operation {
     id: "access.allow",
+    guard: Guard::Production,
     method: Method::Post,
     path: "/v1/projects/{name}/access/allow",
     cli: &["access", "allow"],
@@ -33,6 +35,7 @@ pub(crate) const ALLOW: Operation = Operation {
 
 pub(crate) const DENY: Operation = Operation {
     id: "access.deny",
+    guard: Guard::Production,
     method: Method::Post,
     path: "/v1/projects/{name}/access/deny",
     cli: &["access", "deny"],
@@ -43,6 +46,7 @@ pub(crate) const DENY: Operation = Operation {
 
 pub(crate) const PROTECT_PRODUCTION: Operation = Operation {
     id: "access.protect_production",
+    guard: Guard::Production,
     method: Method::Put,
     path: "/v1/projects/{name}/access/production",
     cli: &["access", "protect-production"],
@@ -53,6 +57,7 @@ pub(crate) const PROTECT_PRODUCTION: Operation = Operation {
 
 pub(crate) const SHARE: Operation = Operation {
     id: "share.create",
+    guard: Guard::Production,
     method: Method::Post,
     path: "/v1/projects/{name}/share",
     cli: &["share"],

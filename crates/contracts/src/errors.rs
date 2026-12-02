@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub enum ErrorCode {
     InvalidInput,
     Unauthorized,
+    /// A token that is valid but does not reach what was asked (an agent token's scope, decision 0030).
+    Forbidden,
     NotFound,
     Conflict,
     Unavailable,
@@ -18,6 +20,7 @@ impl ErrorCode {
         match self {
             Self::InvalidInput => 400,
             Self::Unauthorized => 401,
+            Self::Forbidden => 403,
             Self::NotFound => 404,
             Self::Conflict => 409,
             Self::Unavailable => 503,
@@ -30,7 +33,8 @@ impl ErrorCode {
         match self {
             Self::Internal => 1,
             Self::InvalidInput => 3,
-            Self::Unauthorized => 4,
+            // A token refused, or one that does not reach this: either way, a token is the problem.
+            Self::Unauthorized | Self::Forbidden => 4,
             Self::NotFound => 5,
             Self::Conflict => 6,
             Self::Unavailable => 7,

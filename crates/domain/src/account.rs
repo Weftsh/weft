@@ -1,5 +1,6 @@
 //! The team's members, and what proves who is calling (decision 0013).
 
+use crate::agent_token::AgentScope;
 use crate::github::{GitHubLogin, GitHubUser};
 use crate::time::Timestamp;
 
@@ -18,15 +19,27 @@ pub struct SignedIn {
     pub until: Timestamp,
 }
 
-/// A personal API token as kept: its digest, never the token. It acts for its login while that login is a
-/// member.
+/// An API token as kept: its digest, never the token. A personal one (`weft login`) acts for its login while
+/// that login is a member; an agent's (decision 0030) acts for whoever made it, within its scope, until it
+/// runs out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiToken {
     /// Names the token for listing and revoking: `tok_...`.
     pub id: String,
     pub digest: String,
-    pub login: GitHubLogin,
+    /// Whose it is: a member's, or `None` for an agent token made with the operator's token.
+    pub login: Option<GitHubLogin>,
     pub created_at: Timestamp,
+    /// What makes it an agent's; a personal token has none.
+    pub agent: Option<AgentGrant>,
+}
+
+/// What makes a token an agent's: its name, what it reaches, and when it stops working.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentGrant {
+    pub name: String,
+    pub scope: AgentScope,
+    pub expires_at: Timestamp,
 }
 
 /// Who an API request comes from.
@@ -35,4 +48,24 @@ pub enum Caller {
     /// The operator's own token (`WEFT_TOKEN`).
     Operator,
     Member(GitHubLogin),
+    /// An agent token: which one, whose (`None`: the operator's), and what it reaches.
+    Agent {
+        id: String,
+        name: String,
+        of: Option<GitHubLogin>,
+        scope: AgentScope,
+    },
+}
+
+impl Caller {
+    /// How the activity log names who made a change: a login, the operator's token, or an agent token and
+    /// whose it is.
+    pub fn named(&self) -> String {
+        match self {
+            Self::Operator => "the operator's token".to_owned(),
+            Self::Member(login) => login.to_string(),
+            Self::Agent { id, name, of: Some(login), .. } => format!("agent token {name} ({id}) of {login}"),
+            Self::Agent { id, name, of: None, .. } => format!("agent token {name} ({id}) of the operator"),
+        }
+    }
 }

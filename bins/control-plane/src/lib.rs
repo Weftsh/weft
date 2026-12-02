@@ -8,6 +8,7 @@ pub mod config;
 mod github;
 mod http;
 mod importer;
+mod scopes;
 mod shell;
 pub mod state;
 mod stores;
