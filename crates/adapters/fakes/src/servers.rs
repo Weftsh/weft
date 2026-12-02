@@ -1,13 +1,16 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::{ServerId, ServerRecord, Timestamp};
+use weft_domain::{ServerConnection, ServerId, ServerRecord, Timestamp};
 use weft_ports::{ServerStore, ServerStoreError};
 
 use crate::lock;
 
 #[derive(Debug, Default)]
-pub struct MemoryServers(Mutex<BTreeMap<ServerId, ServerRecord>>);
+pub struct MemoryServers(
+    Mutex<BTreeMap<ServerId, ServerRecord>>,
+    Mutex<BTreeMap<ServerId, ServerConnection>>,
+);
 
 impl ServerStore for MemoryServers {
     async fn seen(
@@ -30,6 +33,19 @@ impl ServerStore for MemoryServers {
 
     async fn list(&self) -> Result<Vec<ServerRecord>, ServerStoreError> {
         Ok(lock(&self.0).values().cloned().collect())
+    }
+
+    async fn connect(&self, connection: ServerConnection) -> Result<(), ServerStoreError> {
+        lock(&self.1).insert(connection.id.clone(), connection);
+        Ok(())
+    }
+
+    async fn connections(&self) -> Result<Vec<ServerConnection>, ServerStoreError> {
+        Ok(lock(&self.1).values().cloned().collect())
+    }
+
+    async fn connection(&self, server: &ServerId) -> Result<Option<ServerConnection>, ServerStoreError> {
+        Ok(lock(&self.1).get(server).cloned())
     }
 }
 

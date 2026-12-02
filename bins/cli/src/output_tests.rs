@@ -1,0 +1,125 @@
+use super::*;
+
+fn project(name: &str) -> ProjectView {
+    ProjectView {
+        id: format!("prj_{name}"),
+        name: name.to_owned(),
+        repo: format!("acme/{name}"),
+        root_directory: None,
+        url: format!("https://{name}.weft.test"),
+        created_at: 1,
+    }
+}
+
+#[test]
+fn prints_a_created_project_with_its_url() {
+    assert_eq!(
+        text(&Done::Created(project("shop"))),
+        "Created shop\n  repo  acme/shop\n  root  (the repository's root)\n  url   https://shop.weft.test"
+    );
+}
+
+#[test]
+fn lines_projects_up_in_columns() {
+    let printed = text(&Done::Projects(vec![project("shop"), project("blog-v2")]));
+    assert_eq!(
+        printed,
+        "NAME     REPO          URL\nshop     acme/shop     https://shop.weft.test\nblog-v2  acme/blog-v2  https://blog-v2.weft.test"
+    );
+}
+
+#[test]
+fn says_what_to_do_when_there_are_no_projects() {
+    assert!(text(&Done::Projects(vec![])).contains("weft projects create"));
+}
+
+fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool) -> DeploymentView {
+    DeploymentView {
+        id: id.to_owned(),
+        branch: branch.to_owned(),
+        commit: None,
+        status,
+        error: None,
+        warnings: Vec::new(),
+        production,
+        url: format!("https://{id}.test"),
+        created_at: 1,
+    }
+}
+
+#[test]
+fn marks_the_deployment_production_serves() {
+    let printed = text(&Done::Deployments(vec![
+        deployment("rev_2", "feature/x", DeploymentStatus::Building, false),
+        deployment("rev_1", "main", DeploymentStatus::Ready, true),
+    ]));
+    assert_eq!(
+        printed,
+        "  ID     BRANCH     STATUS    URL\n  rev_2  feature/x  building  https://rev_2.test\n* rev_1  main       ready     https://rev_1.test\n* production"
+    );
+}
+
+#[test]
+fn shows_each_server_with_how_long_ago_it_called() {
+    let server = |id: &str, status: &str, last_seen: u64| ServerView {
+        id: id.to_owned(),
+        agent_version: "0.1.0".to_owned(),
+        status: status.to_owned(),
+        host: None,
+        first_seen: 0,
+        last_seen,
+    };
+    let printed =
+        text(&Done::Servers(vec![server("srv_1", "online", 95_000), server("srv_2", "offline", 0)], 100_000));
+    assert_eq!(
+        printed,
+        "ID     AGENT  STATUS   LAST SEEN\nsrv_1  0.1.0  online   5s ago\nsrv_2  0.1.0  offline  1m ago"
+    );
+}
+
+#[test]
+fn says_why_a_deployment_failed_under_it() {
+    let mut failed = deployment("rev_3", "main", DeploymentStatus::Failed, false);
+    failed.error =
+        Some("`npm run build` exited with 1:\n> next build\nError: Cannot find module 'react'\n".into());
+    let printed = text(&Done::Deployments(vec![failed]));
+    assert!(
+        printed.ends_with("failed    https://rev_3.test\n    Error: Cannot find module 'react'"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn shows_the_production_legend_only_when_something_is_in_production() {
+    let printed =
+        text(&Done::Deployments(vec![deployment("rev_1", "main", DeploymentStatus::Building, false)]));
+    assert!(!printed.contains("* production"), "{printed}");
+}
+
+#[test]
+fn prints_json_a_program_can_read_back() {
+    let printed = json(&Done::Project(project("shop")));
+    assert_eq!(serde_json::from_str::<ProjectView>(&printed).unwrap(), project("shop"));
+}
+
+#[test]
+fn writes_a_dotenv_file_quoting_only_what_needs_it() {
+    let values = EnvValues {
+        environment: "production".to_owned(),
+        values: [
+            ("DATABASE_URL", "postgres://u:p@db:5432/shop?sslmode=require"),
+            ("GREETING", "hello world"),
+            ("TRICKY", "say \"hi\"\nthen $HOME\\"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect(),
+    };
+    assert_eq!(
+        dotenv("shop", &values),
+        "# weft env pull shop --environment production\n\
+         DATABASE_URL=postgres://u:p@db:5432/shop?sslmode=require\n\
+         GREETING=\"hello world\"\n\
+         TRICKY=\"say \\\"hi\\\"\\nthen \\$HOME\\\\\""
+    );
+}

@@ -7,6 +7,7 @@ pub mod access;
 pub mod account;
 pub mod alias;
 pub mod autoscale;
+pub mod connect;
 pub mod cron;
 pub mod custom_domain;
 pub mod deploy_spec;
@@ -42,6 +43,7 @@ pub use access::{
 pub use account::{ApiToken, Caller, Member, SignedIn};
 pub use alias::{AliasError, ProductionAlias, RevisionStatus};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, still_valid};
+pub use connect::{Arch, ServerCheck, ServerConnection, ServerFacts, SshTarget, TargetError, check_server};
 pub use cron::{CronError, CronSchedule};
 pub use custom_domain::{CustomDomain, DomainError};
 pub use deploy_spec::{

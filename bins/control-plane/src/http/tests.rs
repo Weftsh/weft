@@ -30,6 +30,8 @@ fn state() -> State {
         github_webhook_secret: None,
         public_url: "http://cp.weft.test".to_owned(),
         github_app: None,
+        releases_url: "https://releases.weft.test".to_owned(),
+        release_version: "0.1.0".to_owned(),
     };
     let stores = (
         MemoryProjects::default(),

@@ -218,6 +218,22 @@ pub enum EnvCommand {
 pub enum ServersCommand {
     /// List the servers whose agents have connected, and whether each is online
     List,
+    /// Connect a server over SSH: Weft makes it a key of its own and says how to add it
+    Connect {
+        /// The server's host name or IP address
+        host: String,
+        /// The user to connect as [default: root]
+        #[arg(long)]
+        user: Option<String>,
+        /// The SSH port [default: 22]
+        #[arg(long)]
+        port: Option<String>,
+    },
+    /// Print the script that installs Weft on a connected server, to pipe into a root shell there
+    InstallScript {
+        /// The server's id, from `weft servers connect`
+        id: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

@@ -41,7 +41,7 @@ pub use logs::{KEPT_LOG_LINES, LogLine, LogStore, LogStoreError, NewLogLine};
 pub use object_store::{ObjectStore, StoreError, StoreOperation};
 pub use projects::{ProjectStore, ProjectStoreError};
 pub use runtime::{ProcessSpec, ProcessStatus, Runtime, RuntimeError};
-pub use secrets::{MessageAuth, OpenError, Sealer, Tokens};
+pub use secrets::{MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, Tokens};
 pub use servers::{ServerStore, ServerStoreError};
 pub use signatures::{SignatureCheck, Signer};
 pub use source::{Source, SourceError};

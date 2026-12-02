@@ -309,6 +309,32 @@ pub const OPERATIONS: &[Operation] = &[
         inputs: &[LOGIN],
     },
     Operation {
+        id: "servers.connect",
+        method: Method::Post,
+        path: "/v1/servers",
+        cli: &["servers", "connect"],
+        mcp_tool: "connect_server",
+        summary: "Connect a server over SSH: Weft makes it a key of its own and says how to add it",
+        inputs: &[
+            Input { name: "host", summary: "The server's host name or IP address", required: true },
+            Input { name: "user", summary: "The user to connect as [default: root]", required: false },
+            Input { name: "port", summary: "The SSH port [default: 22]", required: false },
+        ],
+    },
+    Operation {
+        id: "servers.install_script",
+        method: Method::Get,
+        path: "/v1/servers/{id}/install-script",
+        cli: &["servers", "install-script"],
+        mcp_tool: "get_install_script",
+        summary: "The script that installs Weft on a connected server, to run there as root",
+        inputs: &[Input {
+            name: "id",
+            summary: "The server's id, from `weft servers connect`",
+            required: true,
+        }],
+    },
+    Operation {
         id: "servers.list",
         method: Method::Get,
         path: "/v1/servers",

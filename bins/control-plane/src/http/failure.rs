@@ -5,7 +5,8 @@ use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use weft_application::{
-    AccountError, BuildError, BypassError, DeployError, DomainsError, EnvVarError, LogsError, ProjectError,
+    AccountError, BuildError, BypassError, ConnectError, DeployError, DomainsError, EnvVarError, LogsError,
+    ProjectError,
 };
 use weft_contracts::{ApiError, ErrorCode};
 use weft_domain::AliasError;
@@ -23,6 +24,17 @@ impl Failure {
 impl From<JsonRejection> for Failure {
     fn from(rejection: JsonRejection) -> Self {
         Self::new(ErrorCode::InvalidInput, rejection.body_text())
+    }
+}
+
+impl From<ConnectError> for Failure {
+    fn from(error: ConnectError) -> Self {
+        let code = match &error {
+            ConnectError::InvalidTarget(_) => ErrorCode::InvalidInput,
+            ConnectError::NotFound(_) => ErrorCode::NotFound,
+            ConnectError::Unavailable(_) => ErrorCode::Unavailable,
+        };
+        Self::new(code, error.to_string())
     }
 }
 

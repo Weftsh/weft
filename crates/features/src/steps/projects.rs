@@ -35,6 +35,8 @@ async fn start_control_plane(world: &mut Weft, sign_in: bool) {
         github_webhook_secret: Some(WEBHOOK_SECRET.to_owned()),
         public_url: format!("http://{address}"),
         github_app: None,
+        releases_url: "https://releases.weft.test".to_owned(),
+        release_version: "0.1.0".to_owned(),
     };
     let stores = (
         MemoryProjects::default(),

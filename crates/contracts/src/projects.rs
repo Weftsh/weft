@@ -53,8 +53,45 @@ impl ProjectView {
 pub struct ServerView {
     pub id: String,
     pub agent_version: String,
-    /// `online`, or `offline` when its agent has not called for a minute.
+    /// `online`, `offline` when its agent has not called for a minute, or `not installed` for a server
+    /// connected over SSH whose agent has never called.
     pub status: String,
+    /// Where it is reached over SSH, for a server connected that way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
     pub first_seen: u64,
     pub last_seen: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectServer {
+    /// A host name or IP address.
+    pub host: String,
+    /// The user to connect as [default: root].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    /// The SSH port [default: 22].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<String>,
+}
+
+/// A server connected over SSH (decision 0016): the key to add to it, and how to install Weft on it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerConnected {
+    pub id: String,
+    /// `user@host:port`.
+    pub ssh: String,
+    /// The public half of the key made for this server, for its `authorized_keys`.
+    pub public_key: String,
+    /// The command that adds it, run from a machine that can reach the server already.
+    pub add_key: String,
+    /// The command that installs Weft on it.
+    pub install: String,
+}
+
+/// The script that installs Weft on one server; it holds the agent's token, so it is shown only to members.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstallScript {
+    pub id: String,
+    pub script: String,
 }

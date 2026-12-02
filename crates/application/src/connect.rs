@@ -1,0 +1,111 @@
+//! Connecting a server (decision 0016): a key of its own, sealed, and the script that installs Weft on it.
+
+use weft_domain::{ServerConnection, ServerId, SshTarget, TargetError};
+use weft_ports::{Clock, Ids, Sealer, ServerStore, ServerStoreError, SshKeys};
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ConnectError {
+    #[error("{0}")]
+    InvalidTarget(#[from] TargetError),
+    #[error("no server {0} was connected: connect it with `weft servers connect <host>`")]
+    NotFound(String),
+    #[error("servers are unavailable right now: {0}")]
+    Unavailable(String),
+}
+
+impl From<ServerStoreError> for ConnectError {
+    fn from(error: ServerStoreError) -> Self {
+        match error {
+            ServerStoreError::Unavailable(detail) => Self::Unavailable(detail),
+        }
+    }
+}
+
+/// What a sealed SSH key is bound to: it opens for this server alone.
+pub fn ssh_key_context(server: &ServerId) -> String {
+    format!("ssh-key/{server}")
+}
+
+#[derive(Debug)]
+pub struct Connect<'a, S, K: ?Sized, X: ?Sized, I: ?Sized, C: ?Sized> {
+    pub store: &'a S,
+    pub keys: &'a K,
+    pub sealer: &'a X,
+    pub ids: &'a I,
+    pub clock: &'a C,
+}
+
+impl<S: ServerStore, K: SshKeys + ?Sized, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized>
+    Connect<'_, S, K, X, I, C>
+{
+    /// Records a server at `host` and makes it a key of its own; the private half is sealed before it is kept.
+    pub async fn connect(
+        &self,
+        host: &str,
+        user: Option<&str>,
+        port: Option<&str>,
+    ) -> Result<ServerConnection, ConnectError> {
+        let target = SshTarget::parse(host, user, port)?;
+        let id =
+            ServerId::parse(&self.ids.next("srv")).map_err(|e| ConnectError::Unavailable(e.to_string()))?;
+        let pair = self.keys.generate(&format!("weft@{id}"));
+        let sealed_key = self.sealer.seal(&pair.private, &ssh_key_context(&id));
+        let connection = ServerConnection {
+            id,
+            target,
+            public_key: pair.public,
+            sealed_key,
+            created_at: self.clock.now(),
+        };
+        self.store.connect(connection.clone()).await?;
+        Ok(connection)
+    }
+
+    pub async fn connection(&self, id: &str) -> Result<ServerConnection, ConnectError> {
+        let server = ServerId::parse(id).map_err(|_| ConnectError::NotFound(id.to_owned()))?;
+        self.store.connection(&server).await?.ok_or_else(|| ConnectError::NotFound(id.to_owned()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use weft_adapter_fakes::{ManualClock, MemoryServers, SequentialIds, TestSealer, TestSshKeys};
+    use weft_testkit::block_on;
+
+    use super::*;
+
+    #[test]
+    fn keeps_the_private_half_sealed_for_that_server_alone() {
+        let (store, keys, sealer, ids, clock) = (
+            MemoryServers::default(),
+            TestSshKeys::default(),
+            TestSealer::default(),
+            SequentialIds::default(),
+            ManualClock::at(5),
+        );
+        let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
+        let first = block_on(connect.connect("203.0.113.10", Some("deploy"), None)).unwrap();
+        let second = block_on(connect.connect("203.0.113.11", None, Some("2222"))).unwrap();
+        assert_ne!(first.public_key, second.public_key);
+        assert!(first.public_key.ends_with(&format!("weft@{}", first.id)));
+        let private = sealer.open(&first.sealed_key, &ssh_key_context(&first.id)).unwrap();
+        assert!(private.starts_with("test-private-key-"));
+        assert!(sealer.open(&first.sealed_key, &ssh_key_context(&second.id)).is_err());
+        assert_eq!(block_on(connect.connection(first.id.as_str())), Ok(first));
+        assert!(matches!(block_on(connect.connection("srv_nope")), Err(ConnectError::NotFound(_))));
+    }
+
+    #[test]
+    fn refuses_a_host_that_is_not_one() {
+        let (store, keys, sealer, ids, clock) = (
+            MemoryServers::default(),
+            TestSshKeys::default(),
+            TestSealer::default(),
+            SequentialIds::default(),
+            ManualClock::at(5),
+        );
+        let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
+        let refused = block_on(connect.connect("a.example; reboot", None, None));
+        assert!(matches!(refused, Err(ConnectError::InvalidTarget(_))));
+    }
+}

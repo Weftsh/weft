@@ -10,10 +10,12 @@
 
 mod ed25519;
 mod hmac;
+mod ssh;
 mod tokens;
 
 pub use crate::ed25519::{Ed25519Check, Ed25519Signer};
 pub use crate::hmac::HmacSha256;
+pub use crate::ssh::Ed25519SshKeys;
 pub use crate::tokens::RandomTokens;
 
 use chacha20poly1305::aead::{Aead, AeadCore, KeyInit, OsRng, Payload};

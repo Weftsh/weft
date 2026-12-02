@@ -2,7 +2,7 @@
 
 use weft_contracts::{
     ApiError, DeploymentStatus, DeploymentView, EnvChanged, EnvList, EnvValues, ImportReport, LogLineView,
-    MemberList, ProjectView, ServerView,
+    MemberList, ProjectView, ServerConnected, ServerView,
 };
 
 use crate::Done;
@@ -44,6 +44,9 @@ pub(crate) fn text(done: &Done) -> String {
         Done::MemberAdded(added) => format!("{} is a member already.", added.login),
         Done::Members(list) => members(list),
         Done::Imported(report) => imported(report),
+        Done::ServerConnected(server) => connected(server),
+        // Only the script, so it can be piped into a shell on the server.
+        Done::InstallScript(install) => install.script.trim_end().to_owned(),
         Done::MemberRemoved(removed) if removed.removed => {
             format!("Removed {}: their tokens and sessions stop working now.", removed.login)
         }
@@ -111,6 +114,8 @@ pub(crate) fn json(done: &Done) -> String {
         Done::MemberAdded(added) => serde_json::to_string_pretty(added),
         Done::Members(list) => serde_json::to_string_pretty(list),
         Done::Imported(report) => serde_json::to_string_pretty(report),
+        Done::ServerConnected(server) => serde_json::to_string_pretty(server),
+        Done::InstallScript(install) => serde_json::to_string_pretty(install),
         Done::MemberRemoved(removed) => serde_json::to_string_pretty(removed),
         Done::EnvList(_, list) => serde_json::to_string_pretty(list),
         Done::EnvChanged(_, changed) => serde_json::to_string_pretty(changed),
@@ -181,6 +186,14 @@ fn details(project: &ProjectView) -> String {
     format!("  repo  {}\n  root  {root}\n  url   {}", project.repo, project.url)
 }
 
+fn connected(server: &ServerConnected) -> String {
+    format!(
+        "Connected {} ({}). Weft made it a key of its own; add the public half to the server:\n  {}\n\
+         Then install Weft on it, from this machine:\n  {}",
+        server.id, server.ssh, server.add_key, server.install
+    )
+}
+
 fn imported(report: &ImportReport) -> String {
     let name = &report.project.name;
     let how = if report.created { "a new project" } else { "the project it already had" };
@@ -219,8 +232,12 @@ fn table(projects: &[ProjectView]) -> String {
 fn servers(list: &[ServerView], now: u64) -> String {
     let id_width = list.iter().map(|s| s.id.len()).max().unwrap_or(0).max(2);
     let version_width = list.iter().map(|s| s.agent_version.len()).max().unwrap_or(0).max(5);
-    let mut lines =
-        vec![format!("{:<id_width$}  {:<version_width$}  {:<7}  LAST SEEN", "ID", "AGENT", "STATUS")];
+    let status_width = list.iter().map(|s| s.status.len()).max().unwrap_or(0).max(6);
+    // The host column appears once some server was connected over SSH.
+    let hosts = list.iter().any(|s| s.host.is_some());
+    let header =
+        format!("{:<id_width$}  {:<version_width$}  {:<status_width$}  LAST SEEN", "ID", "AGENT", "STATUS");
+    let mut lines = vec![if hosts { format!("{header}  HOST") } else { header }];
     lines.extend(list.iter().map(|s| {
         let ago = now.saturating_sub(s.last_seen) / 1000;
         let when = match ago {
@@ -228,7 +245,13 @@ fn servers(list: &[ServerView], now: u64) -> String {
             60..=3599 => format!("{}m ago", ago / 60),
             _ => format!("{}h ago", ago / 3600),
         };
-        format!("{:<id_width$}  {:<version_width$}  {:<7}  {when}", s.id, s.agent_version, s.status)
+        let host = s.host.as_deref().unwrap_or("");
+        format!(
+            "{:<id_width$}  {:<version_width$}  {:<status_width$}  {when:<9}  {host}",
+            s.id, s.agent_version, s.status
+        )
+        .trim_end()
+        .to_owned()
     }));
     lines.join("\n")
 }
@@ -263,131 +286,5 @@ fn deployments(list: &[DeploymentView]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn project(name: &str) -> ProjectView {
-        ProjectView {
-            id: format!("prj_{name}"),
-            name: name.to_owned(),
-            repo: format!("acme/{name}"),
-            root_directory: None,
-            url: format!("https://{name}.weft.test"),
-            created_at: 1,
-        }
-    }
-
-    #[test]
-    fn prints_a_created_project_with_its_url() {
-        assert_eq!(
-            text(&Done::Created(project("shop"))),
-            "Created shop\n  repo  acme/shop\n  root  (the repository's root)\n  url   https://shop.weft.test"
-        );
-    }
-
-    #[test]
-    fn lines_projects_up_in_columns() {
-        let printed = text(&Done::Projects(vec![project("shop"), project("blog-v2")]));
-        assert_eq!(
-            printed,
-            "NAME     REPO          URL\nshop     acme/shop     https://shop.weft.test\nblog-v2  acme/blog-v2  https://blog-v2.weft.test"
-        );
-    }
-
-    #[test]
-    fn says_what_to_do_when_there_are_no_projects() {
-        assert!(text(&Done::Projects(vec![])).contains("weft projects create"));
-    }
-
-    fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool) -> DeploymentView {
-        DeploymentView {
-            id: id.to_owned(),
-            branch: branch.to_owned(),
-            commit: None,
-            status,
-            error: None,
-            warnings: Vec::new(),
-            production,
-            url: format!("https://{id}.test"),
-            created_at: 1,
-        }
-    }
-
-    #[test]
-    fn marks_the_deployment_production_serves() {
-        let printed = text(&Done::Deployments(vec![
-            deployment("rev_2", "feature/x", DeploymentStatus::Building, false),
-            deployment("rev_1", "main", DeploymentStatus::Ready, true),
-        ]));
-        assert_eq!(
-            printed,
-            "  ID     BRANCH     STATUS    URL\n  rev_2  feature/x  building  https://rev_2.test\n* rev_1  main       ready     https://rev_1.test\n* production"
-        );
-    }
-
-    #[test]
-    fn shows_each_server_with_how_long_ago_it_called() {
-        let server = |id: &str, status: &str, last_seen: u64| ServerView {
-            id: id.to_owned(),
-            agent_version: "0.1.0".to_owned(),
-            status: status.to_owned(),
-            first_seen: 0,
-            last_seen,
-        };
-        let printed = text(&Done::Servers(
-            vec![server("srv_1", "online", 95_000), server("srv_2", "offline", 0)],
-            100_000,
-        ));
-        assert_eq!(
-            printed,
-            "ID     AGENT  STATUS   LAST SEEN\nsrv_1  0.1.0  online   5s ago\nsrv_2  0.1.0  offline  1m ago"
-        );
-    }
-
-    #[test]
-    fn says_why_a_deployment_failed_under_it() {
-        let mut failed = deployment("rev_3", "main", DeploymentStatus::Failed, false);
-        failed.error =
-            Some("`npm run build` exited with 1:\n> next build\nError: Cannot find module 'react'\n".into());
-        let printed = text(&Done::Deployments(vec![failed]));
-        assert!(
-            printed.ends_with("failed    https://rev_3.test\n    Error: Cannot find module 'react'"),
-            "{printed}"
-        );
-    }
-
-    #[test]
-    fn shows_the_production_legend_only_when_something_is_in_production() {
-        let printed =
-            text(&Done::Deployments(vec![deployment("rev_1", "main", DeploymentStatus::Building, false)]));
-        assert!(!printed.contains("* production"), "{printed}");
-    }
-
-    #[test]
-    fn prints_json_a_program_can_read_back() {
-        let printed = json(&Done::Project(project("shop")));
-        assert_eq!(serde_json::from_str::<ProjectView>(&printed).unwrap(), project("shop"));
-    }
-
-    #[test]
-    fn writes_a_dotenv_file_quoting_only_what_needs_it() {
-        let values = EnvValues {
-            environment: "production".to_owned(),
-            values: [
-                ("DATABASE_URL", "postgres://u:p@db:5432/shop?sslmode=require"),
-                ("GREETING", "hello world"),
-                ("TRICKY", "say \"hi\"\nthen $HOME\\"),
-            ]
-            .into_iter()
-            .map(|(k, v)| (k.to_owned(), v.to_owned()))
-            .collect(),
-        };
-        assert_eq!(
-            dotenv("shop", &values),
-            "# weft env pull shop --environment production\n\
-             DATABASE_URL=postgres://u:p@db:5432/shop?sslmode=require\n\
-             GREETING=\"hello world\"\n\
-             TRICKY=\"say \\\"hi\\\"\\nthen \\$HOME\\\\\""
-        );
-    }
-}
+#[path = "output_tests.rs"]
+mod tests;

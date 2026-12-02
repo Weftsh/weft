@@ -38,3 +38,27 @@ pub trait Tokens: Send + Sync {
 
     fn digest(&self, token: &str) -> String;
 }
+
+/// A key pair made for one server: the public half for its `authorized_keys`, the private half for the
+/// control plane alone, which seals it before keeping it (decision 0016).
+#[derive(Clone, PartialEq, Eq)]
+pub struct SshKeyPair {
+    /// OpenSSH's one-line form: `ssh-ed25519 AAAA… <comment>`.
+    pub public: String,
+    /// The private half, as the matching `RemoteShell` adapter reads it. Never shown.
+    pub private: String,
+}
+
+impl std::fmt::Debug for SshKeyPair {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SshKeyPair").field("public", &self.public).finish_non_exhaustive()
+    }
+}
+
+/// Makes SSH key pairs.
+///
+/// - Every pair is new: no two `generate` calls give the same key.
+/// - `public` is one line OpenSSH reads in `authorized_keys`, ending with `comment`.
+pub trait SshKeys: Send + Sync {
+    fn generate(&self, comment: &str) -> SshKeyPair;
+}

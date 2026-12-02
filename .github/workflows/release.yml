@@ -1,0 +1,40 @@
+# Builds the agent and router for Linux servers and attaches them to a GitHub release, where the install
+# script fetches them (decision 0016). Started by hand, as the CI budget asks of anything heavy: Actions,
+# Release, Run workflow, with the version to tag. Static musl binaries for x86-64 and arm64.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The version, such as 0.1.0: tagged v<version>"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        target: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: The toolchain pinned in rust-toolchain.toml, for the target
+        run: rustup show active-toolchain && rustup target add ${{ matrix.target }}
+      - uses: taiki-e/setup-cross-toolchain-action@v1
+        with:
+          target: ${{ matrix.target }}
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }} -p weft-agent -p weft-router
+      - name: Package
+        run: |
+          dir="target/${{ matrix.target }}/release"
+          tar -czf "weft-${{ inputs.version }}-${{ matrix.target }}.tar.gz" -C "$dir" weft-agent weft-router
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}
+          target_commitish: ${{ github.sha }}
+          files: weft-${{ inputs.version }}-${{ matrix.target }}.tar.gz

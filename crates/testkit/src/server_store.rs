@@ -1,6 +1,6 @@
 //! The `ServerStore` contract: `weft_testkit::server_store_contract!((store, guard))`.
 
-use weft_domain::{ServerId, Timestamp};
+use weft_domain::{ServerConnection, ServerId, SshTarget, Timestamp};
 use weft_ports::ServerStore;
 
 fn server(id: &str) -> ServerId {
@@ -30,6 +30,25 @@ pub async fn lists_servers_by_id(store: &impl ServerStore) {
     assert_eq!(ids, ["srv_a", "srv_b", "srv_c"]);
 }
 
+fn connection(id: &str, host: &str) -> ServerConnection {
+    ServerConnection {
+        id: server(id),
+        target: SshTarget::parse(host, Some("deploy"), Some("2222")).unwrap(),
+        public_key: format!("ssh-ed25519 AAAA weft@{id}"),
+        sealed_key: vec![1, 2, 3, 255],
+        created_at: Timestamp::from_millis(7),
+    }
+}
+
+pub async fn keeps_connections_until_asked_for(store: &impl ServerStore) {
+    store.connect(connection("srv_b", "b.example")).await.unwrap();
+    store.connect(connection("srv_a", "203.0.113.10")).await.unwrap();
+    let ids: Vec<String> = store.connections().await.unwrap().iter().map(|c| c.id.to_string()).collect();
+    assert_eq!(ids, ["srv_a", "srv_b"]);
+    assert_eq!(store.connection(&server("srv_b")).await.unwrap(), Some(connection("srv_b", "b.example")));
+    assert_eq!(store.connection(&server("srv_c")).await.unwrap(), None);
+}
+
 #[macro_export]
 macro_rules! server_store_contract {
     (async $make:expr, $run:path) => {
@@ -38,7 +57,8 @@ macro_rules! server_store_contract {
             use super::*;
             $crate::__contract_cases!(server_store; async $make, $run; adds_a_new_server_on_its_first_call,
                 keeps_the_first_contact_and_updates_the_rest,
-                lists_servers_by_id);
+                lists_servers_by_id,
+                keeps_connections_until_asked_for);
         }
     };
     ($make:expr) => {
@@ -47,7 +67,8 @@ macro_rules! server_store_contract {
             use super::*;
             $crate::__contract_cases!(server_store; sync $make; adds_a_new_server_on_its_first_call,
                 keeps_the_first_contact_and_updates_the_rest,
-                lists_servers_by_id);
+                lists_servers_by_id,
+                keeps_connections_until_asked_for);
         }
     };
 }

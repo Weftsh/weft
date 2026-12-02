@@ -2,21 +2,21 @@
 
 use std::sync::Arc;
 
-use weft_adapter_crypto::{Ed25519Signer, RandomTokens};
+use weft_adapter_crypto::{Ed25519Signer, Ed25519SshKeys, RandomTokens};
 use weft_adapter_fakes::{
     MemoryAccounts, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs,
     MemoryProjects, MemoryServers,
 };
 use weft_adapter_postgres::PgStores;
 use weft_application::{
-    Accounts, BuildPolicy, Builds, Bypass, Deployments, Domains as CustomDomains, EnvVars, Logs, Projects,
-    Servers,
+    Accounts, BuildPolicy, Builds, Bypass, Connect, Deployments, Domains as CustomDomains, EnvVars, Logs,
+    Projects, Servers,
 };
 use weft_contracts::Domains;
 use weft_domain::TeamId;
 use weft_ports::{
     AccountStore, BypassStore, Clock, DeploymentStore, DomainStore, EnvStore, GitHubSignIn, Ids, Importer,
-    JobQueue, LogStore, MessageAuth, ProjectStore, Sealer, ServerStore, Signer, Tokens,
+    JobQueue, LogStore, MessageAuth, ProjectStore, Sealer, ServerStore, Signer, SshKeys, Tokens,
 };
 
 use crate::config::Config;
@@ -107,6 +107,11 @@ pub struct AppState<S: Stores> {
     pub signer: Arc<dyn Signer>,
     /// Reads projects from Vercel to move them here (decision 0015); `None` turns importing off.
     pub importer: Option<Arc<dyn ImportFrom>>,
+    /// Makes each connected server a key of its own (decision 0016).
+    pub ssh_keys: Arc<dyn SshKeys>,
+    /// Where servers download the agent and router, and which release.
+    pub releases_url: String,
+    pub release_version: String,
     /// Where browsers reach this control plane, without a trailing slash.
     pub public_url: String,
     pub ids: Arc<dyn Ids>,
@@ -146,6 +151,9 @@ impl<S: Stores> AppState<S> {
             github: None,
             signer: Arc::new(Ed25519Signer::ephemeral()),
             importer: None,
+            ssh_keys: Arc::new(Ed25519SshKeys),
+            releases_url: config.releases_url.clone(),
+            release_version: config.release_version.clone(),
             public_url: config.public_url.clone(),
             ids: Arc::new(ids),
             clock: Arc::new(clock),
@@ -222,6 +230,16 @@ impl<S: Stores> AppState<S> {
         Logs { store: &self.logs }
     }
 
+    pub fn connect(&self) -> Connect<'_, S::Servers, dyn SshKeys, dyn Sealer, dyn Ids, dyn Clock> {
+        Connect {
+            store: &self.servers,
+            keys: &*self.ssh_keys,
+            sealer: &*self.sealer,
+            ids: &*self.ids,
+            clock: &*self.clock,
+        }
+    }
+
     pub fn servers(&self) -> Servers<'_, S::Servers, dyn Clock> {
         Servers { store: &self.servers, clock: &*self.clock }
     }
@@ -256,6 +274,9 @@ impl<S: Stores> Clone for AppState<S> {
             github: self.github.clone(),
             signer: Arc::clone(&self.signer),
             importer: self.importer.clone(),
+            ssh_keys: Arc::clone(&self.ssh_keys),
+            releases_url: self.releases_url.clone(),
+            release_version: self.release_version.clone(),
             public_url: self.public_url.clone(),
             ids: Arc::clone(&self.ids),
             clock: Arc::clone(&self.clock),

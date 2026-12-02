@@ -30,6 +30,10 @@ pub struct Config {
     /// The GitHub OAuth app people sign in with (`WEFT_GITHUB_CLIENT_ID` and `WEFT_GITHUB_CLIENT_SECRET`);
     /// without one, sign-in is off and only the operator's token works.
     pub github_app: Option<GitHubApp>,
+    /// Where servers download Weft's agent and router (`WEFT_RELEASES_URL`), and which release
+    /// (`WEFT_RELEASE_VERSION`, this control plane's own by default) (decision 0016).
+    pub releases_url: String,
+    pub release_version: String,
 }
 
 /// A GitHub OAuth app's credentials.
@@ -133,6 +137,12 @@ impl Config {
             github_webhook_secret,
             public_url,
             github_app,
+            releases_url: get("WEFT_RELEASES_URL")
+                .filter(|u| !u.is_empty())
+                .unwrap_or_else(|| "https://github.com/weftsh/weft/releases/download".to_owned()),
+            release_version: get("WEFT_RELEASE_VERSION")
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
         })
     }
 }

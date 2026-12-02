@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use weft_domain::{ServerId, ServerRecord, Timestamp};
+use weft_domain::{ServerConnection, ServerId, ServerRecord, Timestamp};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ServerStoreError {
@@ -15,6 +15,8 @@ pub enum ServerStoreError {
 /// - `seen` records an agent's call: a new server is added, a known one gets its version and last contact
 ///   updated (its first contact is kept).
 /// - `list` returns every server, sorted by id.
+/// - `connect` keeps a server connected over SSH but not installed yet (decision 0016); `connections`
+///   lists them by id, and `connection` finds one.
 pub trait ServerStore: Send + Sync {
     fn seen(
         &self,
@@ -24,4 +26,16 @@ pub trait ServerStore: Send + Sync {
     ) -> impl Future<Output = Result<(), ServerStoreError>> + Send;
 
     fn list(&self) -> impl Future<Output = Result<Vec<ServerRecord>, ServerStoreError>> + Send;
+
+    fn connect(
+        &self,
+        connection: ServerConnection,
+    ) -> impl Future<Output = Result<(), ServerStoreError>> + Send;
+
+    fn connections(&self) -> impl Future<Output = Result<Vec<ServerConnection>, ServerStoreError>> + Send;
+
+    fn connection(
+        &self,
+        server: &ServerId,
+    ) -> impl Future<Output = Result<Option<ServerConnection>, ServerStoreError>> + Send;
 }

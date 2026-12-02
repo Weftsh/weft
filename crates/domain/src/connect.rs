@@ -1,0 +1,230 @@
+//! Connecting a server over SSH, once (decision 0016): where to reach it, the key it was given, and what it
+//! must be before anything is installed on it.
+
+use crate::ids::ServerId;
+use crate::time::Timestamp;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TargetError {
+    #[error("`{0}` is not a host name or IP address")]
+    Host(String),
+    #[error("`{0}` is not a user name a server would have")]
+    User(String),
+    #[error("`{0}` is not a port: 1 to 65535")]
+    Port(String),
+}
+
+/// Where to reach a server over SSH.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SshTarget {
+    pub host: String,
+    pub user: String,
+    pub port: u16,
+}
+
+impl SshTarget {
+    /// `host` (a name or an IPv4 or IPv6 address), `user` (`root` when absent) and `port` (22 when absent).
+    pub fn parse(host: &str, user: Option<&str>, port: Option<&str>) -> Result<Self, TargetError> {
+        let host = host.trim().trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+        let host_ok = (1..=253).contains(&host.len())
+            && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
+            && !host.starts_with(['-', '.'])
+            && !host.ends_with(['-', '.']);
+        if !host_ok {
+            return Err(TargetError::Host(host));
+        }
+        let user = user.map_or("root", str::trim).to_owned();
+        let user_ok = (1..=32).contains(&user.len())
+            && user.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
+            && user.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-'));
+        if !user_ok {
+            return Err(TargetError::User(user));
+        }
+        let port = match port.map(str::trim) {
+            None | Some("") => 22,
+            Some(text) => {
+                text.parse().ok().filter(|p| *p > 0).ok_or_else(|| TargetError::Port(text.to_owned()))?
+            }
+        };
+        Ok(Self { host, user, port })
+    }
+}
+
+/// A server connected but not yet installed: where it is and the key made for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerConnection {
+    pub id: ServerId,
+    pub target: SshTarget,
+    /// The public half, in OpenSSH's form (`ssh-ed25519 AAAA… weft@srv_…`), for `authorized_keys`.
+    pub public_key: String,
+    /// The private half, sealed: it never leaves the control plane in the clear.
+    pub sealed_key: Vec<u8>,
+    pub created_at: Timestamp,
+}
+
+/// What a server's processor is, as Weft's releases name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arch {
+    X86_64,
+    Aarch64,
+}
+
+impl Arch {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::X86_64 => "x86_64",
+            Self::Aarch64 => "aarch64",
+        }
+    }
+}
+
+/// What a server said about itself before anything was installed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerFacts {
+    /// `uname -m`.
+    pub machine: String,
+    /// `/etc/os-release`.
+    pub os_release: String,
+    pub systemd: bool,
+    /// Root, or passwordless sudo.
+    pub can_be_root: bool,
+    pub memory_kib: Option<u64>,
+}
+
+/// A server fit to install on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerCheck {
+    pub arch: Arch,
+    /// As the system names itself: `Ubuntu 24.04 LTS`.
+    pub system: String,
+    pub warnings: Vec<String>,
+}
+
+fn field<'a>(os_release: &'a str, key: &str) -> Option<&'a str> {
+    os_release
+        .lines()
+        .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+        .map(|v| v.trim().trim_matches('"'))
+}
+
+/// Whether `version` (`22.04`, `12`) is at least `major.minor`.
+fn at_least(version: &str, major: u32, minor: u32) -> bool {
+    let mut parts = version.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+    let found = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    found >= (major, minor)
+}
+
+/// The check before an install (decision 0016): every problem, each with exactly what to do about it.
+pub fn check_server(facts: &ServerFacts) -> Result<ServerCheck, Vec<String>> {
+    let mut problems = Vec::new();
+    let arch = match facts.machine.trim() {
+        "x86_64" | "amd64" => Some(Arch::X86_64),
+        "aarch64" | "arm64" => Some(Arch::Aarch64),
+        other => {
+            problems.push(format!("the processor is {other}: Weft runs on x86-64 and arm64 servers"));
+            None
+        }
+    };
+    let id = field(&facts.os_release, "ID").unwrap_or("unknown");
+    let version = field(&facts.os_release, "VERSION_ID").unwrap_or("");
+    let system = field(&facts.os_release, "PRETTY_NAME").unwrap_or(id).to_owned();
+    let supported = match id {
+        "ubuntu" => at_least(version, 22, 4),
+        "debian" => at_least(version, 12, 0),
+        _ => false,
+    };
+    if !supported {
+        problems.push(format!(
+            "the system is {system}: Weft supports Ubuntu 22.04 or later and Debian 12 or later first; reinstall the \
+             server with one of them"
+        ));
+    }
+    if !facts.systemd {
+        problems.push("systemd is not running: Weft's agent and router run as systemd services".to_owned());
+    }
+    if !facts.can_be_root {
+        problems.push(
+            "the user is not root and cannot use sudo without a password: connect as root, or allow it with a line \
+             such as `deploy ALL=(ALL) NOPASSWD:ALL` in /etc/sudoers.d/weft"
+                .to_owned(),
+        );
+    }
+    let mut warnings = Vec::new();
+    if facts.memory_kib.is_some_and(|kib| kib < 1024 * 1024) {
+        warnings.push("the server has less than 1 GiB of memory: builds may run out of it".to_owned());
+    }
+    match arch {
+        Some(arch) if problems.is_empty() => Ok(ServerCheck { arch, system, warnings }),
+        _ => Err(problems),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts(machine: &str, os_release: &str) -> ServerFacts {
+        ServerFacts {
+            machine: machine.to_owned(),
+            os_release: os_release.to_owned(),
+            systemd: true,
+            can_be_root: true,
+            memory_kib: Some(2 * 1024 * 1024),
+        }
+    }
+
+    const UBUNTU: &str =
+        "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n";
+
+    #[test]
+    fn reads_a_target_as_ssh_would() {
+        let target = SshTarget::parse(" Server.Example.com ", Some("deploy"), Some("2222")).unwrap();
+        assert_eq!(
+            (target.host.as_str(), target.user.as_str(), target.port),
+            ("server.example.com", "deploy", 2222)
+        );
+        let defaults = SshTarget::parse("[2001:db8::1]", None, None).unwrap();
+        assert_eq!(
+            (defaults.host.as_str(), defaults.user.as_str(), defaults.port),
+            ("2001:db8::1", "root", 22)
+        );
+        for (host, user, port) in [
+            ("evil.example; rm -rf /", None, None),
+            ("-oProxyCommand=x", None, None),
+            ("a.example", Some("Root"), None),
+            ("a.example", Some("x y"), None),
+            ("a.example", None, Some("0")),
+            ("a.example", None, Some("70000")),
+        ] {
+            assert!(SshTarget::parse(host, user, port).is_err(), "{host} {user:?} {port:?}");
+        }
+    }
+
+    #[test]
+    fn passes_a_supported_server() {
+        let check = check_server(&facts("x86_64", UBUNTU)).unwrap();
+        assert_eq!((check.arch, check.system.as_str()), (Arch::X86_64, "Ubuntu 24.04.1 LTS"));
+        assert!(check.warnings.is_empty());
+        let debian = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nVERSION_ID=\"12\"\nID=debian\n";
+        assert_eq!(check_server(&facts("aarch64", debian)).unwrap().arch, Arch::Aarch64);
+    }
+
+    #[test]
+    fn names_every_problem_with_what_to_do() {
+        let old = "PRETTY_NAME=\"Ubuntu 20.04.6 LTS\"\nVERSION_ID=\"20.04\"\nID=ubuntu\n";
+        let mut bad = facts("armv7l", old);
+        bad.systemd = false;
+        bad.can_be_root = false;
+        let problems = check_server(&bad).unwrap_err();
+        assert_eq!(problems.len(), 4, "{problems:?}");
+        assert!(problems[1].contains("Ubuntu 20.04.6 LTS") && problems[1].contains("22.04 or later"));
+        assert!(problems[3].contains("NOPASSWD"));
+    }
+
+    #[test]
+    fn warns_of_little_memory_without_refusing() {
+        let mut small = facts("x86_64", UBUNTU);
+        small.memory_kib = Some(512 * 1024);
+        assert_eq!(check_server(&small).unwrap().warnings.len(), 1);
+    }
+}

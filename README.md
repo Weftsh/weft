@@ -50,6 +50,13 @@ cargo run -p weft-cli -- deploy hello
 curl -H "Host: hello.weft.localhost" http://127.0.0.1:8080/        # the build, with its own redirects and headers
 ```
 
+To connect a real server, `cargo run -p weft-cli -- servers connect <host> [--user deploy]` makes it an SSH key
+of its own (the private half sealed, never shown) and prints the line that adds the public half to the server,
+then the line that installs Weft on it: `weft servers install-script <id> | ssh root@<host> bash`. The script
+installs the agent and router as systemd services (the router on port 80) and the agent dials out; Ubuntu
+22.04+ and Debian 12+ on x86-64 or arm64 for now (decision 0016). It downloads a release, which the hand-started
+Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` to use your own builds.
+
 To deploy on every push, set `WEFT_GITHUB_WEBHOOK_SECRET` on the control plane and add a webhook to the
 repository on GitHub: payload URL `https://<control plane>/v1/webhooks/github`, content type
 `application/json`, the same secret, the push event. Each pushed branch deploys at its commit: main goes

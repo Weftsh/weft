@@ -1,10 +1,32 @@
-use weft_domain::{ServerId, ServerRecord, Timestamp};
+use weft_domain::{ServerConnection, ServerId, ServerRecord, SshTarget, Timestamp};
 use weft_ports::{ServerStore, ServerStoreError};
 
 use crate::{PgStores, corrupt, millis, timestamp};
 
 fn unavailable(error: impl std::fmt::Display) -> ServerStoreError {
     ServerStoreError::Unavailable(error.to_string())
+}
+
+/// The columns a connection is read from, as a macro so every query stays a literal `concat!` builds.
+macro_rules! connection_columns {
+    () => {
+        "id, host, ssh_user, port, public_key, sealed_key, created_at"
+    };
+}
+
+type ConnectionRow = (String, String, String, i32, String, Vec<u8>, i64);
+
+fn connection(
+    (id, host, user, port, public_key, sealed_key, created_at): ConnectionRow,
+) -> Result<ServerConnection, ServerStoreError> {
+    let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("server_connections", e));
+    Ok(ServerConnection {
+        id: ServerId::parse(&id).map_err(|e| bad(&e))?,
+        target: SshTarget::parse(&host, Some(&user), Some(&port.to_string())).map_err(|e| bad(&e))?,
+        public_key,
+        sealed_key,
+        created_at: timestamp(created_at),
+    })
 }
 
 impl ServerStore for PgStores {
@@ -43,5 +65,46 @@ impl ServerStore for PgStores {
                 })
             })
             .collect()
+    }
+
+    async fn connect(&self, connection: ServerConnection) -> Result<(), ServerStoreError> {
+        sqlx::query(concat!(
+            "INSERT INTO server_connections (",
+            connection_columns!(),
+            ") VALUES ($1, $2, $3, $4, $5, $6, $7)"
+        ))
+        .bind(connection.id.as_str())
+        .bind(&connection.target.host)
+        .bind(&connection.target.user)
+        .bind(i32::from(connection.target.port))
+        .bind(&connection.public_key)
+        .bind(&connection.sealed_key)
+        .bind(millis(connection.created_at))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn connections(&self) -> Result<Vec<ServerConnection>, ServerStoreError> {
+        let rows: Vec<ConnectionRow> =
+            sqlx::query_as(concat!("SELECT ", connection_columns!(), " FROM server_connections ORDER BY id"))
+                .fetch_all(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        rows.into_iter().map(connection).collect()
+    }
+
+    async fn connection(&self, server: &ServerId) -> Result<Option<ServerConnection>, ServerStoreError> {
+        let row: Option<ConnectionRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            connection_columns!(),
+            " FROM server_connections WHERE id = $1"
+        ))
+        .bind(server.as_str())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        row.map(connection).transpose()
     }
 }

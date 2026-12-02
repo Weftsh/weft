@@ -6,6 +6,7 @@ pub(crate) mod apps;
 mod builds;
 mod bypass;
 mod config;
+mod connect;
 mod crons;
 mod deployments;
 mod domains;
