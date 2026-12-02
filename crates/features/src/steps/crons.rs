@@ -10,10 +10,13 @@ use weft_ports::Clock;
 
 use crate::world::Weft;
 
-/// Appends `<path> <user agent> <authorization>` for each request, then answers 200.
+/// Appends `<path> <user agent> <authorization>` for each request, then answers 200; `/slow` waits two seconds
+/// and is not written down, so a scenario can hold requests open until the server runs more replicas. Every
+/// replica of a build writes to the same file.
 const SERVER: &str = r#"const fs = require("fs");
 require("http")
   .createServer((req, res) => {
+    if (req.url.startsWith("/slow")) return setTimeout(() => res.end("ok"), 2000);
     const line = [req.url, req.headers["user-agent"] || "-", req.headers["authorization"] || "-"].join("\t");
     fs.appendFileSync("calls.txt", line + "\n");
     res.end("ok");

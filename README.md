@@ -7,8 +7,9 @@ your own S3-compatible bucket (or local disk). Sign in with GitHub, connect a se
 Every branch gets a preview protected by GitHub sign-in. Idle apps freeze to storage and wake on the next
 request, so one small server holds many projects.
 
-> **Status: pre-alpha.** A deploy is built on your server and served by its router over plain HTTP. Not yet:
-> TLS, DNS, freeze and wake.
+> **Status: pre-alpha.** A deploy is built on your server and served by its router, over HTTPS with
+> certificates it gets itself. Idle previews freeze and wake, and apps get more replicas as traffic grows. Not
+> yet: managed DNS, containers, apps moving between servers.
 
 ## How it fits together
 
@@ -75,7 +76,14 @@ To let Weft create servers in your own cloud account instead (decision 0021):
 `provisioning` until its agent calls; `weft servers destroy <id>` removes it. Weft never runs more than the
 account's limit, and lists and removes only servers it made.
 
-A connected account is autoscaled (decision 0025): every half minute the control plane looks at the pool, and
+Scaling works at two levels. First, an app gets more replicas on its own server as traffic grows (decision
+0035). The router sends each request to the replica with the fewest in flight, and the agent runs enough
+replicas that none has more than eight at the busiest moment of the last ten seconds. It adds them at once, up
+to eight or what the server's memory fits, and removes them one a minute once traffic is calm. A deploy starts
+as many replicas as production runs, and the old ones leave only once the router has let go of them, so no
+request is dropped. Workers run once, and crons fire once, however many replicas there are.
+
+Second, a connected account is autoscaled (decision 0025): every half minute the control plane looks at the pool, and
 when apps set aside more than 80% of the memory on active servers, or a build waits for an app no server has
 room for, it adds a server there, within the limit. `weft activity` says what it did and why, with the
 figures, beside every change people made, under who made it (decision 0029). `weft clouds scaling hetzner dry-run` makes it only say what it would do (`off` leaves the account to

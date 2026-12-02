@@ -1,6 +1,6 @@
 [package]
 name = "weft-agent"
-description = "The agent on each customer server: dials out to the control plane, claims build jobs under leases and runs them (with a host for a build output's Node functions), keeps the routed apps' processes running, and freezes and wakes them as the router asks"
+description = "The agent on each customer server: dials out to the control plane, claims build jobs under leases and runs them (with a host for a build output's Node functions), keeps the routed apps' processes running, with as many replicas of each web process as the router's load report wants, replaced without dropping a request, and freezes and wakes them as the router asks"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

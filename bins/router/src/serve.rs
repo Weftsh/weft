@@ -17,6 +17,7 @@ use crate::files::{self, Site};
 use crate::https::Secure;
 use crate::images;
 use crate::lifecycle::Admission;
+use crate::load::Matched;
 use crate::output;
 use crate::preview;
 use crate::proxy::{self, plain as text};
@@ -34,7 +35,7 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
     if let Some(answered) = tls_first(&state, &request, &host) {
         return answered;
     }
-    let Some(route) = state.route_for(&host) else {
+    let Some((route, matched)) = state.match_route(&host) else {
         return text(StatusCode::NOT_FOUND, &format!("No app is deployed at {host}."));
     };
     let set_cookies = match preview::gate(&state, &route, &method, &uri, request.headers()) {
@@ -61,7 +62,15 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
         return images::answer(&state, &route, settings, site.as_ref(), &uri, request.headers()).await;
     }
     let secure = request.extensions().get::<Secure>().is_some();
-    let target = Target { state: &state, route: &route, site: site.as_ref(), app, host: &host, secure };
+    let target = Target {
+        state: &state,
+        route: &route,
+        matched: &matched,
+        site: site.as_ref(),
+        app,
+        host: &host,
+        secure,
+    };
     let (mut response, headers) = match &compiled.output {
         Some(routes) => output::answer(&target, routes, request).await,
         None => routed(&target, &compiled, request).await,
@@ -136,6 +145,8 @@ fn finish(response: &mut Response, headers: Vec<(String, String)>, set_cookies: 
 pub(crate) struct Target<'a> {
     state: &'a RouterState,
     route: &'a HostRoute,
+    /// The request, counted as matched to the route's app until it is sent to a replica.
+    matched: &'a Matched,
     /// The build's files; none for an app without an output directory, whose checkout is its source.
     pub(crate) site: Option<&'a Site>,
     pub(crate) app: bool,
@@ -180,7 +191,8 @@ impl Target<'_> {
                 }
             }
         };
-        let Some(upstream) = self.state.upstream_for(self.route) else {
+        // The replica with the fewest requests in flight, held as busy until the answer has been sent.
+        let Some((upstream, at_replica)) = self.state.send_to_replica(self.route, self.matched) else {
             let mut starting =
                 text(StatusCode::SERVICE_UNAVAILABLE, "This app is starting: try again in a moment.");
             starting.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("2"));
@@ -197,15 +209,12 @@ impl Target<'_> {
             request,
         )
         .await;
-        match in_flight {
-            None => answer,
-            Some(guard) => answer.map(|body| {
-                Body::new(body.map_frame(move |frame| {
-                    let _in_flight = &guard;
-                    frame
-                }))
-            }),
-        }
+        answer.map(|body| {
+            Body::new(body.map_frame(move |frame| {
+                let _held = (&in_flight, &at_replica);
+                frame
+            }))
+        })
     }
 }
 

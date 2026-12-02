@@ -22,21 +22,34 @@ fn running(ids: &[&str]) -> Vec<(String, ProcessStatus)> {
 fn wants_every_service_of_every_routed_revision_once() {
     let app = spec(&[("web", ServiceKind::Web), ("worker", ServiceKind::Worker)]);
     let site = spec(&[]);
-    let wanted = wanted_processes([
-        ("prj_1", "rev_2", &app),
-        ("prj_1", "rev_2", &app),
-        ("prj_2", "rev_9", &site),
-        ("prj_1", "rev_1", &app),
-    ]);
+    let wanted = wanted_processes(
+        [
+            ("prj_1", "rev_2", &app),
+            ("prj_1", "rev_2", &app),
+            ("prj_2", "rev_9", &site),
+            ("prj_1", "rev_1", &app),
+        ],
+        |_, _| 1,
+    );
     let ids: Vec<&str> = wanted.iter().map(|w| w.id.as_str()).collect();
     assert_eq!(ids, ["prj_1.rev_1.web", "prj_1.rev_1.worker", "prj_1.rev_2.web", "prj_1.rev_2.worker"]);
     assert!(wanted[0].is_web() && !wanted[1].is_web());
 }
 
 #[test]
+fn runs_as_many_replicas_of_the_web_service_as_asked_and_one_of_every_worker() {
+    let app = spec(&[("web", ServiceKind::Web), ("worker", ServiceKind::Worker)]);
+    let wanted = wanted_processes([("prj_1", "rev_2", &app)], |_, _| 3);
+    let ids: Vec<&str> = wanted.iter().map(|w| w.id.as_str()).collect();
+    assert_eq!(ids, ["prj_1.rev_2.web", "prj_1.rev_2.web-2", "prj_1.rev_2.web-3", "prj_1.rev_2.worker"]);
+    let none = wanted_processes([("prj_1", "rev_2", &app)], |_, _| 0);
+    assert_eq!(none.len(), 2, "a routed app always runs one replica");
+}
+
+#[test]
 fn starts_what_is_missing_or_exited_and_stops_what_nothing_routes_to() {
     let app = spec(&[("web", ServiceKind::Web)]);
-    let wanted = wanted_processes([("prj_1", "rev_2", &app), ("prj_2", "rev_5", &app)]);
+    let wanted = wanted_processes([("prj_1", "rev_2", &app), ("prj_2", "rev_5", &app)], |_, _| 1);
     let mut actual = running(&["prj_1.rev_1.web", "prj_2.rev_5.web"]);
     actual.push((
         "prj_3.rev_7.web".to_owned(),
@@ -56,7 +69,7 @@ fn starts_what_is_missing_or_exited_and_stops_what_nothing_routes_to() {
 #[test]
 fn changes_nothing_when_the_server_already_runs_what_is_wanted() {
     let app = spec(&[("web", ServiceKind::Web)]);
-    let wanted = wanted_processes([("prj_1", "rev_2", &app)]);
+    let wanted = wanted_processes([("prj_1", "rev_2", &app)], |_, _| 1);
     assert_eq!(plan_processes(&wanted, &running(&["prj_1.rev_2.web"])), ProcessPlan::default());
 }
 
@@ -84,7 +97,7 @@ proptest! {
                 (format!("prj_{p}"), format!("rev_{r}"), spec(&services))
             })
             .collect();
-        let wanted = wanted_processes(specs.iter().map(|(p, r, s)| (p.as_str(), r.as_str(), s)));
+        let wanted = wanted_processes(specs.iter().map(|(p, r, s)| (p.as_str(), r.as_str(), s)), |_, _| 1);
         let actual: Vec<(String, ProcessStatus)> = before
             .iter()
             .map(|(id, up)| {

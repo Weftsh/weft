@@ -1,0 +1,248 @@
+//! Replicas of each app's web process on this server (decision 0035), as `specs/tla/Replicas.tla` holds them:
+//! how many, from the load the router reports (`<data>/load.json`); and how one leaves without dropping a
+//! request: unpublished first, then stopped once the router reports a generation of the upstreams without it
+//! and nothing in flight there (or after `DRAIN_LIMIT`). One of a revision production or a preview serves is
+//! retired only while another healthy one of that revision is loaded by the router: never the last. One of a
+//! revision nothing routes to any more stays published until the router says it has let go of it too: its
+//! table no longer names it, and no request matched to it is still on its way.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use weft_contracts::{RouteEnvironment, RouterLoad, RoutingTable, Upstreams};
+use weft_domain::{EnvTarget, Need, Timestamp, fewer_would_do, replicas_for};
+
+use super::Apps;
+
+/// How long a replica being retired may keep requests in flight before it is stopped all the same.
+const DRAIN_LIMIT: Duration = Duration::from_secs(30);
+/// A load report older than this is not believed: the router may be down, and nothing is scaled on it.
+const FRESH_LOAD: Duration = Duration::from_secs(15);
+
+/// How many replicas an app runs, and since when fewer would have done.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ReplicaState {
+    pub(crate) count: u32,
+    /// When load fell low enough for one fewer, in milliseconds since the epoch.
+    #[serde(default)]
+    pub(crate) calm_since: Option<u64>,
+    /// The load wanted more replicas than this server's memory fits.
+    #[serde(default)]
+    pub(crate) short_of_room: bool,
+}
+
+/// A replica unpublished and on its way out.
+#[derive(Debug, Clone)]
+pub(crate) struct Retiring {
+    address: String,
+    /// The generation of the upstreams written without it.
+    generation: u64,
+    since: Timestamp,
+}
+
+impl Apps {
+    /// The router's newest report, unless it is missing or stale.
+    pub(crate) fn read_load(&self) -> Option<RouterLoad> {
+        let bytes = std::fs::read(self.data_dir.join("load.json")).ok()?;
+        let load: RouterLoad = serde_json::from_slice(&bytes).ok()?;
+        let age = self.clock.now().since(Timestamp::from_millis(load.at));
+        (age <= FRESH_LOAD).then_some(load)
+    }
+
+    /// How many replicas of `project`'s `revision` to run.
+    pub(crate) fn replicas_of(&self, project: &str, revision: &str) -> u32 {
+        let key = Upstreams::key(project, revision);
+        self.replica_states().get(&key).map_or(1, |state| state.count.max(1))
+    }
+
+    /// How many replicas the revision a new build replaces runs: the one `project` serves in the same
+    /// environment; one when there is none.
+    pub(crate) fn replicas_of_live(
+        &self,
+        table: Option<&RoutingTable>,
+        project: &str,
+        production: bool,
+    ) -> u32 {
+        let wanted = if production { RouteEnvironment::Production } else { RouteEnvironment::Preview };
+        table
+            .and_then(|table| table.routes.iter().find(|r| r.project == project && r.environment == wanted))
+            .map_or(1, |route| self.replicas_of(&route.project, &route.revision))
+    }
+
+    /// Sets each routed app's replicas from the load the router saw; apps no longer routed are forgotten.
+    pub(crate) fn scale(&self, table: &RoutingTable, web_apps: &BTreeSet<String>, load: Option<&RouterLoad>) {
+        let now = self.clock.now();
+        let available = available_memory_mb();
+        let mut states = self.replica_states();
+        states.retain(|key, _| web_apps.contains(key));
+        let Some(load) = load else { return };
+        for key in web_apps {
+            let state =
+                states.entry(key.clone()).or_insert(ReplicaState { count: 1, ..ReplicaState::default() });
+            let peak = load.peaks.get(key).copied().unwrap_or(0);
+            let need = Need::for_environment(environment_of(table, key)).memory_mb;
+            let fits = available.map_or(u32::MAX, |mb| {
+                state.count.saturating_add(u32::try_from(mb / need).unwrap_or(u32::MAX))
+            });
+            if !fewer_would_do(state.count, peak) {
+                state.calm_since = None;
+            } else if state.calm_since.is_none() {
+                state.calm_since = Some(now.as_millis());
+            }
+            let calm_for =
+                state.calm_since.map_or(Duration::ZERO, |since| now.since(Timestamp::from_millis(since)));
+            let decision = replicas_for(state.count, peak, calm_for, fits);
+            if decision.replicas < state.count {
+                // One fewer a calm stretch: the next one waits for a calm of its own.
+                state.calm_since = Some(now.as_millis());
+            }
+            state.count = decision.replicas;
+            state.short_of_room = decision.short_of_room;
+        }
+        drop(states);
+        self.remember();
+    }
+
+    /// Takes a process out of service: a web replica is unpublished now and stopped once drained; anything else
+    /// is stopped at once. The last healthy replica of a routed revision stays until another is loaded, and a
+    /// revision no longer routed stays published while the router may still send to it.
+    pub(crate) fn retire(&self, id: &str, routed: &BTreeSet<String>, load: Option<&RouterLoad>) {
+        if self.retiring_now().contains_key(id) {
+            return;
+        }
+        let Some((key, port)) = self.listening().get(id).cloned() else {
+            self.stop(id);
+            return;
+        };
+        if routed.contains(&key) && !self.another_loaded(id, &key, load) {
+            return;
+        }
+        if !routed.contains(&key) && load.is_some_and(|load| load.routed.contains(&key)) {
+            return;
+        }
+        self.listening().remove(id);
+        let generation = match self.write_upstreams() {
+            Ok(generation) => generation,
+            Err(reason) => {
+                eprintln!("{reason}");
+                return;
+            }
+        };
+        let since = self.clock.now();
+        self.retiring_now()
+            .insert(id.to_owned(), Retiring { address: format!("127.0.0.1:{port}"), generation, since });
+    }
+
+    /// Stops the replicas being retired that the router has let go of, or that have had long enough.
+    pub(crate) fn finish_retiring(&self, load: Option<&RouterLoad>) {
+        let now = self.clock.now();
+        let done: Vec<String> = self
+            .retiring_now()
+            .iter()
+            .filter(|(_, r)| {
+                let drained = load.is_some_and(|load| {
+                    load.generation >= r.generation
+                        && load.in_flight.get(&r.address).copied().unwrap_or(0) == 0
+                });
+                drained || now.since(r.since) >= DRAIN_LIMIT
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in done {
+            self.retiring_now().remove(&id);
+            if let Err(error) = self.runtime.stop(&id) {
+                eprintln!("{error}");
+            }
+        }
+    }
+
+    /// Whether another healthy replica of `key` is in what the router has loaded.
+    fn another_loaded(&self, id: &str, key: &str, load: Option<&RouterLoad>) -> bool {
+        let loaded = load.map_or(0, |load| load.generation);
+        let published = self.published_at();
+        self.listening().iter().any(|(other, (other_key, _))| {
+            other != id && other_key == key && published.get(other).copied().unwrap_or(0) <= loaded
+        })
+    }
+}
+
+/// The app's environment: production when any route to it is production's.
+fn environment_of(table: &RoutingTable, key: &str) -> EnvTarget {
+    let production = table.routes.iter().any(|route| {
+        Upstreams::key(&route.project, &route.revision) == key
+            && route.environment == RouteEnvironment::Production
+    });
+    if production { EnvTarget::Production } else { EnvTarget::Preview }
+}
+
+/// Memory free for more replicas, as Linux counts it (`MemAvailable`); unknown elsewhere.
+fn available_memory_mb() -> Option<u64> {
+    let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let line = meminfo.lines().find(|line| line.starts_with("MemAvailable:"))?;
+    let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kb / 1024)
+}
+
+/// What these maps hold, by process id: the generation each web replica was first published in.
+pub(crate) type Published = BTreeMap<String, u64>;
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use weft_adapter_fakes::{ManualClock, MemoryRuntime};
+    use weft_testkit::TempDir;
+
+    use super::*;
+
+    /// Apps on a server with two replicas of `prj_1/rev_1` listening and published.
+    fn two_replicas(data: &TempDir) -> Apps {
+        let clock = Box::new(ManualClock::at(1_000));
+        let apps =
+            Apps::new(data.path().to_path_buf(), Box::new(MemoryRuntime::default()), DRAIN_LIMIT, clock);
+        let key = Upstreams::key("prj_1", "rev_1");
+        apps.listening().insert("prj_1.rev_1.web".to_owned(), (key.clone(), 3001));
+        apps.listening().insert("prj_1.rev_1.web-2".to_owned(), (key, 3002));
+        apps.write_upstreams().unwrap();
+        apps
+    }
+
+    fn published(data: &TempDir) -> Vec<String> {
+        let bytes = std::fs::read(data.path().join("upstreams.json")).unwrap();
+        let upstreams: Upstreams = serde_json::from_slice(&bytes).unwrap();
+        upstreams.upstreams.get("prj_1/rev_1").cloned().unwrap_or_default()
+    }
+
+    #[test]
+    fn keeps_a_revision_no_longer_routed_published_while_the_router_may_still_send_to_it() {
+        let data = TempDir::new("agent-replicas-routed");
+        let apps = two_replicas(&data);
+        let nothing_routed = BTreeSet::new();
+        // The router has not read the new table yet, or a request matched to the old revision is on its way.
+        let load = RouterLoad {
+            generation: 1,
+            routed: BTreeSet::from(["prj_1/rev_1".to_owned()]),
+            ..RouterLoad::default()
+        };
+        apps.retire("prj_1.rev_1.web", &nothing_routed, Some(&load));
+        assert_eq!(published(&data).len(), 2, "unpublished while the router may still send to it");
+        assert!(apps.retiring_now().is_empty());
+        // Once the router says it has let go, it is unpublished and drains.
+        let load = RouterLoad { generation: 1, ..RouterLoad::default() };
+        apps.retire("prj_1.rev_1.web", &nothing_routed, Some(&load));
+        assert_eq!(published(&data), ["127.0.0.1:3002"]);
+        assert!(apps.retiring_now().contains_key("prj_1.rev_1.web"));
+    }
+
+    #[test]
+    fn never_unpublishes_the_last_healthy_replica_of_a_routed_revision() {
+        let data = TempDir::new("agent-replicas-last");
+        let apps = two_replicas(&data);
+        let routed = BTreeSet::from(["prj_1/rev_1".to_owned()]);
+        let load = RouterLoad { generation: u64::MAX, ..RouterLoad::default() };
+        apps.retire("prj_1.rev_1.web", &routed, Some(&load));
+        apps.retire("prj_1.rev_1.web-2", &routed, Some(&load));
+        assert_eq!(published(&data), ["127.0.0.1:3002"], "scaled in to one, and no further");
+    }
+}

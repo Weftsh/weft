@@ -12,6 +12,7 @@ cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli
 tools/e2e/repos.sh            # two git repositories: acme/site (static) and acme/shop (a Node server with a cron)
 tools/e2e/up.sh               # Postgres on :55432, control plane on :4700, agent srv_a, router on :8080
 source tools/e2e/env.sh       # $W is the CLI with the operator's token; r HOST PATH asks srv_a's router; ready PROJECT waits
+tools/e2e/down.sh             # afterwards: stops Weft and the apps its agents ran (they outlive the agent, decision 0034)
 ```
 
 Everything lives in `$WEFT_E2E` (`/tmp/weft-e2e` unless set). Tokens are made there, readable by you alone,
@@ -36,6 +37,7 @@ a minute. Postgres runs as the `postgres` user in `/tmp/weft-e2e-pg` (CLAUDE.md,
 | 12 | The agent restarts (an upgrade) and every app keeps serving | 2026-12-02 | Pass, after a fix (decision 0034) |
 | 13 | `weft link` and `weft dev` in a checkout | 2026-12-02 | Pass |
 | 14 | A server that lost its builds (a new data folder) still has apps placed on it | 2026-12-02 | **Fail**: they answer 503 until redeployed |
+| 15 | Replicas: a spike adds them on the same server, light traffic spreads over them, a deploy under load drops nothing, calm removes them one a minute | 2026-12-02 | Pass, after a fix (decision 0035) |
 
 ### 1. A static site
 
@@ -132,6 +134,28 @@ in the new data folder. They should be rebuilt there, as moving an app to a new 
 app between servers": rebuild on the target without S3). On the last run they answered 503, with nothing
 rebuilding them; the router's answer had shown the build's path on disk to visitors, now fixed (it is in the
 router's log instead).
+
+### 15. Replicas
+
+The shop's `/slow` answers after two seconds and `/whoami` answers with the replica's process id.
+
+```sh
+for i in $(seq 1 30); do r shop.weft.localhost /slow/$i -o /dev/null -w "%{http_code}\n" & done; wait
+pgrep -fc '^node server.js'                # 4: 30 in flight wants four replicas of eight each
+for i in $(seq 1 12); do r shop.weft.localhost /whoami; done | sort | uniq -c   # three to each replica
+```
+
+Then change the shop's answer, push it, and `$W deploy shop` while a loop sends a request every 20 ms: the new
+revision starts with four replicas too, the old four leave the upstreams once the router has let go of them,
+and they stop once drained. With no traffic, one replica goes each minute until one is left. On the last run:
+four replicas about 1.5 seconds into the spike, all 30 answered; 1,299 requests through the deploy, all 200
+(134 from v1, then 1,165 from v2); four, three, two, one over the next three minutes.
+
+The first run found one bug, fixed with a test: sequential requests all went to the first replica, since a tie
+always went to the first, so ties now take turns. A second came from reviewing the design while running it, and
+is also fixed with a test: a request that had read the old routing table could find its revision just
+unpublished, so the agent now waits until the router has let go of it (`must-fail-unrouted`,
+`must-fail-tableonly`).
 
 ## Not run here, and why
 

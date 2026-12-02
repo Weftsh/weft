@@ -13,6 +13,9 @@ pub(crate) struct Remembered {
     pub(crate) listening: BTreeMap<String, (String, u16)>,
     /// How far each process's output has been sent.
     pub(crate) sent: BTreeMap<String, u64>,
+    /// How many replicas each app runs (decision 0035).
+    #[serde(default)]
+    pub(crate) replicas: BTreeMap<String, super::replicas::ReplicaState>,
 }
 
 fn path(data_dir: &Path) -> PathBuf {

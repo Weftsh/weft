@@ -29,6 +29,7 @@ pub(crate) mod preview_sign_in;
 pub(crate) mod projects;
 mod pull_requests;
 mod push;
+mod replicas;
 mod routing;
 mod sign_in;
 mod storage;

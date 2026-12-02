@@ -19,9 +19,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use weft_application::{
-    STABLE_AFTER, WantedProcess, plan_processes, redact, restart_delay, wanted_processes,
-};
+use weft_application::{WantedProcess, plan_processes, wanted_processes};
 use weft_contracts::{AgentLogLine, RoutingTable, Upstreams};
 use weft_domain::{DeploySpec, Timestamp};
 use weft_ports::{Clock, ProcessSpec, ProcessStatus, Runtime};
@@ -30,6 +28,15 @@ use weft_ports::{Clock, ProcessSpec, ProcessStatus, Runtime};
 mod freezing;
 #[path = "remembered.rs"]
 mod remembered;
+#[path = "replicas.rs"]
+mod replicas;
+#[path = "restarts.rs"]
+mod restarts;
+#[path = "shipping.rs"]
+mod shipping;
+
+use replicas::{Published, ReplicaState, Retiring};
+use restarts::Crashes;
 
 use freezing::FrozenApps;
 
@@ -52,28 +59,18 @@ pub(crate) struct Apps {
     /// Held while processes are started or stopped, so launching, reconciling, freezing and waking take
     /// turns.
     changes: Mutex<()>,
+    /// How many replicas each app runs (decision 0035).
+    replicas: Mutex<BTreeMap<String, ReplicaState>>,
+    /// Replicas unpublished and waiting for the router to let go of them.
+    retiring: Mutex<BTreeMap<String, Retiring>>,
+    /// The generation each web replica was first published in.
+    published: Mutex<Published>,
+    /// The generation of the last upstreams written.
+    generation: Mutex<u64>,
 }
 
 /// Lines the agent writes into a project's logs, from any thread.
 pub(crate) type Notes = Arc<Mutex<Vec<AgentLogLine>>>;
-
-#[derive(Debug, Clone, Copy)]
-struct Crashes {
-    /// When it was last started.
-    started: Timestamp,
-    /// Crashes in a row, each within `STABLE_AFTER` of its start.
-    count: u32,
-    /// Set when the latest crash waits for a restart: not before then.
-    waiting_until: Option<Timestamp>,
-}
-
-/// New log lines, and how far each process's output they reach once they are sent.
-pub(crate) struct Collected {
-    pub(crate) lines: Vec<AgentLogLine>,
-    reached: BTreeMap<String, u64>,
-    /// How many of the agent's own notes are among the lines.
-    notes: usize,
-}
 
 impl Apps {
     pub(crate) fn new(
@@ -92,6 +89,10 @@ impl Apps {
             start_timeout,
             listening: Mutex::new(remembered.listening),
             sent: Mutex::new(remembered.sent),
+            replicas: Mutex::new(remembered.replicas),
+            retiring: Mutex::default(),
+            published: Mutex::default(),
+            generation: Mutex::new(0),
             clock,
             crashes: Mutex::default(),
             notes: Notes::default(),
@@ -111,77 +112,37 @@ impl Apps {
         self.clock = clock;
     }
 
-    /// Whether a process that exited may start again now (`weft_application::restart_delay`), counting the
-    /// crash if so. A process that stayed up `STABLE_AFTER` is forgiven its earlier crashes.
-    fn may_restart(&self, id: &str, exited: bool) -> bool {
-        let now = self.clock.now();
-        let mut crashes = self.crashes.lock().unwrap_or_else(PoisonError::into_inner);
-        if !exited {
-            return true;
-        }
-        let entry =
-            crashes.entry(id.to_owned()).or_insert(Crashes { started: now, count: 0, waiting_until: None });
-        if let Some(until) = entry.waiting_until {
-            if now < until {
-                return false;
-            }
-            entry.waiting_until = None;
-            entry.started = now;
-            return true;
-        }
-        // A crash not seen before: count it, and restart now or later.
-        entry.count = if now.since(entry.started) >= STABLE_AFTER { 1 } else { entry.count + 1 };
-        let delay = restart_delay(entry.count);
-        if delay.is_zero() {
-            entry.started = now;
-            return true;
-        }
-        entry.waiting_until = Some(now.plus(delay));
-        false
-    }
-
-    /// What every process printed since it was last sent, line by line, with the revision's variables'
-    /// values redacted. A line still being written waits for the next turn.
-    pub(crate) fn collect_logs(&self, now_ms: u64) -> Collected {
-        let sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let mut collected = Collected { notes: notes.len(), lines: notes, reached: BTreeMap::new() };
-        for (id, _) in self.runtime.processes() {
-            let Some((project, revision, process)) = split_id(&id) else { continue };
-            let (text, next) = self.runtime.read_output(&id, sent.get(&id).copied().unwrap_or(0));
-            let env = self.env(project, revision);
-            for line in text.lines() {
-                collected.lines.push(AgentLogLine {
-                    project: project.to_owned(),
-                    revision: revision.to_owned(),
-                    process: process.to_owned(),
-                    at: now_ms,
-                    text: redact(line, env.values().map(String::as_str)),
-                });
-            }
-            collected.reached.insert(id, next);
-        }
-        collected
-    }
-
-    /// Records that collected lines reached the control plane; forgets processes that are gone.
-    pub(crate) fn sent(&self, collected: Collected) {
-        *self.sent.lock().unwrap_or_else(PoisonError::into_inner) = collected.reached;
-        self.remember();
-        let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner);
-        let taken = collected.notes.min(notes.len());
-        notes.drain(..taken);
-    }
-
     fn listening(&self) -> MutexGuard<'_, BTreeMap<String, (String, u16)>> {
         self.listening.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn replica_states(&self) -> MutexGuard<'_, BTreeMap<String, ReplicaState>> {
+        self.replicas.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn retiring_now(&self) -> MutexGuard<'_, BTreeMap<String, Retiring>> {
+        self.retiring.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn published_at(&self) -> MutexGuard<'_, Published> {
+        self.published.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Starts a fresh build's processes. If one cannot start, or the web process does not listen in time,
     /// all of them are stopped and the reason is the build's failure.
-    pub(crate) fn launch(&self, project: &str, revision: &str, spec: &DeploySpec) -> Result<(), String> {
+    /// `replicas` of its web process, each healthy before the build counts as ready: as many as the revision it
+    /// replaces runs, so a rolling deploy meets the same load with the same capacity.
+    pub(crate) fn launch(
+        &self,
+        project: &str,
+        revision: &str,
+        spec: &DeploySpec,
+        replicas: u32,
+    ) -> Result<(), String> {
         let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
-        let wanted = wanted_processes([(project, revision, spec)]);
+        let key = Upstreams::key(project, revision);
+        self.replica_states().insert(key, ReplicaState { count: replicas.max(1), ..ReplicaState::default() });
+        let wanted = wanted_processes([(project, revision, spec)], |_, _| replicas.max(1));
         for process in &wanted {
             if let Err(reason) = self.start(process) {
                 for started in &wanted {
@@ -190,7 +151,7 @@ impl Apps {
                 return Err(reason);
             }
         }
-        self.write_upstreams()
+        self.write_upstreams().map(|_| ())
     }
 
     /// Runs what the routing table points at and nothing else, leaving frozen apps stopped. Returns what
@@ -210,13 +171,24 @@ impl Apps {
             .filter(|(project, revision)| !self.is_frozen(project, revision))
             .filter_map(|(project, revision)| Some((project, revision, self.spec(project, revision)?)))
             .collect();
-        let wanted = wanted_processes(specs.iter().map(|(p, r, spec)| (*p, *r, spec)));
+        let routed_keys: BTreeSet<String> = specs.iter().map(|(p, r, _)| Upstreams::key(p, r)).collect();
+        let web_apps: BTreeSet<String> = specs
+            .iter()
+            .filter(|(_, _, spec)| spec.web().is_some())
+            .map(|(p, r, _)| Upstreams::key(p, r))
+            .collect();
+        let load = self.read_load();
+        self.scale(table, &web_apps, load.as_ref());
+        let wanted =
+            wanted_processes(specs.iter().map(|(p, r, spec)| (*p, *r, spec)), |p, r| self.replicas_of(p, r));
         let actual = self.runtime.processes();
         let plan = plan_processes(&wanted, &actual);
+        // Out of service the way `specs/tla/Replicas.tla` holds safe: unpublished, then stopped once drained.
         for id in &plan.stop {
-            self.stop(id);
+            self.retire(id, &routed_keys, load.as_ref());
             self.crashes.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
         }
+        self.finish_retiring(load.as_ref());
         for process in wanted.iter().filter(|w| plan.start.contains(&w.id)) {
             let exited =
                 actual.iter().any(|(id, s)| *id == process.id && matches!(s, ProcessStatus::Exited { .. }));
@@ -309,6 +281,7 @@ impl Apps {
         let remembered = remembered::Remembered {
             listening: self.listening().clone(),
             sent: self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            replicas: self.replica_states().clone(),
         };
         if let Err(reason) = remembered::save(&self.data_dir, &remembered) {
             eprintln!("{reason}");
@@ -317,6 +290,7 @@ impl Apps {
 
     fn stop(&self, id: &str) {
         self.listening().remove(id);
+        self.retiring_now().remove(id);
         if let Err(error) = self.runtime.stop(id) {
             eprintln!("{error}");
         }
@@ -351,21 +325,35 @@ impl Apps {
     }
 
     /// Tells the router where each app listens, atomically, so it never reads half a file.
-    fn write_upstreams(&self) -> Result<(), String> {
-        let upstreams = Upstreams {
-            upstreams: self
-                .listening()
-                .values()
-                .map(|(key, port)| (key.clone(), format!("127.0.0.1:{port}")))
-                .collect(),
+    /// Tells the router where each app's healthy replicas listen; the generation written, which grows with
+    /// every write so the agent can tell when the router has loaded it.
+    fn write_upstreams(&self) -> Result<u64, String> {
+        let generation = {
+            let mut last = self.generation.lock().unwrap_or_else(PoisonError::into_inner);
+            *last = (*last + 1).max(self.clock.now().as_millis());
+            *last
         };
+        let listening = self.listening().clone();
+        let mut upstreams: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (key, port) in listening.values() {
+            upstreams.entry(key.clone()).or_default().push(format!("127.0.0.1:{port}"));
+        }
+        {
+            let mut published = self.published_at();
+            published.retain(|id, _| listening.contains_key(id));
+            for id in listening.keys() {
+                published.entry(id.clone()).or_insert(generation);
+            }
+        }
+        let upstreams = Upstreams { upstreams, generation };
         let written = serde_json::to_vec_pretty(&upstreams).map_err(std::io::Error::other).and_then(|json| {
             std::fs::create_dir_all(&self.data_dir)?;
             let temp = self.data_dir.join(".upstreams.json.tmp");
             std::fs::write(&temp, json)?;
             std::fs::rename(&temp, self.data_dir.join("upstreams.json"))
         });
-        written.map_err(|e| format!("cannot write upstreams.json: {e}"))
+        written.map_err(|e| format!("cannot write upstreams.json: {e}"))?;
+        Ok(generation)
     }
 }
 

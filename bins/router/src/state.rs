@@ -16,6 +16,7 @@ use weft_ports::{Clock, ImageFetcher, ImageOptimizer, Tokens};
 
 use crate::files::Site;
 use crate::lifecycle::{AgentLink, Lifecycle};
+use crate::load::{InFlight, Matched};
 use crate::proxy::{AppClient, client};
 use crate::tls::Certificates;
 
@@ -81,6 +82,8 @@ pub struct RouterState {
     pub(crate) images: Arc<dyn ImageOptimizer>,
     /// Fetches remote images for `/_vercel/image`.
     pub(crate) fetcher: Option<Arc<dyn crate::remote_images::FetchImages>>,
+    /// Requests in flight at each app's replicas, and how busy each app was (decision 0035).
+    pub(crate) load: Arc<crate::load::Load>,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -107,6 +110,7 @@ impl RouterState {
             certificates: None,
             images: Arc::new(weft_adapter_images::RasterImages),
             fetcher: None,
+            load: Arc::default(),
         }
     }
 
@@ -224,13 +228,6 @@ impl RouterState {
         routes.current(&self.data_dir.join("routes.json")).sign_in.clone()
     }
 
-    /// The route for `host`, from the newest routes.json.
-    pub(crate) fn route_for(&self, host: &str) -> Option<HostRoute> {
-        let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
-        let table = routes.current(&self.data_dir.join("routes.json"));
-        table.routes.iter().find(|r| r.host.eq_ignore_ascii_case(host)).cloned()
-    }
-
     /// Whether `token` is one of the project's bypass tokens, by its digest in the newest routes.json, and
     /// reaches production when that is what it is for.
     pub(crate) fn bypass_allows(&self, project: &str, token: &str, production: bool) -> bool {
@@ -268,11 +265,39 @@ impl RouterState {
         )
     }
 
-    /// Where the app serving `route` listens, from the newest upstreams.json; `None` while it starts.
-    pub(crate) fn upstream_for(&self, route: &HostRoute) -> Option<String> {
+    /// The route for `host` from the newest routes.json, with the request counted as matched to its app until
+    /// it is sent on (decision 0035): read under the table's lock, so a load report sees one or the other.
+    pub(crate) fn match_route(&self, host: &str) -> Option<(HostRoute, Matched)> {
+        let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
+        let table = routes.current(&self.data_dir.join("routes.json"));
+        let route = table.routes.iter().find(|r| r.host.eq_ignore_ascii_case(host)).cloned()?;
+        let matched = self.load.matching(&Upstreams::key(&route.project, &route.revision));
+        Some((route, matched))
+    }
+
+    /// The healthy replica of the app serving `route` with the fewest requests in flight, from the newest
+    /// upstreams.json, held as busy until the guard is dropped; none while it starts. Chosen and counted under
+    /// the upstreams' lock, so a load report sees the request in flight or upstreams read after it.
+    pub(crate) fn send_to_replica(&self, route: &HostRoute, matched: &Matched) -> Option<(String, InFlight)> {
         let mut upstreams = self.upstreams.lock().unwrap_or_else(PoisonError::into_inner);
         let known = upstreams.current(&self.data_dir.join("upstreams.json"));
-        known.upstreams.get(&Upstreams::key(&route.project, &route.revision)).cloned()
+        let addresses = known.upstreams.get(&Upstreams::key(&route.project, &route.revision));
+        self.load.send(matched, addresses.map_or(&[][..], Vec::as_slice))
+    }
+
+    /// Writes what the router saw since the last report, for the agent (`<data>/load.json`): the newest routing
+    /// table's apps and the generation of the newest upstreams, read with the counts under every lock the
+    /// requests take, so the report is one moment.
+    pub fn report_load(&self, at_ms: u64) -> std::io::Result<()> {
+        let report = {
+            let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
+            let table = routes.current(&self.data_dir.join("routes.json"));
+            let routed = table.routes.iter().map(|r| Upstreams::key(&r.project, &r.revision)).collect();
+            let mut upstreams = self.upstreams.lock().unwrap_or_else(PoisonError::into_inner);
+            let generation = upstreams.current(&self.data_dir.join("upstreams.json")).generation;
+            self.load.report(generation, at_ms, routed)
+        };
+        crate::load::write(&self.data_dir, &report)
     }
 
     pub(crate) fn compiled(&self, route: &HostRoute) -> Result<Arc<Compiled>, String> {

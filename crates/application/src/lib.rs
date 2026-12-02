@@ -46,7 +46,8 @@ pub use not_run_yet::note_what_is_not_run_yet;
 pub use placing::{Placing, app_of};
 pub use preview_comments::{PreviewComments, PreviewNote, comment_body, marker};
 pub use processes::{
-    ProcessPlan, STABLE_AFTER, WantedProcess, plan_processes, process_id, restart_delay, wanted_processes,
+    ProcessPlan, STABLE_AFTER, WantedProcess, plan_processes, process_id, replica_id, restart_delay,
+    wanted_processes,
 };
 pub use projects::{NewProject, ProjectError, Projects};
 pub use server_build::{BuildOutcome, BuildRequest, BuildTools, run_build};

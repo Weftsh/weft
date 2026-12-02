@@ -23,6 +23,7 @@ mod files;
 pub mod https;
 mod images;
 pub mod lifecycle;
+mod load;
 mod output;
 mod preview;
 mod proxy;

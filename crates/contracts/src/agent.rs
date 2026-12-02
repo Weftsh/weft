@@ -68,6 +68,9 @@ pub enum Work {
         /// Where in the repository the project lives (`web/site`); the root when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         root: Option<String>,
+        /// Whether this is the production branch's build, which starts as many replicas as production runs.
+        #[serde(default)]
+        production: bool,
     },
 }
 
@@ -80,7 +83,7 @@ pub struct AssignedJob {
 }
 
 impl AssignedJob {
-    pub fn of(job: &Job, lease_seconds: u64, env: BTreeMap<String, String>) -> Self {
+    pub fn of(job: &Job, lease_seconds: u64, env: BTreeMap<String, String>, production_branch: &str) -> Self {
         let work = match &job.kind {
             JobKind::Build { project, revision, repo, branch, commit, root } => Work::Build {
                 project: project.to_string(),
@@ -90,6 +93,7 @@ impl AssignedJob {
                 commit: commit.clone(),
                 env,
                 root: root.as_ref().map(ToString::to_string),
+                production: branch == production_branch,
             },
         };
         Self { id: job.id.to_string(), work, lease_seconds }
@@ -142,14 +146,59 @@ pub struct RoutingTable {
 }
 
 /// Where each running app listens on this server, from the agent to the router beside it
-/// (`<data>/upstreams.json`): `<project>/<revision>` to `127.0.0.1:<port>`.
+/// (`<data>/upstreams.json`): `<project>/<revision>` to the addresses of its healthy replicas
+/// (`127.0.0.1:<port>`, decision 0035). A single address, as an agent before replicas wrote it, reads as one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Upstreams {
-    pub upstreams: std::collections::BTreeMap<String, String>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub upstreams: std::collections::BTreeMap<String, Vec<String>>,
+    /// Grows with every change the agent writes, so it can tell what the router has loaded.
+    #[serde(default)]
+    pub generation: u64,
 }
 
 impl Upstreams {
     pub fn key(project: &str, revision: &str) -> String {
         format!("{project}/{revision}")
     }
+}
+
+/// What the router saw, for the agent beside it (`<data>/load.json`, decision 0035), written every second.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouterLoad {
+    /// The generation of the upstreams the router was sending to when it wrote this.
+    pub generation: u64,
+    /// When it wrote this, in milliseconds since the Unix epoch.
+    pub at: u64,
+    /// For each app (`<project>/<revision>`), the most requests it had in flight at once since the last report.
+    #[serde(default)]
+    pub peaks: std::collections::BTreeMap<String, u32>,
+    /// Requests in flight now, by replica address.
+    #[serde(default)]
+    pub in_flight: std::collections::BTreeMap<String, u32>,
+    /// The apps (`<project>/<revision>`) the router may still send a request to: those its routing table names,
+    /// and those a request has been matched to and not yet sent on. The agent keeps a revision's replicas
+    /// published until the router has let go of it (`specs/tla/Replicas.tla`).
+    #[serde(default)]
+    pub routed: std::collections::BTreeSet<String>,
+}
+
+/// Reads each app's addresses as a list, or as one address.
+fn one_or_many<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<std::collections::BTreeMap<String, Vec<String>>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(String),
+        Many(Vec<String>),
+    }
+    let read: std::collections::BTreeMap<String, OneOrMany> = Deserialize::deserialize(deserializer)?;
+    Ok(read
+        .into_iter()
+        .map(|(key, value)| match value {
+            OneOrMany::One(address) => (key, vec![address]),
+            OneOrMany::Many(addresses) => (key, addresses),
+        })
+        .collect())
 }

@@ -114,6 +114,15 @@ async fn connect_a_server(world: &mut Weft, authority: Option<Arc<weft_adapter_f
     let agent =
         Agent::new(config, Box::new(source), Box::new(ShellRunner), Box::new(runtime)).with_clock(clock);
     agent.listen().unwrap();
+    // It reports how busy each app is, as the router's own loop does every second (decision 0035).
+    let reporting = Arc::clone(&router_state);
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+            let _ = reporting.report_load(u64::try_from(now.as_millis()).unwrap_or(u64::MAX));
+        }
+    });
     tokio::spawn(async move { router_state.say_hello().await });
     world.agent = Some(Arc::new(agent));
     world.agent_data = Some(data);
@@ -184,12 +193,21 @@ pub(crate) async fn through_the_router_with(
     host_and_path: &str,
     headers: &[(&str, &str)],
 ) -> (u16, String) {
+    let state = world.router_state.clone().expect("no server is connected");
+    ask(state, host_and_path, headers).await
+}
+
+/// One request through a router, from its state alone, so a scenario can send many at once.
+pub(crate) async fn ask(
+    state: Arc<weft_router::RouterState>,
+    host_and_path: &str,
+    headers: &[(&str, &str)],
+) -> (u16, String) {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
     let (host, path) =
         host_and_path.split_once('/').map_or((host_and_path, "/".to_owned()), |(h, p)| (h, format!("/{p}")));
-    let state = world.router_state.clone().expect("no server is connected");
     let app = weft_router::router(state);
     let mut request = axum::http::Request::builder().uri(path).header("host", host);
     for (name, value) in headers {

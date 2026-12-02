@@ -28,22 +28,31 @@ pub fn process_id(project: &str, revision: &str, service: &str) -> String {
     format!("{project}.{revision}.{service}")
 }
 
-/// The services of every routed revision, once each (production and a preview can share a revision),
-/// sorted by id.
+/// The id of replica `n` (counted from 1) of a service: the first keeps the service's own id, so an app with
+/// one replica runs as it always did (decision 0035).
+pub fn replica_id(project: &str, revision: &str, service: &str, n: u32) -> String {
+    let id = process_id(project, revision, service);
+    if n <= 1 { id } else { format!("{id}-{n}") }
+}
+
+/// The services of every routed revision, once each (production and a preview can share a revision), sorted
+/// by id: as many replicas of its web service as `replicas` says for it (at least one), one of every other.
 pub fn wanted_processes<'a>(
     routed: impl IntoIterator<Item = (&'a str, &'a str, &'a DeploySpec)>,
+    replicas: impl Fn(&str, &str) -> u32,
 ) -> Vec<WantedProcess> {
-    let mut wanted: Vec<WantedProcess> = routed
-        .into_iter()
-        .flat_map(|(project, revision, spec)| {
-            spec.services.iter().map(move |service| WantedProcess {
-                id: process_id(project, revision, &service.name),
+    let mut wanted: Vec<WantedProcess> = Vec::new();
+    for (project, revision, spec) in routed {
+        for service in &spec.services {
+            let count = if service.kind == ServiceKind::Web { replicas(project, revision).max(1) } else { 1 };
+            wanted.extend((1..=count).map(|n| WantedProcess {
+                id: replica_id(project, revision, &service.name, n),
                 project: project.to_owned(),
                 revision: revision.to_owned(),
                 service: service.clone(),
-            })
-        })
-        .collect();
+            }));
+        }
+    }
     wanted.sort_by(|a, b| a.id.cmp(&b.id));
     wanted.dedup_by(|a, b| a.id == b.id);
     wanted

@@ -262,7 +262,7 @@ impl Agent {
     /// Builds and launches the job's revision. `warnings` gets what its configuration asked for that Weft
     /// did not do, whether or not the build then succeeds.
     fn work(&self, job: &AssignedJob, warnings: &mut Vec<String>) -> Result<(), String> {
-        let Work::Build { project, revision, repo, branch, commit, env, root } = &job.work;
+        let Work::Build { project, revision, repo, branch, commit, env, root, production } = &job.work;
         let repo = RepoRef::parse(repo).map_err(|e| e.to_string())?;
         let root = RootDirectory::parse(root.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
         let builds = self.config.data_dir.join("builds").join(project);
@@ -309,7 +309,8 @@ impl Agent {
         });
         saved.map_err(|e| format!("built, but could not save its deploy spec: {e}"))?;
         self.apps.save_env(project, revision, env)?;
-        self.apps.launch(project, revision, &spec)
+        let replicas = self.apps.replicas_of_live(self.last_routes().as_ref(), project, *production);
+        self.apps.launch(project, revision, &spec, replicas)
     }
 
     /// Renews the lease every third of its length until the work is done, or the lease is lost.

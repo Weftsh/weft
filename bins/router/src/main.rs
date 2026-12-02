@@ -11,6 +11,8 @@ use weft_router::{Certificates, Config, RouterState, UnixAgent, router};
 const FREEZE_SWEEP: Duration = Duration::from_secs(15);
 /// How often it looks for hosts that need a certificate, or a new one.
 const CERTIFICATE_CHECK: Duration = Duration::from_secs(60);
+/// How often the router tells the agent how busy each app was.
+const LOAD_REPORT: Duration = Duration::from_secs(1);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -39,6 +41,17 @@ async fn main() -> anyhow::Result<()> {
         loop {
             tokio::time::sleep(FREEZE_SWEEP).await;
             sweep.freeze_idle_apps().await;
+        }
+    });
+    // What it saw each second, for the agent, which scales each app's replicas from it (decision 0035).
+    let reporting = Arc::clone(&state);
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(LOAD_REPORT).await;
+            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+            if let Err(error) = reporting.report_load(u64::try_from(at.as_millis()).unwrap_or(u64::MAX)) {
+                eprintln!("cannot write load.json: {error}");
+            }
         }
     });
     let listener = tokio::net::TcpListener::bind(config.listen).await?;

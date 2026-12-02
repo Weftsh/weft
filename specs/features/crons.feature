@@ -30,6 +30,16 @@ Feature: Cron jobs
     And the server runs its crons
     Then the app was called at "/api/digest" once
 
+  Scenario: A cron runs once however many replicas serve production
+    Given I ran `weft deploy shop`
+    And the server took its next job
+    And 20 slow requests to shop.weft.test were in flight and the server took its next turn
+    When it is 08:00 UTC on the server
+    And the server runs its crons
+    And the server runs its crons
+    Then the server runs three processes for shop
+    And the app was called at "/api/digest" once
+
   Scenario: Previews never run crons
     Given I ran `weft deploy shop --branch feature/login`
     And the server took its next job

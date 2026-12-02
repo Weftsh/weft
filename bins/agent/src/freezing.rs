@@ -89,7 +89,7 @@ impl Apps {
                 self.stop(&id);
             }
         }
-        self.write_upstreams()
+        self.write_upstreams().map(|_| ())
     }
 
     /// Starts `app`'s processes, its web process listening, then clears its record. If one cannot start,
@@ -122,7 +122,8 @@ impl Apps {
             .filter(|(_, status)| *status == ProcessStatus::Running)
             .map(|(id, _)| id)
             .collect();
-        let wanted = wanted_processes([(project, revision, &spec)]);
+        // A frozen app wakes with one replica; load adds more.
+        let wanted = wanted_processes([(project, revision, &spec)], |_, _| 1);
         let mut started: Vec<String> = Vec::new();
         for process in wanted.iter().filter(|p| !running.contains(&p.id)) {
             if let Err(reason) = self.start(process) {
@@ -136,7 +137,7 @@ impl Apps {
         self.frozen.change(|apps| {
             apps.remove(app);
         })?;
-        self.write_upstreams()
+        self.write_upstreams().map(|_| ())
     }
 
     /// Whether the reconcile loop must leave `<project>/<revision>` stopped.

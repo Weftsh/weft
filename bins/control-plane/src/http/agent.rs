@@ -35,7 +35,7 @@ pub(super) async fn claim<S: Stores>(
         }
     };
     let lease_seconds = state.build_policy.lease.as_secs();
-    Ok(Json(Claimed { job: Some(AssignedJob::of(&job, lease_seconds, env)) }))
+    Ok(Json(Claimed { job: Some(AssignedJob::of(&job, lease_seconds, env, PRODUCTION_BRANCH)) }))
 }
 
 /// Every claim is a heartbeat: it is how the control plane knows the server is there. A server's first one is

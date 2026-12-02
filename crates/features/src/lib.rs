@@ -33,14 +33,17 @@ mod run {
     #[test]
     fn every_user_promise_in_specs_features_holds() {
         let features = concat!(env!("CARGO_MANIFEST_DIR"), "/../../specs/features");
+        // `WEFT_FEATURE=replicas` runs only the features whose file name holds it: the quick loop on one.
+        let only = std::env::var("WEFT_FEATURE").unwrap_or_default();
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
-        let summary =
-            runtime.block_on(Weft::cucumber().with_default_cli().fail_on_skipped().filter_run(
-                features,
-                |feature, _rule, scenario| {
-                    !feature.tags.iter().chain(&scenario.tags).any(|tag| tag == "pending")
-                },
-            ));
+        let summary = runtime.block_on(Weft::cucumber().with_default_cli().fail_on_skipped().filter_run(
+            features,
+            move |feature, _rule, scenario| {
+                let named = feature.path.as_ref().and_then(|path| path.file_name()).and_then(|n| n.to_str());
+                named.is_some_and(|name| name.contains(only.as_str()))
+                    && !feature.tags.iter().chain(&scenario.tags).any(|tag| tag == "pending")
+            },
+        ));
         assert!(
             !summary.execution_has_failed(),
             "{} step(s) failed, {} parsing error(s), {} hook error(s): see the steps marked ✘ above",

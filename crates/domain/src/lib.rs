@@ -32,6 +32,7 @@ pub mod placement;
 pub mod preset;
 pub mod project;
 pub mod remote_images;
+pub mod replicas;
 pub mod revision;
 pub mod rollout;
 pub mod route_pattern;
@@ -97,6 +98,9 @@ pub use placement::{
 pub use preset::Preset;
 pub use project::{Project, RepoError, RepoRef, RootDirectory, RootDirectoryError};
 pub use remote_images::{RemotePattern, RemoteUrl};
+pub use replicas::{
+    MOST_REPLICAS, ReplicaDecision, SCALE_IN_AFTER, TARGET_IN_FLIGHT, fewer_would_do, replicas_for,
+};
 pub use revision::{Revision, StatusChangeRefused};
 pub use rollout::{Health, Rollout, RolloutError, Stage, cohort};
 pub use route_pattern::{Captures, PathPattern, PatternError, fill};
