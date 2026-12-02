@@ -1924,6 +1924,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-adapter-git"
+version = "0.0.0"
+dependencies = [
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
+name = "weft-adapter-process"
+version = "0.0.0"
+dependencies = [
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-adapter-system"
 version = "0.0.0"
 dependencies = [

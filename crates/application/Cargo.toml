@@ -1,6 +1,6 @@
 [package]
 name = "weft-application"
-description = "Use cases over the domain and ports: projects, deployments (promote, rollback), builds leased to agents, which deploy configuration wins, checking storage credentials"
+description = "Use cases over the domain and ports: projects, deployments (promote, rollback), builds leased to agents and run on servers, which deploy configuration wins, checking storage credentials"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

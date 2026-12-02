@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-fs"
-description = "ObjectStore on local disk: what a server uses when no bucket is connected. Atomic, fsynced writes"
+description = "Local disk: ObjectStore for servers with no bucket (atomic, fsynced writes), and RepoFiles over a checkout"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -3,6 +3,7 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+mod build_tools;
 mod clock;
 mod deployments;
 mod ids;
@@ -11,6 +12,7 @@ mod object_store;
 mod projects;
 mod repo_files;
 
+pub use build_tools::{FixtureSource, ScriptedRunner};
 pub use clock::ManualClock;
 pub use deployments::MemoryDeployments;
 pub use ids::SequentialIds;

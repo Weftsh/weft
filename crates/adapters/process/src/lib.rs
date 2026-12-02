@@ -1,0 +1,147 @@
+//! Runs a build's commands with `sh -c`, as the repository wrote them.
+//!
+//! The commands are the customer's, run on the customer's own server for their own project. Isolation (a
+//! rootless BuildKit sandbox) comes with the builder; this runs them as the agent's unprivileged user.
+
+use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec};
+
+/// How much of the end of a command's output is kept for the report.
+const TAIL_BYTES: usize = 4096;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ShellRunner;
+
+impl CommandRunner for ShellRunner {
+    fn run(&self, spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
+        let mut command = Command::new("sh");
+        command
+            .arg("-c")
+            .arg(spec.command)
+            .current_dir(spec.dir)
+            .envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        // Its own process group, so a time limit stops everything the command started, not just the shell.
+        #[cfg(unix)]
+        command.process_group(0);
+        let mut child = command
+            .spawn()
+            .map_err(|e| CommandError { command: spec.command.to_owned(), reason: e.to_string() })?;
+        let tail = Arc::new(Mutex::new(Vec::new()));
+        let readers = [
+            child.stdout.take().map(|out| collect(out, Arc::clone(&tail))),
+            child.stderr.take().map(|err| collect(err, Arc::clone(&tail))),
+        ];
+        let (status, timed_out) = wait(&mut child, spec.timeout)
+            .map_err(|e| CommandError { command: spec.command.to_owned(), reason: e.to_string() })?;
+        for reader in readers.into_iter().flatten() {
+            let _ = reader.join();
+        }
+        let output = tail.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        Ok(CommandOutcome {
+            succeeded: !timed_out && status.is_some_and(|s| s.success()),
+            exit_code: status.and_then(|s| s.code()),
+            timed_out,
+            output_tail: String::from_utf8_lossy(&output).trim().to_owned(),
+        })
+    }
+}
+
+/// Waits for the child, killing it at the time limit. Returns its status (none if killed) and whether it timed out.
+fn wait(child: &mut Child, timeout: Duration) -> std::io::Result<(Option<std::process::ExitStatus>, bool)> {
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok((Some(status), false));
+        }
+        if started.elapsed() >= timeout {
+            kill_group(child)?;
+            child.wait()?;
+            return Ok((None, true));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Stops the command and everything it started. `kill -KILL -<pgid>` signals the whole process group without
+/// `unsafe` code; the shell's own kill is the fallback.
+fn kill_group(child: &mut Child) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        let group = format!("-{}", child.id());
+        let killed = Command::new("kill").args(["-KILL", "--", &group]).status();
+        if killed.is_ok_and(|status| status.success()) {
+            return Ok(());
+        }
+    }
+    child.kill()
+}
+
+/// Reads a pipe to its end, keeping the last `TAIL_BYTES` (both pipes share one buffer, in arrival order).
+fn collect(mut pipe: impl Read + Send + 'static, tail: Arc<Mutex<Vec<u8>>>) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut chunk = [0u8; 1024];
+        while let Ok(read) = pipe.read(&mut chunk) {
+            if read == 0 {
+                break;
+            }
+            let mut kept = tail.lock().unwrap_or_else(PoisonError::into_inner);
+            kept.extend_from_slice(chunk.get(..read).unwrap_or_default());
+            let excess = kept.len().saturating_sub(TAIL_BYTES);
+            kept.drain(..excess);
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use weft_testkit::TempDir;
+
+    use super::*;
+
+    fn run(command: &str, timeout: Duration) -> CommandOutcome {
+        let dir = TempDir::new("shell");
+        let env = [("GREETING".to_owned(), "hello".to_owned())];
+        ShellRunner.run(&CommandSpec { command, dir: dir.path(), env: &env, timeout }).unwrap()
+    }
+
+    #[test]
+    fn runs_a_command_in_its_directory_with_its_environment() {
+        let outcome = run("echo $GREETING > out.txt && cat out.txt", Duration::from_secs(5));
+        assert!(outcome.succeeded);
+        assert_eq!((outcome.exit_code, outcome.output_tail.as_str()), (Some(0), "hello"));
+    }
+
+    #[test]
+    fn reports_a_failing_command_with_the_end_of_its_output() {
+        let outcome =
+            run("echo building; echo 'error: missing script build' >&2; exit 3", Duration::from_secs(5));
+        assert!(!outcome.succeeded && !outcome.timed_out);
+        assert_eq!(outcome.exit_code, Some(3));
+        assert!(outcome.output_tail.ends_with("error: missing script build"), "{}", outcome.output_tail);
+    }
+
+    #[test]
+    fn stops_a_command_and_everything_it_started_at_its_time_limit() {
+        let started = Instant::now();
+        let outcome = run("sleep 5; echo never", Duration::from_millis(200));
+        assert!(outcome.timed_out && !outcome.succeeded);
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn keeps_only_the_end_of_a_long_output() {
+        let outcome = run("seq 1 20000", Duration::from_secs(5));
+        assert!(outcome.output_tail.len() <= TAIL_BYTES);
+        assert!(outcome.output_tail.ends_with("20000"));
+    }
+}

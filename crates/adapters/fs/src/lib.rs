@@ -6,6 +6,10 @@
 //! new one and a crash never leaves half an object behind. Calls block the calling thread; the agent runs
 //! them on its blocking pool.
 
+mod repo;
+
+pub use repo::FsRepo;
+
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

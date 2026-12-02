@@ -99,6 +99,8 @@
     },
     "weft-adapter-fakes": "fake",
     "weft-adapter-fs": "adapter",
+    "weft-adapter-git": "adapter",
+    "weft-adapter-process": "adapter",
     "weft-adapter-system": "adapter",
     "weft-testkit": "testkit",
     "weft-cli": "bin",

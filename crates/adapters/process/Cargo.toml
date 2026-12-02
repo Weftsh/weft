@@ -1,0 +1,20 @@
+[package]
+name = "weft-adapter-process"
+description = "CommandRunner over `sh -c`: a build's commands, with a time limit and the tail of their output"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+weft-ports.workspace = true
+
+[dev-dependencies]
+weft-testkit.workspace = true
+
+[lints]
+workspace = true

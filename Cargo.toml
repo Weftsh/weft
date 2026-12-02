@@ -10,6 +10,8 @@ members = [
   "crates/adapters/config-vercel",
   "crates/adapters/fakes",
   "crates/adapters/fs",
+  "crates/adapters/git",
+  "crates/adapters/process",
   "crates/adapters/system",
   "crates/testkit",
   "bins/cli",

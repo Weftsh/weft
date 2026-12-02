@@ -79,6 +79,9 @@ down gets paid for again.
   of the cache key, and GitHub rolls runner images out gradually, so runners alternated between Rust 1.100.0
   and 1.100.1 and every switch missed the cache. The toolchain is pinned in `rust-toolchain.toml` and cached
   in CI for that reason. Bump it deliberately, in a commit of its own.
+- A build command that hits its time limit keeps running: killing `sh` leaves the commands it started alive
+  and holding the output pipes. Start each command in its own process group (`CommandExt::process_group(0)`)
+  and kill the group (`kill -KILL -- -<pgid>`; `killpg` would need `unsafe`). See `weft-adapter-process`.
 - The cloud sandbox's GitHub proxy refuses repository settings (default branch, Actions settings). Ask the
   maintainer to change them.
 
@@ -92,13 +95,15 @@ down gets paid for again.
 | `crates/adapters/config-procfile` (`weft-adapter-config-procfile`) | adapter | ConfigSource for a Procfile: web and worker processes, and the release phase | `weft-domain`, `weft-ports` |
 | `crates/adapters/config-vercel` (`weft-adapter-config-vercel`) | adapter | ConfigSource for vercel.json: honoured key by key, every key it does not apply listed as a warning | `weft-domain`, `weft-ports` |
 | `crates/adapters/fakes` (`weft-adapter-fakes`) | fake | In-memory fakes for every port: what tests and local runs use in place of the outside world | `weft-domain`, `weft-ports` |
-| `crates/adapters/fs` (`weft-adapter-fs`) | adapter | ObjectStore on local disk: what a server uses when no bucket is connected. Atomic, fsynced writes | `weft-domain`, `weft-ports` |
+| `crates/adapters/fs` (`weft-adapter-fs`) | adapter | Local disk: ObjectStore for servers with no bucket (atomic, fsynced writes), and RepoFiles over a checkout | `weft-domain`, `weft-ports` |
+| `crates/adapters/git` (`weft-adapter-git`) | adapter | Source over the git command line: a shallow clone of a branch, or exactly one commit | `weft-domain`, `weft-ports` |
+| `crates/adapters/process` (`weft-adapter-process`) | adapter | CommandRunner over `sh -c`: a build's commands, with a time limit and the tail of their output | `weft-ports` |
 | `crates/adapters/system` (`weft-adapter-system`) | adapter | Clock and Ids from the operating system: the wall clock, and ids from OS randomness | `weft-domain`, `weft-ports` |
-| `crates/application` (`weft-application`) | application | Use cases over the domain and ports: projects, deployments (promote, rollback), builds leased to agents, which deploy configuration wins, checking storage credentials | `weft-domain`, `weft-ports` |
+| `crates/application` (`weft-application`) | application | Use cases over the domain and ports: projects, deployments (promote, rollback), builds leased to agents and run on servers, which deploy configuration wins, checking storage credentials | `weft-domain`, `weft-ports` |
 | `crates/contracts` (`weft-contracts`) | contracts | The one contract: every operation the platform offers and the types on the wire, which the API, CLI and MCP are checked against | `weft-domain` |
 | `crates/domain` (`weft-domain`) | domain | Entities and rules with no I/O: names and hostnames, ids, the app lifecycle table, the production alias, placement, preview access and routing, bucket keys | nothing |
 | `crates/features` (`weft-features`) | features | Runs the user promises in specs/features (Cucumber, as one test) against the real control plane, CLI and use cases, with fakes for the outside world | nothing |
-| `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, ConfigSource, DeploymentStore, Ids, JobQueue, ObjectStore, ProjectStore, RepoFiles, and one per capability as it arrives | `weft-domain` |
+| `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, ConfigSource, DeploymentStore, Ids, JobQueue, ObjectStore, ProjectStore, RepoFiles, Source, CommandRunner, and one per capability as it arrives | `weft-domain` |
 | `crates/testkit` (`weft-testkit`) | testkit | Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on and temporary directories | `weft-domain`, `weft-ports` |
 | `xtask` (`xtask`) | tool | The gate runner: formatting, lints, architecture, file sizes, the crate map, tests, licences and TLA+ specs, the same locally and in CI | nothing |
 

@@ -5,17 +5,21 @@
 //! driven from any executor and the application never names one.
 
 pub mod clock;
+pub mod commands;
 pub mod config;
 pub mod deployments;
 pub mod ids;
 pub mod jobs;
 pub mod object_store;
 pub mod projects;
+pub mod source;
 
 pub use clock::Clock;
+pub use commands::{CommandError, CommandOutcome, CommandRunner, CommandSpec};
 pub use config::{ConfigError, ConfigSource, RepoFiles};
 pub use deployments::{DeploymentStore, DeploymentStoreError};
 pub use ids::Ids;
 pub use jobs::{JobQueue, JobQueueError};
 pub use object_store::{ObjectStore, StoreError, StoreOperation};
 pub use projects::{ProjectStore, ProjectStoreError};
+pub use source::{Source, SourceError};

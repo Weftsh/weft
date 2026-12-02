@@ -1,0 +1,93 @@
+//! What an agent does with a build job, on the customer's server: fetch the code, read its deploy
+//! configuration (whatever host it was written for), run its install and build commands.
+
+use std::path::Path;
+use std::time::Duration;
+
+use weft_domain::{DeploySpec, RepoRef};
+use weft_ports::{CommandRunner, CommandSpec, ConfigSource, RepoFiles, Source};
+
+use crate::deploy_config::resolve_config;
+
+/// The lines of a failing command's output kept in the report.
+const REPORTED_LINES: usize = 20;
+
+#[derive(Debug, Clone, Copy)]
+pub struct BuildRequest<'a> {
+    pub repo: &'a RepoRef,
+    pub branch: &'a str,
+    pub commit: Option<&'a str>,
+    /// An empty directory to build in.
+    pub workdir: &'a Path,
+    /// The time limit for each command.
+    pub timeout: Duration,
+}
+
+/// How a build went: the outcome to report, and the configuration it followed (with its warnings).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildOutcome {
+    pub result: Result<(), String>,
+    pub spec: Option<DeploySpec>,
+}
+
+/// The ports a build needs. `open` reads the checkout once the code is there.
+pub struct BuildTools<'a> {
+    pub source: &'a dyn Source,
+    pub runner: &'a dyn CommandRunner,
+    pub open: &'a dyn Fn(&Path) -> Box<dyn RepoFiles>,
+    pub configs: &'a [&'a dyn ConfigSource],
+}
+
+impl std::fmt::Debug for BuildTools<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BuildTools").finish_non_exhaustive()
+    }
+}
+
+pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOutcome {
+    let failed = |reason: String, spec: Option<DeploySpec>| BuildOutcome { result: Err(reason), spec };
+    if let Err(error) = tools.source.fetch(request.repo, request.branch, request.commit, request.workdir) {
+        return failed(error.to_string(), None);
+    }
+    let files = (tools.open)(request.workdir);
+    let spec = match resolve_config(tools.configs, &*files) {
+        Ok(spec) => spec,
+        Err(error) => return failed(error.to_string(), None),
+    };
+    let Some(spec) = spec else {
+        // Framework detection decides what to run once it lands; until then, nothing to build.
+        return BuildOutcome { result: Ok(()), spec: None };
+    };
+    let env: Vec<(String, String)> = spec.build.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let commands: Vec<String> =
+        [&spec.build.install_command, &spec.build.build_command].into_iter().flatten().cloned().collect();
+    for command in &commands {
+        let run = CommandSpec { command, dir: request.workdir, env: &env, timeout: request.timeout };
+        let outcome = match tools.runner.run(&run) {
+            Ok(outcome) => outcome,
+            Err(error) => return failed(error.to_string(), Some(spec)),
+        };
+        if !outcome.succeeded {
+            let how = if outcome.timed_out {
+                format!("ran past its {}s time limit", request.timeout.as_secs())
+            } else {
+                format!(
+                    "exited with {}",
+                    outcome.exit_code.map_or_else(|| "a signal".to_owned(), |c| c.to_string())
+                )
+            };
+            return failed(format!("`{command}` {how}{}", tail(&outcome.output_tail)), Some(spec));
+        }
+    }
+    BuildOutcome { result: Ok(()), spec: Some(spec) }
+}
+
+fn tail(output: &str) -> String {
+    let lines: Vec<&str> = output.lines().collect();
+    let kept = lines.get(lines.len().saturating_sub(REPORTED_LINES)..).unwrap_or_default();
+    if kept.is_empty() { String::new() } else { format!(":\n{}", kept.join("\n")) }
+}
+
+#[cfg(test)]
+#[path = "server_build_tests.rs"]
+mod tests;
