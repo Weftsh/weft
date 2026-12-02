@@ -118,6 +118,7 @@
     "weft-adapter-postgres": "adapter",
     "weft-adapter-process": "adapter",
     "weft-adapter-system": "adapter",
+    "weft-adapter-vercel": "adapter",
     "weft-testkit": "testkit",
     "weft-agent": "bin",
     "weft-cli": "bin",

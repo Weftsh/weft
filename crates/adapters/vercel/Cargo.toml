@@ -1,0 +1,25 @@
+[package]
+name = "weft-adapter-vercel"
+description = "Importer over Vercel's REST API: a project's repository, root directory, dashboard build settings, variables and domains, to move it to Weft"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+ureq.workspace = true
+weft-ports.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+weft-testkit.workspace = true
+
+[lints]
+workspace = true

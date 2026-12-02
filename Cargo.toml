@@ -17,6 +17,7 @@ members = [
   "crates/adapters/postgres",
   "crates/adapters/process",
   "crates/adapters/system",
+  "crates/adapters/vercel",
   "crates/testkit",
   "bins/agent",
   "bins/cli",
@@ -50,6 +51,7 @@ weft-contracts = { path = "crates/contracts" }
 weft-control-plane = { path = "bins/control-plane" }
 weft-router = { path = "bins/router" }
 weft-adapter-system = { path = "crates/adapters/system" }
+weft-adapter-vercel = { path = "crates/adapters/vercel" }
 weft-domain = { path = "crates/domain" }
 weft-ports = { path = "crates/ports" }
 weft-testkit = { path = "crates/testkit" }

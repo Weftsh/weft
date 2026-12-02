@@ -15,12 +15,13 @@ use weft_application::{
 use weft_contracts::Domains;
 use weft_domain::TeamId;
 use weft_ports::{
-    AccountStore, BypassStore, Clock, DeploymentStore, DomainStore, EnvStore, GitHubSignIn, Ids, JobQueue,
-    LogStore, MessageAuth, ProjectStore, Sealer, ServerStore, Signer, Tokens,
+    AccountStore, BypassStore, Clock, DeploymentStore, DomainStore, EnvStore, GitHubSignIn, Ids, Importer,
+    JobQueue, LogStore, MessageAuth, ProjectStore, Sealer, ServerStore, Signer, Tokens,
 };
 
 use crate::config::Config;
 use crate::github::SignInWithGitHub;
+use crate::importer::ImportFrom;
 
 /// The branch whose ready builds go live. One per project, configurable once projects carry settings.
 pub const PRODUCTION_BRANCH: &str = "main";
@@ -104,6 +105,8 @@ pub struct AppState<S: Stores> {
     pub github: Option<Arc<dyn SignInWithGitHub>>,
     /// Signs the grants that open previews; routers get its public key (decision 0014).
     pub signer: Arc<dyn Signer>,
+    /// Reads projects from Vercel to move them here (decision 0015); `None` turns importing off.
+    pub importer: Option<Arc<dyn ImportFrom>>,
     /// Where browsers reach this control plane, without a trailing slash.
     pub public_url: String,
     pub ids: Arc<dyn Ids>,
@@ -142,6 +145,7 @@ impl<S: Stores> AppState<S> {
             github_webhook: None,
             github: None,
             signer: Arc::new(Ed25519Signer::ephemeral()),
+            importer: None,
             public_url: config.public_url.clone(),
             ids: Arc::new(ids),
             clock: Arc::new(clock),
@@ -174,6 +178,13 @@ impl<S: Stores> AppState<S> {
     #[must_use]
     pub fn with_signer(mut self, signer: impl Signer + 'static) -> Self {
         self.signer = Arc::new(signer);
+        self
+    }
+
+    /// Imports projects from another host through `importer`.
+    #[must_use]
+    pub fn with_importer(mut self, importer: impl Importer + 'static) -> Self {
+        self.importer = Some(Arc::new(importer));
         self
     }
 
@@ -244,6 +255,7 @@ impl<S: Stores> Clone for AppState<S> {
             github_webhook: self.github_webhook.clone(),
             github: self.github.clone(),
             signer: Arc::clone(&self.signer),
+            importer: self.importer.clone(),
             public_url: self.public_url.clone(),
             ids: Arc::clone(&self.ids),
             clock: Arc::clone(&self.clock),

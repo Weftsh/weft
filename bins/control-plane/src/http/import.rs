@@ -1,0 +1,74 @@
+//! `import.vercel` (decision 0015): read the project from Vercel with the token given, plan what moves
+//! (`weft_application::plan_import`), and carry the plan out through the same use cases as `weft projects`,
+//! `weft env` and `weft domains`. The token is dropped when the request ends.
+
+use axum::Json;
+use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
+use weft_application::{NewProject, ProjectError, plan_import};
+use weft_contracts::{ErrorCode, ImportReport, ImportVercel, ProjectView};
+use weft_ports::ImportError;
+
+use super::failure::Failure;
+use crate::state::{AppState, Stores};
+
+pub(super) async fn vercel<S: Stores>(
+    State(state): State<AppState<S>>,
+    body: Result<Json<ImportVercel>, JsonRejection>,
+) -> Result<Json<ImportReport>, Failure> {
+    let Json(input) = body?;
+    let importer = state.importer.as_ref().ok_or_else(|| {
+        Failure::new(ErrorCode::Unavailable, "importing is not set up on this control plane")
+    })?;
+    let read = importer.read(&input.vercel_token, input.vercel_team.as_deref(), &input.vercel_project).await;
+    let found = read.map_err(|error| {
+        let code = match &error {
+            ImportError::Refused(_) => ErrorCode::Unauthorized,
+            ImportError::NotFound(_) => ErrorCode::NotFound,
+            ImportError::Unavailable(_) => ErrorCode::Unavailable,
+        };
+        Failure::new(code, format!("Vercel: {error}"))
+    })?;
+    let plan = plan_import(&found, input.name.as_deref());
+    let (project, created) = match state.projects().get(&state.team, &plan.name).await {
+        Ok(project) => (project, false),
+        Err(ProjectError::NotFound(_)) => {
+            let repo = plan.repo.clone().ok_or_else(|| {
+                Failure::new(
+                    ErrorCode::InvalidInput,
+                    format!(
+                        "{} is not linked to a GitHub repository on Vercel: create the project with `weft projects \
+                         create`, then import into it with --name",
+                        found.name
+                    ),
+                )
+            })?;
+            let new =
+                NewProject { name: plan.name.clone(), repo, root_directory: plan.root_directory.clone() };
+            (state.projects().create(&state.team, &new).await?, true)
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let mut warnings = plan.warnings;
+    let mut variables = Vec::new();
+    for variable in plan.variables {
+        match state.env_vars().set(&project.id, &variable.name, &variable.value, &variable.targets).await {
+            Ok(_) => variables.push(variable.name),
+            Err(error) => warnings.push(format!("{}: not set: {error}", variable.name)),
+        }
+    }
+    let mut domains = Vec::new();
+    for domain in plan.domains {
+        match state.custom_domains().add(&project, &domain).await {
+            Ok(added) => domains.push(added.to_string()),
+            Err(error) => warnings.push(format!("{domain}: not added: {error}")),
+        }
+    }
+    Ok(Json(ImportReport {
+        project: ProjectView::of(&project, &state.domains.platform),
+        created,
+        variables,
+        domains,
+        not_carried_over: warnings,
+    }))
+}

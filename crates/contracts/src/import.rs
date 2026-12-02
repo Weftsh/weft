@@ -1,0 +1,31 @@
+//! Moving a project from Vercel, on the wire (decision 0015).
+
+use serde::{Deserialize, Serialize};
+
+use crate::ProjectView;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportVercel {
+    /// The Vercel project's name or id.
+    pub vercel_project: String,
+    /// A Vercel token, used for this import and never kept.
+    pub vercel_token: String,
+    /// The Vercel team the project is under, when it is not the token's own account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vercel_team: Option<String>,
+    /// The Weft project to make or add to; the Vercel project's name when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportReport {
+    pub project: ProjectView,
+    /// False when the Weft project was there already, and the import added to it.
+    pub created: bool,
+    /// The variables set, by name.
+    pub variables: Vec<String>,
+    pub domains: Vec<String>,
+    /// What was not carried over, with what to do instead.
+    pub not_carried_over: Vec<String>,
+}

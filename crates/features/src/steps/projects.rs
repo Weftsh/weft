@@ -53,6 +53,9 @@ async fn start_control_plane(world: &mut Weft, sign_in: bool) {
     let mut state =
         AppState::<InMemory>::new(stores, SequentialIds::default(), clock, TestSealer::default(), &config)
             .with_github_webhook(weft_adapter_crypto::HmacSha256::new(WEBHOOK_SECRET));
+    let vercel = std::sync::Arc::new(weft_adapter_fakes::FakeHost::default());
+    world.vercel = Some(std::sync::Arc::clone(&vercel));
+    state = state.with_importer(vercel);
     if sign_in {
         let github = std::sync::Arc::new(weft_adapter_fakes::FakeGitHub::default());
         world.github = Some(std::sync::Arc::clone(&github));

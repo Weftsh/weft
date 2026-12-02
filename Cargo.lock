@@ -2850,6 +2850,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-adapter-vercel"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ureq",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-agent"
 version = "0.0.0"
 dependencies = [
@@ -2927,6 +2940,7 @@ dependencies = [
  "weft-adapter-github",
  "weft-adapter-postgres",
  "weft-adapter-system",
+ "weft-adapter-vercel",
  "weft-application",
  "weft-contracts",
  "weft-domain",

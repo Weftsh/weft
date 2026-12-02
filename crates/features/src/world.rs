@@ -68,6 +68,10 @@ pub(crate) struct Weft {
     pub(crate) router: Option<String>,
     /// A browser that keeps its cookies from one step to the next.
     pub(crate) browser: Option<crate::browser::Browser>,
+    /// The Vercel projects a scenario imports from.
+    pub(crate) vercel: Option<Arc<weft_adapter_fakes::FakeHost>>,
+    /// The token and name of the Vercel project a scenario set up.
+    pub(crate) vercel_project: Option<(String, String)>,
     /// What the server's last turn did: `Some(None)` when there was nothing to do.
     pub(crate) done: Option<Option<Done>>,
     pub(crate) bucket: Option<MemoryStore>,

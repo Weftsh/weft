@@ -10,6 +10,7 @@ mod domains;
 mod env;
 mod failure;
 mod github;
+mod import;
 mod logs;
 mod members;
 mod pages;
@@ -47,6 +48,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/domains/{domain}", axum::routing::delete(domains::remove::<S>))
         .route("/v1/servers", get(servers::list::<S>))
         .route("/v1/me", get(members::whoami))
+        .route("/v1/import/vercel", post(import::vercel::<S>))
         .route("/v1/members", post(members::add::<S>).get(members::list::<S>))
         .route("/v1/members/{login}", axum::routing::delete(members::remove::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token::<S>));

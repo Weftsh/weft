@@ -106,6 +106,12 @@ operator's token: `cargo run -p weft-cli -- members add <login>`. A member then 
 the browser, and the CLI keeps a token of their own (in `~/.config/weft/credentials.json`). Anyone can sign in
 with GitHub, but only members get a token, and removing a member stops their token on its next use.
 
+Moving from Vercel: `VERCEL_TOKEN=... cargo run -p weft-cli -- import vercel <project>` makes a Weft project
+with the Vercel project's repository and root directory, sets its variables for production and previews, and
+adds its custom domains (decision 0015). What cannot carry over is listed with what to do instead: values
+Vercel keeps sensitive, development-only variables, `*.vercel.app` addresses, and build settings made on
+Vercel's dashboard rather than in `vercel.json`. The token is used for that import and never kept.
+
 Coding agents get the same operations as MCP tools: add `weft mcp` as a stdio MCP server (with
 `WEFT_API_URL` and `WEFT_TOKEN` in its environment) to Claude Code or any MCP client.
 

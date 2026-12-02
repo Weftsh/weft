@@ -49,11 +49,11 @@ GitHub's runners and in this repo's sandbox).
 - **Links**: the dashboard's sign-in URL (`PUBLIC_SIGN_IN_URL`), and the docs, which point at the
   repository's README until they live at `/docs`. "Talk to us" points at the repository.
 - **Claims the product has to meet first.** The copy promises what the PRD plans for v1, and some of it is
-  not built yet: functions, middleware and image optimization, importing from Vercel with a token,
-  previews protected by GitHub sign-in, autoscaling on DigitalOcean, Hetzner and Vultr, installing over
-  SSH, and free app subdomains. Each needs to work, or its line needs to change, before the site goes live.
-  Met since the site was written: framework detection (decision 0011), crons that run (0012), and the
-  rewrites, redirects and headers the page promises.
+  not built yet: functions, middleware and image optimization, autoscaling on DigitalOcean, Hetzner and
+  Vultr, installing over SSH, and free app subdomains. Each needs to work, or its line needs to change,
+  before the site goes live. Met since the site was written: framework detection (decision 0011), crons that
+  run (0012), GitHub sign-in and previews protected by it (0013, 0014), importing from Vercel with a token
+  (0015, from the CLI until the dashboard exists), and the rewrites, redirects and headers the page promises.
 - **Analytics consent**: PostHog runs with its defaults (a first-party cookie) once a key is set. Whether
   EU visitors need a consent prompt first is open.
 - **Deploying it on Weft**: `vercel.json` here is its deploy configuration, and the project names this

@@ -14,13 +14,13 @@ use clap::Parser;
 use weft_contracts::{
     AddDomain, AddMember, ApiError, BypassCreated, BypassList, BypassRevoked, CreateBypass, CreateProject,
     DeploymentView, DomainList, DomainRemoved, DomainView, EnvChanged, EnvList, EnvValues, ErrorCode,
-    LogView, MemberAdded, MemberList, MemberRemoved, ProjectView, ServerView, SetEnv, StartDeploy,
-    UpdateProject, WhoAmI,
+    ImportReport, ImportVercel, LogView, MemberAdded, MemberList, MemberRemoved, ProjectView, ServerView,
+    SetEnv, StartDeploy, UpdateProject, WhoAmI,
 };
 
 pub use args::{
-    BypassCommand, Cli, Command, DeploymentsCommand, DomainsCommand, EnvCommand, MembersCommand,
-    ProjectsCommand, ServersCommand,
+    BypassCommand, Cli, Command, DeploymentsCommand, DomainsCommand, EnvCommand, ImportCommand,
+    MembersCommand, ProjectsCommand, ServersCommand,
 };
 use client::{Client, segment};
 
@@ -118,6 +118,34 @@ pub(crate) enum Done {
     MemberAdded(MemberAdded),
     Members(MemberList),
     MemberRemoved(MemberRemoved),
+    Imported(ImportReport),
+}
+
+/// `weft import vercel`: the Vercel token from `VERCEL_TOKEN`, or read from the input, never from the
+/// command line, where shell history would keep it.
+fn execute_import(
+    client: &Client,
+    command: ImportCommand,
+    env: &impl Fn(&str) -> Option<String>,
+    input: &mut dyn BufRead,
+) -> Result<Done, ApiError> {
+    let ImportCommand::Vercel { vercel_project, team, name } = command;
+    let vercel_token = match env("VERCEL_TOKEN").filter(|t| !t.is_empty()) {
+        Some(token) => token,
+        None => {
+            let mut line = String::new();
+            input.read_line(&mut line).map_err(|e| ApiError::new(ErrorCode::InvalidInput, e.to_string()))?;
+            line.trim().to_owned()
+        }
+    };
+    if vercel_token.is_empty() {
+        return Err(ApiError::new(
+            ErrorCode::InvalidInput,
+            "no Vercel token: set VERCEL_TOKEN, or pipe the token in (never on the command line)",
+        ));
+    }
+    let request = ImportVercel { vercel_project, vercel_token, vercel_team: team, name };
+    client.post("/v1/import/vercel", &request).map(Done::Imported)
 }
 
 fn api_url(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> String {
@@ -178,6 +206,7 @@ fn execute(
     let client = connect(&cli, env)?;
     match cli.command {
         Command::Whoami => client.get("/v1/me").map(Done::WhoAmI),
+        Command::Import(command) => execute_import(&client, command, env, input),
         Command::Members(MembersCommand::Add { login }) => {
             client.post("/v1/members", &AddMember { login }).map(Done::MemberAdded)
         }

@@ -4,6 +4,7 @@
 pub mod config;
 mod github;
 mod http;
+mod importer;
 pub mod state;
 
 pub use config::Config;

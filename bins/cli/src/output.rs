@@ -1,8 +1,8 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
 use weft_contracts::{
-    ApiError, DeploymentStatus, DeploymentView, EnvChanged, EnvList, EnvValues, LogLineView, MemberList,
-    ProjectView, ServerView,
+    ApiError, DeploymentStatus, DeploymentView, EnvChanged, EnvList, EnvValues, ImportReport, LogLineView,
+    MemberList, ProjectView, ServerView,
 };
 
 use crate::Done;
@@ -43,6 +43,7 @@ pub(crate) fn text(done: &Done) -> String {
         }
         Done::MemberAdded(added) => format!("{} is a member already.", added.login),
         Done::Members(list) => members(list),
+        Done::Imported(report) => imported(report),
         Done::MemberRemoved(removed) if removed.removed => {
             format!("Removed {}: their tokens and sessions stop working now.", removed.login)
         }
@@ -109,6 +110,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::WhoAmI(who) => serde_json::to_string_pretty(who),
         Done::MemberAdded(added) => serde_json::to_string_pretty(added),
         Done::Members(list) => serde_json::to_string_pretty(list),
+        Done::Imported(report) => serde_json::to_string_pretty(report),
         Done::MemberRemoved(removed) => serde_json::to_string_pretty(removed),
         Done::EnvList(_, list) => serde_json::to_string_pretty(list),
         Done::EnvChanged(_, changed) => serde_json::to_string_pretty(changed),
@@ -177,6 +179,24 @@ pub(crate) fn json_error(error: &ApiError) -> String {
 fn details(project: &ProjectView) -> String {
     let root = project.root_directory.as_deref().unwrap_or("(the repository's root)");
     format!("  repo  {}\n  root  {root}\n  url   {}", project.repo, project.url)
+}
+
+fn imported(report: &ImportReport) -> String {
+    let name = &report.project.name;
+    let how = if report.created { "a new project" } else { "the project it already had" };
+    let list = |items: &[String]| if items.is_empty() { "none".to_owned() } else { items.join(", ") };
+    let mut lines = vec![
+        format!("Imported {name} from Vercel into {how}, {name}."),
+        format!("  variables  {}", list(&report.variables)),
+        format!("  domains    {}", list(&report.domains)),
+        format!("  url        {}", report.project.url),
+    ];
+    if !report.not_carried_over.is_empty() {
+        lines.push("Not carried over:".to_owned());
+        lines.extend(report.not_carried_over.iter().map(|line| format!("  - {line}")));
+    }
+    lines.push(format!("Deploy it with `weft deploy {name}`."));
+    lines.join("\n")
 }
 
 fn members(list: &MemberList) -> String {

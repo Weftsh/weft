@@ -94,6 +94,25 @@ pub enum Command {
     /// Add, list and remove the team's members, by GitHub login
     #[command(subcommand)]
     Members(MembersCommand),
+    /// Move a project here from another host
+    #[command(subcommand)]
+    Import(ImportCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ImportCommand {
+    /// Copy a Vercel project's repository, root directory, variables and domains. The Vercel token comes
+    /// from VERCEL_TOKEN, or is read from the input: never from the command line
+    Vercel {
+        /// The Vercel project's name or id
+        vercel_project: String,
+        /// The Vercel team the project is under, if any
+        #[arg(long)]
+        team: Option<String>,
+        /// The Weft project to make or add to [default: Vercel's name]
+        #[arg(long)]
+        name: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]

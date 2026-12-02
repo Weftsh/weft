@@ -4,10 +4,12 @@
 
 pub mod agent;
 pub mod bypass;
+pub mod catalog;
 pub mod deployments;
 pub mod domains;
 pub mod env;
 pub mod errors;
+pub mod import;
 pub mod logs;
 pub mod members;
 pub mod operations;
@@ -22,13 +24,15 @@ pub use bypass::{
     BYPASS_COOKIE, BYPASS_HEADER, BypassCreated, BypassDigest, BypassList, BypassRevoked, BypassView,
     CreateBypass, SET_BYPASS_COOKIE_HEADER,
 };
+pub use catalog::OPERATIONS;
 pub use deployments::{DeploymentStatus, DeploymentView, Domains, StartDeploy};
 pub use domains::{AddDomain, DomainList, DomainRemoved, DomainView};
 pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv};
 pub use errors::{ApiError, ErrorCode};
+pub use import::{ImportReport, ImportVercel};
 pub use logs::{AgentLogLine, LogBatch, LogLineView, LogView};
 pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
-pub use operations::{Input, Method, OPERATIONS, Operation};
+pub use operations::{Input, Method, Operation};
 pub use preview::{
     PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,
 };
