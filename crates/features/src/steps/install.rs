@@ -102,3 +102,54 @@ fn ran_with_sudo(world: &mut Weft, host: String) {
 fn never_ran(world: &mut Weft, host: String) {
     assert!(scripts(world, &host).is_empty());
 }
+
+/// The agent key the install script gave srv_1.
+fn installed_key(world: &Weft) -> String {
+    let scripts = world.ssh.as_ref().unwrap().ran();
+    let script = scripts
+        .iter()
+        .filter(|ran| ran.command != weft_application::FACTS_COMMAND)
+        .map(|ran| String::from_utf8_lossy(&ran.stdin).into_owned())
+        .next_back()
+        .expect("no install script ran");
+    let line = script.lines().find_map(|line| line.strip_prefix("WEFT_AGENT_TOKEN=")).map(str::to_owned);
+    line.expect("the install script sets no WEFT_AGENT_TOKEN")
+}
+
+#[then("the install script gave the agent a key of its own, not the operator's agent token")]
+fn a_key_of_its_own(world: &mut Weft) {
+    let key = installed_key(world);
+    assert_ne!(key, crate::world::AGENT_TOKEN);
+    assert!(key.contains("srv_1"), "{key}");
+}
+
+/// What the control plane answers an agent holding `key` that asks for work as `server`.
+async fn ask_with(world: &Weft, key: String, server: &str) -> u16 {
+    let url = format!("{}/v1/agent/claim", world.api.clone().expect("the control plane is not running"));
+    let hello = serde_json::json!({ "server": server, "version": "0.1.0" });
+    tokio::task::spawn_blocking(move || {
+        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        let response = agent.post(&url).header("Authorization", &format!("Bearer {key}")).send_json(hello);
+        response.unwrap().status().as_u16()
+    })
+    .await
+    .unwrap()
+}
+
+#[then(regex = r"^an agent holding that key may ask for work as (\S+)$")]
+async fn may_ask_as(world: &mut Weft, server: String) {
+    assert_eq!(ask_with(world, installed_key(world), &server).await, 200);
+}
+
+#[then(regex = r"^an agent holding that key is refused when it asks for work as (\S+)$")]
+async fn refused_as(world: &mut Weft, server: String) {
+    assert_eq!(ask_with(world, installed_key(world), &server).await, 403);
+}
+
+#[then("an agent holding that key with one character changed is refused")]
+async fn changed_key_refused(world: &mut Weft) {
+    let key = installed_key(world);
+    let last = key.chars().last().expect("an empty key");
+    let changed = format!("{}{}", &key[..key.len() - 1], if last == '0' { '1' } else { '0' });
+    assert_eq!(ask_with(world, changed, "srv_1").await, 401);
+}

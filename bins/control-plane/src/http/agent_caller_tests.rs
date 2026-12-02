@@ -1,0 +1,109 @@
+//! Each server's key acts for its own server and team alone (decision 0041): the attacks a key holder could try.
+
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+use weft_application::ServerKeys;
+use weft_domain::{ServerId, TeamId};
+
+use super::super::router;
+use super::super::tests::{TOKEN, call, state};
+
+fn key_for(state: &crate::state::AppState<crate::state::InMemory>, team: &str, server: &str) -> String {
+    let keys = ServerKeys { auth: state.server_keys.as_ref() };
+    keys.issue(&TeamId::parse(team).unwrap(), &ServerId::parse(server).unwrap())
+}
+
+/// A control plane with the project `shop` and its deploy waiting for a server.
+async fn waiting_deploy() -> (axum::Router, crate::state::AppState<crate::state::InMemory>) {
+    let state = state();
+    let app = router(state.clone());
+    let project = json!({"name": "shop", "repo": "acme/shop"});
+    call(&app, Method::POST, "/v1/projects", Some(project), Some(TOKEN)).await;
+    call(&app, Method::POST, "/v1/projects/shop/deployments", None, Some(TOKEN)).await;
+    (app, state)
+}
+
+async fn as_agent(app: &axum::Router, key: &str, path: &str, body: Value) -> (StatusCode, Value) {
+    call(app, Method::POST, path, Some(body), Some(key)).await
+}
+
+#[tokio::test]
+async fn a_servers_key_claims_renews_and_reports_as_that_server() {
+    let (app, state) = waiting_deploy().await;
+    let key = key_for(&state, "team_default", "srv_1");
+    let (status, claimed) = as_agent(&app, &key, "/v1/agent/claim", json!({"server": "srv_1"})).await;
+    assert_eq!(status, StatusCode::OK);
+    let id = claimed["job"]["id"].as_str().expect("srv_1 is given the build").to_owned();
+    let renew = format!("/v1/agent/jobs/{id}/renew");
+    assert_eq!(as_agent(&app, &key, &renew, json!({"server": "srv_1"})).await.0, StatusCode::OK);
+    let report = format!("/v1/agent/jobs/{id}/report");
+    let done = json!({"server": "srv_1", "succeeded": true});
+    assert_eq!(as_agent(&app, &key, &report, done).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn refuses_a_servers_key_that_says_it_is_another_server() {
+    let (app, state) = waiting_deploy().await;
+    let (mine, theirs) = (key_for(&state, "team_default", "srv_1"), key_for(&state, "team_default", "srv_2"));
+    let (_, claimed) = as_agent(&app, &theirs, "/v1/agent/claim", json!({"server": "srv_2"})).await;
+    let id = claimed["job"]["id"].as_str().expect("srv_2 is given the build").to_owned();
+    for (path, body) in [
+        ("/v1/agent/claim".to_owned(), json!({"server": "srv_2"})),
+        (format!("/v1/agent/jobs/{id}/renew"), json!({"server": "srv_2"})),
+        (format!("/v1/agent/jobs/{id}/report"), json!({"server": "srv_2", "succeeded": false})),
+    ] {
+        let (status, answer) = as_agent(&app, &mine, &path, body).await;
+        assert_eq!((status, answer["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{path}");
+    }
+    let (status, _) = call(&app, Method::GET, "/v1/agent/routes?server=srv_2", None, Some(&mine)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let logs = json!({"server": "srv_2", "lines": []});
+    assert_eq!(as_agent(&app, &mine, "/v1/agent/logs", logs).await.0, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn refuses_a_key_changed_or_signed_by_someone_else() {
+    let (app, state) = waiting_deploy().await;
+    let key = key_for(&state, "team_default", "srv_1");
+    let swapped = key.replace("srv_1", "srv_2");
+    let forged = ServerKeys { auth: &weft_adapter_crypto::HmacSha256::new("not ours") }
+        .issue(&TeamId::first(), &ServerId::parse("srv_1").unwrap());
+    for key in [swapped, forged, format!("{key}0")] {
+        let (status, _) = as_agent(&app, &key, "/v1/agent/claim", json!({"server": "srv_1"})).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{key}");
+    }
+}
+
+#[tokio::test]
+async fn another_teams_server_sees_none_of_this_teams_work_routes_or_logs() {
+    let (app, state) = waiting_deploy().await;
+    let outsider = key_for(&state, "team_other", "srv_9");
+    let project = state.projects().get(&state.team, "shop").await.unwrap().id.to_string();
+    let (status, claimed) = as_agent(&app, &outsider, "/v1/agent/claim", json!({"server": "srv_9"})).await;
+    assert_eq!((status, &claimed["job"]), (StatusCode::OK, &Value::Null), "shop's build is not theirs");
+    let (_, table) = call(&app, Method::GET, "/v1/agent/routes", None, Some(&outsider)).await;
+    assert_eq!(table["routes"], json!([]));
+    let line = json!({"project": project, "revision": "rev_1", "process": "web", "at": 1, "text": "hi"});
+    let (status, kept) =
+        as_agent(&app, &outsider, "/v1/agent/logs", json!({"server": "srv_9", "lines": [line]})).await;
+    assert_eq!((status, kept["kept"].as_u64()), (StatusCode::OK, Some(0)));
+    let (_, logs) = call(&app, Method::GET, "/v1/projects/shop/logs", None, Some(TOKEN)).await;
+    assert_eq!(logs["lines"], json!([]));
+}
+
+#[tokio::test]
+async fn the_install_script_carries_the_servers_own_key() {
+    let state = state();
+    let app = router(state.clone());
+    let (_, connected) =
+        call(&app, Method::POST, "/v1/servers", Some(json!({"host": "203.0.113.10"})), Some(TOKEN)).await;
+    let id = connected["id"].as_str().unwrap().to_owned();
+    let path = format!("/v1/servers/{id}/install-script");
+    let (status, first) = call(&app, Method::GET, &path, None, Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, again) = call(&app, Method::GET, &path, None, Some(TOKEN)).await;
+    let script = first["script"].as_str().unwrap();
+    assert_eq!(first["script"], again["script"], "fetching the script again changes nothing");
+    let key = script.lines().find_map(|line| line.strip_prefix("WEFT_AGENT_TOKEN=")).unwrap();
+    assert_eq!(key, key_for(&state, "team_default", &id));
+}

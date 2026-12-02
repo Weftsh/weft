@@ -3,6 +3,7 @@
 
 mod access;
 mod agent;
+mod agent_caller;
 mod bypass;
 mod cli_login;
 mod clouds;
@@ -86,7 +87,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/agent/jobs/{id}/renew", post(agent::renew::<S>))
         .route("/v1/agent/jobs/{id}/report", post(agent::report::<S>))
         .route("/v1/agent/logs", post(logs::record::<S>))
-        .route_layer(middleware::from_fn_with_state(state.clone(), require_agent_token::<S>));
+        .route_layer(middleware::from_fn_with_state(state.clone(), agent_caller::require_agent::<S>));
     // GitHub's deliveries carry no token: their signature is their credential, checked in the handler.
     let webhooks = Router::new().route("/v1/webhooks/github", post(github::deliver::<S>));
     // Pages for a browser: their credential is the session cookie they set.
@@ -130,26 +131,6 @@ fn unauthorized() -> Response {
     Failure::new(
         ErrorCode::Unauthorized,
         "send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token",
-    )
-    .into_response()
-}
-
-/// Agents use their own token, so a user token can never act as a server and the other way round.
-async fn require_agent_token<S: Stores>(
-    State(state): State<AppState<S>>,
-    request: Request,
-    next: Next,
-) -> Response {
-    let Some(expected) = state.agent_token.as_deref() else {
-        return Failure::new(ErrorCode::Unauthorized, "agents are not enabled: set WEFT_AGENT_TOKEN")
-            .into_response();
-    };
-    if bearer(&request).is_some_and(|token| same(token.as_bytes(), expected.as_bytes())) {
-        return next.run(request).await;
-    }
-    Failure::new(
-        ErrorCode::Unauthorized,
-        "send `Authorization: Bearer <agent token>` with a valid agent token",
     )
     .into_response()
 }

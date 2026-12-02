@@ -9,13 +9,6 @@ use crate::connect::Connect;
 const UBUNTU: &str = "x86_64\n--- os-release\nPRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n\
 --- weft\nsystemd=yes\nroot=root\nMemTotal:        2014340 kB\n";
 
-const RELEASE: Release<'static> = Release {
-    control_plane: "https://cp.example.com",
-    agent_token: "an-agent-token-of-at-least-thirty-two-chars",
-    releases: "https://github.com/weftsh/weft/releases/download",
-    version: "0.1.0",
-};
-
 struct World {
     store: MemoryServers,
     sealer: TestSealer,
@@ -44,7 +37,7 @@ fn world(facts: &'static str, script: (u32, &'static str)) -> World {
 
 fn install(world: &World) -> Result<Installed, InstallError> {
     let install = Install { store: &world.store, sealer: &world.sealer, shell: &world.servers };
-    block_on(install.install(world.connection.id.as_str(), &RELEASE))
+    block_on(install.install(world.connection.id.as_str(), &test_release()))
 }
 
 fn commands(world: &World) -> Vec<String> {
@@ -71,6 +64,10 @@ fn checks_the_server_then_runs_the_script_as_root_and_pins_its_key() {
     assert_eq!(commands(&world), [FACTS_COMMAND, "bash -s 2>&1"]);
     let script = String::from_utf8(world.servers.ran()[1].stdin.clone()).unwrap();
     assert!(script.contains(&format!("WEFT_SERVER_ID={}\n", world.connection.id)));
+    let key = script.lines().find_map(|line| line.strip_prefix("WEFT_AGENT_TOKEN=")).unwrap();
+    let release = test_release();
+    let named = crate::ServerKeys { auth: release.keys }.check(key).expect("a key the control plane signed");
+    assert_eq!((named.server, named.team), (world.connection.id.clone(), weft_domain::TeamId::first()));
     let pinned = block_on(world.store.connection(&world.connection.id)).unwrap().unwrap();
     assert!(pinned.host_key.is_some_and(|key| key.starts_with("ssh-ed25519 ")));
 }
@@ -122,6 +119,6 @@ fn says_when_the_key_was_never_added() {
     let fresh = FakeServers::default();
     fresh.add("203.0.113.10", |_, _| (0, Vec::new(), Vec::new()));
     let install = Install { store: &world.store, sealer: &world.sealer, shell: &fresh };
-    let refused = block_on(install.install(world.connection.id.as_str(), &RELEASE));
+    let refused = block_on(install.install(world.connection.id.as_str(), &test_release()));
     assert!(matches!(refused, Err(InstallError::Remote(RemoteError::KeyRefused(_)))), "{refused:?}");
 }

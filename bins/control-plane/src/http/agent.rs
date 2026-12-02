@@ -2,29 +2,34 @@
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Extension, Path, Query, State};
 use weft_contracts::{
     AgentHello, AssignedJob, BypassDigest, Claimed, ErrorCode, HostRoute, PreviewSignIn, ProjectAccess,
     Report, RouteEnvironment, RoutesFor, RoutingTable,
 };
 use weft_domain::{
-    BranchLabel, EnvTarget, JobId, JobKind, RevisionStatus, ServerId, preview_host, production_host,
+    BranchLabel, EnvTarget, JobId, JobKind, RevisionStatus, ServerId, TeamId, preview_host, production_host,
 };
 
 use weft_ports::{BypassStore, DomainStore, ServerStore};
 
+use super::agent_caller::AgentCaller;
 use super::failure::Failure;
 use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
 
 pub(super) async fn claim<S: Stores>(
     State(state): State<AppState<S>>,
+    Extension(agent): Extension<AgentCaller>,
     body: Result<Json<AgentHello>, JsonRejection>,
 ) -> Result<Json<Claimed>, Failure> {
     let Json(hello) = body?;
-    let server = server(&hello.server)?;
+    let server = agent.as_server(&hello.server)?;
     heartbeat(&state, &server, &hello).await?;
-    rebuild_missing(&state, &server, &hello).await?;
-    let Some(job) = state.builds().claim(&server).await? else { return Ok(Json(Claimed { job: None })) };
+    let ours: std::collections::BTreeSet<_> =
+        state.projects().list(&agent.team).await?.into_iter().map(|p| p.id).collect();
+    rebuild_missing(&state, &agent.team, &server, &hello).await?;
+    let claimed = state.builds().claim(&server, |project| ours.contains(project)).await?;
+    let Some(job) = claimed else { return Ok(Json(Claimed { job: None })) };
     let JobKind::Build { project, branch, .. } = &job.kind;
     let target = EnvTarget::for_branch(branch, PRODUCTION_BRANCH);
     let env = match state.env_vars().values(project, target).await {
@@ -43,11 +48,12 @@ pub(super) async fn claim<S: Stores>(
 /// the claim that follows can hand it out at once. What is not a ready revision of an app placed here is left.
 async fn rebuild_missing<S: Stores>(
     state: &AppState<S>,
+    team: &TeamId,
     server: &ServerId,
     hello: &AgentHello,
 ) -> Result<(), Failure> {
     let Some(folder) = hello.folder.as_deref().filter(|_| !hello.missing.is_empty()) else { return Ok(()) };
-    let projects = state.projects().list(&state.team).await?;
+    let projects = state.projects().list(team).await?;
     for missing in hello.missing.iter().take(weft_application::rebuilds::MOST_AT_ONCE) {
         let project = projects.iter().find(|p| p.id.as_str() == missing.project);
         let revision = weft_domain::RevisionId::parse(&missing.revision);
@@ -80,16 +86,18 @@ async fn heartbeat<S: Stores>(
 
 pub(super) async fn renew<S: Stores>(
     State(state): State<AppState<S>>,
+    Extension(agent): Extension<AgentCaller>,
     Path(id): Path<String>,
     body: Result<Json<AgentHello>, JsonRejection>,
 ) -> Result<Json<serde_json::Value>, Failure> {
     let Json(hello) = body?;
-    state.builds().renew(&job(&id)?, &server(&hello.server)?).await?;
+    state.builds().renew(&job(&id)?, &agent.as_server(&hello.server)?).await?;
     Ok(Json(serde_json::json!({ "renewed": true })))
 }
 
 pub(super) async fn report<S: Stores>(
     State(state): State<AppState<S>>,
+    Extension(agent): Extension<AgentCaller>,
     Path(id): Path<String>,
     body: Result<Json<Report>, JsonRejection>,
 ) -> Result<Json<serde_json::Value>, Failure> {
@@ -102,7 +110,7 @@ pub(super) async fn report<S: Stores>(
     // A report is small: a misbehaving agent cannot fill the store with warnings.
     let warnings: Vec<String> =
         report.warnings.into_iter().take(MAX_WARNINGS).map(|w| w.chars().take(500).collect()).collect();
-    let (job, server) = (job(&id)?, server(&report.server)?);
+    let (job, server) = (job(&id)?, agent.as_server(&report.server)?);
     let revision = state.builds().report(&job, &server, outcome, warnings, report.commit).await?;
     state.tell_pull_requests(&revision.project, &revision.branch);
     if revision.status == RevisionStatus::Ready && revision.branch == PRODUCTION_BRANCH {
@@ -132,20 +140,22 @@ async fn live_url_event<S: Stores>(state: &AppState<S>, revision: &weft_domain::
 /// yet (deployed before placement, decision 0024).
 pub(super) async fn routes<S: Stores>(
     State(state): State<AppState<S>>,
+    Extension(agent): Extension<AgentCaller>,
     Query(asking): Query<RoutesFor>,
 ) -> Result<Json<RoutingTable>, Failure> {
+    let asking = agent.asking_as(asking.server.as_deref())?;
     let placements = state.servers.placements().await.map_err(unavailable)?;
     let serves = |project: &weft_domain::ProjectId, environment: EnvTarget| {
-        let Some(asking) = &asking.server else { return true };
+        let Some(asking) = &asking else { return true };
         placements
             .iter()
             .find(|p| &p.project == project && p.environment == environment)
-            .is_none_or(|p| p.server.as_str() == asking)
+            .is_none_or(|p| &p.server == asking)
     };
     let mut routes = Vec::new();
     let mut live_of = std::collections::BTreeMap::new();
     let mut access = Vec::new();
-    for project in state.projects().list(&state.team).await? {
+    for project in state.projects().list(&agent.team).await? {
         if project.access != weft_domain::AccessPolicy::default() {
             access.push(ProjectAccess {
                 project: project.id.to_string(),
@@ -192,7 +202,7 @@ pub(super) async fn routes<S: Stores>(
             });
         }
     }
-    let (bypass, sign_in) = openers(&state).await?;
+    let (bypass, sign_in) = openers(&state, &agent.team).await?;
     let key = Some(state.signer.public_key());
     Ok(Json(RoutingTable { routes, bypass, sign_in, access, key }))
 }
@@ -200,6 +210,7 @@ pub(super) async fn routes<S: Stores>(
 /// Who may open a preview besides the project's policy: bypass tokens, and GitHub sign-in when it is set up.
 async fn openers<S: Stores>(
     state: &AppState<S>,
+    team: &TeamId,
 ) -> Result<(Vec<BypassDigest>, Option<PreviewSignIn>), Failure> {
     let bypass = state
         .bypass_tokens
@@ -217,13 +228,7 @@ async fn openers<S: Stores>(
         Some(_) => Some(PreviewSignIn {
             url: state.public_url.clone(),
             key: state.signer.public_key(),
-            members: state
-                .accounts()
-                .members(&state.team)
-                .await?
-                .into_iter()
-                .map(|m| m.login.to_string())
-                .collect(),
+            members: state.accounts().members(team).await?.into_iter().map(|m| m.login.to_string()).collect(),
         }),
         None => None,
     };
@@ -235,10 +240,6 @@ const MAX_WARNINGS: usize = 50;
 
 pub(super) fn unavailable(error: impl std::fmt::Display) -> Failure {
     Failure::new(ErrorCode::Unavailable, error.to_string())
-}
-
-fn server(id: &str) -> Result<ServerId, Failure> {
-    ServerId::parse(id).map_err(|e| Failure::new(ErrorCode::InvalidInput, e.to_string()))
 }
 
 fn job(id: &str) -> Result<JobId, Failure> {

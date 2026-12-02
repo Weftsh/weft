@@ -8,13 +8,7 @@ use weft_domain::{CloudKind, JobId, JobKind, Lease, RepoRef, RevisionId, ServerI
 use weft_testkit::block_on;
 
 use super::*;
-
-const RELEASE: Release<'static> = Release {
-    control_plane: "https://cp.example.com",
-    agent_token: "an-agent-token-of-at-least-thirty-two-chars",
-    releases: "https://github.com/weftsh/weft/releases/download",
-    version: "0.1.0",
-};
+use crate::server_install::test_release;
 
 struct World {
     servers: MemoryServers,
@@ -74,7 +68,7 @@ impl World {
     }
 
     fn tick(&self) -> Option<Activity> {
-        block_on(self.autoscaling().tick(|_| Some(&self.cloud), &RELEASE)).unwrap()
+        block_on(self.autoscaling().tick(|_| Some(&self.cloud), &test_release())).unwrap()
     }
 
     /// An app placed on the team's server, setting aside `memory_mb` there.
@@ -179,7 +173,8 @@ impl World {
     /// A server Weft made in the account, called in with `memory_mb`.
     fn made_and_called_in(&self, memory_mb: u64) -> CloudServer {
         let clouds = Clouds { store: &self.clouds, sealer: &self.sealer, ids: &self.ids, clock: &self.clock };
-        let (server, _) = block_on(clouds.create_server(&self.cloud, CloudKind::Hetzner, &RELEASE)).unwrap();
+        let (server, _) =
+            block_on(clouds.create_server(&self.cloud, CloudKind::Hetzner, &test_release())).unwrap();
         block_on(self.servers.seen(&server.id, "0.1.0", Some(memory_mb), self.clock.now())).unwrap();
         server
     }
@@ -246,7 +241,8 @@ fn removes_by_hand_only_a_server_on_which_no_app_is_placed() {
 fn gives_up_on_a_server_whose_agent_never_calls_in_then_destroys_it() {
     let world = World::new(4096, "2", ScalingMode::On);
     let clouds = Clouds { store: &world.clouds, sealer: &world.sealer, ids: &world.ids, clock: &world.clock };
-    let (made, _) = block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &RELEASE)).unwrap();
+    let (made, _) =
+        block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
     assert_eq!(world.tick(), None, "booting: the autoscaler waits for it");
     world.clock.advance(weft_domain::BOOT_DEADLINE);
     let given_up = world.tick().expect("it acts");
@@ -266,7 +262,8 @@ fn gives_up_on_a_server_whose_agent_never_calls_in_then_destroys_it() {
 fn keeps_a_server_whose_agent_calls_in_however_late() {
     let world = World::new(4096, "2", ScalingMode::On);
     let clouds = Clouds { store: &world.clouds, sealer: &world.sealer, ids: &world.ids, clock: &world.clock };
-    let (made, _) = block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &RELEASE)).unwrap();
+    let (made, _) =
+        block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
     world.clock.advance(weft_domain::BOOT_DEADLINE);
     block_on(world.servers.seen(&made.id, "0.1.0", Some(4096), world.clock.now())).unwrap();
     let next = world.tick();

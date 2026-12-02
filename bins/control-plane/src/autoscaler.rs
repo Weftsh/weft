@@ -12,13 +12,12 @@ use crate::state::{AppState, Stores};
 /// How often the pool is looked at. Not a setting: the PRD keeps one, the limit on servers.
 pub const EVERY: Duration = Duration::from_secs(30);
 
-/// One look at the pool: the activity-log entry it wrote, if any. Nothing while agents are off, since a new
-/// server would have no token to call home with.
+/// One look at the pool: the activity-log entry it wrote, if any. A server it makes calls home with its own key.
 pub async fn autoscale_once<S: Stores>(state: &AppState<S>) -> Result<Option<Activity>, String> {
-    let Some(agent_token) = state.agent_token.as_deref() else { return Ok(None) };
     let release = Release {
         control_plane: &state.public_url,
-        agent_token,
+        keys: state.server_keys.as_ref(),
+        team: &state.team,
         releases: &state.releases_url,
         version: &state.release_version,
     };

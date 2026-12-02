@@ -4,12 +4,13 @@ use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Extension, Path, Query, State};
 use serde::Deserialize;
 use weft_contracts::{ErrorCode, LogBatch, LogLineView, LogView};
 use weft_domain::{ProjectId, Timestamp};
 use weft_ports::NewLogLine;
 
+use super::agent_caller::AgentCaller;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
 
@@ -43,13 +44,16 @@ pub(super) async fn get<S: Stores>(
     Ok(Json(LogView { lines, next }))
 }
 
-/// Keeps a batch of lines from an agent, grouped by project.
+/// Keeps a batch of lines from an agent, grouped by project. Lines for a project that is not its team's are
+/// not kept (decision 0041), and the answer counts only the lines that were.
 pub(super) async fn record<S: Stores>(
     State(state): State<AppState<S>>,
+    Extension(agent): Extension<AgentCaller>,
     body: Result<Json<LogBatch>, JsonRejection>,
 ) -> Result<Json<serde_json::Value>, Failure> {
     let Json(batch) = body?;
-    let count = batch.lines.len();
+    agent.as_server(&batch.server)?;
+    let mut count = 0;
     let mut by_project: BTreeMap<String, Vec<NewLogLine>> = BTreeMap::new();
     for line in batch.lines {
         by_project.entry(line.project).or_default().push(NewLogLine {
@@ -59,10 +63,14 @@ pub(super) async fn record<S: Stores>(
             text: line.text,
         });
     }
+    let ours = state.projects().list(&agent.team).await?;
     for (project, lines) in by_project {
         let project =
             ProjectId::parse(&project).map_err(|e| Failure::new(ErrorCode::InvalidInput, e.to_string()))?;
-        state.logs().record(&project, lines).await?;
+        if ours.iter().any(|p| p.id == project) {
+            count += lines.len();
+            state.logs().record(&project, lines).await?;
+        }
     }
     Ok(Json(serde_json::json!({ "kept": count })))
 }

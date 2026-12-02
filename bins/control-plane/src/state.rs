@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use weft_adapter_crypto::{Ed25519Signer, Ed25519SshKeys, RandomTokens};
+use weft_adapter_crypto::{Ed25519Signer, Ed25519SshKeys, HmacSha256, RandomTokens};
 use weft_adapter_ssh::SshShell;
 use weft_application::{
     Accounts, Autoscaling, BuildPolicy, Builds, Bypass, Clouds, Connect, Deployments,
@@ -74,8 +74,10 @@ pub struct AppState<S: Stores> {
     pub clock: Arc<dyn Clock>,
     pub domains: Domains,
     pub token: String,
-    /// The token agents present; `None` turns the agent API off.
+    /// The operator's own agent token, for agents they start by hand; `None` accepts only servers' own keys.
     pub agent_token: Option<String>,
+    /// Signs and checks each server's own key (decision 0041).
+    pub server_keys: Arc<dyn MessageAuth>,
     pub build_policy: BuildPolicy,
     /// One team: the operator's token and every member act for it (decision 0013).
     pub team: TeamId,
@@ -139,9 +141,17 @@ impl<S: Stores> AppState<S> {
             },
             token: config.token.clone(),
             agent_token: config.agent_token.clone(),
+            server_keys: Arc::new(HmacSha256::ephemeral()),
             build_policy: BuildPolicy::default(),
             team: TeamId::first(),
         }
+    }
+
+    /// Signs servers' keys with `keys` instead of a key that lives as long as this process.
+    #[must_use]
+    pub fn with_server_keys(mut self, keys: impl MessageAuth + 'static) -> Self {
+        self.server_keys = Arc::new(keys);
+        self
     }
 
     /// Turns on GitHub's webhook, checking deliveries with `auth` (the webhook secret).
@@ -328,6 +338,7 @@ impl<S: Stores> Clone for AppState<S> {
             domains: self.domains.clone(),
             token: self.token.clone(),
             agent_token: self.agent_token.clone(),
+            server_keys: Arc::clone(&self.server_keys),
             build_policy: self.build_policy,
             team: self.team.clone(),
         }

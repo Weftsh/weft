@@ -7,7 +7,7 @@ use weft_ports::{
     Clock, CloudStore, CloudStoreError, ComputeProvider, Ids, Machine, NewMachine, ProviderError, Sealer,
 };
 
-use crate::install::{InstallSettings, UnsafeSetting, install_script};
+use crate::install::UnsafeSetting;
 use crate::server_install::Release;
 
 /// Every server Weft makes carries this tag, and it lists and removes only those.
@@ -166,13 +166,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         let (account, token) = self.account(kind).await?;
         let id =
             ServerId::parse(&self.ids.next("srv")).map_err(|e| CloudError::Unavailable(e.to_string()))?;
-        let script = install_script(&InstallSettings {
-            server: &id,
-            control_plane: release.control_plane,
-            agent_token: release.agent_token,
-            releases: release.releases,
-            version: release.version,
-        })?;
+        let script = release.script_for(&id)?;
         let name = machine_name(&id);
         let new = NewMachine {
             name: &name,

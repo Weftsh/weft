@@ -120,7 +120,7 @@ pub(super) async fn create_server<S: Stores>(
     let (kind, cloud) = kind_and_provider(&state, &provider)?;
     let clouds = state.clouds();
     clouds.connected(kind).await?;
-    let (server, machine) = clouds.create_server(cloud, kind, &release(&state)?).await?;
+    let (server, machine) = clouds.create_server(cloud, kind, &release(&state)).await?;
     Ok((
         StatusCode::CREATED,
         Json(CloudServerCreated {

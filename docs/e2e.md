@@ -38,6 +38,7 @@ a minute. Postgres runs as the `postgres` user in `/tmp/weft-e2e-pg` (CLAUDE.md,
 | 13 | `weft link` and `weft dev` in a checkout | 2026-12-02 | Pass |
 | 14 | A server that lost its builds (a new data folder) builds its apps again, from the commits they were deployed at, and one that failed in the next round | 2026-12-02 | Pass, after two fixes (decisions 0036 and 0039) |
 | 15 | Replicas: a spike adds them on the same server, light traffic spreads over them, a deploy under load drops nothing, calm removes them one a minute | 2026-12-02 | Pass, after a fix (decision 0035) |
+| 16 | A server's own key: the agent it installs builds and serves as that server, and no other; a changed key is refused; keys outlive a restart | 2026-12-02 | Pass (decision 0041) |
 
 ### 1. A static site
 
@@ -171,6 +172,17 @@ always went to the first, so ties now take turns. A second came from reviewing t
 is also fixed with a test: a request that had read the old routing table could find its revision just
 unpublished, so the agent now waits until the router has let go of it (`must-fail-unrouted`,
 `must-fail-tableonly`).
+
+### 16. A server's own key
+
+`weft servers connect 127.0.0.1 --user deploy --port 2222`, then `weft servers install-script <id>` twice: the
+same script both times, and its `WEFT_AGENT_TOKEN` is `wsa1.team_default.<id>.<signature>`, not the operator's
+agent token. Start a second agent with that key as `<id>` (with `WEFT_MEMORY_MB=8192`, so new apps land there)
+and a router on :8081, then create and deploy `shop`: it is placed on `<id>`, built by that agent and served by
+its router, and `srv_a` builds nothing. An agent started with the same key as `srv_a` logs "this agent's key is
+<id>'s: it cannot act as srv_a" and is given nothing; one with the key's last character changed is refused
+(401). Restart the control plane (same `WEFT_SECRET_KEY`): the install script is unchanged, and the next deploy
+is claimed and built by the keyed agent without restarting it.
 
 ## Not run here, and why
 

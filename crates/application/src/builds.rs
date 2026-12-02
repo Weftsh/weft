@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use weft_domain::{
-    EnvTarget, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project, Revision, RevisionId,
-    RevisionStatus, ServerId,
+    EnvTarget, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project, ProjectId, Revision,
+    RevisionId, RevisionStatus, ServerId,
 };
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, ServerStore, ServerStoreError};
 
@@ -128,10 +128,17 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
 
     /// The next job for `server`, if there is one: the oldest build of an app placed on it, placing waiting
     /// apps it is the best server for on the way.
-    pub async fn claim(&self, server: &ServerId) -> Result<Option<Job>, BuildError> {
+    /// The next build for `server`, among the projects `ours` says are its team's (decision 0041): another
+    /// team's builds are never placed on it or handed to it.
+    pub async fn claim(
+        &self,
+        server: &ServerId,
+        ours: impl Fn(&ProjectId) -> bool + Send + Sync,
+    ) -> Result<Option<Job>, BuildError> {
         self.expire().await?;
         let now = self.clock.now();
-        let waiting = self.jobs.waiting(now).await?;
+        let theirs = |job: &Job| ours(&app_of(job, self.production_branch).0);
+        let waiting: Vec<Job> = self.jobs.waiting(now).await?.into_iter().filter(|job| theirs(job)).collect();
         if waiting.is_empty() {
             return Ok(None);
         }
@@ -140,9 +147,12 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
         // A rebuild is for the one server that asked for it, and places nothing.
         let deploys: Vec<Job> = waiting.into_iter().filter(|job| job.kind.only_for().is_none()).collect();
         let mine = placing.apps_for(server, &deploys).await?;
-        let eligible = |job: &Job| match job.kind.only_for() {
-            Some(asked) => asked == server,
-            None => mine.contains(&app_of(job, self.production_branch)),
+        let eligible = |job: &Job| {
+            theirs(job)
+                && match job.kind.only_for() {
+                    Some(asked) => asked == server,
+                    None => mine.contains(&app_of(job, self.production_branch)),
+                }
         };
         Ok(self.jobs.claim(server, now, self.policy.lease, &eligible).await?)
     }

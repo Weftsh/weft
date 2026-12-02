@@ -59,7 +59,10 @@ on x86-64 or arm64, systemd, root or passwordless sudo, for now: decision 0016) 
 fails, saying what to change. On one that passes it runs the install script as root: the agent and router as
 systemd services (the router on port 80), and the agent dials out. The server's own SSH key is kept the first
 time, and a server that presents another later is sent nothing. `weft servers install-script <id> | ssh
-root@<host> bash` does the same by hand. It downloads a release, which the hand-started
+root@<host> bash` does the same by hand. Each server's agent gets a key of its own, naming its team and itself,
+signed by the control plane: it acts as that server and no other, and sees only its own team's work (decision
+0041). `WEFT_AGENT_TOKEN` is the operator's own, for an agent started by hand as above, and is never written
+onto a server. It downloads a release, which the hand-started
 Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` to use your own builds.
 
 With several servers, each app (a project's production, or its previews) is placed on the one with the most

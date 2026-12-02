@@ -4,11 +4,12 @@
 
 use std::time::Duration;
 
-use weft_domain::{RootAccess, ServerCheck, ServerFacts, ServerId, check_server};
-use weft_ports::{Remote, RemoteError, RemoteShell, Sealer, ServerStore};
+use weft_domain::{RootAccess, ServerCheck, ServerFacts, ServerId, TeamId, check_server};
+use weft_ports::{MessageAuth, Remote, RemoteError, RemoteShell, Sealer, ServerStore};
 
 use crate::connect::{ConnectError, ssh_key_context};
 use crate::install::{InstallSettings, UnsafeSetting, install_script};
+use crate::server_keys::ServerKeys;
 
 /// What the server is asked first: its processor, its system, systemd, root, and memory. Read-only, and
 /// the same on every server.
@@ -69,13 +70,56 @@ pub struct Installed {
     pub log: String,
 }
 
-/// Where the agent will call, and which release to install: everything the script needs but the server.
-#[derive(Debug, Clone, Copy)]
+/// Where the agent will call, for which team, and which release to install: everything the script needs but
+/// the server, whose own key it signs (decision 0041).
+#[derive(Clone, Copy)]
 pub struct Release<'a> {
     pub control_plane: &'a str,
-    pub agent_token: &'a str,
+    /// Signs each server's key.
+    pub keys: &'a dyn MessageAuth,
+    /// The team the servers are installed for.
+    pub team: &'a TeamId,
     pub releases: &'a str,
     pub version: &'a str,
+}
+
+impl std::fmt::Debug for Release<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Release")
+            .field("control_plane", &self.control_plane)
+            .field("team", &self.team)
+            .field("version", &self.version)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Release<'_> {
+    /// The script that installs this release on `server`, with the server's own key in it.
+    pub fn script_for(&self, server: &ServerId) -> Result<String, UnsafeSetting> {
+        let key = ServerKeys { auth: self.keys }.issue(self.team, server);
+        install_script(&InstallSettings {
+            server,
+            control_plane: self.control_plane,
+            agent_token: &key,
+            releases: self.releases,
+            version: self.version,
+        })
+    }
+}
+
+/// A release for tests: every server's key signed under a test secret, for the first team.
+#[cfg(test)]
+pub(crate) fn test_release() -> Release<'static> {
+    static KEYS: std::sync::LazyLock<weft_adapter_fakes::TestMessageAuth> =
+        std::sync::LazyLock::new(|| weft_adapter_fakes::TestMessageAuth::new("server keys"));
+    static TEAM: std::sync::LazyLock<TeamId> = std::sync::LazyLock::new(TeamId::first);
+    Release {
+        control_plane: "https://cp.example.com",
+        keys: &*KEYS,
+        team: &TEAM,
+        releases: "https://github.com/weftsh/weft/releases/download",
+        version: "0.1.0",
+    }
 }
 
 #[derive(Debug)]
@@ -95,14 +139,7 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Install<'_, S,
             .await
             .map_err(ConnectError::from)?
             .ok_or_else(|| ConnectError::NotFound(id.to_owned()))?;
-        let settings = InstallSettings {
-            server: &server,
-            control_plane: release.control_plane,
-            agent_token: release.agent_token,
-            releases: release.releases,
-            version: release.version,
-        };
-        let script = install_script(&settings)?;
+        let script = release.script_for(&server)?;
         let private = self
             .sealer
             .open(&connection.sealed_key, &ssh_key_context(&server))

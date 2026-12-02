@@ -42,3 +42,11 @@ Feature: Installing Weft on a connected server
     Then the command fails with exit code 6
     And it says "host key"
     And the server at 203.0.113.10 ran the install script as root, once
+
+  Scenario: Each server's agent gets a key of its own, which acts for that server alone
+    Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key
+    When I run `weft servers install srv_1`
+    Then the install script gave the agent a key of its own, not the operator's agent token
+    And an agent holding that key may ask for work as srv_1
+    But an agent holding that key is refused when it asks for work as srv_2
+    And an agent holding that key with one character changed is refused

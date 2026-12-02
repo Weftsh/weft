@@ -43,5 +43,6 @@ connects out to us"). How is a server connected, and what is checked before anyt
 ## What this leaves for later
 
 - Rotating and revoking the key in one click, and keeping each SSH session in the audit trail.
-- A token per server for its agent, instead of the one agent token every server shares today.
+- A token per server for its agent, instead of the one agent token every server shares today: done in
+  decision 0041, a key per server signed by the control plane.
 - Signed releases and staged agent updates (`specs/tla/AgentUpdate.tla`).

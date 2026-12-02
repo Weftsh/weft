@@ -6,7 +6,7 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use weft_application::{InstallSettings, LabelServerError, Release, install_script};
+use weft_application::{LabelServerError, Release};
 use weft_contracts::{
     ConnectServer, ErrorCode, InstallScript, LabelServer, ServerConnected, ServerInstalled, ServerView,
 };
@@ -130,20 +130,15 @@ pub(super) async fn connect<S: Stores>(
     ))
 }
 
-/// What every server's install is given: where its agent calls, with which token, and what to download.
-pub(super) fn release<S: Stores>(state: &AppState<S>) -> Result<Release<'_>, Failure> {
-    let agent_token = state.agent_token.as_deref().ok_or_else(|| {
-        Failure::new(
-            ErrorCode::Unavailable,
-            "agents are off on this control plane: its operator sets WEFT_AGENT_TOKEN",
-        )
-    })?;
-    Ok(Release {
+/// What every server's install is given: where its agent calls, the server's own key, and what to download.
+pub(super) fn release<S: Stores>(state: &AppState<S>) -> Release<'_> {
+    Release {
         control_plane: &state.public_url,
-        agent_token,
+        keys: state.server_keys.as_ref(),
+        team: &state.team,
         releases: &state.releases_url,
         version: &state.release_version,
-    })
+    }
 }
 
 pub(super) async fn install_script_of<S: Stores>(
@@ -151,16 +146,9 @@ pub(super) async fn install_script_of<S: Stores>(
     Path(id): Path<String>,
 ) -> Result<Json<InstallScript>, Failure> {
     let connection = state.connect().connection(&id).await?;
-    let release = release(&state)?;
-    let settings = InstallSettings {
-        server: &connection.id,
-        control_plane: release.control_plane,
-        agent_token: release.agent_token,
-        releases: release.releases,
-        version: release.version,
-    };
-    let script =
-        install_script(&settings).map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
+    let script = release(&state)
+        .script_for(&connection.id)
+        .map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
     Ok(Json(InstallScript { id: connection.id.to_string(), script }))
 }
 
@@ -169,7 +157,7 @@ pub(super) async fn install<S: Stores>(
     State(state): State<AppState<S>>,
     Path(id): Path<String>,
 ) -> Result<Json<ServerInstalled>, Failure> {
-    let installed = state.install().install(&id, &release(&state)?).await?;
+    let installed = state.install().install(&id, &release(&state)).await?;
     Ok(Json(ServerInstalled {
         id: installed.server.to_string(),
         system: installed.check.system,

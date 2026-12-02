@@ -39,6 +39,7 @@ pub mod route_pattern;
 pub mod route_table;
 pub mod routing;
 pub mod server;
+pub mod server_key;
 pub mod server_phase;
 pub mod session;
 pub mod storage;
@@ -108,6 +109,7 @@ pub use route_pattern::{Captures, PathPattern, PatternError, fill};
 pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};
 pub use routing::{RouterAction, route};
 pub use server::{Connection, OFFLINE_AFTER, ServerRecord, Standing};
+pub use server_key::ServerKey;
 pub use server_phase::{
     BOOT_DEADLINE, RESERVATION_SETTLES, ServerEvent, ServerPhase, lost, machine_name, phase_of, unsettled,
 };
