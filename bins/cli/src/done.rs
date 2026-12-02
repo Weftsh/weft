@@ -15,6 +15,8 @@ pub(crate) enum Done {
     Projects(Vec<ProjectView>),
     Updated(ProjectView),
     Deploying(String, DeploymentView),
+    /// The project this folder is linked to, and where the link is kept.
+    Linked(String, String),
     /// What a deploy would do: a dry run.
     DeployPlan(String, DeployPlan),
     Deployments(Vec<DeploymentView>),

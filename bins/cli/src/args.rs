@@ -37,8 +37,8 @@ pub enum Command {
     Projects(ProjectsCommand),
     /// Deploy a branch of a project; production's branch goes live when its build is ready
     Deploy {
-        /// The project's name
-        project: String,
+        /// The project's name [default: the one `weft link` linked this folder to]
+        project: Option<String>,
         /// The branch to deploy [default: the production branch]
         #[arg(long)]
         branch: Option<String>,
@@ -61,8 +61,8 @@ pub enum Command {
     },
     /// Move production back to the deployment it served before, without rebuilding
     Rollback {
-        /// The project's name
-        project: String,
+        /// The project's name [default: the one `weft link` linked this folder to]
+        project: Option<String>,
     },
     /// Make a link that opens a branch's preview for someone without GitHub, until it runs out
     Share {
@@ -77,8 +77,8 @@ pub enum Command {
     },
     /// Read what a project's processes printed, every process in one stream, with secrets redacted
     Logs {
-        /// The project's name
-        project: String,
+        /// The project's name [default: the one `weft link` linked this folder to]
+        project: Option<String>,
         /// How many of the newest lines to show (at most 1000)
         #[arg(long, default_value_t = 100)]
         lines: usize,
@@ -103,6 +103,16 @@ pub enum Command {
     Servers(ServersCommand),
     /// Serve every operation as an MCP tool over stdin and stdout, for coding agents
     Mcp,
+    /// Link this folder to a project, so commands here may leave it out; unnamed, the one of its GitHub remote
+    Link {
+        /// The project's name
+        project: Option<String>,
+    },
+    /// Run the app here with the project's preview variables, at a local URL named like its preview
+    Dev {
+        /// The project's name [default: the one `weft link` linked this folder to]
+        project: Option<String>,
+    },
     /// Print every command and MCP tool as Markdown: what each does, its route, inputs and the token it needs
     Reference,
     /// Sign in with GitHub in the browser, and keep a token of your own for this control plane
@@ -247,8 +257,8 @@ pub enum DomainsCommand {
 pub enum EnvCommand {
     /// List a project's variables and the environments each is set for, never their values
     List {
-        /// The project's name
-        project: String,
+        /// The project's name [default: the one `weft link` linked this folder to]
+        project: Option<String>,
     },
     /// Set a variable for production, previews or both; it applies from the next deploy
     Set {
@@ -277,8 +287,8 @@ pub enum EnvCommand {
     },
     /// Print every variable's value in one environment, as a .env file
     Pull {
-        /// The project's name
-        project: String,
+        /// The project's name [default: the one `weft link` linked this folder to]
+        project: Option<String>,
         /// production or preview
         #[arg(long, default_value = "production")]
         environment: String,
@@ -289,8 +299,8 @@ pub enum EnvCommand {
 pub enum DeploymentsCommand {
     /// List a project's deployments, newest first, with the one production serves
     List {
-        /// The project's name
-        project: String,
+        /// The project's name [default: the one `weft link` linked this folder to]
+        project: Option<String>,
     },
 }
 

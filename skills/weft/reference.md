@@ -539,3 +539,14 @@ Stop a token on its next request.
 | Input | | What it is |
 | --- | --- | --- |
 | `id` | required | The token's id, from `weft tokens list` |
+
+## On this machine only
+
+These run where `weft` runs and are no API operation, so no MCP tool:
+
+- `weft mcp`: Serve every operation as an MCP tool over stdin and stdout, for coding agents
+- `weft link`: Link this folder to a project, so commands here may leave it out; unnamed, the one of its GitHub remote
+- `weft dev`: Run the app here with the project's preview variables, at a local URL named like its preview
+- `weft reference`: Print every command and MCP tool as Markdown: what each does, its route, inputs and the token it needs
+- `weft login`: Sign in with GitHub in the browser, and keep a token of your own for this control plane
+- `weft logout`: Forget the token `weft login` kept for this control plane

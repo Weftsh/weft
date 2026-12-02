@@ -97,6 +97,9 @@ pub(crate) fn text(done: &Done) -> String {
         }
         Done::Projects(projects) => table(projects),
         Done::DeployPlan(project, plan) => crate::changes::deploy_plan(project, plan),
+        Done::Linked(project, path) => format!(
+            "Linked this folder to {project} ({path}): `weft deploy`, `weft dev`, `weft logs` and `weft env list` here use it."
+        ),
         Done::Deploying(project, d) => format!(
             "Deploying {project} ({}) as {}: building.\nIt serves at its URL once a server has built it.\n  url   {}",
             d.branch, d.id, d.url
@@ -167,6 +170,9 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Projects(projects) => serde_json::to_string_pretty(projects),
         Done::Deploying(_, d) | Done::Live(_, d) => serde_json::to_string_pretty(d),
         Done::DeployPlan(_, plan) => serde_json::to_string_pretty(plan),
+        Done::Linked(project, path) => {
+            serde_json::to_string_pretty(&serde_json::json!({ "project": project, "linked_in": path }))
+        }
         Done::Deployments(list) => serde_json::to_string_pretty(list),
         Done::Servers(list, _) => serde_json::to_string_pretty(list),
         Done::LoggedIn(login, path) => {

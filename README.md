@@ -101,6 +101,11 @@ cargo run -p weft-cli -- env list hello                                # names a
 cargo run -p weft-cli -- env pull hello --environment preview > .env
 ```
 
+On your own machine, `weft link shop` ties a folder to a project (or `weft link` finds it from the git remote), so
+`weft deploy`, `weft logs` and `weft env list` there need no name, and `weft dev` runs the app with the project's
+preview variables at `http://<branch>--shop.localhost`, the command a deploy would find (`devCommand` or the
+framework's `dev` script) (decision 0033).
+
 Production also answers on custom domains: `cargo run -p weft-cli -- domains add hello www.example.com`, then
 point the domain's DNS at the server. A domain belongs to one project, and the platform's own domains are
 never a project's to claim.

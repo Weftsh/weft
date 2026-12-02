@@ -99,18 +99,18 @@
     "weft-contracts": "contracts",
     "weft-adapter-config-procfile": {
       "layer": "adapter",
-      "importableBy": ["weft-application", "weft-agent", "weft-control-plane", "weft-features"],
-      "reason": "host config formats stay behind ConfigSource: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility)"
+      "importableBy": ["weft-application", "weft-agent", "weft-cli", "weft-control-plane", "weft-features"],
+      "reason": "host config formats stay behind ConfigSource: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility). The CLI composes them for `weft dev`, which must run what a deploy would (decision 0033)"
     },
     "weft-adapter-config-vercel": {
       "layer": "adapter",
-      "importableBy": ["weft-application", "weft-agent", "weft-control-plane", "weft-features"],
-      "reason": "host config formats stay behind ConfigSource: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility)"
+      "importableBy": ["weft-application", "weft-agent", "weft-cli", "weft-control-plane", "weft-features"],
+      "reason": "host config formats stay behind ConfigSource: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility). The CLI composes them for `weft dev`, which must run what a deploy would (decision 0033)"
     },
     "weft-adapter-frameworks": {
       "layer": "adapter",
-      "importableBy": ["weft-application", "weft-agent", "weft-control-plane", "weft-features"],
-      "reason": "framework presets stay behind FrameworkDetector: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility)"
+      "importableBy": ["weft-application", "weft-agent", "weft-cli", "weft-control-plane", "weft-features"],
+      "reason": "framework presets stay behind FrameworkDetector: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility). The CLI composes it for `weft dev`, which must run what a deploy would (decision 0033)"
     },
     "weft-adapter-crypto": "adapter",
     "weft-adapter-github": "adapter",

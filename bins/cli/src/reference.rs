@@ -20,7 +20,22 @@ pub(crate) fn markdown() -> String {
     for op in OPERATIONS {
         operation(&mut out, op);
     }
+    on_this_machine(&mut out);
     out
+}
+
+/// The commands that are no operation of the API: they run here (signing in, linking a folder, `weft dev`).
+fn on_this_machine(out: &mut String) {
+    out.push_str("\n## On this machine only\n\nThese run where `weft` runs and are no API operation, so no MCP tool:\n\n");
+    let cli = <crate::Cli as clap::CommandFactory>::command();
+    for command in cli.get_subcommands() {
+        let name = command.get_name();
+        if OPERATIONS.iter().any(|op| op.cli.first() == Some(&name)) || name == "help" {
+            continue;
+        }
+        let about = command.get_about().map(ToString::to_string).unwrap_or_default();
+        let _ = writeln!(out, "- `weft {name}`: {about}");
+    }
 }
 
 fn operation(out: &mut String, op: &Operation) {

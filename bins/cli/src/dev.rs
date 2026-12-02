@@ -1,0 +1,121 @@
+//! `weft dev`: the app on this machine, with its project's preview variables, at a URL named like its preview
+//! (decision 0033): `http://<branch>--<project>.localhost`, with no port when this machine lets `weft` listen
+//! on port 80, and with the app's own port otherwise. The command is the one a deploy would find: `vercel.json`'s
+//! `devCommand`, or the framework's `dev` script.
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use weft_adapter_config_procfile::Procfile;
+use weft_adapter_config_vercel::VercelJson;
+use weft_adapter_frameworks::PackageJson;
+use weft_adapter_fs::FsRepo;
+use weft_application::resolve_deploy;
+use weft_contracts::{ApiError, EnvValues, ErrorCode};
+use weft_domain::BranchLabel;
+use weft_ports::ConfigSource;
+
+use crate::client::{Client, segment};
+use crate::link::git;
+
+/// The branch whose builds go live, which a preview URL leaves out.
+const PRODUCTION_BRANCH: &str = "main";
+
+/// Runs the app until it stops; its exit code.
+pub(crate) fn dev(
+    client: &Client,
+    project: &str,
+    folder: &Path,
+    out: &mut dyn Write,
+) -> Result<i32, ApiError> {
+    let command = dev_command(folder)?;
+    let values: EnvValues = client.get(&format!("/v1/projects/{}/env/values/preview", segment(project)))?;
+    // `symbolic-ref` names the branch even before its first commit; a detached HEAD has none.
+    let branch = git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    let host = host(project, branch.as_deref());
+    let port = free_port()?;
+    let url = if forward(80, port) { format!("http://{host}") } else { format!("http://{host}:{port}") };
+    let count = values.values.len();
+    let _ = writeln!(out, "{project} runs at {url}, with its {count} preview variables: {command}");
+    // One pipe for both streams, in the order they were written (as builds run).
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg(format!("exec 2>&1; {command}"))
+        .current_dir(folder)
+        .envs(&values.values)
+        .env("PORT", port.to_string())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| ApiError::new(ErrorCode::Internal, format!("`{command}` did not start: {e}")))?;
+    if let Some(stdout) = child.stdout.take() {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            let _ = writeln!(out, "{line}");
+            let _ = out.flush();
+        }
+    }
+    let status = child.wait().map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
+    Ok(status.code().unwrap_or(1))
+}
+
+/// `<branch>--<project>.localhost`, or `<project>.localhost` on the production branch, as previews are named.
+fn host(project: &str, branch: Option<&str>) -> String {
+    match branch {
+        Some(PRODUCTION_BRANCH) => format!("{project}.localhost"),
+        Some(branch) => format!("{}--{project}.localhost", BranchLabel::from_branch(branch)),
+        None => format!("local--{project}.localhost"),
+    }
+}
+
+/// The command a deploy of this folder would run for development.
+fn dev_command(folder: &Path) -> Result<String, ApiError> {
+    let sources: [&dyn ConfigSource; 2] = [&VercelJson, &Procfile];
+    let spec = resolve_deploy(&sources, &PackageJson, &FsRepo::new(folder))
+        .map_err(|e| ApiError::new(ErrorCode::InvalidInput, e.to_string()))?;
+    spec.and_then(|spec| spec.build.dev_command).ok_or_else(|| {
+        ApiError::new(
+            ErrorCode::InvalidInput,
+            "no dev command here: add a `dev` script to package.json, or `devCommand` to vercel.json",
+        )
+    })
+}
+
+/// A port nothing listens on now, for the app.
+fn free_port() -> Result<u16, ApiError> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|e| ApiError::new(ErrorCode::Internal, format!("no free port: {e}")))?;
+    listener.local_addr().map(|a| a.port()).map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))
+}
+
+/// Forwards `from` on this machine to the app on `to`, byte for byte (WebSockets too), while `weft dev` runs;
+/// whether `from` could be listened on.
+fn forward(from: u16, to: u16) -> bool {
+    let Ok(listener) = TcpListener::bind(("127.0.0.1", from)) else { return false };
+    std::thread::spawn(move || {
+        for visitor in listener.incoming().map_while(Result::ok) {
+            std::thread::spawn(move || {
+                let Ok(app) = TcpStream::connect(("127.0.0.1", to)) else { return };
+                let (Ok(mut visitor_in), Ok(mut app_in)) = (visitor.try_clone(), app.try_clone()) else {
+                    return;
+                };
+                let (mut visitor_out, mut app_out) = (visitor, app);
+                std::thread::spawn(move || std::io::copy(&mut app_in, &mut visitor_out));
+                let _ = std::io::copy(&mut visitor_in, &mut app_out);
+            });
+        }
+    });
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_the_local_url_as_the_preview_is_named() {
+        assert_eq!(host("shop", Some("feature/login")), "feature-login--shop.localhost");
+        assert_eq!(host("shop", Some("main")), "shop.localhost");
+        assert_eq!(host("shop", None), "local--shop.localhost");
+    }
+}

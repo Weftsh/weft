@@ -22,6 +22,7 @@ mod https;
 mod images;
 mod import;
 mod install;
+mod local_dev;
 mod logs;
 mod placement;
 pub(crate) mod preview_sign_in;

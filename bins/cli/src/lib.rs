@@ -8,10 +8,13 @@ mod changes;
 mod client;
 mod clouds;
 mod credentials;
+mod dev;
 mod done;
+mod link;
 mod login;
 mod mcp;
 mod output;
+mod project_commands;
 mod reference;
 mod secret;
 mod tokens;
@@ -20,8 +23,8 @@ use std::io::{BufRead, Write};
 
 use clap::Parser;
 use weft_contracts::{
-    AddDomain, AddMember, ApiError, ConnectServer, CreateBypass, CreateProject, ErrorCode, ImportVercel,
-    LogView, SetEnv, StartDeploy, UpdateProject,
+    AddMember, ApiError, ConnectServer, CreateProject, ErrorCode, ImportVercel, LogView, StartDeploy,
+    UpdateProject,
 };
 
 pub use args::{
@@ -60,6 +63,17 @@ pub fn run(
             Ok(()) => 0,
             Err(_) => 1,
         };
+    }
+    if let Command::Dev { project } = &cli.command {
+        let ran = connect(&cli, &env).and_then(|client| {
+            let folder = link::folder(&env);
+            let project = link::project_or_linked(project.clone(), &folder)?;
+            dev::dev(&client, &project, &folder, out)
+        });
+        return ran.unwrap_or_else(|error| {
+            let _ = writeln!(err, "error: {}", error.message);
+            error.code.exit_code()
+        });
     }
     if matches!(cli.command, Command::Logs { follow: true, .. }) {
         return follow_logs(&cli, &env, out, err);
@@ -172,7 +186,11 @@ fn execute(
             .map_err(|e| ApiError::new(ErrorCode::Internal, format!("cannot forget the token: {e}")));
     }
     let client = connect(&cli, env)?;
+    let folder = link::folder(env);
+    let named = |project: Option<String>| link::project_or_linked(project, &folder);
     match cli.command {
+        Command::Link { project } => link::link(&client, &folder, project)
+            .map(|(name, path)| Done::Linked(name, path.display().to_string())),
         Command::Whoami => client.get("/v1/me").map(|who| Done::WhoAmI(who, now_millis())),
         Command::Tokens(command) => tokens::execute(&client, command),
         Command::Import(command) => execute_import(&client, command, env, input),
@@ -191,18 +209,11 @@ fn execute(
         Command::Login { .. } | Command::Logout => {
             Err(ApiError::new(ErrorCode::Internal, "`weft login` and `weft logout` are handled by run"))
         }
-        Command::Env(command) => execute_env(&client, command, input),
-        Command::Bypass(command) => execute_bypass(&client, command),
-        Command::Domains(DomainsCommand::Add { project, domain }) => client
-            .post(&format!("/v1/projects/{}/domains", segment(&project)), &AddDomain { domain })
-            .map(|d| Done::DomainAdded(project, d)),
-        Command::Domains(DomainsCommand::List { project }) => client
-            .get(&format!("/v1/projects/{}/domains", segment(&project)))
-            .map(|l| Done::Domains(project, l)),
-        Command::Domains(DomainsCommand::Remove { project, domain }) => client
-            .delete(&format!("/v1/projects/{}/domains/{}", segment(&project), segment(&domain)))
-            .map(|r| Done::DomainRemoved(project, r)),
+        Command::Env(command) => project_commands::env(&client, command, input, &folder),
+        Command::Bypass(command) => project_commands::bypass(&client, command),
+        Command::Domains(command) => project_commands::domains(&client, command),
         Command::Logs { project, lines, after, .. } => {
+            let project = named(project)?;
             client.get(&logs_path(&project, lines, after)).map(|view| Done::Logs(project, view))
         }
         Command::Projects(ProjectsCommand::Create { name, repo, root_directory }) => {
@@ -216,6 +227,7 @@ fn execute(
             client.get(&format!("/v1/projects/{}", segment(&name))).map(Done::Project)
         }
         Command::Deploy { project, branch, commit, dry_run } => {
+            let project = named(project)?;
             let path = format!("/v1/projects/{}/deployments", segment(&project));
             let deploy = StartDeploy { branch, commit, dry_run };
             if dry_run {
@@ -225,6 +237,7 @@ fn execute(
             }
         }
         Command::Deployments(DeploymentsCommand::List { project }) => {
+            let project = named(project)?;
             client.get(&format!("/v1/projects/{}/deployments", segment(&project))).map(Done::Deployments)
         }
         Command::Promote { project, deployment } => {
@@ -232,12 +245,16 @@ fn execute(
                 format!("/v1/projects/{}/deployments/{}/promote", segment(&project), segment(&deployment));
             client.post(&path, &serde_json::json!({})).map(|d| Done::Live(project, d))
         }
-        Command::Mcp | Command::Reference => {
-            Err(ApiError::new(ErrorCode::Internal, "`weft mcp` and `weft reference` are answered by run"))
+        Command::Mcp | Command::Reference | Command::Dev { .. } => Err(ApiError::new(
+            ErrorCode::Internal,
+            "`weft mcp`, `weft reference` and `weft dev` are answered by run",
+        )),
+        Command::Rollback { project } => {
+            let project = named(project)?;
+            client
+                .post(&format!("/v1/projects/{}/rollback", segment(&project)), &serde_json::json!({}))
+                .map(|d| Done::Live(project, d))
         }
-        Command::Rollback { project } => client
-            .post(&format!("/v1/projects/{}/rollback", segment(&project)), &serde_json::json!({}))
-            .map(|d| Done::Live(project, d)),
     }
 }
 
@@ -259,6 +276,11 @@ fn follow_logs(
         let _ = writeln!(err, "error: {}", error.message);
         error.code.exit_code()
     };
+    let project = match link::project_or_linked(project.clone(), &link::folder(env)) {
+        Ok(project) => project,
+        Err(error) => return fail(err, error),
+    };
+    let project = &project;
     let client = match connect(cli, env) {
         Ok(client) => client,
         Err(error) => return fail(err, error),
@@ -305,49 +327,8 @@ fn execute_servers(client: &Client, command: ServersCommand) -> Result<Done, Api
     }
 }
 
-fn execute_bypass(client: &Client, command: BypassCommand) -> Result<Done, ApiError> {
-    match command {
-        BypassCommand::Create { project, scope } => client
-            .post(&format!("/v1/projects/{}/bypass-tokens", segment(&project)), &CreateBypass { scope })
-            .map(|created| Done::BypassCreated(project, created)),
-        BypassCommand::List { project } => client
-            .get(&format!("/v1/projects/{}/bypass-tokens", segment(&project)))
-            .map(|list| Done::BypassList(project, list)),
-        BypassCommand::Revoke { project, id } => client
-            .delete(&format!("/v1/projects/{}/bypass-tokens/{}", segment(&project), segment(&id)))
-            .map(|revoked| Done::BypassRevoked(project, revoked)),
-    }
-}
-
-fn execute_env(client: &Client, command: EnvCommand, input: &mut dyn BufRead) -> Result<Done, ApiError> {
-    match command {
-        EnvCommand::List { project } => {
-            client.get(&format!("/v1/projects/{}/env", segment(&project))).map(|l| Done::EnvList(project, l))
-        }
-        EnvCommand::Set { project, key, value, environment, dry_run } => {
-            let value = match value {
-                Some(value) => value,
-                None => read_value(input)?,
-            };
-            let path = format!("/v1/projects/{}/env/{}", segment(&project), segment(&key));
-            client
-                .put(&path, &SetEnv { value, environments: environment, dry_run })
-                .map(|c| Done::EnvChanged(project, c))
-        }
-        EnvCommand::Unset { project, key, dry_run } => {
-            let query = if dry_run { "?dry_run=true" } else { "" };
-            client
-                .delete(&format!("/v1/projects/{}/env/{}{query}", segment(&project), segment(&key)))
-                .map(|c| Done::EnvChanged(project, c))
-        }
-        EnvCommand::Pull { project, environment } => client
-            .get(&format!("/v1/projects/{}/env/values/{}", segment(&project), segment(&environment)))
-            .map(|v| Done::EnvValues(project, v)),
-    }
-}
-
 /// A value from standard input, without the newline that ends it (`echo $SECRET | weft env set ...`).
-fn read_value(input: &mut dyn BufRead) -> Result<String, ApiError> {
+pub(crate) fn read_value(input: &mut dyn BufRead) -> Result<String, ApiError> {
     let mut value = String::new();
     input.read_to_string(&mut value).map_err(|e| {
         ApiError::new(ErrorCode::InvalidInput, format!("cannot read the value from standard input: {e}"))
