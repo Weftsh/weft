@@ -5,12 +5,12 @@ use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use weft_application::{
-    AccountError, BuildError, BypassError, ConnectError, DeployError, DomainsError, EnvVarError,
+    AccountError, BuildError, BypassError, CloudError, ConnectError, DeployError, DomainsError, EnvVarError,
     InstallError, LogsError, ProjectError,
 };
 use weft_contracts::{ApiError, ErrorCode};
 use weft_domain::AliasError;
-use weft_ports::{JobQueueError, RemoteError};
+use weft_ports::{JobQueueError, ProviderError, RemoteError};
 
 #[derive(Debug)]
 pub(crate) struct Failure(ApiError);
@@ -51,6 +51,27 @@ impl From<InstallError> for Failure {
             | InstallError::ScriptFailed { .. }
             | InstallError::Unsafe(_)
             | InstallError::KeyDoesNotOpen => ErrorCode::Unavailable,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
+impl From<CloudError> for Failure {
+    fn from(error: CloudError) -> Self {
+        let code = match &error {
+            CloudError::InvalidRegion(_)
+            | CloudError::InvalidLimit(_)
+            | CloudError::Provider(ProviderError::Refused(_) | ProviderError::Rejected(_)) => {
+                ErrorCode::InvalidInput
+            }
+            CloudError::NotConnected(_)
+            | CloudError::NoSuchServer(_)
+            | CloudError::Provider(ProviderError::NotFound(_)) => ErrorCode::NotFound,
+            CloudError::AtLimit { .. } | CloudError::HasServers(_) => ErrorCode::Conflict,
+            CloudError::Provider(ProviderError::Unavailable(_))
+            | CloudError::Unsafe(_)
+            | CloudError::TokenDoesNotOpen
+            | CloudError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
     }

@@ -4,6 +4,7 @@
 
 mod accounts;
 mod bypass;
+mod clouds;
 mod deployments;
 mod domains;
 mod env;

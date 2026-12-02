@@ -17,6 +17,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+weft-adapter-cloud.workspace = true
 weft-adapter-crypto.workspace = true
 weft-adapter-fakes.workspace = true
 weft-adapter-github.workspace = true

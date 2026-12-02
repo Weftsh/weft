@@ -7,6 +7,43 @@ use weft_contracts::{
 
 use crate::Done;
 
+/// Signing in, and the team's members.
+fn people(done: &Done) -> String {
+    match done {
+        Done::LoggedIn(login, path) => format!("Signed in as {login}. Your token is kept in {path}."),
+        Done::LoggedOut(true) => "Signed out: the token for this control plane is forgotten.".to_owned(),
+        Done::LoggedOut(false) => "There was no token for this control plane to forget.".to_owned(),
+        Done::WhoAmI(who) => match &who.login {
+            Some(login) => format!("{login} (a member of this team)"),
+            None => "the operator's token (WEFT_TOKEN)".to_owned(),
+        },
+        Done::MemberAdded(added) if added.added => {
+            format!("Added {}: they can sign in with GitHub, use the API and open previews.", added.login)
+        }
+        Done::MemberAdded(added) => format!("{} is a member already.", added.login),
+        Done::Members(list) => members(list),
+        Done::MemberRemoved(removed) if removed.removed => {
+            format!("Removed {}: their tokens and sessions stop working now.", removed.login)
+        }
+        Done::MemberRemoved(removed) => format!("{} was not a member.", removed.login),
+        _ => String::new(),
+    }
+}
+
+/// Who may open a project, and cloud accounts.
+fn access_and_clouds(done: &Done) -> String {
+    match done {
+        Done::Access(view) => crate::access::shown(view),
+        Done::Shared(link) => crate::access::shared(link, crate::now_millis()),
+        Done::CloudConnected(view) => crate::clouds::connected(view),
+        Done::Clouds(views) => crate::clouds::listed(views),
+        Done::CloudDisconnected(gone) => format!("Disconnected {}: its token is forgotten.", gone.provider),
+        Done::CloudServerCreated(server) => crate::clouds::created(server),
+        Done::CloudServerDestroyed(gone) => format!("Destroyed {} in {}.", gone.id, gone.provider),
+        _ => String::new(),
+    }
+}
+
 pub(crate) fn text(done: &Done) -> String {
     match done {
         Done::Created(project) => format!("Created {}\n{}", project.name, details(project)),
@@ -31,29 +68,24 @@ pub(crate) fn text(done: &Done) -> String {
             "No servers yet. Start `weft-agent` on a server with this control plane's address and agent token.".to_owned()
         }
         Done::Servers(list, now) => servers(list, *now),
-        Done::LoggedIn(login, path) => format!("Signed in as {login}. Your token is kept in {path}."),
-        Done::LoggedOut(true) => "Signed out: the token for this control plane is forgotten.".to_owned(),
-        Done::LoggedOut(false) => "There was no token for this control plane to forget.".to_owned(),
-        Done::WhoAmI(who) => match &who.login {
-            Some(login) => format!("{login} (a member of this team)"),
-            None => "the operator's token (WEFT_TOKEN)".to_owned(),
-        },
-        Done::MemberAdded(added) if added.added => {
-            format!("Added {}: they can sign in with GitHub, use the API and open previews.", added.login)
-        }
-        Done::MemberAdded(added) => format!("{} is a member already.", added.login),
-        Done::Members(list) => members(list),
+        Done::LoggedIn(..)
+        | Done::LoggedOut(_)
+        | Done::WhoAmI(_)
+        | Done::MemberAdded(_)
+        | Done::Members(_)
+        | Done::MemberRemoved(_) => people(done),
         Done::Imported(report) => imported(report),
         Done::ServerConnected(server) => connected(server),
         // Only the script, so it can be piped into a shell on the server.
         Done::InstallScript(install) => install.script.trim_end().to_owned(),
         Done::Installed(installed) => installed_on(installed),
-        Done::Access(view) => crate::access::shown(view),
-        Done::Shared(link) => crate::access::shared(link, crate::now_millis()),
-        Done::MemberRemoved(removed) if removed.removed => {
-            format!("Removed {}: their tokens and sessions stop working now.", removed.login)
-        }
-        Done::MemberRemoved(removed) => format!("{} was not a member.", removed.login),
+        Done::Access(_)
+        | Done::Shared(_)
+        | Done::CloudConnected(_)
+        | Done::Clouds(_)
+        | Done::CloudDisconnected(_)
+        | Done::CloudServerCreated(_)
+        | Done::CloudServerDestroyed(_) => access_and_clouds(done),
         Done::EnvList(project, list) if list.variables.is_empty() => {
             format!("{project} has no variables yet. Set one with `weft env set {project} <NAME> <value>`.")
         }
@@ -122,6 +154,11 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Installed(installed) => serde_json::to_string_pretty(installed),
         Done::Access(view) => serde_json::to_string_pretty(view),
         Done::Shared(link) => serde_json::to_string_pretty(link),
+        Done::CloudConnected(view) => serde_json::to_string_pretty(view),
+        Done::Clouds(views) => serde_json::to_string_pretty(views),
+        Done::CloudDisconnected(gone) => serde_json::to_string_pretty(gone),
+        Done::CloudServerCreated(server) => serde_json::to_string_pretty(server),
+        Done::CloudServerDestroyed(gone) => serde_json::to_string_pretty(gone),
         Done::MemberRemoved(removed) => serde_json::to_string_pretty(removed),
         Done::EnvList(_, list) => serde_json::to_string_pretty(list),
         Done::EnvChanged(_, changed) => serde_json::to_string_pretty(changed),

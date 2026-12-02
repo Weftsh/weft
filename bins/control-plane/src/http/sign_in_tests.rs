@@ -41,6 +41,7 @@ fn state() -> AppState<InMemory> {
         MemoryDomains::default(),
         MemoryBypass::default(),
         MemoryAccounts::default(),
+        weft_adapter_fakes::MemoryClouds::default(),
     );
     AppState::new(stores, SequentialIds::default(), ManualClock::at(1), TestSealer::default(), &config)
 }

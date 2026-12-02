@@ -3,6 +3,7 @@
 pub mod accounts;
 pub mod builds;
 pub mod bypass;
+pub mod clouds;
 pub mod connect;
 pub mod crons;
 pub mod deploy_config;
@@ -23,6 +24,7 @@ pub mod storage_check;
 pub use accounts::{AccountError, Accounts};
 pub use builds::{BuildError, BuildPolicy, Builds};
 pub use bypass::{Bypass, BypassError};
+pub use clouds::{CLOUD_TAG, CloudError, Clouds};
 pub use connect::{Connect, ConnectError, ssh_key_context};
 pub use crons::{DueCron, LONGEST_LOOK_BACK, Production, due_crons, minute_of, window};
 pub use deploy_config::{resolve_config, resolve_deploy};

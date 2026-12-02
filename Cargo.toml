@@ -17,6 +17,7 @@ members = [
   "crates/adapters/postgres",
   "crates/adapters/process",
   "crates/adapters/acme",
+  "crates/adapters/cloud",
   "crates/adapters/ssh",
   "crates/adapters/system",
   "crates/adapters/vercel",
@@ -37,6 +38,7 @@ license-file = "LICENSE.md"
 [workspace.dependencies]
 # Internal crates. Every dependency between them must also be allowed by architecture.json.
 weft-adapter-acme = { path = "crates/adapters/acme" }
+weft-adapter-cloud = { path = "crates/adapters/cloud" }
 weft-adapter-config-procfile = { path = "crates/adapters/config-procfile" }
 weft-adapter-config-vercel = { path = "crates/adapters/config-vercel" }
 weft-adapter-frameworks = { path = "crates/adapters/frameworks" }

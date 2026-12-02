@@ -108,6 +108,9 @@ pub enum Command {
     /// Who may open a project's previews, and whether production asks for sign-in too
     #[command(subcommand)]
     Access(AccessCommand),
+    /// Connect DigitalOcean, Hetzner or Vultr accounts so Weft can create servers in them
+    #[command(subcommand)]
+    Clouds(CloudsCommand),
     /// Move a project here from another host
     #[command(subcommand)]
     Import(ImportCommand),
@@ -142,6 +145,29 @@ pub enum MembersCommand {
     Remove {
         /// Their GitHub login
         login: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CloudsCommand {
+    /// Connect an account: the token comes from the provider's own variable (DIGITALOCEAN_TOKEN, HCLOUD_TOKEN,
+    /// VULTR_API_KEY) or is piped in, never a flag
+    Connect {
+        /// digitalocean, hetzner or vultr
+        provider: String,
+        /// Where to create servers, as the provider names it (fra1, nbg1, ams)
+        #[arg(long)]
+        region: String,
+        /// The most servers Weft may run in the account
+        #[arg(long)]
+        max_servers: String,
+    },
+    /// List the connected accounts and the servers Weft made in each
+    List,
+    /// Forget an account's token, once Weft runs no servers in it
+    Disconnect {
+        /// digitalocean, hetzner or vultr
+        provider: String,
     },
 }
 
@@ -281,6 +307,16 @@ pub enum ServersCommand {
     /// Install Weft on a connected server over SSH: check it first, then install the agent and router
     Install {
         /// The server's id, from `weft servers connect`
+        id: String,
+    },
+    /// Create a server in a connected cloud account; it installs Weft on its first boot
+    Create {
+        /// digitalocean, hetzner or vultr
+        provider: String,
+    },
+    /// Destroy a server Weft created in a cloud account
+    Destroy {
+        /// The server's id, from `weft servers list`
         id: String,
     },
 }

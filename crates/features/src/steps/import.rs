@@ -5,7 +5,7 @@ use cucumber::{given, then, when};
 use weft_ports::{ImportedProject, ImportedVariable};
 
 use super::projects::weft;
-use crate::world::{Outcome, TOKEN, Weft};
+use crate::world::{TOKEN, Weft};
 
 #[given(regex = r#"^Vercel has a project "([^"]+)" for the token "([^"]+)", linked to (\S+) in "([^"]+)"$"#)]
 fn vercel_has_a_project(world: &mut Weft, name: String, token: String, repo: String, root: String) {
@@ -56,25 +56,7 @@ fn vercel_build_command(world: &mut Weft, command: String) {
 
 #[when(regex = r#"^I run `(weft import vercel [^`]+)` with the Vercel token "([^"]+)"$"#)]
 async fn import_with_token(world: &mut Weft, command: String, token: String) {
-    let argv: Vec<String> = command.split_whitespace().map(str::to_owned).collect();
-    let api = world.api.clone();
-    let outcome = tokio::task::spawn_blocking(move || {
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let env = move |key: &str| match key {
-            "WEFT_API_URL" => api.clone(),
-            "WEFT_TOKEN" => Some(TOKEN.to_owned()),
-            "VERCEL_TOKEN" => Some(token.clone()),
-            _ => None,
-        };
-        let code = weft_cli::run(argv, env, &mut std::io::empty(), &mut out, &mut err);
-        Outcome {
-            code,
-            stdout: String::from_utf8_lossy(&out).into(),
-            stderr: String::from_utf8_lossy(&err).into(),
-        }
-    })
-    .await
-    .unwrap();
+    let outcome = super::projects::weft_with(world, &command, TOKEN, &[("VERCEL_TOKEN", &token)]).await;
     world.history.push((command, outcome.clone()));
     world.last = Some(outcome);
 }

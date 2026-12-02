@@ -46,6 +46,18 @@ pub(super) async fn list<S: Stores>(
             last_seen: c.created_at.as_millis(),
         }
     }));
+    // Servers made in a cloud account are installing themselves until their agent calls.
+    let made =
+        state.clouds().accounts().await.map(|accounts| accounts.into_iter().flat_map(|(_, s)| s).collect());
+    let made: Vec<weft_domain::CloudServer> = made.unwrap_or_default();
+    views.extend(made.iter().filter(|c| servers.iter().all(|(r, _)| r.id != c.id)).map(|c| ServerView {
+        id: c.id.to_string(),
+        agent_version: "-".to_owned(),
+        status: "provisioning".to_owned(),
+        host: Some(format!("{} {}", c.kind.as_str(), c.region)),
+        first_seen: c.created_at.as_millis(),
+        last_seen: c.created_at.as_millis(),
+    }));
     views.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(Json(views))
 }
@@ -80,7 +92,7 @@ pub(super) async fn connect<S: Stores>(
 }
 
 /// What every server's install is given: where its agent calls, with which token, and what to download.
-fn release<S: Stores>(state: &AppState<S>) -> Result<Release<'_>, Failure> {
+pub(super) fn release<S: Stores>(state: &AppState<S>) -> Result<Release<'_>, Failure> {
     let agent_token = state.agent_token.as_deref().ok_or_else(|| {
         Failure::new(
             ErrorCode::Unavailable,

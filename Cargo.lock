@@ -4068,6 +4068,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-adapter-cloud"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ureq",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-adapter-config-procfile"
 version = "0.0.0"
 dependencies = [
@@ -4279,6 +4292,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tower",
+ "weft-adapter-cloud",
  "weft-adapter-crypto",
  "weft-adapter-fakes",
  "weft-adapter-github",

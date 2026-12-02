@@ -6,6 +6,7 @@ mod agents;
 pub(crate) mod apps;
 mod builds;
 mod bypass;
+mod clouds;
 mod config;
 mod connect;
 mod crons;

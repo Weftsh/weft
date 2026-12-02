@@ -49,6 +49,7 @@ async fn start_control_plane(world: &mut Weft, sign_in: bool) {
         MemoryDomains::default(),
         MemoryBypass::default(),
         MemoryAccounts::default(),
+        weft_adapter_fakes::MemoryClouds::default(),
     );
     let clock = std::sync::Arc::new(ManualClock::at(1_000));
     world.clock = Some(std::sync::Arc::clone(&clock));
@@ -59,6 +60,12 @@ async fn start_control_plane(world: &mut Weft, sign_in: bool) {
     let vercel = std::sync::Arc::new(weft_adapter_fakes::FakeHost::default());
     world.vercel = Some(std::sync::Arc::clone(&vercel));
     state = state.with_importer(vercel);
+    // Every cloud is one account in memory, which the token `provider-token` may use, in `fra1`.
+    let cloud = std::sync::Arc::new(weft_adapter_fakes::FakeCloud::for_token("provider-token"));
+    world.cloud = Some(std::sync::Arc::clone(&cloud));
+    for kind in weft_domain::CloudKind::ALL {
+        state = state.with_cloud(kind, std::sync::Arc::clone(&cloud));
+    }
     // Keys the in-memory servers can check, so a scenario can add Weft's key to one.
     state.ssh_keys = std::sync::Arc::new(weft_adapter_fakes::TestSshKeys::default());
     let ssh = weft_adapter_fakes::FakeServers::default();
@@ -136,14 +143,21 @@ fn every_operation_has_every_surface(_world: &mut Weft) {
 
 /// Runs a `weft` command line against the scenario's control plane, as a shell would.
 pub(crate) async fn weft(world: &Weft, command: &str, token: &str) -> Outcome {
+    weft_with(world, command, token, &[]).await
+}
+
+/// The same, with `extra` environment variables set (a provider's token, say).
+pub(crate) async fn weft_with(world: &Weft, command: &str, token: &str, extra: &[(&str, &str)]) -> Outcome {
     let argv = split(command);
     let (api, token) = (world.api.clone(), token.to_owned());
+    let extra: Vec<(String, String)> =
+        extra.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
     tokio::task::spawn_blocking(move || {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let env = move |key: &str| match key {
             "WEFT_API_URL" => api.clone(),
             "WEFT_TOKEN" => Some(token.clone()),
-            _ => None,
+            other => extra.iter().find(|(k, _)| k == other).map(|(_, v)| v.clone()),
         };
         let code = weft_cli::run(argv, env, &mut std::io::empty(), &mut out, &mut err);
         Outcome {

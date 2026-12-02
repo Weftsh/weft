@@ -1,0 +1,106 @@
+//! Vultr's instances (`https://api.vultr.com/v2`): Ubuntu 24.04, tagged, cloud-init from `user_data`, which
+//! Vultr takes in base64.
+
+use serde::Deserialize;
+use serde_json::json;
+use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
+
+use crate::{Api, blocking, read};
+
+/// Ubuntu 24.04 LTS x64, as Vultr numbers its images.
+const OS_ID: u32 = 2284;
+
+#[derive(Debug, Clone)]
+pub struct Vultr {
+    api: Api,
+}
+
+impl Default for Vultr {
+    fn default() -> Self {
+        Self::at("https://api.vultr.com")
+    }
+}
+
+#[derive(Deserialize)]
+struct Instance {
+    id: String,
+    label: String,
+    region: String,
+    main_ip: Option<String>,
+}
+
+impl From<Instance> for Machine {
+    fn from(instance: Instance) -> Self {
+        // Vultr says 0.0.0.0 until the address is assigned.
+        let ipv4 = instance.main_ip.filter(|ip| ip != "0.0.0.0" && !ip.is_empty());
+        Self { id: instance.id, name: instance.label, region: instance.region, ipv4 }
+    }
+}
+
+fn message(body: &serde_json::Value) -> Option<String> {
+    body.get("error").and_then(serde_json::Value::as_str).map(str::to_owned)
+}
+
+/// Standard base64 with padding, as Vultr reads `user_data`.
+pub(crate) fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk.first().copied().unwrap_or(0),
+            chunk.get(1).copied().unwrap_or(0),
+            chunk.get(2).copied().unwrap_or(0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for (i, shift) in [18, 12, 6, 0].into_iter().enumerate() {
+            let index = usize::try_from((n >> shift) & 63).unwrap_or(0);
+            out.push(if i <= chunk.len() {
+                char::from(ALPHABET.get(index).copied().unwrap_or(b'A'))
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+
+impl Vultr {
+    /// Vultr's API at another address: a stand-in in tests.
+    pub fn at(base: &str) -> Self {
+        Self { api: Api::at(base, "Vultr") }
+    }
+}
+
+impl ComputeProvider for Vultr {
+    async fn create(&self, token: &str, machine: &NewMachine<'_>) -> Result<Machine, ProviderError> {
+        let body = json!({
+            "label": machine.name, "hostname": machine.name, "region": machine.region, "plan": machine.size,
+            "os_id": OS_ID, "user_data": base64(machine.user_data.as_bytes()), "tags": [machine.tag],
+        });
+        let (api, token) = (self.api.clone(), token.to_owned());
+        blocking(move || {
+            let body =
+                api.ok(api.call("POST", &token, "/v2/instances", Some(&body))?, "instance", message)?;
+            Ok(read::<Instance>(body.get("instance").cloned().unwrap_or_default(), api.name)?.into())
+        })
+        .await
+    }
+
+    async fn list(&self, token: &str, tag: &str) -> Result<Vec<Machine>, ProviderError> {
+        let (api, token, path) =
+            (self.api.clone(), token.to_owned(), format!("/v2/instances?tag={tag}&per_page=500"));
+        blocking(move || {
+            let body = api.ok(api.call("GET", &token, &path, None)?, "instances", message)?;
+            let instances: Vec<Instance> =
+                read(body.get("instances").cloned().unwrap_or_default(), api.name)?;
+            Ok(instances.into_iter().map(Machine::from).collect())
+        })
+        .await
+    }
+
+    async fn destroy(&self, token: &str, id: &str) -> Result<(), ProviderError> {
+        let (api, token, path, id) =
+            (self.api.clone(), token.to_owned(), format!("/v2/instances/{id}"), id.to_owned());
+        blocking(move || api.ok(api.call("DELETE", &token, &path, None)?, &id, message).map(|_| ())).await
+    }
+}

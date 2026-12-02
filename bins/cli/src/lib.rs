@@ -4,10 +4,12 @@
 mod access;
 mod args;
 mod client;
+mod clouds;
 mod credentials;
 mod login;
 mod mcp;
 mod output;
+mod secret;
 
 use std::io::{BufRead, Write};
 
@@ -20,8 +22,8 @@ use weft_contracts::{
 };
 
 pub use args::{
-    AccessCommand, BypassCommand, Cli, Command, DeploymentsCommand, DomainsCommand, EnvCommand,
-    ImportCommand, MembersCommand, ProjectsCommand, ServersCommand,
+    AccessCommand, BypassCommand, Cli, CloudsCommand, Command, DeploymentsCommand, DomainsCommand,
+    EnvCommand, ImportCommand, MembersCommand, ProjectsCommand, ServersCommand,
 };
 use client::{Client, segment};
 
@@ -125,6 +127,11 @@ pub(crate) enum Done {
     Installed(ServerInstalled),
     Access(weft_contracts::AccessView),
     Shared(weft_contracts::ShareLinkView),
+    CloudConnected(weft_contracts::CloudView),
+    Clouds(Vec<weft_contracts::CloudView>),
+    CloudDisconnected(weft_contracts::CloudDisconnected),
+    CloudServerCreated(weft_contracts::CloudServerCreated),
+    CloudServerDestroyed(weft_contracts::CloudServerDestroyed),
 }
 
 /// `weft import vercel`: the Vercel token from `VERCEL_TOKEN`, or read from the input, never from the
@@ -136,20 +143,7 @@ fn execute_import(
     input: &mut dyn BufRead,
 ) -> Result<Done, ApiError> {
     let ImportCommand::Vercel { vercel_project, team, name } = command;
-    let vercel_token = match env("VERCEL_TOKEN").filter(|t| !t.is_empty()) {
-        Some(token) => token,
-        None => {
-            let mut line = String::new();
-            input.read_line(&mut line).map_err(|e| ApiError::new(ErrorCode::InvalidInput, e.to_string()))?;
-            line.trim().to_owned()
-        }
-    };
-    if vercel_token.is_empty() {
-        return Err(ApiError::new(
-            ErrorCode::InvalidInput,
-            "no Vercel token: set VERCEL_TOKEN, or pipe the token in (never on the command line)",
-        ));
-    }
+    let vercel_token = secret::read(env, "VERCEL_TOKEN", input, "Vercel token")?;
     let request = ImportVercel { vercel_project, vercel_token, vercel_team: team, name };
     client.post("/v1/import/vercel", &request).map(Done::Imported)
 }
@@ -214,6 +208,9 @@ fn execute(
         Command::Whoami => client.get("/v1/me").map(Done::WhoAmI),
         Command::Import(command) => execute_import(&client, command, env, input),
         Command::Access(command) => access::execute(&client, command),
+        Command::Clouds(command) => clouds::execute(&client, command, env, input),
+        Command::Servers(ServersCommand::Create { provider }) => clouds::create(&client, &provider),
+        Command::Servers(ServersCommand::Destroy { id }) => clouds::destroy(&client, &id),
         Command::Share { project, branch, days } => access::share(&client, &project, branch, days),
         Command::Members(MembersCommand::Add { login }) => {
             client.post("/v1/members", &AddMember { login }).map(Done::MemberAdded)

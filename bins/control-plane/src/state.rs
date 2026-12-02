@@ -4,22 +4,24 @@ use std::sync::Arc;
 
 use weft_adapter_crypto::{Ed25519Signer, Ed25519SshKeys, RandomTokens};
 use weft_adapter_fakes::{
-    MemoryAccounts, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs,
-    MemoryProjects, MemoryServers,
+    MemoryAccounts, MemoryBypass, MemoryClouds, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs,
+    MemoryLogs, MemoryProjects, MemoryServers,
 };
 use weft_adapter_postgres::PgStores;
 use weft_adapter_ssh::SshShell;
 use weft_application::{
-    Accounts, BuildPolicy, Builds, Bypass, Connect, Deployments, Domains as CustomDomains, EnvVars, Install,
-    Logs, Projects, Servers,
+    Accounts, BuildPolicy, Builds, Bypass, Clouds, Connect, Deployments, Domains as CustomDomains, EnvVars,
+    Install, Logs, Projects, Servers,
 };
 use weft_contracts::Domains;
-use weft_domain::TeamId;
+use weft_domain::{CloudKind, TeamId};
 use weft_ports::{
-    AccountStore, BypassStore, Clock, DeploymentStore, DomainStore, EnvStore, GitHubSignIn, Ids, Importer,
-    JobQueue, LogStore, MessageAuth, ProjectStore, RemoteShell, Sealer, ServerStore, Signer, SshKeys, Tokens,
+    AccountStore, BypassStore, Clock, CloudStore, ComputeProvider, DeploymentStore, DomainStore, EnvStore,
+    GitHubSignIn, Ids, Importer, JobQueue, LogStore, MessageAuth, ProjectStore, RemoteShell, Sealer,
+    ServerStore, Signer, SshKeys, Tokens,
 };
 
+use crate::cloud::Cloud;
 use crate::config::Config;
 use crate::github::SignInWithGitHub;
 use crate::importer::ImportFrom;
@@ -39,6 +41,7 @@ pub trait Stores: Send + Sync + 'static {
     type Domains: DomainStore + 'static;
     type Bypass: BypassStore + 'static;
     type Accounts: AccountStore + 'static;
+    type Clouds: CloudStore + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -55,6 +58,7 @@ impl Stores for InMemory {
     type Domains = MemoryDomains;
     type Bypass = MemoryBypass;
     type Accounts = MemoryAccounts;
+    type Clouds = MemoryClouds;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -72,6 +76,7 @@ impl Stores for Postgres {
     type Domains = PgStores;
     type Bypass = PgStores;
     type Accounts = PgStores;
+    type Clouds = PgStores;
 }
 
 /// One of each store, as `AppState::new` takes them.
@@ -85,6 +90,7 @@ pub type StoreSet<S> = (
     <S as Stores>::Domains,
     <S as Stores>::Bypass,
     <S as Stores>::Accounts,
+    <S as Stores>::Clouds,
 );
 
 pub struct AppState<S: Stores> {
@@ -97,6 +103,10 @@ pub struct AppState<S: Stores> {
     pub custom_domains: Arc<S::Domains>,
     pub bypass_tokens: Arc<S::Bypass>,
     pub accounts: Arc<S::Accounts>,
+    /// Cloud accounts and the servers made in them (decision 0021).
+    pub clouds: Arc<S::Clouds>,
+    /// The providers servers are created with, one per kind.
+    pub providers: Vec<(CloudKind, Cloud)>,
     /// Issues bypass tokens and digests them: SHA-256 everywhere, since routers check the same digests.
     pub tokens: Arc<dyn Tokens>,
     /// Seals variable values before they are stored, and opens them for `env pull` and builds.
@@ -139,8 +149,18 @@ impl<S: Stores> AppState<S> {
         sealer: impl Sealer + 'static,
         config: &Config,
     ) -> Self {
-        let (projects, deployments, jobs, servers, env, logs, custom_domains, bypass_tokens, accounts) =
-            stores;
+        let (
+            projects,
+            deployments,
+            jobs,
+            servers,
+            env,
+            logs,
+            custom_domains,
+            bypass_tokens,
+            accounts,
+            clouds,
+        ) = stores;
         Self {
             projects: Arc::new(projects),
             deployments: Arc::new(deployments),
@@ -151,6 +171,8 @@ impl<S: Stores> AppState<S> {
             custom_domains: Arc::new(custom_domains),
             bypass_tokens: Arc::new(bypass_tokens),
             accounts: Arc::new(accounts),
+            clouds: Arc::new(clouds),
+            providers: crate::cloud::real(),
             tokens: Arc::new(RandomTokens),
             sealer: Arc::new(sealer),
             github_webhook: None,
@@ -209,6 +231,23 @@ impl<S: Stores> AppState<S> {
     pub fn with_shell(mut self, shell: impl RemoteShell + 'static) -> Self {
         self.shell = Shell(Arc::new(shell));
         self
+    }
+
+    /// Creates `kind`'s servers with `provider` instead of the real cloud.
+    #[must_use]
+    pub fn with_cloud(mut self, kind: CloudKind, provider: impl ComputeProvider + 'static) -> Self {
+        self.providers.retain(|(k, _)| *k != kind);
+        self.providers.push((kind, Cloud::new(provider)));
+        self
+    }
+
+    /// The provider for `kind`.
+    pub(crate) fn provider(&self, kind: CloudKind) -> Option<&Cloud> {
+        self.providers.iter().find(|(k, _)| *k == kind).map(|(_, p)| p)
+    }
+
+    pub fn clouds(&self) -> Clouds<'_, S::Clouds, dyn Sealer, dyn Ids, dyn Clock> {
+        Clouds { store: &self.clouds, sealer: &*self.sealer, ids: &*self.ids, clock: &*self.clock }
     }
 
     pub fn accounts(&self) -> Accounts<'_, S::Accounts, dyn Tokens, dyn Clock, dyn Ids> {
@@ -287,6 +326,8 @@ impl<S: Stores> Clone for AppState<S> {
             custom_domains: Arc::clone(&self.custom_domains),
             bypass_tokens: Arc::clone(&self.bypass_tokens),
             accounts: Arc::clone(&self.accounts),
+            clouds: Arc::clone(&self.clouds),
+            providers: self.providers.clone(),
             tokens: Arc::clone(&self.tokens),
             sealer: Arc::clone(&self.sealer),
             github_webhook: self.github_webhook.clone(),

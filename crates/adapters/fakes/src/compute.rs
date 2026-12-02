@@ -1,0 +1,75 @@
+//! A cloud account in memory: one token, one region (`fra1`), any size, and the servers made in
+//! it, with the user data each was given, so a test can say what a server would run on first boot.
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
+
+use crate::lock;
+
+#[derive(Debug)]
+pub struct FakeCloud {
+    token: String,
+    /// By id: the server, its tag and its user data.
+    machines: Mutex<BTreeMap<String, (Machine, String, String)>>,
+    made: Mutex<u64>,
+}
+
+impl FakeCloud {
+    /// An account that `token` may use.
+    pub fn for_token(token: &str) -> Self {
+        Self { token: token.to_owned(), machines: Mutex::default(), made: Mutex::new(0) }
+    }
+
+    /// What the server named `name` runs on its first boot.
+    pub fn user_data(&self, name: &str) -> Option<String> {
+        lock(&self.machines).values().find(|(m, _, _)| m.name == name).map(|(_, _, data)| data.clone())
+    }
+
+    fn check(&self, token: &str) -> Result<(), ProviderError> {
+        if token == self.token { Ok(()) } else { Err(ProviderError::Refused("unauthorized".to_owned())) }
+    }
+}
+
+impl ComputeProvider for FakeCloud {
+    async fn create(&self, token: &str, machine: &NewMachine<'_>) -> Result<Machine, ProviderError> {
+        self.check(token)?;
+        if machine.region != "fra1" {
+            return Err(ProviderError::Rejected(format!("no region {}", machine.region)));
+        }
+        let mut made = lock(&self.made);
+        *made += 1;
+        let id = format!("{}", 1000 + *made);
+        let server = Machine {
+            id: id.clone(),
+            name: machine.name.to_owned(),
+            region: machine.region.to_owned(),
+            ipv4: Some(format!("203.0.113.{}", *made % 250)),
+        };
+        let kept = (server.clone(), machine.tag.to_owned(), machine.user_data.to_owned());
+        lock(&self.machines).insert(id, kept);
+        Ok(server)
+    }
+
+    async fn list(&self, token: &str, tag: &str) -> Result<Vec<Machine>, ProviderError> {
+        self.check(token)?;
+        Ok(lock(&self.machines).values().filter(|(_, t, _)| t == tag).map(|(m, _, _)| m.clone()).collect())
+    }
+
+    async fn destroy(&self, token: &str, id: &str) -> Result<(), ProviderError> {
+        self.check(token)?;
+        lock(&self.machines).remove(id).map(|_| ()).ok_or_else(|| ProviderError::NotFound(id.to_owned()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn make() -> (FakeCloud, ()) {
+        (FakeCloud::for_token("provider-token"), ())
+    }
+
+    weft_testkit::compute_provider_contract!(async make(), weft_testkit::block_on);
+}

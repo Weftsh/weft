@@ -7,6 +7,8 @@ pub mod agent;
 pub mod bypass;
 pub mod catalog;
 mod catalog_access;
+mod catalog_clouds;
+pub mod clouds;
 pub mod deployments;
 pub mod domains;
 pub mod env;
@@ -30,6 +32,9 @@ pub use bypass::{
     CreateBypass, SET_BYPASS_COOKIE_HEADER,
 };
 pub use catalog::OPERATIONS;
+pub use clouds::{
+    CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud, token_variable,
+};
 pub use deployments::{DeploymentStatus, DeploymentView, Domains, StartDeploy};
 pub use domains::{AddDomain, DomainList, DomainRemoved, DomainView};
 pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv};

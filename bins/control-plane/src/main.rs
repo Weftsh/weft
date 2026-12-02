@@ -25,8 +25,18 @@ async fn main() -> anyhow::Result<()> {
             eprintln!("projects, deployments, jobs and variables are kept in Postgres");
             // One pool serves every store.
             let s = stores;
-            let stores =
-                (s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s);
+            let stores = (
+                s.clone(),
+                s.clone(),
+                s.clone(),
+                s.clone(),
+                s.clone(),
+                s.clone(),
+                s.clone(),
+                s.clone(),
+                s.clone(),
+                s,
+            );
             let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config);
             serve(with_github(state, &config), &config).await
         }
@@ -45,6 +55,7 @@ async fn main() -> anyhow::Result<()> {
                 MemoryDomains::default(),
                 MemoryBypass::default(),
                 MemoryAccounts::default(),
+                weft_adapter_fakes::MemoryClouds::default(),
             );
             let state = AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config);
             serve(with_github(state, &config), &config).await

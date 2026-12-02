@@ -7,6 +7,7 @@ pub mod access;
 pub mod account;
 pub mod alias;
 pub mod autoscale;
+pub mod cloud;
 pub mod connect;
 pub mod cron;
 pub mod custom_domain;
@@ -47,6 +48,7 @@ pub use access::{
 pub use account::{ApiToken, Caller, Member, SignedIn};
 pub use alias::{AliasError, ProductionAlias, RevisionStatus};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, still_valid};
+pub use cloud::{CloudAccount, CloudKind, CloudKindError, CloudServer};
 pub use connect::{
     Arch, RootAccess, ServerCheck, ServerConnection, ServerFacts, SshTarget, TargetError, check_server,
 };

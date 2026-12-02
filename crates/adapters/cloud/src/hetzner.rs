@@ -1,0 +1,100 @@
+//! Hetzner Cloud's servers (`https://api.hetzner.cloud/v1`): Ubuntu 24.04, labelled, cloud-init from
+//! `user_data`.
+
+use serde::Deserialize;
+use serde_json::json;
+use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
+
+use crate::{Api, blocking, read};
+
+/// The image every server starts from.
+const IMAGE: &str = "ubuntu-24.04";
+
+#[derive(Debug, Clone)]
+pub struct Hetzner {
+    api: Api,
+}
+
+impl Default for Hetzner {
+    fn default() -> Self {
+        Self::at("https://api.hetzner.cloud")
+    }
+}
+
+#[derive(Deserialize)]
+struct Ip {
+    ip: String,
+}
+
+#[derive(Deserialize)]
+struct PublicNet {
+    ipv4: Option<Ip>,
+}
+
+#[derive(Deserialize)]
+struct Location {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct Datacenter {
+    location: Location,
+}
+
+#[derive(Deserialize)]
+struct Server {
+    id: u64,
+    name: String,
+    public_net: Option<PublicNet>,
+    datacenter: Datacenter,
+}
+
+impl From<Server> for Machine {
+    fn from(server: Server) -> Self {
+        let ipv4 = server.public_net.and_then(|net| net.ipv4).map(|ip| ip.ip);
+        Self { id: server.id.to_string(), name: server.name, region: server.datacenter.location.name, ipv4 }
+    }
+}
+
+fn message(body: &serde_json::Value) -> Option<String> {
+    body.pointer("/error/message").and_then(serde_json::Value::as_str).map(str::to_owned)
+}
+
+impl Hetzner {
+    /// Hetzner's API at another address: a stand-in in tests.
+    pub fn at(base: &str) -> Self {
+        Self { api: Api::at(base, "Hetzner") }
+    }
+}
+
+impl ComputeProvider for Hetzner {
+    async fn create(&self, token: &str, machine: &NewMachine<'_>) -> Result<Machine, ProviderError> {
+        let body = json!({
+            "name": machine.name, "location": machine.region, "server_type": machine.size, "image": IMAGE,
+            "user_data": machine.user_data, "labels": { machine.tag: "" },
+        });
+        let (api, token) = (self.api.clone(), token.to_owned());
+        blocking(move || {
+            let body = api.ok(api.call("POST", &token, "/v1/servers", Some(&body))?, "server", message)?;
+            Ok(read::<Server>(body.get("server").cloned().unwrap_or_default(), api.name)?.into())
+        })
+        .await
+    }
+
+    async fn list(&self, token: &str, tag: &str) -> Result<Vec<Machine>, ProviderError> {
+        let (api, token, path) =
+            (self.api.clone(), token.to_owned(), format!("/v1/servers?label_selector={tag}&per_page=50"));
+        blocking(move || {
+            let body = api.ok(api.call("GET", &token, &path, None)?, "servers", message)?;
+            let servers: Vec<Server> = read(body.get("servers").cloned().unwrap_or_default(), api.name)?;
+            Ok(servers.into_iter().map(Machine::from).collect())
+        })
+        .await
+    }
+
+    async fn destroy(&self, token: &str, id: &str) -> Result<(), ProviderError> {
+        let (api, token, path, id) =
+            (self.api.clone(), token.to_owned(), format!("/v1/servers/{id}"), id.to_owned());
+        blocking(move || api.ok(api.call("DELETE", &token, &path, None)?, &id, message).map(|_| ())).await
+    }
+}

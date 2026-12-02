@@ -1,0 +1,72 @@
+//! Cloud accounts' operations (decision 0021), listed in `OPERATIONS`.
+
+use crate::operations::{Input, Method, Operation};
+
+const PROVIDER: Input = Input { name: "provider", summary: "digitalocean, hetzner or vultr", required: true };
+
+pub(crate) const CONNECT: Operation = Operation {
+    id: "clouds.connect",
+    method: Method::Post,
+    path: "/v1/clouds",
+    cli: &["clouds", "connect"],
+    mcp_tool: "connect_cloud",
+    summary: "Connect a DigitalOcean, Hetzner or Vultr account so Weft can create servers in it",
+    inputs: &[
+        PROVIDER,
+        Input {
+            name: "region",
+            summary: "Where to create servers, as the provider names it (fra1, nbg1, ams)",
+            required: true,
+        },
+        Input {
+            name: "max_servers",
+            summary: "The most servers Weft may run in the account",
+            required: true,
+        },
+        Input {
+            name: "token",
+            summary: "An API token for the account, allowed to create and delete servers",
+            required: true,
+        },
+    ],
+};
+
+pub(crate) const LIST: Operation = Operation {
+    id: "clouds.list",
+    method: Method::Get,
+    path: "/v1/clouds",
+    cli: &["clouds", "list"],
+    mcp_tool: "list_clouds",
+    summary: "List the connected cloud accounts and the servers Weft made in each",
+    inputs: &[],
+};
+
+pub(crate) const DISCONNECT: Operation = Operation {
+    id: "clouds.disconnect",
+    method: Method::Delete,
+    path: "/v1/clouds/{provider}",
+    cli: &["clouds", "disconnect"],
+    mcp_tool: "disconnect_cloud",
+    summary: "Forget a cloud account's token, once Weft runs no servers in it",
+    inputs: &[PROVIDER],
+};
+
+pub(crate) const CREATE_SERVER: Operation = Operation {
+    id: "servers.create",
+    method: Method::Post,
+    path: "/v1/clouds/{provider}/servers",
+    cli: &["servers", "create"],
+    mcp_tool: "create_server",
+    summary: "Create a server in a connected cloud account; it installs Weft on its first boot",
+    inputs: &[PROVIDER],
+};
+
+pub(crate) const DESTROY_SERVER: Operation = Operation {
+    id: "servers.destroy",
+    method: Method::Delete,
+    path: "/v1/servers/{id}",
+    cli: &["servers", "destroy"],
+    mcp_tool: "destroy_server",
+    summary: "Destroy a server Weft created in a cloud account",
+    inputs: &[Input { name: "id", summary: "The server's id, from `weft servers list`", required: true }],
+};

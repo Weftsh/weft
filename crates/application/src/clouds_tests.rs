@@ -1,0 +1,95 @@
+use weft_adapter_fakes::{FakeCloud, ManualClock, MemoryClouds, SequentialIds, TestSealer};
+use weft_testkit::block_on;
+
+use weft_ports::ComputeProvider;
+
+use super::*;
+
+const RELEASE: Release<'static> = Release {
+    control_plane: "https://cp.example.com",
+    agent_token: "an-agent-token-of-at-least-thirty-two-chars",
+    releases: "https://github.com/weftsh/weft/releases/download",
+    version: "0.1.0",
+};
+
+struct World {
+    store: MemoryClouds,
+    sealer: TestSealer,
+    ids: SequentialIds,
+    clock: ManualClock,
+    cloud: FakeCloud,
+}
+
+fn world() -> World {
+    World {
+        store: MemoryClouds::default(),
+        sealer: TestSealer::default(),
+        ids: SequentialIds::default(),
+        clock: ManualClock::at(5),
+        cloud: FakeCloud::for_token("provider-token"),
+    }
+}
+
+impl World {
+    fn clouds(&self) -> Clouds<'_, MemoryClouds, TestSealer, SequentialIds, ManualClock> {
+        Clouds { store: &self.store, sealer: &self.sealer, ids: &self.ids, clock: &self.clock }
+    }
+
+    fn connect(&self, limit: &str) -> Result<CloudAccount, CloudError> {
+        block_on(self.clouds().connect(&self.cloud, CloudKind::Hetzner, "fra1", limit, "provider-token"))
+    }
+}
+
+#[test]
+fn checks_the_token_before_keeping_it_sealed() {
+    let world = world();
+    let refused = block_on(world.clouds().connect(&world.cloud, CloudKind::Hetzner, "fra1", "3", "wrong"));
+    assert!(matches!(refused, Err(CloudError::Provider(ProviderError::Refused(_)))), "{refused:?}");
+    let account = world.connect("3").unwrap();
+    assert_eq!((account.region.as_str(), account.max_servers), ("fra1", 3));
+    let opened = world.sealer.open(&account.sealed_token, "cloud-token/hetzner").unwrap();
+    assert_eq!(opened, "provider-token");
+    assert!(world.connect("0").is_err() && world.connect("lots").is_err());
+}
+
+#[test]
+fn creates_a_server_that_installs_weft_on_its_first_boot() {
+    let world = world();
+    world.connect("2").unwrap();
+    let (server, machine) =
+        block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &RELEASE)).unwrap();
+    assert_eq!(machine.name, format!("weft-{}", server.id.as_str().replace('_', "-")));
+    let boot = world.cloud.user_data(&machine.name).unwrap();
+    assert!(boot.starts_with("#!/bin/bash") && boot.contains(&format!("WEFT_SERVER_ID={}\n", server.id)));
+}
+
+#[test]
+fn stops_at_the_accounts_limit() {
+    let world = world();
+    world.connect("1").unwrap();
+    let cloud = &world.cloud;
+    block_on(world.clouds().create_server(cloud, CloudKind::Hetzner, &RELEASE)).unwrap();
+    let second = block_on(world.clouds().create_server(cloud, CloudKind::Hetzner, &RELEASE));
+    assert_eq!(second.unwrap_err(), CloudError::AtLimit { kind: "hetzner", limit: 1 });
+}
+
+#[test]
+fn destroys_what_it_made_and_only_then_lets_the_account_go() {
+    let world = world();
+    world.connect("2").unwrap();
+    let cloud = &world.cloud;
+    let (server, _) = block_on(world.clouds().create_server(cloud, CloudKind::Hetzner, &RELEASE)).unwrap();
+    let held = block_on(world.clouds().disconnect(CloudKind::Hetzner));
+    assert_eq!(held, Err(CloudError::HasServers("hetzner")));
+    block_on(world.clouds().destroy_server(cloud, &server)).unwrap();
+    assert!(block_on(world.cloud.list("provider-token", CLOUD_TAG)).unwrap().is_empty());
+    block_on(world.clouds().disconnect(CloudKind::Hetzner)).unwrap();
+    assert!(block_on(world.clouds().accounts()).unwrap().is_empty());
+}
+
+#[test]
+fn creates_nothing_without_a_connected_account() {
+    let world = world();
+    let refused = block_on(world.clouds().create_server(&world.cloud, CloudKind::Vultr, &RELEASE));
+    assert_eq!(refused.unwrap_err(), CloudError::NotConnected("vultr"));
+}

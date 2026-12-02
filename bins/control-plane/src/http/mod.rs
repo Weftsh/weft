@@ -5,6 +5,7 @@ mod access;
 mod agent;
 mod bypass;
 mod cli_login;
+mod clouds;
 mod cookies;
 mod deployments;
 mod domains;
@@ -25,7 +26,7 @@ use axum::extract::{Request, State};
 use axum::http::header;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use weft_contracts::ErrorCode;
 use weft_domain::Caller;
 
@@ -55,6 +56,10 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/servers", get(servers::list::<S>).post(servers::connect::<S>))
         .route("/v1/servers/{id}/install-script", get(servers::install_script_of::<S>))
         .route("/v1/servers/{id}/install", post(servers::install::<S>))
+        .route("/v1/servers/{id}", delete(clouds::destroy_server::<S>))
+        .route("/v1/clouds", get(clouds::list::<S>).post(clouds::connect::<S>))
+        .route("/v1/clouds/{provider}", delete(clouds::disconnect::<S>))
+        .route("/v1/clouds/{provider}/servers", post(clouds::create_server::<S>))
         .route("/v1/me", get(members::whoami))
         .route("/v1/import/vercel", post(import::vercel::<S>))
         .route("/v1/members", post(members::add::<S>).get(members::list::<S>))

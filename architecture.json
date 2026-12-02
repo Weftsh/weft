@@ -119,6 +119,7 @@
     "weft-adapter-postgres": "adapter",
     "weft-adapter-process": "adapter",
     "weft-adapter-acme": "adapter",
+    "weft-adapter-cloud": "adapter",
     "weft-adapter-ssh": "adapter",
     "weft-adapter-system": "adapter",
     "weft-adapter-vercel": "adapter",

@@ -60,6 +60,13 @@ time, and a server that presents another later is sent nothing. `weft servers in
 root@<host> bash` does the same by hand. It downloads a release, which the hand-started
 Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` to use your own builds.
 
+To let Weft create servers in your own cloud account instead (decision 0021):
+`HCLOUD_TOKEN=... weft clouds connect hetzner --region fsn1 --max-servers 3` (or `digitalocean` with
+`DIGITALOCEAN_TOKEN`, `vultr` with `VULTR_API_KEY`; the token can also be piped in), then
+`weft servers create hetzner`. The server installs Weft on its first boot with cloud-init, no SSH, and shows as
+`provisioning` until its agent calls; `weft servers destroy <id>` removes it. Weft never runs more than the
+account's limit, and lists and removes only servers it made.
+
 To deploy on every push, set `WEFT_GITHUB_WEBHOOK_SECRET` on the control plane and add a webhook to the
 repository on GitHub: payload URL `https://<control plane>/v1/webhooks/github`, content type
 `application/json`, the same secret, the push event. Each pushed branch deploys at its commit: main goes

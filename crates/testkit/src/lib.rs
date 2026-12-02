@@ -5,6 +5,8 @@
 pub mod account_store;
 pub mod bypass_store;
 pub mod certificate_authority;
+pub mod cloud_store;
+pub mod compute_provider;
 pub mod config_source;
 pub mod deployment_store;
 pub mod domain_store;

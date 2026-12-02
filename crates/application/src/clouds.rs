@@ -1,0 +1,211 @@
+//! Cloud accounts and the servers Weft creates in them (decision 0021). A server is created with the install
+//! script as its cloud-init, so it installs Weft on its first boot with no SSH, and its agent dials out as an
+//! SSH-installed one does. The account's token is checked when it is connected and kept sealed.
+
+use weft_domain::{CloudAccount, CloudKind, CloudServer, ServerId};
+use weft_ports::{
+    Clock, CloudStore, CloudStoreError, ComputeProvider, Ids, Machine, NewMachine, ProviderError, Sealer,
+};
+
+use crate::install::{InstallSettings, UnsafeSetting, install_script};
+use crate::server_install::Release;
+
+/// Every server Weft makes carries this tag, and it lists and removes only those.
+pub const CLOUD_TAG: &str = "weft";
+
+/// The most servers an account may be allowed, whatever is asked.
+const LARGEST_LIMIT: u32 = 100;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CloudError {
+    #[error("{0} is not connected: connect it with `weft clouds connect {0} --region <region>`")]
+    NotConnected(&'static str),
+    #[error("`{0}` is not a region name")]
+    InvalidRegion(String),
+    #[error("max servers must be a number from 1 to {LARGEST_LIMIT}, not `{0}`")]
+    InvalidLimit(String),
+    #[error(
+        "{kind} already runs {limit} servers for Weft, its limit: raise it with `weft clouds connect {kind} \
+         --max-servers <more>`"
+    )]
+    AtLimit { kind: &'static str, limit: u32 },
+    #[error("{0} still runs servers Weft made: destroy them first with `weft servers destroy <id>`")]
+    HasServers(&'static str),
+    #[error("no server {0} that Weft created in a cloud")]
+    NoSuchServer(String),
+    #[error(transparent)]
+    Provider(#[from] ProviderError),
+    #[error(transparent)]
+    Unsafe(#[from] UnsafeSetting),
+    #[error("the account's token does not open: it was sealed under another WEFT_SECRET_KEY")]
+    TokenDoesNotOpen,
+    #[error("cloud accounts are unavailable right now: {0}")]
+    Unavailable(String),
+}
+
+impl From<CloudStoreError> for CloudError {
+    fn from(error: CloudStoreError) -> Self {
+        match error {
+            CloudStoreError::Unavailable(detail) => Self::Unavailable(detail),
+        }
+    }
+}
+
+/// What a sealed token is bound to: it opens for this provider alone.
+fn token_context(kind: CloudKind) -> String {
+    format!("cloud-token/{}", kind.as_str())
+}
+
+#[derive(Debug)]
+pub struct Clouds<'a, S, X: ?Sized, I: ?Sized, C: ?Sized> {
+    pub store: &'a S,
+    pub sealer: &'a X,
+    pub ids: &'a I,
+    pub clock: &'a C,
+}
+
+impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clouds<'_, S, X, I, C> {
+    /// Connects `kind` with `token`, checked by listing the account's servers before it is kept.
+    pub async fn connect(
+        &self,
+        provider: &impl ComputeProvider,
+        kind: CloudKind,
+        region: &str,
+        max_servers: &str,
+        token: &str,
+    ) -> Result<CloudAccount, CloudError> {
+        let region = region.trim().to_ascii_lowercase();
+        if region.is_empty()
+            || region.len() > 40
+            || !region.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
+            return Err(CloudError::InvalidRegion(region));
+        }
+        let limit = max_servers.trim().parse::<u32>().ok().filter(|n| (1..=LARGEST_LIMIT).contains(n));
+        let max_servers = limit.ok_or_else(|| CloudError::InvalidLimit(max_servers.trim().to_owned()))?;
+        provider.list(token.trim(), CLOUD_TAG).await?;
+        let account = CloudAccount {
+            kind,
+            region,
+            max_servers,
+            sealed_token: self.sealer.seal(token.trim(), &token_context(kind)),
+            created_at: self.clock.now(),
+        };
+        self.store.connect(account.clone()).await?;
+        Ok(account)
+    }
+
+    /// The connected accounts, each with the servers Weft made in it.
+    pub async fn accounts(&self) -> Result<Vec<(CloudAccount, Vec<CloudServer>)>, CloudError> {
+        let servers = self.store.servers().await?;
+        let accounts = self.store.accounts().await?;
+        Ok(accounts
+            .into_iter()
+            .map(|account| {
+                let made = servers.iter().filter(|s| s.kind == account.kind).cloned().collect();
+                (account, made)
+            })
+            .collect())
+    }
+
+    /// Forgets `kind`'s account, once Weft runs no servers in it.
+    pub async fn disconnect(&self, kind: CloudKind) -> Result<(), CloudError> {
+        if self.store.servers().await?.iter().any(|s| s.kind == kind) {
+            return Err(CloudError::HasServers(kind.as_str()));
+        }
+        if !self.store.disconnect(kind).await? {
+            return Err(CloudError::NotConnected(kind.as_str()));
+        }
+        Ok(())
+    }
+
+    /// Whether `kind` is connected: what to say first, before anything else a server would need.
+    pub async fn connected(&self, kind: CloudKind) -> Result<(), CloudError> {
+        let accounts = self.store.accounts().await?;
+        if accounts.iter().any(|a| a.kind == kind) {
+            Ok(())
+        } else {
+            Err(CloudError::NotConnected(kind.as_str()))
+        }
+    }
+
+    async fn account(&self, kind: CloudKind) -> Result<(CloudAccount, String), CloudError> {
+        let account = self.store.accounts().await?.into_iter().find(|a| a.kind == kind);
+        let account = account.ok_or(CloudError::NotConnected(kind.as_str()))?;
+        let token = self
+            .sealer
+            .open(&account.sealed_token, &token_context(kind))
+            .map_err(|_| CloudError::TokenDoesNotOpen)?;
+        Ok((account, token))
+    }
+
+    /// Creates a server in `kind`'s account that installs Weft on its first boot, within the account's limit.
+    pub async fn create_server(
+        &self,
+        provider: &impl ComputeProvider,
+        kind: CloudKind,
+        release: &Release<'_>,
+    ) -> Result<(CloudServer, Machine), CloudError> {
+        let (account, token) = self.account(kind).await?;
+        let running = self.store.servers().await?.iter().filter(|s| s.kind == kind).count();
+        if u32::try_from(running).unwrap_or(u32::MAX) >= account.max_servers {
+            return Err(CloudError::AtLimit { kind: kind.as_str(), limit: account.max_servers });
+        }
+        let id =
+            ServerId::parse(&self.ids.next("srv")).map_err(|e| CloudError::Unavailable(e.to_string()))?;
+        let script = install_script(&InstallSettings {
+            server: &id,
+            control_plane: release.control_plane,
+            agent_token: release.agent_token,
+            releases: release.releases,
+            version: release.version,
+        })?;
+        // Host names take no underscores.
+        let name = format!("weft-{}", id.as_str().replace('_', "-"));
+        let new = NewMachine {
+            name: &name,
+            region: &account.region,
+            size: kind.size(),
+            user_data: &script,
+            tag: CLOUD_TAG,
+        };
+        let machine = provider.create(&token, &new).await?;
+        let server = CloudServer {
+            id,
+            kind,
+            machine: machine.id.clone(),
+            region: account.region,
+            created_at: self.clock.now(),
+        };
+        self.store.created(server.clone()).await?;
+        Ok((server, machine))
+    }
+
+    /// The server Weft created as `id`, if it did.
+    pub async fn server(&self, id: &str) -> Result<CloudServer, CloudError> {
+        let servers = self.store.servers().await?;
+        servers
+            .into_iter()
+            .find(|s| s.id.as_str() == id)
+            .ok_or_else(|| CloudError::NoSuchServer(id.to_owned()))
+    }
+
+    /// Removes `server` from its account, and forgets it. One the provider has removed already counts as gone.
+    pub async fn destroy_server(
+        &self,
+        provider: &impl ComputeProvider,
+        server: &CloudServer,
+    ) -> Result<(), CloudError> {
+        let (_, token) = self.account(server.kind).await?;
+        match provider.destroy(&token, &server.machine).await {
+            Ok(()) | Err(ProviderError::NotFound(_)) => {}
+            Err(error) => return Err(error.into()),
+        }
+        self.store.forget(&server.id).await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "clouds_tests.rs"]
+mod tests;
