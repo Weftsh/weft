@@ -13,5 +13,5 @@ pub use agent::{
 };
 pub use deployments::{DeploymentStatus, DeploymentView, Domains, StartDeploy};
 pub use errors::{ApiError, ErrorCode};
-pub use operations::{Method, OPERATIONS, Operation};
+pub use operations::{Input, Method, OPERATIONS, Operation};
 pub use projects::{CreateProject, ProjectView};

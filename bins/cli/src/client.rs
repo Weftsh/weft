@@ -2,7 +2,8 @@
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use weft_contracts::{ApiError, ErrorCode};
+use serde_json::{Map, Value};
+use weft_contracts::{ApiError, ErrorCode, Method, Operation};
 
 pub(crate) struct Client {
     base: String,
@@ -35,6 +36,24 @@ impl Client {
         let response =
             self.agent.post(&self.url(path)).header("Authorization", &self.bearer()).send_json(body);
         self.read(response)
+    }
+
+    /// Performs `op` with `inputs`: those named in its path fill it, the rest are its JSON body.
+    pub(crate) fn operation(&self, op: &Operation, inputs: &Map<String, Value>) -> Result<Value, ApiError> {
+        let mut path = op.path.to_owned();
+        let mut body = Map::new();
+        for (name, value) in inputs {
+            let text = value.as_str().unwrap_or_default();
+            if op.in_path(name) {
+                path = path.replace(&format!("{{{name}}}"), &segment(text));
+            } else {
+                body.insert(name.clone(), value.clone());
+            }
+        }
+        match op.method {
+            Method::Get => self.get(&path),
+            Method::Post => self.post(&path, &Value::Object(body)),
+        }
     }
 
     fn url(&self, path: &str) -> String {

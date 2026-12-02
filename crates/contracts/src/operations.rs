@@ -7,6 +7,16 @@ pub enum Method {
     Post,
 }
 
+/// One input an operation takes: a `{placeholder}` in its path, or a field of its JSON body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Input {
+    pub name: &'static str,
+    pub summary: &'static str,
+    pub required: bool,
+}
+
+const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true };
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Operation {
     /// Stable name: `projects.create`.
@@ -20,6 +30,15 @@ pub struct Operation {
     pub mcp_tool: &'static str,
     /// One line for help text, docs and tool descriptions.
     pub summary: &'static str,
+    /// What it takes. Inputs named in the path fill it; the rest form the JSON body.
+    pub inputs: &'static [Input],
+}
+
+impl Operation {
+    /// Whether `input` fills a `{placeholder}` in the path (rather than a body field).
+    pub fn in_path(&self, input: &str) -> bool {
+        self.path.contains(&format!("{{{input}}}"))
+    }
 }
 
 pub const OPERATIONS: &[Operation] = &[
@@ -30,6 +49,14 @@ pub const OPERATIONS: &[Operation] = &[
         cli: &["projects", "create"],
         mcp_tool: "create_project",
         summary: "Create a project that deploys a GitHub repository",
+        inputs: &[
+            Input {
+                name: "name",
+                summary: "The project's name: lowercase letters, digits, single hyphens",
+                required: true,
+            },
+            Input { name: "repo", summary: "The GitHub repository, as owner/name", required: true },
+        ],
     },
     Operation {
         id: "projects.list",
@@ -38,6 +65,7 @@ pub const OPERATIONS: &[Operation] = &[
         cli: &["projects", "list"],
         mcp_tool: "list_projects",
         summary: "List the team's projects",
+        inputs: &[],
     },
     Operation {
         id: "projects.get",
@@ -46,6 +74,7 @@ pub const OPERATIONS: &[Operation] = &[
         cli: &["projects", "get"],
         mcp_tool: "get_project",
         summary: "Show one project and its URL",
+        inputs: &[PROJECT],
     },
     Operation {
         id: "deployments.create",
@@ -54,6 +83,19 @@ pub const OPERATIONS: &[Operation] = &[
         cli: &["deploy"],
         mcp_tool: "deploy",
         summary: "Deploy a branch of a project; production's branch goes live when its build is ready",
+        inputs: &[
+            PROJECT,
+            Input {
+                name: "branch",
+                summary: "The branch to deploy (default: the production branch)",
+                required: false,
+            },
+            Input {
+                name: "commit",
+                summary: "The commit to deploy (default: the branch's latest)",
+                required: false,
+            },
+        ],
     },
     Operation {
         id: "deployments.list",
@@ -62,6 +104,7 @@ pub const OPERATIONS: &[Operation] = &[
         cli: &["deployments", "list"],
         mcp_tool: "list_deployments",
         summary: "List a project's deployments, newest first, with the one production serves",
+        inputs: &[PROJECT],
     },
     Operation {
         id: "deployments.promote",
@@ -70,6 +113,7 @@ pub const OPERATIONS: &[Operation] = &[
         cli: &["promote"],
         mcp_tool: "promote_deployment",
         summary: "Point production at a ready deployment, without rebuilding",
+        inputs: &[PROJECT, Input { name: "id", summary: "The deployment's id", required: true }],
     },
     Operation {
         id: "projects.rollback",
@@ -78,6 +122,7 @@ pub const OPERATIONS: &[Operation] = &[
         cli: &["rollback"],
         mcp_tool: "rollback",
         summary: "Move production back to the deployment it served before, without rebuilding",
+        inputs: &[PROJECT],
     },
 ];
 
@@ -100,6 +145,29 @@ mod tests {
                 );
             }
             assert!(op.path.starts_with("/v1/"), "{} is not versioned", op.id);
+        }
+    }
+
+    #[test]
+    fn declares_every_path_placeholder_as_an_input() {
+        for op in OPERATIONS {
+            let placeholders = op.path.split('{').skip(1).filter_map(|rest| rest.split('}').next());
+            for placeholder in placeholders {
+                let input = op.inputs.iter().find(|i| i.name == placeholder);
+                assert!(
+                    input.is_some_and(|i| i.required),
+                    "{}: {{{placeholder}}} is not a required input",
+                    op.id
+                );
+            }
+            for (i, input) in op.inputs.iter().enumerate() {
+                assert!(
+                    op.inputs.iter().skip(i + 1).all(|other| other.name != input.name),
+                    "{}: {} twice",
+                    op.id,
+                    input.name
+                );
+            }
         }
     }
 }

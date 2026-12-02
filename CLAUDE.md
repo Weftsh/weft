@@ -147,9 +147,10 @@ list `forbiddenCode` (`std::fs`, `std::net`, `std::process`, `std::env`, `System
 - **State machines are data.** Transition tables live in `domain`, mirrored 1:1 by the TLA+ specs, and a
   conformance test fails if the two differ. Enums and typestate make illegal states unrepresentable.
 - **One contract, many surfaces.** Every operation is listed once in `weft_contracts::OPERATIONS` (id,
-  route, CLI words, MCP tool). The control plane's and the CLI's parity tests fail if they lack one, so a
-  UI-only or CLI-only action cannot land; the MCP server and TS SDK join when they exist. A new operation
-  starts as a line there.
+  route, inputs, CLI words, MCP tool). The control plane's and the CLI's parity tests fail if they lack one,
+  so a UI-only or CLI-only action cannot land. `weft mcp` serves every operation as an MCP tool with no code
+  per operation (its schema, method, path and body come from the contract). The TS SDK joins when the
+  dashboard does. A new operation starts as an entry there.
 - **Errors.** `thiserror` in libraries, `anyhow` only in bins. No `unwrap`, `expect`, `panic!`, `todo!`, or
   unchecked indexing outside tests: clippy denies them (`Cargo.toml` `[workspace.lints]`, `.unslop/clippy.toml`).
   `weft-testkit` alone lifts them, because it is test code and a broken contract must fail loudly.

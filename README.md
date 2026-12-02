@@ -48,6 +48,9 @@ cargo run -p weft-cli -- deploy hello
 curl -H "Host: hello.weft.localhost" http://127.0.0.1:8080/        # the build, with its own redirects and headers
 ```
 
+Coding agents get the same operations as MCP tools: add `weft mcp` as a stdio MCP server (with
+`WEFT_API_URL` and `WEFT_TOKEN` in its environment) to Claude Code or any MCP client.
+
 Every command takes `--json`, and exit codes say what happened: 0 success, 2 usage, 3 invalid input,
 4 unauthorized, 5 not found, 6 conflict, 7 control plane unreachable.
 

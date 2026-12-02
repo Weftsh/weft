@@ -53,6 +53,8 @@ pub enum Command {
         /// The project's name
         project: String,
     },
+    /// Serve every operation as an MCP tool over stdin and stdout, for coding agents
+    Mcp,
 }
 
 #[derive(Debug, Subcommand)]

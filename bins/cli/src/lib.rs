@@ -3,9 +3,10 @@
 
 mod args;
 mod client;
+mod mcp;
 mod output;
 
-use std::io::Write;
+use std::io::{BufRead, Write};
 
 use clap::Parser;
 use weft_contracts::{ApiError, CreateProject, DeploymentView, ErrorCode, ProjectView, StartDeploy};
@@ -15,10 +16,11 @@ use client::{Client, segment};
 
 pub const DEFAULT_API: &str = "http://127.0.0.1:4700";
 
-/// Runs one command and returns the process exit code.
+/// Runs one command and returns the process exit code. `input` is read only by `weft mcp`.
 pub fn run(
     argv: impl IntoIterator<Item = String>,
     env: impl Fn(&str) -> Option<String>,
+    input: &mut dyn BufRead,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
@@ -31,6 +33,9 @@ pub fn run(
             return error.exit_code();
         }
     };
+    if matches!(cli.command, Command::Mcp) {
+        return serve_mcp(&cli, &env, input, out, err);
+    }
     let json = cli.json;
     let result = execute(cli, &env).and_then(|done| {
         let text = if json { output::json(&done) } else { output::text(&done) };
@@ -60,12 +65,39 @@ pub(crate) enum Done {
     Live(String, DeploymentView),
 }
 
-fn execute(cli: Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Done, ApiError> {
-    let api = cli.api.or_else(|| env("WEFT_API_URL")).unwrap_or_else(|| DEFAULT_API.to_owned());
-    let token = cli.token.or_else(|| env("WEFT_TOKEN")).ok_or_else(|| {
+fn connect(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Client, ApiError> {
+    let api = cli.api.clone().or_else(|| env("WEFT_API_URL")).unwrap_or_else(|| DEFAULT_API.to_owned());
+    let token = cli.token.clone().or_else(|| env("WEFT_TOKEN")).ok_or_else(|| {
         ApiError::new(ErrorCode::Unauthorized, "no API token: pass --token or set WEFT_TOKEN")
     })?;
-    let client = Client::new(&api, &token);
+    Ok(Client::new(&api, &token))
+}
+
+fn serve_mcp(
+    cli: &Cli,
+    env: &impl Fn(&str) -> Option<String>,
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    let client = match connect(cli, env) {
+        Ok(client) => client,
+        Err(error) => {
+            let _ = writeln!(err, "error: {}", error.message);
+            return error.code.exit_code();
+        }
+    };
+    match mcp::serve(input, out, &|op, inputs| client.operation(op, inputs)) {
+        Ok(()) => 0,
+        Err(error) => {
+            let _ = writeln!(err, "error: the MCP connection failed: {error}");
+            ErrorCode::Unavailable.exit_code()
+        }
+    }
+}
+
+fn execute(cli: Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Done, ApiError> {
+    let client = connect(&cli, env)?;
     match cli.command {
         Command::Projects(ProjectsCommand::Create { name, repo }) => {
             client.post("/v1/projects", &CreateProject { name, repo }).map(Done::Created)
@@ -85,6 +117,7 @@ fn execute(cli: Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Done, ApiE
                 format!("/v1/projects/{}/deployments/{}/promote", segment(&project), segment(&deployment));
             client.post(&path, &serde_json::json!({})).map(|d| Done::Live(project, d))
         }
+        Command::Mcp => Err(ApiError::new(ErrorCode::Internal, "`weft mcp` is served by run")),
         Command::Rollback { project } => client
             .post(&format!("/v1/projects/{}/rollback", segment(&project)), &serde_json::json!({}))
             .map(|d| Done::Live(project, d)),

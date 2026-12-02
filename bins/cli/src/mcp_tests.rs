@@ -1,0 +1,105 @@
+use std::cell::RefCell;
+
+use weft_contracts::ErrorCode;
+
+use super::*;
+
+/// Records what each call asked for and answers with it, as the API would answer with the resource.
+fn echo<'a>(
+    log: &'a RefCell<Vec<String>>,
+) -> impl Fn(&Operation, &Map<String, Value>) -> Result<Value, ApiError> + 'a {
+    move |op, args| {
+        log.borrow_mut().push(format!("{} {}", op.id, Value::Object(args.clone())));
+        Ok(json!({ "operation": op.id }))
+    }
+}
+
+fn ask(message: &Value, call: &Caller<'_>) -> Value {
+    handle(&message.to_string(), call).expect("a request gets an answer")
+}
+
+#[test]
+fn introduces_itself_with_tool_support() {
+    let log = RefCell::new(Vec::new());
+    let reply = ask(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}), &echo(&log));
+    assert_eq!(reply["result"]["protocolVersion"], PROTOCOL_VERSION);
+    assert_eq!(reply["result"]["serverInfo"]["name"], "weft");
+    assert!(reply["result"]["capabilities"]["tools"].is_object());
+}
+
+/// MCP parity: every operation in the contract is a tool, with its inputs as the schema.
+#[test]
+fn lists_one_tool_per_operation_with_its_inputs() {
+    let log = RefCell::new(Vec::new());
+    let reply = ask(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}), &echo(&log));
+    let tools = reply["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), OPERATIONS.len());
+    for op in OPERATIONS {
+        let tool = tools
+            .iter()
+            .find(|t| t["name"] == op.mcp_tool)
+            .unwrap_or_else(|| panic!("no tool for {}", op.id));
+        let required: Vec<&str> = op.inputs.iter().filter(|i| i.required).map(|i| i.name).collect();
+        assert_eq!(tool["inputSchema"]["required"], json!(required), "{}", op.id);
+    }
+}
+
+#[test]
+fn calls_the_operation_behind_a_tool() {
+    let log = RefCell::new(Vec::new());
+    let call = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+        "params": {"name": "deploy", "arguments": {"name": "shop", "branch": "feature/x"}}});
+    let reply = ask(&call, &echo(&log));
+    assert_eq!(reply["result"]["isError"], false);
+    assert!(reply["result"]["content"][0]["text"].as_str().unwrap().contains("deployments.create"));
+    assert_eq!(log.borrow().as_slice(), [r#"deployments.create {"branch":"feature/x","name":"shop"}"#]);
+}
+
+#[test]
+fn explains_bad_calls_as_tool_errors_without_calling_the_api() {
+    let log = RefCell::new(Vec::new());
+    let call = |params: Value| {
+        ask(&json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": params}), &echo(&log))
+    };
+    let missing = call(json!({"name": "get_project", "arguments": {}}));
+    assert_eq!(missing["result"]["isError"], true);
+    assert_eq!(missing["result"]["content"][0]["text"], "`name` is required: The project's name");
+    let unknown = call(json!({"name": "drop_database", "arguments": {}}));
+    assert_eq!(unknown["result"]["content"][0]["text"], "there is no tool called `drop_database`");
+    let extra = call(json!({"name": "list_projects", "arguments": {"force": "yes"}}));
+    assert_eq!(extra["result"]["content"][0]["text"], "`list_projects` takes no `force`");
+    assert!(log.borrow().is_empty());
+}
+
+#[test]
+fn passes_on_what_the_api_said_when_it_refuses() {
+    let refuse = |_: &Operation, _: &Map<String, Value>| {
+        Err(ApiError::new(ErrorCode::NotFound, "no project called nope"))
+    };
+    let reply = ask(
+        &json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "get_project", "arguments": {"name": "nope"}}}),
+        &refuse,
+    );
+    assert_eq!(reply["result"]["isError"], true);
+    assert_eq!(reply["result"]["content"][0]["text"], "no project called nope (not_found)");
+}
+
+#[test]
+fn speaks_json_rpc_for_notifications_unknown_methods_and_garbage() {
+    let log = RefCell::new(Vec::new());
+    assert_eq!(handle(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, &echo(&log)), None);
+    let unknown = ask(&json!({"jsonrpc": "2.0", "id": 6, "method": "resources/list"}), &echo(&log));
+    assert_eq!(unknown["error"]["code"], -32601);
+    let garbage = handle("{not json", &echo(&log)).unwrap();
+    assert_eq!(garbage["error"]["code"], -32700);
+}
+
+#[test]
+fn serves_messages_line_by_line_until_input_ends() {
+    let log = RefCell::new(Vec::new());
+    let mut input = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n".as_bytes();
+    let mut output = Vec::new();
+    serve(&mut input, &mut output, &echo(&log)).unwrap();
+    let lines: Vec<&str> = std::str::from_utf8(&output).unwrap().lines().collect();
+    assert_eq!(lines, [r#"{"id":1,"jsonrpc":"2.0","result":{}}"#, r#"{"id":2,"jsonrpc":"2.0","result":{}}"#]);
+}

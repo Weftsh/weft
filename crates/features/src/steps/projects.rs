@@ -94,7 +94,7 @@ pub(crate) async fn weft(world: &Weft, command: &str, token: &str) -> Outcome {
             "WEFT_TOKEN" => Some(token.clone()),
             _ => None,
         };
-        let code = weft_cli::run(argv, env, &mut out, &mut err);
+        let code = weft_cli::run(argv, env, &mut std::io::empty(), &mut out, &mut err);
         Outcome {
             code,
             stdout: String::from_utf8_lossy(&out).into(),
