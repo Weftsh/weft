@@ -14,7 +14,7 @@
 //! stopped.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -242,7 +242,12 @@ impl Apps {
     }
 
     fn start(&self, process: &WantedProcess) -> Result<(), String> {
-        let port = if process.is_web() { Some(free_port()?) } else { None };
+        let port = if process.is_web() {
+            let taken: BTreeSet<u16> = self.listening().values().map(|(_, port)| *port).collect();
+            Some(crate::app_ports::pick(&taken)?)
+        } else {
+            None
+        };
         let mut env = self.env(&process.project, &process.revision);
         if let Some(port) = port {
             env.insert("PORT".to_owned(), port.to_string());
@@ -361,13 +366,4 @@ impl Apps {
 fn split_id(id: &str) -> Option<(&str, &str, &str)> {
     let mut parts = id.splitn(3, '.');
     Some((parts.next()?, parts.next()?, parts.next()?))
-}
-
-/// A port nothing listens on now. Another process could take it first; then the app fails to listen and
-/// says so, and the next attempt gets another port.
-fn free_port() -> Result<u16, String> {
-    TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .and_then(|listener| listener.local_addr())
-        .map(|address| address.port())
-        .map_err(|e| format!("no free port: {e}"))
 }

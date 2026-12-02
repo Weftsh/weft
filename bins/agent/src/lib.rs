@@ -7,6 +7,7 @@
 //! lease is gone (another server took the job over), the result is not reported, since the control plane
 //! would refuse it (`specs/tla/JobLease.tla`).
 
+mod app_ports;
 mod apps;
 mod client;
 pub mod config;

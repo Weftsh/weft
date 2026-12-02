@@ -127,6 +127,11 @@ down gets paid for again.
   `!ours(pid, id)`, not for `/proc/<pid>` to disappear.
 - `if let Some(x) = mutex.lock().remove(..) { mutex.lock()… }` hangs: the scrutinee's guard lives to the end
   of the `if let` block. Take the value out first (`let x = mutex.lock().remove(..);`), then match on it.
+- A scenario's router answered "No app is deployed at shop.weft.test" for a request bound for its own app,
+  on CI only: the agent chose the app's port by binding port 0 and letting it go, another scenario's router
+  (which binds port 0 too) took it first, the health check took that router for the app, and requests went
+  to it. Apps' ports now come from outside the kernel's ephemeral range, chosen at random
+  (`bins/agent/src/app_ports.rs`). A 404 or a wrong answer that names another app points here.
 
 ## Map
 
