@@ -145,7 +145,7 @@ struct Team {
 }
 
 /// Percent-encodes everything but unreserved characters, for a query string.
-fn encode(text: &str) -> String {
+pub(crate) fn encode(text: &str) -> String {
     text.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => char::from(b).to_string(),
@@ -173,6 +173,10 @@ impl GitHubSignIn for GitHubOAuth {
             .map_err(|e| GitHubError::Unavailable(e.to_string()))?
     }
 }
+
+mod pull_requests;
+
+pub use pull_requests::GitHubPullRequests;
 
 #[cfg(test)]
 mod tests;

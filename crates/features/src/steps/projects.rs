@@ -39,6 +39,7 @@ async fn start_control_plane(world: &mut Weft, sign_in: bool) {
         release_version: "0.1.0".to_owned(),
         freeze_previews_after: Some(900),
         posthog: None,
+        github_token: None,
     };
     let stores = (
         MemoryProjects::default(),
@@ -63,6 +64,10 @@ async fn start_control_plane(world: &mut Weft, sign_in: bool) {
     let vercel = std::sync::Arc::new(weft_adapter_fakes::FakeHost::default());
     world.vercel = Some(std::sync::Arc::clone(&vercel));
     state = state.with_importer(vercel);
+    // Pull requests on a GitHub in memory, which the scenarios open and read the comments of.
+    let pull_requests = std::sync::Arc::new(weft_adapter_fakes::FakePullRequests::default());
+    world.pull_requests = Some(std::sync::Arc::clone(&pull_requests));
+    state = state.with_pull_requests(pull_requests);
     // Every cloud is one account in memory, which the token `provider-token` may use, in `fra1`.
     let cloud = std::sync::Arc::new(weft_adapter_fakes::FakeCloud::for_token("provider-token"));
     world.cloud = Some(std::sync::Arc::clone(&cloud));

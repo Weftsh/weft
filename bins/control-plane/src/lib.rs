@@ -9,6 +9,7 @@ mod github;
 mod http;
 mod idempotency;
 mod importer;
+mod pull_requests;
 mod scopes;
 mod shell;
 pub mod state;

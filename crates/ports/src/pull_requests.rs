@@ -1,0 +1,56 @@
+//! Pull requests on the code host, for the comment that says where a branch's preview is (decision 0032).
+
+use std::future::Future;
+
+use weft_domain::RepoRef;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PullRequestError {
+    #[error("the code host refused: {0}")]
+    Refused(String),
+    #[error("the code host is unavailable: {0}")]
+    Unavailable(String),
+}
+
+/// The open pull requests of a repository, and this platform's one comment on each.
+///
+/// - `open_for` lists the numbers of the open pull requests whose head is `branch` of `repo` itself.
+/// - `upsert_comment` leaves exactly one comment holding `marker` on the pull request: it edits the first
+///   such comment if there is one, and adds `body` as a new comment otherwise. Others' comments are untouched.
+///   `body` must contain `marker`.
+pub trait PullRequests: Send + Sync {
+    fn open_for(
+        &self,
+        repo: &RepoRef,
+        branch: &str,
+    ) -> impl Future<Output = Result<Vec<u64>, PullRequestError>> + Send;
+
+    fn upsert_comment(
+        &self,
+        repo: &RepoRef,
+        number: u64,
+        marker: &str,
+        body: &str,
+    ) -> impl Future<Output = Result<(), PullRequestError>> + Send;
+}
+
+/// A shared code host: what the control plane and a test can both hold.
+impl<T: PullRequests + ?Sized> PullRequests for std::sync::Arc<T> {
+    fn open_for(
+        &self,
+        repo: &RepoRef,
+        branch: &str,
+    ) -> impl Future<Output = Result<Vec<u64>, PullRequestError>> + Send {
+        (**self).open_for(repo, branch)
+    }
+
+    fn upsert_comment(
+        &self,
+        repo: &RepoRef,
+        number: u64,
+        marker: &str,
+        body: &str,
+    ) -> impl Future<Output = Result<(), PullRequestError>> + Send {
+        (**self).upsert_comment(repo, number, marker, body)
+    }
+}

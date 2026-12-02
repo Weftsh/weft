@@ -83,6 +83,7 @@ pub(super) async fn report<S: Stores>(
     let warnings: Vec<String> =
         report.warnings.into_iter().take(MAX_WARNINGS).map(|w| w.chars().take(500).collect()).collect();
     let revision = state.builds().report(&job(&id)?, &server(&report.server)?, outcome, warnings).await?;
+    state.tell_pull_requests(&revision.project, &revision.branch);
     if revision.status == RevisionStatus::Ready && revision.branch == PRODUCTION_BRANCH {
         live_url_event(&state, &revision).await;
     }

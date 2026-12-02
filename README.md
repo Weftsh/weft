@@ -85,8 +85,11 @@ you connected yourself are never removed.
 
 To deploy on every push, set `WEFT_GITHUB_WEBHOOK_SECRET` on the control plane and add a webhook to the
 repository on GitHub: payload URL `https://<control plane>/v1/webhooks/github`, content type
-`application/json`, the same secret, the push event. Each pushed branch deploys at its commit: main goes
-live when it is ready, other branches get their preview (decision 0007).
+`application/json`, the same secret, the push and pull request events. Each pushed branch deploys at its
+commit: main goes live when it is ready, other branches get their preview (decision 0007). Give the control
+plane `WEFT_GITHUB_TOKEN` (a fine-grained token with "Pull requests: write" on the repositories) and every open
+pull request gets one comment with its preview's link and how its build stands, edited as builds finish
+(decision 0032).
 
 Configuration and secrets are environment variables, set for production, previews or both, kept encrypted,
 and given to builds and apps from the next deploy (decision 0006):

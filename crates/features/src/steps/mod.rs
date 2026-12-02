@@ -26,6 +26,7 @@ mod logs;
 mod placement;
 pub(crate) mod preview_sign_in;
 pub(crate) mod projects;
+mod pull_requests;
 mod push;
 mod routing;
 mod sign_in;

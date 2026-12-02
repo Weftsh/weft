@@ -24,6 +24,7 @@ pub mod log_store;
 pub mod message_auth;
 pub mod object_store;
 pub mod project_store;
+pub mod pull_requests;
 pub mod remote_shell;
 mod run;
 pub mod runtime;

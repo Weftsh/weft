@@ -11,8 +11,8 @@ use weft_application::{
 use weft_contracts::Domains;
 use weft_domain::{CloudKind, TeamId};
 use weft_ports::{
-    Clock, ComputeProvider, GitHubSignIn, Ids, Importer, MessageAuth, RemoteShell, Sealer, Signer, SshKeys,
-    Tokens,
+    Clock, ComputeProvider, GitHubSignIn, Ids, Importer, MessageAuth, PullRequests, RemoteShell, Sealer,
+    Signer, SshKeys, Tokens,
 };
 
 use crate::cloud::Cloud;
@@ -53,6 +53,8 @@ pub struct AppState<S: Stores> {
     pub github: Option<Arc<dyn SignInWithGitHub>>,
     /// Signs the grants that open previews; routers get its public key (decision 0014).
     pub signer: Arc<dyn Signer>,
+    /// Comments each pull request's preview link (decision 0032); `None` comments nothing.
+    pub(crate) pull_requests: Option<Arc<dyn crate::pull_requests::CommentOnPullRequests>>,
     /// Reads projects from Vercel to move them here (decision 0015); `None` turns importing off.
     pub importer: Option<Arc<dyn ImportFrom>>,
     /// Where product analytics go (decision 0028); `None` sends nothing anywhere.
@@ -121,6 +123,7 @@ impl<S: Stores> AppState<S> {
             github: None,
             signer: Arc::new(Ed25519Signer::ephemeral()),
             importer: None,
+            pull_requests: None,
             analytics: None,
             ssh_keys: Arc::new(Ed25519SshKeys),
             shell: Shell(Arc::new(SshShell)),
@@ -159,6 +162,13 @@ impl<S: Stores> AppState<S> {
     #[must_use]
     pub fn with_signer(mut self, signer: impl Signer + 'static) -> Self {
         self.signer = Arc::new(signer);
+        self
+    }
+
+    /// Comments each pull request's preview link through `pull_requests` (decision 0032).
+    #[must_use]
+    pub fn with_pull_requests(mut self, pull_requests: impl PullRequests + 'static) -> Self {
+        self.pull_requests = Some(Arc::new(pull_requests));
         self
     }
 
@@ -305,6 +315,7 @@ impl<S: Stores> Clone for AppState<S> {
             github: self.github.clone(),
             signer: Arc::clone(&self.signer),
             importer: self.importer.clone(),
+            pull_requests: self.pull_requests.clone(),
             analytics: self.analytics.clone(),
             ssh_keys: Arc::clone(&self.ssh_keys),
             shell: self.shell.clone(),

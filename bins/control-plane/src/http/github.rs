@@ -1,4 +1,5 @@
-//! GitHub's webhook (`weft_contracts::WEBHOOK_ROUTES`): a push deploys the pushed branch at its commit.
+//! GitHub's webhook (`weft_contracts::WEBHOOK_ROUTES`): a push deploys the pushed branch at its commit, and a
+//! pull request gets a comment saying where its preview is (decision 0032).
 //!
 //! The delivery's only credential is its signature: `X-Hub-Signature-256` is HMAC-SHA256 of the exact body
 //! under the webhook secret, checked in constant time before the body is even parsed.
@@ -54,6 +55,7 @@ pub(super) async fn deliver<S: Stores>(
     match headers.get("x-github-event").and_then(|v| v.to_str().ok()) {
         Some("ping") => Ok((StatusCode::OK, Json(json!({ "pong": true })))),
         Some("push") => push(&state, &body).await,
+        Some("pull_request") => pull_request(&state, &body).await,
         other => Ok((StatusCode::ACCEPTED, Json(json!({ "ignored": other.unwrap_or("an unnamed event") })))),
     }
 }
@@ -71,11 +73,58 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
             continue;
         }
         if let Some((revision, _)) = state.builds().deploy_push(&project, branch, &push.after).await? {
+            state.tell_pull_requests(&project.id, branch);
             started
                 .push(json!({ "project": project.name.to_string(), "deployment": revision.id.to_string() }));
         }
     }
     Ok((StatusCode::ACCEPTED, Json(json!({ "deployments": started }))))
+}
+
+#[derive(Debug, Deserialize)]
+struct PullRequestEvent {
+    action: String,
+    pull_request: PullRequestHead,
+    repository: Repository,
+}
+
+#[derive(Debug, Deserialize)]
+struct PullRequestHead {
+    head: Head,
+}
+
+#[derive(Debug, Deserialize)]
+struct Head {
+    #[serde(rename = "ref")]
+    branch: String,
+    repo: Option<Repository>,
+}
+
+/// A pull request opened, reopened, made ready or pushed to gets its preview's comment (decision 0032). One
+/// from a fork gets none: a fork's pushes deploy nothing here.
+async fn pull_request<S: Stores>(
+    state: &AppState<S>,
+    body: &[u8],
+) -> Result<(StatusCode, Json<Value>), Failure> {
+    let event: PullRequestEvent = serde_json::from_slice(body).map_err(|e| {
+        Failure::new(ErrorCode::InvalidInput, format!("not a pull request event GitHub sends: {e}"))
+    })?;
+    let repo = &event.repository.full_name;
+    let same_repo =
+        event.pull_request.head.repo.as_ref().is_some_and(|head| head.full_name.eq_ignore_ascii_case(repo));
+    let wanted = matches!(event.action.as_str(), "opened" | "reopened" | "synchronize" | "ready_for_review");
+    if !same_repo || !wanted {
+        return Ok((StatusCode::ACCEPTED, Json(json!({ "commented": [], "ignored": event.action }))));
+    }
+    let branch = &event.pull_request.head.branch;
+    let mut told = Vec::new();
+    for project in state.projects().list(&state.team).await? {
+        if project.repo.to_string().eq_ignore_ascii_case(repo) {
+            state.tell_pull_requests(&project.id, branch);
+            told.push(project.name.to_string());
+        }
+    }
+    Ok((StatusCode::ACCEPTED, Json(json!({ "commented": told }))))
 }
 
 /// Lowercase or uppercase hexadecimal to bytes; `None` for anything else.

@@ -9,6 +9,16 @@ use crate::world::{TOKEN, WEBHOOK_SECRET, Weft};
 
 /// Sends a `push` delivery to the control plane, signed with `secret`.
 async fn deliver(world: &mut Weft, payload: serde_json::Value, secret: &str) {
+    deliver_event(world, "push", payload, secret).await;
+}
+
+/// Sends a delivery of `event` to the control plane, signed with `secret`, as GitHub sends it.
+pub(super) async fn deliver_event(
+    world: &mut Weft,
+    event: &'static str,
+    payload: serde_json::Value,
+    secret: &str,
+) {
     let url = format!("{}/v1/webhooks/github", world.api.clone().expect("the control plane is not running"));
     let body = payload.to_string();
     let tag = HmacSha256::new(secret).sign(body.as_bytes());
@@ -17,7 +27,7 @@ async fn deliver(world: &mut Weft, payload: serde_json::Value, secret: &str) {
         let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
         let mut response = agent
             .post(&url)
-            .header("x-github-event", "push")
+            .header("x-github-event", event)
             .header("x-hub-signature-256", &signature)
             .header("content-type", "application/json")
             .send(body.as_bytes())

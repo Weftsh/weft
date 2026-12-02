@@ -67,7 +67,7 @@ async fn main() -> anyhow::Result<()> {
     }
 }
 
-/// GitHub's webhook and sign-in, each when it is configured, and preview grants signed with the key derived
+/// GitHub's webhook, sign-in and pull request comments, each when it is configured, and preview grants signed with the key derived
 /// from the secret key (decision 0014).
 fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
     // Importing needs nothing set up: each import brings its own Vercel token.
@@ -76,6 +76,13 @@ fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
         Some(posthog) => {
             eprintln!("product analytics go to PostHog at {}", posthog.host);
             state.with_analytics(weft_adapter_posthog::PostHog::new(&posthog.host, &posthog.key))
+        }
+        None => state,
+    };
+    let state = match &config.github_token {
+        Some(token) => {
+            eprintln!("pull requests get their preview's link as a comment");
+            state.with_pull_requests(weft_adapter_github::GitHubPullRequests::new(token))
         }
         None => state,
     };

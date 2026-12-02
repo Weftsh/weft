@@ -40,6 +40,9 @@ pub struct Config {
     /// Where product analytics go (`WEFT_POSTHOG_KEY`, and `WEFT_POSTHOG_HOST`, PostHog's US instance by
     /// default) (decision 0028): the hosted control plane's; without a key nothing is sent anywhere.
     pub posthog: Option<PostHogSettings>,
+    /// A GitHub token that may comment on the team's pull requests (`WEFT_GITHUB_TOKEN`; "Pull requests:
+    /// write"), so each gets its preview's link (decision 0032); without one, nothing is commented.
+    pub github_token: Option<String>,
 }
 
 /// A PostHog project: where, and its key (public by design: it can send events, not read them).
@@ -176,6 +179,7 @@ impl Config {
                 .filter(|v| !v.is_empty())
                 .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
             freeze_previews_after: freeze_previews_after(get("WEFT_FREEZE_PREVIEWS_AFTER"))?,
+            github_token: get("WEFT_GITHUB_TOKEN").filter(|token| !token.is_empty()),
             posthog: get("WEFT_POSTHOG_KEY").filter(|key| !key.is_empty()).map(|key| PostHogSettings {
                 host: get("WEFT_POSTHOG_HOST").unwrap_or_else(|| "https://us.i.posthog.com".to_owned()),
                 key,

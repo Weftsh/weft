@@ -34,6 +34,7 @@ async fn state() -> AppState<InMemory> {
         release_version: "0.1.0".to_owned(),
         freeze_previews_after: Some(900),
         posthog: None,
+        github_token: None,
     };
     let stores = (
         MemoryProjects::default(),

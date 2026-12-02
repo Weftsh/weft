@@ -1,0 +1,45 @@
+# 0032: A comment on each pull request saying where its preview is
+
+Date: 2026-12-02. Status: accepted.
+
+## Question
+
+The PRD's branch preview ends with "bot comments the link and a smoke-test screenshot on the PR", and its
+acceptance list says "A push to a branch creates a protected preview and comments on the PR". Pushes deploy
+(0007), but nothing told the pull request. What comments, with what credential, and when?
+
+## Decision
+
+- **A port, `PullRequests`**: the open pull requests of a branch, and `upsert_comment`, which leaves exactly one
+  comment holding a marker on a pull request (it edits the platform's earlier one, or adds it). The adapter is
+  GitHub's REST API (`weft-adapter-github`); a fake stands in for tests, and both pass one contract, the
+  adapter against a stand-in GitHub that, like GitHub, lets a token edit only its own comments.
+- **One comment per project and pull request**, marked `<!-- weft:preview <project> -->`, so a repository that
+  builds several projects gets one comment for each, and a comment that quotes the marker is never edited.
+  It says the branch, the preview URL, how the newest deployment stands (building, ready, or failed with the
+  first line of why), and the deployment and commit; and that the preview opens for people who may see the
+  project.
+- **It is brought up to date** when a push deploys the branch, when a pull request is opened, reopened, made
+  ready or pushed to (GitHub's `pull_request` event on the same webhook), and when a build of the branch
+  finishes. Each update runs on the side: a slow or refusing GitHub changes nothing a deploy does, and is
+  logged. A pull request from a fork gets none, as a fork's pushes deploy nothing.
+- **The credential is a token the operator gives**, `WEFT_GITHUB_TOKEN`: a fine-grained token with "Pull
+  requests: write" on the team's repositories (or a classic one with `repo`). Without it nothing is commented.
+  The webhook now needs the "Pull requests" event besides "Pushes".
+
+## Why
+
+- Editing one comment rather than adding one per push is what people expect from a deploy bot, and it is what
+  keeps a busy pull request readable.
+- Finding the comment by its marker each time needs no table of comment ids, so several control-plane
+  instances and a restart need nothing shared. GitHub offers no compare-and-set on comments: two updates at the
+  same moment for a pull request with no comment yet can both add one. That costs a second comment, which later
+  updates leave alone (they edit the first), and no model was written for it.
+
+## What this leaves for later
+
+- **The smoke-test screenshot**: it needs a browser beside the build on the server; the comment says where the
+  preview is until then.
+- **A GitHub App** for the hosted product, so teams install it rather than hand over a token, with installation
+  tokens per repository. The port stays; the adapter gains a way to get its token.
+- Comments on pull requests in GitLab or Bitbucket: other adapters of the same port.
