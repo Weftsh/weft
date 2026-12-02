@@ -2,6 +2,7 @@
 //! does both in one transaction, holding row locks, so the guarantees the TLA+ models need (an alias
 //! compare-and-set, one lease per job) are Postgres's own.
 
+mod accounts;
 mod bypass;
 mod deployments;
 mod domains;

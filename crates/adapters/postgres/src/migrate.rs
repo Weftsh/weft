@@ -12,6 +12,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (5, "domains", include_str!("../migrations/0005_domains.sql")),
     (6, "bypass_tokens", include_str!("../migrations/0006_bypass_tokens.sql")),
     (7, "root_directory", include_str!("../migrations/0007_root_directory.sql")),
+    (8, "accounts", include_str!("../migrations/0008_accounts.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.

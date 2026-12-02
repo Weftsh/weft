@@ -2,6 +2,7 @@
 //! the CLI, the MCP server and agents all use. It holds config and state only; it never runs customer code.
 
 pub mod config;
+mod github;
 mod http;
 pub mod state;
 

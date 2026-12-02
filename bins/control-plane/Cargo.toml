@@ -19,6 +19,7 @@ thiserror.workspace = true
 tokio.workspace = true
 weft-adapter-crypto.workspace = true
 weft-adapter-fakes.workspace = true
+weft-adapter-github.workspace = true
 weft-adapter-postgres.workspace = true
 weft-adapter-system.workspace = true
 weft-application.workspace = true

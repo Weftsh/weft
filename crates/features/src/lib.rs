@@ -17,6 +17,8 @@
 )]
 
 #[cfg(test)]
+mod browser;
+#[cfg(test)]
 mod steps;
 #[cfg(test)]
 mod world;

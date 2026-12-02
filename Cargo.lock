@@ -2832,6 +2832,7 @@ name = "weft-cli"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "getrandom 0.3.4",
  "serde",
  "serde_json",
  "ureq",
@@ -2861,6 +2862,7 @@ dependencies = [
  "tower",
  "weft-adapter-crypto",
  "weft-adapter-fakes",
+ "weft-adapter-github",
  "weft-adapter-postgres",
  "weft-adapter-system",
  "weft-application",

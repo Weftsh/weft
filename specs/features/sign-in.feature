@@ -1,0 +1,41 @@
+Feature: Signing in with GitHub
+  People sign in with GitHub (decision 0013). Anyone can prove who they are; only the team's members can use
+  the API. `weft login` signs a member in through the browser and keeps a token of their own, which stops
+  working when they are no longer a member.
+
+  Background:
+    Given the control plane is running with GitHub sign-in
+
+  Scenario: A member logs in from the CLI and acts as themselves
+    Given I ran `weft members add Octocat`
+    When octocat runs `weft login` and signs in with GitHub in the browser
+    Then `weft login` says "Signed in as octocat"
+    And `weft whoami` with their saved token says "octocat"
+    And `weft projects list` with their saved token succeeds
+
+  Scenario: Someone who is not a member can sign in, but gets no token
+    When monalisa runs `weft login` and signs in with GitHub in the browser
+    Then the browser is told "not a member of this team"
+    And `weft login` fails, saying "monalisa is not a member"
+
+  Scenario: Removing a member stops their token on the next request
+    Given I ran `weft members add octocat`
+    And octocat ran `weft login` and signed in with GitHub in the browser
+    When I run `weft members remove octocat`
+    Then `weft projects list` with their saved token fails with exit code 4
+
+  Scenario: Members are listed, and a login that cannot exist is refused
+    Given I ran `weft members add octocat`
+    When I run `weft members list`
+    Then it prints "octocat"
+    When I run `weft members add "not a login"`
+    Then the command fails with exit code 3
+
+  Scenario: A sign-in started in one browser cannot be finished in another
+    When a sign-in is started in one browser and GitHub sends octocat back to another
+    Then the other browser is refused with "start signing in again"
+
+  Scenario: Signing in only ever leads back to this control plane
+    When a browser starts signing in with next "https://evil.example/steal"
+    And octocat signs in with GitHub in that browser
+    Then the browser ends up on this control plane's own page

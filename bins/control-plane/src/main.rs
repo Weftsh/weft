@@ -2,9 +2,10 @@
 
 use weft_adapter_crypto::{HmacSha256, XChaChaSealer};
 use weft_adapter_fakes::{
-    MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs, MemoryProjects,
-    MemoryServers,
+    MemoryAccounts, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs,
+    MemoryProjects, MemoryServers,
 };
+use weft_adapter_github::GitHubOAuth;
 use weft_adapter_postgres::PgStores;
 use weft_adapter_system::{RandomIds, SystemClock};
 use weft_control_plane::{AppState, Config, InMemory, Postgres, Stores, router};
@@ -23,9 +24,10 @@ async fn main() -> anyhow::Result<()> {
             eprintln!("projects, deployments, jobs and variables are kept in Postgres");
             // One pool serves every store.
             let s = stores;
-            let stores = (s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s);
+            let stores =
+                (s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s);
             let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config);
-            serve(with_webhook(state, &config), &config).await
+            serve(with_github(state, &config), &config).await
         }
         None => {
             eprintln!(
@@ -41,17 +43,31 @@ async fn main() -> anyhow::Result<()> {
                 MemoryLogs::default(),
                 MemoryDomains::default(),
                 MemoryBypass::default(),
+                MemoryAccounts::default(),
             );
             let state = AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config);
-            serve(with_webhook(state, &config), &config).await
+            serve(with_github(state, &config), &config).await
         }
     }
 }
 
-fn with_webhook<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
-    match &config.github_webhook_secret {
+/// GitHub's webhook and sign-in, each when it is configured.
+fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
+    let state = match &config.github_webhook_secret {
         Some(secret) => state.with_github_webhook(HmacSha256::new(secret)),
         None => state,
+    };
+    match &config.github_app {
+        Some(app) => {
+            eprintln!("people sign in with GitHub at {}/v1/auth/github", config.public_url);
+            state.with_github(GitHubOAuth::new(&app.client_id, &app.client_secret))
+        }
+        None => {
+            eprintln!(
+                "GitHub sign-in is off: set WEFT_GITHUB_CLIENT_ID and WEFT_GITHUB_CLIENT_SECRET to turn it on"
+            );
+            state
+        }
     }
 }
 

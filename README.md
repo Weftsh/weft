@@ -8,7 +8,8 @@ Every branch gets a preview protected by GitHub sign-in. Idle apps freeze to sto
 request, so one small server holds many projects.
 
 > **Status: pre-alpha.** A deploy is built on your server and served by its router over plain HTTP. Not yet:
-> TLS, DNS, previews behind sign-in, freeze and wake, a database behind the control plane.
+> TLS, DNS, previews behind GitHub sign-in (members sign in to the control plane and CLI today), freeze and
+> wake.
 
 ## How it fits together
 
@@ -95,6 +96,13 @@ the deploy goes live only when it listens there, and the router passes it every 
 answer. A `release:` line (migrations, say) runs after the build; if it fails, the deploy does not go live. A
 process that crashes is started again at once, then after 10s, 20s, 40s and up to five minutes while it keeps
 crashing; a minute up and it is forgiven. Until the containerd runtime lands, apps run as plain processes of the agent's user (decision 0005).
+
+People sign in with GitHub (decision 0013). Create a GitHub OAuth app whose callback is
+`<WEFT_PUBLIC_URL>/v1/auth/github/callback`, give the control plane `WEFT_GITHUB_CLIENT_ID`,
+`WEFT_GITHUB_CLIENT_SECRET` and `WEFT_PUBLIC_URL`, and add the team's members by GitHub login with the
+operator's token: `cargo run -p weft-cli -- members add <login>`. A member then runs `weft login`, signs in in
+the browser, and the CLI keeps a token of their own (in `~/.config/weft/credentials.json`). Anyone can sign in
+with GitHub, but only members get a token, and removing a member stops their token on its next use.
 
 Coding agents get the same operations as MCP tools: add `weft mcp` as a stdio MCP server (with
 `WEFT_API_URL` and `WEFT_TOKEN` in its environment) to Claude Code or any MCP client.

@@ -1,0 +1,121 @@
+//! The page that signs the CLI in (`weft login`, decision 0013). The CLI listens on `127.0.0.1` and opens
+//! this page with its port and a `state` of its own; a signed-in member confirms, and the browser takes a
+//! personal token back to the CLI. Confirming is a POST from this page, which the session cookie
+//! (`SameSite=Lax`) reaches only from this control plane's own pages: another site cannot mint a token.
+
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{Html, IntoResponse, Response};
+use serde::Deserialize;
+use weft_application::AccountError;
+use weft_domain::SignedIn;
+
+use super::cookies::{self, SESSION};
+use super::pages::{escape, form_field, page, query_value};
+use crate::state::{AppState, Stores};
+
+#[derive(Deserialize)]
+pub(super) struct Cli {
+    port: Option<String>,
+    state: Option<String>,
+}
+
+/// The CLI's port and state, if they are a port the CLI could listen on and a state it could have made.
+fn checked(port: Option<&str>, state: Option<&str>) -> Option<(u16, String)> {
+    let port: u16 = port?.parse().ok().filter(|p| *p >= 1024)?;
+    let state = state.filter(|s| {
+        (16..=128).contains(&s.len())
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    })?;
+    Some((port, state.to_owned()))
+}
+
+fn bad_request() -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        Html(page("Not a CLI sign-in", "<p>Run <code>weft login</code> to sign the CLI in.</p>")),
+    )
+        .into_response()
+}
+
+async fn session<S: Stores>(state: &AppState<S>, headers: &HeaderMap) -> Option<SignedIn> {
+    let token = cookies::read(headers, SESSION)?;
+    state.accounts().signed_in(token).await.ok().flatten()
+}
+
+fn back_to_cli(port: u16, query: &str) -> Response {
+    (StatusCode::SEE_OTHER, [(header::LOCATION, format!("http://127.0.0.1:{port}/callback?{query}"))])
+        .into_response()
+}
+
+/// `GET /v1/auth/cli?port=&state=`: sign in first if needed, then ask the person to confirm.
+pub(super) async fn confirm<S: Stores>(
+    State(state): State<AppState<S>>,
+    headers: HeaderMap,
+    Query(cli): Query<Cli>,
+) -> Response {
+    let Some((port, cli_state)) = checked(cli.port.as_deref(), cli.state.as_deref()) else {
+        return bad_request();
+    };
+    let Some(signed_in) = session(&state, &headers).await else {
+        let next = format!("/v1/auth/cli?port={port}&state={cli_state}");
+        let to = format!("/v1/auth/github?next={}", query_value(&next));
+        return (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response();
+    };
+    let login = escape(signed_in.user.login.as_str());
+    let body = format!(
+        "<p>Sign the <code>weft</code> command line in as <strong>{login}</strong>? It gets a token of its own, \
+         which works while you are a member of this team.</p>\
+         <form method=\"post\" action=\"/v1/auth/cli\"><input type=\"hidden\" name=\"port\" value=\"{port}\">\
+         <input type=\"hidden\" name=\"state\" value=\"{cli_state}\"><button type=\"submit\">Sign the CLI in</button></form>"
+    );
+    Html(page("Sign in the CLI", &body)).into_response()
+}
+
+/// `POST /v1/auth/cli`: a token for a member, or word that they are not one, back to the CLI.
+pub(super) async fn grant<S: Stores>(
+    State(state): State<AppState<S>>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let Some((port, cli_state)) =
+        checked(form_field(&body, "port").as_deref(), form_field(&body, "state").as_deref())
+    else {
+        return bad_request();
+    };
+    let Some(signed_in) = session(&state, &headers).await else {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Html(page("Not signed in", "<p>Run <code>weft login</code> again.</p>")),
+        )
+            .into_response();
+    };
+    let login = signed_in.user.login;
+    match state.accounts().issue_token(&state.team, &login).await {
+        Ok(token) => {
+            back_to_cli(port, &format!("state={cli_state}&login={login}&token={}", query_value(&token)))
+        }
+        Err(AccountError::NotAMember(_)) => {
+            back_to_cli(port, &format!("state={cli_state}&login={login}&error=not_a_member"))
+        }
+        Err(error) => {
+            (StatusCode::SERVICE_UNAVAILABLE, Html(page("Sign-in failed", &escape(&error.to_string()))))
+                .into_response()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn takes_only_a_port_and_state_the_cli_could_have_made() {
+        let state = "abcdef0123456789abcdef";
+        assert_eq!(checked(Some("50123"), Some(state)), Some((50_123, state.to_owned())));
+        assert_eq!(checked(Some("80"), Some(state)), None, "a privileged port");
+        assert_eq!(checked(Some("50123"), Some("short")), None);
+        assert_eq!(checked(Some("50123"), Some("abcdef0123456789&evil=1")), None);
+        assert_eq!(checked(None, Some(state)), None);
+    }
+}

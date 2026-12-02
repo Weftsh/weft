@@ -1,0 +1,189 @@
+//! Members, sign-in sessions and personal API tokens (decision 0013): anyone may prove who they are with
+//! GitHub; only the team's members act. Sessions and tokens are random, and kept as digests.
+
+use weft_domain::{ApiToken, GitHubLogin, GitHubUser, LoginError, Member, SESSION_LENGTH, SignedIn, TeamId};
+use weft_ports::{AccountStore, AccountStoreError, Clock, Ids, Tokens};
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AccountError {
+    #[error("{0}")]
+    InvalidLogin(#[from] LoginError),
+    #[error("{0} is not a member of this team: a member can add them with `weft members add {0}`")]
+    NotAMember(GitHubLogin),
+    #[error("accounts are unavailable right now: {0}")]
+    Unavailable(String),
+}
+
+impl From<AccountStoreError> for AccountError {
+    fn from(error: AccountStoreError) -> Self {
+        match error {
+            AccountStoreError::Unavailable(detail) => Self::Unavailable(detail),
+        }
+    }
+}
+
+/// The ports these use cases need.
+#[derive(Debug)]
+pub struct Accounts<'a, S, T: ?Sized, C: ?Sized, I: ?Sized> {
+    pub store: &'a S,
+    pub tokens: &'a T,
+    pub clock: &'a C,
+    pub ids: &'a I,
+}
+
+impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Accounts<'_, S, T, C, I> {
+    /// Adds a member by GitHub login, and says whether they were new to the team.
+    pub async fn add_member(&self, team: &TeamId, login: &str) -> Result<(GitHubLogin, bool), AccountError> {
+        let login = GitHubLogin::parse(login)?;
+        let added =
+            self.store.add_member(team, Member { login: login.clone(), added_at: self.clock.now() }).await?;
+        Ok((login, added))
+    }
+
+    /// Removes a member; their sessions and tokens stop working on their next request.
+    pub async fn remove_member(
+        &self,
+        team: &TeamId,
+        login: &str,
+    ) -> Result<(GitHubLogin, bool), AccountError> {
+        let login = GitHubLogin::parse(login)?;
+        let removed = self.store.remove_member(team, &login).await?;
+        Ok((login, removed))
+    }
+
+    pub async fn members(&self, team: &TeamId) -> Result<Vec<Member>, AccountError> {
+        Ok(self.store.members(team).await?)
+    }
+
+    pub async fn is_member(&self, team: &TeamId, login: &GitHubLogin) -> Result<bool, AccountError> {
+        Ok(self.store.members(team).await?.iter().any(|m| m.login == *login))
+    }
+
+    /// Starts a browser session for someone GitHub vouched for; the token goes in their cookie.
+    pub async fn sign_in(&self, user: GitHubUser) -> Result<String, AccountError> {
+        let token = self.tokens.issue();
+        let signed_in = SignedIn { user, until: self.clock.now().plus(SESSION_LENGTH) };
+        self.store.start_session(&self.tokens.digest(&token), signed_in).await?;
+        Ok(token)
+    }
+
+    /// Who a session cookie belongs to, unless it is unknown or has run out.
+    pub async fn signed_in(&self, token: &str) -> Result<Option<SignedIn>, AccountError> {
+        let found = self.store.session(&self.tokens.digest(token)).await?;
+        Ok(found.filter(|session| self.clock.now() < session.until))
+    }
+
+    /// A personal API token for a member, shown once.
+    pub async fn issue_token(&self, team: &TeamId, login: &GitHubLogin) -> Result<String, AccountError> {
+        if !self.is_member(team, login).await? {
+            return Err(AccountError::NotAMember(login.clone()));
+        }
+        let token = self.tokens.issue();
+        let id = self.ids.next("tok");
+        let kept = ApiToken {
+            id,
+            digest: self.tokens.digest(&token),
+            login: login.clone(),
+            created_at: self.clock.now(),
+        };
+        self.store.add_token(kept).await?;
+        Ok(token)
+    }
+
+    /// The member a personal token acts for: `None` for a token never issued, or one whose login has since
+    /// left the team.
+    pub async fn member_for(&self, team: &TeamId, token: &str) -> Result<Option<GitHubLogin>, AccountError> {
+        let Some(found) = self.store.token(&self.tokens.digest(token)).await? else { return Ok(None) };
+        Ok(self.is_member(team, &found.login).await?.then_some(found.login))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::time::Duration;
+
+    use weft_adapter_fakes::{ManualClock, MemoryAccounts, SequentialIds, TestTokens};
+    use weft_testkit::block_on;
+
+    use super::*;
+
+    struct World {
+        store: MemoryAccounts,
+        tokens: TestTokens,
+        clock: ManualClock,
+        ids: SequentialIds,
+    }
+
+    impl World {
+        fn new() -> Self {
+            Self {
+                store: MemoryAccounts::default(),
+                tokens: TestTokens::default(),
+                clock: ManualClock::at(1_000),
+                ids: SequentialIds::default(),
+            }
+        }
+
+        fn accounts(&self) -> Accounts<'_, MemoryAccounts, TestTokens, ManualClock, SequentialIds> {
+            Accounts { store: &self.store, tokens: &self.tokens, clock: &self.clock, ids: &self.ids }
+        }
+    }
+
+    fn team() -> TeamId {
+        TeamId::parse("team_a").unwrap()
+    }
+
+    fn octocat() -> GitHubUser {
+        GitHubUser {
+            id: 1,
+            login: GitHubLogin::parse("octocat").unwrap(),
+            name: None,
+            orgs: BTreeSet::new(),
+            teams: BTreeSet::new(),
+        }
+    }
+
+    #[test]
+    fn issues_a_token_to_a_member_only_and_stops_it_when_they_leave() {
+        let world = World::new();
+        let login = octocat().login;
+        let refused = block_on(world.accounts().issue_token(&team(), &login));
+        assert_eq!(refused, Err(AccountError::NotAMember(login.clone())));
+        block_on(world.accounts().add_member(&team(), "OctoCat")).unwrap();
+        let token = block_on(world.accounts().issue_token(&team(), &login)).unwrap();
+        assert_eq!(block_on(world.accounts().member_for(&team(), &token)), Ok(Some(login)));
+        block_on(world.accounts().remove_member(&team(), "octocat")).unwrap();
+        assert_eq!(block_on(world.accounts().member_for(&team(), &token)), Ok(None));
+    }
+
+    #[test]
+    fn refuses_a_token_it_never_issued_and_one_for_another_team() {
+        let world = World::new();
+        block_on(world.accounts().add_member(&team(), "octocat")).unwrap();
+        let token = block_on(world.accounts().issue_token(&team(), &octocat().login)).unwrap();
+        assert_eq!(block_on(world.accounts().member_for(&team(), "made-up")), Ok(None));
+        let other = TeamId::parse("team_b").unwrap();
+        assert_eq!(block_on(world.accounts().member_for(&other, &token)), Ok(None));
+    }
+
+    #[test]
+    fn ends_a_session_after_twelve_hours() {
+        let world = World::new();
+        let cookie = block_on(world.accounts().sign_in(octocat())).unwrap();
+        let found = block_on(world.accounts().signed_in(&cookie)).unwrap().unwrap();
+        assert_eq!(found.user.login.as_str(), "octocat");
+        assert_eq!(block_on(world.accounts().signed_in("someone-elses")), Ok(None));
+        world.clock.advance(Duration::from_secs(12 * 60 * 60));
+        assert_eq!(block_on(world.accounts().signed_in(&cookie)), Ok(None));
+    }
+
+    #[test]
+    fn says_whether_a_member_was_new() {
+        let world = World::new();
+        assert!(block_on(world.accounts().add_member(&team(), "octocat")).unwrap().1);
+        assert!(!block_on(world.accounts().add_member(&team(), "@OctoCat")).unwrap().1);
+        let bad = block_on(world.accounts().add_member(&team(), "not a login"));
+        assert!(matches!(bad, Err(AccountError::InvalidLogin(_))));
+    }
+}

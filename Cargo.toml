@@ -36,6 +36,7 @@ license-file = "LICENSE.md"
 weft-adapter-config-procfile = { path = "crates/adapters/config-procfile" }
 weft-adapter-config-vercel = { path = "crates/adapters/config-vercel" }
 weft-adapter-frameworks = { path = "crates/adapters/frameworks" }
+weft-adapter-github = { path = "crates/adapters/github" }
 weft-adapter-crypto = { path = "crates/adapters/crypto" }
 weft-adapter-fakes = { path = "crates/adapters/fakes" }
 weft-adapter-fs = { path = "crates/adapters/fs" }

@@ -3,6 +3,7 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+mod accounts;
 mod build_tools;
 mod bypass;
 mod clock;
@@ -22,6 +23,7 @@ mod sealer;
 mod servers;
 mod tokens;
 
+pub use accounts::MemoryAccounts;
 pub use build_tools::{FixtureSource, ScriptedRunner};
 pub use bypass::MemoryBypass;
 pub use clock::ManualClock;

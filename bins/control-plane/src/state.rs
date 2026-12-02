@@ -4,21 +4,23 @@ use std::sync::Arc;
 
 use weft_adapter_crypto::RandomTokens;
 use weft_adapter_fakes::{
-    MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs, MemoryProjects,
-    MemoryServers,
+    MemoryAccounts, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs,
+    MemoryProjects, MemoryServers,
 };
 use weft_adapter_postgres::PgStores;
 use weft_application::{
-    BuildPolicy, Builds, Bypass, Deployments, Domains as CustomDomains, EnvVars, Logs, Projects, Servers,
+    Accounts, BuildPolicy, Builds, Bypass, Deployments, Domains as CustomDomains, EnvVars, Logs, Projects,
+    Servers,
 };
 use weft_contracts::Domains;
 use weft_domain::TeamId;
 use weft_ports::{
-    BypassStore, Clock, DeploymentStore, DomainStore, EnvStore, Ids, JobQueue, LogStore, MessageAuth,
-    ProjectStore, Sealer, ServerStore, Tokens,
+    AccountStore, BypassStore, Clock, DeploymentStore, DomainStore, EnvStore, GitHubSignIn, Ids, JobQueue,
+    LogStore, MessageAuth, ProjectStore, Sealer, ServerStore, Tokens,
 };
 
 use crate::config::Config;
+use crate::github::SignInWithGitHub;
 
 /// The branch whose ready builds go live. One per project, configurable once projects carry settings.
 pub const PRODUCTION_BRANCH: &str = "main";
@@ -33,6 +35,7 @@ pub trait Stores: Send + Sync + 'static {
     type Logs: LogStore + 'static;
     type Domains: DomainStore + 'static;
     type Bypass: BypassStore + 'static;
+    type Accounts: AccountStore + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -48,6 +51,7 @@ impl Stores for InMemory {
     type Logs = MemoryLogs;
     type Domains = MemoryDomains;
     type Bypass = MemoryBypass;
+    type Accounts = MemoryAccounts;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -64,6 +68,7 @@ impl Stores for Postgres {
     type Logs = PgStores;
     type Domains = PgStores;
     type Bypass = PgStores;
+    type Accounts = PgStores;
 }
 
 /// One of each store, as `AppState::new` takes them.
@@ -76,6 +81,7 @@ pub type StoreSet<S> = (
     <S as Stores>::Logs,
     <S as Stores>::Domains,
     <S as Stores>::Bypass,
+    <S as Stores>::Accounts,
 );
 
 pub struct AppState<S: Stores> {
@@ -87,12 +93,17 @@ pub struct AppState<S: Stores> {
     pub logs: Arc<S::Logs>,
     pub custom_domains: Arc<S::Domains>,
     pub bypass_tokens: Arc<S::Bypass>,
+    pub accounts: Arc<S::Accounts>,
     /// Issues bypass tokens and digests them: SHA-256 everywhere, since routers check the same digests.
     pub tokens: Arc<dyn Tokens>,
     /// Seals variable values before they are stored, and opens them for `env pull` and builds.
     pub sealer: Arc<dyn Sealer>,
     /// Checks GitHub's webhook signatures; `None` turns the webhook off.
     pub github_webhook: Option<Arc<dyn MessageAuth>>,
+    /// Signs people in with GitHub; `None` turns sign-in off.
+    pub github: Option<Arc<dyn SignInWithGitHub>>,
+    /// Where browsers reach this control plane, without a trailing slash.
+    pub public_url: String,
     pub ids: Arc<dyn Ids>,
     pub clock: Arc<dyn Clock>,
     pub domains: Domains,
@@ -100,7 +111,7 @@ pub struct AppState<S: Stores> {
     /// The token agents present; `None` turns the agent API off.
     pub agent_token: Option<String>,
     pub build_policy: BuildPolicy,
-    /// One team until GitHub sign-in lands: everyone with the token acts for it.
+    /// One team: the operator's token and every member act for it (decision 0013).
     pub team: TeamId,
 }
 
@@ -112,7 +123,8 @@ impl<S: Stores> AppState<S> {
         sealer: impl Sealer + 'static,
         config: &Config,
     ) -> Self {
-        let (projects, deployments, jobs, servers, env, logs, custom_domains, bypass_tokens) = stores;
+        let (projects, deployments, jobs, servers, env, logs, custom_domains, bypass_tokens, accounts) =
+            stores;
         Self {
             projects: Arc::new(projects),
             deployments: Arc::new(deployments),
@@ -122,9 +134,12 @@ impl<S: Stores> AppState<S> {
             logs: Arc::new(logs),
             custom_domains: Arc::new(custom_domains),
             bypass_tokens: Arc::new(bypass_tokens),
+            accounts: Arc::new(accounts),
             tokens: Arc::new(RandomTokens),
             sealer: Arc::new(sealer),
             github_webhook: None,
+            github: None,
+            public_url: config.public_url.clone(),
             ids: Arc::new(ids),
             clock: Arc::new(clock),
             domains: Domains {
@@ -143,6 +158,17 @@ impl<S: Stores> AppState<S> {
     pub fn with_github_webhook(mut self, auth: impl MessageAuth + 'static) -> Self {
         self.github_webhook = Some(Arc::new(auth));
         self
+    }
+
+    /// Turns on signing in with GitHub, through `github`.
+    #[must_use]
+    pub fn with_github(mut self, github: impl GitHubSignIn + 'static) -> Self {
+        self.github = Some(Arc::new(github));
+        self
+    }
+
+    pub fn accounts(&self) -> Accounts<'_, S::Accounts, dyn Tokens, dyn Clock, dyn Ids> {
+        Accounts { store: &self.accounts, tokens: &*self.tokens, clock: &*self.clock, ids: &*self.ids }
     }
 
     pub fn projects(&self) -> Projects<'_, S::Projects, dyn Ids, dyn Clock> {
@@ -202,9 +228,12 @@ impl<S: Stores> Clone for AppState<S> {
             logs: Arc::clone(&self.logs),
             custom_domains: Arc::clone(&self.custom_domains),
             bypass_tokens: Arc::clone(&self.bypass_tokens),
+            accounts: Arc::clone(&self.accounts),
             tokens: Arc::clone(&self.tokens),
             sealer: Arc::clone(&self.sealer),
             github_webhook: self.github_webhook.clone(),
+            github: self.github.clone(),
+            public_url: self.public_url.clone(),
             ids: Arc::clone(&self.ids),
             clock: Arc::clone(&self.clock),
             domains: self.domains.clone(),

@@ -1,0 +1,41 @@
+//! `members.add`, `members.list`, `members.remove` and `auth.whoami` (decision 0013).
+
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::{Extension, Json};
+use weft_contracts::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
+use weft_domain::Caller;
+
+use super::failure::Failure;
+use crate::state::{AppState, Stores};
+
+pub(super) async fn add<S: Stores>(
+    State(state): State<AppState<S>>,
+    body: Result<Json<AddMember>, JsonRejection>,
+) -> Result<(StatusCode, Json<MemberAdded>), Failure> {
+    let Json(input) = body?;
+    let (login, added) = state.accounts().add_member(&state.team, &input.login).await?;
+    let status = if added { StatusCode::CREATED } else { StatusCode::OK };
+    Ok((status, Json(MemberAdded { login: login.to_string(), added })))
+}
+
+pub(super) async fn list<S: Stores>(State(state): State<AppState<S>>) -> Result<Json<MemberList>, Failure> {
+    let members = state.accounts().members(&state.team).await?;
+    Ok(Json(MemberList { members: members.iter().map(MemberView::of).collect() }))
+}
+
+pub(super) async fn remove<S: Stores>(
+    State(state): State<AppState<S>>,
+    Path(login): Path<String>,
+) -> Result<Json<MemberRemoved>, Failure> {
+    let (login, removed) = state.accounts().remove_member(&state.team, &login).await?;
+    Ok(Json(MemberRemoved { login: login.to_string(), removed }))
+}
+
+pub(super) async fn whoami(Extension(caller): Extension<Caller>) -> Json<WhoAmI> {
+    Json(match caller {
+        Caller::Operator => WhoAmI { login: None, operator: true },
+        Caller::Member(login) => WhoAmI { login: Some(login.to_string()), operator: false },
+    })
+}

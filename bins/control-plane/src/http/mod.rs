@@ -1,15 +1,21 @@
-//! The HTTP API: the routes in `weft_contracts::OPERATIONS`, behind a bearer token.
+//! The HTTP API: the routes in `weft_contracts::OPERATIONS`, behind a bearer token (the operator's, or a
+//! member's personal token); and the sign-in pages a browser uses (decision 0013).
 
 mod agent;
 mod bypass;
+mod cli_login;
+mod cookies;
 mod deployments;
 mod domains;
 mod env;
 mod failure;
 mod github;
 mod logs;
+mod members;
+mod pages;
 mod projects;
 mod servers;
+mod sign_in;
 
 use axum::Router;
 use axum::extract::{Request, State};
@@ -18,6 +24,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use weft_contracts::ErrorCode;
+use weft_domain::Caller;
 
 use self::failure::Failure;
 use crate::state::{AppState, Stores};
@@ -38,6 +45,9 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/domains", post(domains::add::<S>).get(domains::list::<S>))
         .route("/v1/projects/{name}/domains/{domain}", axum::routing::delete(domains::remove::<S>))
         .route("/v1/servers", get(servers::list::<S>))
+        .route("/v1/me", get(members::whoami))
+        .route("/v1/members", post(members::add::<S>).get(members::list::<S>))
+        .route("/v1/members/{login}", axum::routing::delete(members::remove::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token::<S>));
     let agents = Router::new()
         .route("/v1/agent/routes", get(agent::routes::<S>))
@@ -48,24 +58,48 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(), require_agent_token::<S>));
     // GitHub's deliveries carry no token: their signature is their credential, checked in the handler.
     let webhooks = Router::new().route("/v1/webhooks/github", post(github::deliver::<S>));
+    // Pages for a browser: their credential is the session cookie they set.
+    let pages = Router::new()
+        .route("/v1/auth/github", get(sign_in::start::<S>))
+        .route("/v1/auth/github/callback", get(sign_in::callback::<S>))
+        .route(sign_in::SIGNED_IN, get(sign_in::signed_in::<S>))
+        .route("/v1/auth/cli", get(cli_login::confirm::<S>).post(cli_login::grant::<S>));
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .merge(api)
         .merge(agents)
         .merge(webhooks)
+        .merge(pages)
         .with_state(state)
 }
 
+/// The operator's token, or the personal token of someone still on the team; the caller goes with the
+/// request for the handlers that ask who it is.
 async fn require_token<S: Stores>(
     State(state): State<AppState<S>>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
-    if bearer(&request).is_some_and(|token| same(token.as_bytes(), state.token.as_bytes())) {
-        return next.run(request).await;
-    }
-    Failure::new(ErrorCode::Unauthorized, "send `Authorization: Bearer <token>` with a valid token")
-        .into_response()
+    let Some(token) = bearer(&request).map(str::to_owned) else { return unauthorized() };
+    let caller = if same(token.as_bytes(), state.token.as_bytes()) {
+        Caller::Operator
+    } else {
+        match state.accounts().member_for(&state.team, &token).await {
+            Ok(Some(login)) => Caller::Member(login),
+            Ok(None) => return unauthorized(),
+            Err(error) => return Failure::from(error).into_response(),
+        }
+    };
+    request.extensions_mut().insert(caller);
+    next.run(request).await
+}
+
+fn unauthorized() -> Response {
+    Failure::new(
+        ErrorCode::Unauthorized,
+        "send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token",
+    )
+    .into_response()
 }
 
 /// Agents use their own token, so a user token can never act as a server and the other way round.
@@ -93,9 +127,12 @@ fn bearer(request: &Request) -> Option<&str> {
 }
 
 /// Compares in time that depends only on the length, so a token cannot be guessed byte by byte.
-fn same(a: &[u8], b: &[u8]) -> bool {
+pub(super) fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |diff, (x, y)| diff | (x ^ y)) == 0
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod sign_in_tests;

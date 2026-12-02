@@ -1,8 +1,8 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
 use weft_contracts::{
-    ApiError, DeploymentStatus, DeploymentView, EnvChanged, EnvList, EnvValues, LogLineView, ProjectView,
-    ServerView,
+    ApiError, DeploymentStatus, DeploymentView, EnvChanged, EnvList, EnvValues, LogLineView, MemberList,
+    ProjectView, ServerView,
 };
 
 use crate::Done;
@@ -31,6 +31,22 @@ pub(crate) fn text(done: &Done) -> String {
             "No servers yet. Start `weft-agent` on a server with this control plane's address and agent token.".to_owned()
         }
         Done::Servers(list, now) => servers(list, *now),
+        Done::LoggedIn(login, path) => format!("Signed in as {login}. Your token is kept in {path}."),
+        Done::LoggedOut(true) => "Signed out: the token for this control plane is forgotten.".to_owned(),
+        Done::LoggedOut(false) => "There was no token for this control plane to forget.".to_owned(),
+        Done::WhoAmI(who) => match &who.login {
+            Some(login) => format!("{login} (a member of this team)"),
+            None => "the operator's token (WEFT_TOKEN)".to_owned(),
+        },
+        Done::MemberAdded(added) if added.added => {
+            format!("Added {}: they can sign in with GitHub and use the API.", added.login)
+        }
+        Done::MemberAdded(added) => format!("{} is a member already.", added.login),
+        Done::Members(list) => members(list),
+        Done::MemberRemoved(removed) if removed.removed => {
+            format!("Removed {}: their tokens and sessions stop working now.", removed.login)
+        }
+        Done::MemberRemoved(removed) => format!("{} was not a member.", removed.login),
         Done::EnvList(project, list) if list.variables.is_empty() => {
             format!("{project} has no variables yet. Set one with `weft env set {project} <NAME> <value>`.")
         }
@@ -84,6 +100,16 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Deploying(_, d) | Done::Live(_, d) => serde_json::to_string_pretty(d),
         Done::Deployments(list) => serde_json::to_string_pretty(list),
         Done::Servers(list, _) => serde_json::to_string_pretty(list),
+        Done::LoggedIn(login, path) => {
+            serde_json::to_string_pretty(&serde_json::json!({ "login": login, "kept_in": path }))
+        }
+        Done::LoggedOut(forgotten) => {
+            serde_json::to_string_pretty(&serde_json::json!({ "forgotten": forgotten }))
+        }
+        Done::WhoAmI(who) => serde_json::to_string_pretty(who),
+        Done::MemberAdded(added) => serde_json::to_string_pretty(added),
+        Done::Members(list) => serde_json::to_string_pretty(list),
+        Done::MemberRemoved(removed) => serde_json::to_string_pretty(removed),
         Done::EnvList(_, list) => serde_json::to_string_pretty(list),
         Done::EnvChanged(_, changed) => serde_json::to_string_pretty(changed),
         Done::EnvValues(_, values) => serde_json::to_string_pretty(values),
@@ -151,6 +177,13 @@ pub(crate) fn json_error(error: &ApiError) -> String {
 fn details(project: &ProjectView) -> String {
     let root = project.root_directory.as_deref().unwrap_or("(the repository's root)");
     format!("  repo  {}\n  root  {root}\n  url   {}", project.repo, project.url)
+}
+
+fn members(list: &MemberList) -> String {
+    if list.members.is_empty() {
+        return "No members yet. Add one by GitHub login with `weft members add <login>`.".to_owned();
+    }
+    list.members.iter().map(|m| m.login.clone()).collect::<Vec<_>>().join("\n")
 }
 
 fn table(projects: &[ProjectView]) -> String {

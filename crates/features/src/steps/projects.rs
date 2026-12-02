@@ -3,8 +3,8 @@
 use clap::CommandFactory;
 use cucumber::{given, then, when};
 use weft_adapter_fakes::{
-    ManualClock, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs,
-    MemoryProjects, MemoryServers, SequentialIds, TestSealer,
+    ManualClock, MemoryAccounts, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs,
+    MemoryLogs, MemoryProjects, MemoryServers, SequentialIds, TestSealer,
 };
 use weft_contracts::OPERATIONS;
 use weft_control_plane::{AppState, Config, InMemory, router};
@@ -13,8 +13,19 @@ use crate::world::{AGENT_TOKEN, Outcome, TOKEN, WEBHOOK_SECRET, Weft};
 
 #[given("the control plane is running")]
 async fn the_control_plane_is_running(world: &mut Weft) {
+    start_control_plane(world, false).await;
+}
+
+#[given("the control plane is running with GitHub sign-in")]
+async fn the_control_plane_is_running_with_sign_in(world: &mut Weft) {
+    start_control_plane(world, true).await;
+}
+
+async fn start_control_plane(world: &mut Weft, sign_in: bool) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
     let config = Config {
-        listen: "127.0.0.1:0".parse().unwrap(),
+        listen: address,
         platform_domain: "weft.test".to_owned(),
         previews_domain: "preview.test".to_owned(),
         token: TOKEN.to_owned(),
@@ -22,6 +33,8 @@ async fn the_control_plane_is_running(world: &mut Weft) {
         database_url: None,
         secret_key: None,
         github_webhook_secret: Some(WEBHOOK_SECRET.to_owned()),
+        public_url: format!("http://{address}"),
+        github_app: None,
     };
     let stores = (
         MemoryProjects::default(),
@@ -32,15 +45,19 @@ async fn the_control_plane_is_running(world: &mut Weft) {
         MemoryLogs::default(),
         MemoryDomains::default(),
         MemoryBypass::default(),
+        MemoryAccounts::default(),
     );
     let clock = std::sync::Arc::new(ManualClock::at(1_000));
     world.clock = Some(std::sync::Arc::clone(&clock));
     // The real HMAC, so the scenarios sign deliveries exactly as GitHub does.
-    let state =
+    let mut state =
         AppState::<InMemory>::new(stores, SequentialIds::default(), clock, TestSealer::default(), &config)
             .with_github_webhook(weft_adapter_crypto::HmacSha256::new(WEBHOOK_SECRET));
-    let listener = tokio::net::TcpListener::bind(config.listen).await.unwrap();
-    let address = listener.local_addr().unwrap();
+    if sign_in {
+        let github = std::sync::Arc::new(weft_adapter_fakes::FakeGitHub::default());
+        world.github = Some(std::sync::Arc::clone(&github));
+        state = state.with_github(github);
+    }
     let app = router(state.clone());
     tokio::spawn(async move { axum::serve(listener, app).await });
     world.api = Some(format!("http://{address}"));

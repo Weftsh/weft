@@ -1,0 +1,52 @@
+//! The team's members and who is calling, on the wire (decision 0013).
+
+use serde::{Deserialize, Serialize};
+use weft_domain::Member;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddMember {
+    /// A GitHub login.
+    pub login: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberView {
+    pub login: String,
+    /// Milliseconds since the Unix epoch.
+    pub added_at: u64,
+}
+
+impl MemberView {
+    pub fn of(member: &Member) -> Self {
+        Self { login: member.login.to_string(), added_at: member.added_at.as_millis() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberAdded {
+    pub login: String,
+    /// False when they were a member already.
+    pub added: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberList {
+    pub members: Vec<MemberView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberRemoved {
+    pub login: String,
+    /// False when they were not a member.
+    pub removed: bool,
+}
+
+/// Who the API took a request to be from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WhoAmI {
+    /// The member's GitHub login; absent for the operator's token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login: Option<String>,
+    /// True for the operator's own token (`WEFT_TOKEN`).
+    pub operator: bool,
+}

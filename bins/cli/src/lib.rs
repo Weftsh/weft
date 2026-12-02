@@ -3,6 +3,8 @@
 
 mod args;
 mod client;
+mod credentials;
+mod login;
 mod mcp;
 mod output;
 
@@ -10,14 +12,15 @@ use std::io::{BufRead, Write};
 
 use clap::Parser;
 use weft_contracts::{
-    AddDomain, ApiError, BypassCreated, BypassList, BypassRevoked, CreateBypass, CreateProject,
+    AddDomain, AddMember, ApiError, BypassCreated, BypassList, BypassRevoked, CreateBypass, CreateProject,
     DeploymentView, DomainList, DomainRemoved, DomainView, EnvChanged, EnvList, EnvValues, ErrorCode,
-    LogView, ProjectView, ServerView, SetEnv, StartDeploy, UpdateProject,
+    LogView, MemberAdded, MemberList, MemberRemoved, ProjectView, ServerView, SetEnv, StartDeploy,
+    UpdateProject, WhoAmI,
 };
 
 pub use args::{
-    BypassCommand, Cli, Command, DeploymentsCommand, DomainsCommand, EnvCommand, ProjectsCommand,
-    ServersCommand,
+    BypassCommand, Cli, Command, DeploymentsCommand, DomainsCommand, EnvCommand, MembersCommand,
+    ProjectsCommand, ServersCommand,
 };
 use client::{Client, segment};
 
@@ -47,8 +50,28 @@ pub fn run(
     if matches!(cli.command, Command::Logs { follow: true, .. }) {
         return follow_logs(&cli, &env, out, err);
     }
+    if let Command::Login { no_browser } = cli.command {
+        let api = api_url(&cli, &env);
+        let logged_in = login::login(&api, !no_browser, out).and_then(|(login, token)| {
+            credentials::save(&env, &api, &token)
+                .map(|path| Done::LoggedIn(login, path.display().to_string()))
+                .map_err(|e| {
+                    ApiError::new(
+                        ErrorCode::Internal,
+                        format!("signed in, but the token could not be kept: {e}"),
+                    )
+                })
+        });
+        return finish(cli.json, logged_in, out, err);
+    }
     let json = cli.json;
-    let result = execute(cli, &env, input).and_then(|done| {
+    let done = execute(cli, &env, input);
+    finish(json, done, out, err)
+}
+
+/// Prints what a command did (or why it failed) and gives the exit code.
+fn finish(json: bool, done: Result<Done, ApiError>, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    let result = done.and_then(|done| {
         let text = if json { output::json(&done) } else { output::text(&done) };
         writeln!(out, "{text}")
             .map_err(|e| ApiError::new(ErrorCode::Internal, format!("cannot write output: {e}")))
@@ -87,13 +110,34 @@ pub(crate) enum Done {
     BypassCreated(String, BypassCreated),
     BypassList(String, BypassList),
     BypassRevoked(String, BypassRevoked),
+    /// The login, and where the token is kept.
+    LoggedIn(String, String),
+    /// Whether there was a token to forget.
+    LoggedOut(bool),
+    WhoAmI(WhoAmI),
+    MemberAdded(MemberAdded),
+    Members(MemberList),
+    MemberRemoved(MemberRemoved),
 }
 
+fn api_url(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> String {
+    cli.api.clone().or_else(|| env("WEFT_API_URL")).unwrap_or_else(|| DEFAULT_API.to_owned())
+}
+
+/// A client with the first token found: `--token`, then `WEFT_TOKEN`, then the one `weft login` kept.
 fn connect(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Client, ApiError> {
-    let api = cli.api.clone().or_else(|| env("WEFT_API_URL")).unwrap_or_else(|| DEFAULT_API.to_owned());
-    let token = cli.token.clone().or_else(|| env("WEFT_TOKEN")).ok_or_else(|| {
-        ApiError::new(ErrorCode::Unauthorized, "no API token: pass --token or set WEFT_TOKEN")
-    })?;
+    let api = api_url(cli, env);
+    let token = cli
+        .token
+        .clone()
+        .or_else(|| env("WEFT_TOKEN"))
+        .or_else(|| credentials::token(env, &api))
+        .ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::Unauthorized,
+                "no API token: run `weft login`, pass --token or set WEFT_TOKEN",
+            )
+        })?;
     Ok(Client::new(&api, &token))
 }
 
@@ -125,8 +169,25 @@ fn execute(
     env: &impl Fn(&str) -> Option<String>,
     input: &mut dyn BufRead,
 ) -> Result<Done, ApiError> {
+    if matches!(cli.command, Command::Logout) {
+        let api = api_url(&cli, env);
+        return credentials::forget(env, &api)
+            .map(Done::LoggedOut)
+            .map_err(|e| ApiError::new(ErrorCode::Internal, format!("cannot forget the token: {e}")));
+    }
     let client = connect(&cli, env)?;
     match cli.command {
+        Command::Whoami => client.get("/v1/me").map(Done::WhoAmI),
+        Command::Members(MembersCommand::Add { login }) => {
+            client.post("/v1/members", &AddMember { login }).map(Done::MemberAdded)
+        }
+        Command::Members(MembersCommand::List) => client.get("/v1/members").map(Done::Members),
+        Command::Members(MembersCommand::Remove { login }) => {
+            client.delete(&format!("/v1/members/{}", segment(&login))).map(Done::MemberRemoved)
+        }
+        Command::Login { .. } | Command::Logout => {
+            Err(ApiError::new(ErrorCode::Internal, "`weft login` and `weft logout` are handled by run"))
+        }
         Command::Env(command) => execute_env(&client, command, input),
         Command::Bypass(command) => execute_bypass(&client, command),
         Command::Domains(DomainsCommand::Add { project, domain }) => client

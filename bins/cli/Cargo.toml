@@ -16,6 +16,7 @@ doctest = false
 
 [dependencies]
 clap.workspace = true
+getrandom = "0.3"
 serde.workspace = true
 serde_json.workspace = true
 ureq.workspace = true

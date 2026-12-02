@@ -24,6 +24,25 @@ pub struct Config {
     /// The secret GitHub signs webhook deliveries with (`WEFT_GITHUB_WEBHOOK_SECRET`); without one, the
     /// webhook is off and pushes deploy nothing.
     pub github_webhook_secret: Option<String>,
+    /// Where browsers reach this control plane (`WEFT_PUBLIC_URL`), for GitHub to send people back to:
+    /// `http://<listen>` when unset.
+    pub public_url: String,
+    /// The GitHub OAuth app people sign in with (`WEFT_GITHUB_CLIENT_ID` and `WEFT_GITHUB_CLIENT_SECRET`);
+    /// without one, sign-in is off and only the operator's token works.
+    pub github_app: Option<GitHubApp>,
+}
+
+/// A GitHub OAuth app's credentials.
+#[derive(Clone, PartialEq, Eq)]
+pub struct GitHubApp {
+    pub client_id: String,
+    pub client_secret: String,
+}
+
+impl std::fmt::Debug for GitHubApp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitHubApp").field("client_id", &self.client_id).finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -45,6 +64,12 @@ pub enum ConfigError {
          again (make one with `openssl rand -hex 32` and keep it safe)"
     )]
     MissingSecretKey,
+    #[error(
+        "set both WEFT_GITHUB_CLIENT_ID and WEFT_GITHUB_CLIENT_SECRET (a GitHub OAuth app's), or neither"
+    )]
+    HalfAGitHubApp,
+    #[error("WEFT_PUBLIC_URL must be an http:// or https:// URL, such as https://weft.example.com")]
+    BadPublicUrl,
 }
 
 impl Config {
@@ -53,7 +78,8 @@ impl Config {
     pub const DEFAULT_PREVIEWS_DOMAIN: &str = "preview.weft.localhost";
 
     /// Reads `WEFT_LISTEN`, `WEFT_PLATFORM_DOMAIN`, `WEFT_PREVIEWS_DOMAIN`, `WEFT_TOKEN`, `WEFT_AGENT_TOKEN`,
-    /// `WEFT_DATABASE_URL`, `WEFT_SECRET_KEY` and `WEFT_GITHUB_WEBHOOK_SECRET` through `get`.
+    /// `WEFT_DATABASE_URL`, `WEFT_SECRET_KEY`, `WEFT_GITHUB_WEBHOOK_SECRET`, `WEFT_PUBLIC_URL`,
+    /// `WEFT_GITHUB_CLIENT_ID` and `WEFT_GITHUB_CLIENT_SECRET` through `get`.
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let listen_text = get("WEFT_LISTEN").unwrap_or_else(|| Self::DEFAULT_LISTEN.to_owned());
         let listen = listen_text.parse().map_err(|_| ConfigError::BadListen(listen_text))?;
@@ -80,6 +106,22 @@ impl Config {
             return Err(ConfigError::MissingSecretKey);
         }
         let github_webhook_secret = get("WEFT_GITHUB_WEBHOOK_SECRET").filter(|s| !s.is_empty());
+        let public_url = get("WEFT_PUBLIC_URL")
+            .filter(|url| !url.is_empty())
+            .unwrap_or_else(|| format!("http://{listen}"))
+            .trim_end_matches('/')
+            .to_owned();
+        if !(public_url.starts_with("http://") || public_url.starts_with("https://")) {
+            return Err(ConfigError::BadPublicUrl);
+        }
+        let github_app = match (
+            get("WEFT_GITHUB_CLIENT_ID").filter(|s| !s.is_empty()),
+            get("WEFT_GITHUB_CLIENT_SECRET").filter(|s| !s.is_empty()),
+        ) {
+            (Some(client_id), Some(client_secret)) => Some(GitHubApp { client_id, client_secret }),
+            (None, None) => None,
+            _ => return Err(ConfigError::HalfAGitHubApp),
+        };
         Ok(Self {
             listen,
             platform_domain,
@@ -89,6 +131,8 @@ impl Config {
             database_url,
             secret_key,
             github_webhook_secret,
+            public_url,
+            github_app,
         })
     }
 }
@@ -131,5 +175,22 @@ mod tests {
         assert_eq!(Config::from_env(env(&[("WEFT_TOKEN", "short")])), Err(ConfigError::ShortToken));
         let bad = Config::from_env(env(&[("WEFT_TOKEN", &"t".repeat(32)), ("WEFT_LISTEN", "nope")]));
         assert_eq!(bad, Err(ConfigError::BadListen("nope".to_owned())));
+    }
+
+    #[test]
+    fn signs_people_in_with_a_whole_github_app_only() {
+        let token = "t".repeat(32);
+        let both = [
+            ("WEFT_TOKEN", token.as_str()),
+            ("WEFT_GITHUB_CLIENT_ID", "Iv1.x"),
+            ("WEFT_GITHUB_CLIENT_SECRET", "s"),
+        ];
+        let config = Config::from_env(env(&both)).unwrap();
+        assert_eq!(config.github_app.map(|app| app.client_id).as_deref(), Some("Iv1.x"));
+        assert_eq!(config.public_url, "http://127.0.0.1:4700");
+        let half = [("WEFT_TOKEN", token.as_str()), ("WEFT_GITHUB_CLIENT_ID", "Iv1.x")];
+        assert_eq!(Config::from_env(env(&half)), Err(ConfigError::HalfAGitHubApp));
+        let ftp = [("WEFT_TOKEN", token.as_str()), ("WEFT_PUBLIC_URL", "ftp://x")];
+        assert_eq!(Config::from_env(env(&ftp)), Err(ConfigError::BadPublicUrl));
     }
 }

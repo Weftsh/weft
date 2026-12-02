@@ -1,0 +1,60 @@
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use weft_domain::{ApiToken, GitHubLogin, Member, SignedIn, TeamId};
+use weft_ports::{AccountStore, AccountStoreError};
+
+use crate::lock;
+
+/// Members, sessions and tokens in memory.
+#[derive(Debug, Default)]
+pub struct MemoryAccounts {
+    members: Mutex<BTreeMap<(TeamId, GitHubLogin), Member>>,
+    sessions: Mutex<BTreeMap<String, SignedIn>>,
+    tokens: Mutex<BTreeMap<String, ApiToken>>,
+}
+
+impl AccountStore for MemoryAccounts {
+    async fn add_member(&self, team: &TeamId, member: Member) -> Result<bool, AccountStoreError> {
+        let mut members = lock(&self.members);
+        let key = (team.clone(), member.login.clone());
+        if members.contains_key(&key) {
+            return Ok(false);
+        }
+        members.insert(key, member);
+        Ok(true)
+    }
+
+    async fn remove_member(&self, team: &TeamId, login: &GitHubLogin) -> Result<bool, AccountStoreError> {
+        Ok(lock(&self.members).remove(&(team.clone(), login.clone())).is_some())
+    }
+
+    async fn members(&self, team: &TeamId) -> Result<Vec<Member>, AccountStoreError> {
+        Ok(lock(&self.members).iter().filter(|((t, _), _)| t == team).map(|(_, m)| m.clone()).collect())
+    }
+
+    async fn start_session(&self, digest: &str, signed_in: SignedIn) -> Result<(), AccountStoreError> {
+        lock(&self.sessions).insert(digest.to_owned(), signed_in);
+        Ok(())
+    }
+
+    async fn session(&self, digest: &str) -> Result<Option<SignedIn>, AccountStoreError> {
+        Ok(lock(&self.sessions).get(digest).cloned())
+    }
+
+    async fn add_token(&self, token: ApiToken) -> Result<(), AccountStoreError> {
+        lock(&self.tokens).insert(token.digest.clone(), token);
+        Ok(())
+    }
+
+    async fn token(&self, digest: &str) -> Result<Option<ApiToken>, AccountStoreError> {
+        Ok(lock(&self.tokens).get(digest).cloned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    weft_testkit::account_store_contract!((MemoryAccounts::default(), ()));
+}

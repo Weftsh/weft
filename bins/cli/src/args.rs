@@ -81,6 +81,35 @@ pub enum Command {
     Servers(ServersCommand),
     /// Serve every operation as an MCP tool over stdin and stdout, for coding agents
     Mcp,
+    /// Sign in with GitHub in the browser, and keep a token of your own for this control plane
+    Login {
+        /// Print the sign-in address without opening a browser
+        #[arg(long)]
+        no_browser: bool,
+    },
+    /// Forget the token `weft login` kept for this control plane
+    Logout,
+    /// Say who the API takes you to be: a member's GitHub login, or the operator's token
+    Whoami,
+    /// Add, list and remove the team's members, by GitHub login
+    #[command(subcommand)]
+    Members(MembersCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum MembersCommand {
+    /// Add someone to the team: they can sign in with GitHub and use the API
+    Add {
+        /// Their GitHub login
+        login: String,
+    },
+    /// List the team's members
+    List,
+    /// Remove someone from the team: their tokens and sessions stop on their next request
+    Remove {
+        /// Their GitHub login
+        login: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

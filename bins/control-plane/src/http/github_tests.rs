@@ -6,8 +6,8 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_fakes::{
-    ManualClock, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs,
-    MemoryProjects, MemoryServers, SequentialIds, TestMessageAuth, TestSealer,
+    ManualClock, MemoryAccounts, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs,
+    MemoryLogs, MemoryProjects, MemoryServers, SequentialIds, TestMessageAuth, TestSealer,
 };
 use weft_application::NewProject;
 use weft_ports::MessageAuth;
@@ -28,6 +28,8 @@ async fn state() -> AppState<InMemory> {
         database_url: None,
         secret_key: None,
         github_webhook_secret: Some(SECRET.to_owned()),
+        public_url: "http://cp.weft.test".to_owned(),
+        github_app: None,
     };
     let stores = (
         MemoryProjects::default(),
@@ -38,6 +40,7 @@ async fn state() -> AppState<InMemory> {
         MemoryLogs::default(),
         MemoryDomains::default(),
         MemoryBypass::default(),
+        MemoryAccounts::default(),
     );
     let state =
         AppState::new(stores, SequentialIds::default(), ManualClock::at(1), TestSealer::default(), &config)

@@ -1,5 +1,6 @@
 //! Use cases: what Weft does, written against ports so every one runs in tests with fakes.
 
+pub mod accounts;
 pub mod builds;
 pub mod bypass;
 pub mod crons;
@@ -15,6 +16,7 @@ pub mod server_build;
 pub mod servers;
 pub mod storage_check;
 
+pub use accounts::{AccountError, Accounts};
 pub use builds::{BuildError, BuildPolicy, Builds};
 pub use bypass::{Bypass, BypassError};
 pub use crons::{DueCron, LONGEST_LOOK_BACK, Production, due_crons, minute_of, window};

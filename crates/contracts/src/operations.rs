@@ -19,6 +19,7 @@ pub struct Input {
 }
 
 const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true };
+const LOGIN: Input = Input { name: "login", summary: "A GitHub login, such as octocat", required: true };
 const ROOT_DIRECTORY: Input = Input {
     name: "root_directory",
     summary: "Where in the repository the project lives, such as web/site; empty for the repository's root",
@@ -284,6 +285,42 @@ pub const OPERATIONS: &[Operation] = &[
                 required: false,
             },
         ],
+    },
+    Operation {
+        id: "auth.whoami",
+        method: Method::Get,
+        path: "/v1/me",
+        cli: &["whoami"],
+        mcp_tool: "whoami",
+        summary: "Say who the API takes you to be: a member's GitHub login, or the operator's token",
+        inputs: &[],
+    },
+    Operation {
+        id: "members.add",
+        method: Method::Post,
+        path: "/v1/members",
+        cli: &["members", "add"],
+        mcp_tool: "add_member",
+        summary: "Add someone to the team by GitHub login: they can sign in and use the API",
+        inputs: &[LOGIN],
+    },
+    Operation {
+        id: "members.list",
+        method: Method::Get,
+        path: "/v1/members",
+        cli: &["members", "list"],
+        mcp_tool: "list_members",
+        summary: "List the team's members",
+        inputs: &[],
+    },
+    Operation {
+        id: "members.remove",
+        method: Method::Delete,
+        path: "/v1/members/{login}",
+        cli: &["members", "remove"],
+        mcp_tool: "remove_member",
+        summary: "Remove someone from the team: their tokens and sessions stop on their next request",
+        inputs: &[LOGIN],
     },
     Operation {
         id: "servers.list",

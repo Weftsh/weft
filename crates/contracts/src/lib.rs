@@ -9,6 +9,7 @@ pub mod domains;
 pub mod env;
 pub mod errors;
 pub mod logs;
+pub mod members;
 pub mod operations;
 pub mod projects;
 
@@ -25,5 +26,6 @@ pub use domains::{AddDomain, DomainList, DomainRemoved, DomainView};
 pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv};
 pub use errors::{ApiError, ErrorCode};
 pub use logs::{AgentLogLine, LogBatch, LogLineView, LogView};
+pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
 pub use operations::{Input, Method, OPERATIONS, Operation};
 pub use projects::{CreateProject, ProjectView, ServerView, UpdateProject};

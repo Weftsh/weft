@@ -54,6 +54,16 @@ pub(crate) struct Weft {
     pub(crate) agent_data: Option<TempDir>,
     /// The connected server's clock, which the scenario moves.
     pub(crate) server_clock: Option<Arc<weft_adapter_fakes::ManualClock>>,
+    /// The GitHub people sign in with, when the control plane offers sign-in.
+    pub(crate) github: Option<Arc<weft_adapter_fakes::FakeGitHub>>,
+    /// Where the CLI keeps its token, for `weft login`.
+    pub(crate) config_dir: Option<TempDir>,
+    /// What `weft login` did.
+    pub(crate) login: Option<Outcome>,
+    /// The last page a scenario's browser ended on.
+    pub(crate) page: Option<crate::browser::Page>,
+    /// Where a scenario asked a sign-in to lead.
+    pub(crate) next: Option<String>,
     /// What the server's last turn did: `Some(None)` when there was nothing to do.
     pub(crate) done: Option<Option<Done>>,
     pub(crate) bucket: Option<MemoryStore>,

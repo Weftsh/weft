@@ -28,3 +28,18 @@ pub trait GitHubSignIn: Send + Sync {
         redirect_uri: &str,
     ) -> impl Future<Output = Result<GitHubUser, GitHubError>> + Send;
 }
+
+/// Shared GitHub sign-in: what the control plane and a test can both hold.
+impl<T: GitHubSignIn + ?Sized> GitHubSignIn for std::sync::Arc<T> {
+    fn authorize_url(&self, state: &str, redirect_uri: &str) -> String {
+        (**self).authorize_url(state, redirect_uri)
+    }
+
+    fn identify(
+        &self,
+        code: &str,
+        redirect_uri: &str,
+    ) -> impl Future<Output = Result<GitHubUser, GitHubError>> + Send {
+        (**self).identify(code, redirect_uri)
+    }
+}

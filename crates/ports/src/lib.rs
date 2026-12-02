@@ -4,6 +4,7 @@
 //! fake and every real adapter pass unchanged. Async methods return `impl Future + Send` so adapters can be
 //! driven from any executor and the application never names one.
 
+pub mod accounts;
 pub mod bypass;
 pub mod clock;
 pub mod commands;
@@ -22,6 +23,7 @@ pub mod secrets;
 pub mod servers;
 pub mod source;
 
+pub use accounts::{AccountStore, AccountStoreError};
 pub use bypass::{BypassStore, BypassStoreError};
 pub use clock::Clock;
 pub use commands::{CommandError, CommandOutcome, CommandRunner, CommandSpec};

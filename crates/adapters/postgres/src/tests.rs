@@ -32,6 +32,7 @@ async fn fresh() -> (PgStores, ()) {
 }
 
 weft_testkit::project_store_contract!(async fresh(), run);
+weft_testkit::account_store_contract!(async fresh(), run);
 weft_testkit::deployment_store_contract!(async fresh(), run);
 weft_testkit::job_queue_contract!(async fresh(), run);
 weft_testkit::server_store_contract!(async fresh(), run);

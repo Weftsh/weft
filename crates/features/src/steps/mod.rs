@@ -15,4 +15,5 @@ mod logs;
 pub(crate) mod projects;
 mod push;
 mod routing;
+mod sign_in;
 mod storage;

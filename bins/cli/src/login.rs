@@ -1,0 +1,189 @@
+//! `weft login` (decision 0013): listen on `127.0.0.1`, send the person to the control plane's sign-in
+//! page with that port and a random `state`, and wait for the browser to come back with a token. Only an
+//! answer carrying the same `state` is taken.
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc;
+use std::time::Duration;
+
+use weft_contracts::{ApiError, ErrorCode};
+
+/// How long the browser has to come back.
+const WAIT: Duration = Duration::from_secs(600);
+
+#[derive(Debug, PartialEq, Eq)]
+enum Answer {
+    Token { login: String, token: String },
+    NotAMember { login: String },
+}
+
+fn random_state() -> Result<String, ApiError> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes)
+        .map_err(|e| ApiError::new(ErrorCode::Internal, format!("no randomness: {e}")))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Signs in through the browser; returns the login and the token.
+pub(crate) fn login(
+    api: &str,
+    open_browser: bool,
+    out: &mut dyn Write,
+) -> Result<(String, String), ApiError> {
+    let failed =
+        |e: std::io::Error| ApiError::new(ErrorCode::Internal, format!("cannot listen for the browser: {e}"));
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(failed)?;
+    let port = listener.local_addr().map_err(failed)?.port();
+    let state = random_state()?;
+    let url = format!("{}/v1/auth/cli?port={port}&state={state}", api.trim_end_matches('/'));
+    let _ = writeln!(out, "Sign in with GitHub at:\n  {url}");
+    let _ = out.flush();
+    if open_browser {
+        open(&url);
+    }
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            if let Some(answer) = answer(stream, &state) {
+                let _ = sender.send(answer);
+                return;
+            }
+        }
+    });
+    match receiver.recv_timeout(WAIT) {
+        Ok(Answer::Token { login, token }) => Ok((login, token)),
+        Ok(Answer::NotAMember { login }) => Err(ApiError::new(
+            ErrorCode::Unauthorized,
+            format!(
+                "{login} is not a member of this team: a member can add them with `weft members add {login}`"
+            ),
+        )),
+        Err(_) => Err(ApiError::new(
+            ErrorCode::Unavailable,
+            "the browser did not come back in time: run `weft login` again",
+        )),
+    }
+}
+
+/// Reads one request; answers the browser, and returns what it carried if it is the callback for `state`.
+fn answer(stream: TcpStream, state: &str) -> Option<Answer> {
+    let mut reader = BufReader::new(stream.try_clone().ok()?);
+    let mut request_line = String::new();
+    reader.read_line(&mut request_line).ok()?;
+    let mut line = String::new();
+    while reader.read_line(&mut line).ok()? > 2 {
+        line.clear();
+    }
+    let target = request_line.split_whitespace().nth(1).unwrap_or_default();
+    let found =
+        target.strip_prefix("/callback?").map(parse).filter(|fields| field(fields, "state") == Some(state));
+    let (status, page, answer) = match found {
+        None => ("404 Not Found", "Nothing here.".to_owned(), None),
+        Some(fields) => {
+            let login = field(&fields, "login").unwrap_or_default().to_owned();
+            match field(&fields, "token") {
+                Some(token) => (
+                    "200 OK",
+                    format!("Signed in as {login}. You can close this tab and go back to the terminal."),
+                    Some(Answer::Token { login, token: token.to_owned() }),
+                ),
+                None => (
+                    "200 OK",
+                    format!(
+                        "Signed in to GitHub as {login}, who is not a member of this team: a member can add them with weft members add {login}."
+                    ),
+                    Some(Answer::NotAMember { login }),
+                ),
+            }
+        }
+    };
+    let body = format!(
+        "<!doctype html><meta charset=\"utf-8\"><title>weft login</title><p>{}</p>",
+        page.replace('<', "&lt;")
+    );
+    let mut stream = stream;
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status}\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    answer
+}
+
+fn parse(query: &str) -> Vec<(String, String)> {
+    query.split('&').filter_map(|pair| pair.split_once('=')).map(|(k, v)| (k.to_owned(), decode(v))).collect()
+}
+
+fn field<'a>(fields: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    fields.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+}
+
+fn decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while let Some(&byte) = bytes.get(i) {
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (byte, hex) {
+            (b'%', Some(value)) => {
+                out.push(value);
+                i += 3;
+            }
+            (b'+', _) => {
+                out.push(b' ');
+                i += 1;
+            }
+            _ => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Opens `url` in the person's browser, if one can be found; the address is printed either way.
+fn open(url: &str) {
+    let tried = if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(url).spawn()
+    } else if cfg!(windows) {
+        std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn()
+    } else {
+        std::process::Command::new("xdg-open").arg(url).spawn()
+    };
+    drop(tried);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn send(port: u16, path: &str) -> String {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(stream, "GET {path} HTTP/1.1\r\nhost: 127.0.0.1\r\n\r\n").unwrap();
+        let mut reply = String::new();
+        std::io::Read::read_to_string(&mut stream, &mut reply).unwrap();
+        reply
+    }
+
+    #[test]
+    fn takes_only_the_answer_carrying_its_own_state() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            listener.incoming().flatten().find_map(|stream| answer(stream, "the-state"))
+        });
+        assert!(send(port, "/callback?state=another&token=stolen&login=x").starts_with("HTTP/1.1 404"));
+        let page = send(port, "/callback?state=the-state&login=octocat&token=wbt_abc%2Bdef");
+        assert!(page.contains("Signed in as octocat"), "{page}");
+        let answer = handle.join().unwrap();
+        assert_eq!(
+            answer,
+            Some(Answer::Token { login: "octocat".to_owned(), token: "wbt_abc+def".to_owned() })
+        );
+    }
+}
