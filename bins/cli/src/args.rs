@@ -67,6 +67,9 @@ pub enum Command {
         #[arg(long, short)]
         follow: bool,
     },
+    /// Add, list and remove a project's custom domains
+    #[command(subcommand)]
+    Domains(DomainsCommand),
     /// Set, list, remove and pull a project's environment variables
     #[command(subcommand)]
     Env(EnvCommand),
@@ -75,6 +78,29 @@ pub enum Command {
     Servers(ServersCommand),
     /// Serve every operation as an MCP tool over stdin and stdout, for coding agents
     Mcp,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DomainsCommand {
+    /// Add a custom domain: production answers on it once its DNS points at the server
+    Add {
+        /// The project's name
+        project: String,
+        /// The domain, such as www.example.com
+        domain: String,
+    },
+    /// List a project's custom domains
+    List {
+        /// The project's name
+        project: String,
+    },
+    /// Remove a custom domain; it stops answering
+    Remove {
+        /// The project's name
+        project: String,
+        /// The domain to remove
+        domain: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

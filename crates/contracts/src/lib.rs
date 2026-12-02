@@ -4,6 +4,7 @@
 
 pub mod agent;
 pub mod deployments;
+pub mod domains;
 pub mod env;
 pub mod errors;
 pub mod logs;
@@ -15,6 +16,7 @@ pub use agent::{
     Upstreams, WEBHOOK_ROUTES, Work,
 };
 pub use deployments::{DeploymentStatus, DeploymentView, Domains, StartDeploy};
+pub use domains::{AddDomain, DomainList, DomainRemoved, DomainView};
 pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv};
 pub use errors::{ApiError, ErrorCode};
 pub use logs::{AgentLogLine, LogBatch, LogLineView, LogView};

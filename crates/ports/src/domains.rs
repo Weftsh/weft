@@ -1,0 +1,41 @@
+//! Where custom domains are kept: which project each answers for.
+
+use std::future::Future;
+
+use weft_domain::{CustomDomain, ProjectId};
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DomainStoreError {
+    /// The domain already belongs to a project (this one or another).
+    #[error("{domain} already belongs to a project")]
+    Taken { domain: CustomDomain, project: ProjectId },
+    #[error("the domain store is unavailable: {0}")]
+    Unavailable(String),
+}
+
+/// Custom domains, each belonging to at most one project.
+///
+/// - `add` refuses a domain that already belongs to any project, atomically: two adds racing for one
+///   domain leave it with exactly one project.
+/// - `remove` says whether the project had the domain; another project's domain is left alone.
+/// - `list` returns a project's domains sorted; `all` every domain with its project, sorted by domain.
+pub trait DomainStore: Send + Sync {
+    fn add(
+        &self,
+        project: &ProjectId,
+        domain: &CustomDomain,
+    ) -> impl Future<Output = Result<(), DomainStoreError>> + Send;
+
+    fn remove(
+        &self,
+        project: &ProjectId,
+        domain: &CustomDomain,
+    ) -> impl Future<Output = Result<bool, DomainStoreError>> + Send;
+
+    fn list(
+        &self,
+        project: &ProjectId,
+    ) -> impl Future<Output = Result<Vec<CustomDomain>, DomainStoreError>> + Send;
+
+    fn all(&self) -> impl Future<Output = Result<Vec<(CustomDomain, ProjectId)>, DomainStoreError>> + Send;
+}

@@ -6,6 +6,7 @@
 pub mod access;
 pub mod alias;
 pub mod autoscale;
+pub mod custom_domain;
 pub mod deploy_spec;
 pub mod env;
 pub mod hostname;
@@ -35,6 +36,7 @@ pub use access::{
 };
 pub use alias::{AliasError, ProductionAlias, RevisionStatus};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, still_valid};
+pub use custom_domain::{CustomDomain, DomainError};
 pub use deploy_spec::{
     BranchRules, BuildSettings, Conditions, ConfigKind, ConfigWarning, Cron, DeploySpec, FunctionRule,
     HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind, UrlStyle,

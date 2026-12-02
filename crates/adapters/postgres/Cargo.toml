@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-postgres"
-description = "The control plane's stores on Postgres: projects, deployments and aliases (compare-and-set), the job queue (row locks), servers, sealed environment variables, logs; with its migrations"
+description = "The control plane's stores on Postgres: projects, deployments and aliases (compare-and-set), the job queue (row locks), servers, sealed environment variables, logs, custom domains; with its migrations"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

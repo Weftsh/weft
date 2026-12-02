@@ -3,6 +3,7 @@
 pub mod builds;
 pub mod deploy_config;
 pub mod deployments;
+pub mod domains;
 pub mod env_vars;
 pub mod logs;
 pub mod not_run_yet;
@@ -15,6 +16,7 @@ pub mod storage_check;
 pub use builds::{BuildError, BuildPolicy, Builds};
 pub use deploy_config::resolve_config;
 pub use deployments::{DeployError, DeploymentList, Deployments};
+pub use domains::{Domains, DomainsError};
 pub use env_vars::{EnvListing, EnvVarError, EnvVars};
 pub use logs::{Logs, LogsError, redact};
 pub use not_run_yet::note_what_is_not_run_yet;

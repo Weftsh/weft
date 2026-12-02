@@ -3,6 +3,7 @@
 //! compare-and-set, one lease per job) are Postgres's own.
 
 mod deployments;
+mod domains;
 mod env;
 mod jobs;
 mod logs;

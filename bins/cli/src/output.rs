@@ -38,6 +38,17 @@ pub(crate) fn text(done: &Done) -> String {
             format!("Nothing in {project}'s logs yet: its processes have printed nothing a server has sent.")
         }
         Done::Logs(_, view) => view.lines.iter().map(log_line).collect::<Vec<_>>().join("\n"),
+        Done::DomainAdded(project, d) => format!(
+            "Added {} to {project}.\nPoint its DNS at the server running {project} (an A or AAAA record, or a CNAME \
+             to its address); production answers on it from then on.\n  url   {}",
+            d.domain, d.url
+        ),
+        Done::Domains(project, list) if list.domains.is_empty() => {
+            format!("{project} has no custom domains. Add one with `weft domains add {project} <domain>`.")
+        }
+        Done::Domains(_, list) => list.domains.iter().map(|d| d.domain.clone()).collect::<Vec<_>>().join("\n"),
+        Done::DomainRemoved(project, r) if r.removed => format!("Removed {} from {project}.", r.domain),
+        Done::DomainRemoved(project, r) => format!("{project} has no domain {}: nothing changed.", r.domain),
     }
 }
 
@@ -59,6 +70,9 @@ pub(crate) fn json(done: &Done) -> String {
         Done::EnvChanged(_, changed) => serde_json::to_string_pretty(changed),
         Done::EnvValues(_, values) => serde_json::to_string_pretty(values),
         Done::Logs(_, view) => serde_json::to_string_pretty(view),
+        Done::DomainAdded(_, d) => serde_json::to_string_pretty(d),
+        Done::Domains(_, list) => serde_json::to_string_pretty(list),
+        Done::DomainRemoved(_, r) => serde_json::to_string_pretty(r),
     };
     value.unwrap_or_else(|error| format!("{{\"code\":\"internal\",\"message\":\"{error}\"}}"))
 }

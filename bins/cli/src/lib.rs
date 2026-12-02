@@ -10,11 +10,13 @@ use std::io::{BufRead, Write};
 
 use clap::Parser;
 use weft_contracts::{
-    ApiError, CreateProject, DeploymentView, EnvChanged, EnvList, EnvValues, ErrorCode, LogView, ProjectView,
-    ServerView, SetEnv, StartDeploy,
+    AddDomain, ApiError, CreateProject, DeploymentView, DomainList, DomainRemoved, DomainView, EnvChanged,
+    EnvList, EnvValues, ErrorCode, LogView, ProjectView, ServerView, SetEnv, StartDeploy,
 };
 
-pub use args::{Cli, Command, DeploymentsCommand, EnvCommand, ProjectsCommand, ServersCommand};
+pub use args::{
+    Cli, Command, DeploymentsCommand, DomainsCommand, EnvCommand, ProjectsCommand, ServersCommand,
+};
 use client::{Client, segment};
 
 pub const DEFAULT_API: &str = "http://127.0.0.1:4700";
@@ -76,6 +78,9 @@ pub(crate) enum Done {
     EnvChanged(String, EnvChanged),
     EnvValues(String, EnvValues),
     Logs(String, LogView),
+    DomainAdded(String, DomainView),
+    Domains(String, DomainList),
+    DomainRemoved(String, DomainRemoved),
 }
 
 fn connect(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Client, ApiError> {
@@ -117,6 +122,15 @@ fn execute(
     let client = connect(&cli, env)?;
     match cli.command {
         Command::Env(command) => execute_env(&client, command, input),
+        Command::Domains(DomainsCommand::Add { project, domain }) => client
+            .post(&format!("/v1/projects/{}/domains", segment(&project)), &AddDomain { domain })
+            .map(|d| Done::DomainAdded(project, d)),
+        Command::Domains(DomainsCommand::List { project }) => client
+            .get(&format!("/v1/projects/{}/domains", segment(&project)))
+            .map(|l| Done::Domains(project, l)),
+        Command::Domains(DomainsCommand::Remove { project, domain }) => client
+            .delete(&format!("/v1/projects/{}/domains/{}", segment(&project), segment(&domain)))
+            .map(|r| Done::DomainRemoved(project, r)),
         Command::Logs { project, lines, after, .. } => {
             client.get(&logs_path(&project, lines, after)).map(|view| Done::Logs(project, view))
         }

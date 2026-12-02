@@ -10,6 +10,8 @@ use weft_domain::{
     BranchLabel, EnvTarget, JobId, JobKind, RevisionStatus, ServerId, preview_host, production_host,
 };
 
+use weft_ports::DomainStore;
+
 use super::failure::Failure;
 use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
 
@@ -68,11 +70,13 @@ pub(super) async fn report<S: Stores>(
     Ok(Json(serde_json::json!({ "revision": revision.id.to_string() })))
 }
 
-/// Production for every project, and the newest ready build of each branch as its preview.
+/// Production for every project, on its own host and every custom domain, and the newest ready build of
+/// each branch as its preview.
 pub(super) async fn routes<S: Stores>(
     State(state): State<AppState<S>>,
 ) -> Result<Json<RoutingTable>, Failure> {
     let mut routes = Vec::new();
+    let mut live_of = std::collections::BTreeMap::new();
     for project in state.projects().list(&state.team).await? {
         let list = state.deployments().list(&project.id).await?;
         if let Some(live) = &list.production {
@@ -82,6 +86,7 @@ pub(super) async fn routes<S: Stores>(
                 revision: live.to_string(),
                 environment: RouteEnvironment::Production,
             });
+            live_of.insert(project.id.clone(), live.clone());
         }
         let mut seen = std::collections::BTreeSet::new();
         for revision in list.revisions.iter().filter(|r| r.status == RevisionStatus::Ready) {
@@ -94,6 +99,18 @@ pub(super) async fn routes<S: Stores>(
                     environment: RouteEnvironment::Preview,
                 });
             }
+        }
+    }
+    let domains = state.custom_domains.all().await.map_err(unavailable)?;
+    for (domain, project) in domains {
+        // A project with nothing in production yet answers nowhere, on its domains as on its own host.
+        if let Some(live) = live_of.get(&project) {
+            routes.push(HostRoute {
+                host: domain.to_string(),
+                project: project.to_string(),
+                revision: live.to_string(),
+                environment: RouteEnvironment::Production,
+            });
         }
     }
     Ok(Json(RoutingTable { routes }))

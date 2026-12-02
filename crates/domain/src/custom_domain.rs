@@ -1,0 +1,103 @@
+//! A domain a team brings for a project's production: a real DNS name, never one of the platform's own.
+
+use std::fmt;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DomainError {
+    #[error("`{0}` is not a domain name such as www.example.com")]
+    Invalid(String),
+    #[error("{0} is one of the platform's own domains: projects get those by name")]
+    Platform(String),
+}
+
+/// A custom domain, lowercase, without a trailing dot: `www.example.com`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CustomDomain(String);
+
+impl CustomDomain {
+    /// Reads a domain, refusing anything that is not a DNS name of two labels or more, and anything at or
+    /// under the platform's or the previews' domain, which would let one project answer for another.
+    pub fn parse(text: &str, platform_domains: &[&str]) -> Result<Self, DomainError> {
+        let domain = text.trim().trim_end_matches('.').to_ascii_lowercase();
+        let invalid = || DomainError::Invalid(text.trim().to_owned());
+        let labels: Vec<&str> = domain.split('.').collect();
+        let label_ok = |label: &&str| {
+            (1..=63).contains(&label.len())
+                && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+        };
+        if domain.len() > 253 || labels.len() < 2 || !labels.iter().all(label_ok) {
+            return Err(invalid());
+        }
+        // The last label is a top-level domain: never all digits (that would be an IP address).
+        if labels.last().is_some_and(|tld| tld.chars().all(|c| c.is_ascii_digit())) {
+            return Err(invalid());
+        }
+        let owned = platform_domains.iter().any(|platform| {
+            let platform = platform.trim_end_matches('.').to_ascii_lowercase();
+            domain == platform || domain.ends_with(&format!(".{platform}"))
+        });
+        if owned {
+            return Err(DomainError::Platform(domain));
+        }
+        Ok(Self(domain))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for CustomDomain {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PLATFORM: [&str; 2] = ["weft.sh", "weft.page"];
+
+    #[test]
+    fn reads_domains_lowercase_without_a_trailing_dot() {
+        for (text, domain) in [
+            ("www.example.com", "www.example.com"),
+            ("WWW.Example.COM.", "www.example.com"),
+            (" shop.co.uk ", "shop.co.uk"),
+            ("xn--bcher-kva.example", "xn--bcher-kva.example"),
+            ("a-b.example", "a-b.example"),
+        ] {
+            assert_eq!(CustomDomain::parse(text, &PLATFORM).unwrap().as_str(), domain, "{text}");
+        }
+    }
+
+    #[test]
+    fn refuses_what_is_not_a_domain_name() {
+        for text in [
+            "localhost",
+            "",
+            ".",
+            "exa mple.com",
+            "-a.example",
+            "a-.example",
+            "a..example",
+            "1.2.3.4",
+            "*.example.com",
+            "x_y.example",
+            &format!("{}.com", "a".repeat(64)),
+        ] {
+            assert!(matches!(CustomDomain::parse(text, &PLATFORM), Err(DomainError::Invalid(_))), "{text}");
+        }
+    }
+
+    #[test]
+    fn refuses_the_platforms_own_domains() {
+        for text in ["weft.sh", "shop.weft.sh", "a.b.WEFT.SH", "main--shop.weft.page"] {
+            assert!(matches!(CustomDomain::parse(text, &PLATFORM), Err(DomainError::Platform(_))), "{text}");
+        }
+        assert!(CustomDomain::parse("notweft.sh", &PLATFORM).is_ok());
+    }
+}

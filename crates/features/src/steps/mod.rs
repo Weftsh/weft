@@ -6,6 +6,7 @@ pub(crate) mod apps;
 mod builds;
 mod config;
 mod deployments;
+mod domains;
 mod env;
 mod logs;
 pub(crate) mod projects;

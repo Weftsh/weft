@@ -1,0 +1,71 @@
+//! The `DomainStore` contract: `weft_testkit::domain_store_contract!((store, guard))`.
+
+use weft_domain::{CustomDomain, ProjectId};
+use weft_ports::{DomainStore, DomainStoreError};
+
+fn project(id: &str) -> ProjectId {
+    ProjectId::parse(id).unwrap()
+}
+
+fn domain(name: &str) -> CustomDomain {
+    CustomDomain::parse(name, &[]).unwrap()
+}
+
+pub async fn lists_a_projects_domains_and_every_domain(store: &impl DomainStore) {
+    store.add(&project("prj_shop"), &domain("www.shop.example")).await.unwrap();
+    store.add(&project("prj_shop"), &domain("shop.example")).await.unwrap();
+    store.add(&project("prj_blog"), &domain("blog.example")).await.unwrap();
+    assert_eq!(
+        store.list(&project("prj_shop")).await.unwrap(),
+        [domain("shop.example"), domain("www.shop.example")]
+    );
+    assert_eq!(
+        store.all().await.unwrap(),
+        [
+            (domain("blog.example"), project("prj_blog")),
+            (domain("shop.example"), project("prj_shop")),
+            (domain("www.shop.example"), project("prj_shop")),
+        ]
+    );
+}
+
+pub async fn gives_a_domain_to_one_project_only(store: &impl DomainStore) {
+    store.add(&project("prj_shop"), &domain("www.shop.example")).await.unwrap();
+    let taken = store.add(&project("prj_blog"), &domain("www.shop.example")).await;
+    assert_eq!(
+        taken,
+        Err(DomainStoreError::Taken { domain: domain("www.shop.example"), project: project("prj_shop") })
+    );
+    let again = store.add(&project("prj_shop"), &domain("www.shop.example")).await;
+    assert!(matches!(again, Err(DomainStoreError::Taken { .. })));
+    assert!(store.list(&project("prj_blog")).await.unwrap().is_empty());
+}
+
+pub async fn removes_only_the_projects_own_domain(store: &impl DomainStore) {
+    store.add(&project("prj_shop"), &domain("www.shop.example")).await.unwrap();
+    assert!(!store.remove(&project("prj_blog"), &domain("www.shop.example")).await.unwrap());
+    assert_eq!(store.all().await.unwrap().len(), 1);
+    assert!(store.remove(&project("prj_shop"), &domain("www.shop.example")).await.unwrap());
+    assert!(!store.remove(&project("prj_shop"), &domain("www.shop.example")).await.unwrap());
+    assert!(store.all().await.unwrap().is_empty());
+}
+
+#[macro_export]
+macro_rules! domain_store_contract {
+    (async $make:expr, $run:path) => {
+        mod domain_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(domain_store; async $make, $run; lists_a_projects_domains_and_every_domain,
+                gives_a_domain_to_one_project_only, removes_only_the_projects_own_domain);
+        }
+    };
+    ($make:expr) => {
+        mod domain_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(domain_store; sync $make; lists_a_projects_domains_and_every_domain,
+                gives_a_domain_to_one_project_only, removes_only_the_projects_own_domain);
+        }
+    };
+}

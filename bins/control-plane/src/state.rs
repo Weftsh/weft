@@ -3,14 +3,17 @@
 use std::sync::Arc;
 
 use weft_adapter_fakes::{
-    MemoryDeployments, MemoryEnv, MemoryJobs, MemoryLogs, MemoryProjects, MemoryServers,
+    MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs, MemoryProjects, MemoryServers,
 };
 use weft_adapter_postgres::PgStores;
-use weft_application::{BuildPolicy, Builds, Deployments, EnvVars, Logs, Projects, Servers};
+use weft_application::{
+    BuildPolicy, Builds, Deployments, Domains as CustomDomains, EnvVars, Logs, Projects, Servers,
+};
 use weft_contracts::Domains;
 use weft_domain::TeamId;
 use weft_ports::{
-    Clock, DeploymentStore, EnvStore, Ids, JobQueue, LogStore, MessageAuth, ProjectStore, Sealer, ServerStore,
+    Clock, DeploymentStore, DomainStore, EnvStore, Ids, JobQueue, LogStore, MessageAuth, ProjectStore,
+    Sealer, ServerStore,
 };
 
 use crate::config::Config;
@@ -26,6 +29,7 @@ pub trait Stores: Send + Sync + 'static {
     type Servers: ServerStore + 'static;
     type Env: EnvStore + 'static;
     type Logs: LogStore + 'static;
+    type Domains: DomainStore + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -39,6 +43,7 @@ impl Stores for InMemory {
     type Servers = MemoryServers;
     type Env = MemoryEnv;
     type Logs = MemoryLogs;
+    type Domains = MemoryDomains;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -53,6 +58,7 @@ impl Stores for Postgres {
     type Servers = PgStores;
     type Env = PgStores;
     type Logs = PgStores;
+    type Domains = PgStores;
 }
 
 /// One of each store, as `AppState::new` takes them.
@@ -63,6 +69,7 @@ pub type StoreSet<S> = (
     <S as Stores>::Servers,
     <S as Stores>::Env,
     <S as Stores>::Logs,
+    <S as Stores>::Domains,
 );
 
 pub struct AppState<S: Stores> {
@@ -72,6 +79,7 @@ pub struct AppState<S: Stores> {
     pub servers: Arc<S::Servers>,
     pub env: Arc<S::Env>,
     pub logs: Arc<S::Logs>,
+    pub custom_domains: Arc<S::Domains>,
     /// Seals variable values before they are stored, and opens them for `env pull` and builds.
     pub sealer: Arc<dyn Sealer>,
     /// Checks GitHub's webhook signatures; `None` turns the webhook off.
@@ -95,7 +103,7 @@ impl<S: Stores> AppState<S> {
         sealer: impl Sealer + 'static,
         config: &Config,
     ) -> Self {
-        let (projects, deployments, jobs, servers, env, logs) = stores;
+        let (projects, deployments, jobs, servers, env, logs, custom_domains) = stores;
         Self {
             projects: Arc::new(projects),
             deployments: Arc::new(deployments),
@@ -103,6 +111,7 @@ impl<S: Stores> AppState<S> {
             servers: Arc::new(servers),
             env: Arc::new(env),
             logs: Arc::new(logs),
+            custom_domains: Arc::new(custom_domains),
             sealer: Arc::new(sealer),
             github_webhook: None,
             ids: Arc::new(ids),
@@ -137,6 +146,16 @@ impl<S: Stores> AppState<S> {
         EnvVars { store: &self.env, sealer: &*self.sealer, clock: &*self.clock }
     }
 
+    /// Custom domains; the platform's and the previews' domains are never a project's to claim.
+    pub fn custom_domains(&self) -> CustomDomains<'_, S::Domains, S::Projects> {
+        CustomDomains {
+            domains: &self.custom_domains,
+            projects: &self.projects,
+            team: &self.team,
+            platform_domains: [&self.domains.platform, &self.domains.previews],
+        }
+    }
+
     pub fn logs(&self) -> Logs<'_, S::Logs> {
         Logs { store: &self.logs }
     }
@@ -166,6 +185,7 @@ impl<S: Stores> Clone for AppState<S> {
             servers: Arc::clone(&self.servers),
             env: Arc::clone(&self.env),
             logs: Arc::clone(&self.logs),
+            custom_domains: Arc::clone(&self.custom_domains),
             sealer: Arc::clone(&self.sealer),
             github_webhook: self.github_webhook.clone(),
             ids: Arc::clone(&self.ids),

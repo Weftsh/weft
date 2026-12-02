@@ -1,0 +1,20 @@
+//! `domains.feature`: custom domains added with the CLI, answered by the router on the server.
+
+use cucumber::then;
+
+use super::builds::through_the_router;
+use super::projects::weft;
+use crate::world::{TOKEN, Weft};
+
+#[then(regex = r#"^`(weft [^`]+)` shows "([^"]+)"$"#)]
+async fn the_command_shows(world: &mut Weft, command: String, text: String) {
+    let outcome = weft(world, &command, TOKEN).await;
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    assert!(outcome.stdout.contains(&text), "{text:?} is not in: {}", outcome.stdout);
+}
+
+#[then(expr = "the router on that server does not answer {string}")]
+async fn the_router_does_not_answer(world: &mut Weft, url: String) {
+    let (status, body) = through_the_router(world, &url).await;
+    assert_eq!(status, 404, "{body}");
+}

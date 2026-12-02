@@ -1,0 +1,68 @@
+use weft_domain::{CustomDomain, ProjectId};
+use weft_ports::{DomainStore, DomainStoreError};
+
+use crate::{PgStores, corrupt, is_unique_violation};
+
+fn unavailable(error: impl std::fmt::Display) -> DomainStoreError {
+    DomainStoreError::Unavailable(error.to_string())
+}
+
+/// A domain read back: stored only after it parsed, so it parses again with no platform domains to refuse.
+fn domain(text: &str) -> Result<CustomDomain, DomainStoreError> {
+    CustomDomain::parse(text, &[]).map_err(|e| unavailable(corrupt("domains", e)))
+}
+
+fn project(text: &str) -> Result<ProjectId, DomainStoreError> {
+    ProjectId::parse(text).map_err(|e| unavailable(corrupt("domains", e)))
+}
+
+impl DomainStore for PgStores {
+    async fn add(&self, project_id: &ProjectId, name: &CustomDomain) -> Result<(), DomainStoreError> {
+        let inserted = sqlx::query("INSERT INTO domains (domain, project) VALUES ($1, $2)")
+            .bind(name.as_str())
+            .bind(project_id.as_str())
+            .execute(&self.pool)
+            .await;
+        match inserted {
+            Ok(_) => Ok(()),
+            Err(error) if is_unique_violation(&error) => {
+                let (owner,): (String,) = sqlx::query_as("SELECT project FROM domains WHERE domain = $1")
+                    .bind(name.as_str())
+                    .fetch_one(&self.pool)
+                    .await
+                    .map_err(unavailable)?;
+                Err(DomainStoreError::Taken { domain: name.clone(), project: project(&owner)? })
+            }
+            Err(error) => Err(unavailable(error)),
+        }
+    }
+
+    async fn remove(&self, project_id: &ProjectId, name: &CustomDomain) -> Result<bool, DomainStoreError> {
+        let done = sqlx::query("DELETE FROM domains WHERE domain = $1 AND project = $2")
+            .bind(name.as_str())
+            .bind(project_id.as_str())
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    async fn list(&self, project_id: &ProjectId) -> Result<Vec<CustomDomain>, DomainStoreError> {
+        let rows: Vec<(String,)> =
+            sqlx::query_as("SELECT domain FROM domains WHERE project = $1 ORDER BY domain")
+                .bind(project_id.as_str())
+                .fetch_all(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        rows.iter().map(|(d,)| domain(d)).collect()
+    }
+
+    async fn all(&self) -> Result<Vec<(CustomDomain, ProjectId)>, DomainStoreError> {
+        let rows: Vec<(String, String)> =
+            sqlx::query_as("SELECT domain, project FROM domains ORDER BY domain")
+                .fetch_all(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        rows.iter().map(|(d, p)| Ok((domain(d)?, project(p)?))).collect()
+    }
+}

@@ -2,6 +2,7 @@
 
 mod agent;
 mod deployments;
+mod domains;
 mod env;
 mod failure;
 mod github;
@@ -31,6 +32,8 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/env/{key}", put(env::set::<S>).delete(env::unset::<S>))
         .route("/v1/projects/{name}/env/values/{environment}", get(env::pull::<S>))
         .route("/v1/projects/{name}/logs", get(logs::get::<S>))
+        .route("/v1/projects/{name}/domains", post(domains::add::<S>).get(domains::list::<S>))
+        .route("/v1/projects/{name}/domains/{domain}", axum::routing::delete(domains::remove::<S>))
         .route("/v1/servers", get(servers::list::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token::<S>));
     let agents = Router::new()
