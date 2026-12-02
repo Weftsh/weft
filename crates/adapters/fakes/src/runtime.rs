@@ -1,0 +1,65 @@
+//! A runtime that runs nothing: it remembers what it was asked to start, and tests make processes exit.
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError};
+
+use crate::lock;
+
+#[derive(Debug, Default)]
+pub struct MemoryRuntime {
+    processes: Mutex<BTreeMap<String, (ProcessSpec, ProcessStatus)>>,
+}
+
+impl MemoryRuntime {
+    /// Makes a process stop by itself, as a crash would.
+    pub fn exit(&self, id: &str, code: Option<i32>, output_tail: &str) {
+        if let Some((_, status)) = lock(&self.processes).get_mut(id) {
+            *status = ProcessStatus::Exited { code, output_tail: output_tail.to_owned() };
+        }
+    }
+
+    /// How a process was started, while the runtime knows it.
+    pub fn spec(&self, id: &str) -> Option<ProcessSpec> {
+        lock(&self.processes).get(id).map(|(spec, _)| spec.clone())
+    }
+}
+
+impl Runtime for MemoryRuntime {
+    fn start(&self, spec: &ProcessSpec) -> Result<(), RuntimeError> {
+        let mut processes = lock(&self.processes);
+        if !matches!(processes.get(&spec.id), Some((_, ProcessStatus::Running))) {
+            processes.insert(spec.id.clone(), (spec.clone(), ProcessStatus::Running));
+        }
+        Ok(())
+    }
+
+    fn stop(&self, id: &str) -> Result<(), RuntimeError> {
+        lock(&self.processes).remove(id);
+        Ok(())
+    }
+
+    fn processes(&self) -> Vec<(String, ProcessStatus)> {
+        lock(&self.processes).iter().map(|(id, (_, status))| (id.clone(), status.clone())).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    weft_testkit::runtime_contract!((MemoryRuntime::default(), ()));
+
+    #[test]
+    fn replaces_a_process_that_exited() {
+        let runtime = MemoryRuntime::default();
+        let dir = weft_testkit::TempDir::new("memory-runtime");
+        let spec = weft_testkit::runtime::long_running("prj_1.rev_1.web", &dir);
+        runtime.start(&spec).unwrap();
+        runtime.exit("prj_1.rev_1.web", Some(1), "boom");
+        assert!(matches!(&runtime.processes()[..], [(_, ProcessStatus::Exited { code: Some(1), .. })]));
+        runtime.start(&spec).unwrap();
+        assert_eq!(runtime.processes(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
+    }
+}

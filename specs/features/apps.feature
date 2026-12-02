@@ -1,0 +1,39 @@
+Feature: Apps run on your servers
+  A repository with a web process (a Procfile's `web:` line) runs as an app on the server that built it:
+  Weft starts it with a PORT, sends it its URL's traffic once it listens, never serves its source as files,
+  and stops the revisions nothing routes to any more.
+
+  Background:
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+
+  @pending
+  Scenario: A web process gets its URL's traffic once it listens
+    Given the repository acme/shop is an app that answers "Hello from the app"
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/anything" with "Hello from the app at /anything"
+    And the router on that server answers "shop.weft.test/server.py" with "Hello from the app at /server.py"
+
+  @pending
+  Scenario: An app that never listens fails its deploy and says why
+    Given the repository acme/shop is an app whose web process says "Error: DATABASE_URL is not set" and exits
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server reported "Error: DATABASE_URL is not set"
+    And nothing is in production
+
+  @pending
+  Scenario: A new production deploy replaces the old process
+    Given the repository acme/shop is an app that answers "v1"
+    And a server is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When the repository acme/shop changes to answer "v2"
+    And I run `weft deploy shop`
+    And the server takes its next job
+    Then the router on that server answers "shop.weft.test/" with "v2 at /"
+    And the server runs one process for shop

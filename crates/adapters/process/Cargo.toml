@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-process"
-description = "CommandRunner over `sh -c`: a build's commands, with a time limit and the tail of their output"
+description = "CommandRunner and Runtime over `sh -c`: a build's commands with a time limit, and an app's processes on laptops and in tests"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

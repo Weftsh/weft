@@ -1,7 +1,12 @@
-//! Runs a build's commands with `sh -c`, as the repository wrote them.
+//! Runs a build's commands with `sh -c`, as the repository wrote them, and (`ProcessRuntime`) keeps an app's
+//! processes running the same way on laptops and in tests.
 //!
 //! The commands are the customer's, run on the customer's own server for their own project. Isolation (a
 //! rootless BuildKit sandbox) comes with the builder; this runs them as the agent's unprivileged user.
+
+mod runtime;
+
+pub use runtime::ProcessRuntime;
 
 use std::io::Read;
 #[cfg(unix)]
@@ -14,7 +19,7 @@ use std::time::{Duration, Instant};
 use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec};
 
 /// How much of the end of a command's output is kept for the report.
-const TAIL_BYTES: usize = 4096;
+pub(crate) const TAIL_BYTES: usize = 4096;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ShellRunner;

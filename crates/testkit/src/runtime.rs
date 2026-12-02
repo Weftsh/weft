@@ -1,0 +1,91 @@
+//! The `Runtime` contract: `weft_testkit::runtime_contract!(make())`, where `make()` returns
+//! `(runtime, guard)`. Commands are plain `sh`, which every runtime can run.
+
+use weft_ports::{ProcessSpec, ProcessStatus, Runtime};
+
+use crate::TempDir;
+
+/// A process that keeps running until it is stopped.
+pub fn long_running(id: &str, dir: &TempDir) -> ProcessSpec {
+    ProcessSpec {
+        id: id.to_owned(),
+        command: "sleep 60".to_owned(),
+        dir: dir.path().to_path_buf(),
+        env: vec![("GREETING".to_owned(), "hello".to_owned())],
+    }
+}
+
+fn ids(runtime: &impl Runtime) -> Vec<String> {
+    runtime.processes().into_iter().map(|(id, _)| id).collect()
+}
+
+pub fn runs_a_process_it_starts(runtime: &impl Runtime) {
+    let dir = TempDir::new("runtime-contract");
+    runtime.start(&long_running("prj_1.rev_1.web", &dir)).unwrap();
+    assert_eq!(runtime.processes(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
+    runtime.stop("prj_1.rev_1.web").unwrap();
+}
+
+pub fn leaves_a_running_process_alone_when_started_again(runtime: &impl Runtime) {
+    let dir = TempDir::new("runtime-contract");
+    runtime.start(&long_running("prj_1.rev_1.web", &dir)).unwrap();
+    runtime.start(&long_running("prj_1.rev_1.web", &dir)).unwrap();
+    assert_eq!(runtime.processes(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
+    runtime.stop("prj_1.rev_1.web").unwrap();
+}
+
+pub fn stops_a_process_and_forgets_it(runtime: &impl Runtime) {
+    let dir = TempDir::new("runtime-contract");
+    runtime.start(&long_running("prj_1.rev_1.web", &dir)).unwrap();
+    runtime.stop("prj_1.rev_1.web").unwrap();
+    assert!(runtime.processes().is_empty());
+    runtime.stop("prj_1.rev_1.web").unwrap();
+    runtime.stop("prj_9.rev_9.web").unwrap();
+}
+
+pub fn keeps_processes_apart_and_lists_them_by_id(runtime: &impl Runtime) {
+    let dir = TempDir::new("runtime-contract");
+    for id in ["prj_1.rev_2.web", "prj_1.rev_1.worker", "prj_1.rev_1.web"] {
+        runtime.start(&long_running(id, &dir)).unwrap();
+    }
+    assert_eq!(ids(runtime), ["prj_1.rev_1.web", "prj_1.rev_1.worker", "prj_1.rev_2.web"]);
+    runtime.stop("prj_1.rev_1.web").unwrap();
+    assert_eq!(ids(runtime), ["prj_1.rev_1.worker", "prj_1.rev_2.web"]);
+    for id in ids(runtime) {
+        runtime.stop(&id).unwrap();
+    }
+}
+
+#[macro_export]
+macro_rules! runtime_contract {
+    ($make:expr) => {
+        mod runtime_contract {
+            #[allow(unused_imports)]
+            use super::*;
+
+            #[test]
+            fn runs_a_process_it_starts() {
+                let (runtime, _guard) = $make;
+                $crate::runtime::runs_a_process_it_starts(&runtime);
+            }
+
+            #[test]
+            fn leaves_a_running_process_alone_when_started_again() {
+                let (runtime, _guard) = $make;
+                $crate::runtime::leaves_a_running_process_alone_when_started_again(&runtime);
+            }
+
+            #[test]
+            fn stops_a_process_and_forgets_it() {
+                let (runtime, _guard) = $make;
+                $crate::runtime::stops_a_process_and_forgets_it(&runtime);
+            }
+
+            #[test]
+            fn keeps_processes_apart_and_lists_them_by_id() {
+                let (runtime, _guard) = $make;
+                $crate::runtime::keeps_processes_apart_and_lists_them_by_id(&runtime);
+            }
+        }
+    };
+}

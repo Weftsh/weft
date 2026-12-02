@@ -1,0 +1,118 @@
+use weft_testkit::TempDir;
+
+use super::*;
+
+fn runtime() -> (ProcessRuntime, TempDir) {
+    let dir = TempDir::new("process-runtime");
+    (ProcessRuntime::new(dir.path().join("run")).unwrap(), dir)
+}
+
+fn spec(id: &str, command: &str, dir: &TempDir) -> ProcessSpec {
+    ProcessSpec {
+        id: id.to_owned(),
+        command: command.to_owned(),
+        dir: dir.path().to_path_buf(),
+        env: vec![("GREETING".to_owned(), "hello".to_owned())],
+    }
+}
+
+/// Waits for `condition`, failing after five seconds.
+fn eventually(mut condition: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !condition() {
+        assert!(started.elapsed() < Duration::from_secs(5), "never happened");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn exited(runtime: &ProcessRuntime, id: &str) -> Option<(Option<i32>, String)> {
+    runtime.processes().into_iter().find(|(found, _)| found == id).and_then(|(_, status)| match status {
+        ProcessStatus::Exited { code, output_tail } => Some((code, output_tail)),
+        ProcessStatus::Running => None,
+    })
+}
+
+/// Whether a process with this runtime's mark for `id` is alive anywhere.
+fn alive(id: &str) -> bool {
+    std::fs::read_dir("/proc").unwrap().flatten().any(|entry| {
+        entry.file_name().to_str().and_then(|n| n.parse::<u32>().ok()).is_some_and(|pid| ours(pid, id))
+    })
+}
+
+weft_testkit::runtime_contract!(runtime());
+
+#[test]
+fn reports_a_process_that_exits_with_its_code_and_the_end_of_its_output() {
+    let (runtime, dir) = runtime();
+    runtime
+        .start(&spec("p.r.web", "echo starting; echo 'Error: PORT is not set' >&2; exit 3", &dir))
+        .unwrap();
+    eventually(|| exited(&runtime, "p.r.web").is_some());
+    let (code, output) = exited(&runtime, "p.r.web").unwrap();
+    assert_eq!(code, Some(3));
+    assert_eq!(output, "starting\nError: PORT is not set");
+}
+
+#[test]
+fn runs_in_its_directory_with_only_its_own_environment() {
+    // Cargo and nextest run tests with CARGO_MANIFEST_DIR set: the runtime must not hand it on, as it must
+    // not hand on the agent's token.
+    assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+    let (runtime, dir) = runtime();
+    let command = "echo \"$GREETING ${CARGO_MANIFEST_DIR:-unset}\" > seen.txt; pwd >> seen.txt";
+    runtime.start(&spec("p.r.web", command, &dir)).unwrap();
+    eventually(|| exited(&runtime, "p.r.web").is_some());
+    let seen = std::fs::read_to_string(dir.path().join("seen.txt")).unwrap();
+    let mut lines = seen.lines();
+    assert_eq!(lines.next(), Some("hello unset"));
+    assert_eq!(lines.next().map(std::path::Path::new), Some(dir.path().canonicalize().unwrap().as_path()));
+}
+
+#[test]
+fn starts_again_a_process_that_exited() {
+    let (runtime, dir) = runtime();
+    runtime.start(&spec("p.r.web", "exit 1", &dir)).unwrap();
+    eventually(|| exited(&runtime, "p.r.web").is_some());
+    runtime.start(&spec("p.r.web", "sleep 60", &dir)).unwrap();
+    assert_eq!(runtime.processes(), [("p.r.web".to_owned(), ProcessStatus::Running)]);
+}
+
+#[test]
+fn stops_everything_a_process_started() {
+    let (runtime, dir) = runtime();
+    runtime.start(&spec("p.r.web", "sleep 60 & sleep 60 & wait", &dir)).unwrap();
+    eventually(|| alive("p.r.web"));
+    runtime.stop("p.r.web").unwrap();
+    eventually(|| !alive("p.r.web"));
+}
+
+#[test]
+fn stops_its_processes_when_dropped() {
+    let (runtime, dir) = runtime();
+    runtime.start(&spec("p.r.drop", "sleep 60", &dir)).unwrap();
+    eventually(|| alive("p.r.drop"));
+    drop(runtime);
+    eventually(|| !alive("p.r.drop"));
+}
+
+#[test]
+fn stops_the_leftovers_of_a_runtime_that_was_not_dropped() {
+    let (first, dir) = runtime();
+    first.start(&spec("p.r.left", "sleep 60", &dir)).unwrap();
+    eventually(|| alive("p.r.left"));
+    // An agent killed outright never runs its destructor.
+    std::mem::forget(first);
+    let _second = ProcessRuntime::new(dir.path().join("run")).unwrap();
+    eventually(|| !alive("p.r.left"));
+}
+
+#[test]
+fn never_stops_a_stranger_that_took_a_recorded_pid() {
+    let (_runtime, dir) = runtime();
+    let mut stranger = Command::new("sleep").arg("60").process_group(0).spawn().unwrap();
+    std::fs::write(dir.path().join("run/p.r.web.pid"), stranger.id().to_string()).unwrap();
+    let _next = ProcessRuntime::new(dir.path().join("run")).unwrap();
+    assert!(matches!(stranger.try_wait(), Ok(None)), "the stranger was killed");
+    stranger.kill().unwrap();
+    stranger.wait().unwrap();
+}
