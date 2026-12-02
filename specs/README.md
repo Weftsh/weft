@@ -15,6 +15,7 @@ Two kinds of specification live here, and both are executable.
 | `Autoscaler.tla` | The server pool (`crates/domain/src/autoscale.rs`): two control-plane instances each deciding (scale out, drain, undrain, destroy) from what they read and applying later, while the scheduler places waiting apps and moves apps off draining servers, and new servers boot. Thresholds are abstracted: any proposal the policy's guards allow | **Yes**, every CI run: every state of `AutoscalerMC` (5,091 of them: three server ids against a limit of two, two apps, two instances), with every waiting app placed. Applying decisions without the re-check must break |
 | `AliasSwap.tla` | A project's production alias (`crates/domain/src/alias.rs`): builds finishing ready or failed, two actors each reading the alias and promoting or rolling back with a compare-and-set, a bounded rollback history, and image garbage collection alongside | **Yes**, every CI run that touches a spec: every state of `AliasSwapMC` (74,144 of them: three revisions, two actors, one revision kept for rollback), deadlock checking on. A collector deleting from what it read earlier must break |
 | `JobLease.tla` | One job handed to agents under leases (`crates/domain/src/job.rs`): agents claiming, renewing, finishing, crashing, and losing the network and coming back after their lease ran out; leases ticking down; the last attempt expiring | **Yes**, every CI run that touches a spec: every state of `JobLeaseMC` (601 of them: two agents, three attempts, two renewals per attempt), with every job settling. Accepting a report from any agent that was working on the job must break |
+| `AgentUpdate.tla` | A staged agent update (`crates/domain/src/rollout.rs`): a release reaching the canary, early and full stages, servers taking it and reporting health, an unhealthy report or the kill switch halting it, halted servers rolling back. A good and a bad release are both explored | **Yes**, every CI run that touches a spec: every state of `AgentUpdateMC` (351 of them: four servers across three stages), with halted rollouts rolling back and good releases reaching everyone. Advancing without waiting for health reports must break |
 
 ## What `Lifecycle` claims
 
@@ -55,6 +56,19 @@ the cap a hung agent renews for ever and `EveryJobSettles` fails (checked by rem
 strong fairness: an agent whose network keeps flapping makes a job claimable only now and then.
 `JobLeaseMC.must-fail.cfg` keeps the naive control plane that takes any working agent's word.
 
+## What `AgentUpdate` claims
+
+- `BadNeverPassesCanary`: a bad release never passes its current rollout stage.
+- `CanAlwaysGoBack`: every server running the release can return to the version it ran before.
+- `HaltStopsEverything`: the kill switch halts every stage; once halted, no stage advances and no server
+  takes the release.
+- `HaltedRollsBack`, `GoodReleaseReachesAll`: a halted rollout ends with every server back on its previous
+  version, and a good release nobody halts reaches every server.
+
+`AgentUpdateMC.must-fail.cfg` advances a stage once its servers have the release, without waiting for their
+health reports: a bad release gets past the canary. `Rollout::advance` waits for every updated server to
+report healthy.
+
 ## What `Autoscaler` claims
 
 - `NeverOverMax`: never more servers than the account's max, booting and draining ones included.
@@ -70,5 +84,5 @@ lands after it was put back to work. `AutoscalerMC.must-fail.cfg` keeps that ver
 compare-and-set in the store (one transaction that reads the pool, checks, and writes), not a read followed
 by a separate write.
 
-The PRD lists the models still to write: auth session and agent update rollout. Each gets a row
+The PRD lists one model still to write: auth session. Each gets a row
 here in the commit that adds it.
