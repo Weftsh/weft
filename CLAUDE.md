@@ -1,6 +1,6 @@
-# Weft
+# Weft Deploy
 
-Weft is a Vercel-simple app platform on servers people bring: any Linux box over SSH, storage in their own S3.
+Weft Deploy (weft.sh) is a Vercel-simple app platform on servers people bring: any Linux box over SSH, storage in their own S3.
 Sign in with GitHub, connect a server, pick a repo, get a URL; every branch gets a protected preview; idle apps
 freeze so one server holds many. Open source under FSL; the hosted version runs only the control plane. The
 product spec is the PRD ("App Platform PRD"); where this file and the code disagree with it, say so and ask.
@@ -11,7 +11,8 @@ every gate is green.
 ## Working here
 
 ```sh
-cargo xtask gates          # every gate CI runs, in CI's order: green here means green in CI
+cargo xtask gates          # every gate on every crate: green here means green in CI
+cargo xtask affected       # the gates on what changed since origin/main, as CI runs them: the quick loop
 cargo xtask check          # static checks only, no compiling (seconds): architecture, file sizes, crate map, secrets
 cargo xtask pre-commit     # formatting, static checks, clippy: what the git hook runs
 cargo xtask map --write    # rewrite the crate map below from Cargo.toml descriptions and architecture.json
@@ -47,8 +48,9 @@ down gets paid for again.
 ### Standing instructions
 
 - Merge to `main` yourself once every gate is green; do not wait for a review to land green work.
-- Keep CI as fast and cheap as possible (see "CI budget"). CI confirms what the local gates already proved;
-  it should never be where a failure is first found.
+- CI is optimised for speed and the fewest minutes while keeping the bar high: heavy caching, and only what
+  a change affects runs (see "CI budget"). CI confirms what the local gates already proved; it should never
+  be where a failure is first found. (Said twice, 2 December 2026.)
 - Build in small, complete commits: each one passes the gates and leaves the docs true.
 
 ### Known fixes
@@ -61,6 +63,10 @@ down gets paid for again.
   checker. `cargo install --locked cargo-nextest cargo-deny` works (about five minutes; run it in the
   background).
 - TLC says "Could not find declaration or definition of symbol '<='": the module needs `EXTENDS Naturals`.
+- Pushing a commit GitHub already has (say, creating `main` at a commit first pushed on another branch) starts
+  no CI run: the `paths` filter sees no changed files. The next push with changes runs normally.
+- The cloud sandbox's GitHub proxy refuses repository settings (default branch, Actions settings). Ask the
+  maintainer to change them.
 
 ## Map
 
@@ -188,11 +194,18 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 
 | Gate | Pre-commit hook | CI (pull request and `main`) |
 | --- | --- | --- |
-| rustfmt, clippy with `-D warnings` and the deny lints | Yes | Yes |
+| rustfmt | Yes | Yes |
 | Architecture, file sizes, crate map, secret scan (`cargo xtask check`) | Yes | Yes |
-| Unit, property, contract (fakes), conformance tests (nextest) | | Yes |
-| cargo-deny: licences, advisories, bans, sources | | Yes |
-| TLA+ model check, including every `must-fail` config breaking | | Yes |
+| clippy with `-D warnings` and the deny lints | Yes | Affected crates |
+| Unit, property, contract (fakes), conformance tests (nextest) | | Affected crates |
+| cargo-deny: licences, advisories, bans, sources | | When a manifest changed |
+| TLA+ model check, including every `must-fail` config breaking | | When a spec changed |
+
+"Affected crates" means the crates a change touches and every crate that depends on them, tests included.
+A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`,
+`rustfmt.toml`, `.cargo/`, `.unslop/`, `.github/`, `xtask/`. `xtask/src/affected.rs` holds those lists; a
+crate that reads files outside its own directory at compile time is listed there too (`READ_BY`), so a change
+to `specs/tla` reruns the domain's conformance test.
 
 Planned as the code arrives (PRD, "Quality gates"): Cucumber features, coverage (domain and application ≥ 90%,
 adapters ≥ 75%), API/CLI/MCP parity, migration lint, accessibility for the dashboard. Mutation testing, fuzzing,
@@ -201,18 +214,23 @@ maintainer agrees to a schedule.
 
 ## CI budget
 
-CI minutes are a cost we keep as low as possible. CI confirms; it does not discover.
+CI minutes are a cost we keep as low as possible without lowering the bar. CI confirms; it does not discover.
 
 - One job, one runner, `timeout-minutes: 10`. The gates run in order and the first red one stops the run.
-- Runs on pushes to `main` and on pull requests only; work-branch pushes run nothing. Run `cargo xtask gates`
-  before pushing.
+- Only what a change affects runs (`cargo xtask ci --base <commit>`, see "Quality gates"). The base is the
+  pull request's base, or `main` before the push; CI fetches only that one commit, never the history. An
+  unknown base runs everything. Nothing is skipped because it is slow: it is skipped only because its inputs
+  did not change.
+- Runs on pushes to `main` and on pull requests only; work-branch pushes run nothing. Run
+  `cargo xtask affected` (or `gates`) before pushing.
 - `concurrency` cancels a superseded run on the same branch.
-- Changes that touch only docs (`**/*.md`, `docs/`) skip CI, except `CLAUDE.md`, whose map is checked.
-- The Rust build cache is saved only from `main` and restored everywhere; tools come as prebuilt binaries
-  (`taiki-e/install-action`), never `cargo install` in CI. The toolchain is the runner's own stable.
+- Changes that touch only docs (`**/*.md`, `docs/`) do not start CI, except `CLAUDE.md`, whose map is checked.
+- Caches: Rust dependencies and the TLC jar are saved only from `main` and restored everywhere; tools come as
+  prebuilt binaries (`taiki-e/install-action`), never `cargo install` in CI. The toolchain is the runner's
+  own stable, so nothing downloads it.
 - No scheduled workflow without the maintainer's agreement. Heavy suites go to `workflow_dispatch` first.
-- A change that adds more than 30 seconds to a warm CI run says why in its commit message. A warm run over
-  5 minutes is a problem to fix, not to live with.
+- GitHub bills each job rounded up to a whole minute, so the target is every run under one minute. A change
+  that adds more than 30 seconds to a warm run says why in its commit message.
 
 ## Decisions
 

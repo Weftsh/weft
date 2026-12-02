@@ -1,8 +1,8 @@
-# Weft
+# Weft Deploy
 
-Vercel simplicity on your own servers.
+Vercel simplicity on your own servers. [weft.sh](https://weft.sh)
 
-Weft is an app platform that runs on servers you bring: any Linux box you can reach over SSH, with storage in
+Weft Deploy is an app platform that runs on servers you bring: any Linux box you can reach over SSH, with storage in
 your own S3-compatible bucket (or local disk). Sign in with GitHub, connect a server, pick a repo, get a URL.
 Every branch gets a preview protected by GitHub sign-in. Idle apps freeze to storage and wake on the next
 request, so one small server holds many projects.

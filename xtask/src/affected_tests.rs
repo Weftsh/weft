@@ -1,0 +1,98 @@
+use super::*;
+use crate::metadata::{DepKind, Dependency};
+
+fn package(name: &str, dir: &str, deps: &[(&str, DepKind)]) -> Package {
+    Package {
+        name: name.to_owned(),
+        description: None,
+        dir: dir.to_owned(),
+        dependencies: deps
+            .iter()
+            .map(|(dep, kind)| Dependency { name: (*dep).to_owned(), kind: *kind, is_path: true })
+            .collect(),
+    }
+}
+
+/// domain <- ports <- fakes (testkit as a dev-dependency), testkit <- ports, app <- ports (dev: fakes)
+fn workspace() -> Vec<Package> {
+    vec![
+        package("weft-domain", "crates/domain", &[]),
+        package("weft-ports", "crates/ports", &[("weft-domain", DepKind::Normal)]),
+        package("weft-testkit", "crates/testkit", &[("weft-ports", DepKind::Normal)]),
+        package(
+            "weft-adapter-fakes",
+            "crates/adapters/fakes",
+            &[("weft-ports", DepKind::Normal), ("weft-testkit", DepKind::Dev)],
+        ),
+        package(
+            "weft-application",
+            "crates/application",
+            &[("weft-ports", DepKind::Normal), ("weft-adapter-fakes", DepKind::Dev)],
+        ),
+        package("xtask", "xtask", &[]),
+    ]
+}
+
+fn files(list: &[&str]) -> Vec<String> {
+    list.iter().map(|f| (*f).to_owned()).collect()
+}
+
+fn crates(list: &[&str]) -> Scope {
+    Scope::Packages(list.iter().map(|c| (*c).to_owned()).collect())
+}
+
+#[test]
+fn runs_a_changed_crate_and_everything_that_depends_on_it() {
+    let plan = plan_for(&files(&["crates/ports/src/lib.rs"]), &workspace());
+    assert_eq!(plan.rust, crates(&["weft-adapter-fakes", "weft-application", "weft-ports", "weft-testkit"]));
+    assert!(!plan.specs && !plan.deny);
+}
+
+#[test]
+fn reruns_the_tests_that_use_a_changed_test_helper() {
+    let plan = plan_for(&files(&["crates/testkit/src/run.rs"]), &workspace());
+    assert_eq!(plan.rust, crates(&["weft-adapter-fakes", "weft-application", "weft-testkit"]));
+}
+
+#[test]
+fn tells_nested_crates_apart() {
+    let plan = plan_for(&files(&["crates/adapters/fakes/src/clock.rs"]), &workspace());
+    assert_eq!(plan.rust, crates(&["weft-adapter-fakes", "weft-application"]));
+}
+
+#[test]
+fn runs_nothing_rust_for_a_docs_or_architecture_change() {
+    let plan =
+        plan_for(&files(&["docs/decisions/0003-x.md", "architecture.json", "CLAUDE.md"]), &workspace());
+    assert_eq!(plan, Plan { rust: crates(&[]), specs: false, deny: false });
+}
+
+#[test]
+fn checks_the_specs_and_their_conformance_test_when_a_spec_changes() {
+    let plan = plan_for(&files(&["specs/tla/Lifecycle.tla"]), &workspace());
+    assert!(plan.specs);
+    assert_eq!(
+        plan.rust,
+        crates(&["weft-adapter-fakes", "weft-application", "weft-domain", "weft-ports", "weft-testkit"])
+    );
+}
+
+#[test]
+fn checks_licences_when_a_crate_manifest_changes() {
+    let plan = plan_for(&files(&["crates/domain/Cargo.toml"]), &workspace());
+    assert!(plan.deny);
+}
+
+#[test]
+fn runs_everything_when_a_global_input_changes() {
+    for global in [
+        "Cargo.lock",
+        "Cargo.toml",
+        "rust-toolchain.toml",
+        ".github/workflows/ci.yml",
+        ".unslop/clippy.toml",
+        "xtask/src/gates.rs",
+    ] {
+        assert_eq!(plan_for(&files(&[global]), &workspace()), Plan::EVERYTHING, "{global}");
+    }
+}

@@ -1,0 +1,122 @@
+//! What a change affects, so CI runs only that. Conservative by design: anything it cannot place exactly
+//! (a global input, an unknown base commit) means everything runs.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::process::Command;
+
+use crate::Result;
+use crate::metadata::Package;
+
+/// Files whose change can alter how every crate builds, lints or is checked: these force a full run.
+const GLOBAL_FILES: [&str; 4] = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml"];
+const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", ".github/", "xtask/"];
+
+/// Directories some crate reads at compile time (`include_str!`) without them being inside the crate.
+const READ_BY: [(&str, &str); 1] = [("specs/tla/", "weft-domain")];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Scope {
+    Everything,
+    /// Only these packages (possibly none).
+    Packages(BTreeSet<String>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Plan {
+    /// Which crates clippy and the tests run on.
+    pub(crate) rust: Scope,
+    /// Whether TLC runs.
+    pub(crate) specs: bool,
+    /// Whether cargo-deny runs.
+    pub(crate) deny: bool,
+}
+
+impl Plan {
+    pub(crate) const EVERYTHING: Self = Self { rust: Scope::Everything, specs: true, deny: true };
+}
+
+/// The files that differ between `base` and the working tree (committed or not, new files included), or
+/// `None` if `base` is not a commit this clone has.
+pub(crate) fn changed_files(root: &Path, base: &str) -> Result<Option<Vec<String>>> {
+    let known = Command::new("git")
+        .args(["cat-file", "-e", &format!("{base}^{{commit}}")])
+        .current_dir(root)
+        .output()?;
+    if !known.status.success() {
+        return Ok(None);
+    }
+    let mut files = git_lines(root, &["diff", "--name-only", base])?;
+    files.extend(git_lines(root, &["ls-files", "--others", "--exclude-standard"])?);
+    files.sort();
+    files.dedup();
+    Ok(Some(files))
+}
+
+fn git_lines(root: &Path, args: &[&str]) -> Result<Vec<String>> {
+    let output = Command::new("git").args(args).current_dir(root).output()?;
+    if !output.status.success() {
+        return Err(
+            format!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&output.stderr)).into()
+        );
+    }
+    Ok(String::from_utf8(output.stdout)?.lines().map(str::to_owned).collect())
+}
+
+pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
+    let global = changed.iter().any(|file| {
+        GLOBAL_FILES.contains(&file.as_str()) || GLOBAL_DIRS.iter().any(|dir| file.starts_with(dir))
+    });
+    if global {
+        return Plan::EVERYTHING;
+    }
+    let mut touched = BTreeSet::new();
+    for file in changed {
+        if let Some(package) = owner(file, packages) {
+            touched.insert(package.to_owned());
+        }
+        for (dir, package) in READ_BY {
+            if file.starts_with(dir) {
+                touched.insert(package.to_owned());
+            }
+        }
+    }
+    Plan {
+        rust: Scope::Packages(with_dependents(touched, packages)),
+        specs: changed.iter().any(|f| f.starts_with("specs/tla/") || f == "tools/check-specs.sh"),
+        deny: changed.iter().any(|f| f.ends_with("Cargo.toml") || f.ends_with("deny.toml")),
+    }
+}
+
+/// The package whose directory holds `file`; the deepest one wins, so nested crates are told apart.
+fn owner<'a>(file: &str, packages: &'a [Package]) -> Option<&'a str> {
+    packages
+        .iter()
+        .filter(|p| !p.dir.is_empty() && file.starts_with(&format!("{}/", p.dir)))
+        .max_by_key(|p| p.dir.len())
+        .map(|p| p.name.as_str())
+}
+
+/// `touched` plus every workspace crate that depends on one of them, directly or not, tests included.
+fn with_dependents(touched: BTreeSet<String>, packages: &[Package]) -> BTreeSet<String> {
+    let mut dependents: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for package in packages {
+        for dep in package.dependencies.iter().filter(|d| d.is_path) {
+            dependents.entry(dep.name.as_str()).or_default().push(package.name.as_str());
+        }
+    }
+    let mut affected = touched;
+    let mut frontier: Vec<String> = affected.iter().cloned().collect();
+    while let Some(name) = frontier.pop() {
+        for dependent in dependents.get(name.as_str()).into_iter().flatten() {
+            if affected.insert((*dependent).to_owned()) {
+                frontier.push((*dependent).to_owned());
+            }
+        }
+    }
+    affected
+}
+
+#[cfg(test)]
+#[path = "affected_tests.rs"]
+mod tests;

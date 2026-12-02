@@ -1,6 +1,7 @@
 //! Weft's gate runner. Every gate CI runs is a subcommand here, so a green `cargo xtask gates` on a
 //! laptop means a green CI run.
 
+mod affected;
 mod architecture;
 mod gates;
 mod map;
@@ -13,8 +14,9 @@ use std::process::ExitCode;
 const HELP: &str = "\
 cargo xtask <command>
 
-  gates        every gate, in the order CI runs them (skips tools this machine lacks, and says so)
-  ci           the same, but a missing tool fails the run
+  gates        every gate on every crate (skips tools this machine lacks, and says so)
+  affected     the gates on what changed since --base (default origin/main): the quick loop
+  ci           what CI runs: `affected` against --base, or everything without one; missing tools fail
   check        the static checks only, no compiling: architecture, file sizes, crate map, secrets
   pre-commit   formatting, the static checks and clippy: what the git hook runs
   map          print the crate map; `map --write` rewrites it in CLAUDE.md
@@ -28,7 +30,13 @@ fn main() -> ExitCode {
     let root = workspace_root();
     let outcome = match args.first().map(String::as_str) {
         Some("gates") => gates::all(&root, gates::Mode::Local),
-        Some("ci") => gates::all(&root, gates::Mode::Ci),
+        Some("affected") => {
+            let base = flag(&args, "--base").unwrap_or("origin/main");
+            gates::affected(&root, gates::Mode::Local, Some(base))
+        }
+        Some("ci") => {
+            gates::affected(&root, gates::Mode::Ci, flag(&args, "--base").filter(|b| !b.is_empty()))
+        }
         Some("check") => gates::static_checks(&root),
         Some("pre-commit") => gates::pre_commit(&root),
         Some("map") => map::run(&root, args.get(1).is_some_and(|flag| flag == "--write")),
@@ -45,6 +53,11 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The value after `name` on the command line.
+fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    args.iter().position(|arg| arg == name).and_then(|i| args.get(i + 1)).map(String::as_str)
 }
 
 fn workspace_root() -> PathBuf {
