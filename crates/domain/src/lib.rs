@@ -6,6 +6,7 @@
 pub mod access;
 pub mod alias;
 pub mod autoscale;
+pub mod deploy_spec;
 pub mod hostname;
 pub mod ids;
 pub mod lifecycle;
@@ -24,6 +25,10 @@ pub use access::{
 };
 pub use alias::{AliasError, ProductionAlias, RevisionStatus};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, still_valid};
+pub use deploy_spec::{
+    BranchRules, BuildSettings, Conditions, ConfigKind, ConfigWarning, Cron, DeploySpec, FunctionRule,
+    HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind, UrlStyle,
+};
 pub use hostname::{PreviewLabel, preview_host, production_host};
 pub use ids::{InvalidId, ProjectId, RevisionId, ServerId, TeamId};
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};

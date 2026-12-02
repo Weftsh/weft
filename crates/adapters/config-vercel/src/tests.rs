@@ -1,0 +1,169 @@
+use std::time::Duration;
+
+use weft_adapter_fakes::MemoryFiles;
+use weft_domain::{Conditions, Cron, Rewrite, RouteCondition};
+
+use super::*;
+
+weft_testkit::config_source_contract!(VercelJson, &[("vercel.json", "{}")], "vercel.json");
+
+fn load(json: &str) -> Result<Option<DeploySpec>, ConfigError> {
+    VercelJson.load(&MemoryFiles::new(&[("vercel.json", json)]))
+}
+
+fn spec(json: &str) -> DeploySpec {
+    load(json).unwrap().unwrap()
+}
+
+fn warned_keys(spec: &DeploySpec) -> Vec<&str> {
+    spec.warnings.iter().map(|w| w.key.as_str()).collect()
+}
+
+#[test]
+fn honours_build_settings_as_written() {
+    let s = spec(
+        r#"{"buildCommand": "pnpm build", "installCommand": "pnpm i", "outputDirectory": "dist",
+            "devCommand": "pnpm dev", "framework": "astro"}"#,
+    );
+    assert_eq!(s.build.build_command.as_deref(), Some("pnpm build"));
+    assert_eq!(s.build.install_command.as_deref(), Some("pnpm i"));
+    assert_eq!(s.build.output_directory.as_deref(), Some("dist"));
+    assert_eq!(s.build.dev_command.as_deref(), Some("pnpm dev"));
+    assert_eq!(s.build.framework.as_deref(), Some("astro"));
+    assert!(s.warnings.is_empty());
+}
+
+#[test]
+fn keeps_rewrites_and_redirects_in_order_with_vercels_status_codes() {
+    let s = spec(
+        r#"{"rewrites": [{"source": "/blog/:slug", "destination": "/news/:slug"}],
+            "redirects": [{"source": "/old", "destination": "/new"},
+                          {"source": "/tmp", "destination": "/t", "permanent": false},
+                          {"source": "/a", "destination": "/b", "statusCode": 301}]}"#,
+    );
+    let statuses: Vec<u16> = s.redirects.iter().map(|r| r.status).collect();
+    assert_eq!(statuses, [308, 307, 301]);
+    let sources: Vec<&str> = s.redirects.iter().map(|r| r.source.as_str()).collect();
+    assert_eq!(sources, ["/old", "/tmp", "/a"]);
+    assert_eq!(
+        s.rewrites,
+        [Rewrite {
+            source: "/blog/:slug".to_owned(),
+            destination: "/news/:slug".to_owned(),
+            when: Conditions::default()
+        }]
+    );
+}
+
+#[test]
+fn keeps_has_and_missing_conditions_on_routes() {
+    let s = spec(
+        r#"{"rewrites": [{"source": "/(.*)", "destination": "/mobile/$1",
+            "has": [{"type": "header", "key": "x-mobile", "value": "1"}],
+            "missing": [{"type": "cookie", "key": "desktop"}]}]}"#,
+    );
+    let when = &s.rewrites[0].when;
+    assert_eq!(
+        when.has,
+        [RouteCondition {
+            field: "header".to_owned(),
+            key: Some("x-mobile".to_owned()),
+            value: Some("1".to_owned())
+        }]
+    );
+    assert_eq!(when.missing[0].field, "cookie");
+}
+
+#[test]
+fn reads_headers_clean_urls_and_trailing_slashes() {
+    let s = spec(
+        r#"{"headers": [{"source": "/(.*)", "headers": [{"key": "X-Frame-Options", "value": "DENY"}]}],
+            "cleanUrls": true, "trailingSlash": false}"#,
+    );
+    assert_eq!(s.headers[0].headers, [("X-Frame-Options".to_owned(), "DENY".to_owned())]);
+    assert!(s.url_style.clean_urls);
+    assert_eq!(s.url_style.trailing_slash, Some(false));
+}
+
+#[test]
+fn turns_crons_into_scheduled_requests() {
+    let s = spec(r#"{"crons": [{"path": "/api/cleanup", "schedule": "0 5 * * *"}]}"#);
+    assert_eq!(s.crons, [Cron { path: "/api/cleanup".to_owned(), schedule: "0 5 * * *".to_owned() }]);
+}
+
+#[test]
+fn maps_max_duration_and_warns_about_memory_and_regions() {
+    let s = spec(r#"{"functions": {"api/*.js": {"maxDuration": 30, "memory": 1024}}, "regions": ["iad1"]}"#);
+    assert_eq!(s.functions[0].timeout, Some(Duration::from_secs(30)));
+    assert_eq!(warned_keys(&s), ["functions.api/*.js.memory", "regions"]);
+    assert!(s.warnings[1].message.contains("autoscaling decides placement"));
+}
+
+#[test]
+fn honours_deployment_switches_per_branch_and_the_ignore_command() {
+    let s = spec(
+        r#"{"git": {"deploymentEnabled": {"main": true, "experiments/*": false}},
+            "ignoreCommand": "git diff --quiet HEAD^ HEAD ./"}"#,
+    );
+    assert!(s.deploys_branch("main"));
+    assert!(!s.deploys_branch("experiments/x"));
+    assert!(s.deploys_branch("feature/y"));
+    assert_eq!(s.branches.ignore_command.as_deref(), Some("git diff --quiet HEAD^ HEAD ./"));
+    assert!(!spec(r#"{"git": {"deploymentEnabled": false}}"#).deploys_branch("main"));
+}
+
+#[test]
+fn reads_image_settings_for_the_optimiser() {
+    let s = spec(
+        r#"{"images": {"sizes": [640, 1080], "domains": ["cdn.example.com"],
+            "remotePatterns": [{"protocol": "https", "hostname": "img.example.com"}],
+            "minimumCacheTTL": 60, "formats": ["image/webp"], "dangerouslyAllowSVG": true}}"#,
+    );
+    let images = s.images.as_ref().unwrap();
+    assert_eq!(images.sizes, [640, 1080]);
+    assert_eq!(images.remote_hosts, ["cdn.example.com", "img.example.com"]);
+    assert_eq!(images.minimum_cache_ttl, Some(Duration::from_secs(60)));
+    assert_eq!(warned_keys(&s), ["images.dangerouslyAllowSVG"]);
+}
+
+#[test]
+fn honours_legacy_env_below_project_variables() {
+    let s = spec(r#"{"build": {"env": {"A": "1"}}, "env": {"B": "2"}}"#);
+    assert_eq!(s.build.env.get("A").map(String::as_str), Some("1"));
+    assert_eq!(s.build.env.get("B").map(String::as_str), Some("2"));
+}
+
+#[test]
+fn lists_every_key_it_does_not_apply_and_carries_on() {
+    let s = spec(
+        r#"{"$schema": "https://openapi.vercel.sh/vercel.json", "routes": [], "public": true, "buildCommand": "make"}"#,
+    );
+    assert_eq!(warned_keys(&s), ["public", "routes"]);
+    assert_eq!(s.build.build_command.as_deref(), Some("make"));
+}
+
+#[test]
+fn stops_with_the_key_path_when_a_supported_key_is_malformed() {
+    let message = |json: &str| match load(json) {
+        Err(ConfigError::Invalid { message, .. }) => message,
+        other => panic!("{json} gave {other:?}"),
+    };
+    assert_eq!(message(r#"{"cleanUrls": "yes"}"#), "`cleanUrls` must be true or false");
+    assert_eq!(
+        message(r#"{"rewrites": [{"source": "/a"}]}"#),
+        "`rewrites[0].destination` is required and must be a string"
+    );
+    assert_eq!(
+        message(r#"{"redirects": [{"source": "/a", "destination": "/b", "statusCode": 200}]}"#),
+        "`redirects[0].statusCode` must be 301, 302, 303, 307 or 308"
+    );
+    assert_eq!(
+        message(r#"{"crons": [{"path": "api", "schedule": "* * * * *"}]}"#),
+        "`crons[0].path` must start with `/`"
+    );
+    assert_eq!(
+        message(r#"{"crons": [{"path": "/a", "schedule": "daily"}]}"#),
+        "`crons[0].schedule` must be a cron expression with five fields"
+    );
+    assert_eq!(message("[]"), "`(top level)` must be an object");
+}

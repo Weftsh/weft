@@ -7,11 +7,13 @@ mod clock;
 mod ids;
 mod object_store;
 mod projects;
+mod repo_files;
 
 pub use clock::ManualClock;
 pub use ids::SequentialIds;
 pub use object_store::MemoryStore;
 pub use projects::MemoryProjects;
+pub use repo_files::MemoryFiles;
 
 /// A poisoned lock means another test thread panicked; the data is still usable for a fake.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

@@ -65,6 +65,9 @@ down gets paid for again.
 - TLC says "Could not find declaration or definition of symbol '<='": the module needs `EXTENDS Naturals`.
 - Pushing a commit GitHub already has (say, creating `main` at a commit first pushed on another branch) starts
   no CI run: the `paths` filter sees no changed files. The next push with changes runs normally.
+- `serde_json::Map` iterates keys in sorted order (the `preserve_order` feature is off), so never rely on the
+  order of keys in a JSON object. In `vercel.json`, order only matters inside arrays, and redirects and
+  rewrites are separate lists in `DeploySpec` for that reason.
 - The cloud sandbox's GitHub proxy refuses repository settings (default branch, Actions settings). Ask the
   maintainer to change them.
 
@@ -73,11 +76,13 @@ down gets paid for again.
 <!-- weft:crates:start -->
 | Crate | Layer | What it is | Depends on |
 | --- | --- | --- | --- |
-| `crates/adapters/fakes` (`weft-adapter-fakes`) | adapter | In-memory fakes for every port: what tests and local runs use in place of the outside world | `weft-domain`, `weft-ports` |
+| `crates/adapters/config-procfile` (`weft-adapter-config-procfile`) | adapter | ConfigSource for a Procfile: web and worker processes, and the release phase | `weft-domain`, `weft-ports` |
+| `crates/adapters/config-vercel` (`weft-adapter-config-vercel`) | adapter | ConfigSource for vercel.json: honoured key by key, every key it does not apply listed as a warning | `weft-domain`, `weft-ports` |
+| `crates/adapters/fakes` (`weft-adapter-fakes`) | fake | In-memory fakes for every port: what tests and local runs use in place of the outside world | `weft-domain`, `weft-ports` |
 | `crates/adapters/fs` (`weft-adapter-fs`) | adapter | ObjectStore on local disk: what a server uses when no bucket is connected. Atomic, fsynced writes | `weft-domain`, `weft-ports` |
-| `crates/application` (`weft-application`) | application | Use cases over the domain and ports: creating and reading projects, checking storage credentials | `weft-domain`, `weft-ports` |
+| `crates/application` (`weft-application`) | application | Use cases over the domain and ports: projects, which deploy configuration wins, checking storage credentials | `weft-domain`, `weft-ports` |
 | `crates/domain` (`weft-domain`) | domain | Entities and rules with no I/O: names and hostnames, ids, the app lifecycle table, the production alias, placement, preview access and routing, bucket keys | nothing |
-| `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, Ids, ObjectStore, ProjectStore, and one per capability as it arrives | `weft-domain` |
+| `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, ConfigSource, Ids, ObjectStore, ProjectStore, RepoFiles, and one per capability as it arrives | `weft-domain` |
 | `crates/testkit` (`weft-testkit`) | testkit | Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on and temporary directories | `weft-domain`, `weft-ports` |
 | `xtask` (`xtask`) | tool | The gate runner: formatting, lints, architecture, file sizes, the crate map, tests, licences and TLA+ specs, the same locally and in CI | nothing |
 
@@ -104,6 +109,7 @@ checking the code.
 | `application` | `domain`, `ports` | adapters, bins, vendor crates |
 | `contracts` | `domain` | everything else |
 | `adapter` | `ports`, `domain`, vendor crates | other adapters, bins |
+| `fake` (`weft-adapter-fakes`) | `ports`, `domain`; any layer's tests may use it | vendor crates |
 | `bin` | everything above, wired at the composition root | other bins |
 | `ee` | public crates | nothing public may depend on `ee` |
 

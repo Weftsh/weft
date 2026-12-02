@@ -1,5 +1,5 @@
 {
-  "$comment": "The shape of the workspace, checked by `cargo xtask check` against every crate's declared dependencies. A new crate gets a layer here before it gets code; a new cross-layer dependency or vendor is a deliberate change to this file, made in the same commit as the code that needs it.",
+  "$comment": "The shape of the workspace. A crate is \"name\": \"layer\", or an object with its layer, the crates allowed to depend on it (importableBy) and why, checked by `cargo xtask check` against every crate's declared dependencies. A new crate gets a layer here before it gets code; a new cross-layer dependency or vendor is a deliberate change to this file, made in the same commit as the code that needs it.",
   "layers": {
     "domain": {
       "description": "Entities and state machines. No I/O, no async, only small pure crates",
@@ -17,7 +17,7 @@
       "description": "Use cases and policies over domain and ports; never touches a vendor",
       "mayUse": ["domain", "ports"],
       "external": ["serde", "thiserror", "tracing"],
-      "devMayUse": ["adapter", "testkit"],
+      "devMayUse": ["adapter", "fake", "testkit"],
       "devExternal": ["proptest", "tokio"]
     },
     "contracts": {
@@ -30,6 +30,12 @@
       "description": "One port implemented over one vendor or system; adapters never depend on each other",
       "mayUse": ["domain", "ports"],
       "external": "*",
+      "devMayUse": ["testkit", "fake"]
+    },
+    "fake": {
+      "description": "In-memory fakes of every port: for tests anywhere, and for local runs of the bins",
+      "mayUse": ["domain", "ports"],
+      "external": [],
       "devMayUse": ["testkit"]
     },
     "testkit": {
@@ -44,7 +50,7 @@
     },
     "bin": {
       "description": "Composition roots: wire adapters into the application and serve it",
-      "mayUse": ["domain", "ports", "application", "contracts", "adapter", "telemetry"],
+      "mayUse": ["domain", "ports", "application", "contracts", "adapter", "fake", "telemetry"],
       "external": "*",
       "devMayUse": ["testkit"]
     },
@@ -75,7 +81,17 @@
     "weft-domain": "domain",
     "weft-ports": "ports",
     "weft-application": "application",
-    "weft-adapter-fakes": "adapter",
+    "weft-adapter-config-procfile": {
+      "layer": "adapter",
+      "importableBy": ["weft-application", "weft-agent", "weft-control-plane", "weft-features"],
+      "reason": "host config formats stay behind ConfigSource: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility)"
+    },
+    "weft-adapter-config-vercel": {
+      "layer": "adapter",
+      "importableBy": ["weft-application", "weft-agent", "weft-control-plane", "weft-features"],
+      "reason": "host config formats stay behind ConfigSource: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility)"
+    },
+    "weft-adapter-fakes": "fake",
     "weft-adapter-fs": "adapter",
     "weft-testkit": "testkit",
     "xtask": "tool"

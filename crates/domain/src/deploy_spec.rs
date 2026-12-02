@@ -1,0 +1,252 @@
+//! What to build and how to serve it, independent of where the configuration came from.
+//!
+//! Every host's config format (`vercel.json`, the Build Output API, a Procfile, later `netlify.toml`,
+//! `render.yaml`, `fly.toml`) is read by an adapter behind the `ConfigSource` port and becomes one of these.
+//! Nothing past that port ever sees a host-specific format (PRD, "Vercel config compatibility").
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+/// Which configuration a spec was read from, in precedence order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ConfigKind {
+    /// `.vercel/output`, produced by a build: it decides what is served.
+    BuildOutput,
+    Platform,
+    Vercel,
+    Procfile,
+    Dockerfile,
+    Detected,
+}
+
+impl ConfigKind {
+    /// Where this kind of configuration lives, as people would name it.
+    pub const fn file(self) -> &'static str {
+        match self {
+            Self::BuildOutput => ".vercel/output",
+            Self::Platform => "platform.json",
+            Self::Vercel => "vercel.json",
+            Self::Procfile => "Procfile",
+            Self::Dockerfile => "Dockerfile",
+            Self::Detected => "framework detection",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BuildSettings {
+    pub install_command: Option<String>,
+    pub build_command: Option<String>,
+    pub output_directory: Option<String>,
+    pub dev_command: Option<String>,
+    pub framework: Option<String>,
+    /// Runs before a revision takes traffic (migrations); a failure aborts the release.
+    pub release_command: Option<String>,
+    /// Build-time environment from the config file. Project environment variables take priority.
+    pub env: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceKind {
+    /// Receives HTTP traffic.
+    Web,
+    /// Runs in the background.
+    Worker,
+}
+
+/// A long-running process of the project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Service {
+    pub name: String,
+    pub command: String,
+    pub kind: ServiceKind,
+}
+
+/// A condition on a route, matched against the request (`has` and `missing` in `vercel.json`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RouteCondition {
+    /// `header`, `cookie`, `host` or `query`.
+    pub field: String,
+    pub key: Option<String>,
+    pub value: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Conditions {
+    pub has: Vec<RouteCondition>,
+    pub missing: Vec<RouteCondition>,
+}
+
+/// Serve `destination` for requests matching `source`; the URL in the browser does not change. Rewrites
+/// apply after the filesystem: a file that exists is served as it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rewrite {
+    pub source: String,
+    pub destination: String,
+    pub when: Conditions,
+}
+
+/// Send the browser to `destination` with `status` (301, 302, 303, 307 or 308). Redirects apply before the
+/// filesystem and before rewrites.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Redirect {
+    pub source: String,
+    pub destination: String,
+    pub status: u16,
+    pub when: Conditions,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeaderRule {
+    pub source: String,
+    pub headers: Vec<(String, String)>,
+    pub when: Conditions,
+}
+
+/// A schedule that calls `path` with an HTTP GET, as Vercel's crons do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cron {
+    pub path: String,
+    pub schedule: String,
+}
+
+/// Settings for the functions whose files match `pattern`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FunctionRule {
+    pub pattern: String,
+    pub timeout: Option<Duration>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImageSettings {
+    pub sizes: Vec<u32>,
+    pub formats: Vec<String>,
+    /// Hosts whose images may be optimised.
+    pub remote_hosts: Vec<String>,
+    pub minimum_cache_ttl: Option<Duration>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UrlStyle {
+    /// Serve `/about` for `/about.html`, and redirect the `.html` form.
+    pub clean_urls: bool,
+    /// `Some(true)` adds a trailing slash, `Some(false)` removes it, `None` leaves URLs alone.
+    pub trailing_slash: Option<bool>,
+}
+
+/// Which branches deploy.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BranchRules {
+    /// Exits 0 to skip a build, as `ignoreCommand` does.
+    pub ignore_command: Option<String>,
+    /// `false` turns deployments off for every branch.
+    pub deployments_enabled: bool,
+    /// Per-branch overrides, by branch name or glob.
+    pub per_branch: BTreeMap<String, bool>,
+}
+
+/// Something in the config that Weft did not apply. The deploy continues and its summary lists these.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigWarning {
+    /// The file it came from: `vercel.json`.
+    pub file: String,
+    /// The key or line: `regions`, `functions.api/*.js.memory`.
+    pub key: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeploySpec {
+    pub source: ConfigKind,
+    pub build: BuildSettings,
+    pub services: Vec<Service>,
+    /// In the order they are tried; the first match wins.
+    pub redirects: Vec<Redirect>,
+    /// In the order they are tried; the first match wins.
+    pub rewrites: Vec<Rewrite>,
+    pub headers: Vec<HeaderRule>,
+    pub url_style: UrlStyle,
+    pub crons: Vec<Cron>,
+    pub functions: Vec<FunctionRule>,
+    pub images: Option<ImageSettings>,
+    pub branches: BranchRules,
+    pub warnings: Vec<ConfigWarning>,
+}
+
+impl DeploySpec {
+    /// A spec with nothing set: every field at its default, deployments on.
+    pub fn empty(source: ConfigKind) -> Self {
+        Self {
+            source,
+            build: BuildSettings::default(),
+            services: Vec::new(),
+            redirects: Vec::new(),
+            rewrites: Vec::new(),
+            headers: Vec::new(),
+            url_style: UrlStyle::default(),
+            crons: Vec::new(),
+            functions: Vec::new(),
+            images: None,
+            branches: BranchRules { deployments_enabled: true, ..BranchRules::default() },
+            warnings: Vec::new(),
+        }
+    }
+
+    pub fn warn(&mut self, file: &str, key: &str, message: &str) {
+        self.warnings.push(ConfigWarning {
+            file: file.to_owned(),
+            key: key.to_owned(),
+            message: message.to_owned(),
+        });
+    }
+
+    /// Whether a push to `branch` deploys: a per-branch rule wins over the global switch.
+    pub fn deploys_branch(&self, branch: &str) -> bool {
+        self.branches
+            .per_branch
+            .iter()
+            .find(|(pattern, _)| glob_matches(pattern, branch))
+            .map_or(self.branches.deployments_enabled, |(_, enabled)| *enabled)
+    }
+}
+
+/// `*` matches any run of characters except `/`; `**` matches across `/`. Everything else is literal.
+pub fn glob_matches(pattern: &str, text: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == text,
+        Some((prefix, rest)) => {
+            let Some(text) = text.strip_prefix(prefix) else { return false };
+            let (crosses, rest) = rest.strip_prefix('*').map_or((false, rest), |r| (true, r));
+            text.char_indices()
+                .map(|(i, _)| i)
+                .chain(std::iter::once(text.len()))
+                .take_while(|&i| crosses || !text.get(..i).is_some_and(|skipped| skipped.contains('/')))
+                .any(|i| text.get(i..).is_some_and(|tail| glob_matches(rest, tail)))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_branch_globs_the_way_people_write_them() {
+        assert!(glob_matches("main", "main"));
+        assert!(glob_matches("feature/*", "feature/login"));
+        assert!(!glob_matches("feature/*", "feature/a/b"));
+        assert!(glob_matches("feature/**", "feature/a/b"));
+        assert!(glob_matches("*-preview", "docs-preview"));
+        assert!(!glob_matches("release-*", "main"));
+    }
+
+    #[test]
+    fn deploys_every_branch_unless_told_otherwise() {
+        let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+        assert!(spec.deploys_branch("anything"));
+        spec.branches.deployments_enabled = false;
+        spec.branches.per_branch.insert("main".to_owned(), true);
+        assert!(spec.deploys_branch("main"));
+        assert!(!spec.deploys_branch("feature/x"));
+    }
+}

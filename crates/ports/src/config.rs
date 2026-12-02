@@ -1,0 +1,30 @@
+//! Reading a repository's deploy configuration, whatever host it was written for.
+
+use weft_domain::{ConfigKind, DeploySpec};
+
+/// Files of one checked-out commit. Paths are relative to the repository root, with `/`.
+pub trait RepoFiles {
+    /// The file's bytes, or `None` if there is no such file.
+    fn read(&self, path: &str) -> Option<Vec<u8>>;
+
+    /// Whether `path` is an existing file or directory.
+    fn exists(&self, path: &str) -> bool;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ConfigError {
+    /// The file is there but cannot be used: the deploy stops and says why, as the original host would.
+    #[error("{file}: {message}")]
+    Invalid { file: String, message: String },
+}
+
+/// One host's config format, read into a `DeploySpec`.
+///
+/// - `load` returns `Ok(None)` when the repository has no config of this kind.
+/// - It never ignores a key silently: anything not applied becomes a `ConfigWarning` naming the key.
+/// - A file that is present but malformed is an error that names the file.
+pub trait ConfigSource {
+    fn kind(&self) -> ConfigKind;
+
+    fn load(&self, files: &dyn RepoFiles) -> Result<Option<DeploySpec>, ConfigError>;
+}

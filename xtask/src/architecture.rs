@@ -34,11 +34,20 @@ impl Allow {
     }
 }
 
+/// A crate closed to all but the crates it names.
+#[derive(Debug)]
+struct Closed {
+    importable_by: Vec<String>,
+    reason: String,
+}
+
 #[derive(Debug)]
 pub(crate) struct Architecture {
     layers: BTreeMap<String, Layer>,
     vendors: Vec<String>,
     crates: BTreeMap<String, String>,
+    /// Crates only some crates may depend on, with the reason.
+    closed: BTreeMap<String, Closed>,
 }
 
 impl Architecture {
@@ -54,17 +63,27 @@ impl Architecture {
             .iter()
             .map(|(name, layer)| Ok((name.clone(), parse_layer(name, layer)?)))
             .collect::<Result<BTreeMap<_, _>>>()?;
-        let crates = field(json, "crates")
-            .as_object()
-            .ok_or("architecture.json: `crates` must be an object")?
-            .iter()
-            .map(|(name, layer)| {
-                let layer =
-                    layer.as_str().ok_or_else(|| format!("architecture.json: {name} needs a layer"))?;
-                Ok((name.clone(), layer.to_owned()))
-            })
-            .collect::<Result<BTreeMap<_, _>>>()?;
-        Ok(Self { layers, vendors: strings(field(json, "vendors")), crates })
+        let entries =
+            field(json, "crates").as_object().ok_or("architecture.json: `crates` must be an object")?;
+        let mut crates = BTreeMap::new();
+        let mut closed = BTreeMap::new();
+        for (name, entry) in entries {
+            // A crate is `"name": "layer"`, or `"name": {"layer": ..., "importableBy": [...], "reason": ...}`.
+            let layer = entry
+                .as_str()
+                .or_else(|| field(entry, "layer").as_str())
+                .ok_or_else(|| format!("architecture.json: {name} needs a layer"))?;
+            crates.insert(name.clone(), layer.to_owned());
+            if entry.is_object() {
+                let reason =
+                    field(entry, "reason").as_str().unwrap_or("closed in architecture.json").to_owned();
+                closed.insert(
+                    name.clone(),
+                    Closed { importable_by: strings(field(entry, "importableBy")), reason },
+                );
+            }
+        }
+        Ok(Self { layers, vendors: strings(field(json, "vendors")), crates, closed })
     }
 
     pub(crate) fn layer_of(&self, crate_name: &str) -> Option<&str> {
@@ -96,6 +115,19 @@ impl Architecture {
     }
 
     fn check_package(&self, package: &Package, layer_name: &str, layer: &Layer, found: &mut Vec<String>) {
+        for dep in package.dependencies.iter().filter(|d| d.is_path) {
+            if let Some(closed) = self.closed.get(&dep.name)
+                && !closed.importable_by.contains(&package.name)
+            {
+                found.push(format!(
+                    "{} may not depend on {}: only {} may ({})",
+                    package.name,
+                    dep.name,
+                    list(&closed.importable_by),
+                    closed.reason
+                ));
+            }
+        }
         for dep in &package.dependencies {
             let dev = dep.kind == DepKind::Dev;
             if dep.is_path {

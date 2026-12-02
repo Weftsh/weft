@@ -1,0 +1,113 @@
+//! `rewrites`, `redirects` and `headers`.
+
+use serde_json::Value;
+use weft_domain::{Conditions, HeaderRule, Redirect, Rewrite, RouteCondition};
+use weft_ports::ConfigError;
+
+use crate::json::{array, boolean, invalid, number, object, required_string};
+
+pub(crate) fn rewrites(value: &Value) -> Result<Vec<Rewrite>, ConfigError> {
+    array("rewrites", value)?
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let key = format!("rewrites[{i}]");
+            let rule = object(&key, item)?;
+            Ok(Rewrite {
+                source: required_string(&format!("{key}.source"), rule.get("source"))?,
+                destination: required_string(&format!("{key}.destination"), rule.get("destination"))?,
+                when: conditions(&key, rule.get("has"), rule.get("missing"))?,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn redirects(value: &Value) -> Result<Vec<Redirect>, ConfigError> {
+    array("redirects", value)?
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let key = format!("redirects[{i}]");
+            let rule = object(&key, item)?;
+            Ok(Redirect {
+                source: required_string(&format!("{key}.source"), rule.get("source"))?,
+                destination: required_string(&format!("{key}.destination"), rule.get("destination"))?,
+                status: status(&key, rule.get("permanent"), rule.get("statusCode"))?,
+                when: conditions(&key, rule.get("has"), rule.get("missing"))?,
+            })
+        })
+        .collect()
+}
+
+/// `statusCode` wins; otherwise `permanent` (default true) means 308 and `false` means 307, as on Vercel.
+fn status(key: &str, permanent: Option<&Value>, code: Option<&Value>) -> Result<u16, ConfigError> {
+    if let Some(code) = code {
+        let code = number(&format!("{key}.statusCode"), code)?;
+        return match code {
+            301 | 302 | 303 | 307 | 308 => Ok(u16::try_from(code).unwrap_or(308)),
+            _ => Err(invalid(&format!("{key}.statusCode"), "must be 301, 302, 303, 307 or 308")),
+        };
+    }
+    let permanent = permanent.map(|p| boolean(&format!("{key}.permanent"), p)).transpose()?.unwrap_or(true);
+    Ok(if permanent { 308 } else { 307 })
+}
+
+pub(crate) fn headers(value: &Value) -> Result<Vec<HeaderRule>, ConfigError> {
+    array("headers", value)?
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let key = format!("headers[{i}]");
+            let rule = object(&key, item)?;
+            let list = rule.get("headers").ok_or_else(|| invalid(&key, "needs a `headers` list"))?;
+            let headers = array(&format!("{key}.headers"), list)?
+                .iter()
+                .enumerate()
+                .map(|(j, pair)| {
+                    let at = format!("{key}.headers[{j}]");
+                    let pair = object(&at, pair)?;
+                    Ok((
+                        required_string(&format!("{at}.key"), pair.get("key"))?,
+                        required_string(&format!("{at}.value"), pair.get("value"))?,
+                    ))
+                })
+                .collect::<Result<_, ConfigError>>()?;
+            Ok(HeaderRule {
+                source: required_string(&format!("{key}.source"), rule.get("source"))?,
+                headers,
+                when: conditions(&key, rule.get("has"), rule.get("missing"))?,
+            })
+        })
+        .collect()
+}
+
+fn conditions(key: &str, has: Option<&Value>, missing: Option<&Value>) -> Result<Conditions, ConfigError> {
+    Ok(Conditions {
+        has: has.map(|v| condition_list(&format!("{key}.has"), v)).transpose()?.unwrap_or_default(),
+        missing: missing
+            .map(|v| condition_list(&format!("{key}.missing"), v))
+            .transpose()?
+            .unwrap_or_default(),
+    })
+}
+
+fn condition_list(key: &str, value: &Value) -> Result<Vec<RouteCondition>, ConfigError> {
+    array(key, value)?
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let at = format!("{key}[{i}]");
+            let condition = object(&at, item)?;
+            let field = required_string(&format!("{at}.type"), condition.get("type"))?;
+            if !matches!(field.as_str(), "header" | "cookie" | "host" | "query") {
+                return Err(invalid(&format!("{at}.type"), "must be header, cookie, host or query"));
+            }
+            let optional = |name: &str| condition.get(name).and_then(Value::as_str).map(str::to_owned);
+            let key_name = optional("key");
+            if field != "host" && key_name.is_none() {
+                return Err(invalid(&format!("{at}.key"), "is required for this type"));
+            }
+            Ok(RouteCondition { field, key: key_name, value: optional("value") })
+        })
+        .collect()
+}

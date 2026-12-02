@@ -15,7 +15,8 @@ fn architecture() -> Architecture {
         "vendors": ["aws-sdk-s3"],
         "crates": {
             "domain": "domain", "app": "application", "s3": "adapter", "fakes": "adapter",
-            "server": "bin", "billing": "ee"
+            "server": "bin", "billing": "ee",
+            "config-vercel": { "layer": "adapter", "importableBy": ["app"], "reason": "hosts stay behind ConfigSource" }
         }
     });
     Architecture::from_json(&json).unwrap()
@@ -38,7 +39,7 @@ fn package(name: &str, deps: &[(&str, DepKind, bool)]) -> Package {
 }
 
 fn members(extra: Vec<Package>) -> Vec<Package> {
-    let mut all: Vec<Package> = ["domain", "app", "s3", "fakes", "server", "billing"]
+    let mut all: Vec<Package> = ["domain", "app", "s3", "fakes", "server", "billing", "config-vercel"]
         .iter()
         .filter(|name| !extra.iter().any(|p| &p.name == *name))
         .map(|name| package(name, &[]))
@@ -98,4 +99,18 @@ fn refuses_a_crate_with_no_declared_layer() {
 fn allows_dev_only_layers_for_tests_but_not_for_code() {
     let workspace = members(vec![package("app", &[("fakes", DepKind::Normal, true)])]);
     assert_eq!(architecture().violations(&workspace).len(), 1);
+}
+
+#[test]
+fn keeps_a_closed_crate_out_of_everything_it_does_not_name() {
+    let workspace = members(vec![
+        package("server", &[("config-vercel", DepKind::Normal, true)]),
+        package("app", &[("config-vercel", DepKind::Dev, true), ("fakes", DepKind::Dev, true)]),
+    ]);
+    let found = architecture().violations(&workspace);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        found[0],
+        "server may not depend on config-vercel: only app may (hosts stay behind ConfigSource)"
+    );
 }

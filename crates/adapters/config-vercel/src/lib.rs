@@ -1,0 +1,73 @@
+//! `vercel.json`, read key by key into a `DeploySpec` (PRD, "Vercel config compatibility").
+//!
+//! A repo that deploys on Vercel should deploy on Weft with no edits. Every key below is honoured as Vercel
+//! documents it; keys Weft does not apply become warnings that name them, and the deploy continues. A key
+//! that is present but malformed stops the deploy with the key's path, as Vercel's validation would.
+
+mod json;
+mod routes;
+mod settings;
+
+use serde_json::Value;
+use weft_domain::{ConfigKind, DeploySpec};
+use weft_ports::{ConfigError, ConfigSource, RepoFiles};
+
+use crate::json::{FILE, boolean, invalid, string};
+
+/// The `vercel.json` adapter.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct VercelJson;
+
+impl ConfigSource for VercelJson {
+    fn kind(&self) -> ConfigKind {
+        ConfigKind::Vercel
+    }
+
+    fn load(&self, files: &dyn RepoFiles) -> Result<Option<DeploySpec>, ConfigError> {
+        let Some(bytes) = files.read(FILE) else { return Ok(None) };
+        let document: Value = serde_json::from_slice(&bytes).map_err(|error| ConfigError::Invalid {
+            file: FILE.to_owned(),
+            message: format!("is not valid JSON: {error}"),
+        })?;
+        let keys = document.as_object().ok_or_else(|| invalid("(top level)", "must be an object"))?;
+        let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+        for (key, value) in keys {
+            apply(&mut spec, key, value)?;
+        }
+        Ok(Some(spec))
+    }
+}
+
+fn apply(spec: &mut DeploySpec, key: &str, value: &Value) -> Result<(), ConfigError> {
+    let build = &mut spec.build;
+    match key {
+        "buildCommand" => build.build_command = string(key, value)?,
+        "installCommand" => build.install_command = string(key, value)?,
+        "outputDirectory" => build.output_directory = string(key, value)?,
+        "devCommand" => build.dev_command = string(key, value)?,
+        "framework" => build.framework = string(key, value)?,
+        "rewrites" => spec.rewrites = routes::rewrites(value)?,
+        "redirects" => spec.redirects = routes::redirects(value)?,
+        "headers" => spec.headers = routes::headers(value)?,
+        "cleanUrls" => spec.url_style.clean_urls = boolean(key, value)?,
+        "trailingSlash" => spec.url_style.trailing_slash = Some(boolean(key, value)?),
+        "crons" => spec.crons = settings::crons(value)?,
+        "functions" => settings::functions(spec, value)?,
+        "images" => settings::images(spec, value)?,
+        "git" => settings::git(spec, value)?,
+        "ignoreCommand" => spec.branches.ignore_command = string(key, value)?,
+        "build" => settings::build(spec, value)?,
+        "env" => settings::env(spec, value)?,
+        "regions" | "functionFailoverRegions" => {
+            spec.warn(FILE, key, "ignored: autoscaling decides placement");
+        }
+        // Editor metadata: carries no deploy behaviour.
+        "$schema" => {}
+        _ => spec.warn(FILE, key, "not supported by Weft; ignored"),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

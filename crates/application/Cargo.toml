@@ -1,6 +1,6 @@
 [package]
 name = "weft-application"
-description = "Use cases over the domain and ports: creating and reading projects, checking storage credentials"
+description = "Use cases over the domain and ports: projects, which deploy configuration wins, checking storage credentials"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,6 +16,8 @@ weft-domain.workspace = true
 weft-ports.workspace = true
 
 [dev-dependencies]
+weft-adapter-config-procfile.workspace = true
+weft-adapter-config-vercel.workspace = true
 weft-adapter-fakes.workspace = true
 weft-testkit.workspace = true
 

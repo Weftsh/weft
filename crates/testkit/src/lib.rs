@@ -2,6 +2,7 @@
 //! that hold everywhere else are lifted here, and only here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+pub mod config_source;
 pub mod object_store;
 pub mod project_store;
 mod run;
