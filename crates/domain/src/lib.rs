@@ -79,8 +79,8 @@ pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling
 pub use names::{BranchLabel, NameError, ProjectSlug};
 pub use never_served::never_served;
 pub use placement::{
-    Need, NoPlacement, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB, Placement, ServerCapacity, ServerLabel,
-    capacities, place,
+    LabelError, Need, NoPlacement, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB, Placement, ServerCapacity,
+    ServerLabel, capacities, place,
 };
 pub use preset::Preset;
 pub use project::{Project, RepoError, RepoRef, RootDirectory, RootDirectoryError};

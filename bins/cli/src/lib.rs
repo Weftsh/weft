@@ -3,6 +3,7 @@
 
 mod access;
 mod args;
+mod args_servers;
 mod client;
 mod clouds;
 mod credentials;
@@ -167,8 +168,7 @@ fn execute(
         Command::Access(command) => access::execute(&client, command),
         Command::Clouds(command) => clouds::execute(&client, command, env, input),
         Command::Activity => client.get("/v1/activity").map(Done::Activity),
-        Command::Servers(ServersCommand::Create { provider }) => clouds::create(&client, &provider),
-        Command::Servers(ServersCommand::Destroy { id }) => clouds::destroy(&client, &id),
+        Command::Servers(command) => execute_servers(&client, command),
         Command::Share { project, branch, days } => access::share(&client, &project, branch, days),
         Command::Members(MembersCommand::Add { login }) => {
             client.post("/v1/members", &AddMember { login }).map(Done::MemberAdded)
@@ -215,18 +215,6 @@ fn execute(
                 format!("/v1/projects/{}/deployments/{}/promote", segment(&project), segment(&deployment));
             client.post(&path, &serde_json::json!({})).map(|d| Done::Live(project, d))
         }
-        Command::Servers(ServersCommand::List) => {
-            client.get("/v1/servers").map(|s| Done::Servers(s, now_millis()))
-        }
-        Command::Servers(ServersCommand::Connect { host, user, port }) => {
-            client.post("/v1/servers", &ConnectServer { host, user, port }).map(Done::ServerConnected)
-        }
-        Command::Servers(ServersCommand::InstallScript { id }) => {
-            client.get(&format!("/v1/servers/{}/install-script", segment(&id))).map(Done::InstallScript)
-        }
-        Command::Servers(ServersCommand::Install { id }) => client
-            .post(&format!("/v1/servers/{}/install", segment(&id)), &serde_json::json!({}))
-            .map(Done::Installed),
         Command::Mcp => Err(ApiError::new(ErrorCode::Internal, "`weft mcp` is served by run")),
         Command::Rollback { project } => client
             .post(&format!("/v1/projects/{}/rollback", segment(&project)), &serde_json::json!({}))
@@ -274,6 +262,27 @@ fn follow_logs(
         }
         after = Some(view.next);
         std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
+/// `weft servers`: the servers apps run on.
+fn execute_servers(client: &Client, command: ServersCommand) -> Result<Done, ApiError> {
+    match command {
+        ServersCommand::List => client.get("/v1/servers").map(|s| Done::Servers(s, now_millis())),
+        ServersCommand::Connect { host, user, port } => {
+            client.post("/v1/servers", &ConnectServer { host, user, port }).map(Done::ServerConnected)
+        }
+        ServersCommand::InstallScript { id } => {
+            client.get(&format!("/v1/servers/{}/install-script", segment(&id))).map(Done::InstallScript)
+        }
+        ServersCommand::Install { id } => client
+            .post(&format!("/v1/servers/{}/install", segment(&id)), &serde_json::json!({}))
+            .map(Done::Installed),
+        ServersCommand::Create { provider } => clouds::create(client, &provider),
+        ServersCommand::Destroy { id } => clouds::destroy(client, &id),
+        ServersCommand::Label { id, labels } => client
+            .put(&format!("/v1/servers/{}/labels", segment(&id)), &weft_contracts::LabelServer { labels })
+            .map(|server| Done::Servers(vec![server], now_millis())),
     }
 }
 

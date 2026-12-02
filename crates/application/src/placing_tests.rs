@@ -108,6 +108,13 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     async fn retire(&self, s: &ServerId) -> Result<bool, ServerStoreError> {
         self.0.retire(s).await
     }
+    async fn label(
+        &self,
+        s: &ServerId,
+        l: std::collections::BTreeSet<weft_domain::ServerLabel>,
+    ) -> Result<bool, ServerStoreError> {
+        self.0.label(s, l).await
+    }
     async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {
         Ok(Vec::new())
     }

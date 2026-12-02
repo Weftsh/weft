@@ -33,13 +33,15 @@ of servers that apps are placed on. When is an app placed, where, and what follo
   `WEFT_MEMORY_MB` to offer apps less than the whole server); `weft servers list` shows each server's memory,
   what its apps set aside, and the apps placed on it. A server that cannot tell its memory is taken to have
   room, and apps spread over such servers by what is placed on them.
-- **Every server carries every label** (`prod`, `preview`, `build`) until a team can set them, so one server
-  does everything, as before.
+- **Labels say what a server takes**: production apps go only on `prod` servers, previews only on `preview`
+  ones (`build` is read once builds can run apart from the app). A server takes every label until the team
+  sets them with `weft servers label <id> prod,preview`, so one server does everything, as before; only those
+  three are labels, so a typo is refused rather than leaving apps nowhere to go. Labels change where new apps
+  go, never where placed ones are.
 
 ## What this leaves for later
 
-- Setting labels (`weft servers label`), and builds on a `build` server whose output the serving server takes
-  from the bucket.
+- Builds on a `build` server whose output the serving server takes from the bucket.
 - Moving an app: the autoscaler's drain, which rebuilds or restores it on another server. A placement is never
   changed by a race between agents; it changes only by a move, which gets its own model.
 - What an app really needs (its cgroup limit), reported after its build, in place of the defaults; a static

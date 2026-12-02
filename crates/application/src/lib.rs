@@ -45,5 +45,5 @@ pub use processes::{
 pub use projects::{NewProject, ProjectError, Projects};
 pub use server_build::{BuildOutcome, BuildRequest, BuildTools, run_build};
 pub use server_install::{FACTS_COMMAND, Install, InstallError, Installed, Release, read_facts};
-pub use servers::Servers;
+pub use servers::{LabelServerError, Servers};
 pub use storage_check::{StorageCheckError, check_storage};

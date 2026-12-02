@@ -70,6 +70,16 @@ pub struct ServerView {
     /// The apps placed on it: `shop`, or `shop previews`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apps: Vec<String>,
+    /// What it takes: `prod`, `preview`, `build`. Absent for a server whose agent has not called in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+}
+
+/// `servers.label`'s input.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LabelServer {
+    /// `prod`, `preview` or `build`, comma separated.
+    pub labels: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

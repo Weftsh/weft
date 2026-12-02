@@ -2,7 +2,9 @@
 
 use std::future::Future;
 
-use weft_domain::{Placement, ServerConnection, ServerId, ServerRecord, Standing, Timestamp};
+use std::collections::BTreeSet;
+
+use weft_domain::{Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, Timestamp};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ServerStoreError {
@@ -27,6 +29,8 @@ pub enum ServerStoreError {
 ///   server from one standing to another only if it stands as `from` and, with `keep_one_active`, another
 ///   server stays active; `retire` moves a draining server on which no app is placed to retired. Each says
 ///   whether it did. An agent's call (`seen`) never changes a server's standing.
+/// - `label` sets what a server takes (a new server takes everything), and says whether there was such a
+///   server; an agent's call never changes its labels either.
 pub trait ServerStore: Send + Sync {
     fn seen(
         &self,
@@ -70,6 +74,12 @@ pub trait ServerStore: Send + Sync {
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn retire(&self, server: &ServerId) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn label(
+        &self,
+        server: &ServerId,
+        labels: BTreeSet<ServerLabel>,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn placements(&self) -> impl Future<Output = Result<Vec<Placement>, ServerStoreError>> + Send;
 }

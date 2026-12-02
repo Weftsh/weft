@@ -3,6 +3,8 @@
 
 use clap::{Parser, Subcommand};
 
+pub use crate::args_servers::{CloudsCommand, ServersCommand};
+
 #[derive(Debug, Parser)]
 #[command(name = "weft", version, about = "Weft Deploy: Vercel simplicity on your own servers")]
 pub struct Cli {
@@ -151,36 +153,6 @@ pub enum MembersCommand {
 }
 
 #[derive(Debug, Subcommand)]
-pub enum CloudsCommand {
-    /// Connect an account: the token comes from the provider's own variable (DIGITALOCEAN_TOKEN, HCLOUD_TOKEN,
-    /// VULTR_API_KEY) or is piped in, never a flag
-    Connect {
-        /// digitalocean, hetzner or vultr
-        provider: String,
-        /// Where to create servers, as the provider names it (fra1, nbg1, ams)
-        #[arg(long)]
-        region: String,
-        /// The most servers Weft may run in the account
-        #[arg(long)]
-        max_servers: String,
-    },
-    /// List the connected accounts and the servers Weft made in each
-    List,
-    /// Forget an account's token, once Weft runs no servers in it
-    Disconnect {
-        /// digitalocean, hetzner or vultr
-        provider: String,
-    },
-    /// Set how the autoscaler treats an account: on, dry-run (only says what it would do) or off
-    Scaling {
-        /// digitalocean, hetzner or vultr
-        provider: String,
-        /// on, dry-run or off
-        mode: String,
-    },
-}
-
-#[derive(Debug, Subcommand)]
 pub enum AccessCommand {
     /// Show who may open a project's previews, and whether production asks for sign-in too
     Show {
@@ -290,43 +262,6 @@ pub enum EnvCommand {
         /// production or preview
         #[arg(long, default_value = "production")]
         environment: String,
-    },
-}
-
-#[derive(Debug, Subcommand)]
-pub enum ServersCommand {
-    /// List the servers whose agents have connected, and whether each is online
-    List,
-    /// Connect a server over SSH: Weft makes it a key of its own and says how to add it
-    Connect {
-        /// The server's host name or IP address
-        host: String,
-        /// The user to connect as [default: root]
-        #[arg(long)]
-        user: Option<String>,
-        /// The SSH port [default: 22]
-        #[arg(long)]
-        port: Option<String>,
-    },
-    /// Print the script that installs Weft on a connected server, to pipe into a root shell there
-    InstallScript {
-        /// The server's id, from `weft servers connect`
-        id: String,
-    },
-    /// Install Weft on a connected server over SSH: check it first, then install the agent and router
-    Install {
-        /// The server's id, from `weft servers connect`
-        id: String,
-    },
-    /// Create a server in a connected cloud account; it installs Weft on its first boot
-    Create {
-        /// digitalocean, hetzner or vultr
-        provider: String,
-    },
-    /// Destroy a server Weft created in a cloud account
-    Destroy {
-        /// The server's id, from `weft servers list`
-        id: String,
     },
 }
 

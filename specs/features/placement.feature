@@ -1,7 +1,8 @@
 Feature: Apps are placed on servers
   One app runs on one server: a project's production is one app, its previews another. Weft places each app
   on the server with the most free memory when it is first built, builds and serves it only there from then
-  on, and shows which server holds what. A team adds servers; it never says where an app goes.
+  on, and shows which server holds what. A team adds servers, and may say what each takes (prod, preview,
+  build); it never says where an app goes.
 
   Background:
     Given the control plane is running
@@ -41,3 +42,22 @@ Feature: Apps are placed on servers
     And srv_big asks for work
     Then srv_big is given the build of shop
     And `weft servers list` shows "shop previews" on srv_big
+
+  Scenario: A server labelled for previews takes no production app
+    Given a server with 2048 MB is connected
+    And the server took its next job
+    And another server, srv_big, with 65536 MB calls in
+    And I ran `weft servers label srv_big preview`
+    When I run `weft deploy shop`
+    And srv_big asks for work
+    And the server takes its next job
+    Then srv_big is given nothing
+    And the server built it and reported back
+    And `weft servers list` shows "shop" on srv_1
+
+  Scenario: A label placement does not read is refused
+    Given a server with 2048 MB is connected
+    And the server took its next job
+    When I run `weft servers label srv_1 gpu`
+    Then the command fails with exit code 3
+    And it says "`gpu` is not a server label"

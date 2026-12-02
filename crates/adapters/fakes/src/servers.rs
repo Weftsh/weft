@@ -1,8 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{
-    EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerRecord, Standing, Timestamp,
+    EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing,
+    Timestamp,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
@@ -36,6 +37,7 @@ impl ServerStore for MemoryServers {
             last_seen: now,
             memory_mb,
             standing: Standing::Active,
+            labels: ServerLabel::every(),
         });
         record.agent_version = agent_version.to_owned();
         record.last_seen = now;
@@ -95,6 +97,17 @@ impl ServerStore for MemoryServers {
             return Ok(false);
         }
         record.standing = to;
+        Ok(true)
+    }
+
+    async fn label(
+        &self,
+        server: &ServerId,
+        labels: BTreeSet<ServerLabel>,
+    ) -> Result<bool, ServerStoreError> {
+        let mut servers = lock(&self.0);
+        let Some(record) = servers.get_mut(server) else { return Ok(false) };
+        record.labels = labels;
         Ok(true)
     }
 

@@ -6,8 +6,10 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use weft_application::{InstallSettings, Release, install_script};
-use weft_contracts::{ConnectServer, ErrorCode, InstallScript, ServerConnected, ServerInstalled, ServerView};
+use weft_application::{InstallSettings, LabelServerError, Release, install_script};
+use weft_contracts::{
+    ConnectServer, ErrorCode, InstallScript, LabelServer, ServerConnected, ServerInstalled, ServerView,
+};
 use weft_domain::{Connection, EnvTarget, ServerId, Standing};
 use weft_ports::{ProjectStore, ServerStore};
 
@@ -62,6 +64,7 @@ pub(super) async fn list<S: Stores>(
             memory_mb: record.memory_mb,
             reserved_mb: placed.get(&record.id).map_or(0, |(_, mb)| *mb),
             apps: placed.get(&record.id).map(|(apps, _)| apps.clone()).unwrap_or_default(),
+            labels: record.labels.iter().map(|l| l.as_str().to_owned()).collect(),
         })
         .collect();
     views.extend(connections.iter().filter(|c| servers.iter().all(|(r, _)| r.id != c.id)).map(|c| {
@@ -75,6 +78,7 @@ pub(super) async fn list<S: Stores>(
             memory_mb: None,
             reserved_mb: 0,
             apps: Vec::new(),
+            labels: Vec::new(),
         }
     }));
     // Servers made in a cloud account are installing themselves until their agent calls.
@@ -91,6 +95,7 @@ pub(super) async fn list<S: Stores>(
         memory_mb: None,
         reserved_mb: 0,
         apps: Vec::new(),
+        labels: Vec::new(),
     }));
     views.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(Json(views))
@@ -172,4 +177,27 @@ pub(super) async fn install<S: Stores>(
         warnings: installed.check.warnings,
         log: installed.log,
     }))
+}
+
+/// Sets what a server takes, and shows it as `weft servers list` would.
+pub(super) async fn label<S: Stores>(
+    State(state): State<AppState<S>>,
+    Path(id): Path<String>,
+    body: Result<Json<LabelServer>, JsonRejection>,
+) -> Result<Json<ServerView>, Failure> {
+    let Json(input) = body?;
+    state.servers().label(&id, &input.labels).await.map_err(|error| {
+        let code = match &error {
+            LabelServerError::Label(_) => ErrorCode::InvalidInput,
+            LabelServerError::NoSuchServer(_) => ErrorCode::NotFound,
+            LabelServerError::Unavailable(_) => ErrorCode::Unavailable,
+        };
+        Failure::new(code, error.to_string())
+    })?;
+    let Json(views) = list(State(state)).await?;
+    views
+        .into_iter()
+        .find(|view| view.id == id)
+        .map(Json)
+        .ok_or_else(|| Failure::new(ErrorCode::NotFound, format!("no server {id}")))
 }

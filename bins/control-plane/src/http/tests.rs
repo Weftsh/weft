@@ -344,6 +344,6 @@ async fn lists_the_servers_whose_agents_called() {
     assert_eq!(
         servers,
         json!([{"id": "srv_1", "agent_version": "0.3.0", "status": "online", "first_seen": 1000, "last_seen": 1000,
-            "memory_mb": 3936, "reserved_mb": 0}])
+            "memory_mb": 3936, "reserved_mb": 0, "labels": ["build", "preview", "prod"]}])
     );
 }

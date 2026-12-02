@@ -2,7 +2,10 @@
 
 use std::time::Duration;
 
+use std::collections::BTreeSet;
+
 use crate::ids::ServerId;
+use crate::placement::ServerLabel;
 use crate::time::Timestamp;
 
 /// A server whose agent has not called for this long counts as offline. Agents call every few seconds.
@@ -19,6 +22,8 @@ pub struct ServerRecord {
     pub memory_mb: Option<u64>,
     /// Whether apps may be placed on it (decision 0025). Its agent's calls never change this.
     pub standing: Standing,
+    /// What it takes: `prod`, `preview`, `build`. Every one until the team says otherwise.
+    pub labels: BTreeSet<ServerLabel>,
 }
 
 /// Where a server stands in the pool, as the autoscaler (or a person removing it) leaves it.
@@ -73,6 +78,7 @@ mod tests {
             last_seen: Timestamp::from_millis(10_000),
             memory_mb: None,
             standing: Standing::Active,
+            labels: ServerLabel::every(),
         };
         assert_eq!(record.connection(Timestamp::from_millis(69_999)), Connection::Online);
         assert_eq!(record.connection(Timestamp::from_millis(70_000)), Connection::Offline);

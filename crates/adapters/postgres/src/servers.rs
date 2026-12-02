@@ -1,4 +1,8 @@
-use weft_domain::{Placement, ServerConnection, ServerId, ServerRecord, SshTarget, Standing, Timestamp};
+use std::collections::BTreeSet;
+
+use weft_domain::{
+    Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, SshTarget, Standing, Timestamp,
+};
 use weft_ports::{ServerStore, ServerStoreError};
 
 use crate::pool::megabytes;
@@ -14,6 +18,9 @@ macro_rules! connection_columns {
         "id, host, ssh_user, port, public_key, sealed_key, host_key, created_at"
     };
 }
+
+/// A server as `list` reads it: id, agent version, first and last call, memory, standing, labels.
+type ServerRow = (String, String, i64, i64, Option<i64>, String, Option<String>);
 
 type ConnectionRow = (String, String, String, i32, String, Vec<u8>, Option<String>, i64);
 
@@ -55,14 +62,19 @@ impl ServerStore for PgStores {
     }
 
     async fn list(&self) -> Result<Vec<ServerRecord>, ServerStoreError> {
-        let rows: Vec<(String, String, i64, i64, Option<i64>, String)> = sqlx::query_as(
-            "SELECT id, agent_version, first_seen, last_seen, memory_mb, standing FROM servers ORDER BY id",
+        let rows: Vec<ServerRow> = sqlx::query_as(
+            "SELECT id, agent_version, first_seen, last_seen, memory_mb, standing, labels FROM servers ORDER BY id",
         )
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
         rows.into_iter()
-            .map(|(id, agent_version, first_seen, last_seen, memory_mb, standing)| {
+            .map(|(id, agent_version, first_seen, last_seen, memory_mb, standing, labels)| {
+                let labels = match labels {
+                    None => ServerLabel::every(),
+                    Some(text) => ServerLabel::parse_set(&text)
+                        .map_err(|e| unavailable(corrupt("servers", format!("labels: {e}"))))?,
+                };
                 let standing = Standing::parse(&standing)
                     .ok_or_else(|| unavailable(corrupt("servers", format!("standing {standing}"))))?;
                 Ok(ServerRecord {
@@ -72,6 +84,7 @@ impl ServerStore for PgStores {
                     last_seen: timestamp(last_seen),
                     memory_mb: memory_mb.and_then(|mb| u64::try_from(mb).ok()),
                     standing,
+                    labels,
                 })
             })
             .collect()
@@ -141,6 +154,21 @@ impl ServerStore for PgStores {
         keep_one_active: bool,
     ) -> Result<bool, ServerStoreError> {
         crate::pool::stand(self, server, from, to, keep_one_active).await
+    }
+
+    async fn label(
+        &self,
+        server: &ServerId,
+        labels: BTreeSet<ServerLabel>,
+    ) -> Result<bool, ServerStoreError> {
+        let text: Vec<&str> = labels.iter().map(ServerLabel::as_str).collect();
+        let changed = sqlx::query("UPDATE servers SET labels = $2 WHERE id = $1")
+            .bind(server.as_str())
+            .bind(text.join(","))
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(changed.rows_affected() > 0)
     }
 
     async fn retire(&self, server: &ServerId) -> Result<bool, ServerStoreError> {

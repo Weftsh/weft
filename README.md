@@ -63,7 +63,9 @@ Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` t
 With several servers, each app (a project's production, or its previews) is placed on the one with the most
 free memory when it is first built, and is built and served only there from then on (decision 0024).
 `weft servers list` shows each server's memory, what its apps set aside, and which apps it holds. Agents
-report their server's memory; `WEFT_MEMORY_MB` on an agent offers apps less than the whole server.
+report their server's memory; `WEFT_MEMORY_MB` on an agent offers apps less than the whole server. A server
+takes production apps, previews and builds until you say otherwise: `weft servers label srv_2 preview` keeps
+production off it.
 
 To let Weft create servers in your own cloud account instead (decision 0021):
 `HCLOUD_TOKEN=... weft clouds connect hetzner --region fsn1 --max-servers 3` (or `digitalocean` with

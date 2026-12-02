@@ -57,6 +57,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/servers/{id}/install-script", get(servers::install_script_of::<S>))
         .route("/v1/servers/{id}/install", post(servers::install::<S>))
         .route("/v1/servers/{id}", delete(clouds::destroy_server::<S>))
+        .route("/v1/servers/{id}/labels", put(servers::label::<S>))
         .route("/v1/clouds", get(clouds::list::<S>).post(clouds::connect::<S>))
         .route("/v1/clouds/{provider}", delete(clouds::disconnect::<S>))
         .route("/v1/clouds/{provider}/scaling", put(clouds::scaling::<S>))

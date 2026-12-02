@@ -34,11 +34,35 @@ impl ServerLabel {
         &self.0
     }
 
+    /// The labels placement reads: production apps go on `prod` servers, previews on `preview` ones, builds
+    /// (once they can run apart from the app) on `build` ones.
+    pub const KNOWN: [&'static str; 3] = ["prod", "preview", "build"];
+
     /// What a server carries until the team labels it: every role, so one server does everything.
     pub fn every() -> BTreeSet<Self> {
-        ["prod", "preview", "build"].into_iter().map(|label| Self(label.to_owned())).collect()
+        Self::KNOWN.into_iter().map(|label| Self(label.to_owned())).collect()
+    }
+
+    /// A team's labels for a server, comma or space separated: only the ones placement reads, and at least one.
+    pub fn parse_set(text: &str) -> Result<BTreeSet<Self>, LabelError> {
+        let names: Vec<&str> = text.split([',', ' ']).map(str::trim).filter(|s| !s.is_empty()).collect();
+        if names.is_empty() {
+            return Err(LabelError(text.to_owned()));
+        }
+        names
+            .into_iter()
+            .map(|name| {
+                let known = Self::KNOWN.contains(&name);
+                known.then(|| Self(name.to_owned())).ok_or_else(|| LabelError(name.to_owned()))
+            })
+            .collect()
     }
 }
+
+/// A label placement does not read.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("`{0}` is not a server label: a server takes prod, preview and build apps, or some of them")]
+pub struct LabelError(pub String);
 
 /// What the scheduler knows about a server when it places an app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,7 +115,7 @@ pub struct Placement {
 }
 
 /// What the scheduler knows of each server: online by its agent's last call (and only while it stands active:
-/// a draining or retired server takes no new apps), every label (until a team can set them), the memory its
+/// a draining or retired server takes no new apps), its labels, the memory its
 /// agent reported, and what the apps placed on it set aside. `asking` is the server calling now: it is
 /// online, and counted even before its first call is on record.
 pub fn capacities(
@@ -101,23 +125,24 @@ pub fn capacities(
     now: Timestamp,
 ) -> Vec<ServerCapacity> {
     let reserved = |id: &ServerId| placements.iter().filter(|p| &p.server == id).map(|p| p.memory_mb).sum();
-    let capacity = |id: &ServerId, online: bool, memory_mb: Option<u64>| ServerCapacity {
-        id: id.clone(),
-        labels: ServerLabel::every(),
-        online,
-        memory_total_mb: memory_mb.unwrap_or(UNKNOWN_MEMORY_MB),
-        memory_reserved_mb: reserved(id),
-    };
+    let capacity =
+        |id: &ServerId, labels: BTreeSet<ServerLabel>, online: bool, memory_mb: Option<u64>| ServerCapacity {
+            id: id.clone(),
+            labels,
+            online,
+            memory_total_mb: memory_mb.unwrap_or(UNKNOWN_MEMORY_MB),
+            memory_reserved_mb: reserved(id),
+        };
     let mut known: Vec<ServerCapacity> = servers
         .iter()
         .map(|s| {
             let calling = Some(&s.id) == asking || s.connection(now) == Connection::Online;
             let online = calling && s.standing == Standing::Active;
-            capacity(&s.id, online, s.memory_mb)
+            capacity(&s.id, s.labels.clone(), online, s.memory_mb)
         })
         .collect();
     if let Some(asking) = asking.filter(|id| !servers.iter().any(|s| &s.id == *id)) {
-        known.push(capacity(asking, true, None));
+        known.push(capacity(asking, ServerLabel::every(), true, None));
     }
     known
 }

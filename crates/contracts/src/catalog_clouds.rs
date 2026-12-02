@@ -1,5 +1,5 @@
 //! Cloud accounts' operations (decision 0021), how the autoscaler treats each, and the activity log it writes
-//! (decision 0025), listed in `OPERATIONS`.
+//! (decision 0025), and what each server takes (decision 0024), listed in `OPERATIONS`.
 
 use crate::operations::{Input, Method, Operation};
 
@@ -70,6 +70,19 @@ pub(crate) const ACTIVITY: Operation = Operation {
     mcp_tool: "list_activity",
     summary: "What the platform did on its own, or would have done, and why: every autoscaling action",
     inputs: &[],
+};
+
+pub(crate) const LABEL_SERVER: Operation = Operation {
+    id: "servers.label",
+    method: Method::Put,
+    path: "/v1/servers/{id}/labels",
+    cli: &["servers", "label"],
+    mcp_tool: "label_server",
+    summary: "Set what a server takes: prod, preview and build apps, or some of them",
+    inputs: &[
+        Input { name: "id", summary: "The server's id, from `weft servers list`", required: true },
+        Input { name: "labels", summary: "prod, preview or build, comma separated", required: true },
+    ],
 };
 
 pub(crate) const CREATE_SERVER: Operation = Operation {

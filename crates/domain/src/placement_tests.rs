@@ -104,6 +104,7 @@ fn record(id: &str, last_seen_ms: u64, memory_mb: Option<u64>) -> ServerRecord {
         last_seen: Timestamp::from_millis(last_seen_ms),
         memory_mb,
         standing: crate::server::Standing::Active,
+        labels: ServerLabel::every(),
     }
 }
 
@@ -157,4 +158,20 @@ fn places_nothing_on_a_server_that_is_draining_or_retired() {
         Ok(ServerId::parse("s3").unwrap()),
         "even asking, a draining server takes none"
     );
+}
+
+#[test]
+fn reads_a_teams_labels_and_places_by_them() {
+    let previews_only = ServerLabel::parse_set("preview").unwrap();
+    assert_eq!(ServerLabel::parse_set("prod, preview").unwrap().len(), 2);
+    assert_eq!(ServerLabel::parse_set("prod staging"), Err(LabelError("staging".to_owned())));
+    assert!(ServerLabel::parse_set(" , ").is_err());
+    let mut big = record("s1", 0, Some(65_536));
+    big.labels = previews_only;
+    let small = record("s2", 0, Some(1024));
+    let room = capacities(&[big, small], &[], None, Timestamp::from_millis(0));
+    let production = place(&Need::for_environment(EnvTarget::Production), &room);
+    assert_eq!(production, Ok(ServerId::parse("s2").unwrap()), "the big one takes previews only");
+    let preview = place(&Need::for_environment(EnvTarget::Preview), &room);
+    assert_eq!(preview, Ok(ServerId::parse("s1").unwrap()));
 }

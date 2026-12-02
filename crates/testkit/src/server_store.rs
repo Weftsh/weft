@@ -1,7 +1,7 @@
 //! The `ServerStore` contract: `weft_testkit::server_store_contract!((store, guard))`.
 
 use weft_domain::{
-    EnvTarget, Placement, ProjectId, ServerConnection, ServerId, SshTarget, Standing, Timestamp,
+    EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, SshTarget, Standing, Timestamp,
 };
 use weft_ports::ServerStore;
 
@@ -140,6 +140,17 @@ pub async fn retires_only_a_draining_server_that_runs_no_apps(store: &impl Serve
     assert_eq!(standings, [Standing::Retired, Standing::Draining]);
 }
 
+/// A server takes everything until it is labelled, and keeps its labels however often its agent calls.
+pub async fn keeps_a_servers_labels_through_its_agents_calls(store: &impl ServerStore) {
+    seen(store, "srv_a").await;
+    assert_eq!(store.list().await.unwrap()[0].labels, ServerLabel::every());
+    let previews = ServerLabel::parse_set("preview").unwrap();
+    assert!(store.label(&server("srv_a"), previews.clone()).await.unwrap());
+    seen(store, "srv_a").await;
+    assert_eq!(store.list().await.unwrap()[0].labels, previews);
+    assert!(!store.label(&server("srv_never"), previews).await.unwrap(), "no such server");
+}
+
 #[macro_export]
 macro_rules! server_store_contract {
     (async $make:expr, $run:path) => {
@@ -154,7 +165,8 @@ macro_rules! server_store_contract {
                 keeps_the_first_placement_of_an_app_and_says_which_won,
                 places_nothing_on_a_server_that_does_not_stand_active,
                 drains_and_undrains_only_as_the_autoscaler_model_allows,
-                retires_only_a_draining_server_that_runs_no_apps);
+                retires_only_a_draining_server_that_runs_no_apps,
+                keeps_a_servers_labels_through_its_agents_calls);
         }
     };
     ($make:expr) => {
@@ -169,7 +181,8 @@ macro_rules! server_store_contract {
                 keeps_the_first_placement_of_an_app_and_says_which_won,
                 places_nothing_on_a_server_that_does_not_stand_active,
                 drains_and_undrains_only_as_the_autoscaler_model_allows,
-                retires_only_a_draining_server_that_runs_no_apps);
+                retires_only_a_draining_server_that_runs_no_apps,
+                keeps_a_servers_labels_through_its_agents_calls);
         }
     };
 }

@@ -327,7 +327,12 @@ fn servers(list: &[ServerView], now: u64) -> String {
             s.id, s.agent_version, s.status
         );
         let row = row.trim_end().to_owned();
-        if s.apps.is_empty() { row } else { format!("{row}\n    {}", s.apps.join(", ")) }
+        // A server takes prod, preview and build apps until it is labelled: only a narrower one says so.
+        let takes =
+            (!s.labels.is_empty() && s.labels.len() < 3).then(|| format!("takes {}", s.labels.join(", ")));
+        let under: Vec<String> =
+            [(!s.apps.is_empty()).then(|| s.apps.join(", ")), takes].into_iter().flatten().collect();
+        if under.is_empty() { row } else { format!("{row}\n    {}", under.join("; ")) }
     }));
     lines.join("\n")
 }
