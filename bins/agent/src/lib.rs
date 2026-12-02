@@ -91,7 +91,7 @@ impl Agent {
     /// Listens for the router beside it, which asks for idle apps to be frozen and woken (decision 0017),
     /// at `<data>/agent.sock`, on a thread of its own.
     pub fn listen(&self) -> std::io::Result<std::thread::JoinHandle<()>> {
-        socket::listen(Arc::clone(&self.apps), &self.config.data_dir.join(weft_contracts::AGENT_SOCKET))
+        socket::listen(&self.apps, &self.config.data_dir.join(weft_contracts::AGENT_SOCKET))
     }
 
     /// The agent as it runs on a server: code from git, commands through `sh`, apps as processes (until

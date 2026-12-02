@@ -21,7 +21,9 @@ use crate::apps::Apps;
 const LONGEST_COMMAND: u64 = 4096;
 
 /// Listens at `path` (replacing a socket an earlier agent left) on a thread of its own.
-pub(crate) fn listen(apps: Arc<Apps>, path: &Path) -> std::io::Result<JoinHandle<()>> {
+/// The listener holds the apps weakly: it blocks in `accept` for as long as the process lives, and must not
+/// keep the apps, and the runtime that stops their processes when dropped, alive after the agent is gone.
+pub(crate) fn listen(apps: &Arc<Apps>, path: &Path) -> std::io::Result<JoinHandle<()>> {
     if path.exists() {
         std::fs::remove_file(path)?;
     }
@@ -32,9 +34,11 @@ pub(crate) fn listen(apps: Arc<Apps>, path: &Path) -> std::io::Result<JoinHandle
     #[cfg(unix)]
     std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
     let boot = Arc::new(RwLock::new(None::<String>));
+    let apps = Arc::downgrade(apps);
     Ok(std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let (apps, boot) = (Arc::clone(&apps), Arc::clone(&boot));
+            let Some(apps) = apps.upgrade() else { return };
+            let boot = Arc::clone(&boot);
             std::thread::spawn(move || serve(&apps, &boot, stream));
         }
     }))

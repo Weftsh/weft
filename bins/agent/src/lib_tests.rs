@@ -182,3 +182,14 @@ fn says_in_the_projects_logs_why_an_app_could_not_be_woken() {
     assert_eq!((lines[0].project.as_str(), lines[0].revision.as_str()), ("prj_1", "rev_9"));
     assert!(lines[0].text.contains("could not wake this app: prj_1/rev_9 was not built on this server"));
 }
+
+#[test]
+fn a_dropped_agent_lets_go_of_its_apps_while_its_socket_still_listens() {
+    let data = TempDir::new("agent-dropped");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let agent = stranded(&data, Arc::clone(&runtime));
+    agent.listen().unwrap();
+    drop(agent);
+    // The runtime stops what it runs when it is dropped: held by the listener, every app would outlive us.
+    assert_eq!(Arc::strong_count(&runtime), 1, "the socket's listener still holds the apps");
+}
