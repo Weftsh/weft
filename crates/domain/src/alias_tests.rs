@@ -9,9 +9,7 @@ fn rev(n: u32) -> RevisionId {
 fn promoted(revisions: &[u32]) -> ProductionAlias {
     let mut alias = ProductionAlias::default();
     for n in revisions {
-        alias
-            .promote(&rev(*n), RevisionStatus::Ready, alias.version())
-            .unwrap();
+        alias.promote(&rev(*n), RevisionStatus::Ready, alias.version()).unwrap();
     }
     alias
 }
@@ -27,14 +25,8 @@ fn points_production_at_a_ready_revision() {
 fn refuses_a_revision_that_is_not_ready() {
     let mut alias = promoted(&[1]);
     let read = alias.version();
-    assert_eq!(
-        alias.promote(&rev(2), RevisionStatus::Building, read),
-        Err(AliasError::NotReady(rev(2)))
-    );
-    assert_eq!(
-        alias.promote(&rev(2), RevisionStatus::Failed, read),
-        Err(AliasError::NotReady(rev(2)))
-    );
+    assert_eq!(alias.promote(&rev(2), RevisionStatus::Building, read), Err(AliasError::NotReady(rev(2))));
+    assert_eq!(alias.promote(&rev(2), RevisionStatus::Failed, read), Err(AliasError::NotReady(rev(2))));
     assert_eq!(alias.current(), Some(&rev(1)));
 }
 
@@ -48,10 +40,7 @@ fn rolls_back_to_the_previous_revision_without_a_rebuild() {
 #[test]
 fn says_when_there_is_nothing_to_roll_back_to() {
     let mut alias = promoted(&[1]);
-    assert_eq!(
-        alias.rollback(alias.version()),
-        Err(AliasError::NothingToRollBackTo)
-    );
+    assert_eq!(alias.rollback(alias.version()), Err(AliasError::NothingToRollBackTo));
     assert_eq!(alias.current(), Some(&rev(1)));
 }
 
@@ -74,10 +63,7 @@ enum Op {
 }
 
 fn op() -> impl Strategy<Value = Op> {
-    prop_oneof![
-        (0..6u32, any::<bool>()).prop_map(|(n, ready)| Op::Promote(n, ready)),
-        Just(Op::Rollback)
-    ]
+    prop_oneof![(0..6u32, any::<bool>()).prop_map(|(n, ready)| Op::Promote(n, ready)), Just(Op::Rollback)]
 }
 
 proptest! {

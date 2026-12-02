@@ -16,18 +16,13 @@ impl PreviewLabel {
     /// Reads `<branch>--<project>`. Anything else is not a preview label.
     pub fn parse(label: &str) -> Option<Self> {
         let (branch, project) = label.split_once(SEPARATOR)?;
-        Some(Self {
-            branch: BranchLabel::parse_label(branch)?,
-            project: ProjectSlug::parse(project).ok()?,
-        })
+        Some(Self { branch: BranchLabel::parse_label(branch)?, project: ProjectSlug::parse(project).ok()? })
     }
 
     /// Reads a full hostname under `previews_domain`, ignoring case and a trailing dot.
     pub fn from_host(host: &str, previews_domain: &str) -> Option<Self> {
         let host = host.trim_end_matches('.').to_ascii_lowercase();
-        let label = host
-            .strip_suffix(&previews_domain.to_ascii_lowercase())?
-            .strip_suffix('.')?;
+        let label = host.strip_suffix(&previews_domain.to_ascii_lowercase())?.strip_suffix('.')?;
         if label.contains('.') {
             return None;
         }
@@ -61,11 +56,7 @@ mod tests {
 
     #[test]
     fn builds_a_preview_host_inside_one_dns_label() {
-        let host = preview_host(
-            &BranchLabel::from_branch("feature/login"),
-            &project("shop"),
-            "weft.page",
-        );
+        let host = preview_host(&BranchLabel::from_branch("feature/login"), &project("shop"), "weft.page");
         assert_eq!(host, "feature-login--shop.weft.page");
     }
 
@@ -81,10 +72,7 @@ mod tests {
         assert_eq!(PreviewLabel::from_host("shop.weft.app", "weft.page"), None);
         assert_eq!(PreviewLabel::from_host("a.b--shop.weft.page", "weft.page"), None);
         assert_eq!(PreviewLabel::from_host("weft.page", "weft.page"), None);
-        assert_eq!(
-            PreviewLabel::from_host("noseparator.weft.page", "weft.page"),
-            None
-        );
+        assert_eq!(PreviewLabel::from_host("noseparator.weft.page", "weft.page"), None);
         assert_eq!(PreviewLabel::from_host("evilweft.page", "weft.page"), None);
     }
 

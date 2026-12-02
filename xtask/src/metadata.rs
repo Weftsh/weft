@@ -37,32 +37,17 @@ pub(crate) fn workspace_packages(root: &Path) -> Result<Vec<Package>> {
         .current_dir(root)
         .output()?;
     if !output.status.success() {
-        return Err(format!(
-            "cargo metadata failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        )
-        .into());
+        return Err(format!("cargo metadata failed: {}", String::from_utf8_lossy(&output.stderr)).into());
     }
     let json: Value = serde_json::from_slice(&output.stdout)?;
-    let packages = field(&json, "packages")
-        .as_array()
-        .ok_or("cargo metadata returned no packages")?;
-    packages
-        .iter()
-        .map(|package| parse_package(root, package))
-        .collect()
+    let packages = field(&json, "packages").as_array().ok_or("cargo metadata returned no packages")?;
+    packages.iter().map(|package| parse_package(root, package)).collect()
 }
 
 fn parse_package(root: &Path, package: &Value) -> Result<Package> {
-    let name = field(package, "name")
-        .as_str()
-        .ok_or("package without a name")?
-        .to_owned();
-    let manifest = PathBuf::from(
-        field(package, "manifest_path")
-            .as_str()
-            .ok_or("package without a manifest")?,
-    );
+    let name = field(package, "name").as_str().ok_or("package without a name")?.to_owned();
+    let manifest =
+        PathBuf::from(field(package, "manifest_path").as_str().ok_or("package without a manifest")?);
     let dir = manifest
         .parent()
         .and_then(|dir| dir.strip_prefix(root).ok())

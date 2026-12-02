@@ -3,21 +3,29 @@
 //! Nothing here performs I/O or awaits anything. A rule that can be decided from values alone lives here,
 //! so it can be tested in microseconds and mirrored by the TLA+ specs in `specs/tla`.
 
+pub mod access;
 pub mod alias;
 pub mod hostname;
 pub mod ids;
 pub mod lifecycle;
 pub mod names;
+pub mod placement;
+pub mod routing;
 pub mod storage;
 pub mod time;
 
 #[cfg(test)]
 mod lifecycle_conformance;
 
+pub use access::{
+    AccessPolicy, AllowedBy, Decision, Denied, Environment, GitHubIdentity, TokenScope, Visitor, decide,
+};
 pub use alias::{AliasError, ProductionAlias, RevisionStatus};
 pub use hostname::{PreviewLabel, preview_host, production_host};
 pub use ids::{InvalidId, ProjectId, RevisionId, ServerId, TeamId};
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use names::{BranchLabel, NameError, ProjectSlug};
+pub use placement::{Need, NoPlacement, ServerCapacity, ServerLabel, place};
+pub use routing::{RouterAction, route};
 pub use storage::{BucketArea, KeyError, ObjectKey};
 pub use time::Timestamp;

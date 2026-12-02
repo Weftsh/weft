@@ -50,9 +50,7 @@ id!(
 fn is_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
-        && value
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+        && value.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
 #[cfg(test)]
@@ -61,10 +59,7 @@ mod tests {
 
     #[test]
     fn accepts_generated_ids_and_refuses_anything_else() {
-        assert_eq!(
-            RevisionId::parse("rev_01hx").map(|id| id.to_string()),
-            Ok("rev_01hx".to_owned())
-        );
+        assert_eq!(RevisionId::parse("rev_01hx").map(|id| id.to_string()), Ok("rev_01hx".to_owned()));
         assert!(RevisionId::parse("").is_err());
         assert!(RevisionId::parse("Rev 1").is_err());
         assert!(RevisionId::parse(&"a".repeat(65)).is_err());

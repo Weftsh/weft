@@ -1,11 +1,6 @@
 //! Shared test support. This crate is test code: a broken contract must fail loudly, so the no-panic lints
 //! that hold everywhere else are lifted here, and only here.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing
-)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 pub mod object_store;
 mod run;

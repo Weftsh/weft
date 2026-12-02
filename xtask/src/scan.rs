@@ -18,10 +18,7 @@ pub(crate) fn repo_files(root: &Path) -> Result<Vec<String>> {
     if !output.status.success() {
         return Err(format!("git ls-files failed: {}", String::from_utf8_lossy(&output.stderr)).into());
     }
-    Ok(String::from_utf8(output.stdout)?
-        .lines()
-        .map(str::to_owned)
-        .collect())
+    Ok(String::from_utf8(output.stdout)?.lines().map(str::to_owned).collect())
 }
 
 pub(crate) fn oversized_files(root: &Path, files: &[String]) -> Vec<String> {
@@ -58,17 +55,11 @@ fn looks_like_secret(line: &str) -> bool {
     let private_key =
         line.contains(concat!("-----BEGIN", " ")) && line.contains(concat!("PRIVATE KEY", "-----"));
     private_key
-        || token_after(line, concat!("AK", "IA"), 16, |c| {
-            c.is_ascii_uppercase() || c.is_ascii_digit()
-        })
+        || token_after(line, concat!("AK", "IA"), 16, |c| c.is_ascii_uppercase() || c.is_ascii_digit())
         || token_after(line, concat!("gh", "p_"), 36, |c| c.is_ascii_alphanumeric())
-        || token_after(line, concat!("github", "_pat_"), 40, |c| {
-            c.is_ascii_alphanumeric() || c == '_'
-        })
+        || token_after(line, concat!("github", "_pat_"), 40, |c| c.is_ascii_alphanumeric() || c == '_')
         || token_after(line, concat!("sk", "_live_"), 20, |c| c.is_ascii_alphanumeric())
-        || token_after(line, concat!("xox", "b-"), 20, |c| {
-            c.is_ascii_alphanumeric() || c == '-'
-        })
+        || token_after(line, concat!("xox", "b-"), 20, |c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 /// True when `prefix` appears followed by at least `len` characters that satisfy `allowed`.
@@ -103,9 +94,7 @@ mod tests {
 
     #[test]
     fn leaves_ordinary_code_alone() {
-        assert!(!looks_like_secret(
-            "let key = std::env::var(\"AWS_ACCESS_KEY_ID\")?;"
-        ));
+        assert!(!looks_like_secret("let key = std::env::var(\"AWS_ACCESS_KEY_ID\")?;"));
         assert!(!looks_like_secret("// a short ghp_ mention is not a token"));
     }
 }

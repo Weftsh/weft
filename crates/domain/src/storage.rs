@@ -25,15 +25,8 @@ pub enum BucketArea {
 }
 
 impl BucketArea {
-    pub const ALL: [Self; 7] = [
-        Self::Assets,
-        Self::Cache,
-        Self::Images,
-        Self::Blobs,
-        Self::ImageCache,
-        Self::Isr,
-        Self::Snapshots,
-    ];
+    pub const ALL: [Self; 7] =
+        [Self::Assets, Self::Cache, Self::Images, Self::Blobs, Self::ImageCache, Self::Isr, Self::Snapshots];
 
     /// The prefix, with its trailing slash.
     pub const fn prefix(self) -> &'static str {
@@ -81,10 +74,7 @@ impl ObjectKey {
         }
         let mut segments = key.split('/');
         let area = segments.next().unwrap_or_default();
-        if !BucketArea::ALL
-            .iter()
-            .any(|a| a.prefix().trim_end_matches('/') == area)
-        {
+        if !BucketArea::ALL.iter().any(|a| a.prefix().trim_end_matches('/') == area) {
             return Err(KeyError::BadSegment(area.to_owned()));
         }
         let mut count = 0;
@@ -119,9 +109,7 @@ impl fmt::Display for ObjectKey {
 fn valid_segment(segment: &str) -> bool {
     !segment.is_empty()
         && !segment.starts_with('.')
-        && segment
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '='))
+        && segment.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '='))
 }
 
 #[cfg(test)]
@@ -139,24 +127,10 @@ mod tests {
 
     #[test]
     fn refuses_keys_that_could_escape_a_directory() {
-        for bad in [
-            "../etc/passwd",
-            "proj/../../x",
-            "proj/.hidden",
-            "a//b",
-            "a\\b",
-            "",
-            "a/",
-        ] {
-            assert!(
-                ObjectKey::new(BucketArea::Blobs, bad).is_err(),
-                "{bad} was accepted"
-            );
+        for bad in ["../etc/passwd", "proj/../../x", "proj/.hidden", "a//b", "a\\b", "", "a/"] {
+            assert!(ObjectKey::new(BucketArea::Blobs, bad).is_err(), "{bad} was accepted");
         }
-        assert_eq!(
-            ObjectKey::parse("elsewhere/x"),
-            Err(KeyError::BadSegment("elsewhere".to_owned()))
-        );
+        assert_eq!(ObjectKey::parse("elsewhere/x"), Err(KeyError::BadSegment("elsewhere".to_owned())));
         assert_eq!(ObjectKey::parse("blobs"), Err(KeyError::Empty));
     }
 

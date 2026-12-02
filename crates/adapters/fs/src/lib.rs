@@ -99,17 +99,13 @@ fn store_error(operation: StoreOperation, error: &std::io::Error) -> StoreError 
     if error.kind() == ErrorKind::PermissionDenied {
         StoreError::PermissionDenied { operation }
     } else {
-        StoreError::Unavailable {
-            operation,
-            detail: error.to_string(),
-        }
+        StoreError::Unavailable { operation, detail: error.to_string() }
     }
 }
 
 impl ObjectStore for FsStore {
     async fn put(&self, key: &ObjectKey, bytes: Vec<u8>) -> Result<(), StoreError> {
-        self.write(key, &bytes)
-            .map_err(|e| store_error(StoreOperation::Put, &e))
+        self.write(key, &bytes).map_err(|e| store_error(StoreOperation::Put, &e))
     }
 
     async fn get(&self, key: &ObjectKey) -> Result<Option<Vec<u8>>, StoreError> {
@@ -129,8 +125,7 @@ impl ObjectStore for FsStore {
     }
 
     async fn list(&self, prefix: &str) -> Result<Vec<ObjectKey>, StoreError> {
-        self.keys_under(prefix)
-            .map_err(|e| store_error(StoreOperation::List, &e))
+        self.keys_under(prefix).map_err(|e| store_error(StoreOperation::List, &e))
     }
 }
 

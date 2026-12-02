@@ -42,10 +42,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(scan::oversized_files(root, &files));
     problems.extend(scan::secrets(root, &files));
     problems.extend(packages.iter().filter(|p| p.description.is_none()).map(|p| {
-        format!(
-            "{} has no `description` in its Cargo.toml: say in one line what it is for",
-            p.name
-        )
+        format!("{} has no `description` in its Cargo.toml: say in one line what it is for", p.name)
     }));
     if let Err(stale) = map::check_fresh(root) {
         problems.push(stale.to_string());
@@ -67,28 +64,12 @@ pub(crate) fn specs(root: &Path, mode: Mode) -> Result {
 }
 
 fn clippy(root: &Path) -> Result {
-    run(
-        root,
-        &cargo(),
-        &[
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--locked",
-            "--",
-            "-D",
-            "warnings",
-        ],
-    )
+    run(root, &cargo(), &["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"])
 }
 
 fn tests(root: &Path, mode: Mode) -> Result {
     if has_tool(&cargo(), &["nextest", "--version"]) {
-        return run(
-            root,
-            &cargo(),
-            &["nextest", "run", "--workspace", "--locked", "--no-tests=pass"],
-        );
+        return run(root, &cargo(), &["nextest", "run", "--workspace", "--locked", "--no-tests=pass"]);
     }
     if mode == Mode::Ci {
         return missing("cargo-nextest", mode);
@@ -107,14 +88,7 @@ fn deny(root: &Path, mode: Mode) -> Result {
         root,
         &cargo(),
         // cargo-deny 0.22 takes `--config` before the subcommand.
-        &[
-            "deny",
-            "--config",
-            ".unslop/deny.toml",
-            "--log-level",
-            "error",
-            "check",
-        ],
+        &["deny", "--config", ".unslop/deny.toml", "--log-level", "error", "check"],
     )
 }
 
@@ -146,8 +120,5 @@ fn run(root: &Path, program: &str, args: &[&str]) -> Result {
 }
 
 fn has_tool(program: &str, args: &[&str]) -> bool {
-    Command::new(program)
-        .args(args)
-        .output()
-        .is_ok_and(|output| output.status.success())
+    Command::new(program).args(args).output().is_ok_and(|output| output.status.success())
 }

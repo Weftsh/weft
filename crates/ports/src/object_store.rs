@@ -30,10 +30,7 @@ pub enum StoreError {
     #[error("the store refused to {operation}: the credentials lack that permission")]
     PermissionDenied { operation: StoreOperation },
     #[error("the store could not {operation}: {detail}")]
-    Unavailable {
-        operation: StoreOperation,
-        detail: String,
-    },
+    Unavailable { operation: StoreOperation, detail: String },
 }
 
 /// Durable objects under validated keys.

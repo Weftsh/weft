@@ -66,11 +66,7 @@ impl ObjectStore for MemoryStore {
 
     async fn list(&self, prefix: &str) -> Result<Vec<ObjectKey>, StoreError> {
         self.check(StoreOperation::List)?;
-        Ok(lock(&self.objects)
-            .keys()
-            .filter(|k| k.as_str().starts_with(prefix))
-            .cloned()
-            .collect())
+        Ok(lock(&self.objects).keys().filter(|k| k.as_str().starts_with(prefix)).cloned().collect())
     }
 }
 
@@ -96,9 +92,7 @@ mod tests {
         assert_eq!(block_on(store.put(&key, vec![1])), Ok(()));
         assert_eq!(
             block_on(store.delete(&key)),
-            Err(StoreError::PermissionDenied {
-                operation: StoreOperation::Delete
-            })
+            Err(StoreError::PermissionDenied { operation: StoreOperation::Delete })
         );
     }
 }

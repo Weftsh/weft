@@ -110,15 +110,8 @@ pub const fn on_request(state: AppState) -> RequestHandling {
 }
 
 impl AppState {
-    pub const ALL: [Self; 7] = [
-        S::Building,
-        S::Running,
-        S::Idle,
-        S::Frozen,
-        S::Waking,
-        S::Failed,
-        S::Unmanaged,
-    ];
+    pub const ALL: [Self; 7] =
+        [S::Building, S::Running, S::Idle, S::Frozen, S::Waking, S::Failed, S::Unmanaged];
 
     /// The name used in the TLA+ spec and on the wire.
     pub const fn as_str(self) -> &'static str {
@@ -172,13 +165,7 @@ mod tests {
     #[test]
     fn walks_the_freeze_and_wake_cycle() {
         let mut state = S::Building;
-        for event in [
-            E::BuildSucceeded,
-            E::IdleTimeout,
-            E::SnapshotStored,
-            E::RequestArrived,
-            E::Restored,
-        ] {
+        for event in [E::BuildSucceeded, E::IdleTimeout, E::SnapshotStored, E::RequestArrived, E::Restored] {
             state = next(state, event).unwrap();
         }
         assert_eq!(state, S::Running);
@@ -188,10 +175,7 @@ mod tests {
     fn freezes_only_after_the_snapshot_is_stored() {
         assert_eq!(
             next(S::Running, E::SnapshotStored),
-            Err(IllegalTransition {
-                from: S::Running,
-                event: E::SnapshotStored
-            })
+            Err(IllegalTransition { from: S::Running, event: E::SnapshotStored })
         );
         assert_eq!(next(S::Idle, E::SnapshotStored), Ok(S::Frozen));
     }
@@ -206,12 +190,7 @@ mod tests {
     fn holds_requests_only_while_waking_or_about_to() {
         let holding: Vec<AppState> = AppState::ALL
             .into_iter()
-            .filter(|s| {
-                matches!(
-                    on_request(*s),
-                    RequestHandling::Hold | RequestHandling::HoldAndWake
-                )
-            })
+            .filter(|s| matches!(on_request(*s), RequestHandling::Hold | RequestHandling::HoldAndWake))
             .collect();
         assert_eq!(holding, vec![S::Frozen, S::Waking]);
     }
@@ -219,10 +198,7 @@ mod tests {
     #[test]
     fn the_table_is_deterministic() {
         for (i, (from, event, _)) in TRANSITIONS.iter().enumerate() {
-            let later = TRANSITIONS
-                .iter()
-                .skip(i + 1)
-                .any(|(f, e, _)| f == from && e == event);
+            let later = TRANSITIONS.iter().skip(i + 1).any(|(f, e, _)| f == from && e == event);
             assert!(!later, "({from}, {event}) appears twice");
         }
     }

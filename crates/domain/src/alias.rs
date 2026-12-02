@@ -83,10 +83,7 @@ impl ProductionAlias {
         if read_at == self.version {
             Ok(())
         } else {
-            Err(AliasError::Conflict {
-                read: read_at,
-                now: self.version,
-            })
+            Err(AliasError::Conflict { read: read_at, now: self.version })
         }
     }
 }

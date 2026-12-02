@@ -35,12 +35,7 @@ mod tests {
     fn adds_and_measures_without_overflowing() {
         let t = Timestamp::from_millis(1_000);
         assert_eq!(t.plus(Duration::from_secs(2)).as_millis(), 3_000);
-        assert_eq!(
-            Timestamp::from_millis(u64::MAX)
-                .plus(Duration::from_secs(1))
-                .as_millis(),
-            u64::MAX
-        );
+        assert_eq!(Timestamp::from_millis(u64::MAX).plus(Duration::from_secs(1)).as_millis(), u64::MAX);
         assert_eq!(t.since(Timestamp::from_millis(400)), Duration::from_millis(600));
         assert_eq!(t.since(Timestamp::from_millis(4_000)), Duration::ZERO);
     }

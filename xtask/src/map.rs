@@ -61,25 +61,13 @@ fn row(package: &Package, layer: &str, all: &[Package]) -> String {
         .filter(|dep| dep.is_path && dep.kind != DepKind::Dev && all.iter().any(|p| p.name == dep.name))
         .map(|dep| format!("`{}`", dep.name))
         .collect();
-    let depends = if internal.is_empty() {
-        "nothing".to_owned()
-    } else {
-        internal.join(", ")
-    };
-    let description = package
-        .description
-        .as_deref()
-        .unwrap_or("(no description in Cargo.toml)");
-    format!(
-        "| `{}` (`{}`) | {layer} | {description} | {depends} |\n",
-        package.dir, package.name
-    )
+    let depends = if internal.is_empty() { "nothing".to_owned() } else { internal.join(", ") };
+    let description = package.description.as_deref().unwrap_or("(no description in Cargo.toml)");
+    format!("| `{}` (`{}`) | {layer} | {description} | {depends} |\n", package.dir, package.name)
 }
 
 fn replace_block(text: &str, table: &str) -> Result<String> {
-    let start = text
-        .find(START)
-        .ok_or("CLAUDE.md has no crate map start marker")?;
+    let start = text.find(START).ok_or("CLAUDE.md has no crate map start marker")?;
     let end = text.find(END).ok_or("CLAUDE.md has no crate map end marker")?;
     let (Some(before), Some(after)) = (text.get(..start + START.len()), text.get(end..)) else {
         return Err("CLAUDE.md: crate map markers are out of order".into());

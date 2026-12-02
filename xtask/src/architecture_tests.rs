@@ -50,21 +50,9 @@ fn members(extra: Vec<Package>) -> Vec<Package> {
 #[test]
 fn passes_a_workspace_that_keeps_its_shape() {
     let workspace = members(vec![
-        package(
-            "domain",
-            &[
-                ("thiserror", DepKind::Normal, false),
-                ("proptest", DepKind::Dev, false),
-            ],
-        ),
-        package(
-            "app",
-            &[("domain", DepKind::Normal, true), ("fakes", DepKind::Dev, true)],
-        ),
-        package(
-            "server",
-            &[("app", DepKind::Normal, true), ("tokio", DepKind::Normal, false)],
-        ),
+        package("domain", &[("thiserror", DepKind::Normal, false), ("proptest", DepKind::Dev, false)]),
+        package("app", &[("domain", DepKind::Normal, true), ("fakes", DepKind::Dev, true)]),
+        package("server", &[("app", DepKind::Normal, true), ("tokio", DepKind::Normal, false)]),
     ]);
     assert_eq!(architecture().violations(&workspace), Vec::<String>::new());
 }
@@ -81,20 +69,14 @@ fn refuses_io_crates_in_the_domain() {
 fn refuses_an_inner_layer_reaching_outward() {
     let workspace = members(vec![package("app", &[("s3", DepKind::Normal, true)])]);
     let found = architecture().violations(&workspace);
-    assert!(
-        found[0].contains("app (application) may not depend on s3 (adapter)"),
-        "{found:?}"
-    );
+    assert!(found[0].contains("app (application) may not depend on s3 (adapter)"), "{found:?}");
 }
 
 #[test]
 fn refuses_a_vendor_sdk_outside_adapters_even_where_external_crates_are_open() {
     let workspace = members(vec![package("server", &[("aws-sdk-s3", DepKind::Normal, false)])]);
     let found = architecture().violations(&workspace);
-    assert!(
-        found[0].contains("vendor SDKs live only in adapters"),
-        "{found:?}"
-    );
+    assert!(found[0].contains("vendor SDKs live only in adapters"), "{found:?}");
 }
 
 #[test]
@@ -109,10 +91,7 @@ fn refuses_a_crate_with_no_declared_layer() {
     let mut workspace = members(vec![]);
     workspace.push(package("stray", &[]));
     let found = architecture().violations(&workspace);
-    assert!(
-        found[0].contains("stray is not in architecture.json"),
-        "{found:?}"
-    );
+    assert!(found[0].contains("stray is not in architecture.json"), "{found:?}");
 }
 
 #[test]

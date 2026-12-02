@@ -20,10 +20,7 @@ pub async fn returns_what_was_put(store: &impl ObjectStore) {
 }
 
 pub async fn reads_a_missing_key_as_none(store: &impl ObjectStore) {
-    assert_eq!(
-        store.get(&key(BucketArea::Snapshots, "nope")).await.unwrap(),
-        None
-    );
+    assert_eq!(store.get(&key(BucketArea::Snapshots, "nope")).await.unwrap(), None);
 }
 
 pub async fn replaces_an_object_on_a_second_put(store: &impl ObjectStore) {
@@ -45,18 +42,9 @@ pub async fn deletes_and_treats_a_missing_delete_as_done(store: &impl ObjectStor
 pub async fn lists_keys_under_a_prefix_in_order(store: &impl ObjectStore) {
     let keys = ["blobs/b/2", "blobs/a/1", "blobs/ab", "assets/a/1", "blobs/c"];
     for k in keys {
-        store
-            .put(&ObjectKey::parse(k).unwrap(), k.as_bytes().to_vec())
-            .await
-            .unwrap();
+        store.put(&ObjectKey::parse(k).unwrap(), k.as_bytes().to_vec()).await.unwrap();
     }
-    let listed: Vec<String> = store
-        .list("blobs/a")
-        .await
-        .unwrap()
-        .iter()
-        .map(ToString::to_string)
-        .collect();
+    let listed: Vec<String> = store.list("blobs/a").await.unwrap().iter().map(ToString::to_string).collect();
     assert_eq!(listed, ["blobs/a/1", "blobs/ab"]);
     assert_eq!(store.list("blobs/").await.unwrap().len(), 4);
     assert_eq!(store.list("isr/").await.unwrap(), Vec::<ObjectKey>::new());

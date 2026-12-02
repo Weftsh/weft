@@ -59,17 +59,12 @@ impl Architecture {
             .ok_or("architecture.json: `crates` must be an object")?
             .iter()
             .map(|(name, layer)| {
-                let layer = layer
-                    .as_str()
-                    .ok_or_else(|| format!("architecture.json: {name} needs a layer"))?;
+                let layer =
+                    layer.as_str().ok_or_else(|| format!("architecture.json: {name} needs a layer"))?;
                 Ok((name.clone(), layer.to_owned()))
             })
             .collect::<Result<BTreeMap<_, _>>>()?;
-        Ok(Self {
-            layers,
-            vendors: strings(field(json, "vendors")),
-            crates,
-        })
+        Ok(Self { layers, vendors: strings(field(json, "vendors")), crates })
     }
 
     pub(crate) fn layer_of(&self, crate_name: &str) -> Option<&str> {
@@ -81,21 +76,14 @@ impl Architecture {
         let mut found = Vec::new();
         for (name, layer) in &self.crates {
             if !self.layers.contains_key(layer) {
-                found.push(format!(
-                    "{name} is in layer `{layer}`, which architecture.json does not declare"
-                ));
+                found.push(format!("{name} is in layer `{layer}`, which architecture.json does not declare"));
             }
             if !packages.iter().any(|package| &package.name == name) {
-                found.push(format!(
-                    "architecture.json lists {name}, which is not a workspace member"
-                ));
+                found.push(format!("architecture.json lists {name}, which is not a workspace member"));
             }
         }
         for package in packages {
-            match self
-                .crates
-                .get(&package.name)
-                .and_then(|layer| self.layers.get(layer).map(|l| (layer, l)))
+            match self.crates.get(&package.name).and_then(|layer| self.layers.get(layer).map(|l| (layer, l)))
             {
                 Some((layer_name, layer)) => self.check_package(package, layer_name, layer, &mut found),
                 None => found.push(format!(
@@ -171,32 +159,18 @@ fn parse_layer(name: &str, layer: &Value) -> Result<Layer> {
 }
 
 fn allow(value: &Value) -> Allow {
-    if value.as_str() == Some("*") {
-        Allow::Any
-    } else {
-        Allow::Only(strings(value))
-    }
+    if value.as_str() == Some("*") { Allow::Any } else { Allow::Only(strings(value)) }
 }
 
 fn strings(value: &Value) -> Vec<String> {
     value
         .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
+        .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
         .unwrap_or_default()
 }
 
 fn list(items: &[String]) -> String {
-    if items.is_empty() {
-        "nothing".to_owned()
-    } else {
-        items.join(", ")
-    }
+    if items.is_empty() { "nothing".to_owned() } else { items.join(", ") }
 }
 
 #[cfg(test)]

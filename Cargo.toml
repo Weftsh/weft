@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
   "crates/domain",
+  "crates/application",
   "crates/ports",
   "crates/adapters/fakes",
   "crates/adapters/fs",
@@ -20,6 +21,7 @@ publish = false
 [workspace.dependencies]
 # Internal crates. Every dependency between them must also be allowed by architecture.json.
 weft-adapter-fakes = { path = "crates/adapters/fakes" }
+weft-application = { path = "crates/application" }
 weft-adapter-fs = { path = "crates/adapters/fs" }
 weft-domain = { path = "crates/domain" }
 weft-ports = { path = "crates/ports" }

@@ -260,6 +260,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-application"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "weft-adapter-fakes",
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-domain"
 version = "0.0.0"
 dependencies = [

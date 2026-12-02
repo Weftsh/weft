@@ -1,6 +1,6 @@
 [package]
 name = "weft-domain"
-description = "Entities and state machines: names and preview hostnames, ids, the app lifecycle table and the production alias. No I/O, no async"
+description = "Entities and rules with no I/O: names and hostnames, ids, the app lifecycle table, the production alias, placement, preview access and routing, bucket keys"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

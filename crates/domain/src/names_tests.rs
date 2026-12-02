@@ -4,10 +4,7 @@ use super::*;
 
 #[test]
 fn accepts_an_ordinary_project_name() {
-    assert_eq!(
-        ProjectSlug::parse("my-app-2").map(|s| s.to_string()),
-        Ok("my-app-2".to_owned())
-    );
+    assert_eq!(ProjectSlug::parse("my-app-2").map(|s| s.to_string()), Ok("my-app-2".to_owned()));
 }
 
 #[test]
@@ -17,18 +14,12 @@ fn refuses_project_names_that_would_break_urls() {
     assert_eq!(ProjectSlug::parse("2fast"), Err(NameError::MustStartWithLetter));
     assert_eq!(ProjectSlug::parse("app-"), Err(NameError::TrailingHyphen));
     assert_eq!(ProjectSlug::parse("my--app"), Err(NameError::DoubleHyphen));
-    assert_eq!(
-        ProjectSlug::parse(&"a".repeat(MAX_PROJECT_LEN + 1)),
-        Err(NameError::TooLong)
-    );
+    assert_eq!(ProjectSlug::parse(&"a".repeat(MAX_PROJECT_LEN + 1)), Err(NameError::TooLong));
 }
 
 #[test]
 fn turns_a_branch_into_a_readable_label() {
-    assert_eq!(
-        BranchLabel::from_branch("feature/Login_v2").as_str(),
-        "feature-login-v2"
-    );
+    assert_eq!(BranchLabel::from_branch("feature/Login_v2").as_str(), "feature-login-v2");
     assert_eq!(BranchLabel::from_branch("--fix--it--").as_str(), "fix-it");
 }
 

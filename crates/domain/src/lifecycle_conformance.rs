@@ -21,13 +21,7 @@ fn spec_transitions() -> BTreeSet<(String, String, String)> {
         .split("<<")
         .skip(1)
         .map(|chunk| {
-            let parts: Vec<String> = chunk
-                .split(">>")
-                .next()
-                .unwrap()
-                .split(',')
-                .map(unquote)
-                .collect();
+            let parts: Vec<String> = chunk.split(">>").next().unwrap().split(',').map(unquote).collect();
             assert_eq!(parts.len(), 3, "a transition is <<from, event, to>>: {chunk}");
             (parts[0].clone(), parts[1].clone(), parts[2].clone())
         })
@@ -39,11 +33,7 @@ fn the_rust_table_equals_the_tla_model() {
     let code: BTreeSet<(String, String, String)> = TRANSITIONS
         .iter()
         .map(|(from, event, to)| {
-            (
-                from.as_str().to_owned(),
-                event.as_str().to_owned(),
-                to.as_str().to_owned(),
-            )
+            (from.as_str().to_owned(), event.as_str().to_owned(), to.as_str().to_owned())
         })
         .collect();
     let spec = spec_transitions();
@@ -58,10 +48,7 @@ fn the_rust_table_equals_the_tla_model() {
 
 #[test]
 fn the_rust_states_equal_the_tla_model() {
-    let spec: BTreeSet<String> = between(SPEC, "States == {", "}")
-        .split(',')
-        .map(unquote)
-        .collect();
+    let spec: BTreeSet<String> = between(SPEC, "States == {", "}").split(',').map(unquote).collect();
     let code: BTreeSet<String> = AppState::ALL.iter().map(|s| s.as_str().to_owned()).collect();
     assert_eq!(code, spec);
 }

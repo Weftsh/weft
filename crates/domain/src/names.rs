@@ -35,10 +35,7 @@ impl ProjectSlug {
         if name.len() > MAX_PROJECT_LEN {
             return Err(NameError::TooLong);
         }
-        if !name
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        {
+        if !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
             return Err(NameError::InvalidCharacter);
         }
         if !first.is_ascii_lowercase() {
@@ -99,9 +96,7 @@ impl BranchLabel {
     pub fn parse_label(label: &str) -> Option<Self> {
         let valid = !label.is_empty()
             && label.len() <= MAX_BRANCH_LEN
-            && label
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            && label.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
             && !label.starts_with('-')
             && !label.ends_with('-')
             && !label.contains(SEPARATOR);
