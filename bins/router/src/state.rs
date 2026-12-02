@@ -216,6 +216,13 @@ impl RouterState {
         })
     }
 
+    /// The public key the control plane signs grants and share links with, from the newest routes.json.
+    pub(crate) fn signing_key(&self) -> Option<String> {
+        let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
+        let table = routes.current(&self.data_dir.join("routes.json"));
+        table.key.clone().or_else(|| table.sign_in.as_ref().map(|s| s.key.clone()))
+    }
+
     /// The project's access policy, from the newest routes.json (decision 0019): the default when the table
     /// names none, or names someone this router cannot read.
     pub(crate) fn access_of(&self, project: &str) -> AccessPolicy {

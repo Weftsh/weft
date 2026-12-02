@@ -2,14 +2,20 @@
 //! a project's previews, and whether production asks for sign-in too. Routers get the change with their next
 //! routing table, within seconds, and check it on every request.
 
+use std::time::Duration;
+
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
-use weft_contracts::{AccessView, ChangeAccess, ErrorCode, ProtectProduction};
-use weft_domain::{Grantee, Project};
+use axum::http::StatusCode;
+use weft_contracts::{
+    AccessView, ChangeAccess, CreateShareLink, ErrorCode, LONGEST_SHARE_DAYS, ProtectProduction, SHARE_PATH,
+    ShareLink, ShareLinkView,
+};
+use weft_domain::{BranchLabel, Grantee, Project, preview_host};
 
 use super::failure::Failure;
-use crate::state::{AppState, Stores};
+use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
 
 fn view(project: &Project) -> AccessView {
     AccessView {
@@ -78,4 +84,48 @@ pub(super) async fn protect_production<S: Stores>(
         })
         .await?;
     Ok(Json(view(&project)))
+}
+
+/// `share.create` (decision 0020): a link to one branch's preview, signed, good until it runs out, for a
+/// project that lets share links in.
+pub(super) async fn share<S: Stores>(
+    State(state): State<AppState<S>>,
+    Path(name): Path<String>,
+    body: Result<Json<CreateShareLink>, JsonRejection>,
+) -> Result<(StatusCode, Json<ShareLinkView>), Failure> {
+    let Json(input) = body?;
+    let project = state.projects().get(&state.team, &name).await?;
+    if !project.access.share_links {
+        return Err(Failure::new(
+            ErrorCode::Conflict,
+            format!(
+                "share links are off for {name}: turn them on with `weft access allow {name} share-links`"
+            ),
+        ));
+    }
+    let days = match input.days.as_deref().map(str::trim) {
+        None | Some("") => 7,
+        Some(text) => {
+            text.parse::<u64>().ok().filter(|days| (1..=LONGEST_SHARE_DAYS).contains(days)).ok_or_else(
+                || {
+                    Failure::new(
+                        ErrorCode::InvalidInput,
+                        format!("`{text}` is not a number of days from 1 to 30"),
+                    )
+                },
+            )?
+        }
+    };
+    let branch = input.branch.unwrap_or_else(|| PRODUCTION_BRANCH.to_owned());
+    let host = preview_host(&BranchLabel::from_branch(&branch), &project.name, &state.domains.previews);
+    let now = state.clock.now();
+    let link = ShareLink {
+        kind: ShareLink::KIND.to_owned(),
+        project: project.id.to_string(),
+        issued_at: now.as_millis(),
+        expires_at: now.plus(Duration::from_secs(days * 24 * 3600)).as_millis(),
+    };
+    let token = link.encode(|json| state.signer.sign(json));
+    let url = format!("https://{host}{SHARE_PATH}?link={token}");
+    Ok((StatusCode::CREATED, Json(ShareLinkView { url, expires_at: link.expires_at })))
 }

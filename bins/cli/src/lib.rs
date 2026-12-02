@@ -124,6 +124,7 @@ pub(crate) enum Done {
     InstallScript(InstallScript),
     Installed(ServerInstalled),
     Access(weft_contracts::AccessView),
+    Shared(weft_contracts::ShareLinkView),
 }
 
 /// `weft import vercel`: the Vercel token from `VERCEL_TOKEN`, or read from the input, never from the
@@ -213,6 +214,7 @@ fn execute(
         Command::Whoami => client.get("/v1/me").map(Done::WhoAmI),
         Command::Import(command) => execute_import(&client, command, env, input),
         Command::Access(command) => access::execute(&client, command),
+        Command::Share { project, branch, days } => access::share(&client, &project, branch, days),
         Command::Members(MembersCommand::Add { login }) => {
             client.post("/v1/members", &AddMember { login }).map(Done::MemberAdded)
         }

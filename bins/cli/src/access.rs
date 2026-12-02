@@ -1,7 +1,7 @@
 //! `weft access`: who may open a project's previews, and whether production asks for sign-in too
 //! (decision 0019).
 
-use weft_contracts::{AccessView, ApiError, ChangeAccess, ProtectProduction};
+use weft_contracts::{AccessView, ApiError, ChangeAccess, CreateShareLink, ProtectProduction, ShareLinkView};
 
 use crate::Done;
 use crate::args::AccessCommand;
@@ -20,6 +20,27 @@ pub(crate) fn execute(client: &Client, command: AccessCommand) -> Result<Done, A
         }
     }
     .map(Done::Access)
+}
+
+/// `weft share`: a link to a branch's preview for someone without GitHub.
+pub(crate) fn share(
+    client: &Client,
+    project: &str,
+    branch: Option<String>,
+    days: Option<String>,
+) -> Result<Done, ApiError> {
+    let path = format!("/v1/projects/{}/share", segment(project));
+    client.post(&path, &CreateShareLink { branch, days }).map(Done::Shared)
+}
+
+/// The link, and how long it lasts.
+pub(crate) fn shared(link: &ShareLinkView, now_ms: u64) -> String {
+    let days = link.expires_at.saturating_sub(now_ms) / 86_400_000;
+    format!(
+        "{}\nAnyone with this link can open the preview for {days} days. Stop every link at once with \
+         `weft access deny <project> share-links`.",
+        link.url
+    )
 }
 
 /// The policy, as people name who it lets in.

@@ -14,11 +14,14 @@ pub enum Grantee {
     Team(String),
     /// One GitHub user.
     User(String),
+    /// Whoever holds an unexpired share link (decision 0020).
+    ShareLinks,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "`{0}` is not someone a policy can name: use team-members, org:<org>, team:<org>/<team> or user:<login>"
+    "`{0}` is not someone a policy can name: use team-members, org:<org>, team:<org>/<team>, user:<login> or \
+     share-links"
 )]
 pub struct GranteeError(pub String);
 
@@ -33,6 +36,9 @@ impl Grantee {
         let text = text.trim();
         if text.eq_ignore_ascii_case("team-members") {
             return Ok(Self::TeamMembers);
+        }
+        if text.eq_ignore_ascii_case("share-links") {
+            return Ok(Self::ShareLinks);
         }
         let (kind, name) = text.split_once(':').ok_or_else(wrong)?;
         let login = |name: &str| GitHubLogin::parse(name).map(|l| l.as_str().to_owned()).map_err(|_| wrong());
@@ -59,6 +65,7 @@ impl std::fmt::Display for Grantee {
             Self::Org(org) => write!(f, "org:{org}"),
             Self::Team(team) => write!(f, "team:{team}"),
             Self::User(login) => write!(f, "user:{login}"),
+            Self::ShareLinks => f.write_str("share-links"),
         }
     }
 }
@@ -71,6 +78,7 @@ impl AccessPolicy {
             Grantee::Org(org) => self.github_orgs.insert(org.clone()),
             Grantee::Team(team) => self.github_teams.insert(team.clone()),
             Grantee::User(login) => self.github_users.insert(login.clone()),
+            Grantee::ShareLinks => !std::mem::replace(&mut self.share_links, true),
         }
     }
 
@@ -81,6 +89,7 @@ impl AccessPolicy {
             Grantee::Org(org) => self.github_orgs.remove(org),
             Grantee::Team(team) => self.github_teams.remove(team),
             Grantee::User(login) => self.github_users.remove(login),
+            Grantee::ShareLinks => std::mem::replace(&mut self.share_links, false),
         }
     }
 
@@ -102,6 +111,9 @@ impl AccessPolicy {
         all.extend(self.github_orgs.iter().cloned().map(Grantee::Org));
         all.extend(self.github_teams.iter().cloned().map(Grantee::Team));
         all.extend(self.github_users.iter().cloned().map(Grantee::User));
+        if self.share_links {
+            all.push(Grantee::ShareLinks);
+        }
         all
     }
 }

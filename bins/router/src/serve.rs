@@ -260,3 +260,7 @@ mod wake_tests;
 #[cfg(test)]
 #[path = "serve_tls_tests.rs"]
 mod tls_tests;
+
+#[cfg(test)]
+#[path = "serve_share_tests.rs"]
+mod share_tests;

@@ -7,7 +7,8 @@ use axum::response::{IntoResponse, Response};
 use weft_adapter_crypto::{Ed25519Check, RandomTokens};
 use weft_contracts::{
     BYPASS_COOKIE, BYPASS_HEADER, HostRoute, PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant,
-    PreviewSignIn, RouteEnvironment, SET_BYPASS_COOKIE_HEADER, SIGN_IN_PATH,
+    PreviewSignIn, RouteEnvironment, SET_BYPASS_COOKIE_HEADER, SHARE_COOKIE, SHARE_PATH, SIGN_IN_PATH,
+    ShareLink,
 };
 use weft_domain::{AccessPolicy, Decision, Environment, GitHubIdentity, ProjectId, Visitor, decide};
 use weft_ports::{SignatureCheck, Tokens};
@@ -130,6 +131,21 @@ pub(crate) fn gate(
     if production && !policy.protect_production {
         return Ok(Vec::new());
     }
+    // Share links open previews only, never a protected production (decision 0020).
+    if !production {
+        if uri.path() == SHARE_PATH {
+            return Err(take_share(state, route, &policy, uri).unwrap_or_else(|| {
+                text(
+                    StatusCode::UNAUTHORIZED,
+                    "This share link does not work: it ran out, it is for another project, or share links are \
+                     turned off. Ask whoever sent it for a new one.",
+                )
+            }));
+        }
+        if cookie(headers, SHARE_COOKIE).is_some_and(|link| shared(state, route, &policy, link).is_some()) {
+            return Ok(Vec::new());
+        }
+    }
     let sign_in = state.sign_in();
     if let Some(sign_in) = &sign_in {
         if uri.path() == PREVIEW_AUTH_PATH {
@@ -200,6 +216,28 @@ fn bypass(
     })
 }
 
+/// The share link in `text`, if the control plane signed it for this route's project, it has not run out,
+/// and the project's policy lets share links in.
+fn shared(state: &RouterState, route: &HostRoute, policy: &AccessPolicy, text: &str) -> Option<ShareLink> {
+    let key = state.signing_key()?;
+    let link = ShareLink::decode(text, |json, signature| Ed25519Check.verify(&key, json, signature))?;
+    let project = ProjectId::parse(&route.project).ok()?;
+    let visitor = Visitor::ShareLink {
+        project: ProjectId::parse(&link.project).ok()?,
+        expires_at: weft_domain::Timestamp::from_millis(link.expires_at),
+    };
+    let decided = decide(policy, &project, Environment::Preview, &visitor, state.clock.now());
+    matches!(decided, Decision::Allow(_)).then_some(link)
+}
+
+/// `/.weft/share?link=…`: keeps a good link in this browser until it runs out, and goes to the preview.
+fn take_share(state: &RouterState, route: &HostRoute, policy: &AccessPolicy, uri: &Uri) -> Option<Response> {
+    let text = query(uri, "link")?;
+    let link = shared(state, route, policy, &text)?;
+    let seconds = link.expires_at.saturating_sub(state.clock.now().as_millis()) / 1_000;
+    Some(redirect("/", &[set_cookie(state, SHARE_COOKIE, &text, "/", seconds)]))
+}
+
 /// Off to the control plane to sign in, keeping a fresh verifier in this browser.
 fn send_to_sign_in(state: &RouterState, sign_in: &PreviewSignIn, route: &HostRoute, path: &str) -> Response {
     let verifier = RandomTokens.issue();
@@ -244,7 +282,7 @@ pub(crate) fn strip_credentials(headers: &mut HeaderMap) {
         .map(str::trim)
         .filter(|pair| {
             let name = pair.split('=').next().unwrap_or_default();
-            !pair.is_empty() && ![PREVIEW_COOKIE, PENDING_COOKIE, BYPASS_COOKIE].contains(&name)
+            !pair.is_empty() && ![PREVIEW_COOKIE, PENDING_COOKIE, BYPASS_COOKIE, SHARE_COOKIE].contains(&name)
         })
         .map(str::to_owned)
         .collect();

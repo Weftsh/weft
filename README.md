@@ -94,7 +94,9 @@ bypass token (decision 0009): `cargo run -p weft-cli -- bypass create hello` pri
 Each project says who else may open its previews (decision 0019): `weft access allow shop org:acme` (or
 `team:acme/design`, `user:octocat`), `weft access deny shop team-members`, and `weft access protect-production
 shop on` to ask for sign-in on production and its custom domains too. `weft access show shop` shows the policy;
-routers check it on every request.
+routers check it on every request. For a reviewer without GitHub, `weft access allow shop share-links` and then
+`weft share shop --branch feature/login --days 3` prints a link to that preview that stops working when it runs
+out; denying `share-links` stops every link at once (decision 0020).
 
 What every process prints is in one stream, with variables' values redacted (decision 0008):
 `cargo run -p weft-cli -- logs hello --follow`, or the `get_logs` MCP tool.

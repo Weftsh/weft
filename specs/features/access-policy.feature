@@ -53,4 +53,4 @@ Feature: Who may open a project
   Scenario: Someone a policy cannot name is refused with what to write
     When I run `weft access allow shop group:acme`
     Then the command fails with exit code 3
-    And it says "team-members, org:<org>, team:<org>/<team> or user:<login>"
+    And it says "team-members, org:<org>, team:<org>/<team>, user:<login> or share-links"

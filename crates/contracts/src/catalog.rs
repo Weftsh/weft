@@ -25,6 +25,7 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_access::ALLOW,
     catalog_access::DENY,
     catalog_access::PROTECT_PRODUCTION,
+    catalog_access::SHARE,
     Operation {
         id: "projects.create",
         method: Method::Post,

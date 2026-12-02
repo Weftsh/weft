@@ -151,7 +151,8 @@ pub(super) async fn routes<S: Stores>(
         }),
         None => None,
     };
-    Ok(Json(RoutingTable { routes, bypass, sign_in, access }))
+    let key = Some(state.signer.public_key());
+    Ok(Json(RoutingTable { routes, bypass, sign_in, access, key }))
 }
 
 /// The most warnings one build records.

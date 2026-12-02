@@ -6,7 +6,7 @@ const PROJECT: Input = Input { name: "name", summary: "The project's name", requ
 
 const WHO: Input = Input {
     name: "who",
-    summary: "team-members, org:<org>, team:<org>/<team> or user:<login>, as GitHub names them",
+    summary: "team-members, org:<org>, team:<org>/<team>, user:<login> (as GitHub names them) or share-links",
     required: true,
 };
 
@@ -48,4 +48,22 @@ pub(crate) const PROTECT_PRODUCTION: Operation = Operation {
     mcp_tool: "protect_production",
     summary: "Ask for sign-in on production too (on), or leave production public (off)",
     inputs: &[PROJECT, Input { name: "protect", summary: "on or off", required: true }],
+};
+
+pub(crate) const SHARE: Operation = Operation {
+    id: "share.create",
+    method: Method::Post,
+    path: "/v1/projects/{name}/share",
+    cli: &["share"],
+    mcp_tool: "create_share_link",
+    summary: "A link that opens a branch's preview for someone without GitHub, until it runs out",
+    inputs: &[
+        PROJECT,
+        Input {
+            name: "branch",
+            summary: "The branch whose preview it opens [default: main]",
+            required: false,
+        },
+        Input { name: "days", summary: "How many days it lasts, up to 30 [default: 7]", required: false },
+    ],
 };

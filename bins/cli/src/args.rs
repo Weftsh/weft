@@ -53,6 +53,17 @@ pub enum Command {
         /// The project's name
         project: String,
     },
+    /// Make a link that opens a branch's preview for someone without GitHub, until it runs out
+    Share {
+        /// The project's name
+        project: String,
+        /// The branch whose preview it opens [default: main]
+        #[arg(long)]
+        branch: Option<String>,
+        /// How many days it lasts, up to 30 [default: 7]
+        #[arg(long)]
+        days: Option<String>,
+    },
     /// Read what a project's processes printed, every process in one stream, with secrets redacted
     Logs {
         /// The project's name
@@ -141,18 +152,18 @@ pub enum AccessCommand {
         /// The project's name
         project: String,
     },
-    /// Let someone into a project's previews: team-members, org:<org>, team:<org>/<team> or user:<login>
+    /// Let someone into a project's previews: team members, a GitHub org, team or user, or share links
     Allow {
         /// The project's name
         project: String,
-        /// Who: team-members, org:<org>, team:<org>/<team> or user:<login>
+        /// Who: team-members, org:<org>, team:<org>/<team>, user:<login> or share-links
         who: String,
     },
     /// Stop letting someone in; whoever is signed in is checked on their next request
     Deny {
         /// The project's name
         project: String,
-        /// Who: team-members, org:<org>, team:<org>/<team> or user:<login>
+        /// Who: team-members, org:<org>, team:<org>/<team>, user:<login> or share-links
         who: String,
     },
     /// Ask for sign-in on production too (on), or leave it public (off)
