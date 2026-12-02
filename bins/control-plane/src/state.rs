@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use weft_adapter_fakes::{MemoryDeployments, MemoryJobs, MemoryProjects};
-use weft_application::{BuildPolicy, Builds, Deployments, Projects};
+use weft_adapter_fakes::{MemoryDeployments, MemoryJobs, MemoryProjects, MemoryServers};
+use weft_application::{BuildPolicy, Builds, Deployments, Projects, Servers};
 use weft_contracts::Domains;
 use weft_domain::TeamId;
-use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, ProjectStore};
+use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, ProjectStore, ServerStore};
 
 use crate::config::Config;
 
@@ -18,6 +18,7 @@ pub trait Stores: Send + Sync + 'static {
     type Projects: ProjectStore + 'static;
     type Deployments: DeploymentStore + 'static;
     type Jobs: JobQueue + 'static;
+    type Servers: ServerStore + 'static;
 }
 
 /// Everything in memory: tests, and the control plane until the Postgres adapter lands.
@@ -28,12 +29,14 @@ impl Stores for InMemory {
     type Projects = MemoryProjects;
     type Deployments = MemoryDeployments;
     type Jobs = MemoryJobs;
+    type Servers = MemoryServers;
 }
 
 pub struct AppState<S: Stores> {
     pub projects: Arc<S::Projects>,
     pub deployments: Arc<S::Deployments>,
     pub jobs: Arc<S::Jobs>,
+    pub servers: Arc<S::Servers>,
     pub ids: Arc<dyn Ids>,
     pub clock: Arc<dyn Clock>,
     pub domains: Domains,
@@ -47,16 +50,17 @@ pub struct AppState<S: Stores> {
 
 impl<S: Stores> AppState<S> {
     pub fn new(
-        stores: (S::Projects, S::Deployments, S::Jobs),
+        stores: (S::Projects, S::Deployments, S::Jobs, S::Servers),
         ids: impl Ids + 'static,
         clock: impl Clock + 'static,
         config: &Config,
     ) -> Self {
-        let (projects, deployments, jobs) = stores;
+        let (projects, deployments, jobs, servers) = stores;
         Self {
             projects: Arc::new(projects),
             deployments: Arc::new(deployments),
             jobs: Arc::new(jobs),
+            servers: Arc::new(servers),
             ids: Arc::new(ids),
             clock: Arc::new(clock),
             domains: Domains {
@@ -78,6 +82,10 @@ impl<S: Stores> AppState<S> {
         Deployments { store: &self.deployments, ids: &*self.ids, clock: &*self.clock }
     }
 
+    pub fn servers(&self) -> Servers<'_, S::Servers, dyn Clock> {
+        Servers { store: &self.servers, clock: &*self.clock }
+    }
+
     pub fn builds(&self) -> Builds<'_, S::Jobs, S::Deployments, dyn Ids, dyn Clock> {
         Builds {
             jobs: &self.jobs,
@@ -96,6 +104,7 @@ impl<S: Stores> Clone for AppState<S> {
             projects: Arc::clone(&self.projects),
             deployments: Arc::clone(&self.deployments),
             jobs: Arc::clone(&self.jobs),
+            servers: Arc::clone(&self.servers),
             ids: Arc::clone(&self.ids),
             clock: Arc::clone(&self.clock),
             domains: self.domains.clone(),

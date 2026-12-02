@@ -16,7 +16,14 @@ pub(super) async fn claim<S: Stores>(
     body: Result<Json<AgentHello>, JsonRejection>,
 ) -> Result<Json<Claimed>, Failure> {
     let Json(hello) = body?;
-    let job = state.builds().claim(&server(&hello.server)?).await?;
+    let server = server(&hello.server)?;
+    // Every claim is a heartbeat: it is how the control plane knows the server is there.
+    state
+        .servers()
+        .heartbeat(&server, hello.version.as_deref().unwrap_or("unknown"))
+        .await
+        .map_err(unavailable)?;
+    let job = state.builds().claim(&server).await?;
     let lease_seconds = state.build_policy.lease.as_secs();
     Ok(Json(Claimed { job: job.map(|job| AssignedJob::of(&job, lease_seconds)) }))
 }
@@ -75,6 +82,10 @@ pub(super) async fn routes<S: Stores>(
         }
     }
     Ok(Json(RoutingTable { routes }))
+}
+
+pub(super) fn unavailable(error: impl std::fmt::Display) -> Failure {
+    Failure::new(ErrorCode::Unavailable, error.to_string())
 }
 
 fn server(id: &str) -> Result<ServerId, Failure> {

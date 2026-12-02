@@ -124,6 +124,15 @@ pub const OPERATIONS: &[Operation] = &[
         summary: "Move production back to the deployment it served before, without rebuilding",
         inputs: &[PROJECT],
     },
+    Operation {
+        id: "servers.list",
+        method: Method::Get,
+        path: "/v1/servers",
+        cli: &["servers", "list"],
+        mcp_tool: "list_servers",
+        summary: "List the servers whose agents have connected, and whether each is online",
+        inputs: &[],
+    },
 ];
 
 #[cfg(test)]

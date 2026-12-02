@@ -9,9 +9,11 @@ mod output;
 use std::io::{BufRead, Write};
 
 use clap::Parser;
-use weft_contracts::{ApiError, CreateProject, DeploymentView, ErrorCode, ProjectView, StartDeploy};
+use weft_contracts::{
+    ApiError, CreateProject, DeploymentView, ErrorCode, ProjectView, ServerView, StartDeploy,
+};
 
-pub use args::{Cli, Command, DeploymentsCommand, ProjectsCommand};
+pub use args::{Cli, Command, DeploymentsCommand, ProjectsCommand, ServersCommand};
 use client::{Client, segment};
 
 pub const DEFAULT_API: &str = "http://127.0.0.1:4700";
@@ -63,6 +65,8 @@ pub(crate) enum Done {
     Deploying(String, DeploymentView),
     Deployments(Vec<DeploymentView>),
     Live(String, DeploymentView),
+    /// The servers, and the time now (milliseconds since the epoch) for "last seen".
+    Servers(Vec<ServerView>, u64),
 }
 
 fn connect(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Client, ApiError> {
@@ -117,9 +121,17 @@ fn execute(cli: Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Done, ApiE
                 format!("/v1/projects/{}/deployments/{}/promote", segment(&project), segment(&deployment));
             client.post(&path, &serde_json::json!({})).map(|d| Done::Live(project, d))
         }
+        Command::Servers(ServersCommand::List) => {
+            client.get("/v1/servers").map(|s| Done::Servers(s, now_millis()))
+        }
         Command::Mcp => Err(ApiError::new(ErrorCode::Internal, "`weft mcp` is served by run")),
         Command::Rollback { project } => client
             .post(&format!("/v1/projects/{}/rollback", segment(&project)), &serde_json::json!({}))
             .map(|d| Done::Live(project, d)),
     }
+}
+
+fn now_millis() -> u64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
 }

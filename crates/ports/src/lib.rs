@@ -12,6 +12,7 @@ pub mod ids;
 pub mod jobs;
 pub mod object_store;
 pub mod projects;
+pub mod servers;
 pub mod source;
 
 pub use clock::Clock;
@@ -22,4 +23,5 @@ pub use ids::Ids;
 pub use jobs::{JobQueue, JobQueueError};
 pub use object_store::{ObjectStore, StoreError, StoreOperation};
 pub use projects::{ProjectStore, ProjectStoreError};
+pub use servers::{ServerStore, ServerStoreError};
 pub use source::{Source, SourceError};

@@ -27,13 +27,18 @@ impl Client {
     }
 
     pub(crate) fn claim(&self) -> Result<Option<AssignedJob>, ApiError> {
-        let claimed: Claimed = self.post("/v1/agent/claim", &AgentHello { server: self.server.clone() })?;
+        let claimed: Claimed = self.post(
+            "/v1/agent/claim",
+            &AgentHello { server: self.server.clone(), version: Some(env!("CARGO_PKG_VERSION").to_owned()) },
+        )?;
         Ok(claimed.job)
     }
 
     pub(crate) fn renew(&self, job: &str) -> Result<(), ApiError> {
-        let _: serde_json::Value =
-            self.post(&format!("/v1/agent/jobs/{job}/renew"), &AgentHello { server: self.server.clone() })?;
+        let _: serde_json::Value = self.post(
+            &format!("/v1/agent/jobs/{job}/renew"),
+            &AgentHello { server: self.server.clone(), version: Some(env!("CARGO_PKG_VERSION").to_owned()) },
+        )?;
         Ok(())
     }
 

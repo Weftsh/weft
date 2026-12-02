@@ -45,6 +45,7 @@ fn a_server_is_connected(world: &mut Weft) {
     world.agent_data = Some(data);
 }
 
+#[given("the server takes its next job")]
 #[when("the server takes its next job")]
 async fn the_server_takes_its_next_job(world: &mut Weft) {
     let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
@@ -130,4 +131,9 @@ async fn the_router_asks_for_sign_in(world: &mut Weft, url: String) {
 async fn the_list_says(world: &mut Weft, text: String) {
     let outcome = weft(world, "weft deployments list shop", TOKEN).await;
     assert!(outcome.stdout.contains(&text), "{}", outcome.stdout);
+}
+
+#[when("two minutes pass")]
+fn two_minutes_pass(world: &mut Weft) {
+    world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(120));
 }

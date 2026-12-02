@@ -1,6 +1,6 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
-use weft_contracts::{ApiError, DeploymentStatus, DeploymentView, ProjectView};
+use weft_contracts::{ApiError, DeploymentStatus, DeploymentView, ProjectView, ServerView};
 
 use crate::Done;
 
@@ -21,6 +21,10 @@ pub(crate) fn text(done: &Done) -> String {
         }
         Done::Deployments(list) => deployments(list),
         Done::Live(project, d) => format!("{project} now serves {} ({})\n  url   {}", d.id, d.branch, d.url),
+        Done::Servers(list, _) if list.is_empty() => {
+            "No servers yet. Start `weft-agent` on a server with this control plane's address and agent token.".to_owned()
+        }
+        Done::Servers(list, now) => servers(list, *now),
     }
 }
 
@@ -30,6 +34,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Projects(projects) => serde_json::to_string_pretty(projects),
         Done::Deploying(_, d) | Done::Live(_, d) => serde_json::to_string_pretty(d),
         Done::Deployments(list) => serde_json::to_string_pretty(list),
+        Done::Servers(list, _) => serde_json::to_string_pretty(list),
     };
     value.unwrap_or_else(|error| format!("{{\"code\":\"internal\",\"message\":\"{error}\"}}"))
 }
@@ -49,6 +54,23 @@ fn table(projects: &[ProjectView]) -> String {
     lines.extend(
         projects.iter().map(|p| format!("{:<name_width$}  {:<repo_width$}  {}", p.name, p.repo, p.url)),
     );
+    lines.join("\n")
+}
+
+fn servers(list: &[ServerView], now: u64) -> String {
+    let id_width = list.iter().map(|s| s.id.len()).max().unwrap_or(0).max(2);
+    let version_width = list.iter().map(|s| s.agent_version.len()).max().unwrap_or(0).max(5);
+    let mut lines =
+        vec![format!("{:<id_width$}  {:<version_width$}  {:<7}  LAST SEEN", "ID", "AGENT", "STATUS")];
+    lines.extend(list.iter().map(|s| {
+        let ago = now.saturating_sub(s.last_seen) / 1000;
+        let when = match ago {
+            0..=59 => format!("{ago}s ago"),
+            60..=3599 => format!("{}m ago", ago / 60),
+            _ => format!("{}h ago", ago / 3600),
+        };
+        format!("{:<id_width$}  {:<version_width$}  {:<7}  {when}", s.id, s.agent_version, s.status)
+    }));
     lines.join("\n")
 }
 
@@ -134,6 +156,25 @@ mod tests {
         assert_eq!(
             printed,
             "  ID     BRANCH     STATUS    URL\n  rev_2  feature/x  building  https://rev_2.test\n* rev_1  main       ready     https://rev_1.test\n* production"
+        );
+    }
+
+    #[test]
+    fn shows_each_server_with_how_long_ago_it_called() {
+        let server = |id: &str, status: &str, last_seen: u64| ServerView {
+            id: id.to_owned(),
+            agent_version: "0.1.0".to_owned(),
+            status: status.to_owned(),
+            first_seen: 0,
+            last_seen,
+        };
+        let printed = text(&Done::Servers(
+            vec![server("srv_1", "online", 95_000), server("srv_2", "offline", 0)],
+            100_000,
+        ));
+        assert_eq!(
+            printed,
+            "ID     AGENT  STATUS   LAST SEEN\nsrv_1  0.1.0  online   5s ago\nsrv_2  0.1.0  offline  1m ago"
         );
     }
 

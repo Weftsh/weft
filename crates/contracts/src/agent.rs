@@ -14,10 +14,12 @@ pub const AGENT_ROUTES: &[(Method, &str)] = &[
     (Method::Post, "/v1/agent/jobs/{id}/report"),
 ];
 
-/// Who is calling: the server the agent runs on.
+/// Who is calling: the server the agent runs on, and the agent's version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentHello {
     pub server: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

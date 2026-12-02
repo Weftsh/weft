@@ -8,5 +8,6 @@ pub mod job_queue;
 pub mod object_store;
 pub mod project_store;
 mod run;
+pub mod server_store;
 
 pub use run::{TempDir, block_on};

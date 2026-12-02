@@ -4,6 +4,7 @@ mod agent;
 mod deployments;
 mod failure;
 mod projects;
+mod servers;
 
 use axum::Router;
 use axum::extract::{Request, State};
@@ -23,6 +24,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/deployments", post(deployments::start::<S>).get(deployments::list::<S>))
         .route("/v1/projects/{name}/deployments/{id}/promote", post(deployments::promote::<S>))
         .route("/v1/projects/{name}/rollback", post(deployments::rollback::<S>))
+        .route("/v1/servers", get(servers::list::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token::<S>));
     let agents = Router::new()
         .route("/v1/agent/routes", get(agent::routes::<S>))

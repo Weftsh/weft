@@ -26,6 +26,8 @@ pub(crate) struct Weft {
     pub(crate) api: Option<String>,
     /// The control plane's state, for what servers report (builds finishing) until agents exist.
     pub(crate) control_plane: Option<weft_control_plane::AppState<weft_control_plane::InMemory>>,
+    /// The control plane's clock, so a scenario can let time pass.
+    pub(crate) clock: Option<Arc<weft_adapter_fakes::ManualClock>>,
     pub(crate) last: Option<Outcome>,
     /// What `weft mcp` answered, one message per line it wrote.
     pub(crate) answers: Vec<serde_json::Value>,

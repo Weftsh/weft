@@ -11,6 +11,7 @@ mod jobs;
 mod object_store;
 mod projects;
 mod repo_files;
+mod servers;
 
 pub use build_tools::{FixtureSource, ScriptedRunner};
 pub use clock::ManualClock;
@@ -20,6 +21,7 @@ pub use jobs::MemoryJobs;
 pub use object_store::MemoryStore;
 pub use projects::MemoryProjects;
 pub use repo_files::MemoryFiles;
+pub use servers::MemoryServers;
 
 /// A poisoned lock means another test thread panicked; the data is still usable for a fake.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

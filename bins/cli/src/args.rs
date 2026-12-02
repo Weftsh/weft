@@ -53,8 +53,17 @@ pub enum Command {
         /// The project's name
         project: String,
     },
+    /// List the servers whose agents have connected
+    #[command(subcommand)]
+    Servers(ServersCommand),
     /// Serve every operation as an MCP tool over stdin and stdout, for coding agents
     Mcp,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ServersCommand {
+    /// List the servers whose agents have connected, and whether each is online
+    List,
 }
 
 #[derive(Debug, Subcommand)]

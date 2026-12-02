@@ -3,7 +3,9 @@ use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, MemoryProjects, SequentialIds};
+use weft_adapter_fakes::{
+    ManualClock, MemoryDeployments, MemoryJobs, MemoryProjects, MemoryServers, SequentialIds,
+};
 use weft_contracts::{AGENT_ROUTES, OPERATIONS, Operation};
 
 use super::*;
@@ -23,7 +25,12 @@ fn state() -> State {
         token: TOKEN.to_owned(),
         agent_token: Some(AGENT_TOKEN.to_owned()),
     };
-    let stores = (MemoryProjects::default(), MemoryDeployments::default(), MemoryJobs::default());
+    let stores = (
+        MemoryProjects::default(),
+        MemoryDeployments::default(),
+        MemoryJobs::default(),
+        MemoryServers::default(),
+    );
     AppState::new(stores, SequentialIds::default(), ManualClock::at(1_000), &config)
 }
 
@@ -288,5 +295,17 @@ async fn tells_routers_which_build_serves_each_host() {
             {"host": "feature-login--shop.preview.test", "project": "prj_1", "revision": ids[1], "environment": "preview"},
             {"host": "main--shop.preview.test", "project": "prj_1", "revision": ids[0], "environment": "preview"}
         ])
+    );
+}
+
+#[tokio::test]
+async fn lists_the_servers_whose_agents_called() {
+    let app = app();
+    agent(&app, "/v1/agent/claim", json!({"server": "srv_1", "version": "0.3.0"})).await;
+    let (status, servers) = authed(&app, Method::GET, "/v1/servers", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        servers,
+        json!([{"id": "srv_1", "agent_version": "0.3.0", "status": "online", "first_seen": 1000, "last_seen": 1000}])
     );
 }

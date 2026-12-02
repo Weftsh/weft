@@ -32,3 +32,14 @@ impl ProjectView {
         }
     }
 }
+
+/// A server, as `weft servers list` shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerView {
+    pub id: String,
+    pub agent_version: String,
+    /// `online`, or `offline` when its agent has not called for a minute.
+    pub status: String,
+    pub first_seen: u64,
+    pub last_seen: u64,
+}
