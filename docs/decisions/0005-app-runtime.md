@@ -15,7 +15,10 @@ told, so the supervision logic is written once for every runtime. Its contract i
 every runtime passes.
 
 The first adapter runs plain processes (`weft_adapter_process::ProcessRuntime`): `sh -c` in a process group,
-a clean environment, output to a log. It is the runtime for laptops (macOS has no containerd) and for the
+a clean environment (the project's variables, and of the agent's own only `PATH`, `HOME`, `LANG`,
+`TMPDIR`, and the proxy and CA settings a server may need to reach the internet), output to a log. Builds
+start the same way, so the agent's token never reaches a repository's commands or its dependencies' install
+scripts. It is the runtime for laptops (macOS has no containerd) and for the
 behaviour tests. The containerd adapter comes next and passes the same contract.
 
 ## Why

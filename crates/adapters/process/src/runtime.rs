@@ -62,7 +62,7 @@ impl ProcessRuntime {
             .current_dir(&spec.dir)
             // A clean environment: the agent's own (its token among it) is not the app's business.
             .env_clear()
-            .envs(["PATH", "HOME", "LANG"].iter().filter_map(|k| Some((k, std::env::var_os(k)?))))
+            .envs(crate::passed_through())
             .envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .env(MARK, &spec.id)
             .stdin(Stdio::null())

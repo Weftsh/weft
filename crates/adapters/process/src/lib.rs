@@ -2,7 +2,8 @@
 //! processes running the same way on laptops and in tests.
 //!
 //! The commands are the customer's, run on the customer's own server for their own project. Isolation (a
-//! rootless BuildKit sandbox) comes with the builder; this runs them as the agent's unprivileged user.
+//! rootless BuildKit sandbox) comes with the builder; this runs them as the agent's unprivileged user, with a
+//! clean environment (`PASSED_THROUGH`): the agent's token is never theirs to read.
 
 mod runtime;
 
@@ -17,6 +18,30 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec};
+
+/// What a build or an app gets of the agent's environment: where its tools and home are, and how this server
+/// reaches the internet (a proxy, extra CA certificates), which `npm install` behind a company proxy needs.
+/// Nothing else, so the agent's token never reaches a command a repository or one of its dependencies wrote.
+pub(crate) const PASSED_THROUGH: [&str; 13] = [
+    "PATH",
+    "HOME",
+    "LANG",
+    "TMPDIR",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+];
+
+/// The agent's own values of `PASSED_THROUGH`, for a command it starts.
+pub(crate) fn passed_through() -> impl Iterator<Item = (&'static str, std::ffi::OsString)> {
+    PASSED_THROUGH.into_iter().filter_map(|key| Some((key, std::env::var_os(key)?)))
+}
 
 /// How much of the end of a command's output is kept for the report.
 pub(crate) const TAIL_BYTES: usize = 4096;
@@ -33,6 +58,9 @@ impl CommandRunner for ShellRunner {
             .arg("-c")
             .arg(format!("exec 2>&1\n{}", spec.command))
             .current_dir(spec.dir)
+            // A clean environment: the agent's own (its token among it) is not the build's business.
+            .env_clear()
+            .envs(passed_through())
             .envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -123,6 +151,22 @@ mod tests {
         let outcome = run("echo $GREETING > out.txt && cat out.txt", Duration::from_secs(5));
         assert!(outcome.succeeded);
         assert_eq!((outcome.exit_code, outcome.output_tail.as_str()), (Some(0), "hello"));
+    }
+
+    /// A build runs the repository's commands and every dependency's install scripts: the agent's own
+    /// environment, its token among it, must not reach them. Every name a build sees is one it was given, one
+    /// passed through on purpose, or one `sh` sets itself.
+    #[test]
+    fn gives_a_build_none_of_the_agents_own_environment() {
+        let outcome = run("env", Duration::from_secs(5));
+        let names: Vec<&str> =
+            outcome.output_tail.lines().filter_map(|line| line.split('=').next()).collect();
+        let allowed = |name: &str| {
+            PASSED_THROUGH.contains(&name) || ["GREETING", "PWD", "SHLVL", "_", "OLDPWD"].contains(&name)
+        };
+        let leaked: Vec<&&str> = names.iter().filter(|name| !allowed(name)).collect();
+        assert!(leaked.is_empty(), "the build saw {leaked:?}");
+        assert!(names.contains(&"PATH") && names.contains(&"GREETING"), "{names:?}");
     }
 
     #[test]
