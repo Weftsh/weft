@@ -125,6 +125,10 @@ down gets paid for again.
   runtime's mark, and nextest runs other tests at the same time with the same process id. Give each test its
   own id. A process the test itself started stays a zombie once killed (nobody reaps it): wait for
   `!ours(pid, id)`, not for `/proc/<pid>` to disappear.
+- A push to `main` started no CI run at all (none listed for its commit), and the next push is compared with
+  it, so its changes would never be checked in CI. Start the workflow by hand on `main`, which runs every gate:
+  `gh api -X POST repos/Weftsh/weft/actions/workflows/ci.yml/dispatches -f ref=main`. Seen once, on 2 December
+  2026, for a push made the same way as the ones before and after it.
 - `if let Some(x) = mutex.lock().remove(..) { mutex.lock()… }` hangs: the scrutinee's guard lives to the end
   of the `if let` block. Take the value out first (`let x = mutex.lock().remove(..);`), then match on it.
 - A scenario's router answered "No app is deployed at shop.weft.test" for a request bound for its own app,
