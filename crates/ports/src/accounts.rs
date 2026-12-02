@@ -51,6 +51,9 @@ pub trait AccountStore: Send + Sync {
         digest: &str,
     ) -> impl Future<Output = Result<Option<SignedIn>, AccountStoreError>> + Send;
 
+    /// Ends a session (signing out): its cookie stops working at once. Ending one that is not there is fine.
+    fn end_session(&self, digest: &str) -> impl Future<Output = Result<(), AccountStoreError>> + Send;
+
     fn add_token(&self, token: ApiToken) -> impl Future<Output = Result<(), AccountStoreError>> + Send;
 
     fn token(&self, digest: &str)

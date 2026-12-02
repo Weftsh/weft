@@ -100,6 +100,15 @@ impl AccountStore for PgStores {
         Ok(Some(SignedIn { user, until: timestamp(until) }))
     }
 
+    async fn end_session(&self, digest: &str) -> Result<(), AccountStoreError> {
+        sqlx::query("DELETE FROM sessions WHERE digest = $1")
+            .bind(digest)
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+
     async fn add_token(&self, token: ApiToken) -> Result<(), AccountStoreError> {
         api_tokens::add(&self.pool, token).await
     }

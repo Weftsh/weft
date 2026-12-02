@@ -70,6 +70,8 @@ pub struct AppState<S: Stores> {
     pub freeze_previews_after: Option<u64>,
     /// Where browsers reach this control plane, without a trailing slash.
     pub public_url: String,
+    /// The dashboard's built files (decision 0042), served at every path the API does not answer.
+    pub dashboard: Option<std::path::PathBuf>,
     pub ids: Arc<dyn Ids>,
     pub clock: Arc<dyn Clock>,
     pub domains: Domains,
@@ -131,6 +133,7 @@ impl<S: Stores> AppState<S> {
             release_version: config.release_version.clone(),
             freeze_previews_after: config.freeze_previews_after,
             public_url: config.public_url.clone(),
+            dashboard: config.dashboard_dir.clone(),
             ids: Arc::new(ids),
             clock: Arc::new(clock),
             domains: Domains {
@@ -333,6 +336,7 @@ impl<S: Stores> Clone for AppState<S> {
             release_version: self.release_version.clone(),
             freeze_previews_after: self.freeze_previews_after,
             public_url: self.public_url.clone(),
+            dashboard: self.dashboard.clone(),
             ids: Arc::clone(&self.ids),
             clock: Arc::clone(&self.clock),
             domains: self.domains.clone(),

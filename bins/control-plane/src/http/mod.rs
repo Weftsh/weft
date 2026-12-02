@@ -1,13 +1,16 @@
-//! The HTTP API: the routes in `weft_contracts::OPERATIONS`, behind a bearer token (the operator's, or a
-//! member's personal token); and the sign-in pages a browser uses (decision 0013).
+//! The HTTP API: the routes in `weft_contracts::OPERATIONS`, behind a bearer token (the operator's, a member's
+//! personal token, an agent token) or a browser's sign-in session; the sign-in pages a browser uses (decision
+//! 0013); and the dashboard's files (decision 0042).
 
 mod access;
 mod agent;
 mod agent_caller;
+mod auth;
 mod bypass;
 mod cli_login;
 mod clouds;
 mod cookies;
+mod dashboard;
 mod deployments;
 mod domains;
 mod env;
@@ -25,13 +28,8 @@ mod team;
 mod tokens;
 
 use axum::Router;
-use axum::extract::{Request, State};
-use axum::http::header;
-use axum::middleware::{self, Next};
-use axum::response::{IntoResponse, Response};
+use axum::middleware;
 use axum::routing::{delete, get, post, put};
-use weft_contracts::ErrorCode;
-use weft_domain::{Caller, TeamId};
 
 pub(crate) use self::failure::Failure;
 pub(crate) use self::team::Team;
@@ -82,7 +80,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::analytics::capture_operations::<S>))
         // Outside the counting, so an answer given again is neither run nor counted twice (decision 0031).
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::idempotency::once_per_key::<S>))
-        .route_layer(middleware::from_fn_with_state(state.clone(), require_token::<S>));
+        .route_layer(middleware::from_fn_with_state(state.clone(), auth::require_token::<S>));
     let agents = Router::new()
         .route("/v1/agent/routes", get(agent::routes::<S>))
         .route("/v1/agent/claim", post(agent::claim::<S>))
@@ -97,6 +95,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/auth/github", get(sign_in::start::<S>))
         .route("/v1/auth/github/callback", get(sign_in::callback::<S>))
         .route(sign_in::SIGNED_IN, get(sign_in::signed_in::<S>))
+        .route("/v1/auth/sign-out", post(sign_in::sign_out::<S>))
         .route("/v1/auth/cli", get(cli_login::confirm::<S>).post(cli_login::grant::<S>))
         .route(weft_contracts::SIGN_IN_PATH, get(preview_sign_in::sign_in::<S>));
     Router::new()
@@ -105,41 +104,9 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .merge(agents)
         .merge(webhooks)
         .merge(pages)
+        // Everything else is the dashboard's (decision 0042), or the API's "no such operation".
+        .fallback(dashboard::serve::<S>)
         .with_state(state)
-}
-
-/// The operator's token, the personal token of someone still on its team, or an agent token that has not run
-/// out (held to its scope further in); the caller and the team it acts for go with the request.
-async fn require_token<S: Stores>(
-    State(state): State<AppState<S>>,
-    mut request: Request,
-    next: Next,
-) -> Response {
-    let Some(token) = bearer(&request).map(str::to_owned) else { return unauthorized() };
-    let (team, caller) = if same(token.as_bytes(), state.token.as_bytes()) {
-        (TeamId::first(), Caller::Operator)
-    } else {
-        match state.accounts().caller_for(&token).await {
-            Ok(Some(found)) => found,
-            Ok(None) => return unauthorized(),
-            Err(error) => return Failure::from(error).into_response(),
-        }
-    };
-    request.extensions_mut().insert(caller);
-    request.extensions_mut().insert(Team(team));
-    next.run(request).await
-}
-
-fn unauthorized() -> Response {
-    Failure::new(
-        ErrorCode::Unauthorized,
-        "send `Authorization: Bearer <token>` with a valid token: run `weft login`, or use the operator's token",
-    )
-    .into_response()
-}
-
-fn bearer(request: &Request) -> Option<&str> {
-    request.headers().get(header::AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")
 }
 
 /// Compares in time that depends only on the length, so a token cannot be guessed byte by byte.
@@ -159,3 +126,6 @@ mod sign_in_tests;
 
 #[cfg(test)]
 mod team_tests;
+
+#[cfg(test)]
+mod session_tests;

@@ -1,0 +1,67 @@
+# 0042: The dashboard, served by the control plane, signed in with the browser's session
+
+Date: 2026-12-02. Status: accepted.
+
+## Question
+
+The PRD's dashboard is "Next.js with shadcn/ui for look and Vercel Labs UI SDK (@ui-sdk/core + React adapter)
+for behaviors", pinned and wrapped in `web/ui`, built in `web/dashboard` from `web/ui` and `web/sdk` alone, and
+operable by browser agents. Until now there was none: a customer drove everything with the CLI or MCP. Where
+does it run, how does a browser prove who is asking, how does it stay one more client of the one contract,
+and what makes it safe and easy for an agent in a browser to drive?
+
+## Decision
+
+- **Plain files, served by the control plane.** The dashboard is a Next.js app built as a static export
+  (`output: "export"`): HTML, CSS and JavaScript, no Node server. The control plane serves them from
+  `WEFT_DASHBOARD_DIR` at every path the API does not answer, at the API's own origin. Self-host stays one
+  process, and the hosted control plane serves it the same way. Hashed assets (`/_next/static/`) are cached
+  for a year; pages are revalidated on every visit, so a new release is seen at once. Without the setting,
+  `/` says how to turn it on.
+- **View state lives in the URL, in the query string**: `/project/?name=shop&tab=env`. A static export cannot
+  know project names in advance, and a query string can be bookmarked, shared and reloaded like a path.
+- **The browser signs in with GitHub, and the API takes its session.** The session cookie the GitHub
+  sign-in already sets (`weft_session`, `HttpOnly`, `SameSite=Lax`, decision 0013) is accepted by the API as
+  a personal token is: the member it names acts for the team they joined first, and removing them stops it on
+  their next request. A request that changes anything (`POST`, `PUT`, `DELETE`) on the strength of the cookie
+  must carry an `Origin` equal to the control plane's public URL (`WEFT_PUBLIC_URL`), or it is refused with
+  `403`, so no other site can make a signed-in browser act (on top of `SameSite=Lax`, and because a browser
+  always sends `Origin` on such a request). A bearer token, when sent, wins over the cookie and needs no
+  `Origin`: scripts and the CLI are unchanged. Signing out (`POST /v1/auth/sign-out`) ends the session in the
+  store and clears the cookie; like signing in, it is a browser page, not an API operation.
+- **One more client of the contract.** The dashboard calls the API only through `web/sdk`, whose list of
+  operations (id, method, path, inputs) is generated from `weft_contracts::OPERATIONS` and held to it by a test.
+  So the dashboard cannot have an action the CLI and MCP lack: a new button starts as an operation in the
+  contract, as every action does. Every write carries an idempotency key.
+- **Look and behaviour.** `web/ui` wraps `@ui-sdk/react` and `@ui-sdk/core`, pinned to an exact version,
+  styled with shadcn/ui's look in Tailwind. Nothing else imports them; `web/dashboard` writes no raw
+  `<button>`, `<input>`, `<select>`, `<textarea>`, `<dialog>`, no `fetch` and no `/v1/` path. A static check
+  holds both lines.
+- **Rules for browser agents** (PRD, "Dashboard rules for browser agents"): every control has a visible name
+  or an `aria-label` (the types in `web/ui` require one where a control has no text); view state lives in the
+  URL; nothing happens only on hover or only by dragging; a destructive dialog says exactly what goes and
+  stays, and opens its button only once the resource's name is typed. Such a button carries
+  `data-agent-confirm`, so the UI SDK's agent bridge leaves it to a person.
+- **WebMCP: yes.** The PRD asked whether the dashboard's actions could be WebMCP tools. The UI SDK's agent
+  bridge registers `snapshot`, `act` and `query` with `document.modelContext` in a browser that offers it
+  (`registerTools`), and does nothing in one that does not. The dashboard registers them, with an `allow` that
+  refuses any step on a control marked `data-agent-confirm`: an agent in the browser reads and changes what
+  a person could, in one call instead of a dozen clicks, and the irreversible stays a person's.
+- **Proved in a browser, against the real control plane.** The dashboard's promises are scenarios in
+  `specs/features/dashboard/`, tagged `@browser` (which the Rust runner leaves to Playwright), run by
+  Playwright through `playwright-bdd` against the real control plane binary (data in memory) and a GitHub
+  stand-in. Every page is checked with axe at desktop and phone widths, and for sideways scroll. The control
+  plane reaches the stand-in through `WEFT_GITHUB_URL` and `WEFT_GITHUB_API_URL`, settings that exist for
+  GitHub Enterprise Server too.
+- **Fast by construction**: no request is rendered on a server; a page is a file from the control plane's
+  disk and one API call for what it shows; the JavaScript a first visit loads has a budget, held by a test.
+
+## Consequences
+
+- The dashboard's gate builds the control plane, so it runs when the dashboard, `web/ui`, `web/sdk`, the
+  contract or the control plane changes, and not otherwise.
+- A self-hosted control plane ships the dashboard's files beside its binary (the release's `dashboard/`
+  folder) and points `WEFT_DASHBOARD_DIR` at them.
+- Responses are typed in `web/sdk` by hand for what the dashboard reads; the features, which run against the
+  real control plane, are what catch a type that drifts. Generating them from the Rust types is for when the
+  contract carries its responses' shapes.

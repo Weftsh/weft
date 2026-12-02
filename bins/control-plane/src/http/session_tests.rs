@@ -1,0 +1,227 @@
+//! A browser's sign-in session on the API, and the dashboard's files (decision 0042): these try to act from
+//! another site, with a session that is not a member's or has signed out, and to read outside the folder.
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use weft_domain::{GitHubLogin, GitHubUser, TeamId};
+
+use super::router;
+use super::tests::{TOKEN, state};
+use crate::state::{AppState, InMemory};
+
+const HERE: &str = "http://cp.weft.test";
+
+/// A browser signed in with GitHub as `login`: its session cookie.
+async fn signed_in(state: &AppState<InMemory>, login: &str) -> String {
+    let user = GitHubUser {
+        id: 7,
+        login: GitHubLogin::parse(login).unwrap(),
+        name: None,
+        orgs: std::collections::BTreeSet::new(),
+        teams: std::collections::BTreeSet::new(),
+    };
+    state.accounts().sign_in(user).await.unwrap()
+}
+
+struct Sent {
+    status: StatusCode,
+    headers: axum::http::HeaderMap,
+    body: Vec<u8>,
+}
+
+impl Sent {
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or(Value::Null)
+    }
+
+    fn header(&self, name: header::HeaderName) -> String {
+        self.headers.get(name).map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default()
+    }
+}
+
+async fn send(
+    app: &Router,
+    method: Method,
+    path: &str,
+    headers: &[(header::HeaderName, &str)],
+    body: Option<Value>,
+) -> Sent {
+    let mut request = Request::builder().method(method).uri(path);
+    for (name, value) in headers {
+        request = request.header(name, *value);
+    }
+    let body = match body {
+        Some(json) => {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+            Body::from(json.to_string())
+        }
+        None => Body::empty(),
+    };
+    let response = app.clone().oneshot(request.body(body).unwrap()).await.unwrap();
+    let (status, headers) = (response.status(), response.headers().clone());
+    let body = response.into_body().collect().await.unwrap().to_bytes().to_vec();
+    Sent { status, headers, body }
+}
+
+fn cookie(session: &str) -> String {
+    format!("weft_session={session}")
+}
+
+#[tokio::test]
+async fn a_members_browser_reads_and_changes_its_teams_projects_from_this_control_planes_pages() {
+    let state = state();
+    state.accounts().add_member(&TeamId::first(), "octocat").await.unwrap();
+    let session = signed_in(&state, "octocat").await;
+    let app = router(state);
+    let jar = cookie(&session);
+    let create = json!({"name": "shop", "repo": "acme/shop"});
+    let made = send(
+        &app,
+        Method::POST,
+        "/v1/projects",
+        &[(header::COOKIE, &jar), (header::ORIGIN, HERE)],
+        Some(create),
+    )
+    .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{:?}", made.json());
+    let listed = send(&app, Method::GET, "/v1/projects", &[(header::COOKIE, &jar)], None).await;
+    assert_eq!(listed.status, StatusCode::OK);
+    assert_eq!(listed.json()[0]["name"], "shop");
+    let me = send(&app, Method::GET, "/v1/me", &[(header::COOKIE, &jar)], None).await;
+    assert!(me.json().to_string().contains("octocat"), "{:?}", me.json());
+}
+
+#[tokio::test]
+async fn refuses_a_change_another_site_makes_with_a_signed_in_browser() {
+    let state = state();
+    state.accounts().add_member(&TeamId::first(), "octocat").await.unwrap();
+    let session = signed_in(&state, "octocat").await;
+    let app = router(state);
+    let jar = cookie(&session);
+    for origin in [Some("https://evil.example"), Some("http://cp.weft.test.evil.example"), Some("null"), None]
+    {
+        let mut headers = vec![(header::COOKIE, jar.as_str())];
+        headers.extend(origin.map(|o| (header::ORIGIN, o)));
+        let body = json!({"name": "shop", "repo": "acme/shop"});
+        let refused = send(&app, Method::POST, "/v1/projects", &headers, Some(body)).await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{origin:?}");
+        assert_eq!(refused.json()["code"], "forbidden");
+    }
+    let listed = send(&app, Method::GET, "/v1/projects", &[(header::COOKIE, &jar)], None).await;
+    assert_eq!(listed.json(), json!([]), "nothing was made");
+}
+
+#[tokio::test]
+async fn a_session_acts_for_nobody_once_its_person_is_on_no_team_or_has_signed_out() {
+    let state = state();
+    let stranger = signed_in(&state, "monalisa").await;
+    state.accounts().add_member(&TeamId::first(), "octocat").await.unwrap();
+    let session = signed_in(&state, "octocat").await;
+    let app = router(state);
+    let stranger_jar = cookie(&stranger);
+    let refused = send(&app, Method::GET, "/v1/projects", &[(header::COOKIE, &stranger_jar)], None).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    assert!(refused.json()["message"].as_str().unwrap().contains("weft members add"));
+    let made_up =
+        send(&app, Method::GET, "/v1/projects", &[(header::COOKIE, "weft_session=wbt_made_up")], None).await;
+    assert_eq!(made_up.status, StatusCode::UNAUTHORIZED);
+
+    let jar = cookie(&session);
+    let elsewhere = send(
+        &app,
+        Method::POST,
+        "/v1/auth/sign-out",
+        &[(header::COOKIE, &jar), (header::ORIGIN, "https://evil.example")],
+        None,
+    )
+    .await;
+    assert_eq!(elsewhere.status, StatusCode::FORBIDDEN, "another site cannot sign a browser out");
+    let out = send(
+        &app,
+        Method::POST,
+        "/v1/auth/sign-out",
+        &[(header::COOKIE, &jar), (header::ORIGIN, HERE)],
+        None,
+    )
+    .await;
+    assert_eq!(out.status, StatusCode::SEE_OTHER);
+    assert_eq!(out.header(header::LOCATION), "/");
+    assert!(out.header(header::SET_COOKIE).starts_with("weft_session=; Path=/; Max-Age=0"));
+    let after = send(&app, Method::GET, "/v1/projects", &[(header::COOKIE, &jar)], None).await;
+    assert_eq!(after.status, StatusCode::UNAUTHORIZED, "the old cookie no longer works anywhere");
+}
+
+#[tokio::test]
+async fn a_bearer_token_wins_over_a_cookie_and_needs_no_origin() {
+    let state = state();
+    let stranger = signed_in(&state, "monalisa").await;
+    let app = router(state);
+    let bearer = format!("Bearer {TOKEN}");
+    let jar = cookie(&stranger);
+    let body = json!({"name": "shop", "repo": "acme/shop"});
+    let made = send(
+        &app,
+        Method::POST,
+        "/v1/projects",
+        &[(header::AUTHORIZATION, &bearer), (header::COOKIE, &jar)],
+        Some(body),
+    )
+    .await;
+    assert_eq!(made.status, StatusCode::CREATED);
+}
+
+fn dashboard_files() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("weft-dashboard-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("project")).unwrap();
+    std::fs::create_dir_all(dir.join("_next/static/chunks")).unwrap();
+    std::fs::write(dir.join("index.html"), "<h1>Projects</h1>").unwrap();
+    std::fs::write(dir.join("project/index.html"), "<h1>A project</h1>").unwrap();
+    std::fs::write(dir.join("404.html"), "<h1>Not here</h1>").unwrap();
+    std::fs::write(dir.join("_next/static/chunks/app-1a2b.js"), "console.log(1)").unwrap();
+    std::fs::write(dir.parent().unwrap().join("weft-secret-beside"), "secret").unwrap();
+    dir
+}
+
+#[tokio::test]
+async fn serves_the_dashboards_files_and_nothing_outside_them() {
+    let mut state = state();
+    state.dashboard = Some(dashboard_files());
+    let app = router(state);
+    let home = send(&app, Method::GET, "/", &[], None).await;
+    assert_eq!((home.status, home.body.as_slice()), (StatusCode::OK, b"<h1>Projects</h1>".as_slice()));
+    assert_eq!(home.header(header::CONTENT_TYPE), "text/html; charset=utf-8");
+    assert_eq!(home.header(header::CACHE_CONTROL), "no-cache");
+    assert_eq!(home.header(header::CONTENT_SECURITY_POLICY), "frame-ancestors 'none'");
+    let page = send(&app, Method::GET, "/project/?name=shop&tab=env", &[], None).await;
+    assert_eq!(page.body, b"<h1>A project</h1>");
+    let bare = send(&app, Method::GET, "/project?name=shop", &[], None).await;
+    assert_eq!(
+        (bare.status, bare.header(header::LOCATION)),
+        (StatusCode::PERMANENT_REDIRECT, "/project/?name=shop".to_owned())
+    );
+    let asset = send(&app, Method::GET, "/_next/static/chunks/app-1a2b.js", &[], None).await;
+    assert_eq!(asset.header(header::CACHE_CONTROL), "public, max-age=31536000, immutable");
+    assert_eq!(asset.header(header::CONTENT_TYPE), "text/javascript; charset=utf-8");
+    for outside in ["/../weft-secret-beside", "/%2e%2e/weft-secret-beside", "/.hidden", "/nowhere"] {
+        let refused = send(&app, Method::GET, outside, &[], None).await;
+        assert_eq!(refused.status, StatusCode::NOT_FOUND, "{outside}");
+        assert!(!String::from_utf8_lossy(&refused.body).contains("secret"), "{outside}");
+    }
+    let api = send(&app, Method::GET, "/v1/nowhere", &[], None).await;
+    assert_eq!((api.status, api.json()["code"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")));
+    let posted = send(&app, Method::POST, "/", &[], None).await;
+    assert_eq!(posted.status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn says_how_to_turn_the_dashboard_on_when_it_is_not_installed() {
+    let app = router(state());
+    let home = send(&app, Method::GET, "/", &[], None).await;
+    assert_eq!(home.status, StatusCode::OK);
+    assert!(String::from_utf8_lossy(&home.body).contains("WEFT_DASHBOARD_DIR"));
+    assert_eq!(send(&app, Method::GET, "/project/", &[], None).await.status, StatusCode::NOT_FOUND);
+}

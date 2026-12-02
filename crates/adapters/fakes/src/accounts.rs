@@ -50,6 +50,11 @@ impl AccountStore for MemoryAccounts {
         Ok(lock(&self.sessions).get(digest).cloned())
     }
 
+    async fn end_session(&self, digest: &str) -> Result<(), AccountStoreError> {
+        lock(&self.sessions).remove(digest);
+        Ok(())
+    }
+
     async fn add_token(&self, token: ApiToken) -> Result<(), AccountStoreError> {
         lock(&self.tokens).insert(token.digest.clone(), token);
         Ok(())

@@ -1,5 +1,5 @@
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -35,6 +35,7 @@ pub(super) fn state() -> State {
         freeze_previews_after: Some(900),
         posthog: None,
         github_token: None,
+        dashboard_dir: None,
     };
     let stores = (
         MemoryProjects::default(),

@@ -43,6 +43,9 @@ pub struct Config {
     /// A GitHub token that may comment on the team's pull requests (`WEFT_GITHUB_TOKEN`; "Pull requests:
     /// write"), so each gets its preview's link (decision 0032); without one, nothing is commented.
     pub github_token: Option<String>,
+    /// The dashboard's built files (`WEFT_DASHBOARD_DIR`, decision 0042), served at every path the API does
+    /// not answer; without it, `/` says how to turn the dashboard on.
+    pub dashboard_dir: Option<std::path::PathBuf>,
 }
 
 /// A PostHog project: where, and its key (public by design: it can send events, not read them).
@@ -117,8 +120,8 @@ impl Config {
 
     /// Reads `WEFT_LISTEN`, `WEFT_PLATFORM_DOMAIN`, `WEFT_PREVIEWS_DOMAIN`, `WEFT_TOKEN`, `WEFT_AGENT_TOKEN`,
     /// `WEFT_DATABASE_URL`, `WEFT_SECRET_KEY`, `WEFT_GITHUB_WEBHOOK_SECRET`, `WEFT_PUBLIC_URL`,
-    /// `WEFT_GITHUB_CLIENT_ID`, `WEFT_GITHUB_CLIENT_SECRET`, `WEFT_RELEASES_URL`, `WEFT_RELEASE_VERSION` and
-    /// `WEFT_FREEZE_PREVIEWS_AFTER` through `get`.
+    /// `WEFT_GITHUB_CLIENT_ID`, `WEFT_GITHUB_CLIENT_SECRET`, `WEFT_RELEASES_URL`, `WEFT_RELEASE_VERSION`,
+    /// `WEFT_FREEZE_PREVIEWS_AFTER` and `WEFT_DASHBOARD_DIR` through `get`.
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let listen_text = get("WEFT_LISTEN").unwrap_or_else(|| Self::DEFAULT_LISTEN.to_owned());
         let listen = listen_text.parse().map_err(|_| ConfigError::BadListen(listen_text))?;
@@ -180,6 +183,7 @@ impl Config {
                 .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
             freeze_previews_after: freeze_previews_after(get("WEFT_FREEZE_PREVIEWS_AFTER"))?,
             github_token: get("WEFT_GITHUB_TOKEN").filter(|token| !token.is_empty()),
+            dashboard_dir: get("WEFT_DASHBOARD_DIR").filter(|dir| !dir.is_empty()).map(Into::into),
             posthog: get("WEFT_POSTHOG_KEY").filter(|key| !key.is_empty()).map(|key| PostHogSettings {
                 host: get("WEFT_POSTHOG_HOST").unwrap_or_else(|| "https://us.i.posthog.com".to_owned()),
                 key,

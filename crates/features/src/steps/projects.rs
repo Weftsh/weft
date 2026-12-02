@@ -40,6 +40,7 @@ async fn start_control_plane(world: &mut Weft, sign_in: bool) {
         freeze_previews_after: Some(900),
         posthog: None,
         github_token: None,
+        dashboard_dir: None,
     };
     let stores = (
         MemoryProjects::default(),

@@ -8,8 +8,9 @@ use weft_application::ServerKeys;
 use weft_contracts::ErrorCode;
 use weft_domain::{ServerId, TeamId};
 
+use super::auth::bearer;
 use super::failure::Failure;
-use super::{bearer, same};
+use super::same;
 use crate::state::{AppState, Stores};
 
 /// The agent behind a request: its team, and its server when its key names one.
@@ -49,7 +50,7 @@ pub(super) async fn require_agent<S: Stores>(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let Some(token) = bearer(&request) else { return refused() };
+    let Some(token) = bearer(request.headers()) else { return refused() };
     let operators = state.agent_token.as_deref().is_some_and(|ours| same(token.as_bytes(), ours.as_bytes()));
     let caller = if operators {
         AgentCaller { team: TeamId::first(), server: None }

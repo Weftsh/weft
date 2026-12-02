@@ -151,6 +151,21 @@ pub(super) async fn callback<S: Stores>(
     redirect(&next, &[session, cleared])
 }
 
+/// `POST /v1/auth/sign-out`: ends this browser's session, wherever its cookie is kept, clears the cookie, and
+/// goes back to the dashboard (decision 0042). Only this control plane's own pages may sign a browser out.
+pub(super) async fn sign_out<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap) -> Response {
+    if !super::auth::from_here(&headers, &state.public_url) {
+        let why = "Signing out must come from this control plane's own pages.";
+        return refused(StatusCode::FORBIDDEN, "Not signed out", why);
+    }
+    if let Some(token) = cookies::read(&headers, SESSION)
+        && let Err(error) = state.accounts().sign_out(token).await
+    {
+        return refused(StatusCode::SERVICE_UNAVAILABLE, "Not signed out", &error.to_string());
+    }
+    redirect("/", &[cookies::set(SESSION, "", "/", 0, &state.public_url)])
+}
+
 /// The funnel's sign-in step, with where the person came from; their anonymous visits to the site join the
 /// team's events when the link carried the site's visitor id.
 fn signed_in_event<S: Stores>(

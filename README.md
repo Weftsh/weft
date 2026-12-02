@@ -198,6 +198,11 @@ operator's token: `cargo run -p weft-cli -- members add <login>`. A member then 
 the browser, and the CLI keeps a token of their own (in `~/.config/weft/credentials.json`). Anyone can sign in
 with GitHub, but only members get a token, and removing a member stops their token on its next use.
 
+A browser signed in with GitHub uses the API with its session, as the dashboard does (decision 0042): a member's
+session acts for their team, a change it asks for must come from the control plane's own pages (another site's
+is refused with 403), and `POST /v1/auth/sign-out` ends it everywhere. Point `WEFT_DASHBOARD_DIR` at the
+dashboard's built files and the control plane serves them at every path the API does not answer.
+
 A coding agent gets a token of its own, which reaches one project, its previews only unless you say production
 too, for 30 days unless you say otherwise (decision 0030): `weft tokens create --name claude --project shop`
 prints it once (`--reach production`, `--days 7`). With it the agent can deploy branches, read logs, set preview

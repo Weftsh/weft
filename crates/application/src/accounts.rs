@@ -2,7 +2,8 @@
 //! GitHub; only the team's members act. Sessions and tokens are random, and kept as digests.
 
 use weft_domain::{
-    ApiToken, GitHubLogin, GitHubUser, LoginError, Member, SESSION_LENGTH, SignedIn, TeamId, TokenError,
+    ApiToken, Caller, GitHubLogin, GitHubUser, LoginError, Member, SESSION_LENGTH, SignedIn, TeamId,
+    TokenError,
 };
 use weft_ports::{AccountStore, AccountStoreError, Clock, Ids, Tokens};
 
@@ -84,6 +85,20 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
         Ok(found.filter(|session| self.clock.now() < session.until))
     }
 
+    /// Who a browser's session acts as on the API (decision 0042): the member it names, for the team they joined
+    /// first, as `weft login`'s token does. Nobody once they are on no team, or the session is over.
+    pub async fn session_caller(&self, token: &str) -> Result<Option<(TeamId, Caller)>, AccountError> {
+        let Some(session) = self.signed_in(token).await? else { return Ok(None) };
+        let login = session.user.login;
+        let first = self.store.teams_of(&login).await?.into_iter().next();
+        Ok(first.map(|team| (team, Caller::Member(login))))
+    }
+
+    /// Signs a browser out: its session stops working at once, wherever its cookie is kept.
+    pub async fn sign_out(&self, token: &str) -> Result<(), AccountError> {
+        Ok(self.store.end_session(&self.tokens.digest(token)).await?)
+    }
+
     /// A personal API token for a member, shown once.
     pub async fn issue_token(&self, team: &TeamId, login: &GitHubLogin) -> Result<String, AccountError> {
         if !self.is_member(team, login).await? {
@@ -113,7 +128,6 @@ mod tests {
     use weft_testkit::block_on;
 
     use super::*;
-    use weft_domain::Caller;
 
     struct World {
         store: MemoryAccounts,
@@ -189,6 +203,23 @@ mod tests {
         assert_eq!(found.user.login.as_str(), "octocat");
         assert_eq!(block_on(world.accounts().signed_in("someone-elses")), Ok(None));
         world.clock.advance(Duration::from_secs(12 * 60 * 60));
+        assert_eq!(block_on(world.accounts().signed_in(&cookie)), Ok(None));
+    }
+
+    #[test]
+    fn a_session_acts_for_its_members_first_team_until_they_leave_it_or_sign_out() {
+        let world = World::new();
+        let cookie = block_on(world.accounts().sign_in(octocat())).unwrap();
+        assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(None), "on no team yet");
+        let other = TeamId::parse("team_b").unwrap();
+        block_on(world.accounts().add_member(&team(), "octocat")).unwrap();
+        block_on(world.accounts().add_member(&other, "octocat")).unwrap();
+        let member = Caller::Member(octocat().login);
+        assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(Some((team(), member.clone()))));
+        block_on(world.accounts().remove_member(&team(), "octocat")).unwrap();
+        assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(Some((other, member))));
+        block_on(world.accounts().sign_out(&cookie)).unwrap();
+        assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(None));
         assert_eq!(block_on(world.accounts().signed_in(&cookie)), Ok(None));
     }
 

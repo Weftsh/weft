@@ -32,6 +32,7 @@ fn state() -> AppState<InMemory> {
         freeze_previews_after: Some(900),
         posthog: None,
         github_token: None,
+        dashboard_dir: None,
     };
     let stores = (
         MemoryProjects::default(),

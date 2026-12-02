@@ -58,6 +58,25 @@ pub async fn finds_a_session_by_its_digest(store: &impl AccountStore) {
     assert_eq!(store.session("digest-2").await.unwrap(), None);
 }
 
+pub async fn ends_one_session_and_keeps_the_others(store: &impl AccountStore) {
+    let signed_in = |id, name: &str| SignedIn {
+        user: GitHubUser {
+            id,
+            login: login(name),
+            name: None,
+            orgs: BTreeSet::new(),
+            teams: BTreeSet::new(),
+        },
+        until: Timestamp::from_millis(43_200_000),
+    };
+    store.start_session("digest-1", signed_in(1, "octocat")).await.unwrap();
+    store.start_session("digest-2", signed_in(2, "hubot")).await.unwrap();
+    store.end_session("digest-1").await.unwrap();
+    store.end_session("digest-9").await.unwrap();
+    assert_eq!(store.session("digest-1").await.unwrap(), None);
+    assert_eq!(store.session("digest-2").await.unwrap(), Some(signed_in(2, "hubot")));
+}
+
 pub async fn finds_a_token_by_its_digest(store: &impl AccountStore) {
     let token = ApiToken {
         id: "tok_1".to_owned(),
@@ -131,6 +150,7 @@ macro_rules! account_store_contract {
                 keeps_the_first_addition_of_a_member,
                 removes_a_member_from_one_team_only,
                 finds_a_session_by_its_digest,
+                ends_one_session_and_keeps_the_others,
                 finds_a_token_by_its_digest,
                 keeps_an_agent_token_with_its_scope_and_last_day,
                 lists_tokens_by_id_and_revokes_one,
@@ -146,6 +166,7 @@ macro_rules! account_store_contract {
                 keeps_the_first_addition_of_a_member,
                 removes_a_member_from_one_team_only,
                 finds_a_session_by_its_digest,
+                ends_one_session_and_keeps_the_others,
                 finds_a_token_by_its_digest,
                 keeps_an_agent_token_with_its_scope_and_last_day,
                 lists_tokens_by_id_and_revokes_one,
