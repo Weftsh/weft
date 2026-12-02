@@ -7,6 +7,7 @@ mod builds;
 mod config;
 mod deployments;
 mod env;
+mod logs;
 pub(crate) mod projects;
 mod push;
 mod routing;

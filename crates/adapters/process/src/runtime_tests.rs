@@ -78,6 +78,21 @@ fn shows_the_output_of_a_process_that_is_still_running() {
 }
 
 #[test]
+fn reads_new_output_line_by_line_and_starts_over_after_a_restart() {
+    let (runtime, dir) = runtime();
+    runtime.start(&spec("p.r.web", "echo one; echo two; printf 'half'; sleep 60", &dir)).unwrap();
+    eventually(|| runtime.output_tail("p.r.web").ends_with("half"));
+    let (first, next) = runtime.read_output("p.r.web", 0);
+    assert_eq!(first, "one\ntwo\n", "a line still being written waits for the next read");
+    assert_eq!(runtime.read_output("p.r.web", next), (String::new(), next));
+    runtime.stop("p.r.web").unwrap();
+    runtime.start(&spec("p.r.web", "echo again; sleep 60", &dir)).unwrap();
+    eventually(|| runtime.output_tail("p.r.web") == "again");
+    assert_eq!(runtime.read_output("p.r.web", next).0, "again\n", "a new output starts at its beginning");
+    runtime.stop("p.r.web").unwrap();
+}
+
+#[test]
 fn starts_again_a_process_that_exited() {
     let (runtime, dir) = runtime();
     runtime.start(&spec("p.r.web", "exit 1", &dir)).unwrap();

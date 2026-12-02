@@ -109,7 +109,7 @@ fn it_had_nothing_to_do(world: &mut Weft) {
 }
 
 /// One request through the router on the connected server, as a browser would send it.
-async fn through_the_router(world: &Weft, host_and_path: &str) -> (u16, String) {
+pub(crate) async fn through_the_router(world: &Weft, host_and_path: &str) -> (u16, String) {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 

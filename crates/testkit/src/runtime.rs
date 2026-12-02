@@ -58,6 +58,7 @@ pub fn keeps_processes_apart_and_lists_them_by_id(runtime: &impl Runtime) {
 
 pub fn has_no_output_for_a_process_it_does_not_know(runtime: &impl Runtime) {
     assert_eq!(runtime.output_tail("prj_9.rev_9.web"), "");
+    assert_eq!(runtime.read_output("prj_9.rev_9.web", 0), (String::new(), 0));
 }
 
 #[macro_export]

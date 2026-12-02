@@ -53,6 +53,20 @@ pub enum Command {
         /// The project's name
         project: String,
     },
+    /// Read what a project's processes printed, every process in one stream, with secrets redacted
+    Logs {
+        /// The project's name
+        project: String,
+        /// How many of the newest lines to show (at most 1000)
+        #[arg(long, default_value_t = 100)]
+        lines: usize,
+        /// Only lines after this one (a `seq`, from `--json`)
+        #[arg(long)]
+        after: Option<u64>,
+        /// Keep printing new lines as they arrive, until interrupted
+        #[arg(long, short)]
+        follow: bool,
+    },
     /// Set, list, remove and pull a project's environment variables
     #[command(subcommand)]
     Env(EnvCommand),

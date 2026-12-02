@@ -53,13 +53,19 @@ impl Client {
     pub(crate) fn operation(&self, op: &Operation, inputs: &Map<String, Value>) -> Result<Value, ApiError> {
         let mut path = op.path.to_owned();
         let mut body = Map::new();
+        let mut query = Vec::new();
         for (name, value) in inputs {
-            let text = value.as_str().unwrap_or_default();
+            let text = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
             if op.in_path(name) {
-                path = path.replace(&format!("{{{name}}}"), &segment(text));
+                path = path.replace(&format!("{{{name}}}"), &segment(&text));
+            } else if op.uses_query() {
+                query.push(format!("{}={}", segment(name), segment(&text)));
             } else {
                 body.insert(name.clone(), value.clone());
             }
+        }
+        if !query.is_empty() {
+            path = format!("{path}?{}", query.join("&"));
         }
         match op.method {
             Method::Get => self.get(&path),

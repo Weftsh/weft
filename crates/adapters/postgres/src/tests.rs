@@ -36,6 +36,7 @@ weft_testkit::deployment_store_contract!(async fresh(), run);
 weft_testkit::job_queue_contract!(async fresh(), run);
 weft_testkit::server_store_contract!(async fresh(), run);
 weft_testkit::env_store_contract!(async fresh(), run);
+weft_testkit::log_store_contract!(async fresh(), run);
 
 /// Connects again to the database `stores` uses, as a restarted control plane would.
 async fn reconnect(stores: &PgStores) -> PgStores {

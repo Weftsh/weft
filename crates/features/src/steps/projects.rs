@@ -3,8 +3,8 @@
 use clap::CommandFactory;
 use cucumber::{given, then, when};
 use weft_adapter_fakes::{
-    ManualClock, MemoryDeployments, MemoryEnv, MemoryJobs, MemoryProjects, MemoryServers, SequentialIds,
-    TestSealer,
+    ManualClock, MemoryDeployments, MemoryEnv, MemoryJobs, MemoryLogs, MemoryProjects, MemoryServers,
+    SequentialIds, TestSealer,
 };
 use weft_contracts::OPERATIONS;
 use weft_control_plane::{AppState, Config, InMemory, router};
@@ -29,6 +29,7 @@ async fn the_control_plane_is_running(world: &mut Weft) {
         MemoryJobs::default(),
         MemoryServers::default(),
         MemoryEnv::default(),
+        MemoryLogs::default(),
     );
     let clock = std::sync::Arc::new(ManualClock::at(1_000));
     world.clock = Some(std::sync::Arc::clone(&clock));

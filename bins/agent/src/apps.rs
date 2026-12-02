@@ -16,8 +16,8 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use weft_application::{WantedProcess, plan_processes, wanted_processes};
-use weft_contracts::{RoutingTable, Upstreams};
+use weft_application::{WantedProcess, plan_processes, redact, wanted_processes};
+use weft_contracts::{AgentLogLine, RoutingTable, Upstreams};
 use weft_domain::DeploySpec;
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime};
 
@@ -27,6 +27,14 @@ pub(crate) struct Apps {
     start_timeout: Duration,
     /// Each running web process: its `<project>/<revision>` and its port.
     listening: Mutex<BTreeMap<String, (String, u16)>>,
+    /// How far each process's output has been sent to the control plane.
+    sent: Mutex<BTreeMap<String, u64>>,
+}
+
+/// New log lines, and how far each process's output they reach once they are sent.
+pub(crate) struct Collected {
+    pub(crate) lines: Vec<AgentLogLine>,
+    reached: BTreeMap<String, u64>,
 }
 
 impl Apps {
@@ -35,7 +43,35 @@ impl Apps {
         runtime: Box<dyn Runtime + Send + Sync>,
         start_timeout: Duration,
     ) -> Self {
-        Self { data_dir, runtime, start_timeout, listening: Mutex::default() }
+        Self { data_dir, runtime, start_timeout, listening: Mutex::default(), sent: Mutex::default() }
+    }
+
+    /// What every process printed since it was last sent, line by line, with the revision's variables'
+    /// values redacted. A line still being written waits for the next turn.
+    pub(crate) fn collect_logs(&self, now_ms: u64) -> Collected {
+        let sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let mut collected = Collected { lines: Vec::new(), reached: BTreeMap::new() };
+        for (id, _) in self.runtime.processes() {
+            let Some((project, revision, process)) = split_id(&id) else { continue };
+            let (text, next) = self.runtime.read_output(&id, sent.get(&id).copied().unwrap_or(0));
+            let env = self.env(project, revision);
+            for line in text.lines() {
+                collected.lines.push(AgentLogLine {
+                    project: project.to_owned(),
+                    revision: revision.to_owned(),
+                    process: process.to_owned(),
+                    at: now_ms,
+                    text: redact(line, env.values().map(String::as_str)),
+                });
+            }
+            collected.reached.insert(id, next);
+        }
+        collected
+    }
+
+    /// Records that collected lines reached the control plane; forgets processes that are gone.
+    pub(crate) fn sent(&self, collected: Collected) {
+        *self.sent.lock().unwrap_or_else(PoisonError::into_inner) = collected.reached;
     }
 
     fn listening(&self) -> MutexGuard<'_, BTreeMap<String, (String, u16)>> {
@@ -133,6 +169,8 @@ impl Apps {
             env: env.into_iter().collect(),
         };
         self.runtime.start(&spec).map_err(|e| e.to_string())?;
+        // A started process begins a new output.
+        self.sent.lock().unwrap_or_else(PoisonError::into_inner).remove(&process.id);
         let Some(port) = port else { return Ok(()) };
         if let Err(reason) = self.wait_until_listening(&process.id, port) {
             self.stop(&process.id);
@@ -195,6 +233,12 @@ impl Apps {
         });
         written.map_err(|e| format!("cannot write upstreams.json: {e}"))
     }
+}
+
+/// `<project>.<revision>.<service>` into its parts.
+fn split_id(id: &str) -> Option<(&str, &str, &str)> {
+    let mut parts = id.splitn(3, '.');
+    Some((parts.next()?, parts.next()?, parts.next()?))
 }
 
 /// A port nothing listens on now. Another process could take it first; then the app fails to listen and

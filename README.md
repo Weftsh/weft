@@ -64,6 +64,9 @@ cargo run -p weft-cli -- env list hello                                # names a
 cargo run -p weft-cli -- env pull hello --environment preview > .env
 ```
 
+What every process prints is in one stream, with variables' values redacted (decision 0008):
+`cargo run -p weft-cli -- logs hello --follow`, or the `get_logs` MCP tool.
+
 A repository whose Procfile has a `web:` line is an app: the agent starts it with a `PORT` once it is built,
 the deploy goes live only when it listens there, and the router passes it every request its files do not
 answer. A `release:` line (migrations, say) runs after the build; if it fails, the deploy does not go live. Until the containerd runtime lands, apps run as plain processes of the agent's user (decision 0005).

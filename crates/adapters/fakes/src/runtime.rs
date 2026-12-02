@@ -55,6 +55,14 @@ impl Runtime for MemoryRuntime {
     fn output_tail(&self, id: &str) -> String {
         lock(&self.output).get(id).cloned().unwrap_or_default()
     }
+
+    fn read_output(&self, id: &str, from: u64) -> (String, u64) {
+        let output = self.output_tail(id);
+        let end = output.len() as u64;
+        let start = if from > end { 0 } else { from };
+        let text = output.get(usize::try_from(start).unwrap_or(0)..).unwrap_or_default().to_owned();
+        (text, end)
+    }
 }
 
 #[cfg(test)]

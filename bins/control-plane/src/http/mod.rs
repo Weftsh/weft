@@ -5,6 +5,7 @@ mod deployments;
 mod env;
 mod failure;
 mod github;
+mod logs;
 mod projects;
 mod servers;
 
@@ -29,6 +30,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/env", get(env::list::<S>))
         .route("/v1/projects/{name}/env/{key}", put(env::set::<S>).delete(env::unset::<S>))
         .route("/v1/projects/{name}/env/values/{environment}", get(env::pull::<S>))
+        .route("/v1/projects/{name}/logs", get(logs::get::<S>))
         .route("/v1/servers", get(servers::list::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token::<S>));
     let agents = Router::new()
@@ -36,6 +38,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/agent/claim", post(agent::claim::<S>))
         .route("/v1/agent/jobs/{id}/renew", post(agent::renew::<S>))
         .route("/v1/agent/jobs/{id}/report", post(agent::report::<S>))
+        .route("/v1/agent/logs", post(logs::record::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_agent_token::<S>));
     // GitHub's deliveries carry no token: their signature is their credential, checked in the handler.
     let webhooks = Router::new().route("/v1/webhooks/github", post(github::deliver::<S>));

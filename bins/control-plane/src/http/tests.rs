@@ -4,8 +4,8 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_fakes::{
-    ManualClock, MemoryDeployments, MemoryEnv, MemoryJobs, MemoryProjects, MemoryServers, SequentialIds,
-    TestSealer,
+    ManualClock, MemoryDeployments, MemoryEnv, MemoryJobs, MemoryLogs, MemoryProjects, MemoryServers,
+    SequentialIds, TestSealer,
 };
 use weft_contracts::{AGENT_ROUTES, OPERATIONS, Operation, WEBHOOK_ROUTES};
 
@@ -35,6 +35,7 @@ fn state() -> State {
         MemoryJobs::default(),
         MemoryServers::default(),
         MemoryEnv::default(),
+        MemoryLogs::default(),
     );
     AppState::new(stores, SequentialIds::default(), ManualClock::at(1_000), TestSealer::default(), &config)
 }

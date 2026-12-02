@@ -1,7 +1,8 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
 use weft_contracts::{
-    ApiError, DeploymentStatus, DeploymentView, EnvChanged, EnvList, EnvValues, ProjectView, ServerView,
+    ApiError, DeploymentStatus, DeploymentView, EnvChanged, EnvList, EnvValues, LogLineView, ProjectView,
+    ServerView,
 };
 
 use crate::Done;
@@ -33,7 +34,18 @@ pub(crate) fn text(done: &Done) -> String {
         Done::EnvList(_, list) => env_table(list),
         Done::EnvChanged(project, changed) => env_changed(project, changed),
         Done::EnvValues(project, values) => dotenv(project, values),
+        Done::Logs(project, view) if view.lines.is_empty() => {
+            format!("Nothing in {project}'s logs yet: its processes have printed nothing a server has sent.")
+        }
+        Done::Logs(_, view) => view.lines.iter().map(log_line).collect::<Vec<_>>().join("\n"),
     }
+}
+
+/// `04:50:01  web     rev_abc  the line`: the time (UTC), the process and its revision, then the line.
+pub(crate) fn log_line(line: &LogLineView) -> String {
+    let seconds = (line.at / 1_000) % 86_400;
+    let time = format!("{:02}:{:02}:{:02}", seconds / 3_600, seconds / 60 % 60, seconds % 60);
+    format!("{time}  {:<7} {}  {}", line.process, line.revision, line.text)
 }
 
 pub(crate) fn json(done: &Done) -> String {
@@ -46,6 +58,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::EnvList(_, list) => serde_json::to_string_pretty(list),
         Done::EnvChanged(_, changed) => serde_json::to_string_pretty(changed),
         Done::EnvValues(_, values) => serde_json::to_string_pretty(values),
+        Done::Logs(_, view) => serde_json::to_string_pretty(view),
     };
     value.unwrap_or_else(|error| format!("{{\"code\":\"internal\",\"message\":\"{error}\"}}"))
 }

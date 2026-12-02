@@ -10,7 +10,7 @@ use std::io::{BufRead, Write};
 
 use clap::Parser;
 use weft_contracts::{
-    ApiError, CreateProject, DeploymentView, EnvChanged, EnvList, EnvValues, ErrorCode, ProjectView,
+    ApiError, CreateProject, DeploymentView, EnvChanged, EnvList, EnvValues, ErrorCode, LogView, ProjectView,
     ServerView, SetEnv, StartDeploy,
 };
 
@@ -39,6 +39,9 @@ pub fn run(
     };
     if matches!(cli.command, Command::Mcp) {
         return serve_mcp(&cli, &env, input, out, err);
+    }
+    if matches!(cli.command, Command::Logs { follow: true, .. }) {
+        return follow_logs(&cli, &env, out, err);
     }
     let json = cli.json;
     let result = execute(cli, &env, input).and_then(|done| {
@@ -72,6 +75,7 @@ pub(crate) enum Done {
     EnvList(String, EnvList),
     EnvChanged(String, EnvChanged),
     EnvValues(String, EnvValues),
+    Logs(String, LogView),
 }
 
 fn connect(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Client, ApiError> {
@@ -113,6 +117,9 @@ fn execute(
     let client = connect(&cli, env)?;
     match cli.command {
         Command::Env(command) => execute_env(&client, command, input),
+        Command::Logs { project, lines, after, .. } => {
+            client.get(&logs_path(&project, lines, after)).map(|view| Done::Logs(project, view))
+        }
         Command::Projects(ProjectsCommand::Create { name, repo }) => {
             client.post("/v1/projects", &CreateProject { name, repo }).map(Done::Created)
         }
@@ -138,6 +145,49 @@ fn execute(
         Command::Rollback { project } => client
             .post(&format!("/v1/projects/{}/rollback", segment(&project)), &serde_json::json!({}))
             .map(|d| Done::Live(project, d)),
+    }
+}
+
+fn logs_path(project: &str, lines: usize, after: Option<u64>) -> String {
+    let after = after.map_or_else(String::new, |seq| format!("&after={seq}"));
+    format!("/v1/projects/{}/logs?lines={lines}{after}", segment(project))
+}
+
+/// `weft logs --follow`: prints the newest lines, then new ones as they arrive, until interrupted or the
+/// control plane stops answering.
+fn follow_logs(
+    cli: &Cli,
+    env: &impl Fn(&str) -> Option<String>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    let Command::Logs { project, lines, after, .. } = &cli.command else { return 2 };
+    let fail = |err: &mut dyn Write, error: ApiError| {
+        let _ = writeln!(err, "error: {}", error.message);
+        error.code.exit_code()
+    };
+    let client = match connect(cli, env) {
+        Ok(client) => client,
+        Err(error) => return fail(err, error),
+    };
+    let mut after = *after;
+    loop {
+        let view: LogView = match client.get(&logs_path(project, *lines, after)) {
+            Ok(view) => view,
+            Err(error) => return fail(err, error),
+        };
+        for line in &view.lines {
+            let printed = if cli.json {
+                serde_json::to_string(line).unwrap_or_default()
+            } else {
+                output::log_line(line)
+            };
+            if writeln!(out, "{printed}").and_then(|()| out.flush()).is_err() {
+                return 0;
+            }
+        }
+        after = Some(view.next);
+        std::thread::sleep(std::time::Duration::from_secs(1));
     }
 }
 

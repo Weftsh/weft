@@ -6,6 +6,7 @@ pub mod agent;
 pub mod deployments;
 pub mod env;
 pub mod errors;
+pub mod logs;
 pub mod operations;
 pub mod projects;
 
@@ -16,5 +17,6 @@ pub use agent::{
 pub use deployments::{DeploymentStatus, DeploymentView, Domains, StartDeploy};
 pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv};
 pub use errors::{ApiError, ErrorCode};
+pub use logs::{AgentLogLine, LogBatch, LogLineView, LogView};
 pub use operations::{Input, Method, OPERATIONS, Operation};
 pub use projects::{CreateProject, ProjectView, ServerView};

@@ -9,7 +9,8 @@ pub enum Method {
     Delete,
 }
 
-/// One input an operation takes: a `{placeholder}` in its path, or a field of its JSON body.
+/// One input an operation takes: a `{placeholder}` in its path, or else a field of its JSON body (`POST`,
+/// `PUT`) or a query parameter (`GET`, `DELETE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Input {
     pub name: &'static str,
@@ -42,9 +43,14 @@ pub struct Operation {
 }
 
 impl Operation {
-    /// Whether `input` fills a `{placeholder}` in the path (rather than a body field).
+    /// Whether `input` fills a `{placeholder}` in the path (rather than a body field or query parameter).
     pub fn in_path(&self, input: &str) -> bool {
         self.path.contains(&format!("{{{input}}}"))
+    }
+
+    /// Whether inputs outside the path go in the query string, as for `GET` and `DELETE`, which have no body.
+    pub const fn uses_query(&self) -> bool {
+        matches!(self.method, Method::Get | Method::Delete)
     }
 }
 
@@ -175,6 +181,27 @@ pub const OPERATIONS: &[Operation] = &[
         mcp_tool: "pull_env",
         summary: "Show every environment variable's value in one environment, as a .env file",
         inputs: &[PROJECT, Input { name: "environment", summary: "production or preview", required: true }],
+    },
+    Operation {
+        id: "logs.get",
+        method: Method::Get,
+        path: "/v1/projects/{name}/logs",
+        cli: &["logs"],
+        mcp_tool: "get_logs",
+        summary: "Read what a project's processes printed, every process in one stream, with secrets redacted",
+        inputs: &[
+            PROJECT,
+            Input {
+                name: "after",
+                summary: "Only lines after this one (a `seq`, or `next` from the last read), to follow the stream",
+                required: false,
+            },
+            Input {
+                name: "lines",
+                summary: "How many lines at most (default 100, at most 1000)",
+                required: false,
+            },
+        ],
     },
     Operation {
         id: "servers.list",

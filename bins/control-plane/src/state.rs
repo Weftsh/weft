@@ -2,13 +2,15 @@
 
 use std::sync::Arc;
 
-use weft_adapter_fakes::{MemoryDeployments, MemoryEnv, MemoryJobs, MemoryProjects, MemoryServers};
+use weft_adapter_fakes::{
+    MemoryDeployments, MemoryEnv, MemoryJobs, MemoryLogs, MemoryProjects, MemoryServers,
+};
 use weft_adapter_postgres::PgStores;
-use weft_application::{BuildPolicy, Builds, Deployments, EnvVars, Projects, Servers};
+use weft_application::{BuildPolicy, Builds, Deployments, EnvVars, Logs, Projects, Servers};
 use weft_contracts::Domains;
 use weft_domain::TeamId;
 use weft_ports::{
-    Clock, DeploymentStore, EnvStore, Ids, JobQueue, MessageAuth, ProjectStore, Sealer, ServerStore,
+    Clock, DeploymentStore, EnvStore, Ids, JobQueue, LogStore, MessageAuth, ProjectStore, Sealer, ServerStore,
 };
 
 use crate::config::Config;
@@ -23,6 +25,7 @@ pub trait Stores: Send + Sync + 'static {
     type Jobs: JobQueue + 'static;
     type Servers: ServerStore + 'static;
     type Env: EnvStore + 'static;
+    type Logs: LogStore + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -35,6 +38,7 @@ impl Stores for InMemory {
     type Jobs = MemoryJobs;
     type Servers = MemoryServers;
     type Env = MemoryEnv;
+    type Logs = MemoryLogs;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -48,6 +52,7 @@ impl Stores for Postgres {
     type Jobs = PgStores;
     type Servers = PgStores;
     type Env = PgStores;
+    type Logs = PgStores;
 }
 
 /// One of each store, as `AppState::new` takes them.
@@ -57,6 +62,7 @@ pub type StoreSet<S> = (
     <S as Stores>::Jobs,
     <S as Stores>::Servers,
     <S as Stores>::Env,
+    <S as Stores>::Logs,
 );
 
 pub struct AppState<S: Stores> {
@@ -65,6 +71,7 @@ pub struct AppState<S: Stores> {
     pub jobs: Arc<S::Jobs>,
     pub servers: Arc<S::Servers>,
     pub env: Arc<S::Env>,
+    pub logs: Arc<S::Logs>,
     /// Seals variable values before they are stored, and opens them for `env pull` and builds.
     pub sealer: Arc<dyn Sealer>,
     /// Checks GitHub's webhook signatures; `None` turns the webhook off.
@@ -88,13 +95,14 @@ impl<S: Stores> AppState<S> {
         sealer: impl Sealer + 'static,
         config: &Config,
     ) -> Self {
-        let (projects, deployments, jobs, servers, env) = stores;
+        let (projects, deployments, jobs, servers, env, logs) = stores;
         Self {
             projects: Arc::new(projects),
             deployments: Arc::new(deployments),
             jobs: Arc::new(jobs),
             servers: Arc::new(servers),
             env: Arc::new(env),
+            logs: Arc::new(logs),
             sealer: Arc::new(sealer),
             github_webhook: None,
             ids: Arc::new(ids),
@@ -129,6 +137,10 @@ impl<S: Stores> AppState<S> {
         EnvVars { store: &self.env, sealer: &*self.sealer, clock: &*self.clock }
     }
 
+    pub fn logs(&self) -> Logs<'_, S::Logs> {
+        Logs { store: &self.logs }
+    }
+
     pub fn servers(&self) -> Servers<'_, S::Servers, dyn Clock> {
         Servers { store: &self.servers, clock: &*self.clock }
     }
@@ -153,6 +165,7 @@ impl<S: Stores> Clone for AppState<S> {
             jobs: Arc::clone(&self.jobs),
             servers: Arc::clone(&self.servers),
             env: Arc::clone(&self.env),
+            logs: Arc::clone(&self.logs),
             sealer: Arc::clone(&self.sealer),
             github_webhook: self.github_webhook.clone(),
             ids: Arc::clone(&self.ids),

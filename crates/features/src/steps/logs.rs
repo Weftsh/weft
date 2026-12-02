@@ -1,0 +1,62 @@
+//! `logs.feature`: apps that print, run by the real agent, read back through `weft logs`.
+
+use cucumber::{given, then, when};
+
+use super::builds::through_the_router;
+use super::projects::weft;
+use crate::world::{TOKEN, Weft};
+
+/// An app that says it listens, and prints each request it answers. `python3 -u`: a process's output is
+/// read from a file, and a buffered line would never get there.
+fn printing_app(on_start: &str) -> Vec<(String, String)> {
+    let server = format!(
+        r#"import http.server, os
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        print("GET " + self.path)
+        body = b"ok"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+{on_start}
+http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()
+"#
+    );
+    vec![("Procfile".to_owned(), "web: python3 -u server.py\n".to_owned()), ("server.py".to_owned(), server)]
+}
+
+#[given(regex = r"^the repository (\S+) is an app that logs each request$")]
+fn an_app_that_logs(world: &mut Weft, repo: String) {
+    world.repository = Some((repo, printing_app(r#"print("listening on " + os.environ["PORT"])"#)));
+}
+
+#[given(regex = r"^the repository (\S+) is an app that prints its (\S+) variable$")]
+fn an_app_that_prints_a_variable(world: &mut Weft, repo: String, variable: String) {
+    world.repository =
+        Some((repo, printing_app(&format!(r#"print("connecting to " + os.environ["{variable}"])"#))));
+}
+
+#[when(expr = "the router on that server is asked for {string}")]
+async fn the_router_is_asked(world: &mut Weft, url: String) {
+    assert_eq!(through_the_router(world, &url).await.0, 200);
+}
+
+#[then(regex = r#"^`(weft logs [^`]+)` shows "([^"]+)" from "([^"]+)"$"#)]
+async fn the_logs_show(world: &mut Weft, command: String, text: String, process: String) {
+    let outcome = weft(world, &command, TOKEN).await;
+    let found = outcome.stdout.lines().any(|line| line.contains(&text) && line.contains(&process));
+    assert!(found, "no line from {process} with {text:?} in: {}{}", outcome.stdout, outcome.stderr);
+}
+
+#[then(regex = r#"^`(weft logs [^`]+)` does not show "([^"]+)"$"#)]
+async fn the_logs_hide(world: &mut Weft, command: String, text: String) {
+    let outcome = weft(world, &command, TOKEN).await;
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    assert!(!outcome.stdout.contains(&text), "{text} is in the logs: {}", outcome.stdout);
+}

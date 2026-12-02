@@ -50,6 +50,11 @@ pub trait Runtime {
 
     /// The end of a process's output so far, running or exited; empty for an unknown id.
     fn output_tail(&self, id: &str) -> String;
+
+    /// What a process has printed since byte `from` of its output, and where the next read starts. A
+    /// process that was started again begins a new output: a `from` beyond its end reads from the start.
+    /// An unknown id has printed nothing.
+    fn read_output(&self, id: &str, from: u64) -> (String, u64);
 }
 
 /// A shared runtime is a runtime, so a test can keep a handle on what it hands over.
@@ -68,5 +73,9 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
 
     fn output_tail(&self, id: &str) -> String {
         (**self).output_tail(id)
+    }
+
+    fn read_output(&self, id: &str, from: u64) -> (String, u64) {
+        (**self).read_output(id, from)
     }
 }

@@ -2,7 +2,9 @@
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use weft_contracts::{AgentHello, ApiError, AssignedJob, Claimed, ErrorCode, Report, RoutingTable};
+use weft_contracts::{
+    AgentHello, AgentLogLine, ApiError, AssignedJob, Claimed, ErrorCode, LogBatch, Report, RoutingTable,
+};
 
 pub(crate) struct Client {
     base: String,
@@ -55,6 +57,15 @@ impl Client {
             warnings,
         };
         let _: serde_json::Value = self.post(&format!("/v1/agent/jobs/{job}/report"), &report)?;
+        Ok(())
+    }
+
+    /// Sends log lines, at most a thousand a call (what the control plane takes at once).
+    pub(crate) fn logs(&self, lines: &[AgentLogLine]) -> Result<(), ApiError> {
+        for chunk in lines.chunks(1_000) {
+            let batch = LogBatch { server: self.server.clone(), lines: chunk.to_vec() };
+            let _: serde_json::Value = self.post("/v1/agent/logs", &batch)?;
+        }
         Ok(())
     }
 
