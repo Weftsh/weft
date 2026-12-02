@@ -1,20 +1,22 @@
 //! `deployments.create`, `deployments.list`, `deployments.promote`, `projects.rollback`.
 
-use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use weft_contracts::{DeploymentView, StartDeploy};
-use weft_domain::{Project, RevisionId};
+use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
+use weft_contracts::{DeployPlan, DeploymentView, StartDeploy, url_of};
+use weft_domain::{EnvTarget, Project, RevisionId};
 
 use super::failure::Failure;
+use crate::analytics::DryRun;
 use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
 
 pub(super) async fn start<S: Stores>(
     State(state): State<AppState<S>>,
     Path(name): Path<String>,
     body: Bytes,
-) -> Result<(StatusCode, Json<DeploymentView>), Failure> {
+) -> Result<Response, Failure> {
     // An empty body deploys the production branch.
     let input: StartDeploy = if body.is_empty() {
         StartDeploy::default()
@@ -25,8 +27,39 @@ pub(super) async fn start<S: Stores>(
     };
     let project = state.projects().get(&state.team, &name).await?;
     let branch = input.branch.unwrap_or_else(|| PRODUCTION_BRANCH.to_owned());
+    if input.dry_run {
+        let plan = plan(&state, &project, branch, input.commit).await?;
+        return Ok((Extension(DryRun), Json(plan)).into_response());
+    }
     let (revision, _job) = state.builds().deploy(&project, &branch, input.commit).await?;
-    Ok((StatusCode::ACCEPTED, Json(DeploymentView::of(&project, &revision, false, &state.domains))))
+    let view = DeploymentView::of(&project, &revision, false, &state.domains);
+    Ok((StatusCode::ACCEPTED, Json(view)).into_response())
+}
+
+/// What a deploy would do: the same checks, and nothing queued or placed.
+async fn plan<S: Stores>(
+    state: &AppState<S>,
+    project: &Project,
+    branch: String,
+    commit: Option<String>,
+) -> Result<DeployPlan, Failure> {
+    let plan = state.builds().plan(project, &branch, commit.as_deref()).await?;
+    let variables = state.env_vars().list(&project.id).await?;
+    let production = plan.environment == EnvTarget::Production;
+    Ok(DeployPlan {
+        url: url_of(project, &branch, production, &state.domains),
+        branch,
+        commit,
+        environment: plan.environment.to_string(),
+        replaces: plan.replaces.map(|id| id.to_string()),
+        variables: variables
+            .into_iter()
+            .filter(|v| v.targets.contains(&plan.environment))
+            .map(|v| v.name.to_string())
+            .collect(),
+        server: plan.server.as_ref().ok().map(ToString::to_string),
+        waits: plan.server.err().map(|why| why.to_string()),
+    })
 }
 
 pub(super) async fn list<S: Stores>(

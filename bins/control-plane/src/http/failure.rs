@@ -1,7 +1,7 @@
 //! Errors as responses: the status from the code, and the `ApiError` body every client reads.
 
 use axum::Json;
-use axum::extract::rejection::JsonRejection;
+use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use weft_application::{
@@ -18,6 +18,12 @@ pub(crate) struct Failure(ApiError);
 impl Failure {
     pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self(ApiError::new(code, message))
+    }
+}
+
+impl From<QueryRejection> for Failure {
+    fn from(rejection: QueryRejection) -> Self {
+        Self::new(ErrorCode::InvalidInput, rejection.body_text())
     }
 }
 

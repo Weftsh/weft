@@ -27,12 +27,15 @@ pub fn operation_at(method: &str, path: &str) -> Option<&'static Operation> {
 }
 
 /// One input an operation takes: a `{placeholder}` in its path, or else a field of its JSON body (`POST`,
-/// `PUT`) or a query parameter (`GET`, `DELETE`).
+/// `PUT`) or a query parameter (`GET`, `DELETE`). A value is text; a flag is on or off (`--dry-run` on the
+/// command line, a boolean in an MCP tool and in a JSON body, `true` in a query string).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Input {
     pub name: &'static str,
     pub summary: &'static str,
     pub required: bool,
+    /// Whether it is a flag, on or off, rather than a value.
+    pub flag: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

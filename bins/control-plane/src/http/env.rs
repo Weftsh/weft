@@ -1,12 +1,14 @@
 //! `env.list`, `env.set`, `env.unset`, `env.pull`. Values come in on `set` and go out on `pull` only.
 
-use axum::Json;
-use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
-use weft_contracts::{EnvChanged, EnvList, EnvValues, EnvVarView, ErrorCode, SetEnv};
+use axum::extract::rejection::{JsonRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
+use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
+use weft_contracts::{EnvChanged, EnvList, EnvValues, EnvVarView, ErrorCode, SetEnv, UnsetEnv};
 use weft_domain::EnvTarget;
 
 use super::failure::Failure;
+use crate::analytics::DryRun;
 use crate::state::{AppState, Stores};
 
 pub(super) async fn list<S: Stores>(
@@ -32,25 +34,56 @@ pub(super) async fn set<S: Stores>(
     State(state): State<AppState<S>>,
     Path((name, key)): Path<(String, String)>,
     body: Result<Json<SetEnv>, JsonRejection>,
-) -> Result<Json<EnvChanged>, Failure> {
+) -> Result<Response, Failure> {
     let Json(input) = body?;
     let project = state.projects().get(&state.team, &name).await?;
     let targets = input.environments.unwrap_or_default();
-    let (key, targets) = state.env_vars().set(&project.id, &key, &input.value, &targets).await?;
-    Ok(Json(EnvChanged {
-        name: key.to_string(),
-        environments: targets.iter().map(ToString::to_string).collect(),
+    let vars = state.env_vars();
+    let set = if input.dry_run {
+        vars.would_set(&project.id, &key, &input.value, &targets).await?
+    } else {
+        vars.set(&project.id, &key, &input.value, &targets).await?
+    };
+    let changed = EnvChanged {
+        name: set.name.to_string(),
+        environments: set.targets.iter().map(ToString::to_string).collect(),
+        replaced: set.replaced.iter().map(ToString::to_string).collect(),
         removed: None,
-    }))
+        dry_run: input.dry_run,
+    };
+    Ok(answer(changed))
 }
 
 pub(super) async fn unset<S: Stores>(
     State(state): State<AppState<S>>,
     Path((name, key)): Path<(String, String)>,
-) -> Result<Json<EnvChanged>, Failure> {
+    query: Result<Query<UnsetEnv>, QueryRejection>,
+) -> Result<Response, Failure> {
+    let Query(query) = query?;
     let project = state.projects().get(&state.team, &name).await?;
-    let removed = state.env_vars().unset(&project.id, &key).await?;
-    Ok(Json(EnvChanged { name: key, environments: Vec::new(), removed: Some(removed) }))
+    let vars = state.env_vars();
+    let removed = if query.dry_run {
+        vars.would_unset(&project.id, &key).await?
+    } else {
+        vars.unset(&project.id, &key).await?
+    };
+    let changed = EnvChanged {
+        name: key,
+        environments: Vec::new(),
+        replaced: Vec::new(),
+        removed: Some(removed),
+        dry_run: query.dry_run,
+    };
+    Ok(answer(changed))
+}
+
+/// The answer to a set or an unset; a dry run's is marked, so the audit trail writes it down as not done.
+fn answer(changed: EnvChanged) -> Response {
+    if changed.dry_run {
+        (Extension(DryRun), Json(changed)).into_response()
+    } else {
+        Json(changed).into_response()
+    }
 }
 
 pub(super) async fn pull<S: Stores>(

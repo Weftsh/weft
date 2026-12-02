@@ -1,8 +1,8 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
 use weft_contracts::{
-    ApiError, DeploymentStatus, DeploymentView, EnvChanged, EnvList, EnvValues, ImportReport, LogLineView,
-    MemberList, ProjectView, ServerConnected, ServerInstalled, ServerView,
+    ApiError, DeploymentStatus, DeploymentView, EnvList, EnvValues, ImportReport, LogLineView, MemberList,
+    ProjectView, ServerConnected, ServerInstalled, ServerView,
 };
 
 use crate::Done;
@@ -57,6 +57,7 @@ pub(crate) fn text(done: &Done) -> String {
             "No projects yet. Create one with `weft projects create <name> --repo <owner/name>`.".to_owned()
         }
         Done::Projects(projects) => table(projects),
+        Done::DeployPlan(project, plan) => crate::changes::deploy_plan(project, plan),
         Done::Deploying(project, d) => format!(
             "Deploying {project} ({}) as {}: building.\nIt serves at its URL once a server has built it.\n  url   {}",
             d.branch, d.id, d.url
@@ -94,7 +95,7 @@ pub(crate) fn text(done: &Done) -> String {
             format!("{project} has no variables yet. Set one with `weft env set {project} <NAME> <value>`.")
         }
         Done::EnvList(_, list) => env_table(list),
-        Done::EnvChanged(project, changed) => env_changed(project, changed),
+        Done::EnvChanged(project, changed) => crate::changes::env_changed(project, changed),
         Done::EnvValues(project, values) => dotenv(project, values),
         Done::Logs(project, view) if view.lines.is_empty() => {
             format!("Nothing in {project}'s logs yet: its processes have printed nothing a server has sent.")
@@ -141,6 +142,7 @@ pub(crate) fn json(done: &Done) -> String {
         }
         Done::Projects(projects) => serde_json::to_string_pretty(projects),
         Done::Deploying(_, d) | Done::Live(_, d) => serde_json::to_string_pretty(d),
+        Done::DeployPlan(_, plan) => serde_json::to_string_pretty(plan),
         Done::Deployments(list) => serde_json::to_string_pretty(list),
         Done::Servers(list, _) => serde_json::to_string_pretty(list),
         Done::LoggedIn(login, path) => {
@@ -184,18 +186,6 @@ fn env_table(list: &EnvList) -> String {
     let mut lines = vec![format!("{:width$}  ENVIRONMENTS", "NAME")];
     lines.extend(list.variables.iter().map(|v| format!("{:width$}  {}", v.name, v.environments.join(", "))));
     lines.join("\n")
-}
-
-fn env_changed(project: &str, changed: &EnvChanged) -> String {
-    match changed.removed {
-        Some(true) => format!("Removed {} from {project}. It applies from the next deploy.", changed.name),
-        Some(false) => format!("{project} has no variable {}: nothing changed.", changed.name),
-        None => format!(
-            "Set {} for {} on {project}. It applies from the next deploy.",
-            changed.name,
-            changed.environments.join(", ")
-        ),
-    }
 }
 
 /// A .env file: `NAME=value`, quoted only when a value needs it, so most lines read as they were set.

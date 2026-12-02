@@ -39,7 +39,7 @@ impl From<DeploymentStoreError> for DeployError {
 }
 
 /// Refuses a branch or commit no repository could hold, or that `git` on a server could read as an option.
-fn check(branch: &str, commit: Option<&str>) -> Result<(), RefError> {
+pub(crate) fn check(branch: &str, commit: Option<&str>) -> Result<(), RefError> {
     check_branch(branch)?;
     commit.map_or(Ok(()), check_commit)
 }

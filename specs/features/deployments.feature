@@ -53,3 +53,28 @@ Feature: Deployments
     Then the command fails with exit code 3
     And it says "is not a branch name git allows"
     And the project has 0 deployments
+
+  Scenario: A dry run says what a deploy would do, and deploys nothing
+    Given another server, srv_big, with 8192 MB calls in
+    And I ran `weft env set shop API_URL https://staging.example.com --environment preview`
+    When I run `weft deploy shop --branch feature/login --dry-run`
+    Then the command succeeds
+    And it prints "Would deploy feature/login of shop as a preview, on srv_big"
+    And it prints "https://feature-login--shop.preview.test"
+    And it prints "API_URL"
+    And it prints "Nothing was deployed."
+    And the project has 0 deployments
+
+  Scenario: A dry run of the production branch says what it would replace
+    Given a deploy of main whose build succeeded
+    When I run `weft deploy shop --dry-run`
+    Then it prints "goes live at https://shop.weft.test when its build is ready, in place of rev_2"
+    And the project has 1 deployments
+
+  Scenario: A dry run says why a deploy would wait, and refuses what a deploy would refuse
+    When I run `weft deploy shop --dry-run`
+    Then it prints "It would wait: no server has the label `prod`"
+    When I run `weft deploy shop --commit=abc1234 --dry-run`
+    Then the command fails with exit code 3
+    And it says "is not a commit id"
+    And the project has 0 deployments

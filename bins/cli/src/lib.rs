@@ -4,6 +4,7 @@
 mod access;
 mod args;
 mod args_servers;
+mod changes;
 mod client;
 mod clouds;
 mod credentials;
@@ -204,9 +205,15 @@ fn execute(
         Command::Projects(ProjectsCommand::Get { name }) => {
             client.get(&format!("/v1/projects/{}", segment(&name))).map(Done::Project)
         }
-        Command::Deploy { project, branch, commit } => client
-            .post(&format!("/v1/projects/{}/deployments", segment(&project)), &StartDeploy { branch, commit })
-            .map(|d| Done::Deploying(project, d)),
+        Command::Deploy { project, branch, commit, dry_run } => {
+            let path = format!("/v1/projects/{}/deployments", segment(&project));
+            let deploy = StartDeploy { branch, commit, dry_run };
+            if dry_run {
+                client.post(&path, &deploy).map(|plan| Done::DeployPlan(project, plan))
+            } else {
+                client.post(&path, &deploy).map(|d| Done::Deploying(project, d))
+            }
+        }
         Command::Deployments(DeploymentsCommand::List { project }) => {
             client.get(&format!("/v1/projects/{}/deployments", segment(&project))).map(Done::Deployments)
         }
@@ -305,19 +312,22 @@ fn execute_env(client: &Client, command: EnvCommand, input: &mut dyn BufRead) ->
         EnvCommand::List { project } => {
             client.get(&format!("/v1/projects/{}/env", segment(&project))).map(|l| Done::EnvList(project, l))
         }
-        EnvCommand::Set { project, key, value, environment } => {
+        EnvCommand::Set { project, key, value, environment, dry_run } => {
             let value = match value {
                 Some(value) => value,
                 None => read_value(input)?,
             };
             let path = format!("/v1/projects/{}/env/{}", segment(&project), segment(&key));
             client
-                .put(&path, &SetEnv { value, environments: environment })
+                .put(&path, &SetEnv { value, environments: environment, dry_run })
                 .map(|c| Done::EnvChanged(project, c))
         }
-        EnvCommand::Unset { project, key } => client
-            .delete(&format!("/v1/projects/{}/env/{}", segment(&project), segment(&key)))
-            .map(|c| Done::EnvChanged(project, c)),
+        EnvCommand::Unset { project, key, dry_run } => {
+            let query = if dry_run { "?dry_run=true" } else { "" };
+            client
+                .delete(&format!("/v1/projects/{}/env/{}{query}", segment(&project), segment(&key)))
+                .map(|c| Done::EnvChanged(project, c))
+        }
         EnvCommand::Pull { project, environment } => client
             .get(&format!("/v1/projects/{}/env/values/{}", segment(&project), segment(&environment)))
             .map(|v| Done::EnvValues(project, v)),

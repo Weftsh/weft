@@ -1,6 +1,6 @@
 use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, MemoryServers, SequentialIds};
 use weft_domain::{ProjectId, ProjectSlug, RepoRef, RevisionStatus, TeamId, Timestamp};
-use weft_ports::DeploymentStore;
+use weft_ports::{DeploymentStore, ServerStore};
 use weft_testkit::block_on;
 
 use super::*;
@@ -176,4 +176,37 @@ fn refuses_a_branch_or_commit_git_could_take_for_an_option_and_queues_nothing() 
     assert!(by_push.is_err(), "{by_push:?}");
     assert!(block_on(world.deployments.revisions(&project().id)).unwrap().is_empty());
     assert!(block_on(world.builds().claim(&server("s1"))).unwrap().is_none());
+}
+
+#[test]
+fn a_plan_says_where_a_deploy_would_go_and_queues_and_places_nothing() {
+    let world = World::new();
+    let nowhere = block_on(world.builds().plan(&project(), "feature/x", None)).unwrap();
+    assert_eq!(nowhere.environment, EnvTarget::Preview);
+    assert_eq!(nowhere.server, Err(NoPlacement::NoServerWithLabel("preview".to_owned())));
+    block_on(world.servers.seen(&server("s1"), "0.1.0", Some(2048), world.clock.now())).unwrap();
+    let plan = block_on(world.builds().plan(&project(), "feature/x", None)).unwrap();
+    assert_eq!((plan.server, plan.replaces), (Ok(server("s1")), None));
+    assert!(block_on(world.servers.placements()).unwrap().is_empty(), "a plan places nothing");
+    assert!(block_on(world.deployments.revisions(&project().id)).unwrap().is_empty());
+    assert!(block_on(world.builds().claim(&server("s1"))).unwrap().is_none());
+}
+
+#[test]
+fn a_plan_of_the_production_branch_says_what_it_would_replace() {
+    let world = World::new();
+    let (live, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    let job = block_on(world.builds().claim(&server("s1"))).unwrap().unwrap();
+    block_on(world.builds().report(&job.id, &server("s1"), Ok(()), Vec::new())).unwrap();
+    let plan = block_on(world.builds().plan(&project(), "main", None)).unwrap();
+    assert_eq!(plan.environment, EnvTarget::Production);
+    assert_eq!(plan.replaces, Some(live.id));
+    assert_eq!(plan.server, Ok(server("s1")), "production is placed on the server that built it");
+}
+
+#[test]
+fn a_plan_is_refused_for_what_a_deploy_would_be_refused_for() {
+    let world = World::new();
+    let refused = block_on(world.builds().plan(&project(), "main", Some("abc1234")));
+    assert!(matches!(refused, Err(BuildError::Deploy(DeployError::Ref(_)))), "{refused:?}");
 }

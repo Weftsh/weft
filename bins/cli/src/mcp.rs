@@ -1,7 +1,8 @@
 //! `weft mcp`: every operation in the contract as an MCP tool, over stdin and stdout (JSON-RPC 2.0, one
 //! message per line), for coding agents. Tools come from `weft_contracts::OPERATIONS` with no code per
 //! operation: the method and path come from the contract, the inputs named in the path fill it, and the
-//! rest form the JSON body. So the MCP surface cannot drift from the API.
+//! rest form the JSON body. A flag (`dry_run`) is a boolean; every other input is text. So the MCP surface
+//! cannot drift from the API.
 
 use std::io::{BufRead, Write};
 
@@ -59,7 +60,10 @@ fn tool(op: &Operation) -> Value {
     let properties: Map<String, Value> = op
         .inputs
         .iter()
-        .map(|input| (input.name.to_owned(), json!({ "type": "string", "description": input.summary })))
+        .map(|input| {
+            let kind = if input.flag { "boolean" } else { "string" };
+            (input.name.to_owned(), json!({ "type": kind, "description": input.summary }))
+        })
         .collect();
     let required: Vec<&str> = op.inputs.iter().filter(|i| i.required).map(|i| i.name).collect();
     json!({
@@ -83,6 +87,11 @@ fn call_tool(params: Option<&Value>, call: &Caller<'_>) -> Value {
     }
     if let Some(unknown) = arguments.keys().find(|k| !op.inputs.iter().any(|i| i.name == k.as_str())) {
         return tool_error(&format!("`{name}` takes no `{unknown}`"));
+    }
+    if let Some(flag) =
+        op.inputs.iter().find(|i| i.flag && arguments.get(i.name).is_some_and(|v| !v.is_boolean()))
+    {
+        return tool_error(&format!("`{}` is true or false: {}", flag.name, flag.summary));
     }
     match call(op, arguments) {
         Ok(value) => json!({

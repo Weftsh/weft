@@ -39,6 +39,9 @@ pub enum Command {
         /// The commit to deploy, by its full id [default: the branch's latest]
         #[arg(long)]
         commit: Option<String>,
+        /// Say what the deploy would do, and deploy nothing
+        #[arg(long)]
+        dry_run: bool,
     },
     /// List a project's deployments
     #[command(subcommand)]
@@ -247,6 +250,9 @@ pub enum EnvCommand {
         /// production, preview, or both comma-separated [default: both]
         #[arg(long)]
         environment: Option<String>,
+        /// Say what would change, and change nothing
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Remove a variable from every environment; it applies from the next deploy
     Unset {
@@ -254,6 +260,9 @@ pub enum EnvCommand {
         project: String,
         /// The variable's name
         key: String,
+        /// Say whether anything would be removed, and remove nothing
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Print every variable's value in one environment, as a .env file
     Pull {
@@ -321,6 +330,21 @@ mod tests {
                 command = command
                     .find_subcommand(word)
                     .unwrap_or_else(|| panic!("`weft {}` is missing for {}", op.cli.join(" "), op.id));
+            }
+        }
+    }
+
+    /// Every flag in the contract (`dry_run`) is a switch on its command (`--dry-run`), so no surface lacks it.
+    #[test]
+    fn has_every_flag_the_contract_gives_an_operation() {
+        let root = Cli::command();
+        for op in OPERATIONS {
+            let command = op.cli.iter().fold(&root, |c, word| c.find_subcommand(word).unwrap());
+            for input in op.inputs.iter().filter(|i| i.flag) {
+                let long = input.name.replace('_', "-");
+                let arg = command.get_arguments().find(|a| a.get_long() == Some(long.as_str()));
+                let arg = arg.unwrap_or_else(|| panic!("`weft {}` lacks --{long}", op.cli.join(" ")));
+                assert!(matches!(arg.get_action(), clap::ArgAction::SetTrue), "--{long} is not a switch");
             }
         }
     }

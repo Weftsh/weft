@@ -46,6 +46,7 @@ WEFT_DATA_DIR=/tmp/weft cargo run -p weft-router &                 # serves buil
 WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_laptop WEFT_DATA_DIR=/tmp/weft \
   cargo run -p weft-agent &                                        # claims builds, clones, runs them
 cargo run -p weft-cli -- projects create hello --repo <owner>/<a public repo>
+cargo run -p weft-cli -- deploy hello --dry-run                    # where it would build, its URL, what it replaces
 cargo run -p weft-cli -- deploy hello
 curl -H "Host: hello.weft.localhost" http://127.0.0.1:8080/        # the build, with its own redirects and headers
 ```
@@ -92,6 +93,7 @@ and given to builds and apps from the next deploy (decision 0006):
 
 ```sh
 cargo run -p weft-cli -- env set hello DATABASE_URL postgres://...     # or pipe the value in, out of shell history
+cargo run -p weft-cli -- env set hello DATABASE_URL x --dry-run        # what it would replace; nothing changes
 cargo run -p weft-cli -- env list hello                                # names and environments, never values
 cargo run -p weft-cli -- env pull hello --environment preview > .env
 ```

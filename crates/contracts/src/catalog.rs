@@ -2,22 +2,33 @@
 //! the MCP server a tool for each. Adding one here is how a new action starts.
 
 use crate::operations::{Input, Method, Operation};
-use crate::{catalog_access, catalog_clouds};
+use crate::{catalog_access, catalog_clouds, catalog_servers};
 
 const ENV_KEY: Input = Input {
     name: "key",
     summary: "The variable's name: letters, digits and `_`, such as DATABASE_URL",
     required: true,
+    flag: false,
 };
 
-const LOGIN: Input = Input { name: "login", summary: "A GitHub login, such as octocat", required: true };
+const LOGIN: Input =
+    Input { name: "login", summary: "A GitHub login, such as octocat", required: true, flag: false };
 
-const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true };
+const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true, flag: false };
+
+/// Asks what an operation would change, and changes nothing: the same checks, the same answer's shape.
+const DRY_RUN: Input = Input {
+    name: "dry_run",
+    summary: "Say what would happen, and change nothing",
+    required: false,
+    flag: true,
+};
 
 const ROOT_DIRECTORY: Input = Input {
     name: "root_directory",
     summary: "Where in the repository the project lives, such as web/site; empty for the repository's root",
     required: false,
+    flag: false,
 };
 
 pub const OPERATIONS: &[Operation] = &[
@@ -46,8 +57,14 @@ pub const OPERATIONS: &[Operation] = &[
                 name: "name",
                 summary: "The project's name: lowercase letters, digits, single hyphens",
                 required: true,
+                flag: false,
             },
-            Input { name: "repo", summary: "The GitHub repository, as owner/name", required: true },
+            Input {
+                name: "repo",
+                summary: "The GitHub repository, as owner/name",
+                required: true,
+                flag: false,
+            },
             ROOT_DIRECTORY,
         ],
     },
@@ -60,21 +77,29 @@ pub const OPERATIONS: &[Operation] = &[
         summary: "Move a project from Vercel: its repository, root directory, variables and domains; what cannot \
                   carry over is named",
         inputs: &[
-            Input { name: "vercel_project", summary: "The Vercel project's name or id", required: true },
+            Input {
+                name: "vercel_project",
+                summary: "The Vercel project's name or id",
+                required: true,
+                flag: false,
+            },
             Input {
                 name: "vercel_token",
                 summary: "A Vercel token that can read the project, used for this import and never kept",
                 required: true,
+                flag: false,
             },
             Input {
                 name: "vercel_team",
                 summary: "The Vercel team the project is under, if any",
                 required: false,
+                flag: false,
             },
             Input {
                 name: "name",
                 summary: "The Weft project to make or add to [default: Vercel's name]",
                 required: false,
+                flag: false,
             },
         ],
     },
@@ -118,12 +143,15 @@ pub const OPERATIONS: &[Operation] = &[
                 name: "branch",
                 summary: "The branch to deploy (default: the production branch)",
                 required: false,
+                flag: false,
             },
             Input {
                 name: "commit",
                 summary: "The commit to deploy, by its full id (default: the branch's latest)",
                 required: false,
+                flag: false,
             },
+            DRY_RUN,
         ],
     },
     Operation {
@@ -142,7 +170,7 @@ pub const OPERATIONS: &[Operation] = &[
         cli: &["promote"],
         mcp_tool: "promote_deployment",
         summary: "Point production at a ready deployment, without rebuilding",
-        inputs: &[PROJECT, Input { name: "id", summary: "The deployment's id", required: true }],
+        inputs: &[PROJECT, Input { name: "id", summary: "The deployment's id", required: true, flag: false }],
     },
     Operation {
         id: "projects.rollback",
@@ -172,12 +200,14 @@ pub const OPERATIONS: &[Operation] = &[
         inputs: &[
             PROJECT,
             ENV_KEY,
-            Input { name: "value", summary: "The value, kept encrypted", required: true },
+            Input { name: "value", summary: "The value, kept encrypted", required: true, flag: false },
             Input {
                 name: "environments",
                 summary: "production, preview, or both comma-separated (default: both)",
                 required: false,
+                flag: false,
             },
+            DRY_RUN,
         ],
     },
     Operation {
@@ -187,7 +217,7 @@ pub const OPERATIONS: &[Operation] = &[
         cli: &["env", "unset"],
         mcp_tool: "unset_env",
         summary: "Remove an environment variable from every environment; it applies from the next deploy",
-        inputs: &[PROJECT, ENV_KEY],
+        inputs: &[PROJECT, ENV_KEY, DRY_RUN],
     },
     Operation {
         id: "env.pull",
@@ -196,7 +226,10 @@ pub const OPERATIONS: &[Operation] = &[
         cli: &["env", "pull"],
         mcp_tool: "pull_env",
         summary: "Show every environment variable's value in one environment, as a .env file",
-        inputs: &[PROJECT, Input { name: "environment", summary: "production or preview", required: true }],
+        inputs: &[
+            PROJECT,
+            Input { name: "environment", summary: "production or preview", required: true, flag: false },
+        ],
     },
     Operation {
         id: "domains.add",
@@ -207,7 +240,12 @@ pub const OPERATIONS: &[Operation] = &[
         summary: "Add a custom domain to a project: production answers on it once its DNS points at the server",
         inputs: &[
             PROJECT,
-            Input { name: "domain", summary: "The domain, such as www.example.com", required: true },
+            Input {
+                name: "domain",
+                summary: "The domain, such as www.example.com",
+                required: true,
+                flag: false,
+            },
         ],
     },
     Operation {
@@ -226,7 +264,10 @@ pub const OPERATIONS: &[Operation] = &[
         cli: &["domains", "remove"],
         mcp_tool: "remove_domain",
         summary: "Remove a custom domain from a project; it stops answering",
-        inputs: &[PROJECT, Input { name: "domain", summary: "The domain to remove", required: true }],
+        inputs: &[
+            PROJECT,
+            Input { name: "domain", summary: "The domain to remove", required: true, flag: false },
+        ],
     },
     Operation {
         id: "bypass.create",
@@ -241,6 +282,7 @@ pub const OPERATIONS: &[Operation] = &[
                 name: "scope",
                 summary: "previews (the default), or previews-and-production",
                 required: false,
+                flag: false,
             },
         ],
     },
@@ -262,7 +304,12 @@ pub const OPERATIONS: &[Operation] = &[
         summary: "Revoke a bypass token; routers refuse it from their next refresh",
         inputs: &[
             PROJECT,
-            Input { name: "id", summary: "The token's id, from `weft bypass list`", required: true },
+            Input {
+                name: "id",
+                summary: "The token's id, from `weft bypass list`",
+                required: true,
+                flag: false,
+            },
         ],
     },
     Operation {
@@ -278,11 +325,13 @@ pub const OPERATIONS: &[Operation] = &[
                 name: "after",
                 summary: "Only lines after this one (a `seq`, or `next` from the last read), to follow the stream",
                 required: false,
+                flag: false,
             },
             Input {
                 name: "lines",
                 summary: "How many lines at most (default 100, at most 1000)",
                 required: false,
+                flag: false,
             },
         ],
     },
@@ -322,54 +371,10 @@ pub const OPERATIONS: &[Operation] = &[
         summary: "Remove someone from the team: their tokens and sessions stop on their next request",
         inputs: &[LOGIN],
     },
-    Operation {
-        id: "servers.connect",
-        method: Method::Post,
-        path: "/v1/servers",
-        cli: &["servers", "connect"],
-        mcp_tool: "connect_server",
-        summary: "Connect a server over SSH: Weft makes it a key of its own and says how to add it",
-        inputs: &[
-            Input { name: "host", summary: "The server's host name or IP address", required: true },
-            Input { name: "user", summary: "The user to connect as [default: root]", required: false },
-            Input { name: "port", summary: "The SSH port [default: 22]", required: false },
-        ],
-    },
-    Operation {
-        id: "servers.install_script",
-        method: Method::Get,
-        path: "/v1/servers/{id}/install-script",
-        cli: &["servers", "install-script"],
-        mcp_tool: "get_install_script",
-        summary: "The script that installs Weft on a connected server, to run there as root",
-        inputs: &[Input {
-            name: "id",
-            summary: "The server's id, from `weft servers connect`",
-            required: true,
-        }],
-    },
-    Operation {
-        id: "servers.install",
-        method: Method::Post,
-        path: "/v1/servers/{id}/install",
-        cli: &["servers", "install"],
-        mcp_tool: "install_server",
-        summary: "Install Weft on a connected server over SSH: check it first, then install the agent and router",
-        inputs: &[Input {
-            name: "id",
-            summary: "The server's id, from `weft servers connect`",
-            required: true,
-        }],
-    },
-    Operation {
-        id: "servers.list",
-        method: Method::Get,
-        path: "/v1/servers",
-        cli: &["servers", "list"],
-        mcp_tool: "list_servers",
-        summary: "List the servers whose agents have connected, and whether each is online",
-        inputs: &[],
-    },
+    catalog_servers::CONNECT,
+    catalog_servers::INSTALL_SCRIPT,
+    catalog_servers::INSTALL,
+    catalog_servers::LIST,
 ];
 
 #[cfg(test)]

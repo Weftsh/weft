@@ -1,0 +1,63 @@
+//! Servers connected over SSH and the install that makes them Weft servers (decision 0016), and the list of
+//! servers whose agents have called in, listed in `OPERATIONS`.
+
+use crate::operations::{Input, Method, Operation};
+
+pub(crate) const CONNECT: Operation = Operation {
+    id: "servers.connect",
+    method: Method::Post,
+    path: "/v1/servers",
+    cli: &["servers", "connect"],
+    mcp_tool: "connect_server",
+    summary: "Connect a server over SSH: Weft makes it a key of its own and says how to add it",
+    inputs: &[
+        Input { name: "host", summary: "The server's host name or IP address", required: true, flag: false },
+        Input {
+            name: "user",
+            summary: "The user to connect as [default: root]",
+            required: false,
+            flag: false,
+        },
+        Input { name: "port", summary: "The SSH port [default: 22]", required: false, flag: false },
+    ],
+};
+
+pub(crate) const INSTALL_SCRIPT: Operation = Operation {
+    id: "servers.install_script",
+    method: Method::Get,
+    path: "/v1/servers/{id}/install-script",
+    cli: &["servers", "install-script"],
+    mcp_tool: "get_install_script",
+    summary: "The script that installs Weft on a connected server, to run there as root",
+    inputs: &[Input {
+        name: "id",
+        summary: "The server's id, from `weft servers connect`",
+        required: true,
+        flag: false,
+    }],
+};
+
+pub(crate) const INSTALL: Operation = Operation {
+    id: "servers.install",
+    method: Method::Post,
+    path: "/v1/servers/{id}/install",
+    cli: &["servers", "install"],
+    mcp_tool: "install_server",
+    summary: "Install Weft on a connected server over SSH: check it first, then install the agent and router",
+    inputs: &[Input {
+        name: "id",
+        summary: "The server's id, from `weft servers connect`",
+        required: true,
+        flag: false,
+    }],
+};
+
+pub(crate) const LIST: Operation = Operation {
+    id: "servers.list",
+    method: Method::Get,
+    path: "/v1/servers",
+    cli: &["servers", "list"],
+    mcp_tool: "list_servers",
+    summary: "List the servers whose agents have connected, and whether each is online",
+    inputs: &[],
+};

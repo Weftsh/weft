@@ -32,6 +32,14 @@ pub struct EnvListing {
     pub updated_at: Timestamp,
 }
 
+/// What a set did, or would do: the name, the environments set, and which of them had a value already.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnvSet {
+    pub name: EnvName,
+    pub targets: BTreeSet<EnvTarget>,
+    pub replaced: BTreeSet<EnvTarget>,
+}
+
 /// The ports variable use cases need.
 #[derive(Debug)]
 pub struct EnvVars<'a, S, X: ?Sized, C: ?Sized> {
@@ -47,33 +55,66 @@ fn context(project: &ProjectId, name: &EnvName) -> String {
 
 impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
     /// Sets `name` to `value` in the environments `targets` names (`production`, `preview`, both
-    /// comma-separated, or empty for both). Returns the name and environments set.
+    /// comma-separated, or empty for both): what was set, and which of those had a value already.
     pub async fn set(
         &self,
         project: &ProjectId,
         name: &str,
         value: &str,
         targets: &str,
-    ) -> Result<(EnvName, BTreeSet<EnvTarget>), EnvVarError> {
-        let name = EnvName::parse(name)?;
-        check_env_value(value)?;
-        let targets = EnvTarget::parse_list(targets)?;
-        let sealed = self.sealer.seal(value, &context(project, &name));
-        for target in &targets {
+    ) -> Result<EnvSet, EnvVarError> {
+        let set = self.would_set(project, name, value, targets).await?;
+        let sealed = self.sealer.seal(value, &context(project, &set.name));
+        for target in &set.targets {
             let stored = StoredEnv {
-                name: name.clone(),
+                name: set.name.clone(),
                 target: *target,
                 sealed: sealed.clone(),
                 updated_at: self.clock.now(),
             };
             self.store.set(project, stored).await?;
         }
-        Ok((name, targets))
+        Ok(set)
+    }
+
+    /// What `set` would do, refused for whatever `set` would be refused for, and nothing written.
+    pub async fn would_set(
+        &self,
+        project: &ProjectId,
+        name: &str,
+        value: &str,
+        targets: &str,
+    ) -> Result<EnvSet, EnvVarError> {
+        let name = EnvName::parse(name)?;
+        check_env_value(value)?;
+        let targets = EnvTarget::parse_list(targets)?;
+        let replaced = self.targets_of(project, &name).await?.intersection(&targets).copied().collect();
+        Ok(EnvSet { name, targets, replaced })
     }
 
     /// Removes `name` from every environment; whether it was set.
     pub async fn unset(&self, project: &ProjectId, name: &str) -> Result<bool, EnvVarError> {
         Ok(self.store.unset(project, &EnvName::parse(name)?).await?)
+    }
+
+    /// Whether `unset` would remove anything, refused for whatever `unset` would be, and nothing removed.
+    pub async fn would_unset(&self, project: &ProjectId, name: &str) -> Result<bool, EnvVarError> {
+        Ok(!self.targets_of(project, &EnvName::parse(name)?).await?.is_empty())
+    }
+
+    async fn targets_of(
+        &self,
+        project: &ProjectId,
+        name: &EnvName,
+    ) -> Result<BTreeSet<EnvTarget>, EnvVarError> {
+        Ok(self
+            .store
+            .list(project)
+            .await?
+            .into_iter()
+            .filter(|s| &s.name == name)
+            .map(|s| s.target)
+            .collect())
     }
 
     /// Every variable and the environments it has a value for, sorted by name.

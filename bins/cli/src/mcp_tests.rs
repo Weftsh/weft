@@ -41,6 +41,33 @@ fn lists_one_tool_per_operation_with_its_inputs() {
             .unwrap_or_else(|| panic!("no tool for {}", op.id));
         let required: Vec<&str> = op.inputs.iter().filter(|i| i.required).map(|i| i.name).collect();
         assert_eq!(tool["inputSchema"]["required"], json!(required), "{}", op.id);
+        for input in op.inputs {
+            let kind = if input.flag { "boolean" } else { "string" };
+            assert_eq!(
+                tool["inputSchema"]["properties"][input.name]["type"], kind,
+                "{} {}",
+                op.id, input.name
+            );
+        }
+    }
+}
+
+#[test]
+fn offers_a_dry_run_of_deploys_and_env_changes_as_a_boolean() {
+    let log = RefCell::new(Vec::new());
+    let call = |arguments: Value| {
+        let params = json!({"name": "deploy", "arguments": arguments});
+        ask(&json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": params}), &echo(&log))
+    };
+    assert_eq!(call(json!({"name": "shop", "dry_run": true}))["result"]["isError"], false);
+    assert_eq!(log.borrow().as_slice(), [r#"deployments.create {"dry_run":true,"name":"shop"}"#]);
+    let text = call(json!({"name": "shop", "dry_run": "yes"}));
+    assert_eq!(text["result"]["isError"], true);
+    assert!(text["result"]["content"][0]["text"].as_str().unwrap().starts_with("`dry_run` is true or false"));
+    assert_eq!(log.borrow().len(), 1, "a refused call reaches no API");
+    for id in ["deployments.create", "env.set", "env.unset"] {
+        let op = OPERATIONS.iter().find(|op| op.id == id).unwrap();
+        assert!(op.inputs.iter().any(|i| i.name == "dry_run" && i.flag), "{id} has no dry run");
     }
 }
 

@@ -6,11 +6,12 @@
 use std::time::Duration;
 
 use weft_domain::{
-    Job, JobId, JobKind, JobState, Lease, LeaseError, Project, Revision, RevisionId, RevisionStatus, ServerId,
+    EnvTarget, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project, Revision, RevisionId,
+    RevisionStatus, ServerId,
 };
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, ServerStore, ServerStoreError};
 
-use crate::deployments::{DeployError, Deployments};
+use crate::deployments::{DeployError, Deployments, check};
 use crate::placing::{Placing, app_of};
 
 /// How builds are leased: how long a lease lasts, how often a build is tried, how long it may take.
@@ -36,6 +37,16 @@ pub enum BuildError {
     Deploy(#[from] DeployError),
     #[error("{0}")]
     Servers(#[from] ServerStoreError),
+}
+
+/// What a deploy would do (`--dry-run`): nothing queued, nothing placed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeployPlan {
+    pub environment: EnvTarget,
+    /// What production serves now, which a ready build of the production branch replaces.
+    pub replaces: Option<RevisionId>,
+    /// The server that would build and serve it, or why it would wait for one.
+    pub server: Result<ServerId, NoPlacement>,
 }
 
 #[derive(Debug)]
@@ -77,6 +88,25 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
         let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
         let job = self.jobs.enqueue(Job { id, kind, lease, created_at: self.clock.now() }).await?;
         Ok((revision, job))
+    }
+
+    /// What `deploy` would do, refused for whatever `deploy` would be refused for.
+    pub async fn plan(
+        &self,
+        project: &Project,
+        branch: &str,
+        commit: Option<&str>,
+    ) -> Result<DeployPlan, BuildError> {
+        check(branch, commit).map_err(DeployError::from)?;
+        let environment = EnvTarget::for_branch(branch, self.production_branch);
+        let replaces = match environment {
+            EnvTarget::Production => self.deployments().list(&project.id).await?.production,
+            EnvTarget::Preview => None,
+        };
+        let placing =
+            Placing { servers: self.servers, clock: self.clock, production_branch: self.production_branch };
+        let server = placing.server_for(&project.id, environment).await?;
+        Ok(DeployPlan { environment, replaces, server })
     }
 
     /// A deploy of a pushed commit, unless the branch's newest deployment is that commit already and did not

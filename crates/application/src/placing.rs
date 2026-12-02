@@ -8,7 +8,9 @@
 
 use std::collections::BTreeSet;
 
-use weft_domain::{EnvTarget, Job, JobKind, Need, Placement, ProjectId, ServerId, capacities, place};
+use weft_domain::{
+    EnvTarget, Job, JobKind, Need, NoPlacement, Placement, ProjectId, ServerId, capacities, place,
+};
 use weft_ports::{Clock, ServerStore, ServerStoreError};
 
 /// The app a job builds: its project, and production or previews.
@@ -25,6 +27,24 @@ pub struct Placing<'a, S: ?Sized, C: ?Sized> {
 }
 
 impl<S: ServerStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
+    /// The server an app's next build would go to, or why it would wait: the server it is placed on, or the
+    /// one placement would choose now. Reads only, so a dry run places nothing.
+    pub async fn server_for(
+        &self,
+        project: &ProjectId,
+        environment: EnvTarget,
+    ) -> Result<Result<ServerId, NoPlacement>, ServerStoreError> {
+        let placements = self.servers.placements().await?;
+        if let Some(placed) =
+            placements.iter().find(|p| &p.project == project && p.environment == environment)
+        {
+            return Ok(Ok(placed.server.clone()));
+        }
+        let records = self.servers.list().await?;
+        let room = capacities(&records, &placements, None, self.clock.now());
+        Ok(place(&Need::for_environment(environment), &room))
+    }
+
     /// The apps among `waiting`'s that `server` may build now: those placed on it, and those it is the best
     /// place for, which are placed on it on the way unless another server placed them first.
     pub async fn apps_for(

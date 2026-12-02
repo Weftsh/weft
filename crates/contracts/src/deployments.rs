@@ -10,6 +10,32 @@ pub struct StartDeploy {
     pub branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    /// Say what the deploy would do, with the same checks, and deploy nothing: the answer is a `DeployPlan`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dry_run: bool,
+}
+
+/// What a deploy would do, the answer to a dry run. Nothing is queued or built.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeployPlan {
+    pub branch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// `production` (the production branch: it goes live when its build is ready) or `preview`.
+    pub environment: String,
+    /// Where it would serve: production's URL, or the branch's preview URL.
+    pub url: String,
+    /// The deployment production serves now, which this one would replace; production only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
+    /// The environment variables its build and app would get, by name: never their values.
+    pub variables: Vec<String>,
+    /// The server that would build and serve it, when one can now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    /// Why it would wait for a server instead, when none can take it now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,11 +85,6 @@ pub struct Domains {
 
 impl DeploymentView {
     pub fn of(project: &Project, revision: &Revision, production: bool, domains: &Domains) -> Self {
-        let host = if production {
-            production_host(&project.name, &domains.platform)
-        } else {
-            preview_host(&BranchLabel::from_branch(&revision.branch), &project.name, &domains.previews)
-        };
         Self {
             id: revision.id.to_string(),
             branch: revision.branch.clone(),
@@ -72,8 +93,18 @@ impl DeploymentView {
             error: revision.failure.clone(),
             warnings: revision.warnings.clone(),
             production,
-            url: format!("https://{host}"),
+            url: url_of(project, &revision.branch, production, domains),
             created_at: revision.created_at.as_millis(),
         }
     }
+}
+
+/// Where `branch` of `project` serves: production's URL when `production`, else the branch's preview URL.
+pub fn url_of(project: &Project, branch: &str, production: bool, domains: &Domains) -> String {
+    let host = if production {
+        production_host(&project.name, &domains.platform)
+    } else {
+        preview_host(&BranchLabel::from_branch(branch), &project.name, &domains.previews)
+    };
+    format!("https://{host}")
 }

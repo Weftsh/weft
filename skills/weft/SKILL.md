@@ -42,6 +42,10 @@ unreachable: try again.
 - **Variables**: `weft env list shop` names them (MCP `list_env`); `weft env set shop API_URL <value>`
   sets one for both environments, or add `--environment production` or `preview` (MCP `set_env`). Read
   the value from the user or a secret store, never invent one. A change applies from the next deploy.
+- **Before a change you are unsure of**: add `--dry-run`, as in `weft deploy shop --branch fix/login --dry-run`
+  or `weft env unset shop API_URL --dry-run` (MCP: `"dry_run": true` on `deploy`, `set_env`, `unset_env`). It runs the same checks and says what would
+  happen (the URL, the server it would build on or why it would wait, what it would replace, which
+  variables it would get) and changes nothing.
 - **The project itself**: `weft projects list` and `weft projects get shop` (MCP `list_projects`,
   `get_project`); `weft projects create shop --repo acme/shop` makes one (MCP `create_project`).
 - **Where it runs**: `weft servers list` shows each server, its memory and the apps placed on it

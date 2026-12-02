@@ -1,0 +1,61 @@
+//! How a change to a project reads: an environment variable set or removed, and what a dry run of a deploy or
+//! of either would do.
+
+use weft_contracts::{DeployPlan, EnvChanged};
+
+/// What setting or removing a variable did, or in a dry run would do.
+pub(crate) fn env_changed(project: &str, changed: &EnvChanged) -> String {
+    let name = &changed.name;
+    match (changed.removed, changed.dry_run) {
+        (Some(true), false) => format!("Removed {name} from {project}. It applies from the next deploy."),
+        (Some(false), false) => format!("{project} has no variable {name}: nothing changed."),
+        (None, false) => {
+            format!("Set {name} for {} on {project}. It applies from the next deploy.", targets(changed))
+        }
+        (Some(true), true) => format!("Would remove {name} from every environment.\nNothing was changed."),
+        (Some(false), true) => format!("{name} is not set: nothing would change."),
+        (None, true) => format!("Would set {name} for {}.\nNothing was changed.", targets(changed)),
+    }
+}
+
+/// `production (replacing its value) and preview`.
+fn targets(changed: &EnvChanged) -> String {
+    let each: Vec<String> = changed
+        .environments
+        .iter()
+        .map(|environment| {
+            if changed.replaced.contains(environment) {
+                format!("{environment} (replacing its value)")
+            } else {
+                environment.clone()
+            }
+        })
+        .collect();
+    each.join(" and ")
+}
+
+/// What a deploy would do: where it would build and serve, what it would replace, what it would get.
+pub(crate) fn deploy_plan(project: &str, plan: &DeployPlan) -> String {
+    let at = plan.commit.as_deref().map(|commit| format!(" at {}", commit.get(..12).unwrap_or(commit)));
+    let at = at.unwrap_or_default();
+    let production = plan.environment == "production";
+    let how = if production { "to production" } else { "as a preview" };
+    let on = plan.server.as_deref().map(|server| format!(", on {server}")).unwrap_or_default();
+    let mut lines = vec![format!("Would deploy {}{at} of {project} {how}{on}.", plan.branch)];
+    lines.push(match (&plan.replaces, production) {
+        (Some(live), true) => {
+            format!("It goes live at {} when its build is ready, in place of {live}.", plan.url)
+        }
+        (None, true) => format!("It goes live at {} when its build is ready.", plan.url),
+        (_, false) => format!("It serves at {} once it is built.", plan.url),
+    });
+    if let Some(why) = &plan.waits {
+        lines.push(format!("It would wait: {why}."));
+    }
+    lines.push(match plan.variables.as_slice() {
+        [] => "It gets no environment variables.".to_owned(),
+        names => format!("It gets {}.", names.join(", ")),
+    });
+    lines.push("Nothing was deployed.".to_owned());
+    lines.join("\n")
+}

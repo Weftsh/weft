@@ -9,6 +9,7 @@ pub mod bypass;
 pub mod catalog;
 mod catalog_access;
 mod catalog_clouds;
+mod catalog_servers;
 pub mod clouds;
 pub mod deployments;
 pub mod domains;
@@ -38,9 +39,9 @@ pub use clouds::{
     CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud, SetScaling,
     token_variable,
 };
-pub use deployments::{DeploymentStatus, DeploymentView, Domains, StartDeploy};
+pub use deployments::{DeployPlan, DeploymentStatus, DeploymentView, Domains, StartDeploy, url_of};
 pub use domains::{AddDomain, DomainList, DomainRemoved, DomainView};
-pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv};
+pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv, UnsetEnv};
 pub use errors::{ApiError, ErrorCode};
 pub use import::{ImportReport, ImportVercel};
 pub use logs::{AgentLogLine, LogBatch, LogLineView, LogView};

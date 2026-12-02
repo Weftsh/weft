@@ -53,6 +53,11 @@ impl<S: Stores> AppState<S> {
     }
 }
 
+/// Marks a dry run's answer (in the response's extensions, which never leave the server): it changed
+/// nothing, so the audit trail writes it down as not done, and its event says it was a dry run.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DryRun;
+
 /// Wraps every API route: a request that succeeds is the event its operation's id names, with who made it
 /// (the operator's token or a member's), and a change it made goes in the audit trail.
 pub(crate) async fn capture_operations<S: Stores>(
@@ -71,24 +76,28 @@ pub(crate) async fn capture_operations<S: Stores>(
     let path = request.uri().path().to_owned();
     let response = next.run(request).await;
     if let Some(operation) = operation.filter(|_| response.status().is_success()) {
-        state.capture(operation.id, BTreeMap::from([("by".to_owned(), by.to_owned())]));
+        let dry_run = response.extensions().get::<DryRun>().is_some();
+        let mut properties = BTreeMap::from([("by".to_owned(), by.to_owned())]);
+        if dry_run {
+            properties.insert("dry_run".to_owned(), "true".to_owned());
+        }
+        state.capture(operation.id, properties);
         if operation.method != Method::Get {
-            audit(&state, who, operation.id, &path).await;
+            audit(&state, who, operation.id, &path, dry_run).await;
         }
     }
     response
 }
 
-/// The audit trail (decision 0029): a change, by whom, as the operation and the path it named. Never a body,
-/// so never a variable's value. A trail that cannot be written is logged: the change itself stands.
-async fn audit<S: Stores>(state: &AppState<S>, who: String, operation: &str, path: &str) {
-    let entry = Activity {
-        at: state.clock.now(),
-        by: who,
-        what: format!("{operation} {path}"),
-        why: String::new(),
-        done: true,
+/// The audit trail (decision 0029): a change, by whom, as the operation and the path it named, or a dry run
+/// of one, written down as not done. Never a body, so never a variable's value. A trail that cannot be written is logged: the change itself stands.
+async fn audit<S: Stores>(state: &AppState<S>, who: String, operation: &str, path: &str, dry_run: bool) {
+    let what = if dry_run {
+        format!("{operation} {path} (dry run, not done)")
+    } else {
+        format!("{operation} {path}")
     };
+    let entry = Activity { at: state.clock.now(), by: who, what, why: String::new(), done: !dry_run };
     if let Err(error) = state.activity.record(entry).await {
         eprintln!("audit trail: {error}");
     }

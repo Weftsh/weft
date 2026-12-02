@@ -11,6 +11,17 @@ pub struct SetEnv {
     /// `production`, `preview`, both comma-separated, or `all`; absent means both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environments: Option<String>,
+    /// Say what would change, with the same checks, and change nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dry_run: bool,
+}
+
+/// The query of `env.unset`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnsetEnv {
+    /// Say whether anything would be removed, and remove nothing.
+    #[serde(default)]
+    pub dry_run: bool,
 }
 
 /// One variable: which environments have a value. Never the value.
@@ -27,15 +38,21 @@ pub struct EnvList {
     pub variables: Vec<EnvVarView>,
 }
 
-/// What `env.set` and `env.unset` did.
+/// What `env.set` and `env.unset` did, or in a dry run would do.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnvChanged {
     pub name: String,
     /// The environments set; empty after an unset.
     pub environments: Vec<String>,
+    /// Of those, the environments that had a value already, which the new one replaces.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replaced: Vec<String>,
     /// For an unset: whether the variable was there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removed: Option<bool>,
+    /// Whether this is what a dry run would have done: nothing was changed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dry_run: bool,
 }
 
 /// Every value of one environment, as `env pull` prints them.

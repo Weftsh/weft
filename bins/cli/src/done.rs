@@ -1,9 +1,9 @@
 //! What a command produced, for `output` to print.
 
 use weft_contracts::{
-    BypassCreated, BypassList, BypassRevoked, DeploymentView, DomainList, DomainRemoved, DomainView,
-    EnvChanged, EnvList, EnvValues, ImportReport, InstallScript, LogView, MemberAdded, MemberList,
-    MemberRemoved, ProjectView, ServerConnected, ServerInstalled, ServerView, WhoAmI,
+    BypassCreated, BypassList, BypassRevoked, DeployPlan, DeploymentView, DomainList, DomainRemoved,
+    DomainView, EnvChanged, EnvList, EnvValues, ImportReport, InstallScript, LogView, MemberAdded,
+    MemberList, MemberRemoved, ProjectView, ServerConnected, ServerInstalled, ServerView, WhoAmI,
 };
 
 /// What a command produced, for `output` to print.
@@ -14,6 +14,8 @@ pub(crate) enum Done {
     Projects(Vec<ProjectView>),
     Updated(ProjectView),
     Deploying(String, DeploymentView),
+    /// What a deploy would do: a dry run.
+    DeployPlan(String, DeployPlan),
     Deployments(Vec<DeploymentView>),
     Live(String, DeploymentView),
     /// The servers, and the time now (milliseconds since the epoch) for "last seen".

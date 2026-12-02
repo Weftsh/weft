@@ -2,12 +2,13 @@
 
 use crate::operations::{Input, Method, Operation};
 
-const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true };
+const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true, flag: false };
 
 const WHO: Input = Input {
     name: "who",
     summary: "team-members, org:<org>, team:<org>/<team>, user:<login> (as GitHub names them) or share-links",
     required: true,
+    flag: false,
 };
 
 pub(crate) const SHOW: Operation = Operation {
@@ -47,7 +48,7 @@ pub(crate) const PROTECT_PRODUCTION: Operation = Operation {
     cli: &["access", "protect-production"],
     mcp_tool: "protect_production",
     summary: "Ask for sign-in on production too (on), or leave production public (off)",
-    inputs: &[PROJECT, Input { name: "protect", summary: "on or off", required: true }],
+    inputs: &[PROJECT, Input { name: "protect", summary: "on or off", required: true, flag: false }],
 };
 
 pub(crate) const SHARE: Operation = Operation {
@@ -63,7 +64,13 @@ pub(crate) const SHARE: Operation = Operation {
             name: "branch",
             summary: "The branch whose preview it opens [default: main]",
             required: false,
+            flag: false,
         },
-        Input { name: "days", summary: "How many days it lasts, up to 30 [default: 7]", required: false },
+        Input {
+            name: "days",
+            summary: "How many days it lasts, up to 30 [default: 7]",
+            required: false,
+            flag: false,
+        },
     ],
 };

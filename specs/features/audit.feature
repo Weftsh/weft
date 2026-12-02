@@ -18,3 +18,8 @@ Feature: Who changed what
     Given I ran `weft projects list`
     When I run `weft activity`
     Then it does not print "projects.list"
+
+  Scenario: A dry run changes nothing, and is written down as not done
+    Given I ran `weft env set shop API_URL https://api.example.com --dry-run`
+    When I run `weft activity`
+    Then it prints "env.set /v1/projects/shop/env/API_URL (dry run, not done)"

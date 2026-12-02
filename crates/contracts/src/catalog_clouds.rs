@@ -3,7 +3,8 @@
 
 use crate::operations::{Input, Method, Operation};
 
-const PROVIDER: Input = Input { name: "provider", summary: "digitalocean, hetzner or vultr", required: true };
+const PROVIDER: Input =
+    Input { name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false };
 
 pub(crate) const CONNECT: Operation = Operation {
     id: "clouds.connect",
@@ -18,16 +19,19 @@ pub(crate) const CONNECT: Operation = Operation {
             name: "region",
             summary: "Where to create servers, as the provider names it (fra1, nbg1, ams)",
             required: true,
+            flag: false,
         },
         Input {
             name: "max_servers",
             summary: "The most servers Weft may run in the account",
             required: true,
+            flag: false,
         },
         Input {
             name: "token",
             summary: "An API token for the account, allowed to create and delete servers",
             required: true,
+            flag: false,
         },
     ],
 };
@@ -59,7 +63,7 @@ pub(crate) const SCALING: Operation = Operation {
     cli: &["clouds", "scaling"],
     mcp_tool: "set_cloud_scaling",
     summary: "Set how the autoscaler treats a cloud account: on, dry-run (only says what it would do) or off",
-    inputs: &[PROVIDER, Input { name: "mode", summary: "on, dry-run or off", required: true }],
+    inputs: &[PROVIDER, Input { name: "mode", summary: "on, dry-run or off", required: true, flag: false }],
 };
 
 pub(crate) const ACTIVITY: Operation = Operation {
@@ -80,8 +84,18 @@ pub(crate) const LABEL_SERVER: Operation = Operation {
     mcp_tool: "label_server",
     summary: "Set what a server takes: prod, preview and build apps, or some of them",
     inputs: &[
-        Input { name: "id", summary: "The server's id, from `weft servers list`", required: true },
-        Input { name: "labels", summary: "prod, preview or build, comma separated", required: true },
+        Input {
+            name: "id",
+            summary: "The server's id, from `weft servers list`",
+            required: true,
+            flag: false,
+        },
+        Input {
+            name: "labels",
+            summary: "prod, preview or build, comma separated",
+            required: true,
+            flag: false,
+        },
     ],
 };
 
@@ -102,5 +116,10 @@ pub(crate) const DESTROY_SERVER: Operation = Operation {
     cli: &["servers", "destroy"],
     mcp_tool: "destroy_server",
     summary: "Destroy a server Weft created in a cloud account",
-    inputs: &[Input { name: "id", summary: "The server's id, from `weft servers list`", required: true }],
+    inputs: &[Input {
+        name: "id",
+        summary: "The server's id, from `weft servers list`",
+        required: true,
+        flag: false,
+    }],
 };

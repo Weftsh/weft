@@ -25,7 +25,7 @@ pub mod storage_check;
 
 pub use accounts::{AccountError, Accounts};
 pub use autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling, pool_of};
-pub use builds::{BuildError, BuildPolicy, Builds};
+pub use builds::{BuildError, BuildPolicy, Builds, DeployPlan};
 pub use bypass::{Bypass, BypassError};
 pub use clouds::{CLOUD_TAG, CloudError, Clouds};
 pub use connect::{Connect, ConnectError, ssh_key_context};
@@ -33,7 +33,7 @@ pub use crons::{DueCron, LONGEST_LOOK_BACK, Production, due_crons, minute_of, wi
 pub use deploy_config::{resolve_config, resolve_deploy};
 pub use deployments::{DeployError, DeploymentList, Deployments};
 pub use domains::{Domains, DomainsError};
-pub use env_vars::{EnvListing, EnvVarError, EnvVars};
+pub use env_vars::{EnvListing, EnvSet, EnvVarError, EnvVars};
 pub use import_plan::{ImportPlan, PlannedVariable, plan_import};
 pub use install::{InstallSettings, UnsafeSetting, install_script};
 pub use logs::{Logs, LogsError, redact};
