@@ -119,6 +119,11 @@ fn it_prints(world: &mut Weft, text: String) {
     assert!(world.last().stdout.contains(&text), "stdout lacks {text:?}: {}", world.last().stdout);
 }
 
+#[then(expr = "it does not print {string}")]
+fn it_does_not_print(world: &mut Weft, text: String) {
+    assert!(!world.last().stdout.contains(&text), "stdout has {text:?}: {}", world.last().stdout);
+}
+
 #[then(expr = "it says {string}")]
 fn it_says(world: &mut Weft, text: String) {
     assert!(world.last().stderr.contains(&text), "stderr lacks {text:?}: {}", world.last().stderr);

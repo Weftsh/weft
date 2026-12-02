@@ -68,7 +68,7 @@ pub(crate) const ACTIVITY: Operation = Operation {
     path: "/v1/activity",
     cli: &["activity"],
     mcp_tool: "list_activity",
-    summary: "What the platform did on its own, or would have done, and why: every autoscaling action",
+    summary: "Who changed what, newest first: every change people made, and every autoscaling action and why",
     inputs: &[],
 };
 

@@ -77,7 +77,7 @@ account's limit, and lists and removes only servers it made.
 A connected account is autoscaled (decision 0025): every half minute the control plane looks at the pool, and
 when apps set aside more than 80% of the memory on active servers, or a build waits for an app no server has
 room for, it adds a server there, within the limit. `weft activity` says what it did and why, with the
-figures. `weft clouds scaling hetzner dry-run` makes it only say what it would do (`off` leaves the account to
+figures, beside every change people made, under who made it (decision 0029). `weft clouds scaling hetzner dry-run` makes it only say what it would do (`off` leaves the account to
 you). When the load is low, a server Weft made that runs no apps is drained and then destroyed; one that runs
 apps is kept, since apps do not move between servers yet, and `weft servers destroy` refuses it too. Servers
 you connected yourself are never removed.

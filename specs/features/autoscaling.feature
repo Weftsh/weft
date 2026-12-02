@@ -39,7 +39,7 @@ Feature: Servers scale with load
     And the server took its next job
     When the autoscaler looks at the pool
     And I run `weft activity`
-    Then it prints "Nothing yet"
+    Then it does not print "autoscaler:"
     And the cloud holds no servers of Weft's
 
   Scenario: A server Weft made that runs no apps is drained, then destroyed

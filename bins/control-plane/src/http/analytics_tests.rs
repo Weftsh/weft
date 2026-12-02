@@ -82,3 +82,24 @@ async fn sends_nothing_anywhere_without_analytics_set_up() {
     let state = state();
     assert!(state.analytics.is_none(), "a self-hosted control plane sends nothing unless told where");
 }
+
+#[tokio::test]
+async fn writes_down_every_change_by_whom_and_no_reading_and_no_value() {
+    let state = state();
+    let activity = std::sync::Arc::clone(&state.activity);
+    let app = router(state);
+    let shop = json!({"name": "shop", "repo": "acme/shop"});
+    call(&app, Method::POST, "/v1/projects", Some(shop.clone()), Some(TOKEN)).await;
+    call(&app, Method::POST, "/v1/projects", Some(shop), Some(TOKEN)).await;
+    call(&app, Method::GET, "/v1/projects", None, Some(TOKEN)).await;
+    let secret = json!({"value": "s3cr3t-value"});
+    call(&app, Method::PUT, "/v1/projects/shop/env/API_KEY", Some(secret), Some(TOKEN)).await;
+    let trail = weft_ports::ActivityStore::recent(&*activity, 10).await.unwrap();
+    let what: Vec<&str> = trail.iter().map(|e| e.what.as_str()).collect();
+    assert_eq!(
+        what,
+        ["env.set /v1/projects/shop/env/API_KEY", "projects.create /v1/projects"],
+        "no refusals, no reads"
+    );
+    assert!(trail.iter().all(|e| e.by == "the operator's token" && e.done && !e.what.contains("s3cr3t")));
+}

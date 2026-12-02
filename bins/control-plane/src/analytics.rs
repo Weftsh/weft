@@ -1,6 +1,7 @@
 //! Product analytics (decision 0028): every successful operation is an event named by its id in the contract
 //! (the PRD's gate, "PostHog event for every new user action"), and the funnel's steps the control plane sees
-//! (`signed_in`, `server_connected`, `live_url`). Off unless the operator sets a PostHog key: a self-hosted
+//! (`signed_in`, `server_connected`, `live_url`). The same layer keeps the audit trail: every change a person
+//! makes goes in the activity log under who made it (decision 0029). Off unless the operator sets a PostHog key: a self-hosted
 //! control plane sends nothing anywhere. Events go by team, never by a person's name or login, and are sent
 //! on the side: a failure is logged and changes nothing a request does.
 
@@ -11,9 +12,9 @@ use std::pin::Pin;
 use axum::extract::{MatchedPath, Request, State};
 use axum::middleware::Next;
 use axum::response::Response;
-use weft_contracts::operation_at;
-use weft_domain::{Caller, Captured};
-use weft_ports::{Analytics, AnalyticsError};
+use weft_contracts::{Method, operation_at};
+use weft_domain::{Activity, Caller, Captured};
+use weft_ports::{ActivityStore, Analytics, AnalyticsError};
 
 use crate::state::{AppState, Stores};
 
@@ -53,7 +54,7 @@ impl<S: Stores> AppState<S> {
 }
 
 /// Wraps every API route: a request that succeeds is the event its operation's id names, with who made it
-/// (the operator's token or a member's).
+/// (the operator's token or a member's), and a change it made goes in the audit trail.
 pub(crate) async fn capture_operations<S: Stores>(
     State(state): State<AppState<S>>,
     request: Request,
@@ -63,13 +64,32 @@ pub(crate) async fn capture_operations<S: Stores>(
         .extensions()
         .get::<MatchedPath>()
         .and_then(|path| operation_at(request.method().as_str(), path.as_str()));
-    let by = match request.extensions().get::<Caller>() {
-        Some(Caller::Member(_)) => "member",
-        _ => "operator",
+    let (by, who) = match request.extensions().get::<Caller>() {
+        Some(Caller::Member(login)) => ("member", login.to_string()),
+        _ => ("operator", "the operator's token".to_owned()),
     };
+    let path = request.uri().path().to_owned();
     let response = next.run(request).await;
     if let Some(operation) = operation.filter(|_| response.status().is_success()) {
         state.capture(operation.id, BTreeMap::from([("by".to_owned(), by.to_owned())]));
+        if operation.method != Method::Get {
+            audit(&state, who, operation.id, &path).await;
+        }
     }
     response
+}
+
+/// The audit trail (decision 0029): a change, by whom, as the operation and the path it named. Never a body,
+/// so never a variable's value. A trail that cannot be written is logged: the change itself stands.
+async fn audit<S: Stores>(state: &AppState<S>, who: String, operation: &str, path: &str) {
+    let entry = Activity {
+        at: state.clock.now(),
+        by: who,
+        what: format!("{operation} {path}"),
+        why: String::new(),
+        done: true,
+    };
+    if let Err(error) = state.activity.record(entry).await {
+        eprintln!("audit trail: {error}");
+    }
 }

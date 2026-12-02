@@ -19,6 +19,10 @@ impl ActivityStore for MemoryActivity {
     async fn recent(&self, limit: usize) -> Result<Vec<Activity>, ActivityStoreError> {
         Ok(lock(&self.0).iter().rev().take(limit).cloned().collect())
     }
+
+    async fn recent_by(&self, by: &str, limit: usize) -> Result<Vec<Activity>, ActivityStoreError> {
+        Ok(lock(&self.0).iter().rev().filter(|e| e.by == by).take(limit).cloned().collect())
+    }
 }
 
 #[cfg(test)]

@@ -44,8 +44,9 @@ unreachable: try again.
   the value from the user or a secret store, never invent one. A change applies from the next deploy.
 - **The project itself**: `weft projects list` and `weft projects get shop` (MCP `list_projects`,
   `get_project`); `weft projects create shop --repo acme/shop` makes one (MCP `create_project`).
-- **Where it runs**: `weft servers list` shows each server, its memory and the apps placed on it (MCP
-  `list_servers`); `weft activity` says what the autoscaler did and why (MCP `list_activity`).
+- **Where it runs**: `weft servers list` shows each server, its memory and the apps placed on it
+  (MCP `list_servers`); `weft activity` says who changed what, and what the autoscaler did and why
+  (MCP `list_activity`).
 - **What a deploy did not do**: warnings under a deployment in `weft deployments list shop` name every key
   of `vercel.json` (or `.vercel/output`) Weft read but does not apply. Mention them to the user rather than
   working around them.

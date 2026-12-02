@@ -14,9 +14,15 @@ pub enum ActivityStoreError {
 ///
 /// - `record` adds an entry; entries are never changed or removed.
 /// - `recent` returns the newest `limit` entries, newest first (entries recorded at the same time, in the
-///   reverse of the order they were recorded).
+///   reverse of the order they were recorded); `recent_by` the same of one author's (`by`) alone.
 pub trait ActivityStore: Send + Sync {
     fn record(&self, entry: Activity) -> impl Future<Output = Result<(), ActivityStoreError>> + Send;
 
     fn recent(&self, limit: usize) -> impl Future<Output = Result<Vec<Activity>, ActivityStoreError>> + Send;
+
+    fn recent_by(
+        &self,
+        by: &str,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<Activity>, ActivityStoreError>> + Send;
 }

@@ -60,7 +60,8 @@ pub(crate) fn scaling(view: &CloudView) -> String {
 /// The activity log, newest first: when, what (or `would …`), and why.
 pub(crate) fn activity(entries: &[ActivityView], now: u64) -> String {
     if entries.is_empty() {
-        return "Nothing yet: the autoscaler writes here when it adds or removes a server, or would."
+        return "Nothing yet: every change made here, and every server the autoscaler adds or removes (or would), \
+                is written here."
             .to_owned();
     }
     let mut lines = Vec::new();
@@ -73,7 +74,10 @@ pub(crate) fn activity(entries: &[ActivityView], now: u64) -> String {
             _ => format!("{}d ago", ago / 86_400),
         };
         lines.push(format!("{when:<8} {}: {}", entry.by, entry.what));
-        lines.push(format!("         {}", entry.why));
+        // A person's change says what it was; the autoscaler also says why.
+        if !entry.why.is_empty() {
+            lines.push(format!("         {}", entry.why));
+        }
     }
     lines.join("\n")
 }

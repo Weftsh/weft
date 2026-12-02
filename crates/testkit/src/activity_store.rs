@@ -25,6 +25,16 @@ pub async fn keeps_every_entry_and_gives_the_newest_first(store: &impl ActivityS
     assert_eq!(store.recent(1).await.unwrap(), [entry(2, "added srv_b", true)]);
 }
 
+pub async fn gives_one_authors_newest_entries_alone(store: &impl ActivityStore) {
+    store.record(entry(1, "added srv_a", true)).await.unwrap();
+    let mut person = entry(2, "env.set /v1/projects/shop/env/API_URL", true);
+    person.by = "octocat".to_owned();
+    store.record(person.clone()).await.unwrap();
+    assert_eq!(store.recent_by("autoscaler", 10).await.unwrap(), [entry(1, "added srv_a", true)]);
+    assert_eq!(store.recent_by("octocat", 10).await.unwrap(), [person]);
+    assert!(store.recent_by("nobody", 10).await.unwrap().is_empty());
+}
+
 #[macro_export]
 macro_rules! activity_store_contract {
     (async $make:expr, $run:path) => {
@@ -32,7 +42,8 @@ macro_rules! activity_store_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(activity_store; async $make, $run;
-                keeps_every_entry_and_gives_the_newest_first);
+                keeps_every_entry_and_gives_the_newest_first,
+                gives_one_authors_newest_entries_alone);
         }
     };
     ($make:expr) => {
@@ -40,7 +51,8 @@ macro_rules! activity_store_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(activity_store; sync $make;
-                keeps_every_entry_and_gives_the_newest_first);
+                keeps_every_entry_and_gives_the_newest_first,
+                gives_one_authors_newest_entries_alone);
         }
     };
 }
