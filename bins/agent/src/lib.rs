@@ -20,6 +20,7 @@ use weft_adapter_config_vercel::VercelJson;
 use weft_adapter_fs::FsRepo;
 use weft_adapter_git::GitSource;
 use weft_adapter_process::{ProcessRuntime, ShellRunner};
+use weft_adapter_system::SystemClock;
 use weft_application::{BuildRequest, BuildTools, run_build};
 use weft_contracts::{ApiError, AssignedJob, ErrorCode, RoutingTable, Work};
 use weft_domain::{ConfigKind, DeploySpec, RepoRef};
@@ -62,8 +63,15 @@ impl Agent {
         runtime: Box<dyn Runtime + Send + Sync>,
     ) -> Self {
         let client = Client::new(&config.control_plane, &config.token, config.server.as_str());
-        let apps = Apps::new(config.data_dir.clone(), runtime, config.start_timeout);
+        let apps = Apps::new(config.data_dir.clone(), runtime, config.start_timeout, Box::new(SystemClock));
         Self { config, client, source, runner, apps }
+    }
+
+    /// The same agent, telling time by `clock` (tests move time instead of waiting).
+    #[must_use]
+    pub fn with_clock(mut self, clock: impl weft_ports::Clock + 'static) -> Self {
+        self.apps.set_clock(Box::new(clock));
+        self
     }
 
     /// The agent as it runs on a server: code from git, commands through `sh`, apps as processes (until

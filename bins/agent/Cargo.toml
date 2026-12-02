@@ -22,6 +22,7 @@ weft-adapter-config-vercel.workspace = true
 weft-adapter-fs.workspace = true
 weft-adapter-git.workspace = true
 weft-adapter-process.workspace = true
+weft-adapter-system.workspace = true
 weft-application.workspace = true
 weft-contracts.workspace = true
 weft-domain.workspace = true

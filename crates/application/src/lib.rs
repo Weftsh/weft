@@ -22,7 +22,9 @@ pub use domains::{Domains, DomainsError};
 pub use env_vars::{EnvListing, EnvVarError, EnvVars};
 pub use logs::{Logs, LogsError, redact};
 pub use not_run_yet::note_what_is_not_run_yet;
-pub use processes::{ProcessPlan, WantedProcess, plan_processes, process_id, wanted_processes};
+pub use processes::{
+    ProcessPlan, STABLE_AFTER, WantedProcess, plan_processes, process_id, restart_delay, wanted_processes,
+};
 pub use projects::{NewProject, ProjectError, Projects};
 pub use server_build::{BuildOutcome, BuildRequest, BuildTools, run_build};
 pub use servers::Servers;

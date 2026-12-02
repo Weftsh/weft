@@ -3,6 +3,7 @@
 //! the table and the runtime, and does what the plan says.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use weft_domain::{DeploySpec, Service, ServiceKind};
 use weft_ports::ProcessStatus;
@@ -72,6 +73,21 @@ pub fn plan_processes(wanted: &[WantedProcess], actual: &[(String, ProcessStatus
             .collect(),
     }
 }
+
+/// How long a process that ran for less than `STABLE_AFTER` stays down before it is started again, after its
+/// `crashes`th crash in a row: the first restart is at once, then 10s, 20s, 40s... up to five minutes, so a
+/// process that cannot start neither burns the server nor floods its logs.
+pub fn restart_delay(crashes: u32) -> Duration {
+    const FIRST: u64 = 10;
+    const MOST: u64 = 300;
+    match crashes {
+        0 | 1 => Duration::ZERO,
+        n => Duration::from_secs(FIRST.saturating_mul(1 << (n - 2).min(16)).min(MOST)),
+    }
+}
+
+/// A process that has stayed up this long is healthy again: its next crash restarts it at once.
+pub const STABLE_AFTER: Duration = Duration::from_secs(60);
 
 #[cfg(test)]
 #[path = "processes_tests.rs"]

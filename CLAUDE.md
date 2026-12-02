@@ -107,7 +107,7 @@ down gets paid for again.
 <!-- weft:crates:start -->
 | Crate | Layer | What it is | Depends on |
 | --- | --- | --- | --- |
-| `bins/agent` (`weft-agent`) | bin | The agent on each customer server: dials out to the control plane, claims build jobs under leases and runs them, and keeps the routed apps' processes running | `weft-adapter-config-procfile`, `weft-adapter-config-vercel`, `weft-adapter-fs`, `weft-adapter-git`, `weft-adapter-process`, `weft-application`, `weft-contracts`, `weft-domain`, `weft-ports` |
+| `bins/agent` (`weft-agent`) | bin | The agent on each customer server: dials out to the control plane, claims build jobs under leases and runs them, and keeps the routed apps' processes running | `weft-adapter-config-procfile`, `weft-adapter-config-vercel`, `weft-adapter-fs`, `weft-adapter-git`, `weft-adapter-process`, `weft-adapter-system`, `weft-application`, `weft-contracts`, `weft-domain`, `weft-ports` |
 | `bins/cli` (`weft-cli`) | bin | The `weft` command: every API operation as a command, `--json` on all of them, exit codes a script can branch on | `weft-contracts` |
 | `bins/control-plane` (`weft-control-plane`) | bin | The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents). Never runs customer code | `weft-adapter-crypto`, `weft-adapter-fakes`, `weft-adapter-postgres`, `weft-adapter-system`, `weft-application`, `weft-contracts`, `weft-domain`, `weft-ports` |
 | `bins/router` (`weft-router`) | bin | The edge on each customer server: maps hostnames to builds and serves their files, or passes requests to the app, with the deploy's own redirects, rewrites and headers | `weft-adapter-crypto`, `weft-contracts`, `weft-domain`, `weft-ports` |

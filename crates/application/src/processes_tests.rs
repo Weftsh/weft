@@ -60,6 +60,13 @@ fn changes_nothing_when_the_server_already_runs_what_is_wanted() {
     assert_eq!(plan_processes(&wanted, &running(&["prj_1.rev_2.web"])), ProcessPlan::default());
 }
 
+#[test]
+fn restarts_at_once_then_backs_off_to_five_minutes() {
+    let delays: Vec<u64> = (1..=8).map(|n| restart_delay(n).as_secs()).collect();
+    assert_eq!(delays, [0, 10, 20, 40, 80, 160, 300, 300]);
+    assert_eq!(restart_delay(u32::MAX).as_secs(), 300);
+}
+
 proptest! {
     /// Carrying out the plan leaves the server running exactly what is wanted, whatever it ran before.
     #[test]

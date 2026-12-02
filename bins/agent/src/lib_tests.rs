@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use weft_adapter_fakes::{FixtureSource, MemoryRuntime, ScriptedRunner};
+use weft_adapter_fakes::{FixtureSource, ManualClock, MemoryRuntime, ScriptedRunner};
 use weft_ports::{ProcessStatus, Runtime};
 use weft_testkit::TempDir;
 
@@ -51,4 +51,43 @@ fn keeps_the_apps_running_while_the_control_plane_is_out_of_reach() {
     runtime.exit("prj_1.rev_1.worker", Some(1), "boom");
     assert!(agent.run_once().is_err());
     assert_eq!(runtime.processes(), [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]);
+}
+
+fn running(runtime: &MemoryRuntime) -> bool {
+    runtime.processes() == [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]
+}
+
+#[test]
+fn restarts_a_crashing_process_at_once_then_backs_off() {
+    let data = TempDir::new("agent-backoff");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let clock = Arc::new(ManualClock::at(1_000_000));
+    let agent = stranded(&data, Arc::clone(&runtime)).with_clock(Arc::clone(&clock));
+    let _ = agent.run_once();
+    assert!(running(&runtime));
+    // First crash: back at once.
+    runtime.exit("prj_1.rev_1.worker", Some(1), "boom");
+    let _ = agent.run_once();
+    assert!(running(&runtime));
+    // Second crash soon after: it waits ten seconds.
+    runtime.exit("prj_1.rev_1.worker", Some(1), "boom");
+    let _ = agent.run_once();
+    assert!(!running(&runtime), "restarted without waiting");
+    clock.advance(Duration::from_secs(10));
+    let _ = agent.run_once();
+    assert!(running(&runtime));
+    // Third: twenty seconds, from when the agent sees it.
+    runtime.exit("prj_1.rev_1.worker", Some(1), "boom");
+    let _ = agent.run_once();
+    clock.advance(Duration::from_secs(19));
+    let _ = agent.run_once();
+    assert!(!running(&runtime));
+    clock.advance(Duration::from_secs(1));
+    let _ = agent.run_once();
+    assert!(running(&runtime));
+    // After a minute up, a crash is forgiven: back at once.
+    clock.advance(Duration::from_secs(61));
+    runtime.exit("prj_1.rev_1.worker", Some(1), "boom");
+    let _ = agent.run_once();
+    assert!(running(&runtime));
 }

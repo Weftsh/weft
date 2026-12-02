@@ -16,10 +16,12 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use weft_application::{WantedProcess, plan_processes, redact, wanted_processes};
+use weft_application::{
+    STABLE_AFTER, WantedProcess, plan_processes, redact, restart_delay, wanted_processes,
+};
 use weft_contracts::{AgentLogLine, RoutingTable, Upstreams};
-use weft_domain::DeploySpec;
-use weft_ports::{ProcessSpec, ProcessStatus, Runtime};
+use weft_domain::{DeploySpec, Timestamp};
+use weft_ports::{Clock, ProcessSpec, ProcessStatus, Runtime};
 
 pub(crate) struct Apps {
     data_dir: PathBuf,
@@ -29,6 +31,20 @@ pub(crate) struct Apps {
     listening: Mutex<BTreeMap<String, (String, u16)>>,
     /// How far each process's output has been sent to the control plane.
     sent: Mutex<BTreeMap<String, u64>>,
+    clock: Box<dyn Clock + Send + Sync>,
+    /// Processes that crashed lately: when each last started, how many crashes in a row, and when it may
+    /// start again.
+    crashes: Mutex<BTreeMap<String, Crashes>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Crashes {
+    /// When it was last started.
+    started: Timestamp,
+    /// Crashes in a row, each within `STABLE_AFTER` of its start.
+    count: u32,
+    /// Set when the latest crash waits for a restart: not before then.
+    waiting_until: Option<Timestamp>,
 }
 
 /// New log lines, and how far each process's output they reach once they are sent.
@@ -42,8 +58,50 @@ impl Apps {
         data_dir: PathBuf,
         runtime: Box<dyn Runtime + Send + Sync>,
         start_timeout: Duration,
+        clock: Box<dyn Clock + Send + Sync>,
     ) -> Self {
-        Self { data_dir, runtime, start_timeout, listening: Mutex::default(), sent: Mutex::default() }
+        Self {
+            data_dir,
+            runtime,
+            start_timeout,
+            listening: Mutex::default(),
+            sent: Mutex::default(),
+            clock,
+            crashes: Mutex::default(),
+        }
+    }
+
+    pub(crate) fn set_clock(&mut self, clock: Box<dyn Clock + Send + Sync>) {
+        self.clock = clock;
+    }
+
+    /// Whether a process that exited may start again now (`weft_application::restart_delay`), counting the
+    /// crash if so. A process that stayed up `STABLE_AFTER` is forgiven its earlier crashes.
+    fn may_restart(&self, id: &str, exited: bool) -> bool {
+        let now = self.clock.now();
+        let mut crashes = self.crashes.lock().unwrap_or_else(PoisonError::into_inner);
+        if !exited {
+            return true;
+        }
+        let entry =
+            crashes.entry(id.to_owned()).or_insert(Crashes { started: now, count: 0, waiting_until: None });
+        if let Some(until) = entry.waiting_until {
+            if now < until {
+                return false;
+            }
+            entry.waiting_until = None;
+            entry.started = now;
+            return true;
+        }
+        // A crash not seen before: count it, and restart now or later.
+        entry.count = if now.since(entry.started) >= STABLE_AFTER { 1 } else { entry.count + 1 };
+        let delay = restart_delay(entry.count);
+        if delay.is_zero() {
+            entry.started = now;
+            return true;
+        }
+        entry.waiting_until = Some(now.plus(delay));
+        false
     }
 
     /// What every process printed since it was last sent, line by line, with the revision's variables'
@@ -104,12 +162,19 @@ impl Apps {
             .filter_map(|(project, revision)| Some((project, revision, self.spec(project, revision)?)))
             .collect();
         let wanted = wanted_processes(specs.iter().map(|(p, r, spec)| (*p, *r, spec)));
-        let plan = plan_processes(&wanted, &self.runtime.processes());
+        let actual = self.runtime.processes();
+        let plan = plan_processes(&wanted, &actual);
         let mut problems = Vec::new();
         for id in &plan.stop {
             self.stop(id);
+            self.crashes.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
         }
         for process in wanted.iter().filter(|w| plan.start.contains(&w.id)) {
+            let exited =
+                actual.iter().any(|(id, s)| *id == process.id && matches!(s, ProcessStatus::Exited { .. }));
+            if !self.may_restart(&process.id, exited) {
+                continue;
+            }
             if let Err(reason) = self.start(process) {
                 problems.push(format!("{}: {reason}", process.id));
             }

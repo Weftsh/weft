@@ -2778,6 +2778,7 @@ dependencies = [
  "weft-adapter-fs",
  "weft-adapter-git",
  "weft-adapter-process",
+ "weft-adapter-system",
  "weft-application",
  "weft-contracts",
  "weft-domain",
