@@ -51,6 +51,7 @@ weft-testkit = { path = "crates/testkit" }
 # External crates. Versions live here so every crate builds against the same ones.
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+ctrlc = { version = "3", features = ["termination"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
 http-body-util = "0.1"
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "http1", "tokio"] }

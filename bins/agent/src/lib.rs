@@ -104,15 +104,16 @@ impl Agent {
         }
     }
 
-    /// Runs jobs until the process is stopped, waiting `poll` between empty claims and after errors.
-    pub fn run_forever(&self) {
-        loop {
+    /// Runs jobs until `stop` is set, waiting `poll` between empty claims and after errors. A job under way
+    /// is finished first.
+    pub fn run_until(&self, stop: &AtomicBool) {
+        while !stop.load(Ordering::SeqCst) {
             match self.run_once() {
                 Ok(Some(done)) => eprintln!("job {}: {}", done.job, describe(&done)),
-                Ok(None) => std::thread::sleep(self.config.poll),
+                Ok(None) => pause(self.config.poll, stop),
                 Err(error) => {
                     eprintln!("{}", error.message);
-                    std::thread::sleep(self.config.poll);
+                    pause(self.config.poll, stop);
                 }
             }
         }
@@ -189,6 +190,14 @@ impl Agent {
                 return;
             }
         }
+    }
+}
+
+/// Waits `length`, or less if `stop` is set meanwhile.
+fn pause(length: Duration, stop: &AtomicBool) {
+    let started = std::time::Instant::now();
+    while started.elapsed() < length && !stop.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(50).min(length));
     }
 }
 
