@@ -110,6 +110,7 @@
       "reason": "framework presets stay behind FrameworkDetector: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility)"
     },
     "weft-adapter-crypto": "adapter",
+    "weft-adapter-github": "adapter",
     "weft-adapter-fakes": "fake",
     "weft-adapter-fs": "adapter",
     "weft-adapter-git": "adapter",

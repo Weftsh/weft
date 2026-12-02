@@ -9,6 +9,7 @@ members = [
   "crates/adapters/config-procfile",
   "crates/adapters/config-vercel",
   "crates/adapters/frameworks",
+  "crates/adapters/github",
     "crates/adapters/crypto",
   "crates/adapters/fakes",
   "crates/adapters/fs",

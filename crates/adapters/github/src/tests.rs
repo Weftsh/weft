@@ -1,0 +1,112 @@
+//! The adapter against a stand-in for GitHub, answering as GitHub's documentation says it does: no test
+//! reaches the real GitHub.
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde_json::{Value, json};
+
+use super::*;
+
+const SECRET: &str = "the-client-secret";
+const TOKEN: &str = "gho_issued-for-octocat";
+
+/// Codes GitHub issued and has not seen used.
+type Codes = Arc<Mutex<BTreeSet<String>>>;
+
+/// One field of an `application/x-www-form-urlencoded` body.
+fn form_field(body: &str, name: &str) -> String {
+    let raw = body.split('&').find_map(|pair| pair.strip_prefix(&format!("{name}="))).unwrap_or_default();
+    let bytes = raw.replace('+', " ").into_bytes();
+    let (mut out, mut i) = (Vec::new(), 0);
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            out.push(u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap(), 16).unwrap());
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap()
+}
+
+async fn access_token(State(codes): State<Codes>, body: String) -> Json<Value> {
+    let field = |name: &str| form_field(&body, name);
+    if field("client_secret") != SECRET {
+        return Json(json!({ "error": "incorrect_client_credentials" }));
+    }
+    if field("redirect_uri") != weft_testkit::github_sign_in::REDIRECT {
+        return Json(json!({ "error": "redirect_uri_mismatch" }));
+    }
+    if codes.lock().unwrap().remove(&field("code")) {
+        Json(json!({ "access_token": TOKEN, "token_type": "bearer", "scope": "read:org" }))
+    } else {
+        Json(
+            json!({ "error": "bad_verification_code", "error_description": "The code passed is incorrect or expired." }),
+        )
+    }
+}
+
+fn signed_in(headers: &HeaderMap) -> bool {
+    headers.get("authorization").and_then(|v| v.to_str().ok()) == Some(&format!("Bearer {TOKEN}"))
+        && headers.get("user-agent").is_some()
+}
+
+async fn user(headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
+    signed_in(&headers)
+        .then(|| Json(json!({ "id": 583_231, "login": "Octocat", "name": "The Octocat" })))
+        .ok_or(StatusCode::UNAUTHORIZED)
+}
+
+async fn orgs(headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
+    signed_in(&headers).then(|| Json(json!([{ "login": "Acme", "id": 1 }]))).ok_or(StatusCode::UNAUTHORIZED)
+}
+
+async fn teams(headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
+    signed_in(&headers)
+        .then(|| Json(json!([{ "slug": "design", "name": "Design", "organization": { "login": "Acme" } }])))
+        .ok_or(StatusCode::UNAUTHORIZED)
+}
+
+/// A stand-in GitHub on a port of its own, and the adapter pointed at it.
+async fn make() -> ((GitHubOAuth, String), ()) {
+    let codes: Codes = Arc::new(Mutex::new(BTreeSet::from(["code-for-octocat".to_owned()])));
+    let app = Router::new()
+        .route("/login/oauth/access_token", post(access_token))
+        .route("/user", get(user))
+        .route("/user/orgs", get(orgs))
+        .route("/user/teams", get(teams))
+        .with_state(codes);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    ((GitHubOAuth::at("Iv1.client", SECRET, &base, &base), "code-for-octocat".to_owned()), ())
+}
+
+fn run<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(future)
+}
+
+weft_testkit::github_sign_in_contract!(async make(), run);
+
+#[test]
+fn says_github_is_unreachable_rather_than_that_the_person_was_refused() {
+    let github = GitHubOAuth::at("id", SECRET, "http://127.0.0.1:1", "http://127.0.0.1:1");
+    let answer = run(github.identify("code", weft_testkit::github_sign_in::REDIRECT));
+    assert!(matches!(answer, Err(GitHubError::Unavailable(_))), "{answer:?}");
+}
+
+#[test]
+fn refuses_when_the_apps_secret_is_wrong() {
+    run(async {
+        let ((good, code), ()) = make().await;
+        let wrong = GitHubOAuth::at("id", "not-the-secret", &good.web, &good.api);
+        let answer = wrong.identify(&code, weft_testkit::github_sign_in::REDIRECT).await;
+        assert_eq!(answer, Err(GitHubError::Refused("incorrect_client_credentials".to_owned())));
+    });
+}

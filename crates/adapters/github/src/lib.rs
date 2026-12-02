@@ -1,0 +1,178 @@
+//! Signing in with GitHub through an OAuth app (decision 0013): GitHub's web flow, then its REST API for who
+//! signed in, their organisations and their teams (`read:org`). Calls run on tokio's blocking pool, since
+//! `ureq` blocks.
+//!
+//! Organisations and teams are read from the first page of 100: a person in more than 100 is matched on the
+//! first 100, which a preview policy naming one of the others would miss.
+
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use weft_domain::{GitHubLogin, GitHubUser};
+use weft_ports::{GitHubError, GitHubSignIn};
+
+/// What GitHub calls are allowed to take before the sign-in is given up on.
+const CALL_LIMIT: Duration = Duration::from_secs(15);
+
+/// An OAuth app on GitHub, or on a GitHub Enterprise server.
+#[derive(Clone)]
+pub struct GitHubOAuth {
+    client_id: String,
+    client_secret: String,
+    /// `https://github.com`
+    web: String,
+    /// `https://api.github.com`
+    api: String,
+    http: ureq::Agent,
+}
+
+impl std::fmt::Debug for GitHubOAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitHubOAuth")
+            .field("client_id", &self.client_id)
+            .field("web", &self.web)
+            .finish_non_exhaustive()
+    }
+}
+
+impl GitHubOAuth {
+    /// The app on github.com.
+    pub fn new(client_id: &str, client_secret: &str) -> Self {
+        Self::at(client_id, client_secret, "https://github.com", "https://api.github.com")
+    }
+
+    /// The app on another GitHub: Enterprise, or a stand-in in tests.
+    pub fn at(client_id: &str, client_secret: &str, web: &str, api: &str) -> Self {
+        let http = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(CALL_LIMIT))
+            .user_agent("weft-control-plane")
+            .build()
+            .into();
+        Self {
+            client_id: client_id.to_owned(),
+            client_secret: client_secret.to_owned(),
+            web: web.trim_end_matches('/').to_owned(),
+            api: api.trim_end_matches('/').to_owned(),
+            http,
+        }
+    }
+
+    fn identify_blocking(&self, code: &str, redirect_uri: &str) -> Result<GitHubUser, GitHubError> {
+        let token = self.exchange(code, redirect_uri)?;
+        let user: User = self.get(&token, "/user")?;
+        let orgs: Vec<Org> = self.get(&token, "/user/orgs?per_page=100")?;
+        let teams: Vec<Team> = self.get(&token, "/user/teams?per_page=100")?;
+        let login = GitHubLogin::parse(&user.login)
+            .map_err(|e| GitHubError::Unavailable(format!("GitHub sent an odd login: {e}")))?;
+        Ok(GitHubUser {
+            id: user.id,
+            login,
+            name: user.name.filter(|n| !n.is_empty()),
+            orgs: orgs.into_iter().map(|o| o.login.to_ascii_lowercase()).collect::<BTreeSet<_>>(),
+            teams: teams
+                .into_iter()
+                .map(|t| format!("{}/{}", t.organization.login, t.slug).to_ascii_lowercase())
+                .collect::<BTreeSet<_>>(),
+        })
+    }
+
+    /// The code for an access token: GitHub answers 200 with an `error` field when it refuses.
+    fn exchange(&self, code: &str, redirect_uri: &str) -> Result<String, GitHubError> {
+        let form = [
+            ("client_id", self.client_id.as_str()),
+            ("client_secret", self.client_secret.as_str()),
+            ("code", code),
+            ("redirect_uri", redirect_uri),
+        ];
+        let mut response = self
+            .http
+            .post(format!("{}/login/oauth/access_token", self.web))
+            .header("accept", "application/json")
+            .send_form(form)
+            .map_err(|e| GitHubError::Unavailable(e.to_string()))?;
+        let answer: TokenAnswer =
+            response.body_mut().read_json().map_err(|e| GitHubError::Unavailable(e.to_string()))?;
+        match (answer.access_token, answer.error) {
+            (Some(token), None) => Ok(token),
+            (_, error) => Err(GitHubError::Refused(error.unwrap_or_else(|| "no access token".to_owned()))),
+        }
+    }
+
+    fn get<T: DeserializeOwned>(&self, token: &str, path: &str) -> Result<T, GitHubError> {
+        let mut response = self
+            .http
+            .get(format!("{}{path}", self.api))
+            .header("accept", "application/vnd.github+json")
+            .header("authorization", format!("Bearer {token}"))
+            .header("x-github-api-version", "2022-11-28")
+            .call()
+            .map_err(|e| GitHubError::Unavailable(e.to_string()))?;
+        match response.status().as_u16() {
+            200 => response.body_mut().read_json().map_err(|e| GitHubError::Unavailable(e.to_string())),
+            401 | 403 => {
+                Err(GitHubError::Refused(format!("GitHub answered {} to {path}", response.status())))
+            }
+            status => Err(GitHubError::Unavailable(format!("GitHub answered {status} to {path}"))),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct TokenAnswer {
+    access_token: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct User {
+    id: u64,
+    login: String,
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Org {
+    login: String,
+}
+
+#[derive(Deserialize)]
+struct Team {
+    slug: String,
+    organization: Org,
+}
+
+/// Percent-encodes everything but unreserved characters, for a query string.
+fn encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => char::from(b).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+impl GitHubSignIn for GitHubOAuth {
+    fn authorize_url(&self, state: &str, redirect_uri: &str) -> String {
+        format!(
+            "{}/login/oauth/authorize?client_id={}&scope={}&state={}&redirect_uri={}",
+            self.web,
+            encode(&self.client_id),
+            encode("read:org"),
+            encode(state),
+            encode(redirect_uri)
+        )
+    }
+
+    async fn identify(&self, code: &str, redirect_uri: &str) -> Result<GitHubUser, GitHubError> {
+        let (github, code, redirect_uri) = (self.clone(), code.to_owned(), redirect_uri.to_owned());
+        tokio::task::spawn_blocking(move || github.identify_blocking(&code, &redirect_uri))
+            .await
+            .map_err(|e| GitHubError::Unavailable(e.to_string()))?
+    }
+}
+
+#[cfg(test)]
+mod tests;

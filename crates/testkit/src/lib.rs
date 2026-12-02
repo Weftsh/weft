@@ -8,6 +8,7 @@ pub mod deployment_store;
 pub mod domain_store;
 pub mod env_store;
 pub mod framework_detector;
+pub mod github_sign_in;
 pub mod job_queue;
 pub mod log_store;
 pub mod message_auth;

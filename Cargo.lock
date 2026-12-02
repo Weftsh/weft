@@ -2746,6 +2746,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-adapter-github"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ureq",
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-adapter-postgres"
 version = "0.0.0"
 dependencies = [

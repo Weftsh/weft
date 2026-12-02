@@ -120,6 +120,7 @@ down gets paid for again.
 | `crates/adapters/frameworks` (`weft-adapter-frameworks`) | adapter | FrameworkDetector over package.json and the lockfile: the package manager, and Vercel's presets for Next.js, Astro, SvelteKit, React Router, Nuxt, Remix, Vite and Node servers | `weft-domain`, `weft-ports` |
 | `crates/adapters/fs` (`weft-adapter-fs`) | adapter | Local disk: ObjectStore for servers with no bucket (atomic, fsynced writes), and RepoFiles over a checkout | `weft-domain`, `weft-ports` |
 | `crates/adapters/git` (`weft-adapter-git`) | adapter | Source over the git command line: a shallow clone of a branch, or exactly one commit | `weft-domain`, `weft-ports` |
+| `crates/adapters/github` (`weft-adapter-github`) | adapter | GitHubSignIn over GitHub's OAuth web flow and REST API: who signed in, with their organisations and teams | `weft-domain`, `weft-ports` |
 | `crates/adapters/postgres` (`weft-adapter-postgres`) | adapter | The control plane's stores on Postgres: projects, deployments and aliases (compare-and-set), the job queue (row locks), servers, sealed environment variables, logs, custom domains, bypass token digests; with its migrations | `weft-domain`, `weft-ports` |
 | `crates/adapters/process` (`weft-adapter-process`) | adapter | CommandRunner and Runtime over `sh -c`: a build's commands with a time limit, and an app's processes on laptops and in tests | `weft-ports` |
 | `crates/adapters/system` (`weft-adapter-system`) | adapter | Clock and Ids from the operating system: the wall clock, and ids from OS randomness | `weft-domain`, `weft-ports` |
@@ -127,7 +128,7 @@ down gets paid for again.
 | `crates/contracts` (`weft-contracts`) | contracts | The one contract: every operation the platform offers and the types on the wire, which the API, CLI and MCP are checked against | `weft-domain` |
 | `crates/domain` (`weft-domain`) | domain | Entities and rules with no I/O: names and hostnames, ids, the app lifecycle table, the production alias, placement, preview access and routing, bucket keys | nothing |
 | `crates/features` (`weft-features`) | features | Runs the user promises in specs/features (Cucumber, as one test) against the real control plane, CLI and use cases, with fakes for the outside world | nothing |
-| `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, ConfigSource, DeploymentStore, FrameworkDetector, Ids, JobQueue, ObjectStore, ProjectStore, RepoFiles, Runtime, ServerStore, Source, CommandRunner, and one per capability as it arrives | `weft-domain` |
+| `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, ConfigSource, DeploymentStore, FrameworkDetector, GitHubSignIn, Ids, JobQueue, ObjectStore, ProjectStore, RepoFiles, Runtime, ServerStore, Source, CommandRunner, and one per capability as it arrives | `weft-domain` |
 | `crates/testkit` (`weft-testkit`) | testkit | Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on and temporary directories | `weft-domain`, `weft-ports` |
 | `xtask` (`xtask`) | tool | The gate runner: formatting, lints, architecture, file sizes, the crate map, tests, licences and TLA+ specs, the same locally and in CI | nothing |
 

@@ -1,0 +1,70 @@
+//! The `GitHubSignIn` contract: `weft_testkit::github_sign_in_contract!(async make(), run)`, where `make`
+//! gives `((adapter, code), guard)`: a code GitHub issued for `Octocat` (id 583231, in the organisation
+//! `Acme` and its team `design`), usable once, and whatever must live as long as the test.
+
+use weft_ports::{GitHubError, GitHubSignIn};
+
+pub const REDIRECT: &str = "https://cp.weft.test/v1/auth/github/callback";
+
+/// A query parameter's decoded value (`+` and `%XX`), from a URL.
+fn query(url: &str, name: &str) -> Option<String> {
+    let query = url.split_once('?')?.1;
+    let raw = query.split('&').find_map(|pair| pair.strip_prefix(&format!("{name}=")))?;
+    let bytes = raw.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(&byte) = bytes.get(i) {
+        match byte {
+            b'+' => out.push(b' '),
+            b'%' => {
+                out.push(u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?, 16).ok()?);
+                i += 2;
+            }
+            _ => out.push(byte),
+        }
+        i += 1;
+    }
+    String::from_utf8(out).ok()
+}
+
+pub async fn sends_people_to_github_with_the_state_and_the_way_back(github: &(impl GitHubSignIn, String)) {
+    let url = github.0.authorize_url("s t&x=1", REDIRECT);
+    assert!(url.contains("/login/oauth/authorize?"), "{url}");
+    assert_eq!(query(&url, "state").as_deref(), Some("s t&x=1"), "{url}");
+    assert_eq!(query(&url, "redirect_uri").as_deref(), Some(REDIRECT), "{url}");
+    assert!(query(&url, "scope").is_some_and(|s| s.contains("read:org")), "{url}");
+    assert!(query(&url, "client_id").is_some_and(|c| !c.is_empty()), "{url}");
+}
+
+pub async fn identifies_who_signed_in(github: &(impl GitHubSignIn, String)) {
+    let user = github.0.identify(&github.1, REDIRECT).await.unwrap();
+    assert_eq!((user.id, user.login.as_str()), (583_231, "octocat"));
+    assert_eq!(user.orgs.into_iter().collect::<Vec<_>>(), ["acme"]);
+    assert_eq!(user.teams.into_iter().collect::<Vec<_>>(), ["acme/design"]);
+}
+
+pub async fn takes_a_code_once(github: &(impl GitHubSignIn, String)) {
+    github.0.identify(&github.1, REDIRECT).await.unwrap();
+    let again = github.0.identify(&github.1, REDIRECT).await;
+    assert!(matches!(again, Err(GitHubError::Refused(_))), "{again:?}");
+}
+
+pub async fn refuses_a_code_github_never_issued(github: &(impl GitHubSignIn, String)) {
+    let forged = github.0.identify("not-a-code-github-issued", REDIRECT).await;
+    assert!(matches!(forged, Err(GitHubError::Refused(_))), "{forged:?}");
+}
+
+#[macro_export]
+macro_rules! github_sign_in_contract {
+    (async $make:expr, $run:path) => {
+        mod github_sign_in_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(github_sign_in; async $make, $run;
+                sends_people_to_github_with_the_state_and_the_way_back,
+                identifies_who_signed_in,
+                takes_a_code_once,
+                refuses_a_code_github_never_issued);
+        }
+    };
+}
