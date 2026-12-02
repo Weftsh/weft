@@ -127,3 +127,21 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn keys_a_rebuild_by_its_server_and_data_folder_apart_from_the_deploys_build() {
+    let build = |again: Option<Rebuild>| JobKind::Build {
+        project: crate::ProjectId::parse("prj_1").unwrap(),
+        revision: crate::RevisionId::parse("rev_1").unwrap(),
+        repo: crate::RepoRef::parse("acme/shop").unwrap(),
+        branch: "main".to_owned(),
+        commit: Some("a".repeat(40)),
+        root: None,
+        again,
+    };
+    let again = |folder: &str| Some(Rebuild { server: server("s2"), folder: folder.to_owned() });
+    assert_eq!(build(None).idempotency_key(), "build:rev_1");
+    assert_eq!(build(again("f1")).idempotency_key(), "rebuild:rev_1:s2:f1");
+    assert_ne!(build(again("f1")).idempotency_key(), build(again("f2")).idempotency_key());
+    assert_eq!((build(None).only_for(), build(again("f1")).only_for()), (None, Some(&server("s2"))));
+}

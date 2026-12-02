@@ -23,6 +23,7 @@ pub(super) async fn claim<S: Stores>(
     let Json(hello) = body?;
     let server = server(&hello.server)?;
     heartbeat(&state, &server, &hello).await?;
+    rebuild_missing(&state, &server, &hello).await?;
     let Some(job) = state.builds().claim(&server).await? else { return Ok(Json(Claimed { job: None })) };
     let JobKind::Build { project, branch, .. } = &job.kind;
     let target = EnvTarget::for_branch(branch, PRODUCTION_BRANCH);
@@ -36,6 +37,25 @@ pub(super) async fn claim<S: Stores>(
     };
     let lease_seconds = state.build_policy.lease.as_secs();
     Ok(Json(Claimed { job: Some(AssignedJob::of(&job, lease_seconds, env, PRODUCTION_BRANCH)) }))
+}
+
+/// Queues a build, for this server alone, of each routed revision it says it has no build for (decision 0036):
+/// the claim that follows can hand it out at once. What is not a ready revision of an app placed here is left.
+async fn rebuild_missing<S: Stores>(
+    state: &AppState<S>,
+    server: &ServerId,
+    hello: &AgentHello,
+) -> Result<(), Failure> {
+    let Some(folder) = hello.folder.as_deref().filter(|_| !hello.missing.is_empty()) else { return Ok(()) };
+    let projects = state.projects().list(&state.team).await?;
+    for missing in hello.missing.iter().take(weft_application::rebuilds::MOST_AT_ONCE) {
+        let project = projects.iter().find(|p| p.id.as_str() == missing.project);
+        let revision = weft_domain::RevisionId::parse(&missing.revision);
+        if let (Some(project), Ok(revision)) = (project, revision) {
+            state.builds().rebuild(project, &revision, server, folder).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Every claim is a heartbeat: it is how the control plane knows the server is there. A server's first one is

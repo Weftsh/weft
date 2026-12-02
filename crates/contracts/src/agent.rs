@@ -29,6 +29,19 @@ pub struct AgentHello {
     /// The server's memory, which placement weighs (decision 0024); absent from an agent that cannot tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
+    /// The id of the agent's data folder, made when the folder was: a server that loses its folder has a new one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// Revisions routed to this server that it has no build for, to be built again here (decision 0036).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<MissingBuild>,
+}
+
+/// A revision a server is routed to and has no build for.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct MissingBuild {
+    pub project: String,
+    pub revision: String,
 }
 
 /// Who asks for the routing table: a server gets the routes of the apps placed on it, and of apps placed
@@ -88,7 +101,7 @@ pub struct AssignedJob {
 impl AssignedJob {
     pub fn of(job: &Job, lease_seconds: u64, env: BTreeMap<String, String>, production_branch: &str) -> Self {
         let work = match &job.kind {
-            JobKind::Build { project, revision, repo, branch, commit, root } => Work::Build {
+            JobKind::Build { project, revision, repo, branch, commit, root, again: _ } => Work::Build {
                 project: project.to_string(),
                 revision: revision.to_string(),
                 repo: repo.to_string(),

@@ -59,7 +59,8 @@ who decides, and how does one come and go without dropping a request?
 
 - Latency as a second signal, once the router measures it per app.
 - Level 2. The agent reports when its apps are short of room, and the server autoscaler adds a server. Whole
-  apps move to it, rebuilt there when the bucket has no snapshot (e2e flow 14).
+  apps move to it. Their builds get there as a new server's do (decision 0036), but their address has to move
+  with them, and that waits on managed DNS or routing between servers.
 - Sticky routing for WebSockets, and the dashboard's warning when an app writes to local disk.
 - Tuning the eight requests in flight, the minute of calm and the eight replicas at most from load tests
   (PRD, Phase 3).

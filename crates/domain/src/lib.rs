@@ -87,7 +87,7 @@ pub use images::{
     DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource, answer_format,
     image_request,
 };
-pub use job::{Job, JobKind, JobState, Lease, LeaseError};
+pub use job::{Job, JobKind, JobState, Lease, LeaseError, Rebuild};
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use names::{BranchLabel, NameError, ProjectSlug};
 pub use never_served::never_served;

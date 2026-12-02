@@ -12,6 +12,7 @@ mod apps;
 mod client;
 pub mod config;
 mod crons;
+mod missing;
 mod socket;
 
 use std::path::Path;
@@ -73,7 +74,9 @@ impl Agent {
         runtime: Box<dyn Runtime + Send + Sync>,
     ) -> Self {
         let memory_mb = config.memory_mb.or_else(client::memory_on_this_server);
-        let client = Client::new(&config.control_plane, &config.token, config.server.as_str(), memory_mb);
+        let folder = missing::folder_id(&config.data_dir);
+        let client =
+            Client::new(&config.control_plane, &config.token, config.server.as_str(), memory_mb, folder);
         let apps = Arc::new(Apps::new(
             config.data_dir.clone(),
             runtime,
@@ -111,7 +114,10 @@ impl Agent {
     /// to do.
     pub fn run_once(&self) -> Result<Option<Done>, ApiError> {
         self.sync()?;
-        let Some(job) = self.client.claim()? else { return Ok(None) };
+        // A routed revision with no build here (a new data folder) is built again here, from its commit.
+        let missing =
+            self.last_routes().map(|t| missing::missing(&self.config.data_dir, &t)).unwrap_or_default();
+        let Some(job) = self.client.claim(missing)? else { return Ok(None) };
         let lost = AtomicBool::new(false);
         let finished = AtomicBool::new(false);
         let (outcome, warnings, built) = std::thread::scope(|scope| {

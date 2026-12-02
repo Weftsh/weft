@@ -20,6 +20,7 @@ fn build(project: &str, branch: &str) -> Job {
             branch: branch.to_owned(),
             commit: None,
             root: None,
+            again: None,
         },
         lease: Lease::new(3, 10),
         created_at: Timestamp::from_millis(0),

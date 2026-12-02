@@ -21,6 +21,7 @@ pub mod placing;
 pub mod preview_comments;
 pub mod processes;
 pub mod projects;
+pub mod rebuilds;
 pub mod server_build;
 pub mod server_install;
 pub mod servers;

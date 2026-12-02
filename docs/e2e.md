@@ -36,7 +36,7 @@ a minute. Postgres runs as the `postgres` user in `/tmp/weft-e2e-pg` (CLAUDE.md,
 | 11 | Connect a server over SSH; the install's preflight says what to change | 2026-12-02 | Pass (the install itself needs systemd) |
 | 12 | The agent restarts (an upgrade) and every app keeps serving | 2026-12-02 | Pass, after a fix (decision 0034) |
 | 13 | `weft link` and `weft dev` in a checkout | 2026-12-02 | Pass |
-| 14 | A server that lost its builds (a new data folder) still has apps placed on it | 2026-12-02 | **Fail**: they answer 503 until redeployed |
+| 14 | A server that lost its builds (a new data folder) builds its apps again, from the commits they were deployed at | 2026-12-02 | Pass, after a fix (decision 0036) |
 | 15 | Replicas: a spike adds them on the same server, light traffic spreads over them, a deploy under load drops nothing, calm removes them one a minute | 2026-12-02 | Pass, after a fix (decision 0035) |
 
 ### 1. A static site
@@ -129,11 +129,14 @@ the folder's place in the repository; `weft dev` runs the dev command with the p
 
 ### 14. A server that lost its builds
 
-Start the stack again with a new `$WEFT_E2E` but the same Postgres: apps placed on `srv_a` before have no build
-in the new data folder. They should be rebuilt there, as moving an app to a new server will need (PRD, "Move an
-app between servers": rebuild on the target without S3). On the last run they answered 503, with nothing
-rebuilding them; the router's answer had shown the build's path on disk to visitors, now fixed (it is in the
-router's log instead).
+Deploy `shop` and `site`, push a new commit to `acme/shop` without deploying it, then `tools/e2e/down.sh`,
+remove `$WEFT_E2E/data-a` and `tools/e2e/up.sh` again (Postgres keeps everything). The agent asks for the
+routed revisions it has no build for, and each is built again there: both answered within a second of the
+agent starting, `shop` still as deployed (rebuilt at its deployment's commit, not at the branch's new tip),
+and each project still has its one deployment. The jobs table shows `rebuild:<revision>:srv_a:<folder id>`.
+
+The first run failed: the apps answered 503 until someone deployed again, with nothing rebuilding them, and
+the router's answer showed the build's path on disk to visitors (now only in the router's log).
 
 ### 15. Replicas
 

@@ -7,7 +7,8 @@ use std::time::Duration;
 use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row, Transaction};
 use weft_domain::{
-    Job, JobId, JobKind, JobState, Lease, ProjectId, RepoRef, RevisionId, RootDirectory, ServerId, Timestamp,
+    Job, JobId, JobKind, JobState, Lease, ProjectId, Rebuild, RepoRef, RevisionId, RootDirectory, ServerId,
+    Timestamp,
 };
 use weft_ports::{JobQueue, JobQueueError};
 
@@ -17,8 +18,21 @@ use crate::{PgStores, corrupt, millis, timestamp};
 macro_rules! columns {
     () => {
         "id, kind, project, revision, repo, branch, commit_sha, root_directory, state, holder, lease_until, \
-         reason, attempts, max_attempts, renewals, max_renewals, created_at"
+         reason, attempts, max_attempts, renewals, max_renewals, created_at, rebuild_server, rebuild_folder"
     };
+}
+
+/// The rebuild a row is, if it is one: the server it is for and the data folder that asked.
+fn again(row: &PgRow) -> Result<Option<Rebuild>, JobQueueError> {
+    let server: Option<String> = row.try_get("rebuild_server").map_err(unavailable)?;
+    let folder: Option<String> = row.try_get("rebuild_folder").map_err(unavailable)?;
+    match (server, folder) {
+        (Some(server), Some(folder)) => {
+            let server = ServerId::parse(&server).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
+            Ok(Some(Rebuild { server, folder }))
+        }
+        _ => Ok(None),
+    }
 }
 
 fn unavailable(error: impl std::fmt::Display) -> JobQueueError {
@@ -64,6 +78,7 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
                 &row.try_get::<Option<String>, _>("root_directory").map_err(unavailable)?.unwrap_or_default(),
             )
             .map_err(|e| bad(&e))?,
+            again: again(row)?,
         },
         other => return Err(bad(&format!("kind `{other}`"))),
     };
@@ -133,11 +148,11 @@ impl PgStores {
 impl JobQueue for PgStores {
     async fn enqueue(&self, job: Job) -> Result<Job, JobQueueError> {
         let key = job.kind.idempotency_key();
-        let JobKind::Build { project, revision, repo, branch, commit, root } = &job.kind;
+        let JobKind::Build { project, revision, repo, branch, commit, root, again } = &job.kind;
         sqlx::query(
             "INSERT INTO jobs (id, work_key, kind, project, revision, repo, branch, commit_sha, state, attempts, \
-             max_attempts, renewals, max_renewals, created_at, root_directory) \
-             VALUES ($1, $2, 'build', $3, $4, $5, $6, $7, 'queued', 0, $8, 0, $9, $10, $11) \
+             max_attempts, renewals, max_renewals, created_at, root_directory, rebuild_server, rebuild_folder) \
+             VALUES ($1, $2, 'build', $3, $4, $5, $6, $7, 'queued', 0, $8, 0, $9, $10, $11, $12, $13) \
              ON CONFLICT (work_key) DO NOTHING",
         )
         .bind(job.id.as_str())
@@ -151,6 +166,8 @@ impl JobQueue for PgStores {
         .bind(number(job.lease.max_renewals))
         .bind(millis(job.created_at))
         .bind(root.as_ref().map(RootDirectory::as_str))
+        .bind(again.as_ref().map(|again| again.server.as_str()))
+        .bind(again.as_ref().map(|again| again.folder.as_str()))
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;

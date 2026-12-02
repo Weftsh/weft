@@ -246,3 +246,51 @@ fn a_plan_is_refused_for_what_a_deploy_would_be_refused_for() {
     let refused = block_on(world.builds().plan(&project(), "main", Some("abc1234")));
     assert!(matches!(refused, Err(BuildError::Deploy(DeployError::Ref(_)))), "{refused:?}");
 }
+
+/// A ready production deploy of the branch tip, built by `s1` from `commit`.
+fn live_on_s1(world: &World, commit: &str) -> RevisionId {
+    let (revision, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    let job = block_on(world.builds().claim(&server("s1"))).unwrap().unwrap();
+    block_on(world.builds().report(&job.id, &server("s1"), Ok(()), Vec::new(), Some(commit.to_owned())))
+        .unwrap();
+    revision.id
+}
+
+#[test]
+fn builds_a_live_revision_again_from_its_commit_for_the_server_that_lacks_it_alone() {
+    let world = World::new();
+    let commit = "c".repeat(40);
+    let revision = live_on_s1(&world, &commit);
+    let job =
+        block_on(world.builds().rebuild(&project(), &revision, &server("s1"), "folder-2")).unwrap().unwrap();
+    let JobKind::Build { commit: asked, again, .. } = &job.kind;
+    assert_eq!(asked.as_deref(), Some(commit.as_str()), "the same code, not the branch's tip today");
+    assert_eq!(again.as_ref().map(|again| again.folder.as_str()), Some("folder-2"));
+    let same =
+        block_on(world.builds().rebuild(&project(), &revision, &server("s1"), "folder-2")).unwrap().unwrap();
+    assert_eq!(same.id, job.id, "asked again from the same folder: the same job");
+    assert_eq!(block_on(world.builds().claim(&server("s2"))).unwrap(), None, "it is s1's alone");
+    let taken = block_on(world.builds().claim(&server("s1"))).unwrap().unwrap();
+    assert_eq!(taken.id, job.id);
+    block_on(world.builds().report(&job.id, &server("s1"), Err("disk full".into()), Vec::new(), None))
+        .unwrap();
+    assert_eq!(
+        (world.status(&revision), world.production()),
+        (RevisionStatus::Ready, Some(revision)),
+        "a rebuild changes nothing about the deployment, however it ends"
+    );
+}
+
+#[test]
+fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {
+    let world = World::new();
+    let revision = live_on_s1(&world, &"c".repeat(40));
+    let rebuild = |revision: &RevisionId, on: &str, folder: &str| {
+        block_on(world.builds().rebuild(&project(), revision, &server(on), folder)).unwrap()
+    };
+    assert_eq!(rebuild(&revision, "s2", "f1"), None, "shop is placed on s1, not s2");
+    assert_eq!(rebuild(&revision, "s1", "../../etc"), None, "a folder name that is not plain");
+    let (building, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    assert_eq!(rebuild(&building.id, "s1", "f1"), None, "still building: its build is under way");
+    assert_eq!(rebuild(&RevisionId::parse("rev_unknown").unwrap(), "s1", "f1"), None);
+}

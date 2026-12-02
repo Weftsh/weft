@@ -156,6 +156,7 @@ fn adds_a_server_for_an_app_that_fits_nowhere() {
             branch: "main".to_owned(),
             commit: None,
             root: None,
+            again: None,
         },
         lease: Lease::new(3, 10),
         created_at: world.clock.now(),

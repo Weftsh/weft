@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use weft_domain::{
-    Job, JobId, JobKind, JobState, Lease, LeaseError, ProjectId, RepoRef, RevisionId, RootDirectory,
+    Job, JobId, JobKind, JobState, Lease, LeaseError, ProjectId, Rebuild, RepoRef, RevisionId, RootDirectory,
     ServerId, Timestamp,
 };
 use weft_ports::{JobQueue, JobQueueError};
@@ -20,6 +20,7 @@ pub fn build_job(id: &str, revision: &str, created: u64) -> Job {
             branch: "main".to_owned(),
             commit: None,
             root: None,
+            again: None,
         },
         lease: Lease::new(2, 10),
         created_at: Timestamp::from_millis(created),
@@ -53,6 +54,24 @@ pub async fn enqueues_the_same_work_once(queue: &impl JobQueue) {
     let again = queue.enqueue(build_job("job_2", "rev_1", 2)).await.unwrap();
     assert_eq!(again.id.as_str(), "job_1");
     assert_eq!(queue.get(&JobId::parse("job_2").unwrap()).await.unwrap(), None);
+}
+
+pub async fn keeps_a_rebuild_apart_from_the_deploys_build(queue: &impl JobQueue) {
+    queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
+    let rebuild = |id: &str, folder: &str| {
+        let mut job = build_job(id, "rev_1", 2);
+        let JobKind::Build { commit, again, .. } = &mut job.kind;
+        *commit = Some("a".repeat(40));
+        *again = Some(Rebuild { server: server("s2"), folder: folder.to_owned() });
+        job
+    };
+    let first = queue.enqueue(rebuild("job_2", "f1")).await.unwrap();
+    assert_eq!(first.id.as_str(), "job_2", "a rebuild is work of its own");
+    assert_eq!(queue.get(&first.id).await.unwrap().map(|j| j.kind), Some(rebuild("job_2", "f1").kind));
+    let asked_again = queue.enqueue(rebuild("job_3", "f1")).await.unwrap();
+    assert_eq!(asked_again.id.as_str(), "job_2", "asked again from the same folder: the same job");
+    let new_folder = queue.enqueue(rebuild("job_4", "f2")).await.unwrap();
+    assert_eq!(new_folder.id.as_str(), "job_4", "a folder lost again is answered again");
 }
 
 pub async fn hands_out_the_oldest_job_and_each_job_to_one_server(queue: &impl JobQueue) {
@@ -121,6 +140,7 @@ macro_rules! job_queue_contract {
             use super::*;
             $crate::__contract_cases!(job_queue; async $make, $run; keeps_everything_a_job_asks_for,
                 enqueues_the_same_work_once,
+                keeps_a_rebuild_apart_from_the_deploys_build,
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
                 renews_only_for_the_holder,
@@ -134,6 +154,7 @@ macro_rules! job_queue_contract {
             use super::*;
             $crate::__contract_cases!(job_queue; sync $make; keeps_everything_a_job_asks_for,
                 enqueues_the_same_work_once,
+                keeps_a_rebuild_apart_from_the_deploys_build,
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
                 renews_only_for_the_holder,

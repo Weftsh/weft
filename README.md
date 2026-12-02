@@ -83,6 +83,11 @@ to eight or what the server's memory fits, and removes them one a minute once tr
 as many replicas as production runs, and the old ones leave only once the router has let go of them, so no
 request is dropped. Workers run once, and crons fire once, however many replicas there are.
 
+A server that comes back with a new data folder (a disk replaced, the server reinstalled) builds its apps
+again by itself (decision 0036). It tells the control plane which routed revisions it has no build for, and
+each is built there from the commit it was deployed at, so it serves the same code; the deployments are left as
+they were.
+
 Second, a connected account is autoscaled (decision 0025): every half minute the control plane looks at the pool, and
 when apps set aside more than 80% of the memory on active servers, or a build waits for an app no server has
 room for, it adds a server there, within the limit. `weft activity` says what it did and why, with the

@@ -104,9 +104,12 @@ async fn connect_a_server(world: &mut Weft, authority: Option<Arc<weft_adapter_f
         router: router_url,
         memory_mb: world.server_memory_mb,
     };
-    let (repo, files) = world.repository.clone().unwrap_or_else(|| ("acme/shop".to_owned(), Vec::new()));
-    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
-    let source = FixtureSource::new(&repo, &files);
+    // A server that starts again fetches from the repository as it is now, commits and all.
+    let source = world.source.clone().unwrap_or_else(|| {
+        let (repo, files) = world.repository.clone().unwrap_or_else(|| ("acme/shop".to_owned(), Vec::new()));
+        let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        FixtureSource::new(&repo, &files)
+    });
     world.source = Some(source.clone());
     let runtime = ProcessRuntime::new(data.path().join("run")).unwrap();
     let clock = Arc::new(ManualClock::at(0));

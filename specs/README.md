@@ -164,6 +164,10 @@ the next request, so the model counts at the moment of each decision.
 With the placement recorded by a plain write, two agents that both read an app as unplaced each record
 themselves and each claim a build: `OneServerPerApp` breaks. `PlacementMC.must-fail.cfg` keeps that version.
 
+A server that lacks a build of an app placed on it builds it again (decision 0036). Its rebuild job is queued
+only for the server the app is placed on, only that server may claim it, and it places nothing. So the model
+needs no change: a rebuild is one more build, by the same server, of an app already placed there.
+
 ## What `Autoscaler` claims
 
 - `NeverOverMax`: never more servers than the account's max, booting and draining ones included.

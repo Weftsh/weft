@@ -43,6 +43,7 @@ fn an_app_that_answers(world: &mut Weft, repo: String, greeting: String) {
     world.repository = Some((repo, app_files(&greeting)));
 }
 
+#[given(regex = r#"^the repository \S+ changes to answer "([^"]+)"$"#)]
 #[when(regex = r#"^the repository \S+ changes to answer "([^"]+)"$"#)]
 fn the_app_changes(world: &mut Weft, greeting: String) {
     let files = app_files(&greeting);

@@ -159,7 +159,11 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         Ok(DeploymentList { revisions, production })
     }
 
-    async fn find(&self, project: &ProjectId, revision: &RevisionId) -> Result<Revision, DeployError> {
+    pub(crate) async fn find(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> Result<Revision, DeployError> {
         self.store
             .revision(project, revision)
             .await?

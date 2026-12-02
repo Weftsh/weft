@@ -39,7 +39,13 @@ async fn agent_call(
 
 pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
     let memory_mb = world.other_servers.iter().find(|(id, _)| id == server).map(|(_, mb)| *mb);
-    let hello = AgentHello { server: server.to_owned(), version: Some("0.1.0".to_owned()), memory_mb };
+    let hello = AgentHello {
+        server: server.to_owned(),
+        version: Some("0.1.0".to_owned()),
+        memory_mb,
+        folder: None,
+        missing: Vec::new(),
+    };
     let body =
         agent_call(world, "POST", "/v1/agent/claim".to_owned(), Some(serde_json::to_value(hello).unwrap()));
     serde_json::from_str(&body.await).unwrap()

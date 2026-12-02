@@ -23,14 +23,36 @@ pub enum JobKind {
         branch: String,
         commit: Option<String>,
         root: Option<RootDirectory>,
+        /// Set when a revision is built again on one server that lacks its build; none for a deploy.
+        again: Option<Rebuild>,
     },
+}
+
+/// A revision built again, from the commit it was first built from, on the one server that lacks its build:
+/// one whose data folder is new, and in time one an app moves to. It changes nothing about the deployment, only
+/// that server takes it, and it never places an app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rebuild {
+    pub server: ServerId,
+    /// The data folder the server asked from, so a server that loses its folder again is answered again.
+    pub folder: String,
 }
 
 impl JobKind {
     /// Enqueueing the same work twice yields one job: the key names the work, not the attempt.
     pub fn idempotency_key(&self) -> String {
         match self {
-            Self::Build { revision, .. } => format!("build:{revision}"),
+            Self::Build { revision, again: None, .. } => format!("build:{revision}"),
+            Self::Build { revision, again: Some(again), .. } => {
+                format!("rebuild:{revision}:{}:{}", again.server, again.folder)
+            }
+        }
+    }
+
+    /// The server a rebuild is for; none for a deploy's build, which goes where its app is placed.
+    pub fn only_for(&self) -> Option<&ServerId> {
+        match self {
+            Self::Build { again, .. } => again.as_ref().map(|again| &again.server),
         }
     }
 }

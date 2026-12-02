@@ -84,6 +84,7 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
             branch: branch.to_owned(),
             commit,
             root: project.root.clone(),
+            again: None,
         };
         let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
         let job = self.jobs.enqueue(Job { id, kind, lease, created_at: self.clock.now() }).await?;
@@ -136,8 +137,13 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
         }
         let placing =
             Placing { servers: self.servers, clock: self.clock, production_branch: self.production_branch };
-        let mine = placing.apps_for(server, &waiting).await?;
-        let eligible = |job: &Job| mine.contains(&app_of(job, self.production_branch));
+        // A rebuild is for the one server that asked for it, and places nothing.
+        let deploys: Vec<Job> = waiting.into_iter().filter(|job| job.kind.only_for().is_none()).collect();
+        let mine = placing.apps_for(server, &deploys).await?;
+        let eligible = |job: &Job| match job.kind.only_for() {
+            Some(asked) => asked == server,
+            None => mine.contains(&app_of(job, self.production_branch)),
+        };
         Ok(self.jobs.claim(server, now, self.policy.lease, &eligible).await?)
     }
 
@@ -172,7 +178,10 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
     /// Fails the builds whose last attempt ran out of lease, and returns their revisions.
     pub async fn expire(&self) -> Result<Vec<RevisionId>, BuildError> {
         let mut failed = Vec::new();
-        for job in self.jobs.expire(self.clock.now()).await? {
+        // A rebuild that ran out fails nothing: the deployment stands, and the server asks again.
+        for job in
+            self.jobs.expire(self.clock.now()).await?.into_iter().filter(|j| j.kind.only_for().is_none())
+        {
             failed.push(self.apply(&job, Vec::new(), None).await?.id);
         }
         Ok(failed)
@@ -184,7 +193,11 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
         warnings: Vec<String>,
         built: Option<String>,
     ) -> Result<Revision, BuildError> {
-        let JobKind::Build { project, revision, .. } = &job.kind;
+        let JobKind::Build { project, revision, again, .. } = &job.kind;
+        if again.is_some() {
+            // Built again on a server that lacked it: the deployment is as it was.
+            return Ok(self.deployments().find(project, revision).await?);
+        }
         let outcome = match &job.lease.state {
             JobState::Succeeded => Ok(()),
             JobState::Failed { reason } => Err(reason.clone()),

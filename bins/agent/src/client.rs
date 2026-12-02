@@ -3,7 +3,8 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use weft_contracts::{
-    AgentHello, AgentLogLine, ApiError, AssignedJob, Claimed, ErrorCode, LogBatch, Report, RoutingTable,
+    AgentHello, AgentLogLine, ApiError, AssignedJob, Claimed, ErrorCode, LogBatch, MissingBuild, Report,
+    RoutingTable,
 };
 
 pub(crate) struct Client {
@@ -12,6 +13,8 @@ pub(crate) struct Client {
     server: String,
     /// What it tells the control plane its server has, for placement.
     memory_mb: Option<u64>,
+    /// The id of its data folder (`missing`).
+    folder: Option<String>,
     agent: ureq::Agent,
 }
 
@@ -25,10 +28,16 @@ impl std::fmt::Debug for Client {
 }
 
 impl Client {
-    pub(crate) fn new(base: &str, token: &str, server: &str, memory_mb: Option<u64>) -> Self {
+    pub(crate) fn new(
+        base: &str,
+        token: &str,
+        server: &str,
+        memory_mb: Option<u64>,
+        folder: Option<String>,
+    ) -> Self {
         let agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
         let (base, token, server) = (base.to_owned(), token.to_owned(), server.to_owned());
-        Self { base, token, server, memory_mb, agent }
+        Self { base, token, server, memory_mb, folder, agent }
     }
 
     /// Who is calling, with the memory placement weighs (decision 0024).
@@ -37,11 +46,14 @@ impl Client {
             server: self.server.clone(),
             version: Some(env!("CARGO_PKG_VERSION").to_owned()),
             memory_mb: self.memory_mb,
+            folder: self.folder.clone(),
+            missing: Vec::new(),
         }
     }
 
-    pub(crate) fn claim(&self) -> Result<Option<AssignedJob>, ApiError> {
-        let claimed: Claimed = self.post("/v1/agent/claim", &self.hello())?;
+    /// The next job for this server, telling the control plane which routed revisions it has no build for.
+    pub(crate) fn claim(&self, missing: Vec<MissingBuild>) -> Result<Option<AssignedJob>, ApiError> {
+        let claimed: Claimed = self.post("/v1/agent/claim", &AgentHello { missing, ..self.hello() })?;
         Ok(claimed.job)
     }
 
