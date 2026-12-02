@@ -1,13 +1,19 @@
-//! `GET /v1/auth/preview` (decision 0014): a router sends a browser here to sign in to a preview. The person
-//! signs in with GitHub if they have not, the project's policy decides, and an allowed person's browser goes
-//! back to the preview with a signed grant that counts only alongside the verifier its router kept.
+//! `GET /v1/auth/preview` (decisions 0014 and 0019): a router sends a browser here to sign in to a preview, or
+//! to a project's production when the project protects it. The person signs in with GitHub if they have not,
+//! the project's own policy decides, and an allowed person's browser goes back with a signed grant that counts
+//! only alongside the verifier its router kept.
 
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
 use weft_contracts::{PREVIEW_AUTH_PATH, PreviewGrant, SIGN_IN_PATH};
-use weft_domain::{AccessPolicy, Decision, Environment, PreviewLabel, SESSION_LENGTH, Visitor, decide};
+use weft_domain::{
+    AccessPolicy, Decision, Environment, PreviewLabel, Project, SESSION_LENGTH, Visitor, decide,
+    production_host,
+};
+
+use weft_ports::DomainStore;
 
 use super::cookies::{self, SESSION};
 use super::pages::{escape, page, query_value};
@@ -25,11 +31,10 @@ fn refused(status: StatusCode, title: &str, message: &str) -> Response {
     (status, Html(page(title, &format!("<p>{}</p>", escape(message))))).into_response()
 }
 
-/// The preview host, the path to go back to, the router's challenge and the preview's origin, if they are a
-/// preview host on this control plane's previews domain, a path on it, a digest and that host's origin.
-fn checked(ask: &Ask, previews_domain: &str) -> Option<(String, PreviewLabel, String, String, String)> {
+/// The host, the path to go back to, the router's challenge and the host's origin, if they are a host, a path
+/// on it, a digest and that host's own origin.
+fn checked(ask: &Ask) -> Option<(String, String, String, String)> {
     let host = ask.host.as_deref()?.to_ascii_lowercase();
-    let label = PreviewLabel::from_host(&host, previews_domain)?;
     let path = ask.path.as_deref().filter(|p| p.starts_with('/') && !p.starts_with("//")).unwrap_or("/");
     let challenge = ask.challenge.as_deref().filter(|c| {
         (8..=100).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b':' || b == b'_')
@@ -38,7 +43,39 @@ fn checked(ask: &Ask, previews_domain: &str) -> Option<(String, PreviewLabel, St
         .origin
         .as_deref()
         .filter(|o| *o == format!("http://{host}") || *o == format!("https://{host}"))?;
-    Some((host.clone(), label, path.to_owned(), challenge.to_owned(), origin.to_owned()))
+    Some((host.clone(), path.to_owned(), challenge.to_owned(), origin.to_owned()))
+}
+
+/// The team's project `host` belongs to, and which deployment: a preview on the previews domain, or production
+/// on its own host or one of its custom domains. Anything else is none of this control plane's.
+async fn project_of<S: Stores>(state: &AppState<S>, host: &str) -> Option<(Project, Environment)> {
+    if let Some(label) = PreviewLabel::from_host(host, &state.domains.previews) {
+        let project = state.projects().get(&state.team, label.project.as_str()).await.ok()?;
+        return Some((project, Environment::Preview));
+    }
+    let projects = state.projects().list(&state.team).await.ok()?;
+    if let Some(project) = projects.iter().find(|p| production_host(&p.name, &state.domains.platform) == host)
+    {
+        return Some((project.clone(), Environment::Production));
+    }
+    let domains = state.custom_domains.all().await.ok()?;
+    let (_, id) = domains.into_iter().find(|(domain, _)| domain.to_string() == host)?;
+    projects.into_iter().find(|p| p.id == id).map(|p| (p, Environment::Production))
+}
+
+/// What to tell someone the policy keeps out, and how they could be let in.
+fn not_allowed(login: &str, host: &str, project: &Project, environment: Environment) -> Response {
+    let how = if project.access == AccessPolicy::default() {
+        format!("it is open to the team's members; a member can add you with `weft members add {login}`")
+    } else {
+        format!("someone on the team can let you in with `weft access allow {} user:{login}`", project.name)
+    };
+    let what = if environment == Environment::Preview { "this preview" } else { "this site" };
+    refused(
+        StatusCode::FORBIDDEN,
+        "Not allowed",
+        &format!("{login} is not allowed to open {what} ({host}): {how}."),
+    )
 }
 
 pub(super) async fn sign_in<S: Stores>(
@@ -53,20 +90,27 @@ pub(super) async fn sign_in<S: Stores>(
             "GitHub sign-in is not set up on this control plane.",
         );
     }
-    let Some((host, label, path, challenge, origin)) = checked(&ask, &state.domains.previews) else {
+    let Some((host, path, challenge, origin)) = checked(&ask) else {
         return refused(
             StatusCode::BAD_REQUEST,
             "Not a preview",
             "Open the preview's own address to sign in to it.",
         );
     };
-    let Ok(project) = state.projects().get(&state.team, label.project.as_str()).await else {
+    let Some((project, environment)) = project_of(&state, &host).await else {
         return refused(
             StatusCode::NOT_FOUND,
             "No such preview",
             &format!("{host} is not a preview of this team's projects."),
         );
     };
+    if environment == Environment::Production && !project.access.protect_production {
+        return refused(
+            StatusCode::BAD_REQUEST,
+            "Nothing to sign in to",
+            &format!("{host} is public: open it directly."),
+        );
+    }
     let session = match cookies::read(&headers, SESSION) {
         Some(token) => state.accounts().signed_in(token).await.ok().flatten(),
         None => None,
@@ -86,7 +130,7 @@ pub(super) async fn sign_in<S: Stores>(
     let member = state.accounts().is_member(&state.team, &login).await.unwrap_or(false);
     let now = state.clock.now();
     let visitor = Visitor::GitHub(session.user.identity(member));
-    match decide(&AccessPolicy::default(), &project.id, Environment::Preview, &visitor, now) {
+    match decide(&project.access, &project.id, environment, &visitor, now) {
         Decision::Allow(_) => {
             let grant = PreviewGrant {
                 host,
@@ -106,15 +150,7 @@ pub(super) async fn sign_in<S: Stores>(
             );
             (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response()
         }
-        Decision::Deny(_) | Decision::SignIn => refused(
-            StatusCode::FORBIDDEN,
-            "Not allowed",
-            &format!(
-                "{login} is not allowed to open this preview of {}: its previews are open to the team's members. \
-                 A member can add you with `weft members add {login}`.",
-                project.name
-            ),
-        ),
+        Decision::Deny(_) | Decision::SignIn => not_allowed(login.as_str(), &host, &project, environment),
     }
 }
 
@@ -132,14 +168,12 @@ mod tests {
     }
 
     #[test]
-    fn takes_only_its_own_previews_and_their_own_origin() {
+    fn sends_a_grant_only_to_the_hosts_own_origin_and_path() {
         let fine = ask("main--shop.preview.test", "https://main--shop.preview.test", "/docs");
-        assert!(checked(&fine, "preview.test").is_some());
-        let elsewhere = ask("main--shop.evil.test", "https://main--shop.evil.test", "/");
-        assert!(checked(&elsewhere, "preview.test").is_none(), "not on the previews domain");
+        assert!(checked(&fine).is_some());
         let other_origin = ask("main--shop.preview.test", "https://evil.test", "/");
-        assert!(checked(&other_origin, "preview.test").is_none(), "the grant would go to another host");
+        assert!(checked(&other_origin).is_none(), "the grant would go to another host");
         let off_site = ask("main--shop.preview.test", "https://main--shop.preview.test", "//evil.test/x");
-        assert_eq!(checked(&off_site, "preview.test").map(|c| c.2), Some("/".to_owned()));
+        assert_eq!(checked(&off_site).map(|c| c.1), Some("/".to_owned()));
     }
 }

@@ -94,6 +94,9 @@ pub enum Command {
     /// Add, list and remove the team's members, by GitHub login
     #[command(subcommand)]
     Members(MembersCommand),
+    /// Who may open a project's previews, and whether production asks for sign-in too
+    #[command(subcommand)]
+    Access(AccessCommand),
     /// Move a project here from another host
     #[command(subcommand)]
     Import(ImportCommand),
@@ -128,6 +131,36 @@ pub enum MembersCommand {
     Remove {
         /// Their GitHub login
         login: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AccessCommand {
+    /// Show who may open a project's previews, and whether production asks for sign-in too
+    Show {
+        /// The project's name
+        project: String,
+    },
+    /// Let someone into a project's previews: team-members, org:<org>, team:<org>/<team> or user:<login>
+    Allow {
+        /// The project's name
+        project: String,
+        /// Who: team-members, org:<org>, team:<org>/<team> or user:<login>
+        who: String,
+    },
+    /// Stop letting someone in; whoever is signed in is checked on their next request
+    Deny {
+        /// The project's name
+        project: String,
+        /// Who: team-members, org:<org>, team:<org>/<team> or user:<login>
+        who: String,
+    },
+    /// Ask for sign-in on production too (on), or leave it public (off)
+    ProtectProduction {
+        /// The project's name
+        project: String,
+        /// on or off
+        protect: String,
     },
 }
 

@@ -2,9 +2,11 @@
 //! MCP tool, all listed in `OPERATIONS`. Each surface has a parity test that fails if it lacks one, so a
 //! UI-only or CLI-only feature cannot land.
 
+pub mod access;
 pub mod agent;
 pub mod bypass;
 pub mod catalog;
+mod catalog_access;
 pub mod deployments;
 pub mod domains;
 pub mod env;
@@ -17,6 +19,7 @@ pub mod preview;
 pub mod projects;
 pub mod wake;
 
+pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction};
 pub use agent::{
     AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, Report, RouteEnvironment, RoutingTable,
     Upstreams, WEBHOOK_ROUTES, Work,

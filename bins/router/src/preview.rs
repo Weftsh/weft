@@ -92,12 +92,14 @@ fn valid(
     (current && ours && RandomTokens.digest(verifier) == grant.challenge).then_some(grant)
 }
 
-/// What the project's policy says of the person a grant names, with the members as of the newest routes.
+/// What the project's policy says of the person a grant names, with the members and the policy as of the
+/// newest routes.
 fn decision(
     state: &RouterState,
     sign_in: &PreviewSignIn,
     route: &HostRoute,
     grant: &PreviewGrant,
+    policy: &AccessPolicy,
 ) -> Decision {
     let Ok(project) = ProjectId::parse(&route.project) else {
         return Decision::Deny(weft_domain::Denied::NotAllowed);
@@ -108,13 +110,11 @@ fn decision(
         teams: grant.teams.iter().cloned().collect(),
         team_member: sign_in.members.iter().any(|m| m.eq_ignore_ascii_case(&grant.login)),
     };
-    decide(
-        &AccessPolicy::default(),
-        &project,
-        Environment::Preview,
-        &Visitor::GitHub(identity),
-        state.clock.now(),
-    )
+    let environment = match route.environment {
+        RouteEnvironment::Preview => Environment::Preview,
+        RouteEnvironment::Production => Environment::Production,
+    };
+    decide(policy, &project, environment, &Visitor::GitHub(identity), state.clock.now())
 }
 
 /// Lets the request through (with any cookies to set on the answer), or answers it here.
@@ -125,7 +125,9 @@ pub(crate) fn gate(
     uri: &Uri,
     headers: &HeaderMap,
 ) -> Result<Vec<String>, Response> {
-    if route.environment != RouteEnvironment::Preview {
+    let policy = state.access_of(&route.project);
+    let production = route.environment == RouteEnvironment::Production;
+    if production && !policy.protect_production {
         return Ok(Vec::new());
     }
     let sign_in = state.sign_in();
@@ -145,20 +147,20 @@ pub(crate) fn gate(
             .and_then(|value| value.rsplit_once('~'))
             .and_then(|(grant, verifier)| valid(state, sign_in, route, grant, verifier));
         if let Some(grant) = session {
-            return match decision(state, sign_in, route, &grant) {
+            return match decision(state, sign_in, route, &grant, &policy) {
                 Decision::Allow(_) => Ok(Vec::new()),
                 Decision::Deny(_) | Decision::SignIn => Err(text(
                     StatusCode::FORBIDDEN,
                     &format!(
-                        "{} is not allowed to open this preview. Someone just added to the team is let in as \
-                         soon as this server hears of it, within seconds: reload in a moment.",
+                        "{} is not allowed to open this preview. Someone just let in is let in as soon as this \
+                         server hears of it, within seconds: reload in a moment.",
                         grant.login
                     ),
                 )),
             };
         }
     }
-    if let Some(cookies) = bypass(state, route, headers) {
+    if let Some(cookies) = bypass(state, route, headers, production) {
         return Ok(cookies);
     }
     let browser = matches!(*method, Method::GET | Method::HEAD)
@@ -179,11 +181,16 @@ pub(crate) fn gate(
 }
 
 /// A bypass token from the header or the cookie it set: the cookies to set if it opens this preview.
-fn bypass(state: &RouterState, route: &HostRoute, headers: &HeaderMap) -> Option<Vec<String>> {
+fn bypass(
+    state: &RouterState,
+    route: &HostRoute,
+    headers: &HeaderMap,
+    production: bool,
+) -> Option<Vec<String>> {
     let sent = headers.get(BYPASS_HEADER).and_then(|v| v.to_str().ok()).map(str::to_owned);
     let kept = cookie(headers, BYPASS_COOKIE).map(str::to_owned);
     let token = sent.clone().or(kept)?;
-    if !state.bypass_allows(&route.project, &token) {
+    if !state.bypass_allows(&route.project, &token, production) {
         return None;
     }
     let wants_cookie = headers.get(SET_BYPASS_COOKIE_HEADER).and_then(|v| v.to_str().ok()) == Some("true");

@@ -13,21 +13,36 @@ fn github_id(login: &str) -> u64 {
     login.bytes().fold(11, |id, b| id * 31 + u64::from(b))
 }
 
-/// The scenario's browser, made the first time: previews resolve to the connected server's router.
+/// The scenario's browser, made the first time: previews and production resolve to the connected server's
+/// router.
 fn browser(world: &mut Weft) -> Browser {
     world.browser.take().unwrap_or_else(|| {
-        Browser::new().resolving(".preview.test", world.router.as_deref().expect("no server is connected"))
+        let router = world.router.as_deref().expect("no server is connected");
+        Browser::new().resolving(".preview.test", router).resolving(".weft.test", router)
     })
 }
 
 /// Opens `target` (`host/path`) in the scenario's browser, signing in at GitHub as `login` if asked to.
 async fn open(world: &mut Weft, target: &str, login: Option<String>) -> Page {
+    open_as(world, target, login, Vec::new()).await
+}
+
+/// The same, signing in as a member of the GitHub organisations `orgs`.
+pub(crate) async fn open_as(
+    world: &mut Weft,
+    target: &str,
+    login: Option<String>,
+    orgs: Vec<String>,
+) -> Page {
     let mut browser = browser(world);
     let github = world.github.clone();
     let url = format!("http://{target}");
     let (browser, page) = tokio::task::spawn_blocking(move || {
+        let orgs: Vec<&str> = orgs.iter().map(String::as_str).collect();
         let person = match (&login, &github) {
-            (Some(login), Some(github)) => Some(AtGitHub { github, id: github_id(login), login }),
+            (Some(login), Some(github)) => {
+                Some(AtGitHub { github, id: github_id(login), login, orgs: &orgs })
+            }
             _ => None,
         };
         let page = browser.visit(&url, person.as_ref());
@@ -93,7 +108,7 @@ async fn link_opened_elsewhere(world: &mut Weft, login: String, target: String) 
     let github = world.github.clone().expect("no GitHub sign-in");
     let url = format!("http://{target}");
     let page = tokio::task::spawn_blocking(move || {
-        let person = AtGitHub { github: &github, id: github_id(&login), login: &login };
+        let person = AtGitHub { github: &github, id: github_id(&login), login: &login, orgs: &[] };
         let mut first = Browser::new().resolving(".preview.test", &router);
         let link = first.visit_until(&url, Some(&person), |u| u.contains("/.weft/auth")).url;
         assert!(link.contains("grant="), "{link}");

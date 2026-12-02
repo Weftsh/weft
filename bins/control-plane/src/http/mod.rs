@@ -1,6 +1,7 @@
 //! The HTTP API: the routes in `weft_contracts::OPERATIONS`, behind a bearer token (the operator's, or a
 //! member's personal token); and the sign-in pages a browser uses (decision 0013).
 
+mod access;
 mod agent;
 mod bypass;
 mod cli_login;
@@ -35,6 +36,10 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
     let api = Router::new()
         .route("/v1/projects", post(projects::create::<S>).get(projects::list::<S>))
         .route("/v1/projects/{name}", get(projects::show::<S>).put(projects::update::<S>))
+        .route("/v1/projects/{name}/access", get(access::show::<S>))
+        .route("/v1/projects/{name}/access/allow", post(access::allow::<S>))
+        .route("/v1/projects/{name}/access/deny", post(access::deny::<S>))
+        .route("/v1/projects/{name}/access/production", put(access::protect_production::<S>))
         .route("/v1/projects/{name}/deployments", post(deployments::start::<S>).get(deployments::list::<S>))
         .route("/v1/projects/{name}/deployments/{id}/promote", post(deployments::promote::<S>))
         .route("/v1/projects/{name}/rollback", post(deployments::rollback::<S>))

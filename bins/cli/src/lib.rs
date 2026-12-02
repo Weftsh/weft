@@ -1,6 +1,7 @@
 //! The `weft` command. `run` takes everything from outside as arguments (argv, environment, output
 //! streams), so tests drive it exactly as a shell would.
 
+mod access;
 mod args;
 mod client;
 mod credentials;
@@ -19,8 +20,8 @@ use weft_contracts::{
 };
 
 pub use args::{
-    BypassCommand, Cli, Command, DeploymentsCommand, DomainsCommand, EnvCommand, ImportCommand,
-    MembersCommand, ProjectsCommand, ServersCommand,
+    AccessCommand, BypassCommand, Cli, Command, DeploymentsCommand, DomainsCommand, EnvCommand,
+    ImportCommand, MembersCommand, ProjectsCommand, ServersCommand,
 };
 use client::{Client, segment};
 
@@ -122,6 +123,7 @@ pub(crate) enum Done {
     ServerConnected(ServerConnected),
     InstallScript(InstallScript),
     Installed(ServerInstalled),
+    Access(weft_contracts::AccessView),
 }
 
 /// `weft import vercel`: the Vercel token from `VERCEL_TOKEN`, or read from the input, never from the
@@ -210,6 +212,7 @@ fn execute(
     match cli.command {
         Command::Whoami => client.get("/v1/me").map(Done::WhoAmI),
         Command::Import(command) => execute_import(&client, command, env, input),
+        Command::Access(command) => access::execute(&client, command),
         Command::Members(MembersCommand::Add { login }) => {
             client.post("/v1/members", &AddMember { login }).map(Done::MemberAdded)
         }

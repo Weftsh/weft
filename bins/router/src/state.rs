@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use weft_adapter_crypto::RandomTokens;
 use weft_contracts::{HostRoute, PreviewSignIn, RoutingTable, Upstreams};
 use weft_domain::Timestamp;
-use weft_domain::{DeploySpec, RouteTable};
+use weft_domain::{AccessPolicy, DeploySpec, Grantee, RouteTable, TokenScope};
 use weft_ports::{Clock, Tokens};
 
 use crate::files::Site;
@@ -203,12 +203,34 @@ impl RouterState {
         table.routes.iter().find(|r| r.host.eq_ignore_ascii_case(host)).cloned()
     }
 
-    /// Whether `token` is one of the project's bypass tokens, by its digest in the newest routes.json.
-    pub(crate) fn bypass_allows(&self, project: &str, token: &str) -> bool {
+    /// Whether `token` is one of the project's bypass tokens, by its digest in the newest routes.json, and
+    /// reaches production when that is what it is for.
+    pub(crate) fn bypass_allows(&self, project: &str, token: &str, production: bool) -> bool {
         let digest = RandomTokens.digest(token);
         let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
         let table = routes.current(&self.data_dir.join("routes.json"));
-        table.bypass.iter().any(|entry| entry.project == project && entry.digest == digest)
+        table.bypass.iter().any(|entry| {
+            entry.project == project
+                && entry.digest == digest
+                && (!production || TokenScope::parse(&entry.scope) == Some(TokenScope::PreviewsAndProduction))
+        })
+    }
+
+    /// The project's access policy, from the newest routes.json (decision 0019): the default when the table
+    /// names none, or names someone this router cannot read.
+    pub(crate) fn access_of(&self, project: &str) -> AccessPolicy {
+        let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
+        let table = routes.current(&self.data_dir.join("routes.json"));
+        let Some(access) = table.access.iter().find(|a| a.project == project) else {
+            return AccessPolicy::default();
+        };
+        let grantees: Result<Vec<Grantee>, _> =
+            access.allowed.iter().map(|who| Grantee::parse(who)).collect();
+        // A name it cannot read lets nobody extra in: the policy is read as its team members only.
+        grantees.map_or_else(
+            |_| AccessPolicy { protect_production: access.protect_production, ..AccessPolicy::default() },
+            |grantees| AccessPolicy::from_grantees(&grantees, access.protect_production),
+        )
     }
 
     /// Where the app serving `route` listens, from the newest upstreams.json; `None` while it starts.

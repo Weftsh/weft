@@ -13,6 +13,8 @@ pub enum ProjectError {
     InvalidRepo(#[from] RepoError),
     #[error("{0}")]
     InvalidRoot(#[from] RootDirectoryError),
+    #[error("{0}")]
+    InvalidGrantee(#[from] weft_domain::GranteeError),
     #[error("the team already has a project called {0}: pick another name")]
     NameTaken(ProjectSlug),
     #[error("no project called {0}")]
@@ -54,7 +56,15 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
         let root = RootDirectory::parse(new.root_directory.as_deref().unwrap_or_default())?;
         let id =
             ProjectId::parse(&self.ids.next("prj")).map_err(|e| ProjectError::Unavailable(e.to_string()))?;
-        let project = Project { id, team: team.clone(), name, repo, root, created_at: self.clock.now() };
+        let project = Project {
+            id,
+            team: team.clone(),
+            name,
+            repo,
+            root,
+            access: weft_domain::AccessPolicy::default(),
+            created_at: self.clock.now(),
+        };
         self.store.create(project.clone()).await?;
         Ok(project)
     }
@@ -76,6 +86,21 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             return Err(ProjectError::NotFound(name.to_owned()));
         }
         project.root = root;
+        Ok(project)
+    }
+
+    /// Changes who may open the project (decision 0019): `change` gets its policy, and what it leaves is kept.
+    pub async fn change_access(
+        &self,
+        team: &TeamId,
+        name: &str,
+        change: impl FnOnce(&mut weft_domain::AccessPolicy),
+    ) -> Result<Project, ProjectError> {
+        let mut project = self.get(team, name).await?;
+        change(&mut project.access);
+        if !self.store.set_access(&project.id, &project.access).await? {
+            return Err(ProjectError::NotFound(name.to_owned()));
+        }
         Ok(project)
     }
 }

@@ -1,6 +1,8 @@
 //! The `ProjectStore` contract: `weft_testkit::project_store_contract!((store, guard))`.
 
-use weft_domain::{Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId, Timestamp};
+use weft_domain::{
+    AccessPolicy, Grantee, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId, Timestamp,
+};
 use weft_ports::{ProjectStore, ProjectStoreError};
 
 pub fn project(id: &str, team: &str, name: &str) -> Project {
@@ -10,6 +12,7 @@ pub fn project(id: &str, team: &str, name: &str) -> Project {
         name: ProjectSlug::parse(name).unwrap(),
         repo: RepoRef::parse(&format!("acme/{name}")).unwrap(),
         root: None,
+        access: AccessPolicy::default(),
         created_at: Timestamp::from_millis(1),
     }
 }
@@ -69,6 +72,21 @@ pub async fn changes_a_projects_root_directory(store: &impl ProjectStore) {
     assert!(!store.set_root(&missing, moved.as_ref()).await.unwrap());
 }
 
+pub async fn keeps_who_may_open_a_project(store: &impl ProjectStore) {
+    let shop = project("prj_1", "team_a", "shop");
+    store.create(shop.clone()).await.unwrap();
+    let grantees = [
+        Grantee::Org("acme".to_owned()),
+        Grantee::Team("acme/design".to_owned()),
+        Grantee::User("octocat".to_owned()),
+    ];
+    let policy = AccessPolicy::from_grantees(&grantees, true);
+    assert!(store.set_access(&shop.id, &policy).await.unwrap());
+    let found = store.find(&team("team_a"), &slug("shop")).await.unwrap().unwrap();
+    assert_eq!(found.access, policy, "team members out, three in, production protected");
+    assert!(!store.set_access(&ProjectId::parse("prj_9").unwrap(), &policy).await.unwrap());
+}
+
 #[macro_export]
 macro_rules! project_store_contract {
     (async $make:expr, $run:path) => {
@@ -79,7 +97,8 @@ macro_rules! project_store_contract {
                 refuses_a_second_project_with_the_same_name_in_a_team,
                 lets_two_teams_use_the_same_name,
                 lists_only_the_teams_projects_sorted_by_name,
-                changes_a_projects_root_directory);
+                changes_a_projects_root_directory,
+                keeps_who_may_open_a_project);
         }
     };
     ($make:expr) => {
@@ -90,7 +109,8 @@ macro_rules! project_store_contract {
                 refuses_a_second_project_with_the_same_name_in_a_team,
                 lets_two_teams_use_the_same_name,
                 lists_only_the_teams_projects_sorted_by_name,
-                changes_a_projects_root_directory);
+                changes_a_projects_root_directory,
+                keeps_who_may_open_a_project);
         }
     };
 }

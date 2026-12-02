@@ -58,7 +58,7 @@ async fn log_in(world: &mut Weft, login: String) {
                 break line.trim().to_owned();
             }
         };
-        let person = AtGitHub { github: &github, id: github_id(&login), login: &login };
+        let person = AtGitHub { github: &github, id: github_id(&login), login: &login, orgs: &[] };
         let page = Browser::new().visit(&url, Some(&person));
         // Everything the CLI printed after the address, now that it is done.
         let (code, stderr) = cli.join().unwrap();
@@ -146,7 +146,7 @@ async fn started_in_one_browser(world: &mut Weft, login: String) {
     let api = world.api.clone().unwrap();
     let github = std::sync::Arc::clone(world.github.as_ref().unwrap());
     let page = tokio::task::spawn_blocking(move || {
-        let person = AtGitHub { github: &github, id: github_id(&login), login: &login };
+        let person = AtGitHub { github: &github, id: github_id(&login), login: &login, orgs: &[] };
         let back = Browser::new().start_at_github(&format!("{api}/v1/auth/github"), &person);
         Browser::new().arrive(&back)
     })
@@ -173,7 +173,7 @@ async fn signs_in_in_that_browser(world: &mut Weft, login: String) {
     let url = format!("{}/v1/auth/github?next={encoded}", world.api.clone().unwrap());
     let github = std::sync::Arc::clone(world.github.as_ref().unwrap());
     let page = tokio::task::spawn_blocking(move || {
-        let person = AtGitHub { github: &github, id: github_id(&login), login: &login };
+        let person = AtGitHub { github: &github, id: github_id(&login), login: &login, orgs: &[] };
         Browser::new().visit(&url, Some(&person))
     })
     .await

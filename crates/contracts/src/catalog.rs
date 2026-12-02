@@ -1,6 +1,7 @@
 //! Every operation, once, as `OPERATIONS`: the control plane routes each, the CLI has a command for each,
 //! the MCP server a tool for each. Adding one here is how a new action starts.
 
+use crate::catalog_access;
 use crate::operations::{Input, Method, Operation};
 
 const ENV_KEY: Input = Input {
@@ -20,6 +21,10 @@ const ROOT_DIRECTORY: Input = Input {
 };
 
 pub const OPERATIONS: &[Operation] = &[
+    catalog_access::SHOW,
+    catalog_access::ALLOW,
+    catalog_access::DENY,
+    catalog_access::PROTECT_PRODUCTION,
     Operation {
         id: "projects.create",
         method: Method::Post,

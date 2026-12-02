@@ -4,8 +4,8 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use weft_contracts::{
-    AgentHello, AssignedJob, BypassDigest, Claimed, ErrorCode, HostRoute, PreviewSignIn, Report,
-    RouteEnvironment, RoutingTable,
+    AgentHello, AssignedJob, BypassDigest, Claimed, ErrorCode, HostRoute, PreviewSignIn, ProjectAccess,
+    Report, RouteEnvironment, RoutingTable,
 };
 use weft_domain::{
     BranchLabel, EnvTarget, JobId, JobKind, RevisionStatus, ServerId, preview_host, production_host,
@@ -78,7 +78,15 @@ pub(super) async fn routes<S: Stores>(
 ) -> Result<Json<RoutingTable>, Failure> {
     let mut routes = Vec::new();
     let mut live_of = std::collections::BTreeMap::new();
+    let mut access = Vec::new();
     for project in state.projects().list(&state.team).await? {
+        if project.access != weft_domain::AccessPolicy::default() {
+            access.push(ProjectAccess {
+                project: project.id.to_string(),
+                allowed: project.access.grantees().iter().map(ToString::to_string).collect(),
+                protect_production: project.access.protect_production,
+            });
+        }
         let list = state.deployments().list(&project.id).await?;
         if let Some(live) = &list.production {
             routes.push(HostRoute {
@@ -143,7 +151,7 @@ pub(super) async fn routes<S: Stores>(
         }),
         None => None,
     };
-    Ok(Json(RoutingTable { routes, bypass, sign_in }))
+    Ok(Json(RoutingTable { routes, bypass, sign_in, access }))
 }
 
 /// The most warnings one build records.

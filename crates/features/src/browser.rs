@@ -28,6 +28,8 @@ pub(crate) struct AtGitHub<'a> {
     pub(crate) github: &'a FakeGitHub,
     pub(crate) id: u64,
     pub(crate) login: &'a str,
+    /// The GitHub organisations they belong to.
+    pub(crate) orgs: &'a [&'a str],
 }
 
 fn host(url: &str) -> String {
@@ -173,7 +175,8 @@ impl Browser {
                 (method, form) = ("GET", None);
                 url = match (host(&next).as_str(), person) {
                     ("github.test", Some(person)) => {
-                        let code = person.github.sign_in_as(person.id, person.login, &[], &[]).unwrap();
+                        let code =
+                            person.github.sign_in_as(person.id, person.login, person.orgs, &[]).unwrap();
                         let back = query(&next, "redirect_uri").unwrap();
                         format!("{back}?code={code}&state={}", encode(&query(&next, "state").unwrap()))
                     }
@@ -212,7 +215,7 @@ impl Browser {
     pub(crate) fn start_at_github(&mut self, url: &str, person: &AtGitHub<'_>) -> String {
         let (_, location, _) = self.send("GET", url, None);
         let at_github = location.unwrap();
-        let code = person.github.sign_in_as(person.id, person.login, &[], &[]).unwrap();
+        let code = person.github.sign_in_as(person.id, person.login, person.orgs, &[]).unwrap();
         let back = query(&at_github, "redirect_uri").unwrap();
         format!("{back}?code={code}&state={}", encode(&query(&at_github, "state").unwrap()))
     }

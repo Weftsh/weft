@@ -48,6 +48,7 @@ pub(crate) fn text(done: &Done) -> String {
         // Only the script, so it can be piped into a shell on the server.
         Done::InstallScript(install) => install.script.trim_end().to_owned(),
         Done::Installed(installed) => installed_on(installed),
+        Done::Access(view) => crate::access::shown(view),
         Done::MemberRemoved(removed) if removed.removed => {
             format!("Removed {}: their tokens and sessions stop working now.", removed.login)
         }
@@ -118,6 +119,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::ServerConnected(server) => serde_json::to_string_pretty(server),
         Done::InstallScript(install) => serde_json::to_string_pretty(install),
         Done::Installed(installed) => serde_json::to_string_pretty(installed),
+        Done::Access(view) => serde_json::to_string_pretty(view),
         Done::MemberRemoved(removed) => serde_json::to_string_pretty(removed),
         Done::EnvList(_, list) => serde_json::to_string_pretty(list),
         Done::EnvChanged(_, changed) => serde_json::to_string_pretty(changed),

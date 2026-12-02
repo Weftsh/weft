@@ -122,6 +122,9 @@ pub struct RoutingTable {
     /// How people sign in to previews; absent while the control plane offers no GitHub sign-in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sign_in: Option<crate::PreviewSignIn>,
+    /// Each project's access policy, when it is not the default (team members, production public).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub access: Vec<crate::ProjectAccess>,
 }
 
 /// Where each running app listens on this server, from the agent to the router beside it

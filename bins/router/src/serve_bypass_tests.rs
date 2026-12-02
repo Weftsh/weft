@@ -95,3 +95,42 @@ async fn keeps_access_in_a_cookie_when_asked() {
     let (status, _, _) = open(&dir, "/", &[("cookie", "weft_bypass=wbt_guess")]).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+/// `prj_shop`'s production on `shop.weft.test`, protected or not, with a token for previews only and one that
+/// reaches production too.
+fn production(protected: bool) -> (TempDir, String, String) {
+    let (dir, previews, _) = data();
+    let both = RandomTokens.issue();
+    let mut routes: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("routes.json")).unwrap()).unwrap();
+    routes["routes"] = json!([{"host": "shop.weft.test", "project": "prj_shop", "revision": "rev_1", "environment": "production"}]);
+    routes["bypass"] = json!([
+        {"project": "prj_shop", "digest": RandomTokens.digest(&previews), "scope": "previews"},
+        {"project": "prj_shop", "digest": RandomTokens.digest(&both), "scope": "previews-and-production"}
+    ]);
+    if protected {
+        routes["access"] =
+            json!([{"project": "prj_shop", "allowed": ["team-members"], "protect_production": true}]);
+    }
+    std::fs::write(dir.path().join("routes.json"), routes.to_string()).unwrap();
+    (dir, previews, both)
+}
+
+async fn open_production(dir: &TempDir, token: Option<&str>) -> StatusCode {
+    let mut request = Request::builder().uri("/").header("host", "shop.weft.test");
+    if let Some(token) = token {
+        request = request.header("x-weft-protection-bypass", token);
+    }
+    let app = router(std::sync::Arc::new(RouterState::new(dir.path())));
+    app.oneshot(request.body(axum::body::Body::empty()).unwrap()).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn keeps_a_protected_production_closed_to_a_token_for_previews() {
+    let (dir, previews, both) = production(true);
+    assert_eq!(open_production(&dir, None).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(open_production(&dir, Some(&previews)).await, StatusCode::UNAUTHORIZED, "a previews token");
+    assert_eq!(open_production(&dir, Some(&both)).await, StatusCode::OK);
+    let (open, _, _) = production(false);
+    assert_eq!(open_production(&open, None).await, StatusCode::OK, "production is public unless protected");
+}

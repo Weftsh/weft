@@ -1,6 +1,7 @@
 //! Step definitions, one module per feature file.
 
 mod access;
+mod access_policy;
 mod agents;
 pub(crate) mod apps;
 mod builds;
@@ -17,7 +18,7 @@ mod https;
 mod import;
 mod install;
 mod logs;
-mod preview_sign_in;
+pub(crate) mod preview_sign_in;
 pub(crate) mod projects;
 mod push;
 mod routing;

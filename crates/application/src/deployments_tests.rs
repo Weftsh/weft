@@ -40,6 +40,7 @@ fn project() -> Project {
         name: weft_domain::ProjectSlug::parse("shop").unwrap(),
         repo: RepoRef::parse("acme/shop").unwrap(),
         root: None,
+        access: weft_domain::AccessPolicy::default(),
         created_at: Timestamp::from_millis(0),
     }
 }

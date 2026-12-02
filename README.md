@@ -91,6 +91,11 @@ table, so removing a member closes their previews within seconds. CI and coding 
 bypass token (decision 0009): `cargo run -p weft-cli -- bypass create hello` prints one, once; send it in the
 `x-weft-protection-bypass` header. Set `WEFT_ROUTER_SCHEME=https` on a router behind TLS.
 
+Each project says who else may open its previews (decision 0019): `weft access allow shop org:acme` (or
+`team:acme/design`, `user:octocat`), `weft access deny shop team-members`, and `weft access protect-production
+shop on` to ask for sign-in on production and its custom domains too. `weft access show shop` shows the policy;
+routers check it on every request.
+
 What every process prints is in one stream, with variables' values redacted (decision 0008):
 `cargo run -p weft-cli -- logs hello --follow`, or the `get_logs` MCP tool.
 

@@ -111,3 +111,36 @@ async fn keeps_its_cookies_secure_http_only_and_same_site() {
         assert!(cookie.contains(attribute), "{cookie} lacks {attribute}");
     }
 }
+
+fn preview_sign_in(host: &str) -> Request<Body> {
+    let ask =
+        format!("/v1/auth/preview?host={host}&path=/&challenge=sha256:abcdef0123&origin=https://{host}");
+    get(&ask)
+}
+
+#[tokio::test]
+async fn signs_in_only_to_this_teams_own_hosts() {
+    let state = state().with_github(Arc::new(FakeGitHub::default()));
+    state
+        .projects()
+        .create(
+            &state.team,
+            &weft_application::NewProject {
+                name: "shop".to_owned(),
+                repo: "acme/shop".to_owned(),
+                root_directory: None,
+            },
+        )
+        .await
+        .unwrap();
+    // A preview of another domain, and one of a project the team does not have.
+    for host in ["main--shop.evil.test", "main--blog.preview.test"] {
+        assert_eq!(send(&state, preview_sign_in(host)).await.0, StatusCode::NOT_FOUND, "{host}");
+    }
+    // Production is signed in to only when the project protects it.
+    assert_eq!(send(&state, preview_sign_in("shop.weft.test")).await.0, StatusCode::BAD_REQUEST);
+    state.projects().change_access(&state.team, "shop", |p| p.protect_production = true).await.unwrap();
+    let (status, location, _, _) = send(&state, preview_sign_in("shop.weft.test")).await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "sent to sign in with GitHub");
+    assert!(location.unwrap().starts_with("/v1/auth/github?next="));
+}

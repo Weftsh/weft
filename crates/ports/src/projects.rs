@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use weft_domain::{Project, ProjectId, ProjectSlug, RootDirectory, TeamId};
+use weft_domain::{AccessPolicy, Project, ProjectId, ProjectSlug, RootDirectory, TeamId};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProjectStoreError {
@@ -19,6 +19,8 @@ pub enum ProjectStoreError {
 /// - `list` returns a team's projects sorted by name.
 /// - `set_root` changes a project's root directory (`None`: the repository's root), and says whether the
 ///   project exists.
+/// - `set_access` changes who may open the project's previews (its team members, GitHub organisations,
+///   teams and users) and whether production is protected too, and says whether the project exists.
 pub trait ProjectStore: Send + Sync {
     fn create(&self, project: Project) -> impl Future<Output = Result<(), ProjectStoreError>> + Send;
 
@@ -34,5 +36,11 @@ pub trait ProjectStore: Send + Sync {
         &self,
         project: &ProjectId,
         root: Option<&RootDirectory>,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
+    fn set_access(
+        &self,
+        project: &ProjectId,
+        access: &AccessPolicy,
     ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
 }

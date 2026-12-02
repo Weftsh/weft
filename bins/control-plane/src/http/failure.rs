@@ -70,9 +70,10 @@ impl From<AccountError> for Failure {
 impl From<ProjectError> for Failure {
     fn from(error: ProjectError) -> Self {
         let code = match &error {
-            ProjectError::InvalidName(_) | ProjectError::InvalidRepo(_) | ProjectError::InvalidRoot(_) => {
-                ErrorCode::InvalidInput
-            }
+            ProjectError::InvalidName(_)
+            | ProjectError::InvalidRepo(_)
+            | ProjectError::InvalidRoot(_)
+            | ProjectError::InvalidGrantee(_) => ErrorCode::InvalidInput,
             ProjectError::NameTaken(_) => ErrorCode::Conflict,
             ProjectError::NotFound(_) => ErrorCode::NotFound,
             ProjectError::Unavailable(_) => ErrorCode::Unavailable,

@@ -1,4 +1,4 @@
-use weft_domain::{Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId};
+use weft_domain::{AccessPolicy, Grantee, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId};
 use weft_ports::{ProjectStore, ProjectStoreError};
 
 use crate::{PgStores, corrupt, is_unique_violation, millis, timestamp};
@@ -6,13 +6,28 @@ use crate::{PgStores, corrupt, is_unique_violation, millis, timestamp};
 /// The columns a project is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
     () => {
-        "id, team, name, repo, created_at, root_directory"
+        "id, team, name, repo, created_at, root_directory, access_grantees, protect_production"
     };
 }
 
-type Row = (String, String, String, String, i64, Option<String>);
+type Row = (String, String, String, String, i64, Option<String>, Option<String>, bool);
 
-fn project((id, team, name, repo, created_at, root): Row) -> Result<Project, ProjectStoreError> {
+/// A policy as kept: who it lets in, as people name them, space-separated; `None` for the default.
+fn access(grantees: Option<&str>, protect_production: bool) -> Result<AccessPolicy, String> {
+    let Some(grantees) = grantees else {
+        return Ok(AccessPolicy { protect_production, ..AccessPolicy::default() });
+    };
+    let grantees: Vec<Grantee> = grantees
+        .split_whitespace()
+        .map(Grantee::parse)
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(AccessPolicy::from_grantees(&grantees, protect_production))
+}
+
+fn project(
+    (id, team, name, repo, created_at, root, grantees, protect_production): Row,
+) -> Result<Project, ProjectStoreError> {
     let bad = |e: &dyn std::fmt::Display| ProjectStoreError::Unavailable(corrupt("projects", e));
     Ok(Project {
         id: ProjectId::parse(&id).map_err(|e| bad(&e))?,
@@ -20,6 +35,7 @@ fn project((id, team, name, repo, created_at, root): Row) -> Result<Project, Pro
         name: ProjectSlug::parse(&name).map_err(|e| bad(&e))?,
         repo: RepoRef::parse(&repo).map_err(|e| bad(&e))?,
         root: RootDirectory::parse(&root.unwrap_or_default()).map_err(|e| bad(&e))?,
+        access: access(grantees.as_deref(), protect_production).map_err(|e| bad(&e))?,
         created_at: timestamp(created_at),
     })
 }
@@ -31,8 +47,8 @@ fn unavailable(error: impl std::fmt::Display) -> ProjectStoreError {
 impl ProjectStore for PgStores {
     async fn create(&self, project: Project) -> Result<(), ProjectStoreError> {
         let inserted = sqlx::query(
-            "INSERT INTO projects (id, team, name, repo, created_at, root_directory) \
-             VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO projects (id, team, name, repo, created_at, root_directory, access_grantees, \
+             protect_production) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(project.id.as_str())
         .bind(project.team.as_str())
@@ -40,6 +56,8 @@ impl ProjectStore for PgStores {
         .bind(project.repo.to_string())
         .bind(millis(project.created_at))
         .bind(project.root.as_ref().map(RootDirectory::as_str))
+        .bind(grantees(&project.access))
+        .bind(project.access.protect_production)
         .execute(&self.pool)
         .await;
         match inserted {
@@ -83,4 +101,25 @@ impl ProjectStore for PgStores {
             .map_err(unavailable)?;
         Ok(updated.rows_affected() > 0)
     }
+
+    async fn set_access(
+        &self,
+        project: &ProjectId,
+        access: &AccessPolicy,
+    ) -> Result<bool, ProjectStoreError> {
+        let updated =
+            sqlx::query("UPDATE projects SET access_grantees = $2, protect_production = $3 WHERE id = $1")
+                .bind(project.as_str())
+                .bind(grantees(access))
+                .bind(access.protect_production)
+                .execute(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        Ok(updated.rows_affected() > 0)
+    }
+}
+
+/// Who `access` lets in, as kept.
+fn grantees(access: &AccessPolicy) -> String {
+    access.grantees().iter().map(ToString::to_string).collect::<Vec<_>>().join(" ")
 }

@@ -13,6 +13,7 @@ pub mod custom_domain;
 pub mod deploy_spec;
 pub mod env;
 pub mod github;
+pub mod grantee;
 pub mod hostname;
 pub mod ids;
 pub mod job;
@@ -57,6 +58,7 @@ pub use deploy_spec::{
 };
 pub use env::{EnvError, EnvName, EnvTarget, MAX_ENV_VALUE_LEN, check_env_value};
 pub use github::{GitHubLogin, GitHubUser, LoginError};
+pub use grantee::{Grantee, GranteeError};
 pub use hostname::{PreviewLabel, preview_host, production_host};
 pub use ids::{InvalidId, JobId, ProjectId, RevisionId, ServerId, TeamId};
 pub use job::{Job, JobKind, JobState, Lease, LeaseError};

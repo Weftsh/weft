@@ -111,6 +111,8 @@ pub struct Project {
     pub repo: RepoRef,
     /// `None`: the repository's root.
     pub root: Option<RootDirectory>,
+    /// Who may open its previews, and its production when protected (decision 0019).
+    pub access: crate::access::AccessPolicy,
     pub created_at: Timestamp,
 }
 

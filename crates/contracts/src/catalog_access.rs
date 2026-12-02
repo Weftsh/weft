@@ -1,0 +1,51 @@
+//! The access policy's operations (decision 0019), listed in `OPERATIONS`.
+
+use crate::operations::{Input, Method, Operation};
+
+const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true };
+
+const WHO: Input = Input {
+    name: "who",
+    summary: "team-members, org:<org>, team:<org>/<team> or user:<login>, as GitHub names them",
+    required: true,
+};
+
+pub(crate) const SHOW: Operation = Operation {
+    id: "access.show",
+    method: Method::Get,
+    path: "/v1/projects/{name}/access",
+    cli: &["access", "show"],
+    mcp_tool: "get_access",
+    summary: "Who may open a project's previews, and whether production asks for sign-in too",
+    inputs: &[PROJECT],
+};
+
+pub(crate) const ALLOW: Operation = Operation {
+    id: "access.allow",
+    method: Method::Post,
+    path: "/v1/projects/{name}/access/allow",
+    cli: &["access", "allow"],
+    mcp_tool: "allow_access",
+    summary: "Let someone into a project's previews: its team members, a GitHub org, team or user",
+    inputs: &[PROJECT, WHO],
+};
+
+pub(crate) const DENY: Operation = Operation {
+    id: "access.deny",
+    method: Method::Post,
+    path: "/v1/projects/{name}/access/deny",
+    cli: &["access", "deny"],
+    mcp_tool: "deny_access",
+    summary: "Stop letting someone into a project's previews; whoever is signed in is checked on their next request",
+    inputs: &[PROJECT, WHO],
+};
+
+pub(crate) const PROTECT_PRODUCTION: Operation = Operation {
+    id: "access.protect_production",
+    method: Method::Put,
+    path: "/v1/projects/{name}/access/production",
+    cli: &["access", "protect-production"],
+    mcp_tool: "protect_production",
+    summary: "Ask for sign-in on production too (on), or leave production public (off)",
+    inputs: &[PROJECT, Input { name: "protect", summary: "on or off", required: true }],
+};
