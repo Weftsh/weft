@@ -1,0 +1,64 @@
+# 0023: Deploying from Vercel's Build Output API
+
+Date: 2026-12-02. Status: accepted.
+
+## Question
+
+The PRD: "When a build produces .vercel/output (Vercel's public Build Output API v3, which framework adapters
+such as SvelteKit's, Astro's and Nuxt's Vercel targets emit), Weft deploys from it: static files from the
+router, Node functions as container functions, edge functions on workerd, and config.json routes in the
+router. Prerender (ISR) functions follow after v1." Until now those adapters were told to switch. What does
+Weft read, who runs the functions, and how is a request routed?
+
+## Decision
+
+- **A third `ConfigSource`, read before the others and again after the build.** `BuildOutputApi` (in
+  `weft-adapter-config-vercel`) reads `.vercel/output/config.json` (version 3 only). Before the build it
+  finds nothing unless the repository commits a prebuilt output, which is then served as it is. After the
+  build, what the build left replaces the spec: its routes, `static/` as the output directory, and its Node
+  functions; the root directory, variables, the commands that ran and every warning are kept, as are
+  `vercel.json`'s crons and images when `config.json` names none. `vercel.json`'s redirects, rewrites and
+  headers are warned about rather than mixed in: `config.json`'s routes decide.
+- **Routes are evaluated as Vercel does for what frameworks emit** (`weft_domain::build_output`): in order,
+  each route adding headers, redirecting (`status` with a `Location`), ending with a status, or rewriting to
+  its `dest` with `$1` and `$name` filled in, and ending its phase unless it says `continue`. After the routes
+  before the first `handle`, the filesystem is checked (the path, its `index.html`, or the file an
+  `overrides` entry serves there; a file an override moves is not served at its own path; a trailing slash
+  is not part of the path, as SvelteKit's routes expect when they rewrite `/about` to `/about/`). On a miss the
+  later phases (`filesystem`, `miss`, `rewrite`, `resource`) run, with the filesystem checked after each
+  destination, which is what `check: true` asks. `hit` routes add their headers to a file's. `error` routes
+  are not followed yet: a miss gets the build's `404.html`. Files answer GET and HEAD; other methods go on
+  to the functions. Sources are compiled with `regex-lite`; one it cannot read (look-behind, say) is left out
+  and logged by the router.
+- **Node functions run in one host per deployment**, a small Node script the agent writes beside the build
+  (`.weft/function-host.mjs`) and starts as the deployment's web process. The router sends a request bound
+  for a function to it with the visitor's own path and query, naming the function in `x-weft-function`; a
+  visitor's own `x-weft-function` is always taken off first, and the host refuses any name that is not a
+  `.func` directory of the build. The host loads each function once and calls it as Vercel's Node launcher
+  does: `default(req, res)`, or a web handler (`fetch`, as SvelteKit's is, or one export per method) given a
+  `Request` whose URL has the visitor's own origin (from the router's `x-forwarded-proto` and
+  `x-forwarded-host`), since frameworks check a form's `Origin` against it. Being
+  the web process, the host is frozen and woken like any app (decision 0017), and runs as a plain process
+  until the containerd runtime lands (decision 0005). One process for all of a deployment's functions keeps
+  a small server's memory for many deployments, which is the point of freezing.
+- **The framework presets build the Vercel adapters into their output** (decision 0011): SvelteKit's
+  `adapter-vercel` and Astro's `@astrojs/vercel` no longer get a warning. `adapter-auto` still does, and is
+  told it may use `adapter-vercel`.
+- **What is not run yet is named on the deploy**: edge functions (their routes find nothing until workerd
+  runs them), `.prerender-config.json` (the function runs on every request), and route keys and
+  `config.json` keys Weft does not apply (`has`, `missing`, `wildcard`, `cache` and the like).
+
+Checked by hand on a real SvelteKit 2 app built with `@sveltejs/adapter-vercel` 5, deployed through the
+control plane, the agent and the router: prerendered pages through their overrides, `/about/` sent to
+`/about`, a server-rendered route and its `__data.json`, an endpoint's GET and POST (a cross-site form post
+refused by SvelteKit), cached immutable assets, and SvelteKit's own 404 page. Its functions are one
+directory linked under several names, which the reader and the host follow.
+
+## What this leaves for later
+
+- Edge functions and middleware on workerd.
+- Prerender functions (ISR): caching a function's answer and revalidating it.
+- `error` routes, route conditions (`has`, `missing`), `wildcard` domains and `cache`.
+- Per-function settings from `.vc-config.json`: `environment`, `maxDuration`, `memory`, and `filePathMap`
+  for outputs that leave function files outside their `.func` directory.
+- Each function in a container of its own, once the containerd runtime lands.

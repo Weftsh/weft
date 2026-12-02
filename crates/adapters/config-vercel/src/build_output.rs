@@ -1,0 +1,152 @@
+//! `ConfigSource` for Vercel's Build Output API v3 (decision 0023): what a build left in `.vercel/output`,
+//! which framework adapters (SvelteKit's, Astro's, Nuxt's Vercel targets) write. Its static files are served
+//! from `static/`, its routes from `config.json`, and its Node functions by a host the agent writes beside
+//! them. What Weft does not run yet (edge functions, prerender caching, route conditions) is named in a
+//! warning.
+
+use serde_json::{Map, Value};
+use weft_domain::{
+    BuildOutput, ConfigKind, DeploySpec, FileOverride, OutputRoute, RouteEntry, Service, ServiceKind,
+};
+use weft_ports::{ConfigError, ConfigSource, RepoFiles};
+
+use crate::settings;
+
+const DIR: &str = ".vercel/output";
+const FILE: &str = ".vercel/output/config.json";
+
+/// Where the agent writes the function host, and how it is started.
+pub const FUNCTION_HOST: &str = ".weft/function-host.mjs";
+const HOST_COMMAND: &str = "WEFT_FUNCTIONS=.vercel/output/functions exec node .weft/function-host.mjs";
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BuildOutputApi;
+
+fn invalid(message: impl Into<String>) -> ConfigError {
+    ConfigError::Invalid { file: FILE.to_owned(), message: message.into() }
+}
+
+fn text(entry: &Map<String, Value>, key: &str) -> Option<String> {
+    entry.get(key).and_then(Value::as_str).map(str::to_owned)
+}
+
+fn route(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<OutputRoute, ConfigError> {
+    let entry = value.as_object().ok_or_else(|| invalid(format!("{at} is not an object")))?;
+    if let Some(handle) = text(entry, "handle") {
+        return Ok(OutputRoute::Phase(handle));
+    }
+    let src = text(entry, "src").ok_or_else(|| invalid(format!("{at} has no src")))?;
+    let headers = match entry.get("headers") {
+        Some(Value::Object(headers)) => headers
+            .iter()
+            .filter_map(|(name, value)| value.as_str().map(|v| (name.clone(), v.to_owned())))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let methods = match entry.get("methods") {
+        Some(Value::Array(methods)) => {
+            methods.iter().filter_map(Value::as_str).map(str::to_ascii_uppercase).collect()
+        }
+        _ => Vec::new(),
+    };
+    for key in entry.keys() {
+        // `check` is how every later phase runs here: the filesystem is looked at after each destination.
+        if !["src", "dest", "headers", "status", "methods", "continue", "check"].contains(&key.as_str()) {
+            spec.warn(FILE, &format!("{at}.{key}"), "not applied yet: the route is followed without it");
+        }
+    }
+    Ok(OutputRoute::Route(RouteEntry {
+        src,
+        dest: text(entry, "dest"),
+        headers,
+        status: entry.get("status").and_then(Value::as_u64).and_then(|s| u16::try_from(s).ok()),
+        methods,
+        continue_after: entry.get("continue").and_then(Value::as_bool).unwrap_or(false),
+    }))
+}
+
+/// `overrides`: files served at another path, or with another content type.
+fn overrides(value: &Value) -> Result<Vec<FileOverride>, ConfigError> {
+    let map = value.as_object().ok_or_else(|| invalid("overrides is not an object"))?;
+    let read = |file: &String, entry: &Value| FileOverride {
+        file: file.trim_start_matches('/').to_owned(),
+        path: entry.get("path").and_then(Value::as_str).map(|p| p.trim_start_matches('/').to_owned()),
+        content_type: entry.get("contentType").and_then(Value::as_str).map(str::to_owned),
+    };
+    Ok(map.iter().map(|(file, entry)| read(file, entry)).collect())
+}
+
+/// The functions under `dir`, by path, as `<path>.func` names them; edge functions are warned about.
+fn functions(spec: &mut DeploySpec, files: &dyn RepoFiles, dir: &str, prefix: &str, found: &mut Vec<String>) {
+    for name in files.list(dir) {
+        let path = format!("{dir}/{name}");
+        let Some(function) = name.strip_suffix(".func") else {
+            if files.list(&path).is_empty() {
+                continue;
+            }
+            functions(spec, files, &path, &format!("{prefix}{name}/"), found);
+            continue;
+        };
+        let function = format!("{prefix}{function}");
+        let config = files.read(&format!("{path}/.vc-config.json"));
+        let config: Value =
+            config.and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or(Value::Null);
+        let runtime = config.get("runtime").and_then(Value::as_str).unwrap_or_default();
+        if runtime.starts_with("edge") {
+            let at = format!("functions/{function}.func");
+            spec.warn(FILE, &at, "an edge function: not run yet, so its routes find nothing (404)");
+            continue;
+        }
+        if files.exists(&format!("{dir}/{}.prerender-config.json", name.trim_end_matches(".func"))) {
+            let at = format!("functions/{function}.prerender-config.json");
+            spec.warn(FILE, &at, "not cached yet: the function runs on every request");
+        }
+        found.push(function);
+    }
+}
+
+impl ConfigSource for BuildOutputApi {
+    fn kind(&self) -> ConfigKind {
+        ConfigKind::BuildOutput
+    }
+
+    fn load(&self, files: &dyn RepoFiles) -> Result<Option<DeploySpec>, ConfigError> {
+        let Some(bytes) = files.read(FILE) else { return Ok(None) };
+        let config: Value = serde_json::from_slice(&bytes).map_err(|e| invalid(format!("not JSON: {e}")))?;
+        let config = config.as_object().ok_or_else(|| invalid("not a JSON object"))?;
+        if config.get("version").and_then(Value::as_u64) != Some(3) {
+            return Err(invalid("only version 3 of the Build Output API is read"));
+        }
+        let mut spec = DeploySpec::empty(ConfigKind::BuildOutput);
+        let (mut routes, mut moved) = (Vec::new(), Vec::new());
+        for (key, value) in config {
+            match key.as_str() {
+                "routes" => {
+                    let list = value.as_array().ok_or_else(|| invalid("routes is not a list"))?;
+                    for (i, entry) in list.iter().enumerate() {
+                        routes.push(route(&mut spec, &format!("routes[{i}]"), entry)?);
+                    }
+                }
+                "overrides" => moved = overrides(value)?,
+                // The format's version (checked above), and which framework wrote it: nothing to apply.
+                "version" | "framework" => {}
+                "images" => settings::images(&mut spec, value)?,
+                "crons" => spec.crons = settings::crons(value)?,
+                other => spec.warn(FILE, other, "not applied yet"),
+            }
+        }
+        let mut found = Vec::new();
+        functions(&mut spec, files, &format!("{DIR}/functions"), "", &mut found);
+        if !found.is_empty() {
+            let command = HOST_COMMAND.to_owned();
+            spec.services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
+        }
+        spec.build.output_directory = Some(format!("{DIR}/static"));
+        spec.output = Some(BuildOutput { routes, functions: found, overrides: moved });
+        Ok(Some(spec))
+    }
+}
+
+#[cfg(test)]
+#[path = "build_output_tests.rs"]
+mod tests;

@@ -1,0 +1,72 @@
+// Weft's host for a build's Node functions (decision 0023): what Vercel's Node launcher does, on this server.
+// The router sends each request with its original path and names the function in `x-weft-function`; the
+// function's module is loaded once from `<WEFT_FUNCTIONS>/<name>.func` and its default export called with
+// Node's request and response, as Vercel calls it.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const root = path.resolve(process.env.WEFT_FUNCTIONS ?? '.vercel/output/functions');
+const loaded = new Map();
+
+/** The function named `name`, if it is one of this build's. */
+async function load(name) {
+  if (loaded.has(name)) return loaded.get(name);
+  if (typeof name !== 'string' || name.split('/').some((part) => part === '' || part === '.' || part === '..')) {
+    return null;
+  }
+  const dir = path.join(root, `${name}.func`);
+  if (!dir.startsWith(root + path.sep) || !fs.existsSync(dir)) return null;
+  const config = JSON.parse(fs.readFileSync(path.join(dir, '.vc-config.json'), 'utf8'));
+  const module = await import(pathToFileURL(path.join(dir, config.handler ?? config.entrypoint ?? 'index.js')).href);
+  const handler = module.default ?? module.handler ?? module;
+  loaded.set(name, handler);
+  return handler;
+}
+
+/** A web-standard handler (a function, `fetch`, or one export per method, each taking a `Request` and
+ * returning a `Response`) answered through Node's response. */
+async function web(handler, req, res) {
+  const body = ['GET', 'HEAD'].includes(req.method) ? undefined : req;
+  // The visitor's own origin, which the router passes on: frameworks check a form's Origin against it.
+  const proto = req.headers['x-forwarded-proto'] ?? 'http';
+  const host = req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost';
+  const url = new URL(req.url, `${proto}://${host}`);
+  const request = new Request(url, { method: req.method, headers: req.headers, body, duplex: 'half' });
+  const call = typeof handler === 'function' ? handler : handler[req.method] ?? handler.fetch;
+  if (typeof call !== 'function') {
+    res.writeHead(405).end(`This function does not answer ${req.method}.\n`);
+    return;
+  }
+  const response = await call(request);
+  const headers = {};
+  for (const [name, value] of response.headers) if (name !== 'set-cookie') headers[name] = value;
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length > 0) headers['set-cookie'] = cookies;
+  res.writeHead(response.status, headers);
+  if (response.body) for await (const chunk of response.body) res.write(chunk);
+  res.end();
+}
+
+http
+  .createServer(async (req, res) => {
+    const name = req.headers['x-weft-function'];
+    delete req.headers['x-weft-function'];
+    try {
+      const handler = await load(name);
+      if (!handler) {
+        res.statusCode = 404;
+        res.end(`No function ${name} in this build.\n`);
+      } else if (typeof handler === 'function' && handler.length >= 2) {
+        await handler(req, res);
+      } else {
+        await web(handler, req, res);
+      }
+    } catch (error) {
+      console.error(`function ${name} failed:`, error);
+      if (!res.headersSent) res.statusCode = 500;
+      res.end('The function failed: its project\'s logs say why.\n');
+    }
+  })
+  .listen(Number(process.env.PORT), '127.0.0.1');

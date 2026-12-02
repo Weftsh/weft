@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use weft_adapter_crypto::RandomTokens;
 use weft_contracts::{HostRoute, PreviewSignIn, RoutingTable, Upstreams};
 use weft_domain::Timestamp;
-use weft_domain::{AccessPolicy, DeploySpec, Grantee, RouteTable, TokenScope};
+use weft_domain::{AccessPolicy, DeploySpec, Grantee, OutputRoutes, RouteTable, TokenScope};
 use weft_ports::{Clock, ImageOptimizer, Tokens};
 
 use crate::files::Site;
@@ -35,6 +35,8 @@ impl Clock for WallClock {
 pub(crate) struct Compiled {
     pub(crate) spec: DeploySpec,
     pub(crate) table: RouteTable,
+    /// A build that left `.vercel/output`: its own routes, which answer in place of `table`.
+    pub(crate) output: Option<OutputRoutes>,
 }
 
 /// A JSON file the agent rewrites, read again whenever its modification time or length changes. A file that
@@ -272,7 +274,14 @@ impl RouterState {
         let spec: DeploySpec =
             serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         let table = RouteTable::compile(&spec).map_err(|e| e.to_string())?;
-        let compiled = Arc::new(Compiled { spec, table });
+        let output = spec.output.as_ref().map(|output| {
+            let (routes, skipped) = output.compile();
+            for route in skipped {
+                eprintln!("{key}: a route in .vercel/output/config.json is left out: {route}");
+            }
+            routes
+        });
+        let compiled = Arc::new(Compiled { spec, table, output });
         self.compiled.lock().unwrap_or_else(PoisonError::into_inner).insert(key, Arc::clone(&compiled));
         Ok(compiled)
     }

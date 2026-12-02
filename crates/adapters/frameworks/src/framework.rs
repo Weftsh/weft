@@ -145,15 +145,9 @@ impl Framework {
             }
             Self::SvelteKit => ("vite build", sveltekit(package, files, &mut problems)),
             Self::Astro => {
-                if package.depends_on("@astrojs/vercel") {
-                    problems.push(Problem {
-                        file: "package.json",
-                        key: "@astrojs/vercel",
-                        message: "builds for Vercel's Build Output API, which Weft does not deploy from yet: \
-                                  use @astrojs/node for pages rendered on request, or no adapter for a static site",
-                    });
-                }
-                let serve = if package.depends_on("@astrojs/node") {
+                let serve = if package.depends_on("@astrojs/vercel") {
+                    build_output()
+                } else if package.depends_on("@astrojs/node") {
                     Serve::App("node ./dist/server/entry.mjs".to_owned())
                 } else {
                     files_in("dist")
@@ -173,8 +167,15 @@ impl Framework {
     }
 }
 
+/// What a Vercel adapter builds: `.vercel/output`, which the build reads once it has run (decision 0023)
+/// and serves in place of this.
+fn build_output() -> Serve {
+    Serve::Files(".vercel/output/static".to_owned())
+}
+
 /// SvelteKit is served the way its adapter builds it: `adapter-node` as an app (`node build`),
-/// `adapter-static` as files in `build`. Any other adapter is named, with what to use instead.
+/// `adapter-static` as files in `build`, `adapter-vercel` from `.vercel/output`. `adapter-auto` is named,
+/// with what to use instead.
 fn sveltekit(package: &Package, files: &dyn RepoFiles, problems: &mut Vec<Problem>) -> Serve {
     let uses = |adapter: &str| {
         config_says(files, "svelte.config", &[adapter])
@@ -183,21 +184,17 @@ fn sveltekit(package: &Package, files: &dyn RepoFiles, problems: &mut Vec<Proble
     if uses("@sveltejs/adapter-static") {
         return Serve::Files("build".to_owned());
     }
+    if uses("@sveltejs/adapter-vercel") {
+        return build_output();
+    }
     if !uses("@sveltejs/adapter-node") {
-        let (key, message) = if uses("@sveltejs/adapter-vercel") {
-            (
-                "@sveltejs/adapter-vercel",
-                "builds for Vercel's Build Output API, which Weft does not deploy from yet: use \
-                 @sveltejs/adapter-node for an app, or @sveltejs/adapter-static for files",
-            )
-        } else {
-            (
-                "@sveltejs/adapter-auto",
-                "picks an adapter only on hosts it knows, and Weft is not one yet: use \
-                 @sveltejs/adapter-node for an app, or @sveltejs/adapter-static for files",
-            )
-        };
-        problems.push(Problem { file: "svelte.config.js", key, message });
+        problems.push(Problem {
+            file: "svelte.config.js",
+            key: "@sveltejs/adapter-auto",
+            message: "picks an adapter only on hosts it knows, and Weft is not one yet: use \
+                      @sveltejs/adapter-node for an app, @sveltejs/adapter-vercel to deploy its build output, \
+                      or @sveltejs/adapter-static for files",
+        });
     }
     Serve::App("node build".to_owned())
 }

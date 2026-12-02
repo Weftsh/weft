@@ -12,6 +12,9 @@
 //! With TLS on, it serves HTTPS with certificates issued on the server (`tls`, decision 0018), answers the
 //! authority's challenges on port 80, and sends plain HTTP to HTTPS for every host that has a certificate.
 //!
+//! A build that left `.vercel/output` (Vercel's Build Output API) is routed by its own `config.json`, and its
+//! Node functions answer through the host the agent runs beside them (`output`, decision 0023).
+//!
 //! Idle previews are frozen and woken through the agent beside it (`lifecycle`, decision 0017): a request for
 //! a frozen app is held while it starts, and a browser is shown a waking page after two seconds.
 
@@ -20,6 +23,7 @@ mod files;
 pub mod https;
 mod images;
 pub mod lifecycle;
+mod output;
 mod preview;
 mod proxy;
 mod serve;

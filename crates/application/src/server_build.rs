@@ -110,7 +110,52 @@ pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOut
             return failed(format!("`{command}` {how}{}", tail(&outcome.output_tail)), Some(spec));
         }
     }
-    BuildOutcome { result: Ok(()), spec: Some(spec) }
+    // Read again: what the build wrote is there now.
+    match built_output(tools, &*(tools.open)(&dir), &spec) {
+        Ok(Some(output)) => BuildOutcome { result: Ok(()), spec: Some(output) },
+        Ok(None) => BuildOutcome { result: Ok(()), spec: Some(spec) },
+        Err(error) => failed(error.to_string(), Some(spec)),
+    }
+}
+
+/// What a `.vercel/output` the build left says to serve (decision 0023), in place of what the config said:
+/// the routes, static files and functions are the build's. What was already settled (the root, the
+/// variables, the commands that ran, the warnings) is kept.
+fn built_output(
+    tools: &BuildTools<'_>,
+    files: &dyn weft_ports::RepoFiles,
+    spec: &DeploySpec,
+) -> Result<Option<DeploySpec>, weft_ports::ConfigError> {
+    if spec.source == ConfigKind::BuildOutput {
+        return Ok(None);
+    }
+    let reader = tools.configs.iter().find(|source| source.kind() == ConfigKind::BuildOutput);
+    let Some(mut output) = reader.map(|reader| reader.load(files)).transpose()?.flatten() else {
+        return Ok(None);
+    };
+    let read = std::mem::take(&mut output.warnings);
+    output.build.root_directory.clone_from(&spec.build.root_directory);
+    output.build.env.clone_from(&spec.build.env);
+    output.build.install_command.clone_from(&spec.build.install_command);
+    output.build.build_command.clone_from(&spec.build.build_command);
+    if output.crons.is_empty() {
+        output.crons.clone_from(&spec.crons);
+    }
+    if output.images.is_none() {
+        output.images.clone_from(&spec.images);
+    }
+    output.warnings = spec.warnings.clone();
+    let file = spec.source.file();
+    let dropped = [
+        ("redirects", spec.redirects.len()),
+        ("rewrites", spec.rewrites.len()),
+        ("headers", spec.headers.len()),
+    ];
+    for (key, _) in dropped.into_iter().filter(|(_, count)| *count > 0) {
+        output.warn(file, key, "not applied: the routes in .vercel/output/config.json decide this build's");
+    }
+    output.warnings.extend(read);
+    Ok(Some(output))
 }
 
 fn tail(output: &str) -> String {

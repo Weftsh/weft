@@ -1,5 +1,5 @@
 use weft_adapter_config_procfile::Procfile;
-use weft_adapter_config_vercel::VercelJson;
+use weft_adapter_config_vercel::{BuildOutputApi, VercelJson};
 use weft_adapter_fakes::{FixtureSource, MemoryFiles, ScriptedRunner};
 use weft_adapter_frameworks::PackageJson;
 use weft_domain::{ConfigKind, RootDirectory};
@@ -188,4 +188,56 @@ fn fails_when_the_root_directory_is_not_in_the_repository() {
         outcome.result,
         Err("the root directory web/site is not in the repository on main".to_owned())
     );
+}
+
+#[test]
+fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
+    let config = r#"{"buildCommand": "vite build", "crons": [{"path": "/api/tick", "schedule": "0 * * * *"}],
+        "redirects": [{"source": "/a", "destination": "/b"}]}"#;
+    let source = FixtureSource::new("acme/shop", &[("vercel.json", config)]);
+    let output = r#"{"version": 3, "routes": [{"handle": "filesystem"}, {"src": "/.*", "dest": "/fn"}]}"#;
+    let opened = std::cell::Cell::new(0);
+    // The checkout, before the build and after it: the build wrote `.vercel/output`.
+    let open = |_: &Path| -> Box<dyn RepoFiles> {
+        opened.set(opened.get() + 1);
+        let mut files = vec![("vercel.json", config)];
+        if opened.get() > 1 {
+            files.extend([
+                (".vercel/output/config.json", output),
+                (".vercel/output/functions/fn.func/.vc-config.json", r#"{"runtime": "nodejs22.x"}"#),
+            ]);
+        }
+        Box::new(MemoryFiles::new(&files))
+    };
+    let configs: [&dyn ConfigSource; 2] = [&BuildOutputApi, &VercelJson];
+    let dir = TempDir::new("server-build");
+    let repo = RepoRef::parse("acme/shop").unwrap();
+    let env = BTreeMap::new();
+    let request = BuildRequest {
+        repo: &repo,
+        branch: "main",
+        commit: None,
+        workdir: dir.path(),
+        root: None,
+        timeout: Duration::from_secs(60),
+        env: &env,
+    };
+    let runner = ScriptedRunner::default();
+    let tools = BuildTools {
+        source: &source,
+        runner: &runner,
+        open: &open,
+        configs: &configs,
+        detector: &PackageJson,
+    };
+    let outcome = run_build(&request, &tools);
+    assert_eq!(outcome.result, Ok(()));
+    assert_eq!(runner.ran(), ["vite build"]);
+    let spec = outcome.spec.unwrap();
+    assert_eq!(spec.source, ConfigKind::BuildOutput);
+    assert_eq!(spec.output.unwrap().functions, ["fn"]);
+    assert_eq!(spec.build.build_command.as_deref(), Some("vite build"), "what ran is kept");
+    assert_eq!(spec.crons.len(), 1, "vercel.json's crons still run");
+    let warned: Vec<&str> = spec.warnings.iter().map(|w| w.key.as_str()).collect();
+    assert_eq!(warned, ["redirects"]);
 }

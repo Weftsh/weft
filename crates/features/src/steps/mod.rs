@@ -4,6 +4,7 @@ mod access;
 mod access_policy;
 mod agents;
 pub(crate) mod apps;
+mod build_output;
 mod builds;
 mod bypass;
 mod clouds;

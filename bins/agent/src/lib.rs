@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use weft_adapter_config_procfile::Procfile;
-use weft_adapter_config_vercel::VercelJson;
+use weft_adapter_config_vercel::{BuildOutputApi, FUNCTION_HOST, VercelJson};
 use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
 use weft_adapter_git::GitSource;
@@ -59,7 +59,10 @@ impl std::fmt::Debug for Agent {
     }
 }
 
-const CONFIGS: [&dyn ConfigSource; 2] = [&VercelJson, &Procfile];
+const CONFIGS: [&dyn ConfigSource; 3] = [&BuildOutputApi, &VercelJson, &Procfile];
+
+/// What runs a build's Node functions (decision 0023), written beside a build that has some.
+const FUNCTION_HOST_SCRIPT: &str = include_str!("function-host.mjs");
 
 impl Agent {
     pub fn new(
@@ -281,6 +284,19 @@ impl Agent {
         }
         outcome.result?;
         let spec = outcome.spec.unwrap_or_else(|| DeploySpec::empty(ConfigKind::Detected));
+        if spec.output.as_ref().is_some_and(|output| !output.functions.is_empty()) {
+            let dir = spec
+                .root()
+                .ok()
+                .flatten()
+                .map_or_else(|| workdir.clone(), |root| workdir.join(root.as_str()));
+            let host = dir.join(FUNCTION_HOST);
+            let written = host
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(&host, FUNCTION_HOST_SCRIPT));
+            written.map_err(|e| format!("built, but could not write the function host: {e}"))?;
+        }
         let saved = serde_json::to_vec_pretty(&spec).map_err(|e| e.to_string()).and_then(|json| {
             std::fs::write(builds.join(format!("{revision}.deploy.json")), json).map_err(|e| e.to_string())
         });

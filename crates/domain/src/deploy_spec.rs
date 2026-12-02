@@ -179,6 +179,9 @@ pub struct DeploySpec {
     pub images: Option<ImageSettings>,
     pub branches: BranchRules,
     pub warnings: Vec<ConfigWarning>,
+    /// What a build's `.vercel/output` says to serve, when it made one (decision 0023): its routes decide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<crate::build_output::BuildOutput>,
 }
 
 impl DeploySpec {
@@ -197,6 +200,7 @@ impl DeploySpec {
             images: None,
             branches: BranchRules { deployments_enabled: true, ..BranchRules::default() },
             warnings: Vec::new(),
+            output: None,
         }
     }
 

@@ -1,5 +1,6 @@
 //! One request: which build, then the build's own routes (redirects, the filesystem, rewrites, headers),
-//! then a file, or the app that serves the build.
+//! then a file, or the app that serves the build. A build that left `.vercel/output` is routed by its own
+//! `config.json` instead (`output`).
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -16,14 +17,16 @@ use crate::files::{self, Site};
 use crate::https::Secure;
 use crate::images;
 use crate::lifecycle::Admission;
+use crate::output;
 use crate::preview;
 use crate::proxy::{self, plain as text};
-use crate::state::RouterState;
+use crate::state::{Compiled, RouterState};
 use crate::waking;
 
 pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Request) -> Response {
-    let (method, uri, headers) = (request.method().clone(), request.uri().clone(), request.headers().clone());
-    let host = headers
+    let (method, uri) = (request.method().clone(), request.uri().clone());
+    let host = request
+        .headers()
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
         .map(|h| h.split(':').next().unwrap_or(h).to_ascii_lowercase())
@@ -34,7 +37,7 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
     let Some(route) = state.route_for(&host) else {
         return text(StatusCode::NOT_FOUND, &format!("No app is deployed at {host}."));
     };
-    let set_cookies = match preview::gate(&state, &route, &method, &uri, &headers) {
+    let set_cookies = match preview::gate(&state, &route, &method, &uri, request.headers()) {
         Ok(cookies) => cookies,
         Err(answered) => return answered,
     };
@@ -53,8 +56,28 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
     }
     let site = state.site(&route, &compiled.spec);
     if let Some(settings) = compiled.spec.images.as_ref().filter(|_| uri.path() == images::IMAGE_PATH) {
-        return images::answer(&state, &route, settings, site.as_ref(), &uri, &headers).await;
+        return images::answer(&state, &route, settings, site.as_ref(), &uri, request.headers()).await;
     }
+    let secure = request.extensions().get::<Secure>().is_some();
+    let target = Target { state: &state, route: &route, site: site.as_ref(), app, host: &host, secure };
+    let (mut response, headers) = match &compiled.output {
+        Some(routes) => output::answer(&target, routes, request).await,
+        None => routed(&target, &compiled, request).await,
+    };
+    finish(&mut response, headers, set_cookies);
+    if method == Method::HEAD {
+        *response.body_mut() = Body::empty();
+    }
+    response
+}
+
+/// A build routed by its `vercel.json`: the response, and the headers its rules add.
+async fn routed(
+    target: &Target<'_>,
+    compiled: &Compiled,
+    request: Request,
+) -> (Response, Vec<(String, String)>) {
+    let (uri, headers) = (request.uri().clone(), request.headers().clone());
     let request_headers: Vec<(String, String)> = headers
         .iter()
         .filter_map(|(k, v)| v.to_str().ok().map(|v| (k.as_str().to_owned(), v.to_owned())))
@@ -63,17 +86,15 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
     let query = parse_pairs(uri.query().unwrap_or(""), '&');
     let route_request = RouteRequest {
         path: uri.path(),
-        host: &host,
+        host: target.host,
         headers: &request_headers,
         cookies: &cookies,
         query: &query,
     };
-    let resolution = compiled
-        .table
-        .resolve(&route_request, |path| site.as_ref().is_some_and(|site| site.resolve(path).is_some()));
-    let secure = request.extensions().get::<Secure>().is_some();
-    let target = Target { state: &state, route: &route, site: site.as_ref(), app, host: &host, secure };
-    let mut response = match resolution.outcome {
+    let site = target.site;
+    let resolution =
+        compiled.table.resolve(&route_request, |path| site.is_some_and(|site| site.resolve(path).is_some()));
+    let response = match resolution.outcome {
         RouteOutcome::Redirect { location, status } => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::PERMANENT_REDIRECT);
             (status, [(header::LOCATION, location)]).into_response()
@@ -92,11 +113,7 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
         }
         RouteOutcome::Serve => target.respond(uri.path(), uri.query(), request).await,
     };
-    finish(&mut response, resolution.headers, set_cookies);
-    if method == Method::HEAD {
-        *response.body_mut() = Body::empty();
-    }
-    response
+    (response, resolution.headers)
 }
 
 /// The deploy's headers for this path, and the cookies the router sets, on whatever answered.
@@ -114,13 +131,13 @@ fn finish(response: &mut Response, headers: Vec<(String, String)>, set_cookies: 
 }
 
 /// What answers a request once the routes have had their say.
-struct Target<'a> {
+pub(crate) struct Target<'a> {
     state: &'a RouterState,
     route: &'a HostRoute,
     /// The build's files; none for an app without an output directory, whose checkout is its source.
-    site: Option<&'a Site>,
-    app: bool,
-    host: &'a str,
+    pub(crate) site: Option<&'a Site>,
+    pub(crate) app: bool,
+    pub(crate) host: &'a str,
     /// Whether the visitor came over HTTPS.
     secure: bool,
 }
@@ -137,6 +154,11 @@ impl Target<'_> {
         if !self.app {
             return not_found(self.site).await;
         }
+        self.to_app(path, query, request).await
+    }
+
+    /// The app, with `path` and `query`.
+    pub(crate) async fn to_app(&self, path: &str, query: Option<&str>, request: Request) -> Response {
         // A frozen app is woken first; the guard keeps it from being frozen until its answer has gone back.
         let in_flight = match &self.state.lifecycle {
             None => None,
@@ -217,7 +239,7 @@ fn wants_a_page(request: &Request) -> bool {
 }
 
 /// The build's own `404.html` (with status 404), or a plain 404.
-async fn not_found(site: Option<&Site>) -> Response {
+pub(crate) async fn not_found(site: Option<&Site>) -> Response {
     let page = match site {
         Some(site) => tokio::fs::read(site.root.join("404.html")).await.ok(),
         None => None,
@@ -268,3 +290,7 @@ mod tls_tests;
 #[cfg(test)]
 #[path = "serve_share_tests.rs"]
 mod share_tests;
+
+#[cfg(test)]
+#[path = "serve_output_tests.rs"]
+mod output_tests;

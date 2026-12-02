@@ -9,6 +9,12 @@ pub trait RepoFiles {
 
     /// Whether `path` is an existing file or directory.
     fn exists(&self, path: &str) -> bool;
+
+    /// The names of what is directly in the directory `dir`, sorted; empty for a directory that is not there.
+    /// Only what reads a build's output needs it.
+    fn list(&self, _dir: &str) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

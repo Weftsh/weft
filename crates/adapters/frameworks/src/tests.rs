@@ -85,20 +85,23 @@ fn serves_sveltekit_the_way_its_adapter_builds_it() {
 }
 
 #[test]
-fn names_a_sveltekit_adapter_built_for_vercel_alone() {
-    let package = r#"{"devDependencies":{"@sveltejs/kit":"2","@sveltejs/adapter-vercel":"5"}}"#;
-    let preset = detect(&[("package.json", package)]);
-    let keys: Vec<&str> = preset.warnings.iter().map(|w| w.key.as_str()).collect();
-    assert_eq!(keys, ["@sveltejs/adapter-vercel"]);
-    assert!(preset.warnings[0].message.contains("@sveltejs/adapter-node"));
+fn builds_the_vercel_adapters_into_their_build_output() {
+    let kit = r#"{"devDependencies":{"@sveltejs/kit":"2","@sveltejs/adapter-vercel":"5"}}"#;
+    let astro = r#"{"dependencies":{"astro":"5","@astrojs/vercel":"8"}}"#;
+    for package in [kit, astro] {
+        let preset = detect(&[("package.json", package)]);
+        assert_eq!(output(&preset), Some(".vercel/output/static"));
+        assert!(preset.warnings.is_empty(), "{:?}", preset.warnings);
+    }
 }
 
 #[test]
-fn names_astros_vercel_adapter_and_still_serves_its_files() {
-    let package = r#"{"dependencies":{"astro":"5","@astrojs/vercel":"8"}}"#;
+fn names_sveltekits_adapter_auto_with_what_to_use_instead() {
+    let package = r#"{"devDependencies":{"@sveltejs/kit":"2","@sveltejs/adapter-auto":"3"}}"#;
     let preset = detect(&[("package.json", package)]);
-    assert_eq!(output(&preset), Some("dist"));
-    assert_eq!(preset.warnings[0].key, "@astrojs/vercel");
+    let keys: Vec<&str> = preset.warnings.iter().map(|w| w.key.as_str()).collect();
+    assert_eq!(keys, ["@sveltejs/adapter-auto"]);
+    assert!(preset.warnings[0].message.contains("@sveltejs/adapter-vercel"));
 }
 
 #[test]

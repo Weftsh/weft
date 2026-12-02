@@ -23,8 +23,9 @@ detected, and how does what it finds combine with a config file?
 - The config file always wins. The preset fills only the settings it left unset. A Procfile keeps its
   processes and an `outputDirectory` stays as written; a Procfile still gets its install and build from
   `package.json`, as Heroku's Node buildpack does.
-- A framework set up for another host (SvelteKit's `adapter-auto` or `adapter-vercel`, Astro's
-  `@astrojs/vercel`) is a warning on the deploy that says which adapter to use instead.
+- A framework set up for a host Weft is not (SvelteKit's `adapter-auto`) is a warning on the deploy that
+  says which adapter to use instead. The Vercel adapters (SvelteKit's `adapter-vercel`, Astro's
+  `@astrojs/vercel`) build into `.vercel/output`, which Weft serves (decision 0023).
 
 ## Why
 
@@ -37,5 +38,5 @@ detected, and how does what it finds combine with a config file?
 ## What this leaves for later
 
 - Deploying from `.vercel/output` (the Build Output API), which the Vercel adapters of SvelteKit, Astro and
-  Nuxt produce: until then they are told to switch adapters.
+  Nuxt produce: done in decision 0023.
 - Next.js through an OpenNext-style adapter (image optimisation, ISR); today it runs with `next start`.

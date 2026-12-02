@@ -29,6 +29,18 @@ impl RepoFiles for FsRepo {
     fn exists(&self, path: &str) -> bool {
         self.inside(path).is_some_and(|p| p.exists())
     }
+
+    fn list(&self, dir: &str) -> Vec<String> {
+        let Some(dir) = self.inside(dir) else { return Vec::new() };
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect();
+        names.sort();
+        names
+    }
 }
 
 #[cfg(test)]
@@ -46,6 +58,8 @@ mod tests {
         assert_eq!(repo.read("vercel.json"), Some(b"{}".to_vec()));
         assert!(repo.exists(".vercel/output") && !repo.exists("missing"));
         assert_eq!(repo.read(".vercel/output"), None, "a directory is not a file");
+        assert_eq!(repo.list(".vercel"), ["output"]);
+        assert!(repo.list("../etc").is_empty(), "nothing outside the checkout");
         assert_eq!(repo.read("../etc/passwd"), None);
         assert_eq!(repo.read("/etc/passwd"), None);
     }

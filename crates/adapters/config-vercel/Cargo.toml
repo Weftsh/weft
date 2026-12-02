@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-config-vercel"
-description = "ConfigSource for vercel.json: honoured key by key, every key it does not apply listed as a warning"
+description = "ConfigSource for vercel.json, honoured key by key, and for the Build Output API v3 a build leaves in .vercel/output (routes, static files, Node functions): every key not applied listed as a warning"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

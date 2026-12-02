@@ -117,6 +117,12 @@ Vercel's Root Directory does: `weft projects create site --repo acme/monorepo --
 (`weft projects update` changes it for the next deploy). Its config is read, its commands run and what it
 serves is found there.
 
+A build that leaves `.vercel/output` (Vercel's Build Output API v3, which SvelteKit's `adapter-vercel`, Astro's
+`@astrojs/vercel` and Nuxt's Vercel preset write) is served from it, as Vercel would (decision 0023): its
+`config.json` routes decide between its static files, a redirect, and its Node functions, which run in one
+host process per deployment that the agent writes beside the build and freezes and wakes like any app. Edge
+functions, prerender caching and route conditions are named on the deploy as not run yet.
+
 A `vercel.json` with `images` gets Vercel's image optimisation from the router (decision 0022):
 `/_vercel/image?url=/photo.png&w=640&q=75` answers the deployment's own image resized to one of its `sizes`, in
 WebP for browsers that take it, kept so each is made once.

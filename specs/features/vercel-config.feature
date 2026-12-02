@@ -103,9 +103,3 @@ Feature: Vercel config compatibility
     When Weft reads its deploy configuration
     Then the configuration comes from vercel.json
     And there is a warning about the Procfile saying "vercel.json takes precedence"
-
-  @pending
-  Scenario: A SvelteKit app built with its Vercel adapter deploys from .vercel/output
-    Given a SvelteKit repository built with @sveltejs/adapter-vercel
-    When it is deployed
-    Then it serves from .vercel/output

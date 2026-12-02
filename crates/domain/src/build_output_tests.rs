@@ -1,0 +1,205 @@
+use super::*;
+
+fn route(src: &str, dest: Option<&str>) -> OutputRoute {
+    OutputRoute::Route(RouteEntry {
+        src: src.to_owned(),
+        dest: dest.map(str::to_owned),
+        ..RouteEntry::default()
+    })
+}
+
+/// What SvelteKit's Vercel adapter writes: immutable assets cached, files first, everything else to `fn`.
+fn sveltekit() -> OutputRoutes {
+    let output = BuildOutput {
+        routes: vec![
+            OutputRoute::Route(RouteEntry {
+                src: "/_app/immutable/.+".to_owned(),
+                headers: vec![("cache-control".to_owned(), "public, immutable, max-age=31536000".to_owned())],
+                ..RouteEntry::default()
+            }),
+            OutputRoute::Phase("filesystem".to_owned()),
+            route("^/?(?:/__data.json)?$", Some("/")),
+            route("/.*", Some("/fn")),
+        ],
+        functions: vec!["fn".to_owned()],
+        overrides: Vec::new(),
+    };
+    let (compiled, skipped) = output.compile();
+    assert!(skipped.is_empty(), "{skipped:?}");
+    compiled
+}
+
+fn files(path: &str) -> bool {
+    ["/_app/immutable/start.js", "/index.html", "/robots.txt"].contains(&path)
+}
+
+#[test]
+fn serves_files_first_and_sends_the_rest_to_the_function() {
+    let routes = sveltekit();
+    let asset = routes.resolve("GET", "/_app/immutable/start.js", files);
+    assert_eq!(asset.outcome, OutputOutcome::Static("/_app/immutable/start.js".to_owned()));
+    assert_eq!(asset.headers[0].1, "public, immutable, max-age=31536000");
+    assert_eq!(
+        routes.resolve("GET", "/robots.txt", files).outcome,
+        OutputOutcome::Static("/robots.txt".to_owned())
+    );
+    assert_eq!(routes.resolve("GET", "/about", files).outcome, OutputOutcome::Function("fn".to_owned()));
+    assert_eq!(routes.resolve("POST", "/api/login", files).outcome, OutputOutcome::Function("fn".to_owned()));
+    assert_eq!(routes.resolve("GET", "/", files).outcome, OutputOutcome::Static("/index.html".to_owned()));
+}
+
+#[test]
+fn redirects_and_fills_in_what_the_source_captured() {
+    let output = BuildOutput {
+        routes: vec![
+            OutputRoute::Route(RouteEntry {
+                src: "^/old/(?<slug>[^/]+)$".to_owned(),
+                status: Some(308),
+                headers: vec![("Location".to_owned(), "/new/$slug".to_owned())],
+                ..RouteEntry::default()
+            }),
+            route("^/blog/([^/]+)$", Some("/posts/$1.html")),
+        ],
+        functions: Vec::new(),
+        overrides: Vec::new(),
+    };
+    let (routes, _) = output.compile();
+    let moved = routes.resolve("GET", "/old/hello", |_| false).outcome;
+    assert_eq!(moved, OutputOutcome::Redirect { location: "/new/hello".to_owned(), status: 308 });
+    let post = routes.resolve("GET", "/blog/first", |p| p == "/posts/first.html").outcome;
+    assert_eq!(post, OutputOutcome::Static("/posts/first.html".to_owned()));
+    assert_eq!(routes.resolve("GET", "/nothing", |_| false).outcome, OutputOutcome::NotFound);
+}
+
+#[test]
+fn leaves_out_a_source_it_cannot_read_and_says_so() {
+    let output =
+        BuildOutput { routes: vec![route("(?<=x)y", None), route("/ok", None)], ..BuildOutput::default() };
+    let (_, skipped) = output.compile();
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+}
+
+#[test]
+fn serves_a_prerendered_page_at_the_path_its_override_names() {
+    let output = BuildOutput {
+        routes: vec![OutputRoute::Phase("filesystem".to_owned()), route("/.*", Some("/fn"))],
+        functions: vec!["fn".to_owned()],
+        overrides: vec![FileOverride {
+            file: "about.html".to_owned(),
+            path: Some("about".to_owned()),
+            content_type: Some("text/html; charset=utf-8".to_owned()),
+        }],
+    };
+    let (routes, _) = output.compile();
+    let files = |p: &str| p == "/about.html";
+    let about = routes.resolve("GET", "/about", files).outcome;
+    assert_eq!(about, OutputOutcome::Static("/about.html".to_owned()));
+    assert_eq!(routes.content_type("/about.html"), Some("text/html; charset=utf-8"));
+    let moved = routes.resolve("GET", "/about.html", files).outcome;
+    assert_eq!(moved, OutputOutcome::Function("fn".to_owned()), "a moved file is not served at its own path");
+}
+
+#[test]
+fn adds_the_hit_phase_headers_only_to_files() {
+    let output = BuildOutput {
+        routes: vec![
+            OutputRoute::Phase("filesystem".to_owned()),
+            route("/api/.*", Some("/fn")),
+            OutputRoute::Phase("hit".to_owned()),
+            OutputRoute::Route(RouteEntry {
+                src: "/.*".to_owned(),
+                headers: vec![("x-hit".to_owned(), "yes".to_owned())],
+                continue_after: true,
+                ..RouteEntry::default()
+            }),
+            OutputRoute::Phase("error".to_owned()),
+            OutputRoute::Route(RouteEntry {
+                src: "/.*".to_owned(),
+                status: Some(500),
+                ..RouteEntry::default()
+            }),
+        ],
+        functions: vec!["fn".to_owned()],
+        overrides: Vec::new(),
+    };
+    let (routes, _) = output.compile();
+    let file = routes.resolve("GET", "/logo.svg", |p| p == "/logo.svg");
+    assert_eq!(file.headers, [("x-hit".to_owned(), "yes".to_owned())]);
+    let api = routes.resolve("GET", "/api/me", |_| false);
+    assert_eq!((api.outcome, api.headers.len()), (OutputOutcome::Function("fn".to_owned()), 0));
+    let missing = routes.resolve("GET", "/nothing", |_| false).outcome;
+    assert_eq!(missing, OutputOutcome::NotFound, "error routes are not followed yet");
+}
+
+#[test]
+fn a_route_that_does_not_continue_ends_its_phase_only() {
+    let output = BuildOutput {
+        routes: vec![
+            route("/a", Some("/b")),
+            route("/b", Some("/c")),
+            OutputRoute::Phase("filesystem".to_owned()),
+            route("/b", Some("/d")),
+        ],
+        ..BuildOutput::default()
+    };
+    let (routes, _) = output.compile();
+    let outcome = routes.resolve("GET", "/a", |p| p == "/d").outcome;
+    assert_eq!(outcome, OutputOutcome::Static("/d".to_owned()));
+}
+
+/// The routes `@sveltejs/adapter-vercel` 5 wrote for a real app: prerendered `/` and `/about`, one server
+/// route, one endpoint, and its catch-all, all one function linked under several names.
+fn real_sveltekit() -> OutputRoutes {
+    let output = BuildOutput {
+        routes: vec![
+            route("/about", Some("/about/")),
+            OutputRoute::Route(RouteEntry {
+                src: "/about/".to_owned(),
+                status: Some(308),
+                headers: vec![("Location".to_owned(), "/about".to_owned())],
+                ..RouteEntry::default()
+            }),
+            OutputRoute::Route(RouteEntry {
+                src: "/_app/immutable/.+".to_owned(),
+                headers: vec![("cache-control".to_owned(), "public, immutable, max-age=31536000".to_owned())],
+                ..RouteEntry::default()
+            }),
+            OutputRoute::Phase("filesystem".to_owned()),
+            route("^/api/hello/?(?:/__data.json)?$", Some("/api/hello")),
+            route("^/blog/([^/]+?)/?(?:/__data.json)?$", Some("/blog/[slug]")),
+            route("/.*", Some("/![-]/catchall")),
+        ],
+        functions: [
+            "![-]/catchall",
+            "api/hello",
+            "api/hello/__data.json",
+            "blog/[slug]",
+            "blog/[slug]/__data.json",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+        overrides: [("index.html", ""), ("about.html", "about")]
+            .map(|(file, path)| FileOverride {
+                file: file.to_owned(),
+                path: Some(path.to_owned()),
+                content_type: None,
+            })
+            .to_vec(),
+    };
+    let (routes, skipped) = output.compile();
+    assert!(skipped.is_empty(), "{skipped:?}");
+    routes
+}
+
+#[test]
+fn routes_a_real_sveltekit_build_as_vercel_does() {
+    let routes = real_sveltekit();
+    let files = |p: &str| ["/index.html", "/about.html", "/_app/immutable/start.js"].contains(&p);
+    let at = |path: &str| routes.resolve("GET", path, files).outcome;
+    assert_eq!(at("/"), OutputOutcome::Static("/index.html".to_owned()));
+    assert_eq!(at("/about"), OutputOutcome::Static("/about.html".to_owned()));
+    assert_eq!(at("/about/"), OutputOutcome::Redirect { location: "/about".to_owned(), status: 308 });
+    assert_eq!(at("/blog/hello"), OutputOutcome::Function("blog/[slug]".to_owned()));
+    assert_eq!(at("/api/hello"), OutputOutcome::Function("api/hello".to_owned()));
+    assert_eq!(at("/no/such/page"), OutputOutcome::Function("![-]/catchall".to_owned()));
+}

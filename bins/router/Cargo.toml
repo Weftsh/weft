@@ -1,6 +1,6 @@
 [package]
 name = "weft-router"
-description = "The edge on each customer server: maps hostnames to builds and serves their files, or passes requests to the app, with the deploy's own redirects, rewrites and headers; serves HTTPS with certificates it gets over ACME, and freezes idle apps and holds requests while they wake"
+description = "The edge on each customer server: maps hostnames to builds and serves their files, or passes requests to the app, with the deploy's own redirects, rewrites and headers, or a build output's own routes to its files and functions; serves HTTPS with certificates it gets over ACME, and freezes idle apps and holds requests while they wake"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -4,6 +4,7 @@
 //! documents it; keys Weft does not apply become warnings that name them, and the deploy continues. A key
 //! that is present but malformed stops the deploy with the key's path, as Vercel's validation would.
 
+mod build_output;
 mod json;
 mod routes;
 mod settings;
@@ -12,6 +13,7 @@ use serde_json::Value;
 use weft_domain::{ConfigKind, DeploySpec};
 use weft_ports::{ConfigError, ConfigSource, RepoFiles};
 
+pub use crate::build_output::{BuildOutputApi, FUNCTION_HOST};
 use crate::json::{FILE, boolean, invalid, string};
 
 /// The `vercel.json` adapter.
