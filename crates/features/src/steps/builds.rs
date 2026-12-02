@@ -14,9 +14,15 @@ use weft_testkit::TempDir;
 use super::projects::weft;
 use crate::world::{AGENT_TOKEN, TOKEN, Weft};
 
-#[given(regex = r#"^the repository (\S+) builds with "(.+)"$"#)]
+#[given(regex = r#"^the repository (\S+) builds with "([^"]+)"$"#)]
 fn the_repository_builds_with(world: &mut Weft, repo: String, command: String) {
     let config = serde_json::json!({ "buildCommand": command }).to_string();
+    world.repository = Some((repo, vec![("vercel.json".to_owned(), config)]));
+}
+
+#[given(regex = r#"^the repository (\S+) builds with "([^"]+)" into "([^"]+)"$"#)]
+fn the_repository_builds_into(world: &mut Weft, repo: String, command: String, output: String) {
+    let config = serde_json::json!({ "buildCommand": command, "outputDirectory": output }).to_string();
     world.repository = Some((repo, vec![("vercel.json".to_owned(), config)]));
 }
 
@@ -60,6 +66,8 @@ async fn the_build_has(world: &mut Weft, file: String) {
     let data = world.agent_data.as_ref().unwrap().path();
     let path = data.join("builds").join(project.id.as_str()).join(latest.id.as_str()).join(&file);
     assert!(path.is_file(), "{} is missing", path.display());
+    let spec = data.join("builds").join(project.id.as_str()).join(format!("{}.deploy.json", latest.id));
+    assert!(spec.is_file(), "the deploy spec the router reads is missing: {}", spec.display());
 }
 
 #[then(expr = "the server reported {string}")]
@@ -86,4 +94,34 @@ async fn nothing_in_production(world: &mut Weft) {
 #[then("it had nothing to do")]
 fn it_had_nothing_to_do(world: &mut Weft) {
     assert_eq!(world.done, Some(None));
+}
+
+/// One request through the router on the connected server, as a browser would send it.
+async fn through_the_router(world: &Weft, host_and_path: &str) -> (u16, String) {
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    let (host, path) =
+        host_and_path.split_once('/').map_or((host_and_path, "/".to_owned()), |(h, p)| (h, format!("/{p}")));
+    let data = world.agent_data.as_ref().expect("no server is connected").path();
+    let app = weft_router::router(std::sync::Arc::new(weft_router::RouterState::new(data)));
+    let request = axum::http::Request::builder()
+        .uri(path)
+        .header("host", host)
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    let status = response.status().as_u16();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (status, String::from_utf8_lossy(&body).trim().to_owned())
+}
+
+#[then(expr = "the router on that server answers {string} with {string}")]
+async fn the_router_answers(world: &mut Weft, url: String, body: String) {
+    assert_eq!(through_the_router(world, &url).await, (200, body));
+}
+
+#[then(expr = "the router on that server asks for sign-in at {string}")]
+async fn the_router_asks_for_sign_in(world: &mut Weft, url: String) {
+    assert_eq!(through_the_router(world, &url).await.0, 401);
 }

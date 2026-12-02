@@ -15,6 +15,14 @@ Feature: Builds on your servers
     And the build on the server has "dist/index.html"
     And production serves the latest deployment
 
+  Scenario: A ready build is served at its production URL, and its preview needs sign-in
+    Given the repository acme/shop builds with "mkdir -p dist && echo '<h1>Hello from Weft</h1>' > dist/index.html" into "dist"
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the router on that server answers "shop.weft.test/" with "<h1>Hello from Weft</h1>"
+    And the router on that server asks for sign-in at "main--shop.preview.test/"
+
   Scenario: A failing build says why and production stays as it was
     Given the repository acme/shop builds with "echo 'Error: DATABASE_URL is not set' >&2; exit 1"
     And a server is connected

@@ -1,0 +1,28 @@
+[package]
+name = "weft-router"
+description = "The edge on each customer server: maps hostnames to builds and serves them with the deploy's own redirects, rewrites and headers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+weft-contracts.workspace = true
+weft-domain.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+tower.workspace = true
+weft-testkit.workspace = true
+
+[lints]
+workspace = true

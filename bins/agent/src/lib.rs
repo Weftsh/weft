@@ -1,6 +1,8 @@
 //! The agent: claims jobs from the control plane and runs them on this server.
 //!
-//! One job at a time. While a build runs, a side thread renews its lease well before it runs out; if the
+//! One job at a time. A successful build leaves its checkout in `<data>/builds/<project>/<revision>/` and the
+//! host-neutral `DeploySpec` it followed in `<revision>.deploy.json` beside it (outside what is served), which
+//! is all the router reads. While a build runs, a side thread renews its lease well before it runs out; if the
 //! control plane says the lease is gone (another server took the job over), the result is not reported,
 //! since the control plane would refuse it (`specs/tla/JobLease.tla`).
 
@@ -18,7 +20,7 @@ use weft_adapter_git::GitSource;
 use weft_adapter_process::ShellRunner;
 use weft_application::{BuildRequest, BuildTools, run_build};
 use weft_contracts::{ApiError, AssignedJob, ErrorCode, Work};
-use weft_domain::RepoRef;
+use weft_domain::{ConfigKind, DeploySpec, RepoRef};
 use weft_ports::{CommandRunner, ConfigSource, RepoFiles, Source};
 
 use crate::client::Client;
@@ -64,8 +66,9 @@ impl Agent {
         Self::new(config, source, Box::new(ShellRunner))
     }
 
-    /// Claims one job and runs it. `None` when there was nothing to do.
+    /// Refreshes the routes, then claims one job and runs it. `None` when there was nothing to do.
     pub fn run_once(&self) -> Result<Option<Done>, ApiError> {
+        self.refresh_routes()?;
         let Some(job) = self.client.claim()? else { return Ok(None) };
         let lost = AtomicBool::new(false);
         let finished = AtomicBool::new(false);
@@ -79,7 +82,11 @@ impl Agent {
             return Ok(Some(Done { job: job.id, outcome, reported: false }));
         }
         match self.client.report(&job.id, &outcome) {
-            Ok(()) => Ok(Some(Done { job: job.id, outcome, reported: true })),
+            Ok(()) => {
+                // A ready build may have gone live: tell the router now rather than on the next turn.
+                self.refresh_routes()?;
+                Ok(Some(Done { job: job.id, outcome, reported: true }))
+            }
             Err(error) if error.code == ErrorCode::Conflict => {
                 Ok(Some(Done { job: job.id, outcome, reported: false }))
             }
@@ -101,10 +108,25 @@ impl Agent {
         }
     }
 
+    /// Writes the control plane's routing table to `<data>/routes.json` for the router, atomically, so the
+    /// router never reads half a file. If the control plane cannot be reached, the last table stays, and the
+    /// router keeps serving it.
+    pub fn refresh_routes(&self) -> Result<(), ApiError> {
+        let table = self.client.routes()?;
+        let written = std::fs::create_dir_all(&self.config.data_dir).and_then(|()| {
+            let json = serde_json::to_vec_pretty(&table).map_err(std::io::Error::other)?;
+            let temp = self.config.data_dir.join(".routes.json.tmp");
+            std::fs::write(&temp, json)?;
+            std::fs::rename(&temp, self.config.data_dir.join("routes.json"))
+        });
+        written.map_err(|e| ApiError::new(ErrorCode::Internal, format!("cannot write routes.json: {e}")))
+    }
+
     fn work(&self, job: &AssignedJob) -> Result<(), String> {
         let Work::Build { project, revision, repo, branch, commit } = &job.work;
         let repo = RepoRef::parse(repo).map_err(|e| e.to_string())?;
-        let workdir = self.config.data_dir.join("builds").join(project).join(revision);
+        let builds = self.config.data_dir.join("builds").join(project);
+        let workdir = builds.join(revision);
         fresh(&workdir).map_err(|e| format!("cannot prepare {}: {e}", workdir.display()))?;
         let open = |dir: &Path| -> Box<dyn RepoFiles> { Box::new(FsRepo::new(dir)) };
         let tools =
@@ -116,7 +138,13 @@ impl Agent {
             workdir: &workdir,
             timeout: self.config.build_timeout,
         };
-        run_build(&request, &tools).result
+        let outcome = run_build(&request, &tools);
+        outcome.result?;
+        let spec = outcome.spec.unwrap_or_else(|| DeploySpec::empty(ConfigKind::Detected));
+        let saved = serde_json::to_vec_pretty(&spec).map_err(|e| e.to_string()).and_then(|json| {
+            std::fs::write(builds.join(format!("{revision}.deploy.json")), json).map_err(|e| e.to_string())
+        });
+        saved.map_err(|e| format!("built, but could not save its deploy spec: {e}"))
     }
 
     /// Renews the lease every third of its length until the work is done, or the lease is lost.

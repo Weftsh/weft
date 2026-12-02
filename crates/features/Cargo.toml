@@ -27,7 +27,10 @@ weft-contracts.workspace = true
 weft-control-plane.workspace = true
 weft-domain.workspace = true
 weft-ports.workspace = true
+weft-router.workspace = true
 weft-testkit.workspace = true
+http-body-util.workspace = true
+tower.workspace = true
 
 [lints]
 workspace = true

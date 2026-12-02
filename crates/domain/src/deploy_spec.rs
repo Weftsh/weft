@@ -7,8 +7,10 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+
 /// Which configuration a spec was read from, in precedence order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum ConfigKind {
     /// `.vercel/output`, produced by a build: it decides what is served.
     BuildOutput,
@@ -33,7 +35,7 @@ impl ConfigKind {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildSettings {
     pub install_command: Option<String>,
     pub build_command: Option<String>,
@@ -46,7 +48,7 @@ pub struct BuildSettings {
     pub env: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ServiceKind {
     /// Receives HTTP traffic.
     Web,
@@ -55,7 +57,7 @@ pub enum ServiceKind {
 }
 
 /// A long-running process of the project.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Service {
     pub name: String,
     pub command: String,
@@ -63,7 +65,7 @@ pub struct Service {
 }
 
 /// A condition on a route, matched against the request (`has` and `missing` in `vercel.json`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RouteCondition {
     /// `header`, `cookie`, `host` or `query`.
     pub field: String,
@@ -71,7 +73,7 @@ pub struct RouteCondition {
     pub value: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Conditions {
     pub has: Vec<RouteCondition>,
     pub missing: Vec<RouteCondition>,
@@ -79,7 +81,7 @@ pub struct Conditions {
 
 /// Serve `destination` for requests matching `source`; the URL in the browser does not change. Rewrites
 /// apply after the filesystem: a file that exists is served as it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rewrite {
     pub source: String,
     pub destination: String,
@@ -88,7 +90,7 @@ pub struct Rewrite {
 
 /// Send the browser to `destination` with `status` (301, 302, 303, 307 or 308). Redirects apply before the
 /// filesystem and before rewrites.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Redirect {
     pub source: String,
     pub destination: String,
@@ -96,7 +98,7 @@ pub struct Redirect {
     pub when: Conditions,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeaderRule {
     pub source: String,
     pub headers: Vec<(String, String)>,
@@ -104,20 +106,20 @@ pub struct HeaderRule {
 }
 
 /// A schedule that calls `path` with an HTTP GET, as Vercel's crons do.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cron {
     pub path: String,
     pub schedule: String,
 }
 
 /// Settings for the functions whose files match `pattern`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FunctionRule {
     pub pattern: String,
     pub timeout: Option<Duration>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageSettings {
     pub sizes: Vec<u32>,
     pub formats: Vec<String>,
@@ -126,7 +128,7 @@ pub struct ImageSettings {
     pub minimum_cache_ttl: Option<Duration>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UrlStyle {
     /// Serve `/about` for `/about.html`, and redirect the `.html` form.
     pub clean_urls: bool,
@@ -135,7 +137,7 @@ pub struct UrlStyle {
 }
 
 /// Which branches deploy.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BranchRules {
     /// Exits 0 to skip a build, as `ignoreCommand` does.
     pub ignore_command: Option<String>,
@@ -146,7 +148,7 @@ pub struct BranchRules {
 }
 
 /// Something in the config that Weft did not apply. The deploy continues and its summary lists these.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfigWarning {
     /// The file it came from: `vercel.json`.
     pub file: String,
@@ -155,7 +157,7 @@ pub struct ConfigWarning {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeploySpec {
     pub source: ConfigKind,
     pub build: BuildSettings,
@@ -238,6 +240,21 @@ mod tests {
         assert!(glob_matches("feature/**", "feature/a/b"));
         assert!(glob_matches("*-preview", "docs-preview"));
         assert!(!glob_matches("release-*", "main"));
+    }
+
+    #[test]
+    fn survives_a_round_trip_through_json_for_the_router() {
+        let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+        spec.redirects.push(Redirect {
+            source: "/a/:b".into(),
+            destination: "/c/:b".into(),
+            status: 308,
+            when: Conditions::default(),
+        });
+        spec.functions.push(FunctionRule { pattern: "api/*".into(), timeout: Some(Duration::from_secs(30)) });
+        spec.warn("vercel.json", "regions", "ignored");
+        let json = serde_json::to_string(&spec).unwrap();
+        assert_eq!(serde_json::from_str::<DeploySpec>(&json).unwrap(), spec);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use weft_contracts::{AgentHello, ApiError, AssignedJob, Claimed, ErrorCode, Report};
+use weft_contracts::{AgentHello, ApiError, AssignedJob, Claimed, ErrorCode, Report, RoutingTable};
 
 pub(crate) struct Client {
     base: String,
@@ -44,19 +44,30 @@ impl Client {
         Ok(())
     }
 
+    pub(crate) fn routes(&self) -> Result<RoutingTable, ApiError> {
+        let url = format!("{}/v1/agent/routes", self.base);
+        self.read(self.agent.get(&url).header("Authorization", &self.bearer()).call())
+    }
+
+    fn bearer(&self) -> String {
+        format!("Bearer {}", self.token)
+    }
+
     fn post<B: Serialize, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, ApiError> {
         let url = format!("{}{path}", self.base);
-        let mut response = self
-            .agent
-            .post(&url)
-            .header("Authorization", &format!("Bearer {}", self.token))
-            .send_json(body)
-            .map_err(|e| {
-                ApiError::new(
-                    ErrorCode::Unavailable,
-                    format!("cannot reach the control plane at {}: {e}", self.base),
-                )
-            })?;
+        self.read(self.agent.post(&url).header("Authorization", &self.bearer()).send_json(body))
+    }
+
+    fn read<T: DeserializeOwned>(
+        &self,
+        response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<T, ApiError> {
+        let mut response = response.map_err(|e| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                format!("cannot reach the control plane at {}: {e}", self.base),
+            )
+        })?;
         let status = response.status().as_u16();
         let text = response
             .body_mut()

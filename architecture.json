@@ -106,6 +106,7 @@
     "weft-agent": "bin",
     "weft-cli": "bin",
     "weft-control-plane": "bin",
+    "weft-router": "bin",
     "weft-features": "features",
     "xtask": "tool"
   }

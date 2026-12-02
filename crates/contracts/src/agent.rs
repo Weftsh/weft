@@ -8,6 +8,7 @@ use crate::operations::Method;
 
 /// Every route an agent calls: (method, path).
 pub const AGENT_ROUTES: &[(Method, &str)] = &[
+    (Method::Get, "/v1/agent/routes"),
     (Method::Post, "/v1/agent/claim"),
     (Method::Post, "/v1/agent/jobs/{id}/renew"),
     (Method::Post, "/v1/agent/jobs/{id}/report"),
@@ -70,4 +71,26 @@ impl AssignedJob {
 pub struct Claimed {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub job: Option<AssignedJob>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteEnvironment {
+    Production,
+    Preview,
+}
+
+/// One hostname the router answers, and the build behind it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostRoute {
+    pub host: String,
+    pub project: String,
+    pub revision: String,
+    pub environment: RouteEnvironment,
+}
+
+/// What every router should serve: production for each project, and the latest ready build of each branch.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutingTable {
+    pub routes: Vec<HostRoute>,
 }

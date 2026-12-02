@@ -24,6 +24,7 @@ WEFT_TOKEN=$(openssl rand -hex 32) cargo run -p weft-control-plane   # the API o
 cargo run -p weft-cli -- projects list         # the CLI against it (needs the same WEFT_TOKEN)
 WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_dev WEFT_AGENT_TOKEN=... WEFT_DATA_DIR=/tmp/weft \
   cargo run -p weft-agent                      # an agent that claims and runs builds (WEFT_GIT_BASE=file://... for local repos)
+WEFT_DATA_DIR=/tmp/weft cargo run -p weft-router   # serves the agent's builds on 127.0.0.1:8080 (send a Host header)
 ```
 
 Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, Java 11+ for TLC. A
@@ -95,6 +96,7 @@ down gets paid for again.
 | `bins/agent` (`weft-agent`) | bin | The agent on each customer server: dials out to the control plane, claims build jobs under leases and runs them | `weft-adapter-config-procfile`, `weft-adapter-config-vercel`, `weft-adapter-fs`, `weft-adapter-git`, `weft-adapter-process`, `weft-application`, `weft-contracts`, `weft-domain`, `weft-ports` |
 | `bins/cli` (`weft-cli`) | bin | The `weft` command: every API operation as a command, `--json` on all of them, exit codes a script can branch on | `weft-contracts` |
 | `bins/control-plane` (`weft-control-plane`) | bin | The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents). Never runs customer code | `weft-adapter-fakes`, `weft-adapter-system`, `weft-application`, `weft-contracts`, `weft-domain`, `weft-ports` |
+| `bins/router` (`weft-router`) | bin | The edge on each customer server: maps hostnames to builds and serves them with the deploy's own redirects, rewrites and headers | `weft-contracts`, `weft-domain` |
 | `crates/adapters/config-procfile` (`weft-adapter-config-procfile`) | adapter | ConfigSource for a Procfile: web and worker processes, and the release phase | `weft-domain`, `weft-ports` |
 | `crates/adapters/config-vercel` (`weft-adapter-config-vercel`) | adapter | ConfigSource for vercel.json: honoured key by key, every key it does not apply listed as a warning | `weft-domain`, `weft-ports` |
 | `crates/adapters/fakes` (`weft-adapter-fakes`) | fake | In-memory fakes for every port: what tests and local runs use in place of the outside world | `weft-domain`, `weft-ports` |

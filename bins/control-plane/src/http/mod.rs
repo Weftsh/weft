@@ -25,6 +25,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/rollback", post(deployments::rollback::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token::<S>));
     let agents = Router::new()
+        .route("/v1/agent/routes", get(agent::routes::<S>))
         .route("/v1/agent/claim", post(agent::claim::<S>))
         .route("/v1/agent/jobs/{id}/renew", post(agent::renew::<S>))
         .route("/v1/agent/jobs/{id}/report", post(agent::report::<S>))

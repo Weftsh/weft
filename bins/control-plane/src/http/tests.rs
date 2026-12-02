@@ -274,3 +274,18 @@ async fn serves_every_agent_route_in_the_contract() {
         assert!(!answer.is_null(), "{path} answered {status} without JSON: not routed");
     }
 }
+
+#[tokio::test]
+async fn tells_routers_which_build_serves_each_host() {
+    let (app, ids) = project_with_builds(&[("main", true), ("feature/login", true), ("main", false)]).await;
+    let (status, table) = call(&app, Method::GET, "/v1/agent/routes", None, Some(AGENT_TOKEN)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        table["routes"],
+        json!([
+            {"host": "shop.weft.test", "project": "prj_1", "revision": ids[0], "environment": "production"},
+            {"host": "feature-login--shop.preview.test", "project": "prj_1", "revision": ids[1], "environment": "preview"},
+            {"host": "main--shop.preview.test", "project": "prj_1", "revision": ids[0], "environment": "preview"}
+        ])
+    );
+}

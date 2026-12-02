@@ -1,0 +1,122 @@
+use axum::http::Request;
+use http_body_util::BodyExt;
+use serde_json::json;
+use tower::ServiceExt;
+use weft_testkit::TempDir;
+
+use super::*;
+use crate::router;
+
+/// A data directory as the agent leaves it: routes.json, one production build and its deploy spec.
+fn data() -> TempDir {
+    let dir = TempDir::new("router");
+    let routes = json!({"routes": [
+        {"host": "shop.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production"},
+        {"host": "main--shop.preview.test", "project": "prj_1", "revision": "rev_1", "environment": "preview"}
+    ]});
+    std::fs::write(dir.path().join("routes.json"), routes.to_string()).unwrap();
+    let build = dir.path().join("builds/prj_1/rev_1/dist");
+    std::fs::create_dir_all(build.join("app")).unwrap();
+    for (path, text) in [
+        ("index.html", "<h1>home</h1>"),
+        ("about.html", "about"),
+        ("404.html", "custom 404"),
+        ("app.js", "js"),
+    ] {
+        std::fs::write(build.join(path), text).unwrap();
+    }
+    std::fs::write(dir.path().join("builds/prj_1/rev_1/secret.txt"), "outside dist").unwrap();
+    let spec = json!({
+        "source": "Vercel",
+        "build": {"output_directory": "dist", "env": {}},
+        "services": [],
+        "redirects": [{"source": "/old/:slug", "destination": "/new/:slug", "status": 308, "when": {"has": [], "missing": []}}],
+        "rewrites": [{"source": "/dashboard/(.*)", "destination": "/index.html", "when": {"has": [], "missing": []}}],
+        "headers": [{"source": "/(.*)", "headers": [["X-Frame-Options", "DENY"]], "when": {"has": [], "missing": []}}],
+        "url_style": {"clean_urls": true, "trailing_slash": null},
+        "crons": [], "functions": [], "images": null,
+        "branches": {"ignore_command": null, "deployments_enabled": true, "per_branch": {}},
+        "warnings": []
+    });
+    std::fs::write(dir.path().join("builds/prj_1/rev_1.deploy.json"), spec.to_string()).unwrap();
+    dir
+}
+
+async fn get(dir: &TempDir, method: &str, host: &str, path: &str) -> (StatusCode, HeaderMap, String) {
+    let app = router(Arc::new(RouterState::new(dir.path())));
+    let request =
+        Request::builder().method(method).uri(path).header("host", host).body(Body::empty()).unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    let (status, headers) = (response.status(), response.headers().clone());
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, String::from_utf8_lossy(&body).into_owned())
+}
+
+#[tokio::test]
+async fn serves_a_production_build_with_its_headers() {
+    let dir = data();
+    let (status, headers, body) = get(&dir, "GET", "shop.weft.test:8080", "/").await;
+    assert_eq!((status, body.as_str()), (StatusCode::OK, "<h1>home</h1>"));
+    assert_eq!(headers["content-type"], "text/html; charset=utf-8");
+    assert_eq!(headers["x-frame-options"], "DENY");
+    assert_eq!(
+        get(&dir, "GET", "shop.weft.test", "/app.js").await.1["content-type"],
+        "text/javascript; charset=utf-8"
+    );
+}
+
+#[tokio::test]
+async fn follows_the_builds_own_routes() {
+    let dir = data();
+    let (status, headers, _) = get(&dir, "GET", "shop.weft.test", "/old/hello").await;
+    assert_eq!(
+        (status, headers["location"].to_str().unwrap()),
+        (StatusCode::PERMANENT_REDIRECT, "/new/hello")
+    );
+    assert_eq!(get(&dir, "GET", "shop.weft.test", "/dashboard/settings").await.2, "<h1>home</h1>");
+    assert_eq!(get(&dir, "GET", "shop.weft.test", "/about").await.2, "about", "clean URLs");
+}
+
+#[tokio::test]
+async fn answers_missing_pages_with_the_builds_404() {
+    let dir = data();
+    let (status, _, body) = get(&dir, "GET", "shop.weft.test", "/nope").await;
+    assert_eq!((status, body.as_str()), (StatusCode::NOT_FOUND, "custom 404"));
+}
+
+#[tokio::test]
+async fn never_serves_files_outside_the_output_directory() {
+    let dir = data();
+    for path in ["/../secret.txt", "/%2e%2e/secret.txt"] {
+        let (status, _, body) = get(&dir, "GET", "shop.weft.test", path).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
+        assert!(!body.contains("outside dist"));
+    }
+}
+
+#[tokio::test]
+async fn refuses_previews_until_sign_in_exists() {
+    let (status, _, body) = get(&data(), "GET", "main--shop.preview.test", "/").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(body.contains("GitHub sign-in"));
+}
+
+#[tokio::test]
+async fn says_when_no_app_is_at_a_host_and_answers_only_get_and_head() {
+    let dir = data();
+    assert_eq!(get(&dir, "GET", "elsewhere.test", "/").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(get(&dir, "POST", "shop.weft.test", "/").await.0, StatusCode::METHOD_NOT_ALLOWED);
+    let (status, _, body) = get(&dir, "HEAD", "shop.weft.test", "/").await;
+    assert_eq!((status, body.as_str()), (StatusCode::OK, ""));
+}
+
+#[tokio::test]
+async fn picks_up_a_new_routing_table_without_a_restart() {
+    let dir = data();
+    let state = Arc::new(RouterState::new(dir.path()));
+    assert!(state.route_for("blog.weft.test").is_none());
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let routes = json!({"routes": [{"host": "blog.weft.test", "project": "prj_2", "revision": "rev_9", "environment": "production"}]});
+    std::fs::write(dir.path().join("routes.json"), routes.to_string()).unwrap();
+    assert_eq!(state.route_for("blog.weft.test").map(|r| r.revision), Some("rev_9".to_owned()));
+}

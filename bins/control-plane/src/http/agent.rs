@@ -3,8 +3,10 @@
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
-use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, Report};
-use weft_domain::{JobId, ServerId};
+use weft_contracts::{
+    AgentHello, AssignedJob, Claimed, ErrorCode, HostRoute, Report, RouteEnvironment, RoutingTable,
+};
+use weft_domain::{BranchLabel, JobId, RevisionStatus, ServerId, preview_host, production_host};
 
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
@@ -42,6 +44,37 @@ pub(super) async fn report<S: Stores>(
     };
     let revision = state.builds().report(&job(&id)?, &server(&report.server)?, outcome).await?;
     Ok(Json(serde_json::json!({ "revision": revision.id.to_string() })))
+}
+
+/// Production for every project, and the newest ready build of each branch as its preview.
+pub(super) async fn routes<S: Stores>(
+    State(state): State<AppState<S>>,
+) -> Result<Json<RoutingTable>, Failure> {
+    let mut routes = Vec::new();
+    for project in state.projects().list(&state.team).await? {
+        let list = state.deployments().list(&project.id).await?;
+        if let Some(live) = &list.production {
+            routes.push(HostRoute {
+                host: production_host(&project.name, &state.domains.platform),
+                project: project.id.to_string(),
+                revision: live.to_string(),
+                environment: RouteEnvironment::Production,
+            });
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for revision in list.revisions.iter().filter(|r| r.status == RevisionStatus::Ready) {
+            let label = BranchLabel::from_branch(&revision.branch);
+            if seen.insert(label.clone()) {
+                routes.push(HostRoute {
+                    host: preview_host(&label, &project.name, &state.domains.previews),
+                    project: project.id.to_string(),
+                    revision: revision.id.to_string(),
+                    environment: RouteEnvironment::Preview,
+                });
+            }
+        }
+    }
+    Ok(Json(RoutingTable { routes }))
 }
 
 fn server(id: &str) -> Result<ServerId, Failure> {
