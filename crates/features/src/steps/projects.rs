@@ -1,0 +1,116 @@
+//! `projects.feature`: the CLI against a real control plane on a local port.
+
+use clap::CommandFactory;
+use cucumber::{given, then, when};
+use weft_adapter_fakes::{ManualClock, MemoryProjects, SequentialIds};
+use weft_contracts::OPERATIONS;
+use weft_control_plane::{AppState, Config, router};
+
+use crate::world::{Outcome, TOKEN, Weft};
+
+#[given("the control plane is running")]
+async fn the_control_plane_is_running(world: &mut Weft) {
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        platform_domain: "weft.test".to_owned(),
+        token: TOKEN.to_owned(),
+    };
+    let state =
+        AppState::new(MemoryProjects::default(), SequentialIds::default(), ManualClock::at(1_000), &config);
+    let listener = tokio::net::TcpListener::bind(config.listen).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router(state)).await });
+    world.api = Some(format!("http://{address}"));
+}
+
+#[when(regex = r"^I run `(.+)`$")]
+async fn i_run(world: &mut Weft, command: String) {
+    world.last = Some(weft(world, &command, TOKEN).await);
+}
+
+#[given(regex = r"^I ran `(.+)`$")]
+async fn i_ran(world: &mut Weft, command: String) {
+    let outcome = weft(world, &command, TOKEN).await;
+    assert_eq!(outcome.code, 0, "`{command}` failed: {}", outcome.stderr);
+}
+
+#[when(regex = r#"^I run `(.+)` with the token "(.+)"$"#)]
+async fn i_run_with_token(world: &mut Weft, command: String, token: String) {
+    world.last = Some(weft(world, &command, &token).await);
+}
+
+#[then("the command succeeds")]
+fn the_command_succeeds(world: &mut Weft) {
+    let last = world.last();
+    assert_eq!(last.code, 0, "exit {}: {}", last.code, last.stderr);
+}
+
+#[then(expr = "the command fails with exit code {int}")]
+fn the_command_fails_with(world: &mut Weft, code: i32) {
+    assert_eq!(world.last().code, code, "{:?}", world.last());
+}
+
+#[then(expr = "it prints {string}")]
+fn it_prints(world: &mut Weft, text: String) {
+    assert!(world.last().stdout.contains(&text), "stdout lacks {text:?}: {}", world.last().stdout);
+}
+
+#[then(expr = "it says {string}")]
+fn it_says(world: &mut Weft, text: String) {
+    assert!(world.last().stderr.contains(&text), "stderr lacks {text:?}: {}", world.last().stderr);
+}
+
+#[then(expr = "it prints JSON listing a project named {string}")]
+fn it_prints_json_listing(world: &mut Weft, name: String) {
+    let projects: Vec<serde_json::Value> = serde_json::from_str(&world.last().stdout).unwrap();
+    assert!(projects.iter().any(|p| p["name"] == name.as_str()), "{projects:?}");
+}
+
+#[then("every operation in the contract has a CLI command and an MCP tool name")]
+fn every_operation_has_every_surface(_world: &mut Weft) {
+    let cli = weft_cli::Cli::command();
+    for op in OPERATIONS {
+        let mut command = &cli;
+        for word in op.cli {
+            command =
+                command.find_subcommand(word).unwrap_or_else(|| panic!("no `weft {}`", op.cli.join(" ")));
+        }
+        assert!(!op.mcp_tool.is_empty(), "{} has no MCP tool", op.id);
+    }
+}
+
+/// Runs a `weft` command line against the scenario's control plane, as a shell would.
+async fn weft(world: &Weft, command: &str, token: &str) -> Outcome {
+    let argv = split(command);
+    let (api, token) = (world.api.clone(), token.to_owned());
+    tokio::task::spawn_blocking(move || {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let env = move |key: &str| match key {
+            "WEFT_API_URL" => api.clone(),
+            "WEFT_TOKEN" => Some(token.clone()),
+            _ => None,
+        };
+        let code = weft_cli::run(argv, env, &mut out, &mut err);
+        Outcome {
+            code,
+            stdout: String::from_utf8_lossy(&out).into(),
+            stderr: String::from_utf8_lossy(&err).into(),
+        }
+    })
+    .await
+    .unwrap()
+}
+
+/// Splits a command line on spaces, keeping "double-quoted words" together.
+fn split(command: &str) -> Vec<String> {
+    let (mut words, mut word, mut quoted) = (Vec::new(), String::new(), false);
+    for c in command.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            ' ' if !quoted => words.extend((!word.is_empty()).then(|| std::mem::take(&mut word))),
+            _ => word.push(c),
+        }
+    }
+    words.extend((!word.is_empty()).then_some(word));
+    words
+}

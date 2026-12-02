@@ -12,8 +12,8 @@ use crate::metadata::Package;
 const GLOBAL_FILES: [&str; 4] = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml"];
 const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", ".github/", "xtask/"];
 
-/// Directories some crate reads at compile time (`include_str!`) without them being inside the crate.
-const READ_BY: [(&str, &str); 1] = [("specs/tla/", "weft-domain")];
+/// Directories some crate reads (at compile time or when it runs) without them being inside the crate.
+const READ_BY: [(&str, &str); 2] = [("specs/tla/", "weft-domain"), ("specs/features/", "weft-features")];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Scope {
@@ -34,7 +34,18 @@ pub(crate) struct Plan {
 
 impl Plan {
     pub(crate) const EVERYTHING: Self = Self { rust: Scope::Everything, specs: true, deny: true };
+
+    /// Whether the Cucumber features run: whenever their runner, or anything it depends on, is affected.
+    pub(crate) fn features(&self) -> bool {
+        match &self.rust {
+            Scope::Everything => true,
+            Scope::Packages(names) => names.contains(FEATURES),
+        }
+    }
 }
+
+/// The crate that runs `specs/features`.
+pub(crate) const FEATURES: &str = "weft-features";
 
 /// The files that differ between `base` and the working tree (committed or not, new files included), or
 /// `None` if `base` is not a commit this clone has.

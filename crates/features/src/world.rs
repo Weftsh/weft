@@ -1,0 +1,44 @@
+//! What a scenario knows as it runs.
+
+use weft_adapter_fakes::MemoryStore;
+use weft_application::StorageCheckError;
+use weft_domain::{AccessPolicy, AppState, DeploySpec, RouterAction};
+use weft_ports::ConfigError;
+
+pub(crate) const TOKEN: &str = "features-token-features-token-0000";
+
+/// What one `weft` command did.
+#[derive(Debug, Clone)]
+pub(crate) struct Outcome {
+    pub(crate) code: i32,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
+}
+
+#[derive(Debug, Default, cucumber::World)]
+pub(crate) struct Weft {
+    /// The control plane's address, once it is running.
+    pub(crate) api: Option<String>,
+    pub(crate) last: Option<Outcome>,
+    /// The repository a config scenario reads.
+    pub(crate) files: Vec<(String, String)>,
+    pub(crate) config: Option<Result<Option<DeploySpec>, ConfigError>>,
+    pub(crate) bucket: Option<MemoryStore>,
+    pub(crate) check: Option<Result<(), StorageCheckError>>,
+    pub(crate) policy: Option<AccessPolicy>,
+    pub(crate) app: Option<AppState>,
+    pub(crate) action: Option<RouterAction>,
+}
+
+impl Weft {
+    pub(crate) fn last(&self) -> &Outcome {
+        self.last.as_ref().expect("no command has run in this scenario")
+    }
+
+    pub(crate) fn spec(&self) -> &DeploySpec {
+        match &self.config {
+            Some(Ok(Some(spec))) => spec,
+            other => panic!("no deploy configuration was read: {other:?}"),
+        }
+    }
+}

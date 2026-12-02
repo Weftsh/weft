@@ -4,6 +4,7 @@ members = [
   "crates/domain",
   "crates/application",
   "crates/contracts",
+  "crates/features",
   "crates/ports",
   "crates/adapters/config-procfile",
   "crates/adapters/config-vercel",
@@ -30,7 +31,9 @@ weft-adapter-config-procfile = { path = "crates/adapters/config-procfile" }
 weft-adapter-config-vercel = { path = "crates/adapters/config-vercel" }
 weft-adapter-fakes = { path = "crates/adapters/fakes" }
 weft-application = { path = "crates/application" }
+weft-cli = { path = "bins/cli" }
 weft-contracts = { path = "crates/contracts" }
+weft-control-plane = { path = "bins/control-plane" }
 weft-adapter-fs = { path = "crates/adapters/fs" }
 weft-adapter-system = { path = "crates/adapters/system" }
 weft-domain = { path = "crates/domain" }

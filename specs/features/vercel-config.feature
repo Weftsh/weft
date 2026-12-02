@@ -1,0 +1,54 @@
+Feature: Vercel config compatibility
+  A repo that deploys on Vercel deploys on Weft with no edits: vercel.json is honoured key by key, and
+  anything Weft does not support is named in a warning, never skipped silently.
+
+  Scenario: Rewrites, redirects and headers are read as Vercel reads them
+    Given a repository whose vercel.json is
+      """
+      {
+        "redirects": [{ "source": "/old-blog/:slug", "destination": "/blog/:slug" }],
+        "rewrites": [{ "source": "/api/:path*", "destination": "https://api.example.com/:path*" }],
+        "headers": [{ "source": "/(.*)", "headers": [{ "key": "X-Frame-Options", "value": "DENY" }] }]
+      }
+      """
+    When Weft reads its deploy configuration
+    Then there is a permanent redirect from "/old-blog/:slug" to "/blog/:slug"
+    And there is a rewrite from "/api/:path*" to "https://api.example.com/:path*"
+    And every response gets the header "X-Frame-Options: DENY"
+
+  Scenario: vercel.json crons become cron jobs
+    Given a repository whose vercel.json is
+      """
+      { "crons": [{ "path": "/api/nightly-report", "schedule": "0 3 * * *" }] }
+      """
+    When Weft reads its deploy configuration
+    Then there is a cron job calling "/api/nightly-report" on "0 3 * * *"
+
+  Scenario: Unsupported keys produce a warning that names them, and the deploy goes on
+    Given a repository whose vercel.json is
+      """
+      { "buildCommand": "npm run build", "regions": ["iad1"], "public": true }
+      """
+    When Weft reads its deploy configuration
+    Then the build command is "npm run build"
+    And there is a warning about "regions" saying "autoscaling decides placement"
+    And there is a warning about "public"
+
+  Scenario: vercel.json wins over a Procfile, and the Procfile is named as unused
+    Given a repository whose vercel.json is
+      """
+      { "buildCommand": "make" }
+      """
+    And its Procfile is
+      """
+      web: node server.js
+      """
+    When Weft reads its deploy configuration
+    Then the configuration comes from vercel.json
+    And there is a warning about the Procfile saying "vercel.json takes precedence"
+
+  @pending
+  Scenario: A SvelteKit app built with its Vercel adapter deploys from .vercel/output
+    Given a SvelteKit repository built with @sveltejs/adapter-vercel
+    When it is deployed
+    Then it serves from .vercel/output

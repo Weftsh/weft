@@ -96,3 +96,15 @@ fn runs_everything_when_a_global_input_changes() {
         assert_eq!(plan_for(&files(&[global]), &workspace()), Plan::EVERYTHING, "{global}");
     }
 }
+
+#[test]
+fn runs_the_features_when_a_scenario_changes() {
+    let mut packages = workspace();
+    packages.push(package("weft-features", "crates/features", &[("weft-application", DepKind::Normal)]));
+    let plan = plan_for(&files(&["specs/features/projects.feature"]), &packages);
+    assert_eq!(plan.rust, crates(&["weft-features"]));
+    assert!(plan.features());
+    let plan = plan_for(&files(&["crates/domain/src/lib.rs"]), &packages);
+    assert!(plan.features(), "a domain change reaches the features through their dependencies");
+    assert!(!plan_for(&files(&["docs/x.md"]), &packages).features());
+}

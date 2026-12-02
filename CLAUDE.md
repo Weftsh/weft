@@ -18,6 +18,7 @@ cargo xtask pre-commit     # formatting, static checks, clippy: what the git hoo
 cargo xtask map --write    # rewrite the crate map below from Cargo.toml descriptions and architecture.json
 cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11+)
 cargo nextest run -p weft-domain    # one crate's tests
+cargo run -p weft-features          # the Cucumber features in specs/features
 git config core.hooksPath .githooks # once per clone: runs `cargo xtask pre-commit` before each commit
 WEFT_TOKEN=$(openssl rand -hex 32) cargo run -p weft-control-plane   # the API on 127.0.0.1:4700
 cargo run -p weft-cli -- projects list         # the CLI against it (needs the same WEFT_TOKEN)
@@ -88,6 +89,7 @@ down gets paid for again.
 | `crates/application` (`weft-application`) | application | Use cases over the domain and ports: projects, which deploy configuration wins, checking storage credentials | `weft-domain`, `weft-ports` |
 | `crates/contracts` (`weft-contracts`) | contracts | The one contract: every operation the platform offers and the types on the wire, which the API, CLI and MCP are checked against | `weft-domain` |
 | `crates/domain` (`weft-domain`) | domain | Entities and rules with no I/O: names and hostnames, ids, the app lifecycle table, the production alias, placement, preview access and routing, bucket keys | nothing |
+| `crates/features` (`weft-features`) | features | Runs the user promises in specs/features (Cucumber) against the real control plane, CLI and use cases, with fakes for the outside world | `weft-adapter-config-procfile`, `weft-adapter-config-vercel`, `weft-adapter-fakes`, `weft-application`, `weft-cli`, `weft-contracts`, `weft-control-plane`, `weft-domain`, `weft-ports` |
 | `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, ConfigSource, Ids, ObjectStore, ProjectStore, RepoFiles, and one per capability as it arrives | `weft-domain` |
 | `crates/testkit` (`weft-testkit`) | testkit | Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on and temporary directories | `weft-domain`, `weft-ports` |
 | `xtask` (`xtask`) | tool | The gate runner: formatting, lints, architecture, file sizes, the crate map, tests, licences and TLA+ specs, the same locally and in CI | nothing |
@@ -187,7 +189,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Unit | One module's logic | `#[cfg(test)]` beside the code | Every CI run |
 | Property | Invariants over generated inputs (parsing, state machines, placement) | `proptest` beside the code | Every CI run |
 | Contract | Every adapter of a port behaves the same | Suites in `crates/testkit`, run once per adapter | Fakes every run; real vendors on demand |
-| Behaviour | A user promise holds | `specs/features/*.feature` via cucumber-rs (Playwright for UI) | Every CI run against fakes |
+| Behaviour | A user promise holds | `specs/features/*.feature`, steps in `crates/features` (cucumber-rs; Playwright for UI) | Every CI run that can affect them, against the real control plane and CLI with fakes behind them |
 | Integration | SSH install → agent → build → route → freeze → wake on real VMs | VM matrix | On demand, then before release |
 
 - **Test through the public interface**: a crate's `lib.rs` exports, an HTTP route, the CLI.
@@ -212,6 +214,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Architecture, file sizes, crate map, secret scan (`cargo xtask check`) | Yes | Yes |
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |
 | Unit, property, contract (fakes), conformance tests (nextest) | | Affected crates |
+| Cucumber features in `specs/features` (`cargo run -p weft-features`) | | When a scenario or anything the runner uses changed |
 | cargo-deny: licences, advisories, bans, sources | | When a manifest changed |
 | TLA+ model check, including every `must-fail` config breaking | | When a spec changed |
 
@@ -221,7 +224,7 @@ A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-to
 crate that reads files outside its own directory at compile time is listed there too (`READ_BY`), so a change
 to `specs/tla` reruns the domain's conformance test.
 
-Planned as the code arrives (PRD, "Quality gates"): Cucumber features, coverage (domain and application ≥ 90%,
+Planned as the code arrives (PRD, "Quality gates"): Playwright features for the dashboard, coverage (domain and application ≥ 90%,
 adapters ≥ 75%), API/CLI/MCP parity, migration lint, accessibility for the dashboard. Mutation testing, fuzzing,
 the VM matrix, benchmarks and real-vendor contracts run in an on-demand workflow, not on every push, until the
 maintainer agrees to a schedule.

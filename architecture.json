@@ -59,6 +59,11 @@
       "mayUse": ["domain", "ports", "application", "contracts", "adapter", "telemetry", "ee"],
       "external": "*"
     },
+    "features": {
+      "description": "Runs the user promises in specs/features against everything wired together",
+      "mayUse": ["domain", "ports", "application", "contracts", "adapter", "fake", "testkit", "bin"],
+      "external": "*"
+    },
     "tool": {
       "description": "Repository tooling that ships nowhere",
       "mayUse": [],
@@ -98,6 +103,7 @@
     "weft-testkit": "testkit",
     "weft-cli": "bin",
     "weft-control-plane": "bin",
+    "weft-features": "features",
     "xtask": "tool"
   }
 }
