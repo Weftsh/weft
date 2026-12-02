@@ -1,0 +1,137 @@
+//! Deploying: a revision per build, and the production alias moved between revisions without rebuilding.
+//!
+//! Alias changes are read-modify-compare-and-set, retried when another writer got there first, as
+//! `specs/tla/AliasSwap.tla` models.
+
+use weft_domain::{
+    AliasError, Project, ProjectId, Revision, RevisionId, RevisionStatus, StatusChangeRefused,
+};
+use weft_ports::{Clock, DeploymentStore, DeploymentStoreError, Ids};
+
+/// How many times an alias change is tried before giving up on a busy alias.
+const ATTEMPTS: usize = 3;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DeployError {
+    #[error("no deployment {0} in this project")]
+    UnknownRevision(RevisionId),
+    #[error("{0}")]
+    Alias(#[from] AliasError),
+    #[error("{0}")]
+    Status(#[from] StatusChangeRefused),
+    #[error("production changed {ATTEMPTS} times while this was being applied: try again")]
+    Busy,
+    #[error("deployments are unavailable right now: {0}")]
+    Unavailable(String),
+}
+
+impl From<DeploymentStoreError> for DeployError {
+    fn from(error: DeploymentStoreError) -> Self {
+        match error {
+            DeploymentStoreError::UnknownRevision(id) => Self::UnknownRevision(id),
+            DeploymentStoreError::Conflict => Self::Busy,
+            DeploymentStoreError::Unavailable(detail) => Self::Unavailable(detail),
+        }
+    }
+}
+
+/// A project's revisions with the one production serves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeploymentList {
+    pub revisions: Vec<Revision>,
+    pub production: Option<RevisionId>,
+}
+
+#[derive(Debug)]
+pub struct Deployments<'a, S, I: ?Sized, C: ?Sized> {
+    pub store: &'a S,
+    pub ids: &'a I,
+    pub clock: &'a C,
+}
+
+impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, I, C> {
+    /// Starts a deploy of `branch`: a new revision, building until a server reports on it.
+    pub async fn start(
+        &self,
+        project: &Project,
+        branch: &str,
+        commit: Option<String>,
+    ) -> Result<Revision, DeployError> {
+        let id =
+            RevisionId::parse(&self.ids.next("rev")).map_err(|e| DeployError::Unavailable(e.to_string()))?;
+        let revision = Revision {
+            id,
+            project: project.id.clone(),
+            branch: branch.to_owned(),
+            commit,
+            status: RevisionStatus::Building,
+            created_at: self.clock.now(),
+        };
+        self.store.add_revision(revision.clone()).await?;
+        Ok(revision)
+    }
+
+    /// Records how a build ended. A ready build of the production branch goes live at once.
+    pub async fn finish(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+        succeeded: bool,
+        production_branch: &str,
+    ) -> Result<Revision, DeployError> {
+        let mut found = self.find(project, revision).await?;
+        let to = if succeeded { RevisionStatus::Ready } else { RevisionStatus::Failed };
+        found.status = found.status.finish(to)?;
+        self.store.set_status(project, revision, found.status).await?;
+        if found.status == RevisionStatus::Ready && found.branch == production_branch {
+            self.promote(project, revision).await?;
+        }
+        Ok(found)
+    }
+
+    /// Points production at `revision`. Nothing is rebuilt.
+    pub async fn promote(&self, project: &ProjectId, revision: &RevisionId) -> Result<(), DeployError> {
+        let status = self.find(project, revision).await?.status;
+        for _ in 0..ATTEMPTS {
+            let mut alias = self.store.alias(project).await?;
+            let read = alias.version();
+            alias.promote(revision, status, read)?;
+            match self.store.save_alias(project, &alias, read).await {
+                Err(DeploymentStoreError::Conflict) => continue,
+                other => return Ok(other?),
+            }
+        }
+        Err(DeployError::Busy)
+    }
+
+    /// Moves production back to the revision it served before, and returns it.
+    pub async fn rollback(&self, project: &ProjectId) -> Result<RevisionId, DeployError> {
+        for _ in 0..ATTEMPTS {
+            let mut alias = self.store.alias(project).await?;
+            let read = alias.version();
+            let target = alias.rollback(read)?;
+            match self.store.save_alias(project, &alias, read).await {
+                Err(DeploymentStoreError::Conflict) => continue,
+                other => return other.map(|()| target).map_err(Into::into),
+            }
+        }
+        Err(DeployError::Busy)
+    }
+
+    pub async fn list(&self, project: &ProjectId) -> Result<DeploymentList, DeployError> {
+        let revisions = self.store.revisions(project).await?;
+        let production = self.store.alias(project).await?.current().cloned();
+        Ok(DeploymentList { revisions, production })
+    }
+
+    async fn find(&self, project: &ProjectId, revision: &RevisionId) -> Result<Revision, DeployError> {
+        self.store
+            .revision(project, revision)
+            .await?
+            .ok_or_else(|| DeployError::UnknownRevision(revision.clone()))
+    }
+}
+
+#[cfg(test)]
+#[path = "deployments_tests.rs"]
+mod tests;

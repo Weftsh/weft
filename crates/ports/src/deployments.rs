@@ -1,0 +1,58 @@
+//! Where revisions and each project's production alias are kept.
+
+use std::future::Future;
+
+use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus};
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DeploymentStoreError {
+    #[error("no revision {0}")]
+    UnknownRevision(RevisionId),
+    #[error("the production alias changed since it was read")]
+    Conflict,
+    #[error("deployments are unavailable right now: {0}")]
+    Unavailable(String),
+}
+
+/// Revisions and production aliases.
+///
+/// - `revisions` lists a project's revisions newest first.
+/// - `alias` of a project with none yet is an empty alias at version 0.
+/// - `save_alias` is a compare-and-set: it stores `alias` only if the stored alias is still at `read_at`,
+///   and otherwise answers `Conflict` and changes nothing (`specs/tla/AliasSwap.tla`).
+pub trait DeploymentStore: Send + Sync {
+    fn add_revision(
+        &self,
+        revision: Revision,
+    ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
+
+    fn set_status(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+        status: RevisionStatus,
+    ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
+
+    fn revision(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> impl Future<Output = Result<Option<Revision>, DeploymentStoreError>> + Send;
+
+    fn revisions(
+        &self,
+        project: &ProjectId,
+    ) -> impl Future<Output = Result<Vec<Revision>, DeploymentStoreError>> + Send;
+
+    fn alias(
+        &self,
+        project: &ProjectId,
+    ) -> impl Future<Output = Result<ProductionAlias, DeploymentStoreError>> + Send;
+
+    fn save_alias(
+        &self,
+        project: &ProjectId,
+        alias: &ProductionAlias,
+        read_at: u64,
+    ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
+}

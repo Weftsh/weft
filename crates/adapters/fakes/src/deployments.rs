@@ -1,0 +1,84 @@
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus};
+use weft_ports::{DeploymentStore, DeploymentStoreError};
+
+use crate::lock;
+
+#[derive(Debug, Default)]
+struct Data {
+    /// Per project, oldest first.
+    revisions: BTreeMap<ProjectId, Vec<Revision>>,
+    aliases: BTreeMap<ProjectId, ProductionAlias>,
+}
+
+/// Revisions and aliases in memory. The alias compare-and-set happens under one lock, as a transaction would.
+#[derive(Debug, Default)]
+pub struct MemoryDeployments(Mutex<Data>);
+
+impl DeploymentStore for MemoryDeployments {
+    async fn add_revision(&self, revision: Revision) -> Result<(), DeploymentStoreError> {
+        lock(&self.0).revisions.entry(revision.project.clone()).or_default().push(revision);
+        Ok(())
+    }
+
+    async fn set_status(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+        status: RevisionStatus,
+    ) -> Result<(), DeploymentStoreError> {
+        let mut data = lock(&self.0);
+        let found =
+            data.revisions.get_mut(project).and_then(|all| all.iter_mut().find(|r| &r.id == revision));
+        let found = found.ok_or_else(|| DeploymentStoreError::UnknownRevision(revision.clone()))?;
+        found.status = status;
+        Ok(())
+    }
+
+    async fn revision(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> Result<Option<Revision>, DeploymentStoreError> {
+        Ok(lock(&self.0)
+            .revisions
+            .get(project)
+            .and_then(|all| all.iter().find(|r| &r.id == revision).cloned()))
+    }
+
+    async fn revisions(&self, project: &ProjectId) -> Result<Vec<Revision>, DeploymentStoreError> {
+        Ok(lock(&self.0)
+            .revisions
+            .get(project)
+            .map(|all| all.iter().rev().cloned().collect())
+            .unwrap_or_default())
+    }
+
+    async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {
+        Ok(lock(&self.0).aliases.get(project).cloned().unwrap_or_default())
+    }
+
+    async fn save_alias(
+        &self,
+        project: &ProjectId,
+        alias: &ProductionAlias,
+        read_at: u64,
+    ) -> Result<(), DeploymentStoreError> {
+        let mut data = lock(&self.0);
+        let stored = data.aliases.get(project).map_or(0, ProductionAlias::version);
+        if stored != read_at {
+            return Err(DeploymentStoreError::Conflict);
+        }
+        data.aliases.insert(project.clone(), alias.clone());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    weft_testkit::deployment_store_contract!((MemoryDeployments::default(), ()));
+}

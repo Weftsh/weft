@@ -6,12 +6,14 @@
 
 pub mod clock;
 pub mod config;
+pub mod deployments;
 pub mod ids;
 pub mod object_store;
 pub mod projects;
 
 pub use clock::Clock;
 pub use config::{ConfigError, ConfigSource, RepoFiles};
+pub use deployments::{DeploymentStore, DeploymentStoreError};
 pub use ids::Ids;
 pub use object_store::{ObjectStore, StoreError, StoreOperation};
 pub use projects::{ProjectStore, ProjectStoreError};

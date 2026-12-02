@@ -1,0 +1,92 @@
+//! The `DeploymentStore` contract: `weft_testkit::deployment_store_contract!((store, guard))`.
+
+use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Timestamp};
+use weft_ports::{DeploymentStore, DeploymentStoreError};
+
+fn project(id: &str) -> ProjectId {
+    ProjectId::parse(id).unwrap()
+}
+
+fn rev(id: &str) -> RevisionId {
+    RevisionId::parse(id).unwrap()
+}
+
+pub fn revision(id: &str, project_id: &str, status: RevisionStatus, at: u64) -> Revision {
+    Revision {
+        id: rev(id),
+        project: project(project_id),
+        branch: "main".to_owned(),
+        commit: Some("abc123".to_owned()),
+        status,
+        created_at: Timestamp::from_millis(at),
+    }
+}
+
+pub async fn lists_a_projects_revisions_newest_first(store: &impl DeploymentStore) {
+    store.add_revision(revision("rev_1", "prj_a", RevisionStatus::Ready, 1)).await.unwrap();
+    store.add_revision(revision("rev_2", "prj_b", RevisionStatus::Ready, 2)).await.unwrap();
+    store.add_revision(revision("rev_3", "prj_a", RevisionStatus::Building, 3)).await.unwrap();
+    let ids: Vec<String> =
+        store.revisions(&project("prj_a")).await.unwrap().iter().map(|r| r.id.to_string()).collect();
+    assert_eq!(ids, ["rev_3", "rev_1"]);
+    assert_eq!(store.revision(&project("prj_a"), &rev("rev_2")).await.unwrap(), None, "rev_2 is prj_b's");
+}
+
+pub async fn records_how_a_build_finished(store: &impl DeploymentStore) {
+    store.add_revision(revision("rev_1", "prj_a", RevisionStatus::Building, 1)).await.unwrap();
+    store.set_status(&project("prj_a"), &rev("rev_1"), RevisionStatus::Ready).await.unwrap();
+    let found = store.revision(&project("prj_a"), &rev("rev_1")).await.unwrap().unwrap();
+    assert_eq!(found.status, RevisionStatus::Ready);
+    let missing = store.set_status(&project("prj_a"), &rev("rev_9"), RevisionStatus::Ready).await;
+    assert_eq!(missing, Err(DeploymentStoreError::UnknownRevision(rev("rev_9"))));
+}
+
+pub async fn starts_every_project_with_an_empty_alias(store: &impl DeploymentStore) {
+    let alias = store.alias(&project("prj_new")).await.unwrap();
+    assert_eq!((alias.current(), alias.version()), (None, 0));
+}
+
+pub async fn saves_the_alias_only_if_nobody_changed_it_since_it_was_read(store: &impl DeploymentStore) {
+    let p = project("prj_a");
+    let read = store.alias(&p).await.unwrap();
+    let mut first = read.clone();
+    first.promote(&rev("rev_1"), RevisionStatus::Ready, read.version()).unwrap();
+    let mut second = read.clone();
+    second.promote(&rev("rev_2"), RevisionStatus::Ready, read.version()).unwrap();
+    store.save_alias(&p, &first, read.version()).await.unwrap();
+    assert_eq!(store.save_alias(&p, &second, read.version()).await, Err(DeploymentStoreError::Conflict));
+    assert_eq!(store.alias(&p).await.unwrap().current(), Some(&rev("rev_1")));
+}
+
+pub async fn keeps_each_projects_alias_apart(store: &impl DeploymentStore) {
+    let mut alias = ProductionAlias::default();
+    alias.promote(&rev("rev_1"), RevisionStatus::Ready, 0).unwrap();
+    store.save_alias(&project("prj_a"), &alias, 0).await.unwrap();
+    assert_eq!(store.alias(&project("prj_b")).await.unwrap().current(), None);
+}
+
+#[macro_export]
+macro_rules! deployment_store_contract {
+    ($make:expr) => {
+        mod deployment_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::deployment_store_contract!(@cases $make;
+                lists_a_projects_revisions_newest_first,
+                records_how_a_build_finished,
+                starts_every_project_with_an_empty_alias,
+                saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
+                keeps_each_projects_alias_apart
+            );
+        }
+    };
+    (@cases $make:expr; $($case:ident),+) => {
+        $(
+            #[test]
+            fn $case() {
+                let (store, _guard) = $make;
+                $crate::block_on($crate::deployment_store::$case(&store));
+            }
+        )+
+    };
+}

@@ -4,12 +4,14 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 mod clock;
+mod deployments;
 mod ids;
 mod object_store;
 mod projects;
 mod repo_files;
 
 pub use clock::ManualClock;
+pub use deployments::MemoryDeployments;
 pub use ids::SequentialIds;
 pub use object_store::MemoryStore;
 pub use projects::MemoryProjects;

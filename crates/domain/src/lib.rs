@@ -13,6 +13,7 @@ pub mod lifecycle;
 pub mod names;
 pub mod placement;
 pub mod project;
+pub mod revision;
 pub mod route_pattern;
 pub mod route_table;
 pub mod routing;
@@ -37,6 +38,7 @@ pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling
 pub use names::{BranchLabel, NameError, ProjectSlug};
 pub use placement::{Need, NoPlacement, ServerCapacity, ServerLabel, place};
 pub use project::{Project, RepoError, RepoRef};
+pub use revision::{Revision, StatusChangeRefused};
 pub use route_pattern::{Captures, PathPattern, PatternError, fill};
 pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};
 pub use routing::{RouterAction, route};
