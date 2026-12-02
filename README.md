@@ -181,7 +181,11 @@ operation by its contract id, and the funnel's sign-in (with the site's UTM and 
 live URL, by team and never by person. Without the key nothing is sent anywhere.
 
 Coding agents get the same operations as MCP tools: add `weft mcp` as a stdio MCP server (with
-`WEFT_API_URL` and `WEFT_TOKEN` in its environment) to Claude Code or any MCP client.
+`WEFT_API_URL` and `WEFT_TOKEN` in its environment) to Claude Code or any MCP client. The agent skill in
+`skills/weft/SKILL.md` (copy the folder into `.claude/skills/` in a project, or `~/.claude/skills/`) teaches
+an agent the loop: deploy a branch, wait for it, read why it failed, fix, redeploy, and test the preview with
+a bypass token. Its tests fail if it shows a command the CLI does not take or a tool `weft mcp` does not
+serve.
 
 Every command takes `--json`, and exit codes say what happened: 0 success, 2 usage, 3 invalid input,
 4 unauthorized, 5 not found, 6 conflict, 7 control plane unreachable.

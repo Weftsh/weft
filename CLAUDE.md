@@ -304,7 +304,8 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
 - Runs on pushes to `main` and on pull requests only; work-branch pushes run nothing. Run
   `cargo xtask affected` (or `gates`) before pushing.
 - `concurrency` cancels a superseded run on the same branch.
-- Changes that touch only docs (`**/*.md`, `docs/`) do not start CI, except `CLAUDE.md`, whose map is checked.
+- Changes that touch only docs (`**/*.md`, `docs/`) do not start CI, except `CLAUDE.md`, whose map is checked,
+  and `skills/`, whose agent skill the CLI's tests hold to the contract.
 - Caches: the pinned toolchain (`rust-toolchain.toml`), Rust dependencies and the TLC jar come from caches;
   dependencies are saved only from `main`. Tools come as prebuilt binaries (`taiki-e/install-action`), never
   `cargo install` in CI. Never build with the runner's floating stable: see "Known fixes".

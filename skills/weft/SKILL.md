@@ -1,0 +1,59 @@
+---
+name: weft
+description: Deploy, debug and test apps on Weft (weft.sh) without a human. Use when asked to deploy a project or branch, find out why a deploy failed, read an app's logs, test a preview, roll back, or set a variable on Weft, from the `weft` CLI or the `weft mcp` tools.
+---
+
+# Working on Weft as an agent
+
+Weft deploys a GitHub repository to the team's own servers. Every branch gets a preview at
+`<branch>--<project>.<previews domain>`, behind GitHub sign-in; production is the `main` branch at
+`<project>.<platform domain>`. Everything here is the same operation whether it is run as a command or
+called as an MCP tool: `weft mcp` serves each one, with the tool name given beside it.
+
+Set `WEFT_API_URL` (the control plane) and `WEFT_TOKEN` (a token from `weft login`, or one the team gave
+you). Add `--json` to any command to read its answer; exit codes say what happened without parsing text:
+0 done, 2 the command was mistyped, 3 an input was refused, 4 the token was refused, 5 no such thing,
+6 it conflicts with what is there (a name taken, a server that still runs apps), 7 the control plane is
+unreachable: try again.
+
+## The loop: deploy, read, fix, redeploy, test
+
+1. **Deploy the branch** you worked on: `weft deploy shop --branch fix/login --json` (MCP `deploy`). It
+   answers at once with the new deployment's `id` and its `url`; the build runs on one of the team's
+   servers.
+2. **Wait for it**: run `weft deployments list shop --json` (MCP `list_deployments`) every few seconds until
+   that deployment's `status` is `ready` or `failed`. A build takes a minute or more; do not stop early.
+3. **If it failed, read why.** The deployment's `error` holds the end of the build's output. For more, or
+   for an app that built but misbehaves, read its processes: `weft logs shop --lines 200 --json` (MCP
+   `get_logs`). Values of the project's variables are already redacted there.
+4. **Fix it in the repository**, push to the same branch (a push deploys it again when the repository is
+   connected) or run `weft deploy shop --branch fix/login --json` again, and go back to step 2.
+5. **Test the preview as a visitor would.** Previews need GitHub sign-in, which you cannot do. Make a bypass
+   token once: `weft bypass create shop --json` (MCP `create_bypass_token`); its `token` is shown this once,
+   so keep it somewhere safe and never print it in a commit, an issue or a log. Send it in the
+   `x-weft-protection-bypass` header (Playwright: `extraHTTPHeaders`), or once with
+   `x-weft-set-bypass-cookie: true` so the browser keeps a cookie for the rest of the run.
+
+## Other things you may be asked
+
+- **What is live, and what was**: `weft deployments list shop` (production is marked); put an earlier
+  deployment back with `weft promote shop <id>` (MCP `promote_deployment`), or the one before with
+  `weft rollback shop` (MCP `rollback`). Neither rebuilds anything.
+- **Variables**: `weft env list shop` names them (MCP `list_env`); `weft env set shop API_URL <value>`
+  sets one for both environments, or add `--environment production` or `preview` (MCP `set_env`). Read
+  the value from the user or a secret store, never invent one. A change applies from the next deploy.
+- **The project itself**: `weft projects list` and `weft projects get shop` (MCP `list_projects`,
+  `get_project`); `weft projects create shop --repo acme/shop` makes one (MCP `create_project`).
+- **Where it runs**: `weft servers list` shows each server, its memory and the apps placed on it (MCP
+  `list_servers`); `weft activity` says what the autoscaler did and why (MCP `list_activity`).
+- **What a deploy did not do**: warnings under a deployment in `weft deployments list shop` name every key
+  of `vercel.json` (or `.vercel/output`) Weft read but does not apply. Mention them to the user rather than
+  working around them.
+
+## Do not
+
+- Do not delete projects, destroy servers, remove members or revoke tokens unless the user asked for
+  exactly that.
+- Do not put tokens on a command line in anything you write down for others; `WEFT_TOKEN` in the
+  environment is enough.
+- Do not deploy to `main` to try something: production is what visitors see. Use a branch.

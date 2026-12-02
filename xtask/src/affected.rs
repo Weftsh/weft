@@ -16,7 +16,8 @@ const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", ".github/", "xtask/"];
 const SITE_INPUTS: [&str; 3] = ["web/", ".github/", "xtask/"];
 
 /// Directories some crate reads (at compile time or when it runs) without them being inside the crate.
-const READ_BY: [(&str, &str); 2] = [("specs/tla/", "weft-domain"), ("specs/features/", "weft-features")];
+const READ_BY: [(&str, &str); 3] =
+    [("specs/tla/", "weft-domain"), ("specs/features/", "weft-features"), ("skills/", "weft-cli")];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Scope {

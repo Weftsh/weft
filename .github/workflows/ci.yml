@@ -21,6 +21,7 @@ on:
       - "!docs/**"
       - "!LICENSE.md"
       - "CLAUDE.md"
+      - "skills/**"
   pull_request:
     paths:
       - "**"
@@ -28,6 +29,7 @@ on:
       - "!docs/**"
       - "!LICENSE.md"
       - "CLAUDE.md"
+      - "skills/**"
 
 concurrency:
   group: ci-${{ github.ref }}

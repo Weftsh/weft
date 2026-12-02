@@ -352,3 +352,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "skill_tests.rs"]
+mod skill_tests;

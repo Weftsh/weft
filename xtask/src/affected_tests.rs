@@ -111,3 +111,11 @@ fn runs_the_features_when_a_scenario_changes() {
     let Scope::Packages(names) = plan.rust else { panic!("not a scoped plan") };
     assert!(names.contains("weft-features"), "a change reaches the features through their dependencies");
 }
+
+#[test]
+fn tests_the_cli_when_the_agent_skill_changes() {
+    let mut packages = workspace();
+    packages.push(package("weft-cli", "bins/cli", &[]));
+    let plan = plan_for(&files(&["skills/weft/SKILL.md"]), &packages);
+    assert_eq!(plan.rust, crates(&["weft-cli"]), "the skill is held to the CLI by its tests");
+}
