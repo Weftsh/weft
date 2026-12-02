@@ -7,7 +7,8 @@ your own S3-compatible bucket (or local disk). Sign in with GitHub, connect a se
 Every branch gets a preview protected by GitHub sign-in. Idle apps freeze to storage and wake on the next
 request, so one small server holds many projects.
 
-> **Status: pre-alpha.** We are in Phase 0 (spikes and the core domain). Nothing here deploys an app yet.
+> **Status: pre-alpha.** Phase 0: the core domain, the control plane, the CLI and an agent that builds deploys
+> on your server. Nothing is served to the internet yet.
 
 ## How it fits together
 
@@ -33,14 +34,16 @@ SSH is used once to install the agent, then only for OS upgrades and break-glass
 
 ## Try it
 
-There is no deploy yet, but the control plane and the `weft` CLI already talk to each other:
+There is no router yet, so nothing is served, but a deploy is already built on a server you run:
 
 ```sh
-export WEFT_TOKEN=$(openssl rand -hex 32)
-cargo run -p weft-control-plane &           # serves the API on http://127.0.0.1:4700
-cargo run -p weft-cli -- projects create shop --repo acme/shop
-cargo run -p weft-cli -- projects list
-cargo run -p weft-cli -- --json projects get shop
+export WEFT_TOKEN=$(openssl rand -hex 32) WEFT_AGENT_TOKEN=$(openssl rand -hex 32)
+cargo run -p weft-control-plane &                       # the API on http://127.0.0.1:4700
+WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_laptop WEFT_DATA_DIR=/tmp/weft \
+  cargo run -p weft-agent &                             # claims builds, clones from GitHub, runs them
+cargo run -p weft-cli -- projects create hello --repo <owner>/<a public repo with a vercel.json>
+cargo run -p weft-cli -- deploy hello
+cargo run -p weft-cli -- deployments list hello         # ready and in production once the agent reports
 ```
 
 Every command takes `--json`, and exit codes say what happened: 0 success, 2 usage, 3 invalid input,

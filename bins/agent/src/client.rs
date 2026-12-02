@@ -1,0 +1,72 @@
+//! Calls to the control plane's agent API (`weft_contracts::AGENT_ROUTES`).
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use weft_contracts::{AgentHello, ApiError, AssignedJob, Claimed, ErrorCode, Report};
+
+pub(crate) struct Client {
+    base: String,
+    token: String,
+    server: String,
+    agent: ureq::Agent,
+}
+
+impl std::fmt::Debug for Client {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Client")
+            .field("base", &self.base)
+            .field("server", &self.server)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Client {
+    pub(crate) fn new(base: &str, token: &str, server: &str) -> Self {
+        let agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        Self { base: base.to_owned(), token: token.to_owned(), server: server.to_owned(), agent }
+    }
+
+    pub(crate) fn claim(&self) -> Result<Option<AssignedJob>, ApiError> {
+        let claimed: Claimed = self.post("/v1/agent/claim", &AgentHello { server: self.server.clone() })?;
+        Ok(claimed.job)
+    }
+
+    pub(crate) fn renew(&self, job: &str) -> Result<(), ApiError> {
+        let _: serde_json::Value =
+            self.post(&format!("/v1/agent/jobs/{job}/renew"), &AgentHello { server: self.server.clone() })?;
+        Ok(())
+    }
+
+    pub(crate) fn report(&self, job: &str, outcome: &Result<(), String>) -> Result<(), ApiError> {
+        let report =
+            Report { server: self.server.clone(), succeeded: outcome.is_ok(), detail: outcome.clone().err() };
+        let _: serde_json::Value = self.post(&format!("/v1/agent/jobs/{job}/report"), &report)?;
+        Ok(())
+    }
+
+    fn post<B: Serialize, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, ApiError> {
+        let url = format!("{}{path}", self.base);
+        let mut response = self
+            .agent
+            .post(&url)
+            .header("Authorization", &format!("Bearer {}", self.token))
+            .send_json(body)
+            .map_err(|e| {
+                ApiError::new(
+                    ErrorCode::Unavailable,
+                    format!("cannot reach the control plane at {}: {e}", self.base),
+                )
+            })?;
+        let status = response.status().as_u16();
+        let text = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| ApiError::new(ErrorCode::Unavailable, e.to_string()))?;
+        if (200..300).contains(&status) {
+            return serde_json::from_str(&text)
+                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()));
+        }
+        Err(serde_json::from_str(&text)
+            .unwrap_or_else(|_| ApiError::new(ErrorCode::Internal, format!("{status}: {text}"))))
+    }
+}

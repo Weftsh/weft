@@ -1,9 +1,13 @@
 //! What a scenario knows as it runs.
 
+use std::sync::Arc;
+
 use weft_adapter_fakes::MemoryStore;
+use weft_agent::{Agent, Done};
 use weft_application::StorageCheckError;
 use weft_domain::{AccessPolicy, AppState, DeploySpec, Resolution, RouterAction};
 use weft_ports::ConfigError;
+use weft_testkit::TempDir;
 
 pub(crate) const TOKEN: &str = "features-token-features-token-0000";
 pub(crate) const AGENT_TOKEN: &str = "features-agent-features-agent-0000";
@@ -29,6 +33,13 @@ pub(crate) struct Weft {
     /// Files the build produced, for routing scenarios.
     pub(crate) built: Vec<String>,
     pub(crate) resolution: Option<Resolution>,
+    /// The repository a server will fetch: its name and files.
+    pub(crate) repository: Option<(String, Vec<(String, String)>)>,
+    pub(crate) agent: Option<Arc<Agent>>,
+    /// The connected server's data directory, removed with the scenario.
+    pub(crate) agent_data: Option<TempDir>,
+    /// What the server's last turn did: `Some(None)` when there was nothing to do.
+    pub(crate) done: Option<Option<Done>>,
     pub(crate) bucket: Option<MemoryStore>,
     pub(crate) check: Option<Result<(), StorageCheckError>>,
     pub(crate) policy: Option<AccessPolicy>,

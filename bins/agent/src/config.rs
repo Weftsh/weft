@@ -1,0 +1,78 @@
+//! The agent's settings, read from the environment once at start.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use weft_domain::ServerId;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Config {
+    pub control_plane: String,
+    pub token: String,
+    pub server: ServerId,
+    /// Where builds are kept: `<data_dir>/builds/<project>/<revision>`.
+    pub data_dir: PathBuf,
+    /// How long to wait before asking again when there was nothing to do.
+    pub poll: Duration,
+    /// The time limit for each build command.
+    pub build_timeout: Duration,
+    /// Where repositories are cloned from.
+    pub git_base: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ConfigError {
+    #[error("{0} is not set")]
+    Missing(&'static str),
+    #[error("WEFT_SERVER_ID `{0}` is not a valid id (a-z, 0-9, `_` and `-`)")]
+    BadServer(String),
+    #[error("{0} must be a whole number of seconds")]
+    BadSeconds(&'static str),
+}
+
+impl Config {
+    pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let required =
+            |key: &'static str| get(key).filter(|v| !v.is_empty()).ok_or(ConfigError::Missing(key));
+        let seconds = |key: &'static str, default: u64| match get(key) {
+            None => Ok(Duration::from_secs(default)),
+            Some(text) => text.parse().map(Duration::from_secs).map_err(|_| ConfigError::BadSeconds(key)),
+        };
+        let server_text = required("WEFT_SERVER_ID")?;
+        let server = ServerId::parse(&server_text).map_err(|_| ConfigError::BadServer(server_text))?;
+        Ok(Self {
+            control_plane: required("WEFT_CONTROL_PLANE")?.trim_end_matches('/').to_owned(),
+            token: required("WEFT_AGENT_TOKEN")?,
+            server,
+            data_dir: get("WEFT_DATA_DIR").map_or_else(|| PathBuf::from("/var/lib/weft"), PathBuf::from),
+            poll: seconds("WEFT_POLL_SECONDS", 5)?,
+            build_timeout: seconds("WEFT_BUILD_TIMEOUT_SECONDS", 900)?,
+            git_base: get("WEFT_GIT_BASE").unwrap_or_else(|| "https://github.com".to_owned()),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let pairs: Vec<(String, String)> =
+            pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+        move |key| pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+    }
+
+    #[test]
+    fn needs_a_control_plane_a_token_and_a_server_id() {
+        let ok = Config::from_env(env(&[
+            ("WEFT_CONTROL_PLANE", "https://cp.example/"),
+            ("WEFT_AGENT_TOKEN", "t"),
+            ("WEFT_SERVER_ID", "srv_1"),
+        ]))
+        .unwrap();
+        assert_eq!((ok.control_plane.as_str(), ok.poll.as_secs()), ("https://cp.example", 5));
+        assert_eq!(Config::from_env(env(&[])), Err(ConfigError::Missing("WEFT_SERVER_ID")));
+        let bad = Config::from_env(env(&[("WEFT_SERVER_ID", "Bad Id")]));
+        assert_eq!(bad, Err(ConfigError::BadServer("Bad Id".to_owned())));
+    }
+}

@@ -103,6 +103,7 @@
     "weft-adapter-process": "adapter",
     "weft-adapter-system": "adapter",
     "weft-testkit": "testkit",
+    "weft-agent": "bin",
     "weft-cli": "bin",
     "weft-control-plane": "bin",
     "weft-features": "features",

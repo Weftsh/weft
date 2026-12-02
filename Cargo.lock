@@ -1950,6 +1950,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-agent"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "ureq",
+ "weft-adapter-config-procfile",
+ "weft-adapter-config-vercel",
+ "weft-adapter-fs",
+ "weft-adapter-git",
+ "weft-adapter-process",
+ "weft-application",
+ "weft-contracts",
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-application"
 version = "0.0.0"
 dependencies = [
@@ -2022,12 +2043,15 @@ dependencies = [
  "weft-adapter-config-procfile",
  "weft-adapter-config-vercel",
  "weft-adapter-fakes",
+ "weft-adapter-process",
+ "weft-agent",
  "weft-application",
  "weft-cli",
  "weft-contracts",
  "weft-control-plane",
  "weft-domain",
  "weft-ports",
+ "weft-testkit",
 ]
 
 [[package]]

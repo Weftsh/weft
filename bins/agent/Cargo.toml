@@ -1,0 +1,33 @@
+[package]
+name = "weft-agent"
+description = "The agent on each customer server: dials out to the control plane, claims build jobs under leases and runs them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ureq.workspace = true
+weft-adapter-config-procfile.workspace = true
+weft-adapter-config-vercel.workspace = true
+weft-adapter-fs.workspace = true
+weft-adapter-git.workspace = true
+weft-adapter-process.workspace = true
+weft-application.workspace = true
+weft-contracts.workspace = true
+weft-domain.workspace = true
+weft-ports.workspace = true
+
+[dev-dependencies]
+weft-testkit.workspace = true
+
+[lints]
+workspace = true

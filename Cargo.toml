@@ -14,6 +14,7 @@ members = [
   "crates/adapters/process",
   "crates/adapters/system",
   "crates/testkit",
+  "bins/agent",
   "bins/cli",
   "bins/control-plane",
   "xtask",
@@ -30,6 +31,10 @@ license-file = "LICENSE.md"
 weft-adapter-config-procfile = { path = "crates/adapters/config-procfile" }
 weft-adapter-config-vercel = { path = "crates/adapters/config-vercel" }
 weft-adapter-fakes = { path = "crates/adapters/fakes" }
+weft-adapter-fs = { path = "crates/adapters/fs" }
+weft-adapter-git = { path = "crates/adapters/git" }
+weft-adapter-process = { path = "crates/adapters/process" }
+weft-agent = { path = "bins/agent" }
 weft-application = { path = "crates/application" }
 weft-cli = { path = "bins/cli" }
 weft-contracts = { path = "crates/contracts" }

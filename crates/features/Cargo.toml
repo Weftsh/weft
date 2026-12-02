@@ -19,12 +19,15 @@ tokio.workspace = true
 weft-adapter-config-procfile.workspace = true
 weft-adapter-config-vercel.workspace = true
 weft-adapter-fakes.workspace = true
+weft-adapter-process.workspace = true
+weft-agent.workspace = true
 weft-application.workspace = true
 weft-cli.workspace = true
 weft-contracts.workspace = true
 weft-control-plane.workspace = true
 weft-domain.workspace = true
 weft-ports.workspace = true
+weft-testkit.workspace = true
 
 [lints]
 workspace = true
