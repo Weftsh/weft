@@ -39,6 +39,7 @@ a minute. Postgres runs as the `postgres` user in `/tmp/weft-e2e-pg` (CLAUDE.md,
 | 14 | A server that lost its builds (a new data folder) builds its apps again, from the commits they were deployed at, and one that failed in the next round | 2026-12-02 | Pass, after two fixes (decisions 0036 and 0039) |
 | 15 | Replicas: a spike adds them on the same server, light traffic spreads over them, a deploy under load drops nothing, calm removes them one a minute | 2026-12-02 | Pass, after a fix (decision 0035) |
 | 16 | A server's own key: the agent it installs builds and serves as that server, and no other; a changed key is refused; keys outlive a restart | 2026-12-02 | Pass (decision 0041) |
+| 17 | Two teams on one control plane: each sees and changes only its own projects, tokens and members; a name one has is taken for the other; a push deploys both teams' projects of its repository | 2026-12-02 | Pass (decision 0041) |
 
 ### 1. A static site
 
@@ -183,6 +184,19 @@ its router, and `srv_a` builds nothing. An agent started with the same key as `s
 <id>'s: it cannot act as srv_a" and is given nothing; one with the key's last character changed is refused
 (401). Restart the control plane (same `WEFT_SECRET_KEY`): the install script is unchanged, and the next deploy
 is claimed and built by the keyed agent without restarting it.
+
+### 17. Two teams on one control plane
+
+Nothing in the product makes a second team yet (open sign-up is next, decision 0041), so give one a member
+and a personal token in Postgres: a token `wbt_<64 hex>` kept in `$E/other-token`, and rows in `members`
+(`team_other`, `octocat`) and `api_tokens` (`team_other`, its `sha256:` digest). With that token, `projects
+list` is empty; `projects get shop`, `deploy shop` and `env list shop` are 5 (no project called shop);
+`projects create shop` is 6, "shop is taken: a project's name is its address on the platform"; `projects
+create blog --repo acme/site` works, and the operator's list still shows only its own. The operator's agent
+token `ci` is not in the other team's `tokens list`, and its `tokens revoke` of it changes nothing (the token
+still works); `members list` shows only `octocat`, and `members remove hubot` (the operator's member) says
+hubot was not a member. A signed push to `Acme/Site` deploys both `site` and the other team's `blog`; `blog`'s
+build waits, because the only server is the first team's until servers are kept per team.
 
 ## Not run here, and why
 

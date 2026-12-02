@@ -9,11 +9,13 @@ use weft_application::{NewProject, ProjectError, plan_import};
 use weft_contracts::{ErrorCode, ImportReport, ImportVercel, ProjectView};
 use weft_ports::ImportError;
 
+use super::Team;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
 
 pub(super) async fn vercel<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     body: Result<Json<ImportVercel>, JsonRejection>,
 ) -> Result<Json<ImportReport>, Failure> {
     let Json(input) = body?;
@@ -30,7 +32,7 @@ pub(super) async fn vercel<S: Stores>(
         Failure::new(code, format!("Vercel: {error}"))
     })?;
     let plan = plan_import(&found, input.name.as_deref());
-    let (project, created) = match state.projects().get(&state.team, &plan.name).await {
+    let (project, created) = match state.projects().get(&team, &plan.name).await {
         Ok(project) => (project, false),
         Err(ProjectError::NotFound(_)) => {
             let repo = plan.repo.clone().ok_or_else(|| {
@@ -45,7 +47,7 @@ pub(super) async fn vercel<S: Stores>(
             })?;
             let new =
                 NewProject { name: plan.name.clone(), repo, root_directory: plan.root_directory.clone() };
-            (state.projects().create(&state.team, &new).await?, true)
+            (state.projects().create(&team, &new).await?, true)
         }
         Err(error) => return Err(error.into()),
     };

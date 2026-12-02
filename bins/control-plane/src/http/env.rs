@@ -7,15 +7,17 @@ use axum::{Extension, Json};
 use weft_contracts::{EnvChanged, EnvList, EnvValues, EnvVarView, ErrorCode, SetEnv, UnsetEnv};
 use weft_domain::EnvTarget;
 
+use super::Team;
 use super::failure::Failure;
 use crate::analytics::DryRun;
 use crate::state::{AppState, Stores};
 
 pub(super) async fn list<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(name): Path<String>,
 ) -> Result<Json<EnvList>, Failure> {
-    let project = state.projects().get(&state.team, &name).await?;
+    let project = state.projects().get(&team, &name).await?;
     let variables = state
         .env_vars()
         .list(&project.id)
@@ -32,11 +34,12 @@ pub(super) async fn list<S: Stores>(
 
 pub(super) async fn set<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path((name, key)): Path<(String, String)>,
     body: Result<Json<SetEnv>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(input) = body?;
-    let project = state.projects().get(&state.team, &name).await?;
+    let project = state.projects().get(&team, &name).await?;
     let targets = input.environments.unwrap_or_default();
     let vars = state.env_vars();
     let set = if input.dry_run {
@@ -56,11 +59,12 @@ pub(super) async fn set<S: Stores>(
 
 pub(super) async fn unset<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path((name, key)): Path<(String, String)>,
     query: Result<Query<UnsetEnv>, QueryRejection>,
 ) -> Result<Response, Failure> {
     let Query(query) = query?;
-    let project = state.projects().get(&state.team, &name).await?;
+    let project = state.projects().get(&team, &name).await?;
     let vars = state.env_vars();
     let removed = if query.dry_run {
         vars.would_unset(&project.id, &key).await?
@@ -88,11 +92,12 @@ fn answer(changed: EnvChanged) -> Response {
 
 pub(super) async fn pull<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path((name, environment)): Path<(String, String)>,
 ) -> Result<Json<EnvValues>, Failure> {
     let target =
         EnvTarget::parse(&environment).map_err(|e| Failure::new(ErrorCode::InvalidInput, e.to_string()))?;
-    let project = state.projects().get(&state.team, &name).await?;
+    let project = state.projects().get(&team, &name).await?;
     let values = state.env_vars().values(&project.id, target).await?;
     Ok(Json(EnvValues { environment: target.to_string(), values }))
 }

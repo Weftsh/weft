@@ -34,7 +34,7 @@ fn names_every_operation_in_the_contract_by_one_event_of_its_own() {
 async fn counts_an_operation_that_succeeds_for_the_team_and_one_that_fails_not_at_all() {
     let analytics = RecordingAnalytics::default();
     let state = state().with_analytics(analytics.clone());
-    let team = state.team.to_string();
+    let team = weft_domain::TeamId::first().to_string();
     let app = router(state);
     let shop = json!({"name": "shop", "repo": "acme/shop"});
     assert_eq!(

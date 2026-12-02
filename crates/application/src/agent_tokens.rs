@@ -42,6 +42,7 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
         let token = self.tokens.issue();
         let kept = ApiToken {
             id: self.ids.next("tok"),
+            team: team.clone(),
             digest: self.tokens.digest(&token),
             login,
             created_at: now,
@@ -55,32 +56,34 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
         Ok((token, kept))
     }
 
-    /// Who a token is: a member by their personal token, or an agent within its scope. `None` for a token
-    /// never issued or revoked, one whose person has left the team, or an agent's that has run out.
-    pub async fn caller_for(&self, team: &TeamId, token: &str) -> Result<Option<Caller>, AccountError> {
+    /// Who a token is, and the team it acts for (decision 0041): a member by their personal token, or an agent
+    /// within its scope. `None` for a token never issued or revoked, one whose person has left its team, or an
+    /// agent's that has run out.
+    pub async fn caller_for(&self, token: &str) -> Result<Option<(TeamId, Caller)>, AccountError> {
         let Some(found) = self.store.token(&self.tokens.digest(token)).await? else { return Ok(None) };
         if let Some(login) = &found.login
-            && !self.is_member(team, login).await?
+            && !self.is_member(&found.team, login).await?
         {
             return Ok(None);
         }
-        Ok(match (found.agent, found.login) {
+        let caller = match (found.agent, found.login) {
             (None, login) => login.map(Caller::Member),
             (Some(grant), of) if self.clock.now() < grant.expires_at => {
                 Some(Caller::Agent { id: found.id, name: grant.name, of, scope: grant.scope })
             }
             (Some(_), _) => None,
-        })
+        };
+        Ok(caller.map(|caller| (found.team, caller)))
     }
 
-    /// Every token, by id: never the token itself.
-    pub async fn tokens(&self) -> Result<Vec<ApiToken>, AccountError> {
-        Ok(self.store.tokens().await?)
+    /// The team's tokens, by id: never the token itself.
+    pub async fn tokens(&self, team: &TeamId) -> Result<Vec<ApiToken>, AccountError> {
+        Ok(self.store.tokens(team).await?)
     }
 
-    /// Stops a token on its next request; whether there was one with that id.
-    pub async fn revoke_token(&self, id: &str) -> Result<bool, AccountError> {
-        Ok(self.store.revoke_token(id).await?)
+    /// Stops one of the team's tokens on its next request; whether it had one with that id.
+    pub async fn revoke_token(&self, team: &TeamId, id: &str) -> Result<bool, AccountError> {
+        Ok(self.store.revoke_token(team, id).await?)
     }
 }
 

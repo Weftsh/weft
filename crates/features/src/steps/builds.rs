@@ -149,7 +149,7 @@ fn it_built_and_reported(world: &mut Weft) {
 #[then(expr = "the build on the server has {string}")]
 async fn the_build_has(world: &mut Weft, file: String) {
     let state = world.control_plane.as_ref().unwrap();
-    let project = state.projects().get(&state.team, "shop").await.unwrap();
+    let project = state.projects().get(&weft_domain::TeamId::first(), "shop").await.unwrap();
     let latest = state.deployments().list(&project.id).await.unwrap().revisions.remove(0);
     let data = world.agent_data.as_ref().unwrap().path();
     let path = data.join("builds").join(project.id.as_str()).join(latest.id.as_str()).join(&file);
@@ -175,7 +175,7 @@ async fn the_list_shows(world: &mut Weft, status: String) {
 #[then("nothing is in production")]
 async fn nothing_in_production(world: &mut Weft) {
     let state = world.control_plane.as_ref().unwrap();
-    let project = state.projects().get(&state.team, "shop").await.unwrap();
+    let project = state.projects().get(&weft_domain::TeamId::first(), "shop").await.unwrap();
     assert_eq!(state.deployments().list(&project.id).await.unwrap().production, None);
 }
 

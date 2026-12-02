@@ -68,10 +68,7 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
         return Ok((StatusCode::ACCEPTED, Json(json!({ "deployments": [], "ignored": push.reference }))));
     };
     let mut started = Vec::new();
-    for project in state.projects().list(&state.team).await? {
-        if !project.repo.to_string().eq_ignore_ascii_case(&push.repository.full_name) {
-            continue;
-        }
+    for project in state.projects().of_repo(&push.repository.full_name).await? {
         if let Some((revision, _)) = state.builds().deploy_push(&project, branch, &push.after).await? {
             state.tell_pull_requests(&project.id, branch);
             started
@@ -118,11 +115,9 @@ async fn pull_request<S: Stores>(
     }
     let branch = &event.pull_request.head.branch;
     let mut told = Vec::new();
-    for project in state.projects().list(&state.team).await? {
-        if project.repo.to_string().eq_ignore_ascii_case(repo) {
-            state.tell_pull_requests(&project.id, branch);
-            told.push(project.name.to_string());
-        }
+    for project in state.projects().of_repo(repo).await? {
+        state.tell_pull_requests(&project.id, branch);
+        told.push(project.name.to_string());
     }
     Ok((StatusCode::ACCEPTED, Json(json!({ "commented": told }))))
 }

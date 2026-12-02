@@ -2,6 +2,7 @@
 
 use crate::agent_token::AgentScope;
 use crate::github::{GitHubLogin, GitHubUser};
+use crate::ids::TeamId;
 use crate::time::Timestamp;
 
 /// Someone on the team, by GitHub login: they may use the API, and open the team's previews.
@@ -26,6 +27,8 @@ pub struct SignedIn {
 pub struct ApiToken {
     /// Names the token for listing and revoking: `tok_...`.
     pub id: String,
+    /// The team it acts for: every request made with it is that team's (decision 0041).
+    pub team: TeamId,
     pub digest: String,
     /// Whose it is: a member's, or `None` for an agent token made with the operator's token.
     pub login: Option<GitHubLogin>,

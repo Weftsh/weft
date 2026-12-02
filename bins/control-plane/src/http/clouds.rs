@@ -13,6 +13,7 @@ use weft_contracts::{
 use weft_domain::{CloudAccount, CloudKind, CloudServer, ScalingMode};
 use weft_ports::ActivityStore;
 
+use super::Team;
 use super::failure::Failure;
 use super::servers::release;
 use crate::cloud::Cloud;
@@ -115,12 +116,13 @@ pub(super) async fn disconnect<S: Stores>(
 
 pub(super) async fn create_server<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(provider): Path<String>,
 ) -> Result<(StatusCode, Json<CloudServerCreated>), Failure> {
     let (kind, cloud) = kind_and_provider(&state, &provider)?;
     let clouds = state.clouds();
     clouds.connected(kind).await?;
-    let (server, machine) = clouds.create_server(cloud, kind, &release(&state)).await?;
+    let (server, machine) = clouds.create_server(cloud, kind, &release(&state, &team)).await?;
     Ok((
         StatusCode::CREATED,
         Json(CloudServerCreated {

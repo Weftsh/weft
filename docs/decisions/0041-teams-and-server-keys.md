@@ -34,14 +34,26 @@ what does a team own, and how does an agent prove which server, and which team, 
 - **A team owns its members, tokens, projects, servers, cloud accounts and activity log.** Each is read and
   written under the team of whoever calls: a member's team for a session or a personal or agent token, the
   first team for the operator's token, the key's team for an agent.
+- **A project's name is unique on the platform, not only in its team.** A name is the project's free
+  address (`shop.weft.app`, and its previews on the previews domain), so two teams cannot both have `shop`:
+  the second is told the name is taken. What serves an address (preview sign-in, a custom domain) and what
+  names a repository (GitHub's push and pull request webhooks) finds the project whatever its team; nothing
+  that lists or changes a project does.
+- **A person acts for the first team they joined**: `weft login` issues a token for that team, and the team is
+  kept on the token, so removing them from it stops the token on its next request. Choosing among several
+  teams comes with the dashboard.
 - **Open sign-up.** On a control plane started with `WEFT_OPEN_SIGN_UP=1` (the hosted one), someone who
   signs in with GitHub and is in no team gets a team of their own, named for their login, as its first
   member. Two sign-ins at once make one team. Without it (self-host's default) only people a member adds
   may sign in, as before.
 
 The first step, the server keys, lands first: until each server has a key of its own, a second team would
-share the first team's builds. The team of each request, open sign-up, and servers, clouds and the activity
-log kept per team follow, each a change of its own, under this decision.
+share the first team's builds. The second, the team of each request, follows: every token carries its team,
+and members, tokens, projects and everything under a project are read and written for it. Open sign-up, and
+servers, clouds and the activity log kept per team follow, each a change of its own, under this decision.
+Until servers are kept per team, the autoscaler and the cloud accounts are the first team's, and a second
+team must not be made: servers and their SSH connections are still shared, so one team could install onto a
+server another connected. Open sign-up waits for that step.
 
 ## Consequences
 

@@ -33,6 +33,14 @@ impl AccountStore for MemoryAccounts {
         Ok(lock(&self.members).iter().filter(|((t, _), _)| t == team).map(|(_, m)| m.clone()).collect())
     }
 
+    async fn teams_of(&self, login: &GitHubLogin) -> Result<Vec<TeamId>, AccountStoreError> {
+        let members = lock(&self.members);
+        let mut teams: Vec<(&Member, &TeamId)> =
+            members.iter().filter(|((_, l), _)| l == login).map(|((team, _), m)| (m, team)).collect();
+        teams.sort_by(|a, b| (a.0.added_at, a.1).cmp(&(b.0.added_at, b.1)));
+        Ok(teams.into_iter().map(|(_, team)| team.clone()).collect())
+    }
+
     async fn start_session(&self, digest: &str, signed_in: SignedIn) -> Result<(), AccountStoreError> {
         lock(&self.sessions).insert(digest.to_owned(), signed_in);
         Ok(())
@@ -51,16 +59,17 @@ impl AccountStore for MemoryAccounts {
         Ok(lock(&self.tokens).get(digest).cloned())
     }
 
-    async fn tokens(&self) -> Result<Vec<ApiToken>, AccountStoreError> {
-        let mut all: Vec<ApiToken> = lock(&self.tokens).values().cloned().collect();
+    async fn tokens(&self, team: &TeamId) -> Result<Vec<ApiToken>, AccountStoreError> {
+        let mut all: Vec<ApiToken> =
+            lock(&self.tokens).values().filter(|token| &token.team == team).cloned().collect();
         all.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(all)
     }
 
-    async fn revoke_token(&self, id: &str) -> Result<bool, AccountStoreError> {
+    async fn revoke_token(&self, team: &TeamId, id: &str) -> Result<bool, AccountStoreError> {
         let mut tokens = lock(&self.tokens);
         let before = tokens.len();
-        tokens.retain(|_, token| token.id != id);
+        tokens.retain(|_, token| !(token.id == id && &token.team == team));
         Ok(tokens.len() < before)
     }
 }

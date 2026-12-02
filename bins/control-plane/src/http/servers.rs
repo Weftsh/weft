@@ -10,9 +10,10 @@ use weft_application::{LabelServerError, Release};
 use weft_contracts::{
     ConnectServer, ErrorCode, InstallScript, LabelServer, ServerConnected, ServerInstalled, ServerView,
 };
-use weft_domain::{Connection, EnvTarget, ServerId, Standing};
+use weft_domain::{Connection, EnvTarget, ServerId, Standing, TeamId};
 use weft_ports::{ProjectStore, ServerStore};
 
+use super::Team;
 use super::agent::unavailable;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
@@ -20,9 +21,10 @@ use crate::state::{AppState, Stores};
 /// The apps placed on each server (`shop`, `shop previews`), and the memory they set aside there.
 async fn placed_apps<S: Stores>(
     state: &AppState<S>,
+    team: &TeamId,
 ) -> Result<BTreeMap<ServerId, (Vec<String>, u64)>, Failure> {
     let placements = state.servers.placements().await.map_err(unavailable)?;
-    let projects = state.projects.list(&state.team).await.map_err(unavailable)?;
+    let projects = state.projects.list(team).await.map_err(unavailable)?;
     let mut apps: BTreeMap<ServerId, (Vec<String>, u64)> = BTreeMap::new();
     for placement in placements {
         let Some(project) = projects.iter().find(|p| p.id == placement.project) else { continue };
@@ -40,9 +42,10 @@ async fn placed_apps<S: Stores>(
 /// Every server whose agent has called, and every server connected over SSH whose agent has not yet.
 pub(super) async fn list<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
 ) -> Result<Json<Vec<ServerView>>, Failure> {
     let servers = state.servers().list().await.map_err(unavailable)?;
-    let placed = placed_apps(&state).await?;
+    let placed = placed_apps(&state, &team).await?;
     let connections = state.servers.connections().await.map_err(unavailable)?;
     let host = |id: &weft_domain::ServerId| {
         connections.iter().find(|c| c.id == *id).map(|c| format!("{}@{}", c.target.user, c.target.host))
@@ -131,11 +134,11 @@ pub(super) async fn connect<S: Stores>(
 }
 
 /// What every server's install is given: where its agent calls, the server's own key, and what to download.
-pub(super) fn release<S: Stores>(state: &AppState<S>) -> Release<'_> {
+pub(super) fn release<'a, S: Stores>(state: &'a AppState<S>, team: &'a TeamId) -> Release<'a> {
     Release {
         control_plane: &state.public_url,
         keys: state.server_keys.as_ref(),
-        team: &state.team,
+        team,
         releases: &state.releases_url,
         version: &state.release_version,
     }
@@ -143,10 +146,11 @@ pub(super) fn release<S: Stores>(state: &AppState<S>) -> Release<'_> {
 
 pub(super) async fn install_script_of<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(id): Path<String>,
 ) -> Result<Json<InstallScript>, Failure> {
     let connection = state.connect().connection(&id).await?;
-    let script = release(&state)
+    let script = release(&state, &team)
         .script_for(&connection.id)
         .map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
     Ok(Json(InstallScript { id: connection.id.to_string(), script }))
@@ -155,9 +159,10 @@ pub(super) async fn install_script_of<S: Stores>(
 /// Installs Weft on the server over SSH: checks it first, and installs nothing on a server that cannot run it.
 pub(super) async fn install<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(id): Path<String>,
 ) -> Result<Json<ServerInstalled>, Failure> {
-    let installed = state.install().install(&id, &release(&state)).await?;
+    let installed = state.install().install(&id, &release(&state, &team)).await?;
     Ok(Json(ServerInstalled {
         id: installed.server.to_string(),
         system: installed.check.system,
@@ -170,6 +175,7 @@ pub(super) async fn install<S: Stores>(
 /// Sets what a server takes, and shows it as `weft servers list` would.
 pub(super) async fn label<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(id): Path<String>,
     body: Result<Json<LabelServer>, JsonRejection>,
 ) -> Result<Json<ServerView>, Failure> {
@@ -182,7 +188,7 @@ pub(super) async fn label<S: Stores>(
         };
         Failure::new(code, error.to_string())
     })?;
-    let Json(views) = list(State(state)).await?;
+    let Json(views) = list(State(state), Team(team)).await?;
     views
         .into_iter()
         .find(|view| view.id == id)

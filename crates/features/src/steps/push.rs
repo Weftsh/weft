@@ -97,6 +97,6 @@ async fn the_list_shows_a_branch_building(world: &mut Weft, project: String, bra
 #[then(regex = r"^(\S+) has (\d+) deployments?$")]
 async fn the_project_has_deployments(world: &mut Weft, name: String, count: usize) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    let project = state.projects().get(&state.team, &name).await.unwrap();
+    let project = state.projects().get(&weft_domain::TeamId::first(), &name).await.unwrap();
     assert_eq!(state.deployments().list(&project.id).await.unwrap().revisions.len(), count);
 }

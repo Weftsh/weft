@@ -61,6 +61,7 @@ pub async fn finds_a_session_by_its_digest(store: &impl AccountStore) {
 pub async fn finds_a_token_by_its_digest(store: &impl AccountStore) {
     let token = ApiToken {
         id: "tok_1".to_owned(),
+        team: team("team_a"),
         digest: "digest-1".to_owned(),
         login: Some(login("octocat")),
         created_at: Timestamp::from_millis(5),
@@ -74,6 +75,7 @@ pub async fn finds_a_token_by_its_digest(store: &impl AccountStore) {
 fn agent_token(id: &str, digest: &str, login: Option<GitHubLogin>, reach: Reach) -> ApiToken {
     ApiToken {
         id: id.to_owned(),
+        team: team("team_a"),
         digest: digest.to_owned(),
         login,
         created_at: Timestamp::from_millis(5),
@@ -97,13 +99,25 @@ pub async fn keeps_an_agent_token_with_its_scope_and_last_day(store: &impl Accou
 pub async fn lists_tokens_by_id_and_revokes_one(store: &impl AccountStore) {
     let second = agent_token("tok_2", "digest-2", None, Reach::Previews);
     let first = agent_token("tok_1", "digest-1", Some(login("octocat")), Reach::Previews);
+    let theirs = ApiToken { team: team("team_b"), ..agent_token("tok_3", "digest-3", None, Reach::Previews) };
     store.add_token(second.clone()).await.unwrap();
     store.add_token(first.clone()).await.unwrap();
-    assert_eq!(store.tokens().await.unwrap(), vec![first, second.clone()]);
-    assert!(store.revoke_token("tok_1").await.unwrap());
-    assert!(!store.revoke_token("tok_1").await.unwrap());
+    store.add_token(theirs.clone()).await.unwrap();
+    assert_eq!(store.tokens(&team("team_a")).await.unwrap(), vec![first, second.clone()]);
+    assert!(!store.revoke_token(&team("team_a"), "tok_3").await.unwrap(), "another team's token");
+    assert!(store.revoke_token(&team("team_a"), "tok_1").await.unwrap());
+    assert!(!store.revoke_token(&team("team_a"), "tok_1").await.unwrap());
     assert_eq!(store.token("digest-1").await.unwrap(), None);
-    assert_eq!(store.tokens().await.unwrap(), vec![second]);
+    assert_eq!(store.tokens(&team("team_a")).await.unwrap(), vec![second]);
+    assert_eq!(store.tokens(&team("team_b")).await.unwrap(), vec![theirs]);
+}
+
+pub async fn lists_the_teams_of_a_member_in_the_order_they_joined(store: &impl AccountStore) {
+    store.add_member(&team("team_b"), member("octocat", 1)).await.unwrap();
+    store.add_member(&team("team_a"), member("octocat", 2)).await.unwrap();
+    store.add_member(&team("team_c"), member("hubot", 3)).await.unwrap();
+    assert_eq!(store.teams_of(&login("octocat")).await.unwrap(), [team("team_b"), team("team_a")]);
+    assert_eq!(store.teams_of(&login("monalisa")).await.unwrap(), []);
 }
 
 #[macro_export]
@@ -119,7 +133,8 @@ macro_rules! account_store_contract {
                 finds_a_session_by_its_digest,
                 finds_a_token_by_its_digest,
                 keeps_an_agent_token_with_its_scope_and_last_day,
-                lists_tokens_by_id_and_revokes_one);
+                lists_tokens_by_id_and_revokes_one,
+                lists_the_teams_of_a_member_in_the_order_they_joined);
         }
     };
     ($make:expr) => {
@@ -133,7 +148,8 @@ macro_rules! account_store_contract {
                 finds_a_session_by_its_digest,
                 finds_a_token_by_its_digest,
                 keeps_an_agent_token_with_its_scope_and_last_day,
-                lists_tokens_by_id_and_revokes_one);
+                lists_tokens_by_id_and_revokes_one,
+                lists_the_teams_of_a_member_in_the_order_they_joined);
         }
     };
 }

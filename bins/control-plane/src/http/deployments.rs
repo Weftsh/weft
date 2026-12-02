@@ -8,12 +8,14 @@ use axum::{Extension, Json};
 use weft_contracts::{DeployPlan, DeploymentView, StartDeploy, url_of};
 use weft_domain::{EnvTarget, Project, RevisionId};
 
+use super::Team;
 use super::failure::Failure;
 use crate::analytics::DryRun;
 use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
 
 pub(super) async fn start<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(name): Path<String>,
     body: Bytes,
 ) -> Result<Response, Failure> {
@@ -25,7 +27,7 @@ pub(super) async fn start<S: Stores>(
             Failure::new(weft_contracts::ErrorCode::InvalidInput, format!("invalid deploy request: {e}"))
         })?
     };
-    let project = state.projects().get(&state.team, &name).await?;
+    let project = state.projects().get(&team, &name).await?;
     let branch = input.branch.unwrap_or_else(|| PRODUCTION_BRANCH.to_owned());
     if input.dry_run {
         let plan = plan(&state, &project, branch, input.commit).await?;
@@ -64,17 +66,19 @@ async fn plan<S: Stores>(
 
 pub(super) async fn list<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(name): Path<String>,
 ) -> Result<Json<Vec<DeploymentView>>, Failure> {
-    let project = state.projects().get(&state.team, &name).await?;
+    let project = state.projects().get(&team, &name).await?;
     Ok(Json(views(&state, &project).await?))
 }
 
 pub(super) async fn promote<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path((name, id)): Path<(String, String)>,
 ) -> Result<Json<DeploymentView>, Failure> {
-    let project = state.projects().get(&state.team, &name).await?;
+    let project = state.projects().get(&team, &name).await?;
     let id = RevisionId::parse(&id).map_err(|_| unknown(&id))?;
     state.deployments().promote(&project.id, &id).await?;
     live(&state, &project).await
@@ -82,9 +86,10 @@ pub(super) async fn promote<S: Stores>(
 
 pub(super) async fn rollback<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(name): Path<String>,
 ) -> Result<Json<DeploymentView>, Failure> {
-    let project = state.projects().get(&state.team, &name).await?;
+    let project = state.projects().get(&team, &name).await?;
     state.deployments().rollback(&project.id).await?;
     live(&state, &project).await
 }

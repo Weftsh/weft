@@ -50,6 +50,18 @@ impl AccountStore for PgStores {
             .collect()
     }
 
+    async fn teams_of(&self, member: &GitHubLogin) -> Result<Vec<TeamId>, AccountStoreError> {
+        let rows: Vec<(String,)> =
+            sqlx::query_as("SELECT team FROM members WHERE login = $1 ORDER BY added_at, team COLLATE \"C\"")
+                .bind(member.as_str())
+                .fetch_all(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|(team,)| TeamId::parse(&team).map_err(|e| unavailable(corrupt("members", e))))
+            .collect()
+    }
+
     async fn start_session(&self, digest: &str, signed_in: SignedIn) -> Result<(), AccountStoreError> {
         let user = &signed_in.user;
         sqlx::query(
@@ -96,11 +108,11 @@ impl AccountStore for PgStores {
         api_tokens::by_digest(&self.pool, digest).await
     }
 
-    async fn tokens(&self) -> Result<Vec<ApiToken>, AccountStoreError> {
-        api_tokens::all(&self.pool).await
+    async fn tokens(&self, team: &TeamId) -> Result<Vec<ApiToken>, AccountStoreError> {
+        api_tokens::all(&self.pool, team).await
     }
 
-    async fn revoke_token(&self, id: &str) -> Result<bool, AccountStoreError> {
-        api_tokens::revoke(&self.pool, id).await
+    async fn revoke_token(&self, team: &TeamId, id: &str) -> Result<bool, AccountStoreError> {
+        api_tokens::revoke(&self.pool, team, id).await
     }
 }

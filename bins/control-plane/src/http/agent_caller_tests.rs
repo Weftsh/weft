@@ -78,7 +78,7 @@ async fn refuses_a_key_changed_or_signed_by_someone_else() {
 async fn another_teams_server_sees_none_of_this_teams_work_routes_or_logs() {
     let (app, state) = waiting_deploy().await;
     let outsider = key_for(&state, "team_other", "srv_9");
-    let project = state.projects().get(&state.team, "shop").await.unwrap().id.to_string();
+    let project = state.projects().get(&weft_domain::TeamId::first(), "shop").await.unwrap().id.to_string();
     let (status, claimed) = as_agent(&app, &outsider, "/v1/agent/claim", json!({"server": "srv_9"})).await;
     assert_eq!((status, &claimed["job"]), (StatusCode::OK, &Value::Null), "shop's build is not theirs");
     let (_, table) = call(&app, Method::GET, "/v1/agent/routes", None, Some(&outsider)).await;

@@ -52,7 +52,7 @@ pub(super) async fn require_agent<S: Stores>(
     let Some(token) = bearer(&request) else { return refused() };
     let operators = state.agent_token.as_deref().is_some_and(|ours| same(token.as_bytes(), ours.as_bytes()));
     let caller = if operators {
-        AgentCaller { team: state.team.clone(), server: None }
+        AgentCaller { team: TeamId::first(), server: None }
     } else if let Some(key) = (ServerKeys { auth: state.server_keys.as_ref() }).check(token) {
         AgentCaller { team: key.team, server: Some(key.server) }
     } else {

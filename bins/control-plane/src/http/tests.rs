@@ -177,7 +177,7 @@ async fn project_with_builds(builds: &[(&str, bool)]) -> (Router, Vec<String>) {
     let state = state();
     let app = router(state.clone());
     authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
-    let project = state.projects().get(&state.team, "shop").await.unwrap();
+    let project = state.projects().get(&weft_domain::TeamId::first(), "shop").await.unwrap();
     let mut ids = Vec::new();
     for (branch, ok) in builds {
         let (_, started) =

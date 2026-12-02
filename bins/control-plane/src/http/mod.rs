@@ -21,6 +21,7 @@ mod preview_sign_in;
 mod projects;
 mod servers;
 mod sign_in;
+mod team;
 mod tokens;
 
 use axum::Router;
@@ -30,9 +31,10 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use weft_contracts::ErrorCode;
-use weft_domain::Caller;
+use weft_domain::{Caller, TeamId};
 
 pub(crate) use self::failure::Failure;
+pub(crate) use self::team::Team;
 use crate::state::{AppState, Stores};
 
 pub fn router<S: Stores>(state: AppState<S>) -> Router {
@@ -106,24 +108,25 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .with_state(state)
 }
 
-/// The operator's token, the personal token of someone still on the team, or an agent token that has not run
-/// out (held to its scope further in); the caller goes with the request for the handlers that ask who it is.
+/// The operator's token, the personal token of someone still on its team, or an agent token that has not run
+/// out (held to its scope further in); the caller and the team it acts for go with the request.
 async fn require_token<S: Stores>(
     State(state): State<AppState<S>>,
     mut request: Request,
     next: Next,
 ) -> Response {
     let Some(token) = bearer(&request).map(str::to_owned) else { return unauthorized() };
-    let caller = if same(token.as_bytes(), state.token.as_bytes()) {
-        Caller::Operator
+    let (team, caller) = if same(token.as_bytes(), state.token.as_bytes()) {
+        (TeamId::first(), Caller::Operator)
     } else {
-        match state.accounts().caller_for(&state.team, &token).await {
-            Ok(Some(caller)) => caller,
+        match state.accounts().caller_for(&token).await {
+            Ok(Some(found)) => found,
             Ok(None) => return unauthorized(),
             Err(error) => return Failure::from(error).into_response(),
         }
     };
     request.extensions_mut().insert(caller);
+    request.extensions_mut().insert(Team(team));
     next.run(request).await
 }
 
@@ -153,3 +156,6 @@ mod analytics_tests;
 
 #[cfg(test)]
 mod sign_in_tests;
+
+#[cfg(test)]
+mod team_tests;

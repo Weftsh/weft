@@ -1,6 +1,6 @@
 //! A project's custom domains: production answers on each, as well as on its own URL.
 
-use weft_domain::{CustomDomain, DomainError, Project, TeamId};
+use weft_domain::{CustomDomain, DomainError, Project};
 use weft_ports::{DomainStore, DomainStoreError, ProjectStore};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -18,7 +18,6 @@ pub enum DomainsError {
 pub struct Domains<'a, D, P> {
     pub domains: &'a D,
     pub projects: &'a P,
-    pub team: &'a TeamId,
     pub platform_domains: [&'a str; 2],
 }
 
@@ -31,15 +30,14 @@ impl<D: DomainStore, P: ProjectStore> Domains<'_, D, P> {
                 let owner = if owner == project.id {
                     project.name.to_string()
                 } else {
-                    let projects = self
+                    let found = self
                         .projects
-                        .list(self.team)
+                        .by_id(&owner)
                         .await
                         .map_err(|e| DomainsError::Unavailable(e.to_string()))?;
                     // A project of another team stays nameless.
-                    projects
-                        .into_iter()
-                        .find(|p| p.id == owner)
+                    found
+                        .filter(|p| p.team == project.team)
                         .map_or_else(|| "another project".to_owned(), |p| p.name.to_string())
                 };
                 Err(DomainsError::Taken { domain, owner })
@@ -62,7 +60,7 @@ impl<D: DomainStore, P: ProjectStore> Domains<'_, D, P> {
 #[cfg(test)]
 mod tests {
     use weft_adapter_fakes::{MemoryDomains, MemoryProjects};
-    use weft_domain::{ProjectId, ProjectSlug, RepoRef, Timestamp};
+    use weft_domain::{ProjectId, ProjectSlug, RepoRef, TeamId, Timestamp};
     use weft_testkit::block_on;
 
     use super::*;
@@ -80,21 +78,25 @@ mod tests {
     }
 
     #[test]
-    fn names_the_project_a_domain_already_belongs_to() {
-        let (domains, projects, team) =
-            (MemoryDomains::default(), MemoryProjects::default(), TeamId::first());
+    fn names_the_project_a_domain_already_belongs_to_only_within_its_team() {
+        let (domains, projects) = (MemoryDomains::default(), MemoryProjects::default());
         let (shop, blog) = (project("prj_shop", "shop"), project("prj_blog", "blog"));
-        block_on(projects.create(shop.clone())).unwrap();
-        block_on(projects.create(blog.clone())).unwrap();
-        let use_case = Domains {
-            domains: &domains,
-            projects: &projects,
-            team: &team,
-            platform_domains: ["weft.sh", "weft.page"],
-        };
+        let mut theirs = project("prj_theirs", "theirs");
+        theirs.team = TeamId::parse("team_other").unwrap();
+        for project in [&shop, &blog, &theirs] {
+            block_on(projects.create(project.clone())).unwrap();
+        }
+        let use_case =
+            Domains { domains: &domains, projects: &projects, platform_domains: ["weft.sh", "weft.page"] };
         block_on(use_case.add(&shop, "WWW.Shop.Example")).unwrap();
         let taken = block_on(use_case.add(&blog, "www.shop.example")).unwrap_err();
         assert_eq!(taken.to_string(), "www.shop.example already belongs to shop: remove it there first");
+        let taken = block_on(use_case.add(&theirs, "www.shop.example")).unwrap_err();
+        assert_eq!(
+            taken.to_string(),
+            "www.shop.example already belongs to another project: remove it there first",
+            "another team's project is never named"
+        );
         assert!(matches!(
             block_on(use_case.add(&blog, "blog.weft.sh")),
             Err(DomainsError::Invalid(DomainError::Platform(_)))

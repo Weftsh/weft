@@ -35,7 +35,10 @@ impl World {
     }
 
     fn caller(&self, token: &str) -> Option<Caller> {
-        block_on(self.accounts().caller_for(&team(), token)).unwrap()
+        block_on(self.accounts().caller_for(token)).unwrap().map(|(acting, caller)| {
+            assert_eq!(acting, team(), "a token acts for the team it was made in");
+            caller
+        })
     }
 }
 
@@ -105,7 +108,7 @@ fn refuses_a_name_reach_or_length_it_does_not_take() {
     assert!(matches!(world.make(&Caller::Operator, billing), Err(AccountError::Token(TokenError::Reach(_)))));
     let forever = NewAgentToken { days: Some(3650), ..claude() };
     assert_eq!(world.make(&Caller::Operator, forever), Err(AccountError::Token(TokenError::Days(3650))));
-    assert!(block_on(world.accounts().tokens()).unwrap().is_empty(), "nothing was kept");
+    assert!(block_on(world.accounts().tokens(&team())).unwrap().is_empty(), "nothing was kept");
 }
 
 #[test]
@@ -115,7 +118,12 @@ fn a_token_stops_on_its_last_day_when_its_maker_leaves_and_when_revoked() {
     let (short, _) = world.make(&Caller::Member(alice()), one_day).unwrap();
     let (revoked, kept) = world.make(&Caller::Operator, claude()).unwrap();
     let (alices, _) = world.make(&Caller::Member(alice()), claude()).unwrap();
-    assert!(block_on(world.accounts().revoke_token(&kept.id)).unwrap());
+    let other = TeamId::parse("team_b").unwrap();
+    assert!(
+        !block_on(world.accounts().revoke_token(&other, &kept.id)).unwrap(),
+        "not another team's to revoke"
+    );
+    assert!(block_on(world.accounts().revoke_token(&team(), &kept.id)).unwrap());
     assert_eq!(world.caller(&revoked), None);
     world.clock.advance(Duration::from_secs(86_400));
     assert_eq!(world.caller(&short), None, "it has run out");

@@ -129,6 +129,19 @@ async fn saved_token_says(world: &mut Weft, command: String, text: String) {
     assert!(outcome.code == 0 && outcome.stdout.contains(&text), "{outcome:?}");
 }
 
+#[then(regex = r#"^`(weft [^`]+)` with their saved token does not say "([^"]+)"$"#)]
+async fn saved_token_does_not_say(world: &mut Weft, command: String, text: String) {
+    let outcome = with_saved_token(world, &command).await;
+    assert!(outcome.code == 0 && !outcome.stdout.contains(&text), "{outcome:?}");
+}
+
+#[given(regex = r"^(\S+) is a member of another team$")]
+async fn member_of_another_team(world: &mut Weft, login: String) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let other = weft_domain::TeamId::parse("team_other").unwrap();
+    state.accounts().add_member(&other, &login).await.unwrap();
+}
+
 #[then(regex = r"^`(weft [^`]+)` with their saved token succeeds$")]
 async fn saved_token_succeeds(world: &mut Weft, command: String) {
     let outcome = with_saved_token(world, &command).await;

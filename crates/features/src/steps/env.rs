@@ -40,7 +40,7 @@ fn fails_saying(world: &mut Weft, code: i32, text: String) {
 #[then(regex = r#"^the stored value of (\S+) is not "([^"]+)"$"#)]
 async fn the_stored_value_is_sealed(world: &mut Weft, name: String, value: String) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    let project = state.projects().get(&state.team, "shop").await.unwrap();
+    let project = state.projects().get(&weft_domain::TeamId::first(), "shop").await.unwrap();
     let stored = state.env.list(&project.id).await.unwrap();
     let mine: Vec<_> = stored.iter().filter(|s| s.name.as_str() == name).collect();
     assert!(!mine.is_empty(), "{name} is not stored");

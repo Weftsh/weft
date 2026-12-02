@@ -78,6 +78,38 @@ impl ProjectStore for PgStores {
         row.map(project).transpose()
     }
 
+    async fn named(&self, name: &ProjectSlug) -> Result<Option<Project>, ProjectStoreError> {
+        let row: Option<Row> =
+            sqlx::query_as(concat!("SELECT ", columns!(), " FROM projects WHERE name = $1"))
+                .bind(name.as_str())
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        row.map(project).transpose()
+    }
+
+    async fn by_id(&self, id: &ProjectId) -> Result<Option<Project>, ProjectStoreError> {
+        let row: Option<Row> = sqlx::query_as(concat!("SELECT ", columns!(), " FROM projects WHERE id = $1"))
+            .bind(id.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        row.map(project).transpose()
+    }
+
+    async fn with_repo(&self, repo: &RepoRef) -> Result<Vec<Project>, ProjectStoreError> {
+        let rows: Vec<Row> = sqlx::query_as(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM projects WHERE repo = $1 ORDER BY name COLLATE \"C\""
+        ))
+        .bind(repo.to_string())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter().map(project).collect()
+    }
+
     async fn list(&self, team: &TeamId) -> Result<Vec<Project>, ProjectStoreError> {
         let rows: Vec<Row> =
             sqlx::query_as(concat!("SELECT ", columns!(), " FROM projects WHERE team = $1 ORDER BY name"))

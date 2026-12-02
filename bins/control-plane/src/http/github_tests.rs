@@ -54,7 +54,7 @@ async fn state() -> AppState<InMemory> {
         AppState::new(stores, SequentialIds::default(), ManualClock::at(1), TestSealer::default(), &config)
             .with_github_webhook(TestMessageAuth::new(SECRET));
     let shop = NewProject { name: "shop".to_owned(), repo: "acme/shop".to_owned(), root_directory: None };
-    state.projects().create(&state.team, &shop).await.unwrap();
+    state.projects().create(&weft_domain::TeamId::first(), &shop).await.unwrap();
     state
 }
 
@@ -89,7 +89,7 @@ async fn deliver(
 }
 
 async fn deployments(state: &AppState<InMemory>) -> usize {
-    let project = state.projects().get(&state.team, "shop").await.unwrap();
+    let project = state.projects().get(&weft_domain::TeamId::first(), "shop").await.unwrap();
     state.deployments().list(&project.id).await.unwrap().revisions.len()
 }
 
@@ -100,7 +100,7 @@ async fn deploys_the_pushed_branch_at_its_commit() {
     let (status, answer) = deliver(&state, "push", &body, Some(&signature(SECRET, &body))).await;
     assert_eq!(status, StatusCode::ACCEPTED);
     assert_eq!(answer["deployments"][0]["project"], "shop");
-    let project = state.projects().get(&state.team, "shop").await.unwrap();
+    let project = state.projects().get(&weft_domain::TeamId::first(), "shop").await.unwrap();
     let revision = state.deployments().list(&project.id).await.unwrap().revisions.remove(0);
     assert_eq!((revision.branch.as_str(), revision.commit.as_deref()), ("feature/login", Some(COMMIT)));
 }

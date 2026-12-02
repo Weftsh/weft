@@ -140,11 +140,12 @@ pub(super) async fn callback<S: Stores>(
             return refused(StatusCode::SERVICE_UNAVAILABLE, "GitHub is unreachable", &error.to_string());
         }
     };
+    let login = user.login.clone();
     let token = match state.accounts().sign_in(user).await {
         Ok(token) => token,
         Err(error) => return refused(StatusCode::SERVICE_UNAVAILABLE, "Sign-in failed", &error.to_string()),
     };
-    signed_in_event(&state, from);
+    signed_in_event(&state, &super::team::team_of(&state, &login).await, from);
     let session = cookies::set(SESSION, &token, "/", SESSION_LENGTH.as_secs(), &state.public_url);
     let cleared = cookies::set(OAUTH, "", "/v1/auth", 0, &state.public_url);
     redirect(&next, &[session, cleared])
@@ -152,14 +153,19 @@ pub(super) async fn callback<S: Stores>(
 
 /// The funnel's sign-in step, with where the person came from; their anonymous visits to the site join the
 /// team's events when the link carried the site's visitor id.
-fn signed_in_event<S: Stores>(state: &AppState<S>, mut from: std::collections::BTreeMap<String, String>) {
+fn signed_in_event<S: Stores>(
+    state: &AppState<S>,
+    team: &weft_domain::TeamId,
+    mut from: std::collections::BTreeMap<String, String>,
+) {
     if let Some(visitor) = from.remove("visitor") {
         state.capture(
+            team,
             "$identify",
             std::collections::BTreeMap::from([("$anon_distinct_id".to_owned(), visitor)]),
         );
     }
-    state.capture(weft_domain::funnel::SIGNED_IN, from);
+    state.capture(team, weft_domain::funnel::SIGNED_IN, from);
 }
 
 /// `GET /v1/auth/signed-in`: who this browser is signed in as, and whether they are on the team.
@@ -173,12 +179,12 @@ pub(super) async fn signed_in<S: Stores>(State(state): State<AppState<S>>, heade
         return Html(page("Not signed in", body)).into_response();
     };
     let login = session.user.login;
-    let member = state.accounts().is_member(&state.team, &login).await.unwrap_or(false);
+    let member = !state.accounts().teams_of(&login).await.unwrap_or_default().is_empty();
     let status = if member {
-        "You are a member of this team: the CLI signs in with <code>weft login</code>.".to_owned()
+        "You are a member of a team: the CLI signs in with <code>weft login</code>.".to_owned()
     } else {
         format!(
-            "You are not a member of this team: a member can add you with <code>weft members add {}</code>.",
+            "You are not a member of any team yet: a member can add you with <code>weft members add {}</code>.",
             escape(login.as_str())
         )
     };

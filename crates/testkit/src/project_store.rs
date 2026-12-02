@@ -32,7 +32,7 @@ pub async fn finds_a_project_it_created(store: &impl ProjectStore) {
     assert_eq!(store.find(&team("team_a"), &slug("blog")).await.unwrap(), None);
 }
 
-pub async fn refuses_a_second_project_with_the_same_name_in_a_team(store: &impl ProjectStore) {
+pub async fn refuses_a_second_project_with_the_same_name(store: &impl ProjectStore) {
     store.create(project("prj_1", "team_a", "shop")).await.unwrap();
     let again = store.create(project("prj_2", "team_a", "shop")).await;
     assert_eq!(again, Err(ProjectStoreError::NameTaken(slug("shop"))));
@@ -40,10 +40,30 @@ pub async fn refuses_a_second_project_with_the_same_name_in_a_team(store: &impl 
     assert_eq!(kept.id.as_str(), "prj_1");
 }
 
-pub async fn lets_two_teams_use_the_same_name(store: &impl ProjectStore) {
-    store.create(project("prj_1", "team_a", "shop")).await.unwrap();
-    store.create(project("prj_2", "team_b", "shop")).await.unwrap();
-    assert_eq!(store.list(&team("team_b")).await.unwrap().len(), 1);
+pub async fn refuses_a_name_another_team_has_and_finds_it_only_for_that_team(store: &impl ProjectStore) {
+    let shop = project("prj_1", "team_a", "shop");
+    store.create(shop.clone()).await.unwrap();
+    let theirs = store.create(project("prj_2", "team_b", "shop")).await;
+    assert_eq!(theirs, Err(ProjectStoreError::NameTaken(slug("shop"))));
+    assert!(store.list(&team("team_b")).await.unwrap().is_empty());
+    assert_eq!(store.find(&team("team_b"), &slug("shop")).await.unwrap(), None);
+    assert_eq!(store.named(&slug("shop")).await.unwrap(), Some(shop.clone()));
+    assert_eq!(store.named(&slug("blog")).await.unwrap(), None);
+    assert_eq!(store.by_id(&shop.id).await.unwrap(), Some(shop));
+    assert_eq!(store.by_id(&ProjectId::parse("prj_2").unwrap()).await.unwrap(), None);
+}
+
+pub async fn finds_every_teams_projects_of_a_repository(store: &impl ProjectStore) {
+    let mut docs = project("prj_1", "team_a", "docs");
+    docs.repo = RepoRef::parse("acme/site").unwrap();
+    let mut site = project("prj_2", "team_b", "site");
+    site.repo = RepoRef::parse("Acme/Site").unwrap();
+    for project in [site.clone(), docs.clone(), project("prj_3", "team_a", "shop")] {
+        store.create(project).await.unwrap();
+    }
+    let repo = RepoRef::parse("acme/site").unwrap();
+    assert_eq!(store.with_repo(&repo).await.unwrap(), [docs, site]);
+    assert!(store.with_repo(&RepoRef::parse("acme/none").unwrap()).await.unwrap().is_empty());
 }
 
 pub async fn lists_only_the_teams_projects_sorted_by_name(store: &impl ProjectStore) {
@@ -94,8 +114,9 @@ macro_rules! project_store_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(project_store; async $make, $run; finds_a_project_it_created,
-                refuses_a_second_project_with_the_same_name_in_a_team,
-                lets_two_teams_use_the_same_name,
+                refuses_a_second_project_with_the_same_name,
+                refuses_a_name_another_team_has_and_finds_it_only_for_that_team,
+                finds_every_teams_projects_of_a_repository,
                 lists_only_the_teams_projects_sorted_by_name,
                 changes_a_projects_root_directory,
                 keeps_who_may_open_a_project);
@@ -106,8 +127,9 @@ macro_rules! project_store_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(project_store; sync $make; finds_a_project_it_created,
-                refuses_a_second_project_with_the_same_name_in_a_team,
-                lets_two_teams_use_the_same_name,
+                refuses_a_second_project_with_the_same_name,
+                refuses_a_name_another_team_has_and_finds_it_only_for_that_team,
+                finds_every_teams_projects_of_a_repository,
                 lists_only_the_teams_projects_sorted_by_name,
                 changes_a_projects_root_directory,
                 keeps_who_may_open_a_project);

@@ -10,6 +10,7 @@ use weft_contracts::{ErrorCode, LogBatch, LogLineView, LogView};
 use weft_domain::{ProjectId, Timestamp};
 use weft_ports::NewLogLine;
 
+use super::Team;
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
@@ -25,10 +26,11 @@ pub(super) struct LogQuery {
 
 pub(super) async fn get<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(name): Path<String>,
     Query(query): Query<LogQuery>,
 ) -> Result<Json<LogView>, Failure> {
-    let project = state.projects().get(&state.team, &name).await?;
+    let project = state.projects().get(&team, &name).await?;
     let lines = state.logs().read(&project.id, query.after, query.lines.unwrap_or(DEFAULT_LINES)).await?;
     let next = lines.last().map_or(query.after.unwrap_or(0), |line| line.seq);
     let lines = lines

@@ -15,7 +15,7 @@ pub enum ProjectError {
     InvalidRoot(#[from] RootDirectoryError),
     #[error("{0}")]
     InvalidGrantee(#[from] weft_domain::GranteeError),
-    #[error("the team already has a project called {0}: pick another name")]
+    #[error("{0} is taken: a project's name is its address on the platform, so pick another")]
     NameTaken(ProjectSlug),
     #[error("no project called {0}")]
     NotFound(String),
@@ -76,6 +76,24 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
 
     pub async fn list(&self, team: &TeamId) -> Result<Vec<Project>, ProjectError> {
         Ok(self.store.list(team).await?)
+    }
+
+    /// Every team's projects of a repository, for GitHub's webhooks: a push names a repository, not a team.
+    /// A repository that is not valid is nobody's.
+    pub async fn of_repo(&self, repo: &str) -> Result<Vec<Project>, ProjectError> {
+        let Ok(repo) = RepoRef::parse(repo) else { return Ok(Vec::new()) };
+        Ok(self.store.with_repo(&repo).await?)
+    }
+
+    /// The project with an id, whichever team's it is: a custom domain and a build name only the id.
+    pub async fn by_id(&self, id: &ProjectId) -> Result<Option<Project>, ProjectError> {
+        Ok(self.store.by_id(id).await?)
+    }
+
+    /// The project at a name, whichever team's it is: a preview's address names the project, not its team.
+    pub async fn at_name(&self, name: &str) -> Result<Option<Project>, ProjectError> {
+        let Ok(slug) = ProjectSlug::parse(name) else { return Ok(None) };
+        Ok(self.store.named(&slug).await?)
     }
 
     /// Moves the project to another directory of its repository (empty: the root), from its next deploy.

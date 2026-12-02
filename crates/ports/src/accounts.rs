@@ -16,7 +16,10 @@ pub enum AccountStoreError {
 /// - `add_member` says whether the login was new to the team; adding a member twice keeps the first.
 /// - `members` lists a team's members by login; another team's are never among them.
 /// - `remove_member` says whether the login was a member.
+/// - `teams_of` lists the teams a login is a member of, the one it joined first first.
 /// - `session` and `token` find what was kept under a digest, or nothing.
+/// - `tokens` lists a team's tokens by id, and `revoke_token` forgets one of them; another team's are never
+///   listed or revoked.
 pub trait AccountStore: Send + Sync {
     fn add_member(
         &self,
@@ -31,6 +34,11 @@ pub trait AccountStore: Send + Sync {
     ) -> impl Future<Output = Result<bool, AccountStoreError>> + Send;
 
     fn members(&self, team: &TeamId) -> impl Future<Output = Result<Vec<Member>, AccountStoreError>> + Send;
+
+    fn teams_of(
+        &self,
+        login: &GitHubLogin,
+    ) -> impl Future<Output = Result<Vec<TeamId>, AccountStoreError>> + Send;
 
     fn start_session(
         &self,
@@ -48,9 +56,12 @@ pub trait AccountStore: Send + Sync {
     fn token(&self, digest: &str)
     -> impl Future<Output = Result<Option<ApiToken>, AccountStoreError>> + Send;
 
-    /// Every token, by id.
-    fn tokens(&self) -> impl Future<Output = Result<Vec<ApiToken>, AccountStoreError>> + Send;
+    fn tokens(&self, team: &TeamId) -> impl Future<Output = Result<Vec<ApiToken>, AccountStoreError>> + Send;
 
-    /// Forgets a token, so it is unknown from then on; whether there was one with that id.
-    fn revoke_token(&self, id: &str) -> impl Future<Output = Result<bool, AccountStoreError>> + Send;
+    /// Forgets a token, so it is unknown from then on; whether the team had one with that id.
+    fn revoke_token(
+        &self,
+        team: &TeamId,
+        id: &str,
+    ) -> impl Future<Output = Result<bool, AccountStoreError>> + Send;
 }

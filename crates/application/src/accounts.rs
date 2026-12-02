@@ -61,6 +61,11 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
         Ok(self.store.members(team).await?)
     }
 
+    /// The teams `login` is a member of, the one they joined first first.
+    pub async fn teams_of(&self, login: &GitHubLogin) -> Result<Vec<TeamId>, AccountError> {
+        Ok(self.store.teams_of(login).await?)
+    }
+
     pub async fn is_member(&self, team: &TeamId, login: &GitHubLogin) -> Result<bool, AccountError> {
         Ok(self.store.members(team).await?.iter().any(|m| m.login == *login))
     }
@@ -88,6 +93,7 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
         let id = self.ids.next("tok");
         let kept = ApiToken {
             id,
+            team: team.clone(),
             digest: self.tokens.digest(&token),
             login: Some(login.clone()),
             created_at: self.clock.now(),
@@ -153,19 +159,26 @@ mod tests {
         assert_eq!(refused, Err(AccountError::NotAMember(login.clone())));
         block_on(world.accounts().add_member(&team(), "OctoCat")).unwrap();
         let token = block_on(world.accounts().issue_token(&team(), &login)).unwrap();
-        assert_eq!(block_on(world.accounts().caller_for(&team(), &token)), Ok(Some(Caller::Member(login))));
+        let found = block_on(world.accounts().caller_for(&token));
+        assert_eq!(found, Ok(Some((team(), Caller::Member(login)))));
         block_on(world.accounts().remove_member(&team(), "octocat")).unwrap();
-        assert_eq!(block_on(world.accounts().caller_for(&team(), &token)), Ok(None));
+        assert_eq!(block_on(world.accounts().caller_for(&token)), Ok(None));
     }
 
     #[test]
-    fn refuses_a_token_it_never_issued_and_one_for_another_team() {
+    fn refuses_a_token_it_never_issued_and_acts_for_the_team_a_token_was_made_in() {
         let world = World::new();
-        block_on(world.accounts().add_member(&team(), "octocat")).unwrap();
-        let token = block_on(world.accounts().issue_token(&team(), &octocat().login)).unwrap();
-        assert_eq!(block_on(world.accounts().caller_for(&team(), "made-up")), Ok(None));
         let other = TeamId::parse("team_b").unwrap();
-        assert_eq!(block_on(world.accounts().caller_for(&other, &token)), Ok(None));
+        block_on(world.accounts().add_member(&team(), "octocat")).unwrap();
+        block_on(world.accounts().add_member(&other, "octocat")).unwrap();
+        let token = block_on(world.accounts().issue_token(&team(), &octocat().login)).unwrap();
+        let theirs = block_on(world.accounts().issue_token(&other, &octocat().login)).unwrap();
+        assert_eq!(block_on(world.accounts().caller_for("made-up")), Ok(None));
+        let teams = |token: &str| block_on(world.accounts().caller_for(token)).unwrap().map(|(team, _)| team);
+        assert_eq!((teams(&token), teams(&theirs)), (Some(team()), Some(other.clone())));
+        block_on(world.accounts().remove_member(&other, "octocat")).unwrap();
+        assert_eq!(teams(&theirs), None, "a member who leaves one team keeps only the other's tokens");
+        assert_eq!(teams(&token), Some(team()));
     }
 
     #[test]

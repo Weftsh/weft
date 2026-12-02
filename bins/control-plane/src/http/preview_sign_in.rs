@@ -46,21 +46,23 @@ fn checked(ask: &Ask) -> Option<(String, String, String, String)> {
     Some((host.clone(), path.to_owned(), challenge.to_owned(), origin.to_owned()))
 }
 
-/// The team's project `host` belongs to, and which deployment: a preview on the previews domain, or production
+/// The project `host` belongs to, whichever team's it is, and which deployment: a preview on the previews domain, or production
 /// on its own host or one of its custom domains. Anything else is none of this control plane's.
 async fn project_of<S: Stores>(state: &AppState<S>, host: &str) -> Option<(Project, Environment)> {
+    let projects = state.projects();
     if let Some(label) = PreviewLabel::from_host(host, &state.domains.previews) {
-        let project = state.projects().get(&state.team, label.project.as_str()).await.ok()?;
+        let project = projects.at_name(label.project.as_str()).await.ok()??;
         return Some((project, Environment::Preview));
     }
-    let projects = state.projects().list(&state.team).await.ok()?;
-    if let Some(project) = projects.iter().find(|p| production_host(&p.name, &state.domains.platform) == host)
+    let name = host.strip_suffix(&state.domains.platform).and_then(|rest| rest.strip_suffix('.'));
+    if let Some(project) = projects.at_name(name.unwrap_or_default()).await.ok().flatten()
+        && production_host(&project.name, &state.domains.platform) == host
     {
-        return Some((project.clone(), Environment::Production));
+        return Some((project, Environment::Production));
     }
     let domains = state.custom_domains.all().await.ok()?;
     let (_, id) = domains.into_iter().find(|(domain, _)| domain.to_string() == host)?;
-    projects.into_iter().find(|p| p.id == id).map(|p| (p, Environment::Production))
+    projects.by_id(&id).await.ok()?.map(|p| (p, Environment::Production))
 }
 
 /// What to tell someone the policy keeps out, and how they could be let in.
@@ -127,7 +129,7 @@ pub(super) async fn sign_in<S: Stores>(
         return (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response();
     };
     let login = session.user.login.clone();
-    let member = state.accounts().is_member(&state.team, &login).await.unwrap_or(false);
+    let member = state.accounts().is_member(&project.team, &login).await.unwrap_or(false);
     let now = state.clock.now();
     let visitor = Visitor::GitHub(session.user.identity(member));
     match decide(&project.access, &project.id, environment, &visitor, now) {

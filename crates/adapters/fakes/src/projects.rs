@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::{AccessPolicy, Project, ProjectId, ProjectSlug, RootDirectory, TeamId};
+use weft_domain::{AccessPolicy, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId};
 use weft_ports::{ProjectStore, ProjectStoreError};
 
 use crate::lock;
@@ -14,7 +14,7 @@ impl ProjectStore for MemoryProjects {
     async fn create(&self, project: Project) -> Result<(), ProjectStoreError> {
         let mut projects = lock(&self.0);
         let key = (project.team.clone(), project.name.clone());
-        if projects.contains_key(&key) {
+        if projects.keys().any(|(_, name)| *name == project.name) {
             return Err(ProjectStoreError::NameTaken(project.name));
         }
         projects.insert(key, project);
@@ -23,6 +23,20 @@ impl ProjectStore for MemoryProjects {
 
     async fn find(&self, team: &TeamId, name: &ProjectSlug) -> Result<Option<Project>, ProjectStoreError> {
         Ok(lock(&self.0).get(&(team.clone(), name.clone())).cloned())
+    }
+
+    async fn named(&self, name: &ProjectSlug) -> Result<Option<Project>, ProjectStoreError> {
+        Ok(lock(&self.0).values().find(|p| p.name == *name).cloned())
+    }
+
+    async fn by_id(&self, id: &ProjectId) -> Result<Option<Project>, ProjectStoreError> {
+        Ok(lock(&self.0).values().find(|p| p.id == *id).cloned())
+    }
+
+    async fn with_repo(&self, repo: &RepoRef) -> Result<Vec<Project>, ProjectStoreError> {
+        let mut found: Vec<Project> = lock(&self.0).values().filter(|p| p.repo == *repo).cloned().collect();
+        found.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(found)
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<Project>, ProjectStoreError> {

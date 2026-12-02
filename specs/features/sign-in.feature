@@ -18,6 +18,14 @@ Feature: Signing in with GitHub
     Then the browser is told "not a member of this team"
     And `weft login` fails, saying "monalisa is not a member"
 
+  Scenario: A member of another team never sees this team's projects, nor takes their names
+    Given I ran `weft projects create shop --repo acme/shop`
+    And octocat is a member of another team
+    And octocat ran `weft login` and signed in with GitHub in the browser
+    Then `weft projects list` with their saved token does not say "shop"
+    And `weft projects get shop` with their saved token fails with exit code 5
+    And `weft projects create shop --repo other/shop` with their saved token fails with exit code 6
+
   Scenario: Removing a member stops their token on the next request
     Given I ran `weft members add octocat`
     And octocat ran `weft login` and signed in with GitHub in the browser

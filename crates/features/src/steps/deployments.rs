@@ -9,7 +9,7 @@ use crate::world::{TOKEN, Weft};
 
 async fn shop(world: &Weft) -> ProjectId {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    state.projects().get(&state.team, "shop").await.unwrap().id
+    state.projects().get(&weft_domain::TeamId::first(), "shop").await.unwrap().id
 }
 
 /// Every deployment of `shop`, newest first, and the one production serves.

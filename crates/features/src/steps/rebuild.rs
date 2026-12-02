@@ -19,7 +19,7 @@ async fn starts_again_with_a_new_folder(world: &mut Weft) {
 #[then("shop still has one deployment, and production serves it")]
 async fn one_deployment_in_production(world: &mut Weft) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    let project = state.projects().get(&state.team, "shop").await.unwrap();
+    let project = state.projects().get(&weft_domain::TeamId::first(), "shop").await.unwrap();
     let list = state.deployments().list(&project.id).await.unwrap();
     assert_eq!(list.revisions.len(), 1, "{:?}", list.revisions);
     assert_eq!(list.production.as_ref(), list.revisions.first().map(|r| &r.id));

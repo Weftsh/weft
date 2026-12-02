@@ -14,6 +14,7 @@ use weft_contracts::{
 };
 use weft_domain::{BranchLabel, Grantee, Project, preview_host};
 
+use super::Team;
 use super::failure::Failure;
 use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
 
@@ -27,13 +28,15 @@ fn view(project: &Project) -> AccessView {
 
 pub(super) async fn show<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(name): Path<String>,
 ) -> Result<Json<AccessView>, Failure> {
-    Ok(Json(view(&state.projects().get(&state.team, &name).await?)))
+    Ok(Json(view(&state.projects().get(&team, &name).await?)))
 }
 
 pub(super) async fn allow<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(name): Path<String>,
     body: Result<Json<ChangeAccess>, JsonRejection>,
 ) -> Result<Json<AccessView>, Failure> {
@@ -41,7 +44,7 @@ pub(super) async fn allow<S: Stores>(
     let who = Grantee::parse(&input.who).map_err(weft_application::ProjectError::from)?;
     let project = state
         .projects()
-        .change_access(&state.team, &name, |policy| {
+        .change_access(&team, &name, |policy| {
             policy.allow(&who);
         })
         .await?;
@@ -50,6 +53,7 @@ pub(super) async fn allow<S: Stores>(
 
 pub(super) async fn deny<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(name): Path<String>,
     body: Result<Json<ChangeAccess>, JsonRejection>,
 ) -> Result<Json<AccessView>, Failure> {
@@ -57,7 +61,7 @@ pub(super) async fn deny<S: Stores>(
     let who = Grantee::parse(&input.who).map_err(weft_application::ProjectError::from)?;
     let project = state
         .projects()
-        .change_access(&state.team, &name, |policy| {
+        .change_access(&team, &name, |policy| {
             policy.deny(&who);
         })
         .await?;
@@ -66,6 +70,7 @@ pub(super) async fn deny<S: Stores>(
 
 pub(super) async fn protect_production<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(name): Path<String>,
     body: Result<Json<ProtectProduction>, JsonRejection>,
 ) -> Result<Json<AccessView>, Failure> {
@@ -79,7 +84,7 @@ pub(super) async fn protect_production<S: Stores>(
     };
     let project = state
         .projects()
-        .change_access(&state.team, &name, |policy| {
+        .change_access(&team, &name, |policy| {
             policy.protect_production = protect;
         })
         .await?;
@@ -90,11 +95,12 @@ pub(super) async fn protect_production<S: Stores>(
 /// project that lets share links in.
 pub(super) async fn share<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(name): Path<String>,
     body: Result<Json<CreateShareLink>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ShareLinkView>), Failure> {
     let Json(input) = body?;
-    let project = state.projects().get(&state.team, &name).await?;
+    let project = state.projects().get(&team, &name).await?;
     if !project.access.share_links {
         return Err(Failure::new(
             ErrorCode::Conflict,

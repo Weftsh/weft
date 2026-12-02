@@ -57,7 +57,7 @@ fn the_app_changes(world: &mut Weft, greeting: String) {
 async fn processes_for(world: &mut Weft, count: String, name: String) {
     let expected = ["no", "one", "two", "three"].iter().position(|word| *word == count).unwrap();
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    let project = state.projects().get(&state.team, &name).await.unwrap();
+    let project = state.projects().get(&weft_domain::TeamId::first(), &name).await.unwrap();
     let run = world.agent_data.as_ref().expect("no server is connected").path().join("run");
     let records = || -> Vec<String> {
         std::fs::read_dir(&run)

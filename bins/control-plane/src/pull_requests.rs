@@ -70,8 +70,7 @@ impl<S: Stores> AppState<S> {
         let Some(pull_requests) = self.pull_requests.clone() else { return };
         let (state, project, branch) = (self.clone(), project.clone(), branch.to_owned());
         tokio::spawn(async move {
-            let found =
-                state.projects().list(&state.team).await.map(|all| all.into_iter().find(|p| p.id == project));
+            let found = state.projects().by_id(&project).await;
             let outcome = match found {
                 Ok(Some(project)) => state.update_comment(Held(pull_requests), &project, &branch).await,
                 Ok(None) => return,

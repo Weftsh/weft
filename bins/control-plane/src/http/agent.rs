@@ -24,7 +24,7 @@ pub(super) async fn claim<S: Stores>(
 ) -> Result<Json<Claimed>, Failure> {
     let Json(hello) = body?;
     let server = agent.as_server(&hello.server)?;
-    heartbeat(&state, &server, &hello).await?;
+    heartbeat(&state, &agent.team, &server, &hello).await?;
     let ours: std::collections::BTreeSet<_> =
         state.projects().list(&agent.team).await?.into_iter().map(|p| p.id).collect();
     rebuild_missing(&state, &agent.team, &server, &hello).await?;
@@ -68,6 +68,7 @@ async fn rebuild_missing<S: Stores>(
 /// the funnel's `server_connected` (decision 0028), looked for only when analytics are on.
 async fn heartbeat<S: Stores>(
     state: &AppState<S>,
+    team: &TeamId,
     server: &ServerId,
     hello: &AgentHello,
 ) -> Result<(), Failure> {
@@ -79,7 +80,7 @@ async fn heartbeat<S: Stores>(
     state.servers().heartbeat(server, version, hello.memory_mb).await.map_err(unavailable)?;
     if new {
         let properties = std::collections::BTreeMap::from([("server".to_owned(), server.to_string())]);
-        state.capture(weft_domain::funnel::SERVER_CONNECTED, properties);
+        state.capture(team, weft_domain::funnel::SERVER_CONNECTED, properties);
     }
     Ok(())
 }
@@ -114,13 +115,13 @@ pub(super) async fn report<S: Stores>(
     let revision = state.builds().report(&job, &server, outcome, warnings, report.commit).await?;
     state.tell_pull_requests(&revision.project, &revision.branch);
     if revision.status == RevisionStatus::Ready && revision.branch == PRODUCTION_BRANCH {
-        live_url_event(&state, &revision).await;
+        live_url_event(&state, &agent.team, &revision).await;
     }
     Ok(Json(serde_json::json!({ "revision": revision.id.to_string() })))
 }
 
 /// The funnel's last step (decision 0028): production went live, the project's first time or again.
-async fn live_url_event<S: Stores>(state: &AppState<S>, revision: &weft_domain::Revision) {
+async fn live_url_event<S: Stores>(state: &AppState<S>, team: &TeamId, revision: &weft_domain::Revision) {
     if state.analytics.is_none() {
         return;
     }
@@ -132,7 +133,7 @@ async fn live_url_event<S: Stores>(state: &AppState<S>, revision: &weft_domain::
         ("project".to_owned(), revision.project.to_string()),
         ("first".to_owned(), first.to_string()),
     ]);
-    state.capture(weft_domain::funnel::LIVE_URL, properties);
+    state.capture(team, weft_domain::funnel::LIVE_URL, properties);
 }
 
 /// Production for every project, on its own host and every custom domain, and the newest ready build of

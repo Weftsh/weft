@@ -91,7 +91,9 @@ pub(super) async fn grant<S: Stores>(
             .into_response();
     };
     let login = signed_in.user.login;
-    match state.accounts().issue_token(&state.team, &login).await {
+    // A person's token acts for the first team they joined (decision 0041).
+    let team = super::team::team_of(&state, &login).await;
+    match state.accounts().issue_token(&team, &login).await {
         Ok(token) => {
             back_to_cli(port, &format!("state={cli_state}&login={login}&token={}", query_value(&token)))
         }

@@ -13,9 +13,10 @@ use axum::extract::{MatchedPath, Request, State};
 use axum::middleware::Next;
 use axum::response::Response;
 use weft_contracts::{Method, operation_at};
-use weft_domain::{Activity, Caller, Captured};
+use weft_domain::{Activity, Caller, Captured, TeamId};
 use weft_ports::{ActivityStore, Analytics, AnalyticsError};
 
+use crate::http::Team;
 use crate::state::{AppState, Stores};
 
 /// `Analytics` with a boxed future, so the state can hold any of them.
@@ -36,12 +37,12 @@ impl<T: Analytics> Capture for T {
 }
 
 impl<S: Stores> AppState<S> {
-    /// Sends `event` for the team, with `properties`, on the side.
-    pub(crate) fn capture(&self, event: &str, properties: BTreeMap<String, String>) {
+    /// Sends `event` for `team`, with `properties`, on the side.
+    pub(crate) fn capture(&self, team: &TeamId, event: &str, properties: BTreeMap<String, String>) {
         let Some(analytics) = self.analytics.clone() else { return };
         let captured = Captured {
             event: event.to_owned(),
-            distinct_id: self.team.to_string(),
+            distinct_id: team.to_string(),
             properties,
             at: self.clock.now(),
         };
@@ -70,6 +71,7 @@ pub(crate) async fn capture_operations<S: Stores>(
         .get::<MatchedPath>()
         .and_then(|path| operation_at(request.method().as_str(), path.as_str()));
     let caller = request.extensions().get::<Caller>().cloned().unwrap_or(Caller::Operator);
+    let team = request.extensions().get::<Team>().map_or_else(TeamId::first, |Team(team)| team.clone());
     let by = match caller {
         Caller::Operator => "operator",
         Caller::Member(_) => "member",
@@ -84,7 +86,7 @@ pub(crate) async fn capture_operations<S: Stores>(
         if dry_run {
             properties.insert("dry_run".to_owned(), "true".to_owned());
         }
-        state.capture(operation.id, properties);
+        state.capture(&team, operation.id, properties);
         if operation.method != Method::Get {
             audit(&state, who, operation.id, &path, dry_run).await;
         }

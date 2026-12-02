@@ -11,11 +11,11 @@ Feature: Projects
     And it prints "https://shop.weft.test"
     And it prints "acme/shop"
 
-  Scenario: Two projects in a team cannot share a name
+  Scenario: Two projects cannot share a name, because a name is the project's address
     Given I ran `weft projects create shop --repo acme/shop`
     When I run `weft projects create shop --repo acme/other`
     Then the command fails with exit code 6
-    And it says "already has a project called shop"
+    And it says "shop is taken"
 
   Scenario: A name that would break URLs is refused with the rule to follow
     When I run `weft projects create "My Shop" --repo acme/shop`

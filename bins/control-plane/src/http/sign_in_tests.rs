@@ -129,7 +129,7 @@ async fn signs_in_only_to_this_teams_own_hosts() {
     state
         .projects()
         .create(
-            &state.team,
+            &weft_domain::TeamId::first(),
             &weft_application::NewProject {
                 name: "shop".to_owned(),
                 repo: "acme/shop".to_owned(),
@@ -144,7 +144,11 @@ async fn signs_in_only_to_this_teams_own_hosts() {
     }
     // Production is signed in to only when the project protects it.
     assert_eq!(send(&state, preview_sign_in("shop.weft.test")).await.0, StatusCode::BAD_REQUEST);
-    state.projects().change_access(&state.team, "shop", |p| p.protect_production = true).await.unwrap();
+    state
+        .projects()
+        .change_access(&weft_domain::TeamId::first(), "shop", |p| p.protect_production = true)
+        .await
+        .unwrap();
     let (status, location, _, _) = send(&state, preview_sign_in("shop.weft.test")).await;
     assert_eq!(status, StatusCode::SEE_OTHER, "sent to sign in with GitHub");
     assert!(location.unwrap().starts_with("/v1/auth/github?next="));

@@ -1,0 +1,87 @@
+//! Every request acts for its caller's team (decision 0041): these try to reach another team's things.
+
+use axum::http::{Method, StatusCode};
+use serde_json::json;
+use weft_domain::TeamId;
+
+use super::router;
+use super::tests::{TOKEN, call, state};
+use crate::state::{AppState, InMemory};
+
+/// A personal token of `login`'s, a member of `team` alone.
+async fn member_of(state: &AppState<InMemory>, team: &str, login: &str) -> String {
+    let team = TeamId::parse(team).unwrap();
+    let (login, _) = state.accounts().add_member(&team, login).await.unwrap();
+    state.accounts().issue_token(&team, &login).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_member_never_sees_nor_changes_another_teams_projects() {
+    let state = state();
+    let app = router(state.clone());
+    let shop = json!({"name": "shop", "repo": "acme/shop"});
+    assert_eq!(
+        call(&app, Method::POST, "/v1/projects", Some(shop), Some(TOKEN)).await.0,
+        StatusCode::CREATED
+    );
+    let theirs = member_of(&state, "team_other", "octocat").await;
+
+    assert_eq!(call(&app, Method::GET, "/v1/projects", None, Some(&theirs)).await.1, json!([]));
+    for (method, path, body) in [
+        (Method::GET, "/v1/projects/shop", None),
+        (Method::GET, "/v1/projects/shop/deployments", None),
+        (Method::POST, "/v1/projects/shop/deployments", Some(json!({"branch": "main"}))),
+        (Method::PUT, "/v1/projects/shop/env/SECRET", Some(json!({"value": "x"}))),
+        (Method::GET, "/v1/projects/shop/env", None),
+        (Method::GET, "/v1/projects/shop/domains", None),
+        (Method::PUT, "/v1/projects/shop", Some(json!({"root_directory": "web"}))),
+    ] {
+        let (status, answer) = call(&app, method.clone(), path, body, Some(&theirs)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {answer}");
+    }
+
+    // A name is its project's address on the platform, so another team cannot take it.
+    let same = json!({"name": "shop", "repo": "other/shop"});
+    let (status, answer) = call(&app, Method::POST, "/v1/projects", Some(same), Some(&theirs)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    assert!(answer["message"].as_str().unwrap().contains("shop is taken"), "{answer}");
+
+    let blog = json!({"name": "blog", "repo": "other/blog"});
+    assert_eq!(
+        call(&app, Method::POST, "/v1/projects", Some(blog), Some(&theirs)).await.0,
+        StatusCode::CREATED
+    );
+    let ours = call(&app, Method::GET, "/v1/projects", None, Some(TOKEN)).await.1;
+    let names: Vec<&str> = ours.as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["shop"], "the other team's project is theirs alone");
+}
+
+#[tokio::test]
+async fn a_member_lists_and_revokes_only_their_own_teams_tokens_and_members() {
+    let state = state();
+    let app = router(state.clone());
+    let shop = json!({"name": "shop", "repo": "acme/shop"});
+    call(&app, Method::POST, "/v1/projects", Some(shop), Some(TOKEN)).await;
+    let ci = json!({"name": "ci", "project": "shop"});
+    let (status, made) = call(&app, Method::POST, "/v1/tokens", Some(ci), Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let (ours_id, ours_token) = (made["id"].as_str().unwrap(), made["token"].as_str().unwrap());
+    member_of(&state, TeamId::first().as_str(), "hubot").await;
+    let theirs = member_of(&state, "team_other", "octocat").await;
+
+    let listed = call(&app, Method::GET, "/v1/tokens", None, Some(&theirs)).await.1;
+    assert!(listed.as_array().unwrap().iter().all(|t| t["id"] != ours_id), "{listed}");
+    let path = format!("/v1/tokens/{ours_id}");
+    let (status, answer) = call(&app, Method::DELETE, &path, None, Some(&theirs)).await;
+    assert_eq!((status, &answer["revoked"]), (StatusCode::OK, &json!(false)), "{answer}");
+    let still = call(&app, Method::GET, "/v1/projects/shop", None, Some(ours_token)).await.0;
+    assert_eq!(still, StatusCode::OK, "the agent token another team tried to revoke still works");
+
+    let members = call(&app, Method::GET, "/v1/members", None, Some(&theirs)).await.1;
+    assert_eq!(members["members"].as_array().unwrap().len(), 1, "{members}");
+    assert_eq!(members["members"][0]["login"], "octocat");
+    let (_, removed) = call(&app, Method::DELETE, "/v1/members/hubot", None, Some(&theirs)).await;
+    assert_eq!(removed["removed"], json!(false), "another team's member stays");
+    let ours = call(&app, Method::GET, "/v1/members", None, Some(TOKEN)).await.1;
+    assert_eq!(ours["members"][0]["login"], "hubot");
+}

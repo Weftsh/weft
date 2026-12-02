@@ -9,7 +9,7 @@ use weft_application::{
     Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, Projects, Servers,
 };
 use weft_contracts::Domains;
-use weft_domain::{CloudKind, TeamId};
+use weft_domain::CloudKind;
 use weft_ports::{
     Clock, ComputeProvider, GitHubSignIn, Ids, Importer, MessageAuth, PullRequests, RemoteShell, Sealer,
     Signer, SshKeys, Tokens,
@@ -79,8 +79,6 @@ pub struct AppState<S: Stores> {
     /// Signs and checks each server's own key (decision 0041).
     pub server_keys: Arc<dyn MessageAuth>,
     pub build_policy: BuildPolicy,
-    /// One team: the operator's token and every member act for it (decision 0013).
-    pub team: TeamId,
 }
 
 impl<S: Stores> AppState<S> {
@@ -143,7 +141,6 @@ impl<S: Stores> AppState<S> {
             agent_token: config.agent_token.clone(),
             server_keys: Arc::new(HmacSha256::ephemeral()),
             build_policy: BuildPolicy::default(),
-            team: TeamId::first(),
         }
     }
 
@@ -241,7 +238,6 @@ impl<S: Stores> AppState<S> {
         CustomDomains {
             domains: &self.custom_domains,
             projects: &self.projects,
-            team: &self.team,
             platform_domains: [&self.domains.platform, &self.domains.previews],
         }
     }
@@ -340,16 +336,12 @@ impl<S: Stores> Clone for AppState<S> {
             agent_token: self.agent_token.clone(),
             server_keys: Arc::clone(&self.server_keys),
             build_policy: self.build_policy,
-            team: self.team.clone(),
         }
     }
 }
 
 impl<S: Stores> std::fmt::Debug for AppState<S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AppState")
-            .field("domains", &self.domains)
-            .field("team", &self.team)
-            .finish_non_exhaustive()
+        f.debug_struct("AppState").field("domains", &self.domains).finish_non_exhaustive()
     }
 }

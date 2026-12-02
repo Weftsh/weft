@@ -2,20 +2,24 @@
 
 use std::future::Future;
 
-use weft_domain::{AccessPolicy, Project, ProjectId, ProjectSlug, RootDirectory, TeamId};
+use weft_domain::{AccessPolicy, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProjectStoreError {
-    #[error("the team already has a project called {0}")]
+    #[error("{0} is taken: a project's name is its address on the platform, so choose another")]
     NameTaken(ProjectSlug),
     #[error("the project store is unavailable: {0}")]
     Unavailable(String),
 }
 
-/// Projects, unique by name within a team.
+/// Projects, unique by name across every team: a name is the project's address (decision 0041).
 ///
-/// - `create` refuses a second project with the same name in the same team, atomically: two creates racing
-///   for one name leave exactly one project.
+/// - `create` refuses a project with a name any team's project has, atomically: two creates racing for one
+///   name leave exactly one project.
+/// - `find` finds a team's project by name; another team's is never found.
+/// - `named` finds a project by name whatever its team, for what serves its address.
+/// - `by_id` finds a project by id whatever its team, for what knows only its id (a custom domain, a build).
+/// - `with_repo` lists every team's projects that deploy a repository, by name.
 /// - `list` returns a team's projects sorted by name.
 /// - `set_root` changes a project's root directory (`None`: the repository's root), and says whether the
 ///   project exists.
@@ -29,6 +33,21 @@ pub trait ProjectStore: Send + Sync {
         team: &TeamId,
         name: &ProjectSlug,
     ) -> impl Future<Output = Result<Option<Project>, ProjectStoreError>> + Send;
+
+    fn named(
+        &self,
+        name: &ProjectSlug,
+    ) -> impl Future<Output = Result<Option<Project>, ProjectStoreError>> + Send;
+
+    fn by_id(
+        &self,
+        id: &ProjectId,
+    ) -> impl Future<Output = Result<Option<Project>, ProjectStoreError>> + Send;
+
+    fn with_repo(
+        &self,
+        repo: &RepoRef,
+    ) -> impl Future<Output = Result<Vec<Project>, ProjectStoreError>> + Send;
 
     fn list(&self, team: &TeamId) -> impl Future<Output = Result<Vec<Project>, ProjectStoreError>> + Send;
 

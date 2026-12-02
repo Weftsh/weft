@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use weft_application::Release;
-use weft_domain::Activity;
+use weft_domain::{Activity, TeamId};
 
 use crate::state::{AppState, Stores};
 
@@ -14,10 +14,12 @@ pub const EVERY: Duration = Duration::from_secs(30);
 
 /// One look at the pool: the activity-log entry it wrote, if any. A server it makes calls home with its own key.
 pub async fn autoscale_once<S: Stores>(state: &AppState<S>) -> Result<Option<Activity>, String> {
+    // Clouds are the first team's until they are kept per team (decision 0041).
+    let team = TeamId::first();
     let release = Release {
         control_plane: &state.public_url,
         keys: state.server_keys.as_ref(),
-        team: &state.team,
+        team: &team,
         releases: &state.releases_url,
         version: &state.release_version,
     };
