@@ -109,6 +109,12 @@ answer. A `release:` line (migrations, say) runs after the build; if it fails, t
 process that crashes is started again at once, then after 10s, 20s, 40s and up to five minutes while it keeps
 crashing; a minute up and it is forgiven. Until the containerd runtime lands, apps run as plain processes of the agent's user (decision 0005).
 
+A preview nobody has opened for 15 minutes is frozen, so one small server holds many; production stays on
+(decision 0017). The next request for it, once its sign-in or bypass check has passed, is held while the agent
+starts it again, and then answered; a browser waiting more than 2 s is shown a page saying it is waking, which
+reloads itself. Set `WEFT_FREEZE_PREVIEWS_AFTER` on the control plane (minutes, or `never`) to change it. The
+router asks the agent beside it over `<data>/agent.sock`; while apps are processes, frozen means stopped.
+
 People sign in with GitHub (decision 0013). Create a GitHub OAuth app whose callback is
 `<WEFT_PUBLIC_URL>/v1/auth/github/callback`, give the control plane `WEFT_GITHUB_CLIENT_ID`,
 `WEFT_GITHUB_CLIENT_SECRET` and `WEFT_PUBLIC_URL`, and add the team's members by GitHub login with the

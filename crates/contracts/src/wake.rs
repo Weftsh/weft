@@ -1,0 +1,53 @@
+//! What the router and the agent beside it say to each other about freezing and waking apps (decision 0017):
+//! one JSON object per line, over the Unix socket `<data>/agent.sock`. Every command carries the router's
+//! boot; the agent ignores a freeze or wake from a boot older than the last hello it answered
+//! (`specs/tla/FreezeWake.tla`).
+
+use serde::{Deserialize, Serialize};
+
+/// The agent's socket, in its data directory.
+pub const AGENT_SOCKET: &str = "agent.sock";
+
+/// From the router. `app` is `<project>/<revision>`, as in `upstreams.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "command", rename_all = "snake_case")]
+pub enum AgentCommand {
+    /// A router that just started: from now on, only its commands count.
+    Hello { boot: String },
+    /// Record the app frozen, then stop its processes.
+    Freeze { boot: String, app: String },
+    /// Start the app's processes, then clear the record; answered once its web process listens.
+    Wake { boot: String, app: String },
+}
+
+/// From the agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+pub enum AgentAnswer {
+    /// To a hello: the apps frozen now.
+    Hello {
+        frozen: Vec<String>,
+    },
+    /// The freeze or wake is done.
+    Done,
+    /// A command of a router boot that is gone: nothing was done.
+    Stale,
+    Failed {
+        reason: String,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_each_command_on_one_line() {
+        let wake = AgentCommand::Wake { boot: "b1".to_owned(), app: "prj_1/rev_2".to_owned() };
+        let line = serde_json::to_string(&wake).unwrap();
+        assert_eq!(line, r#"{"command":"wake","boot":"b1","app":"prj_1/rev_2"}"#);
+        assert_eq!(serde_json::from_str::<AgentCommand>(&line).unwrap(), wake);
+        let answer: AgentAnswer = serde_json::from_str(r#"{"answer":"hello","frozen":["p/r"]}"#).unwrap();
+        assert_eq!(answer, AgentAnswer::Hello { frozen: vec!["p/r".to_owned()] });
+    }
+}

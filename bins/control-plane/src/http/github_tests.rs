@@ -32,6 +32,7 @@ async fn state() -> AppState<InMemory> {
         github_app: None,
         releases_url: "https://releases.weft.test".to_owned(),
         release_version: "0.1.0".to_owned(),
+        freeze_previews_after: Some(900),
     };
     let stores = (
         MemoryProjects::default(),

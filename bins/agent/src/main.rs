@@ -20,6 +20,8 @@ fn main() -> anyhow::Result<()> {
         eprintln!("stopping: the job under way finishes, then the apps stop (signal again to leave now)");
     })?;
     let agent = Agent::standard(config)?;
+    // The router asks here for idle apps to be frozen and woken.
+    agent.listen()?;
     agent.run_until(&stop);
     drop(agent);
     eprintln!("stopped");

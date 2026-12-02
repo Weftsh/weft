@@ -18,6 +18,7 @@ Two kinds of specification live here, and both are executable.
 | `AgentUpdate.tla` | A staged agent update (`crates/domain/src/rollout.rs`): a release reaching the canary, early and full stages, servers taking it and reporting health, an unhealthy report or the kill switch halting it, halted servers rolling back. A good and a bad release are both explored | **Yes**, every CI run that touches a spec: every state of `AgentUpdateMC` (351 of them: four servers across three stages), with halted rollouts rolling back and good releases reaching everyone. Advancing without waiting for health reports must break |
 | `AuthSession.tla` | Preview sessions at a router (`crates/domain/src/session.rs`): people signing in through the control plane, being removed from the org, revocations reaching the router while the control plane goes up and down, requests decided by the router alone | **Yes**, every CI run that touches a spec: every state of `AuthSessionMC` (72 of them, two people), with every revocation arriving. Two naive routers must break: one that caches whom it let in, one that fails open during an outage |
 | `CronFiring.tla` | A project's cron jobs fired by agents (`bins/agent/src/crons.rs`): each agent checking once a minute against the routes it has just read, a watermark written before any call, production moving to another server with a deploy, agents crashing and starting again | **Yes**, every CI run that touches a spec: every state of `CronFiringMC` (6,692 of them: two servers, four minutes, two moves). Two naive agents must break: one with no watermark, one that keeps its watermark in memory only
+| `FreezeWake.tla` | Freezing an idle app and waking it on one server (`bins/router/src/lifecycle.rs`, `bins/agent/src/freezing.rs`, `crates/domain/src/wake.rs`): the router deciding an app is idle and asking the agent to freeze it, requests arriving and being held, the wake, the agent's reconcile loop, a start that fails, and the router restarting with commands still out | **Yes**, every CI run that touches a spec: every state of `FreezeWakeMC` (1,301 of them: three requests, the router starting twice), with every held request answered. Four naive designs must break: the agent freezing on its own timer, a reconcile loop that starts a frozen app, a wake sent before its freeze is answered, and commands without the router's boot |
 
 ## What `Lifecycle` claims
 
@@ -70,6 +71,21 @@ strong fairness: an agent whose network keeps flapping makes a job claimable onl
 `AgentUpdateMC.must-fail.cfg` advances a stage once its servers have the release, without waiting for their
 health reports: a bad release gets past the canary. `Rollout::advance` waits for every updated server to
 report healthy.
+
+## What `FreezeWake` claims
+
+- `NoneDropped`: no request is ever sent to, or being served by, a stopped process.
+- `FrozenStaysDown`: a frozen app stays stopped until it is woken, whatever the reconcile loop does.
+- `HeldAnswered`: every held request is served or gets a retryable error, through the protocol and not the
+  router's timeout (which has no fairness in the model).
+
+The router's modes change only through `GoMode`, which takes only the steps in `ModeTransitions`;
+`crates/domain/src/wake_conformance.rs` fails unless that set equals the Rust `MODE_TRANSITIONS`. The model
+assumes the app does not crash: a crash drops what it was serving whatever Weft does.
+`FreezeWakeMC.must-fail.cfg` keeps an agent that freezes on its own idle timer (it stops the app under a
+request the router just sent); `-forgetful` a reconcile loop that ignores the frozen record; `-unordered` a
+router that sends a wake while its freeze is out (the agent may take them in either order); `-unfenced` an
+agent that acts on a freeze from a router that has since restarted and opened the app again.
 
 ## What `CronFiring` claims
 

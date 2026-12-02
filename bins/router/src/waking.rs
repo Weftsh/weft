@@ -1,0 +1,73 @@
+//! What a visitor sees while a frozen app wakes (decision 0017): after two seconds a browser gets a page
+//! that says so and reloads itself; anything else waits up to the hard limit, then gets a retryable 503.
+
+use std::time::Duration;
+
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+
+use crate::proxy::plain;
+
+/// How long a browser waits on a waking app before it is shown the waking page.
+pub(crate) const PAGE_AFTER: Duration = Duration::from_secs(2);
+/// How long anything else waits before it is told to try again.
+pub(crate) const HARD_LIMIT: Duration = Duration::from_secs(30);
+
+fn escape(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '<' => "&lt;".to_owned(),
+            '>' => "&gt;".to_owned(),
+            '&' => "&amp;".to_owned(),
+            '"' => "&quot;".to_owned(),
+            other => other.to_string(),
+        })
+        .collect()
+}
+
+fn retry_after(mut response: Response, seconds: &'static str) -> Response {
+    response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static(seconds));
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+/// The page a browser sees while the app starts: it reloads itself every two seconds.
+pub(crate) fn page(host: &str) -> Response {
+    let host = escape(host);
+    let html = format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+         <meta http-equiv=\"refresh\" content=\"2\"><title>Waking {host}</title><style>\
+         :root{{color-scheme:light dark;--bg:#f6f7f9;--fg:#14161c;--muted:#5b6170;--accent:#4f5bd5}}\
+         @media (prefers-color-scheme:dark){{:root{{--bg:#0d0f14;--fg:#e8eaf0;--muted:#a3a9b8;--accent:#8c97ff}}}}\
+         body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);\
+         font:16px/1.5 system-ui,-apple-system,sans-serif}}main{{max-width:32rem;padding:2rem 1rem;text-align:center}}\
+         h1{{font-size:1.4rem;margin:.75rem 0;overflow-wrap:anywhere}}p{{color:var(--muted);margin:.5rem 0}}\
+         .dot{{display:inline-block;width:.7rem;height:.7rem;border-radius:50%;background:var(--accent);\
+         animation:pulse 1s ease-in-out infinite}}@keyframes pulse{{50%{{opacity:.3}}}}\
+         @media (prefers-reduced-motion:reduce){{.dot{{animation:none}}}}</style></head><body><main>\
+         <span class=\"dot\" aria-hidden=\"true\"></span><h1>Waking {host}</h1>\
+         <p>This preview was asleep to free its server's memory. It is starting now; this page reloads by \
+         itself.</p><p><small>Weft</small></p></main></body></html>"
+    );
+    let response =
+        (StatusCode::SERVICE_UNAVAILABLE, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html)
+            .into_response();
+    retry_after(response, "2")
+}
+
+/// For a program that waited the whole hard limit.
+pub(crate) fn still_waking() -> Response {
+    let message = format!(
+        "This app was asleep and is still starting after {} seconds: try again in a moment.",
+        HARD_LIMIT.as_secs()
+    );
+    retry_after(plain(StatusCode::SERVICE_UNAVAILABLE, &message), "5")
+}
+
+/// When the agent could not start it. The reason stays in the project's logs, not on a visitor's screen.
+pub(crate) fn could_not_start() -> Response {
+    let message =
+        "This app was asleep and could not be started. Its project's logs say why; try again later.";
+    retry_after(plain(StatusCode::SERVICE_UNAVAILABLE, message), "30")
+}

@@ -8,17 +8,23 @@
 //! `.deploy.json`), so it holds no credentials and keeps serving when the control plane is unreachable.
 //! Previews open only for someone the router has identified (`preview`): a GitHub sign-in the control plane
 //! signed for this host and this browser, that the project's policy still allows, or a bypass token.
+//!
+//! Idle previews are frozen and woken through the agent beside it (`lifecycle`, decision 0017): a request for
+//! a frozen app is held while it starts, and a browser is shown a waking page after two seconds.
 
 pub mod config;
 mod files;
+pub mod lifecycle;
 mod preview;
 mod proxy;
 mod serve;
 mod state;
+mod waking;
 
 use std::sync::Arc;
 
 pub use config::Config;
+pub use lifecycle::{AgentLink, Lifecycle, UnixAgent};
 pub use state::RouterState;
 
 pub fn router(state: Arc<RouterState>) -> axum::Router {

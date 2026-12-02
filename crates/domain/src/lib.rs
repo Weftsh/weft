@@ -32,9 +32,12 @@ pub mod session;
 pub mod storage;
 pub mod time;
 pub mod url_style;
+pub mod wake;
 
 #[cfg(test)]
 mod lifecycle_conformance;
+#[cfg(test)]
+mod wake_conformance;
 
 pub use access::{
     AccessPolicy, AllowedBy, BypassToken, Decision, Denied, Environment, GitHubIdentity, TokenScope, Visitor,
@@ -73,3 +76,4 @@ pub use session::{Revocations, SESSION_LENGTH, Session, SessionCheck, check_sess
 pub use storage::{BucketArea, KeyError, ObjectKey};
 pub use time::Timestamp;
 pub use url_style::canonical_path;
+pub use wake::{AppMode, IllegalModeChange, ModeEvent, next_mode, should_freeze};

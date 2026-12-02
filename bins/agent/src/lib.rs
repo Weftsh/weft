@@ -11,6 +11,7 @@ mod apps;
 mod client;
 pub mod config;
 mod crons;
+mod socket;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -48,7 +49,7 @@ pub struct Agent {
     client: Client,
     source: Box<dyn Source + Send + Sync>,
     runner: Box<dyn CommandRunner + Send + Sync>,
-    apps: Apps,
+    apps: Arc<Apps>,
     crons: Arc<Crons>,
 }
 
@@ -68,7 +69,12 @@ impl Agent {
         runtime: Box<dyn Runtime + Send + Sync>,
     ) -> Self {
         let client = Client::new(&config.control_plane, &config.token, config.server.as_str());
-        let apps = Apps::new(config.data_dir.clone(), runtime, config.start_timeout, Box::new(SystemClock));
+        let apps = Arc::new(Apps::new(
+            config.data_dir.clone(),
+            runtime,
+            config.start_timeout,
+            Box::new(SystemClock),
+        ));
         let crons = Arc::new(Crons::new(config.data_dir.clone(), &config.router));
         Self { config, client, source, runner, apps, crons }
     }
@@ -76,8 +82,16 @@ impl Agent {
     /// The same agent, telling time by `clock` (tests move time instead of waiting).
     #[must_use]
     pub fn with_clock(mut self, clock: impl weft_ports::Clock + 'static) -> Self {
-        self.apps.set_clock(Box::new(clock));
+        if let Some(apps) = Arc::get_mut(&mut self.apps) {
+            apps.set_clock(Box::new(clock));
+        }
         self
+    }
+
+    /// Listens for the router beside it, which asks for idle apps to be frozen and woken (decision 0017),
+    /// at `<data>/agent.sock`, on a thread of its own.
+    pub fn listen(&self) -> std::io::Result<std::thread::JoinHandle<()>> {
+        socket::listen(Arc::clone(&self.apps), &self.config.data_dir.join(weft_contracts::AGENT_SOCKET))
     }
 
     /// The agent as it runs on a server: code from git, commands through `sh`, apps as processes (until

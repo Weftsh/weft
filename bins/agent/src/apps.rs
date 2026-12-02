@@ -9,6 +9,9 @@
 //! Each revision's variables (the project's, for its environment, when it was built) are kept beside its
 //! build in `<revision>.env.json`, readable by the agent's user only, so a process restarted after a crash
 //! or a rollback runs with the values it was built with, as on Vercel.
+//!
+//! Idle apps are frozen and woken as the router asks (`freezing`); the reconcile loop leaves a frozen app
+//! stopped.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -22,6 +25,11 @@ use weft_application::{
 use weft_contracts::{AgentLogLine, RoutingTable, Upstreams};
 use weft_domain::{DeploySpec, Timestamp};
 use weft_ports::{Clock, ProcessSpec, ProcessStatus, Runtime};
+
+#[path = "freezing.rs"]
+mod freezing;
+
+use freezing::FrozenApps;
 
 pub(crate) struct Apps {
     data_dir: PathBuf,
@@ -37,6 +45,11 @@ pub(crate) struct Apps {
     crashes: Mutex<BTreeMap<String, Crashes>>,
     /// Lines the agent writes itself (how a cron call went), sent with the processes' output.
     notes: Notes,
+    /// The apps frozen on this server, kept on disk.
+    frozen: FrozenApps,
+    /// Held while processes are started or stopped, so launching, reconciling, freezing and waking take
+    /// turns.
+    changes: Mutex<()>,
 }
 
 /// Lines the agent writes into a project's logs, from any thread.
@@ -68,6 +81,8 @@ impl Apps {
         clock: Box<dyn Clock + Send + Sync>,
     ) -> Self {
         Self {
+            frozen: FrozenApps::load(&data_dir),
+            changes: Mutex::new(()),
             data_dir,
             runtime,
             start_timeout,
@@ -160,6 +175,7 @@ impl Apps {
     /// Starts a fresh build's processes. If one cannot start, or the web process does not listen in time,
     /// all of them are stopped and the reason is the build's failure.
     pub(crate) fn launch(&self, project: &str, revision: &str, spec: &DeploySpec) -> Result<(), String> {
+        let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
         let wanted = wanted_processes([(project, revision, spec)]);
         for process in &wanted {
             if let Err(reason) = self.start(process) {
@@ -172,20 +188,26 @@ impl Apps {
         self.write_upstreams()
     }
 
-    /// Runs what the routing table points at and nothing else. Returns what went wrong, for the log; a
-    /// process that cannot start is tried again next time.
+    /// Runs what the routing table points at and nothing else, leaving frozen apps stopped. Returns what
+    /// went wrong, for the log; a process that cannot start is tried again next time.
     pub(crate) fn reconcile(&self, table: &RoutingTable) -> Vec<String> {
+        let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
         let routed: BTreeSet<(&str, &str)> =
             table.routes.iter().map(|r| (r.project.as_str(), r.revision.as_str())).collect();
+        let mut problems = Vec::new();
+        let keys = routed.iter().map(|(project, revision)| Upstreams::key(project, revision)).collect();
+        if let Err(reason) = self.frozen.keep_only(&keys) {
+            problems.push(reason);
+        }
         // A revision built on another server has no deploy spec here, and nothing to run here.
         let specs: Vec<(&str, &str, DeploySpec)> = routed
             .into_iter()
+            .filter(|(project, revision)| !self.is_frozen(project, revision))
             .filter_map(|(project, revision)| Some((project, revision, self.spec(project, revision)?)))
             .collect();
         let wanted = wanted_processes(specs.iter().map(|(p, r, spec)| (*p, *r, spec)));
         let actual = self.runtime.processes();
         let plan = plan_processes(&wanted, &actual);
-        let mut problems = Vec::new();
         for id in &plan.stop {
             self.stop(id);
             self.crashes.lock().unwrap_or_else(PoisonError::into_inner).remove(id);

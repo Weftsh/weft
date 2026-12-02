@@ -12,6 +12,7 @@ mod deployments;
 mod domains;
 mod env;
 mod frameworks;
+mod freeze;
 mod import;
 mod install;
 mod logs;

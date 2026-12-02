@@ -15,6 +15,7 @@ pub mod members;
 pub mod operations;
 pub mod preview;
 pub mod projects;
+pub mod wake;
 
 pub use agent::{
     AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, Report, RouteEnvironment, RoutingTable,
@@ -40,3 +41,4 @@ pub use projects::{
     ConnectServer, CreateProject, InstallScript, ProjectView, ServerConnected, ServerInstalled, ServerView,
     UpdateProject,
 };
+pub use wake::{AGENT_SOCKET, AgentAnswer, AgentCommand};

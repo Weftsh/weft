@@ -1,0 +1,239 @@
+//! Freezing idle apps and waking them (decision 0017), against an agent in memory that does what the real
+//! one does to `upstreams.json`.
+
+use std::future::Future;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::extract::Request;
+use axum::http::StatusCode;
+use axum::response::Response;
+use http_body_util::BodyExt;
+use serde_json::json;
+use tower::ServiceExt;
+use weft_adapter_fakes::ManualClock;
+use weft_contracts::{AgentAnswer, AgentCommand};
+use weft_testkit::TempDir;
+
+use crate::lifecycle::AgentLink;
+use crate::{RouterState, router};
+
+/// The agent beside the router: says what is frozen, and on a wake writes where the app listens.
+#[derive(Clone)]
+struct Agent {
+    data: PathBuf,
+    upstream: String,
+    frozen: Vec<String>,
+    said: Arc<Mutex<Vec<String>>>,
+    wake_takes: Duration,
+    wake_fails: bool,
+}
+
+impl Agent {
+    fn upstreams(&self, apps: &[&str]) {
+        let upstreams: serde_json::Map<String, serde_json::Value> =
+            apps.iter().map(|app| ((*app).to_owned(), json!(self.upstream))).collect();
+        let text = json!({ "upstreams": upstreams }).to_string();
+        std::fs::write(self.data.join("upstreams.json"), text).unwrap();
+    }
+
+    fn said(&self) -> Vec<String> {
+        self.said.lock().unwrap().clone()
+    }
+}
+
+impl AgentLink for Agent {
+    fn send(
+        &self,
+        command: AgentCommand,
+    ) -> Pin<Box<dyn Future<Output = Result<AgentAnswer, String>> + Send + '_>> {
+        Box::pin(async move {
+            let line = match &command {
+                AgentCommand::Hello { .. } => "hello".to_owned(),
+                AgentCommand::Freeze { app, .. } => format!("freeze {app}"),
+                AgentCommand::Wake { app, .. } => format!("wake {app}"),
+            };
+            self.said.lock().unwrap().push(line);
+            match command {
+                AgentCommand::Hello { .. } => Ok(AgentAnswer::Hello { frozen: self.frozen.clone() }),
+                AgentCommand::Freeze { .. } => {
+                    self.upstreams(&["prj_1/rev_0"]);
+                    Ok(AgentAnswer::Done)
+                }
+                AgentCommand::Wake { .. } => {
+                    tokio::time::sleep(self.wake_takes).await;
+                    if self.wake_fails {
+                        return Ok(AgentAnswer::Failed { reason: "the web process exited".to_owned() });
+                    }
+                    self.upstreams(&["prj_1/rev_0", "prj_1/rev_1"]);
+                    Ok(AgentAnswer::Done)
+                }
+            }
+        })
+    }
+}
+
+async fn app() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let app = axum::Router::new().fallback(|| async { "hello from the app" });
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    address
+}
+
+/// Two apps of one project: `rev_1` on `feature--shop.weft.test` freezes after a minute, `rev_0` on
+/// `shop.weft.test` never does.
+async fn server(frozen: &[&str]) -> (TempDir, Agent) {
+    let dir = TempDir::new("router-wake");
+    let routes = json!({"routes": [
+        {"host": "feature--shop.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production",
+         "freeze_after_seconds": 60},
+        {"host": "shop.weft.test", "project": "prj_1", "revision": "rev_0", "environment": "production"}
+    ]});
+    std::fs::write(dir.path().join("routes.json"), routes.to_string()).unwrap();
+    let spec = json!({
+        "source": "Procfile", "build": {"output_directory": null, "env": {}},
+        "services": [{"name": "web", "command": "node server.js", "kind": "Web"}],
+        "redirects": [], "rewrites": [], "headers": [],
+        "url_style": {"clean_urls": false, "trailing_slash": null},
+        "crons": [], "functions": [], "images": null,
+        "branches": {"ignore_command": null, "deployments_enabled": true, "per_branch": {}},
+        "warnings": []
+    });
+    for revision in ["rev_0", "rev_1"] {
+        std::fs::create_dir_all(dir.path().join("builds/prj_1").join(revision)).unwrap();
+        std::fs::write(dir.path().join(format!("builds/prj_1/{revision}.deploy.json")), spec.to_string())
+            .unwrap();
+    }
+    let agent = Agent {
+        data: dir.path().to_path_buf(),
+        upstream: app().await,
+        frozen: frozen.iter().map(|app| (*app).to_owned()).collect(),
+        said: Arc::default(),
+        wake_takes: Duration::ZERO,
+        wake_fails: false,
+    };
+    let running: Vec<&str> =
+        ["prj_1/rev_0", "prj_1/rev_1"].into_iter().filter(|app| !frozen.contains(app)).collect();
+    agent.upstreams(&running);
+    (dir, agent)
+}
+
+fn state(dir: &TempDir, agent: &Agent, clock: &Arc<ManualClock>) -> Arc<RouterState> {
+    Arc::new(
+        RouterState::new(dir.path())
+            .with_clock(Arc::clone(clock))
+            .with_agent(agent.clone())
+            .with_wake_waits(Duration::from_millis(100), Duration::from_secs(5)),
+    )
+}
+
+fn get(host: &str, browser: bool) -> Request {
+    let accept = if browser { "text/html" } else { "*/*" };
+    Request::builder().uri("/").header("host", host).header("accept", accept).body(Body::empty()).unwrap()
+}
+
+async fn text(response: Response) -> (StatusCode, String) {
+    let status = response.status();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (status, String::from_utf8_lossy(&body).into_owned())
+}
+
+#[tokio::test]
+async fn holds_a_request_for_a_frozen_app_until_the_agent_has_woken_it() {
+    let (dir, agent) = server(&["prj_1/rev_1"]).await;
+    let state = state(&dir, &agent, &Arc::new(ManualClock::at(0)));
+    state.say_hello().await;
+    let answer = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", false)).await.unwrap();
+    assert_eq!(text(answer).await, (StatusCode::OK, "hello from the app".to_owned()));
+    assert_eq!(agent.said(), ["hello", "wake prj_1/rev_1"]);
+}
+
+#[tokio::test]
+async fn freezes_an_app_idle_past_its_limit_and_never_one_without_a_limit() {
+    let (dir, agent) = server(&[]).await;
+    let clock = Arc::new(ManualClock::at(0));
+    let state = state(&dir, &agent, &clock);
+    state.say_hello().await;
+    state.freeze_idle_apps().await;
+    clock.advance(Duration::from_secs(59));
+    state.freeze_idle_apps().await;
+    assert_eq!(agent.said(), ["hello"], "frozen before its minute was up");
+    clock.advance(Duration::from_secs(1));
+    state.freeze_idle_apps().await;
+    clock.advance(Duration::from_secs(3600));
+    state.freeze_idle_apps().await;
+    assert_eq!(agent.said(), ["hello", "freeze prj_1/rev_1"]);
+    // The next request wakes it.
+    let answer = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", false)).await.unwrap();
+    assert_eq!(text(answer).await.0, StatusCode::OK);
+    assert_eq!(agent.said(), ["hello", "freeze prj_1/rev_1", "wake prj_1/rev_1"]);
+}
+
+#[tokio::test]
+async fn never_freezes_an_app_whose_answer_is_still_going_back() {
+    let (dir, agent) = server(&[]).await;
+    let clock = Arc::new(ManualClock::at(0));
+    let state = state(&dir, &agent, &clock);
+    state.say_hello().await;
+    let answer = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", false)).await.unwrap();
+    clock.advance(Duration::from_secs(120));
+    state.freeze_idle_apps().await;
+    assert_eq!(agent.said(), ["hello"], "frozen while its answer was being sent");
+    drop(answer);
+    clock.advance(Duration::from_secs(60));
+    state.freeze_idle_apps().await;
+    assert_eq!(agent.said(), ["hello", "freeze prj_1/rev_1"]);
+}
+
+#[tokio::test]
+async fn shows_a_browser_the_waking_page_while_the_app_starts() {
+    let (dir, mut agent) = server(&["prj_1/rev_1"]).await;
+    agent.wake_takes = Duration::from_millis(400);
+    let state = state(&dir, &agent, &Arc::new(ManualClock::at(0)));
+    state.say_hello().await;
+    let page = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", true)).await.unwrap();
+    assert_eq!(page.headers()["retry-after"], "2");
+    let (status, body) = text(page).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(
+        body.contains("Waking feature--shop.weft.test") && body.contains("http-equiv=\"refresh\""),
+        "{body}"
+    );
+    // The wake goes on without the browser; its reload finds the app, and nothing woke it twice.
+    let again = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", true)).await.unwrap();
+    assert_eq!(text(again).await.0, StatusCode::SERVICE_UNAVAILABLE, "still starting");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let later = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", true)).await.unwrap();
+    assert_eq!(text(later).await, (StatusCode::OK, "hello from the app".to_owned()));
+    assert_eq!(agent.said(), ["hello", "wake prj_1/rev_1"]);
+}
+
+#[tokio::test]
+async fn answers_a_retryable_error_when_the_app_cannot_be_started() {
+    let (dir, mut agent) = server(&["prj_1/rev_1"]).await;
+    agent.wake_fails = true;
+    let state = state(&dir, &agent, &Arc::new(ManualClock::at(0)));
+    state.say_hello().await;
+    let answer = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", false)).await.unwrap();
+    assert!(answer.headers().contains_key("retry-after"));
+    let (status, body) = text(answer).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(body.contains("could not be started") && !body.contains("exited"), "{body}");
+}
+
+#[tokio::test]
+async fn opens_nothing_until_the_agent_has_said_what_is_frozen() {
+    let (dir, agent) = server(&["prj_1/rev_1"]).await;
+    let state = state(&dir, &agent, &Arc::new(ManualClock::at(0)));
+    let waiting = tokio::spawn(router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", false)));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!waiting.is_finished(), "served before the hello");
+    state.say_hello().await;
+    let answer = waiting.await.unwrap().unwrap();
+    assert_eq!(text(answer).await.0, StatusCode::OK);
+    assert_eq!(agent.said(), ["hello", "wake prj_1/rev_1"], "it would have reached a stopped app");
+}

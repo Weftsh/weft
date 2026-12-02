@@ -34,6 +34,9 @@ pub struct Config {
     /// (`WEFT_RELEASE_VERSION`, this control plane's own by default) (decision 0016).
     pub releases_url: String,
     pub release_version: String,
+    /// How long a preview may go without a request before its server freezes it, in seconds
+    /// (`WEFT_FREEZE_PREVIEWS_AFTER`, in minutes: 15 by default, `never` to keep previews on) (decision 0017).
+    pub freeze_previews_after: Option<u64>,
 }
 
 /// A GitHub OAuth app's credentials.
@@ -74,6 +77,24 @@ pub enum ConfigError {
     HalfAGitHubApp,
     #[error("WEFT_PUBLIC_URL must be an http:// or https:// URL, such as https://weft.example.com")]
     BadPublicUrl,
+    #[error("WEFT_FREEZE_PREVIEWS_AFTER `{0}` is not a number of minutes, or `never`")]
+    BadFreezeAfter(String),
+}
+
+/// Previews freeze after this many idle minutes unless `WEFT_FREEZE_PREVIEWS_AFTER` says otherwise: the PRD
+/// leaves the number open, and decision 0017 settles it for now.
+pub const DEFAULT_FREEZE_PREVIEWS_AFTER_MINUTES: u64 = 15;
+
+/// `WEFT_FREEZE_PREVIEWS_AFTER`, in seconds: `None` for `never` (or 0).
+fn freeze_previews_after(value: Option<String>) -> Result<Option<u64>, ConfigError> {
+    let Some(text) = value.filter(|v| !v.is_empty()) else {
+        return Ok(Some(DEFAULT_FREEZE_PREVIEWS_AFTER_MINUTES * 60));
+    };
+    if text.eq_ignore_ascii_case("never") {
+        return Ok(None);
+    }
+    let minutes: u64 = text.trim().parse().map_err(|_| ConfigError::BadFreezeAfter(text.clone()))?;
+    Ok((minutes > 0).then(|| minutes.saturating_mul(60)))
 }
 
 impl Config {
@@ -83,7 +104,8 @@ impl Config {
 
     /// Reads `WEFT_LISTEN`, `WEFT_PLATFORM_DOMAIN`, `WEFT_PREVIEWS_DOMAIN`, `WEFT_TOKEN`, `WEFT_AGENT_TOKEN`,
     /// `WEFT_DATABASE_URL`, `WEFT_SECRET_KEY`, `WEFT_GITHUB_WEBHOOK_SECRET`, `WEFT_PUBLIC_URL`,
-    /// `WEFT_GITHUB_CLIENT_ID` and `WEFT_GITHUB_CLIENT_SECRET` through `get`.
+    /// `WEFT_GITHUB_CLIENT_ID`, `WEFT_GITHUB_CLIENT_SECRET`, `WEFT_RELEASES_URL`, `WEFT_RELEASE_VERSION` and
+    /// `WEFT_FREEZE_PREVIEWS_AFTER` through `get`.
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let listen_text = get("WEFT_LISTEN").unwrap_or_else(|| Self::DEFAULT_LISTEN.to_owned());
         let listen = listen_text.parse().map_err(|_| ConfigError::BadListen(listen_text))?;
@@ -143,6 +165,7 @@ impl Config {
             release_version: get("WEFT_RELEASE_VERSION")
                 .filter(|v| !v.is_empty())
                 .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
+            freeze_previews_after: freeze_previews_after(get("WEFT_FREEZE_PREVIEWS_AFTER"))?,
         })
     }
 }
@@ -202,5 +225,21 @@ mod tests {
         assert_eq!(Config::from_env(env(&half)), Err(ConfigError::HalfAGitHubApp));
         let ftp = [("WEFT_TOKEN", token.as_str()), ("WEFT_PUBLIC_URL", "ftp://x")];
         assert_eq!(Config::from_env(env(&ftp)), Err(ConfigError::BadPublicUrl));
+    }
+
+    #[test]
+    fn freezes_previews_after_fifteen_idle_minutes_unless_told_otherwise() {
+        let token = "t".repeat(32);
+        let with = |value: &str| {
+            Config::from_env(env(&[("WEFT_TOKEN", &token), ("WEFT_FREEZE_PREVIEWS_AFTER", value)]))
+        };
+        assert_eq!(
+            Config::from_env(env(&[("WEFT_TOKEN", &token)])).unwrap().freeze_previews_after,
+            Some(900)
+        );
+        assert_eq!(with("5").unwrap().freeze_previews_after, Some(300));
+        assert_eq!(with("never").unwrap().freeze_previews_after, None);
+        assert_eq!(with("0").unwrap().freeze_previews_after, None);
+        assert_eq!(with("soon"), Err(ConfigError::BadFreezeAfter("soon".to_owned())));
     }
 }

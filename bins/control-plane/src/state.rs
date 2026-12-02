@@ -116,6 +116,8 @@ pub struct AppState<S: Stores> {
     /// Where servers download the agent and router, and which release.
     pub releases_url: String,
     pub release_version: String,
+    /// How long a preview may sit idle before its server freezes it, in seconds; `None` keeps previews on.
+    pub freeze_previews_after: Option<u64>,
     /// Where browsers reach this control plane, without a trailing slash.
     pub public_url: String,
     pub ids: Arc<dyn Ids>,
@@ -159,6 +161,7 @@ impl<S: Stores> AppState<S> {
             shell: Shell(Arc::new(SshShell)),
             releases_url: config.releases_url.clone(),
             release_version: config.release_version.clone(),
+            freeze_previews_after: config.freeze_previews_after,
             public_url: config.public_url.clone(),
             ids: Arc::new(ids),
             clock: Arc::new(clock),
@@ -294,6 +297,7 @@ impl<S: Stores> Clone for AppState<S> {
             shell: self.shell.clone(),
             releases_url: self.releases_url.clone(),
             release_version: self.release_version.clone(),
+            freeze_previews_after: self.freeze_previews_after,
             public_url: self.public_url.clone(),
             ids: Arc::clone(&self.ids),
             clock: Arc::clone(&self.clock),

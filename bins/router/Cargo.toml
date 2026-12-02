@@ -1,6 +1,6 @@
 [package]
 name = "weft-router"
-description = "The edge on each customer server: maps hostnames to builds and serves their files, or passes requests to the app, with the deploy's own redirects, rewrites and headers"
+description = "The edge on each customer server: maps hostnames to builds and serves their files, or passes requests to the app, with the deploy's own redirects, rewrites and headers; freezes idle apps and holds requests while they wake"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,18 +13,18 @@ doctest = false
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
+http-body-util.workspace = true
 hyper-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util", "time"] }
 weft-adapter-crypto.workspace = true
 weft-contracts.workspace = true
 weft-domain.workspace = true
 weft-ports.workspace = true
 
 [dev-dependencies]
-http-body-util.workspace = true
 weft-adapter-fakes.workspace = true
 tower.workspace = true
 weft-testkit.workspace = true

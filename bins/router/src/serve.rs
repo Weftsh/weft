@@ -8,13 +8,16 @@ use axum::body::Body;
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use weft_contracts::HostRoute;
+use http_body_util::BodyExt;
+use weft_contracts::{HostRoute, Upstreams};
 use weft_domain::{RouteOutcome, RouteRequest};
 
 use crate::files::{self, Site};
+use crate::lifecycle::Admission;
 use crate::preview;
 use crate::proxy::{self, plain as text};
 use crate::state::RouterState;
+use crate::waking;
 
 pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Request) -> Response {
     let (method, uri, headers) = (request.method().clone(), request.uri().clone(), request.headers().clone());
@@ -118,6 +121,25 @@ impl Target<'_> {
         if !self.app {
             return not_found(self.site).await;
         }
+        // A frozen app is woken first; the guard keeps it from being frozen until its answer has gone back.
+        let in_flight = match &self.state.lifecycle {
+            None => None,
+            Some(lifecycle) => {
+                let browser = wants_a_page(&request);
+                let (page_after, hard_limit) = self.state.wake_waits;
+                let wait = if browser { page_after } else { hard_limit };
+                let key = Upstreams::key(&self.route.project, &self.route.revision);
+                match lifecycle.admit(&key, &self.state.clock, wait).await {
+                    Admission::Go(guard) => Some(guard),
+                    Admission::StillWaking if browser => return waking::page(self.host),
+                    Admission::StillWaking => return waking::still_waking(),
+                    Admission::Failed(reason) => {
+                        eprintln!("{key} could not be woken: {reason}");
+                        return waking::could_not_start();
+                    }
+                }
+            }
+        };
         let Some(upstream) = self.state.upstream_for(self.route) else {
             let mut starting =
                 text(StatusCode::SERVICE_UNAVAILABLE, "This app is starting: try again in a moment.");
@@ -126,8 +148,28 @@ impl Target<'_> {
         };
         let visitor = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0);
         let path_and_query = query.map_or_else(|| path.to_owned(), |query| format!("{path}?{query}"));
-        proxy::forward(&self.state.client, &upstream, &path_and_query, self.host, visitor, request).await
+        let answer =
+            proxy::forward(&self.state.client, &upstream, &path_and_query, self.host, visitor, request).await;
+        match in_flight {
+            None => answer,
+            Some(guard) => answer.map(|body| {
+                Body::new(body.map_frame(move |frame| {
+                    let _in_flight = &guard;
+                    frame
+                }))
+            }),
+        }
     }
+}
+
+/// A browser asking for a page, which can be shown one while it waits.
+fn wants_a_page(request: &Request) -> bool {
+    matches!(*request.method(), Method::GET | Method::HEAD)
+        && request
+            .headers()
+            .get(header::ACCEPT)
+            .and_then(|accept| accept.to_str().ok())
+            .is_some_and(|accept| accept.contains("text/html"))
 }
 
 /// The build's own `404.html` (with status 404), or a plain 404.
@@ -170,3 +212,7 @@ mod bypass_tests;
 #[cfg(test)]
 #[path = "serve_session_tests.rs"]
 mod session_tests;
+
+#[cfg(test)]
+#[path = "serve_wake_tests.rs"]
+mod wake_tests;

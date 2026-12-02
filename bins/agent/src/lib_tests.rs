@@ -92,3 +92,93 @@ fn restarts_a_crashing_process_at_once_then_backs_off() {
     let _ = agent.run_once();
     assert!(running(&runtime));
 }
+
+fn command(
+    agent: &Agent,
+    boot: &std::sync::RwLock<Option<String>>,
+    line: &str,
+) -> weft_contracts::AgentAnswer {
+    socket::carry_out(&agent.apps, boot, serde_json::from_str(line).unwrap())
+}
+
+fn stopped(runtime: &MemoryRuntime) -> bool {
+    runtime.processes().iter().all(|(_, status)| *status != ProcessStatus::Running)
+}
+
+#[test]
+fn a_frozen_app_stays_stopped_until_it_is_woken_even_after_a_restart() {
+    use weft_contracts::AgentAnswer;
+    let data = TempDir::new("agent-frozen");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let agent = stranded(&data, Arc::clone(&runtime));
+    let _ = agent.run_once();
+    let boot = std::sync::RwLock::new(None);
+    assert!(matches!(
+        command(&agent, &boot, r#"{"command":"hello","boot":"b1"}"#),
+        AgentAnswer::Hello { .. }
+    ));
+    let freeze = r#"{"command":"freeze","boot":"b1","app":"prj_1/rev_1"}"#;
+    assert_eq!(command(&agent, &boot, freeze), AgentAnswer::Done);
+    assert!(stopped(&runtime));
+    let _ = agent.run_once();
+    assert!(stopped(&runtime), "the reconcile loop started a frozen app");
+    // The next agent on this server reads what the last one froze.
+    drop(agent);
+    let runtime = Arc::new(MemoryRuntime::default());
+    let agent = stranded(&data, Arc::clone(&runtime));
+    let _ = agent.run_once();
+    assert!(stopped(&runtime), "a restarted agent started a frozen app");
+    let boot = std::sync::RwLock::new(None);
+    let hello = command(&agent, &boot, r#"{"command":"hello","boot":"b2"}"#);
+    assert_eq!(hello, AgentAnswer::Hello { frozen: vec!["prj_1/rev_1".to_owned()] });
+    let wake = r#"{"command":"wake","boot":"b2","app":"prj_1/rev_1"}"#;
+    assert_eq!(command(&agent, &boot, wake), AgentAnswer::Done);
+    assert!(running(&runtime));
+    let _ = agent.run_once();
+    assert!(running(&runtime), "the reconcile loop stopped a woken app");
+}
+
+#[test]
+fn ignores_a_command_from_a_router_that_has_restarted_since() {
+    use weft_contracts::AgentAnswer;
+    let data = TempDir::new("agent-fenced");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let agent = stranded(&data, Arc::clone(&runtime));
+    let _ = agent.run_once();
+    let boot = std::sync::RwLock::new(None);
+    let freeze = r#"{"command":"freeze","boot":"b1","app":"prj_1/rev_1"}"#;
+    assert_eq!(command(&agent, &boot, freeze), AgentAnswer::Stale, "nothing before a hello");
+    command(&agent, &boot, r#"{"command":"hello","boot":"b1"}"#);
+    command(&agent, &boot, r#"{"command":"hello","boot":"b2"}"#);
+    assert_eq!(command(&agent, &boot, freeze), AgentAnswer::Stale);
+    assert!(running(&runtime), "a gone router's freeze stopped the app");
+}
+
+#[test]
+fn answers_the_router_on_its_socket() {
+    use std::io::{BufRead, Write};
+    let data = TempDir::new("agent-socket");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let agent = stranded(&data, Arc::clone(&runtime));
+    agent.listen().unwrap();
+    let mut stream = std::os::unix::net::UnixStream::connect(data.path().join("agent.sock")).unwrap();
+    stream.write_all(b"{\"command\":\"hello\",\"boot\":\"b1\"}\n").unwrap();
+    let mut answer = String::new();
+    std::io::BufReader::new(&stream).read_line(&mut answer).unwrap();
+    assert_eq!(answer, "{\"answer\":\"hello\",\"frozen\":[]}\n");
+}
+
+#[test]
+fn says_in_the_projects_logs_why_an_app_could_not_be_woken() {
+    let data = TempDir::new("agent-wake-failed");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let agent = stranded(&data, Arc::clone(&runtime));
+    let boot = std::sync::RwLock::new(None);
+    command(&agent, &boot, r#"{"command":"hello","boot":"b1"}"#);
+    let wake = r#"{"command":"wake","boot":"b1","app":"prj_1/rev_9"}"#;
+    assert!(matches!(command(&agent, &boot, wake), weft_contracts::AgentAnswer::Failed { .. }));
+    let lines = agent.apps.collect_logs(0).lines;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!((lines[0].project.as_str(), lines[0].revision.as_str()), ("prj_1", "rev_9"));
+    assert!(lines[0].text.contains("could not wake this app: prj_1/rev_9 was not built on this server"));
+}

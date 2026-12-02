@@ -106,6 +106,10 @@ pub struct HostRoute {
     pub project: String,
     pub revision: String,
     pub environment: RouteEnvironment,
+    /// How long the app may go without a request before the router freezes it (decision 0017); never when
+    /// absent. Previews freeze, production stays on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freeze_after_seconds: Option<u64>,
 }
 
 /// What every router should serve: production for each project, and the latest ready build of each branch;

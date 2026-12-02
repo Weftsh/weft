@@ -66,6 +66,8 @@ pub(crate) struct Weft {
     pub(crate) next: Option<String>,
     /// The connected server's router, listening for real: `127.0.0.1:<port>`.
     pub(crate) router: Option<String>,
+    /// That router's state: what it knows of each app, as it freezes and wakes them.
+    pub(crate) router_state: Option<Arc<weft_router::RouterState>>,
     /// A browser that keeps its cookies from one step to the next.
     pub(crate) browser: Option<crate::browser::Browser>,
     /// The Vercel projects a scenario imports from.

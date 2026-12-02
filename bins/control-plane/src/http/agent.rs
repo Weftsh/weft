@@ -86,6 +86,7 @@ pub(super) async fn routes<S: Stores>(
                 project: project.id.to_string(),
                 revision: live.to_string(),
                 environment: RouteEnvironment::Production,
+                freeze_after_seconds: None,
             });
             live_of.insert(project.id.clone(), live.clone());
         }
@@ -98,6 +99,7 @@ pub(super) async fn routes<S: Stores>(
                     project: project.id.to_string(),
                     revision: revision.id.to_string(),
                     environment: RouteEnvironment::Preview,
+                    freeze_after_seconds: state.freeze_previews_after,
                 });
             }
         }
@@ -111,6 +113,7 @@ pub(super) async fn routes<S: Stores>(
                 project: project.to_string(),
                 revision: live.to_string(),
                 environment: RouteEnvironment::Production,
+                freeze_after_seconds: None,
             });
         }
     }

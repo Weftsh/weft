@@ -1,0 +1,284 @@
+//! Freezing idle apps and waking them (decision 0017), as `specs/tla/FreezeWake.tla` checks it. The router
+//! sees every request, so it decides: an app open with nothing in flight or held, idle past its route's
+//! limit, is marked frozen and only then is the agent asked to freeze it. A request for a frozen app is held
+//! while the agent wakes it; a wake is sent only once the freeze is answered, one command per app at a
+//! time. Modes change only as `weft_domain::MODE_TRANSITIONS` allows.
+//!
+//! Until the agent answers this router's hello, nothing is known to be open: requests wait.
+
+use std::collections::{BTreeSet, HashMap};
+use std::future::Future;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use weft_contracts::{AgentAnswer, AgentCommand};
+use weft_domain::{AppMode, ModeEvent, Timestamp, next_mode, should_freeze};
+
+/// How the router reaches the agent beside it.
+pub trait AgentLink: Send + Sync {
+    fn send(
+        &self,
+        command: AgentCommand,
+    ) -> Pin<Box<dyn Future<Output = Result<AgentAnswer, String>> + Send + '_>>;
+}
+
+/// The agent's Unix socket: one connection a command.
+#[derive(Debug, Clone)]
+pub struct UnixAgent {
+    path: PathBuf,
+}
+
+impl UnixAgent {
+    pub fn at(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+}
+
+impl AgentLink for UnixAgent {
+    fn send(
+        &self,
+        command: AgentCommand,
+    ) -> Pin<Box<dyn Future<Output = Result<AgentAnswer, String>> + Send + '_>> {
+        Box::pin(async move {
+            let failed = |e: std::io::Error| format!("the agent did not answer: {e}");
+            let mut stream = tokio::net::UnixStream::connect(&self.path).await.map_err(failed)?;
+            let mut line = serde_json::to_string(&command).map_err(|e| e.to_string())?;
+            line.push('\n');
+            stream.write_all(line.as_bytes()).await.map_err(failed)?;
+            let mut answer = String::new();
+            BufReader::new(stream).read_line(&mut answer).await.map_err(failed)?;
+            serde_json::from_str(&answer).map_err(|e| format!("the agent's answer is not one: {e}"))
+        })
+    }
+}
+
+#[derive(Debug)]
+struct App {
+    mode: AppMode,
+    in_flight: usize,
+    held: usize,
+    last_request: Timestamp,
+    /// A freeze or wake is out and not answered yet.
+    busy: bool,
+    /// How many wakes failed, and why the last one did: held requests learn of a failure by the count.
+    failures: u64,
+    failure: String,
+}
+
+#[derive(Debug, Default)]
+struct Apps {
+    /// The apps frozen when the agent answered this router's hello; `None` until it has.
+    frozen_at_hello: Option<BTreeSet<String>>,
+    apps: HashMap<String, App>,
+}
+
+impl Apps {
+    fn app(&mut self, key: &str, now: Timestamp) -> &mut App {
+        let mode = match &self.frozen_at_hello {
+            None => AppMode::Starting,
+            Some(frozen) if frozen.contains(key) => AppMode::Frozen,
+            Some(_) => AppMode::Open,
+        };
+        self.apps.entry(key.to_owned()).or_insert(App {
+            mode,
+            in_flight: 0,
+            held: 0,
+            last_request: now,
+            busy: false,
+            failures: 0,
+            failure: String::new(),
+        })
+    }
+}
+
+fn go(app: &mut App, event: ModeEvent) {
+    if let Ok(mode) = next_mode(app.mode, event) {
+        app.mode = mode;
+    }
+}
+
+/// What became of a request for an app.
+#[derive(Debug)]
+pub(crate) enum Admission {
+    /// The app is open: send it on, and keep the guard until the answer has gone back.
+    Go(InFlight),
+    /// Still waking when the wait ran out.
+    StillWaking,
+    /// The agent could not start it.
+    Failed(String),
+}
+
+pub struct Lifecycle {
+    link: Box<dyn AgentLink>,
+    boot: String,
+    apps: Mutex<Apps>,
+    changed: tokio::sync::Notify,
+}
+
+impl std::fmt::Debug for Lifecycle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Lifecycle").field("boot", &self.boot).finish_non_exhaustive()
+    }
+}
+
+/// A request in flight to an app: while one is, the app is not frozen.
+pub(crate) struct InFlight {
+    lifecycle: Arc<Lifecycle>,
+    key: String,
+    clock: Arc<dyn weft_ports::Clock>,
+}
+
+impl std::fmt::Debug for InFlight {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InFlight").field("key", &self.key).finish_non_exhaustive()
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        let now = self.clock.now();
+        let mut apps = self.lifecycle.lock();
+        if let Some(app) = apps.apps.get_mut(&self.key) {
+            app.in_flight = app.in_flight.saturating_sub(1);
+            app.last_request = now;
+        }
+    }
+}
+
+impl Lifecycle {
+    pub fn new(link: impl AgentLink + 'static, boot: String) -> Self {
+        Self { link: Box::new(link), boot, apps: Mutex::default(), changed: tokio::sync::Notify::new() }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Apps> {
+        self.apps.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Says hello until the agent answers, then opens what is not frozen.
+    pub async fn hello(&self) {
+        loop {
+            match self.link.send(AgentCommand::Hello { boot: self.boot.clone() }).await {
+                Ok(AgentAnswer::Hello { frozen }) => {
+                    let frozen: BTreeSet<String> = frozen.into_iter().collect();
+                    let mut apps = self.lock();
+                    for (key, app) in &mut apps.apps {
+                        let event =
+                            if frozen.contains(key) { ModeEvent::HelloFrozen } else { ModeEvent::Hello };
+                        go(app, event);
+                    }
+                    apps.frozen_at_hello = Some(frozen);
+                    drop(apps);
+                    self.changed.notify_waiters();
+                    return;
+                }
+                Ok(other) => eprintln!("the agent answered a hello with {other:?}; asking again"),
+                Err(reason) => eprintln!("{reason}; asking again"),
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+
+    /// Waits until `key` is open (waking it if it is frozen), up to `wait`.
+    pub(crate) async fn admit(
+        self: &Arc<Self>,
+        key: &str,
+        clock: &Arc<dyn weft_ports::Clock>,
+        wait: Duration,
+    ) -> Admission {
+        let deadline = tokio::time::Instant::now() + wait;
+        let mut seen_failures = None;
+        loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            {
+                let mut apps = self.lock();
+                let app = apps.app(key, clock.now());
+                app.last_request = clock.now();
+                let holding = seen_failures.is_some();
+                if app.mode == AppMode::Open {
+                    app.in_flight += 1;
+                    app.held = app.held.saturating_sub(usize::from(holding));
+                    let (lifecycle, key, clock) = (Arc::clone(self), key.to_owned(), Arc::clone(clock));
+                    return Admission::Go(InFlight { lifecycle, key, clock });
+                }
+                if seen_failures.is_some_and(|seen| app.failures > seen) {
+                    app.held = app.held.saturating_sub(1);
+                    return Admission::Failed(app.failure.clone());
+                }
+                if app.mode == AppMode::Frozen && !app.busy {
+                    go(app, ModeEvent::Wake);
+                    app.busy = true;
+                    tokio::spawn(Arc::clone(self).wake(key.to_owned()));
+                }
+                if !holding {
+                    app.held += 1;
+                    seen_failures = Some(app.failures);
+                }
+            }
+            if tokio::time::timeout_at(deadline, changed).await.is_err() {
+                if let Some(app) = self.lock().apps.get_mut(key) {
+                    app.held = app.held.saturating_sub(1);
+                }
+                return Admission::StillWaking;
+            }
+        }
+    }
+
+    /// Asks the agent to wake `key`; what was held goes on, or learns it failed.
+    async fn wake(self: Arc<Self>, key: String) {
+        let answer = self.link.send(AgentCommand::Wake { boot: self.boot.clone(), app: key.clone() }).await;
+        let mut apps = self.lock();
+        if let Some(app) = apps.apps.get_mut(&key) {
+            app.busy = false;
+            match answer {
+                Ok(AgentAnswer::Done) => go(app, ModeEvent::Woken),
+                failed => {
+                    go(app, ModeEvent::WakeFailed);
+                    app.failures += 1;
+                    app.failure = match failed {
+                        Ok(AgentAnswer::Failed { reason }) | Err(reason) => reason,
+                        Ok(other) => format!("the agent answered {other:?}"),
+                    };
+                }
+            }
+        }
+        drop(apps);
+        self.changed.notify_waiters();
+    }
+
+    /// Freezes every app `apps` names (with its limit) that has been idle past it. Apps seen for the first
+    /// time count as idle from now.
+    pub async fn freeze_idle(&self, apps: &[(String, Option<Duration>)], now: Timestamp) {
+        let idle: Vec<String> = {
+            let mut known = self.lock();
+            let mut idle = Vec::new();
+            for (key, limit) in apps {
+                let app = known.app(key, now);
+                if !app.busy
+                    && should_freeze(app.mode, app.in_flight, app.held, app.last_request, now, *limit)
+                {
+                    go(app, ModeEvent::Idle);
+                    app.busy = true;
+                    idle.push(key.clone());
+                }
+            }
+            idle
+        };
+        for key in idle {
+            let answer =
+                self.link.send(AgentCommand::Freeze { boot: self.boot.clone(), app: key.clone() }).await;
+            if let Ok(AgentAnswer::Failed { reason }) | Err(reason) = &answer {
+                // Still marked frozen: the next request wakes it, which finds it running.
+                eprintln!("freezing {key}: {reason}");
+            }
+            if let Some(app) = self.lock().apps.get_mut(&key) {
+                app.busy = false;
+            }
+            self.changed.notify_waiters();
+        }
+    }
+}

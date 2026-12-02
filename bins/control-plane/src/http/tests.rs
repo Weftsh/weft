@@ -32,6 +32,7 @@ fn state() -> State {
         github_app: None,
         releases_url: "https://releases.weft.test".to_owned(),
         release_version: "0.1.0".to_owned(),
+        freeze_previews_after: Some(900),
     };
     let stores = (
         MemoryProjects::default(),
@@ -323,10 +324,13 @@ async fn tells_routers_which_build_serves_each_host() {
         table["routes"],
         json!([
             {"host": "shop.weft.test", "project": "prj_1", "revision": ids[0], "environment": "production"},
-            {"host": "feature-login--shop.preview.test", "project": "prj_1", "revision": ids[1], "environment": "preview"},
-            {"host": "main--shop.preview.test", "project": "prj_1", "revision": ids[0], "environment": "preview"}
+            {"host": "feature-login--shop.preview.test", "project": "prj_1", "revision": ids[1], "environment": "preview",
+             "freeze_after_seconds": 900},
+            {"host": "main--shop.preview.test", "project": "prj_1", "revision": ids[0], "environment": "preview",
+             "freeze_after_seconds": 900}
         ])
     );
+    // Previews freeze when idle (decision 0017); production never does, so it carries no limit.
 }
 
 #[tokio::test]

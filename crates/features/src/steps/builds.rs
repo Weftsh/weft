@@ -50,12 +50,16 @@ async fn a_server_is_connected(world: &mut Weft) {
     let router_address = listener.local_addr().unwrap().to_string();
     let router_url = format!("http://{router_address}");
     world.router = Some(router_address);
-    // The router tells time by the control plane's clock, so what it signed is current here too.
-    let mut router_state = weft_router::RouterState::new(data.path());
+    // The router tells time by the control plane's clock, so what it signed is current here too. It
+    // freezes and wakes apps through the agent's socket, as on a server.
+    let socket = weft_router::UnixAgent::at(data.path().join(weft_contracts::AGENT_SOCKET));
+    let mut router_state = weft_router::RouterState::new(data.path()).with_agent(socket);
     if let Some(clock) = &world.clock {
         router_state = router_state.with_clock(Arc::clone(clock));
     }
-    let router = weft_router::router(Arc::new(router_state));
+    let router_state = Arc::new(router_state);
+    world.router_state = Some(Arc::clone(&router_state));
+    let router = weft_router::router(Arc::clone(&router_state));
     tokio::spawn(async move { axum::serve(listener, router).await });
     let config = Config {
         control_plane: world.api.clone().expect("the control plane is not running"),
@@ -77,6 +81,8 @@ async fn a_server_is_connected(world: &mut Weft) {
     world.server_clock = Some(Arc::clone(&clock));
     let agent =
         Agent::new(config, Box::new(source), Box::new(ShellRunner), Box::new(runtime)).with_clock(clock);
+    agent.listen().unwrap();
+    tokio::spawn(async move { router_state.say_hello().await });
     world.agent = Some(Arc::new(agent));
     world.agent_data = Some(data);
 }
@@ -150,8 +156,8 @@ pub(crate) async fn through_the_router_with(
 
     let (host, path) =
         host_and_path.split_once('/').map_or((host_and_path, "/".to_owned()), |(h, p)| (h, format!("/{p}")));
-    let data = world.agent_data.as_ref().expect("no server is connected").path();
-    let app = weft_router::router(std::sync::Arc::new(weft_router::RouterState::new(data)));
+    let state = world.router_state.clone().expect("no server is connected");
+    let app = weft_router::router(state);
     let mut request = axum::http::Request::builder().uri(path).header("host", host);
     for (name, value) in headers {
         request = request.header(*name, *value);

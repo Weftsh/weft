@@ -2,10 +2,10 @@
 //! where each app listens (`<data>/upstreams.json`), both reloaded when they change, and each build's
 //! compiled routes (`<data>/builds/<project>/<revision>.deploy.json`, cached).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use serde::de::DeserializeOwned;
 use weft_adapter_crypto::RandomTokens;
@@ -15,6 +15,7 @@ use weft_domain::{DeploySpec, RouteTable};
 use weft_ports::{Clock, Tokens};
 
 use crate::files::Site;
+use crate::lifecycle::{AgentLink, Lifecycle};
 use crate::proxy::{AppClient, client};
 
 /// The wall clock.
@@ -67,6 +68,10 @@ pub struct RouterState {
     /// `http` or `https`: how visitors reach this router.
     pub(crate) scheme: String,
     pub(crate) clock: Arc<dyn Clock>,
+    /// Freezes idle apps and wakes them through the agent; without one, apps are always on.
+    pub(crate) lifecycle: Option<Arc<Lifecycle>>,
+    /// How long a browser waits on a waking app before the waking page, and how long anything else waits.
+    pub(crate) wake_waits: (Duration, Duration),
 }
 
 impl std::fmt::Debug for RouterState {
@@ -88,7 +93,55 @@ impl RouterState {
             client: client(),
             scheme: "http".to_owned(),
             clock: Arc::new(WallClock),
+            lifecycle: None,
+            wake_waits: (crate::waking::PAGE_AFTER, crate::waking::HARD_LIMIT),
         }
+    }
+
+    /// Waits `page_after` before showing a browser the waking page, and `hard_limit` before telling
+    /// anything else to try again (2 and 30 seconds unless changed: tests change them).
+    #[must_use]
+    pub fn with_wake_waits(mut self, page_after: Duration, hard_limit: Duration) -> Self {
+        self.wake_waits = (page_after, hard_limit);
+        self
+    }
+
+    /// Freezes idle apps and wakes them through the agent at `link` (decision 0017). Until the agent has
+    /// answered this router's hello (`say_hello`), requests for apps wait.
+    #[must_use]
+    pub fn with_agent(mut self, link: impl AgentLink + 'static) -> Self {
+        self.lifecycle = Some(Arc::new(Lifecycle::new(link, RandomTokens.issue())));
+        self
+    }
+
+    /// Tells the agent this router has started, and learns which apps are frozen. Returns once it has.
+    pub async fn say_hello(&self) {
+        if let Some(lifecycle) = &self.lifecycle {
+            lifecycle.hello().await;
+        }
+    }
+
+    /// Freezes the apps idle past their route's limit. Every app with a web process that a route points at
+    /// counts, visited or not: one never visited since this router started is idle from then.
+    pub async fn freeze_idle_apps(&self) {
+        let Some(lifecycle) = &self.lifecycle else { return };
+        let routes = {
+            let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
+            routes.current(&self.data_dir.join("routes.json")).routes.clone()
+        };
+        // An app on several hosts freezes only if every one of them lets it, after the longest limit.
+        let mut limits: BTreeMap<String, Option<Duration>> = BTreeMap::new();
+        for route in routes.iter().filter(|r| self.compiled(r).is_ok_and(|c| c.spec.web().is_some())) {
+            let limit = route.freeze_after_seconds.map(Duration::from_secs);
+            let key = Upstreams::key(&route.project, &route.revision);
+            let merged = match limits.get(&key) {
+                None => limit,
+                Some(known) => known.zip(limit).map(|(a, b)| a.max(b)),
+            };
+            limits.insert(key, merged);
+        }
+        let apps: Vec<(String, Option<Duration>)> = limits.into_iter().collect();
+        lifecycle.freeze_idle(&apps, self.clock.now()).await;
     }
 
     /// The scheme visitors reach this router with, which sign-in sends them back on.

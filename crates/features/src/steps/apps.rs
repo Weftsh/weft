@@ -48,8 +48,9 @@ fn the_app_changes(world: &mut Weft, greeting: String) {
 
 /// Counts the processes the server runs for a project: the process runtime keeps a record of each one
 /// until it stops it.
-#[then(expr = "the server runs one process for {word}")]
-async fn one_process_for(world: &mut Weft, name: String) {
+#[then(regex = r"^the server runs (no|one|two) process(?:es)? for (\S+)$")]
+async fn processes_for(world: &mut Weft, count: String, name: String) {
+    let expected = ["no", "one", "two"].iter().position(|word| *word == count).unwrap();
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let project = state.projects().get(&state.team, &name).await.unwrap();
     let run = world.agent_data.as_ref().expect("no server is connected").path().join("run");
@@ -59,7 +60,7 @@ async fn one_process_for(world: &mut Weft, name: String) {
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| name.starts_with(&format!("{}.", project.id)) && name.ends_with(".pid"))
         .collect();
-    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records.len(), expected, "{records:?}");
 }
 
 #[given(regex = r#"^the repository (\S+) is an app whose web process says "([^"]+)" and exits$"#)]
