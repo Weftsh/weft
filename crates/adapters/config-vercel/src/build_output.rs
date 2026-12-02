@@ -1,8 +1,8 @@
 //! `ConfigSource` for Vercel's Build Output API v3 (decision 0023): what a build left in `.vercel/output`,
 //! which framework adapters (SvelteKit's, Astro's, Nuxt's Vercel targets) write. Its static files are served
 //! from `static/`, its routes from `config.json`, and its Node functions by a host the agent writes beside
-//! them. What Weft does not run yet (edge functions, prerender caching, route conditions) is named in a
-//! warning.
+//! them; edge functions run there too, as web-standard handlers, until workerd runs them (decision 0027).
+//! What Weft does not run yet (middleware, prerender caching, route conditions) is named in a warning.
 
 use serde_json::{Map, Value};
 use weft_domain::{
@@ -94,8 +94,9 @@ fn functions(spec: &mut DeploySpec, files: &dyn RepoFiles, dir: &str, prefix: &s
         let runtime = config.get("runtime").and_then(Value::as_str).unwrap_or_default();
         if runtime.starts_with("edge") {
             let at = format!("functions/{function}.func");
-            spec.warn(FILE, &at, "an edge function: not run yet, so its routes find nothing (404)");
-            continue;
+            let note =
+                "an edge function: run by Node, which has the web APIs edge code uses, until workerd runs it";
+            spec.warn(FILE, &at, note);
         }
         if files.exists(&format!("{dir}/{}.prerender-config.json", name.trim_end_matches(".func"))) {
             let at = format!("functions/{function}.prerender-config.json");

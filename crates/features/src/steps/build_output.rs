@@ -7,23 +7,36 @@ use cucumber::given;
 
 use crate::world::Weft;
 
-const CONFIG: &str = r#"{"version": 3,
+/// `config.json`, with a route to the edge function at `edge` when there is one.
+fn config(edge: Option<&str>) -> String {
+    let to_edge =
+        edge.map_or_else(String::new, |edge| format!(r#"{{"src": "^/{edge}$", "dest": "/{edge}"}},"#));
+    format!(
+        r#"{{"version": 3,
   "routes": [
-    {"src": "/_app/immutable/.+", "headers": {"cache-control": "public, immutable, max-age=31536000"}},
-    {"handle": "filesystem"},
-    {"src": "/.*", "dest": "/fn"}
+    {{"src": "/_app/immutable/.+", "headers": {{"cache-control": "public, immutable, max-age=31536000"}}}},
+    {{"handle": "filesystem"}},
+    {to_edge}
+    {{"src": "/.*", "dest": "/fn"}}
   ],
-  "overrides": {"about.html": {"path": "about"}}
-}"#;
+  "overrides": {{"about.html": {{"path": "about"}}}}
+}}"#
+    )
+}
+
+/// An edge function as SvelteKit writes one: a web handler taking a request and a context.
+const EDGE: &str =
+    "export default (request, context) => new Response(`Edge at ${new URL(request.url).pathname}`);";
 
 const FUNCTION: &str = "export default (req, res) => res.end(`Rendered by the function at ${req.url}`);";
 
 /// A shell script that writes the adapter's output, and an edge function at `edge` if given.
 fn build_script(edge: Option<&str>) -> String {
     let out = ".vercel/output";
+    let config = config(edge);
     let mut script = format!(
         "set -e\nmkdir -p {out}/static/_app/immutable {out}/functions/fn.func\n\
-         cat > {out}/config.json <<'JSON'\n{CONFIG}\nJSON\n\
+         cat > {out}/config.json <<'JSON'\n{config}\nJSON\n\
          echo 'Home, prerendered' > {out}/static/index.html\n\
          echo 'About, prerendered' > {out}/static/about.html\n\
          echo 'start()' > {out}/static/_app/immutable/start.js\n\
@@ -33,9 +46,12 @@ fn build_script(edge: Option<&str>) -> String {
          cat > {out}/functions/fn.func/index.js <<'JS'\n{FUNCTION}\nJS\n"
     );
     if let Some(edge) = edge {
+        let dir = format!("{out}/functions/{edge}.func");
         script.push_str(&format!(
-            "mkdir -p {out}/functions/{edge}.func\n\
-             echo '{{\"runtime\": \"edge\", \"entrypoint\": \"index.js\"}}' > {out}/functions/{edge}.func/.vc-config.json\n"
+            "mkdir -p {dir}\n\
+             echo '{{\"runtime\": \"edge\", \"entrypoint\": \"index.js\"}}' > {dir}/.vc-config.json\n\
+             echo '{{\"type\": \"module\"}}' > {dir}/package.json\n\
+             cat > {dir}/index.js <<'JS'\n{EDGE}\nJS\n"
         ));
     }
     script

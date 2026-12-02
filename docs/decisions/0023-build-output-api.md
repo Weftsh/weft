@@ -44,9 +44,9 @@ Weft read, who runs the functions, and how is a request routed?
 - **The framework presets build the Vercel adapters into their output** (decision 0011): SvelteKit's
   `adapter-vercel` and Astro's `@astrojs/vercel` no longer get a warning. `adapter-auto` still does, and is
   told it may use `adapter-vercel`.
-- **What is not run yet is named on the deploy**: edge functions (their routes find nothing until workerd
-  runs them), `.prerender-config.json` (the function runs on every request), and route keys and
-  `config.json` keys Weft does not apply (`has`, `missing`, `wildcard`, `cache` and the like).
+- **What is not run yet is named on the deploy**: `.prerender-config.json` (the function runs on every
+  request), and route keys and `config.json` keys Weft does not apply (`has`, `missing`, `wildcard`, `cache`
+  and the like). Edge functions run in the same host since decision 0027, with a note saying so.
 
 Checked by hand on a real SvelteKit 2 app built with `@sveltejs/adapter-vercel` 5, deployed through the
 control plane, the agent and the router: prerendered pages through their overrides, `/about/` sent to
@@ -56,7 +56,7 @@ directory linked under several names, which the reader and the host follow.
 
 ## What this leaves for later
 
-- Edge functions and middleware on workerd.
+- Edge functions on workerd (they run under Node meanwhile: decision 0027), and Next.js middleware.
 - Prerender functions (ISR): caching a function's answer and revalidating it.
 - `error` routes, route conditions (`has`, `missing`), `wildcard` domains and `cache`.
 - Per-function settings from `.vc-config.json`: `environment`, `maxDuration`, `memory`, and `filePathMap`

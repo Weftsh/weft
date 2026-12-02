@@ -34,7 +34,7 @@ fn reads_the_routes_the_static_files_and_the_node_functions() {
     assert_eq!(spec.source, ConfigKind::BuildOutput);
     assert_eq!(spec.build.output_directory.as_deref(), Some(".vercel/output/static"));
     let output = spec.output.clone().unwrap();
-    assert_eq!(output.functions, ["fn"]);
+    assert_eq!(output.functions, ["api/edge", "fn"], "an edge function is run too");
     assert_eq!(spec.web().map(|s| s.command.as_str()), Some(HOST_COMMAND));
     let (routes, skipped) = output.compile();
     assert!(skipped.is_empty());

@@ -1,4 +1,5 @@
-// Weft's host for a build's Node functions (decision 0023): what Vercel's Node launcher does, on this server.
+// Weft's host for a build's functions (decision 0023): what Vercel's Node launcher does, on this server. Edge
+// functions run here too, as web-standard handlers, until workerd runs them (decision 0027).
 // The router sends each request with its original path and names the function in `x-weft-function`; the
 // function's module is loaded once from `<WEFT_FUNCTIONS>/<name>.func` and its default export called with
 // Node's request and response, as Vercel calls it.
@@ -10,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 const root = path.resolve(process.env.WEFT_FUNCTIONS ?? '.vercel/output/functions');
 const loaded = new Map();
 
-/** The function named `name`, if it is one of this build's. */
+/** The function named `name`, if it is one of this build's: its handler, and whether it is an edge function. */
 async function load(name) {
   if (loaded.has(name)) return loaded.get(name);
   if (typeof name !== 'string' || name.split('/').some((part) => part === '' || part === '.' || part === '..')) {
@@ -21,8 +22,9 @@ async function load(name) {
   const config = JSON.parse(fs.readFileSync(path.join(dir, '.vc-config.json'), 'utf8'));
   const module = await import(pathToFileURL(path.join(dir, config.handler ?? config.entrypoint ?? 'index.js')).href);
   const handler = module.default ?? module.handler ?? module;
-  loaded.set(name, handler);
-  return handler;
+  const found = { handler, edge: String(config.runtime ?? '').startsWith('edge') };
+  loaded.set(name, found);
+  return found;
 }
 
 /** A web-standard handler (a function, `fetch`, or one export per method, each taking a `Request` and
@@ -39,7 +41,9 @@ async function web(handler, req, res) {
     res.writeHead(405).end(`This function does not answer ${req.method}.\n`);
     return;
   }
-  const response = await call(request);
+  // Edge functions take a context beside the request; `waitUntil` lets work outlive the answer.
+  const context = { waitUntil: (promise) => Promise.resolve(promise).catch((e) => console.error(e)) };
+  const response = await call(request, context);
   const headers = {};
   for (const [name, value] of response.headers) if (name !== 'set-cookie') headers[name] = value;
   const cookies = response.headers.getSetCookie();
@@ -54,14 +58,15 @@ http
     const name = req.headers['x-weft-function'];
     delete req.headers['x-weft-function'];
     try {
-      const handler = await load(name);
-      if (!handler) {
+      const found = await load(name);
+      if (!found) {
         res.statusCode = 404;
         res.end(`No function ${name} in this build.\n`);
-      } else if (typeof handler === 'function' && handler.length >= 2) {
-        await handler(req, res);
+      } else if (!found.edge && typeof found.handler === 'function' && found.handler.length >= 2) {
+        // Vercel's Node launcher: `(req, res)`. An edge function's two arguments are a request and a context.
+        await found.handler(req, res);
       } else {
-        await web(handler, req, res);
+        await web(found.handler, req, res);
       }
     } catch (error) {
       console.error(`function ${name} failed:`, error);
