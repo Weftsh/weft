@@ -49,6 +49,8 @@ pub(crate) fn check(branch: &str, commit: Option<&str>) -> Result<(), RefError> 
 pub struct DeploymentList {
     pub revisions: Vec<Revision>,
     pub production: Option<RevisionId>,
+    /// Production was rolled back, and builds that finish wait until a person promotes one.
+    pub rolled_back: bool,
 }
 
 #[derive(Debug)]
@@ -119,9 +121,49 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             )
             .await?;
         if found.status == RevisionStatus::Ready && found.branch == production_branch {
-            self.promote(project, revision).await?;
+            self.go_live_if_newest(project, revision).await?;
         }
         Ok(found)
+    }
+
+    /// A production build that finished ready goes live if it was deployed after the revision production
+    /// serves and production was not rolled back (decision 0040). "After" is judged against the alias read
+    /// in the same compare-and-set, in the order the store keeps deploys (`specs/tla/Deploys.tla`'s
+    /// `must-fail-stale` judges it against an earlier read, and an older build replaces a newer one).
+    async fn go_live_if_newest(&self, project: &ProjectId, revision: &RevisionId) -> Result<(), DeployError> {
+        for _ in 0..ATTEMPTS {
+            let mut alias = self.store.alias(project).await?;
+            let read = alias.version();
+            let newer = match alias.current() {
+                None => true,
+                Some(serving) => self.deployed_after(project, revision, serving).await?,
+            };
+            if !alias.promote_finished(revision, RevisionStatus::Ready, newer, read)? {
+                return Ok(());
+            }
+            match self.store.save_alias(project, &alias, read).await {
+                Err(DeploymentStoreError::Conflict) => continue,
+                other => return Ok(other?),
+            }
+        }
+        Err(DeployError::Busy)
+    }
+
+    /// Whether `revision` was deployed after `serving`: the store lists a project's revisions newest first.
+    /// One production serves that the store no longer has is older than anything it has.
+    async fn deployed_after(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+        serving: &RevisionId,
+    ) -> Result<bool, DeployError> {
+        let revisions = self.store.revisions(project).await?;
+        let position = |id: &RevisionId| revisions.iter().position(|r| &r.id == id);
+        Ok(match (position(revision), position(serving)) {
+            (Some(mine), Some(theirs)) => mine < theirs,
+            (_, None) => true,
+            (None, Some(_)) => false,
+        })
     }
 
     /// Points production at `revision`. Nothing is rebuilt.
@@ -155,8 +197,12 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
 
     pub async fn list(&self, project: &ProjectId) -> Result<DeploymentList, DeployError> {
         let revisions = self.store.revisions(project).await?;
-        let production = self.store.alias(project).await?.current().cloned();
-        Ok(DeploymentList { revisions, production })
+        let alias = self.store.alias(project).await?;
+        Ok(DeploymentList {
+            revisions,
+            production: alias.current().cloned(),
+            rolled_back: alias.rolled_back(),
+        })
     }
 
     pub(crate) async fn find(

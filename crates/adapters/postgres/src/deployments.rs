@@ -44,6 +44,9 @@ fn revision(
     })
 }
 
+/// An alias as its row holds it: current, previous (oldest first), keep, version and whether it was rolled back.
+type AliasRow = (Option<String>, Vec<String>, i32, i64, bool);
+
 impl DeploymentStore for PgStores {
     async fn add_revision(&self, r: Revision) -> Result<(), DeploymentStoreError> {
         sqlx::query(concat!(
@@ -122,19 +125,23 @@ impl DeploymentStore for PgStores {
     }
 
     async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {
-        let row: Option<(Option<String>, Vec<String>, i32, i64)> =
-            sqlx::query_as("SELECT current, previous, keep, version FROM aliases WHERE project = $1")
-                .bind(project.as_str())
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(unavailable)?;
-        let Some((current, previous, keep, version)) = row else { return Ok(ProductionAlias::default()) };
+        let row: Option<AliasRow> = sqlx::query_as(
+            "SELECT current, previous, keep, version, rolled_back FROM aliases WHERE project = $1",
+        )
+        .bind(project.as_str())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let Some((current, previous, keep, version, rolled_back)) = row else {
+            return Ok(ProductionAlias::default());
+        };
         let parse = |id: &str| RevisionId::parse(id).map_err(|e| unavailable(corrupt("aliases", e)));
         Ok(ProductionAlias::from_parts(
             current.as_deref().map(parse).transpose()?,
             previous.iter().map(|id| parse(id)).collect::<Result<_, _>>()?,
             usize::try_from(keep).unwrap_or(0),
             u64::try_from(version).unwrap_or(0),
+            rolled_back,
         ))
     }
 
@@ -147,11 +154,14 @@ impl DeploymentStore for PgStores {
     ) -> Result<(), DeploymentStoreError> {
         let read = i64::try_from(read_at).map_err(unavailable)?;
         let sql = if read == 0 {
-            "INSERT INTO aliases (project, current, previous, keep, version) VALUES ($1, $2, $3, $4, $5) \
+            "INSERT INTO aliases (project, current, previous, keep, version, rolled_back) \
+             VALUES ($1, $2, $3, $4, $5, $7) \
              ON CONFLICT (project) DO UPDATE SET current = EXCLUDED.current, previous = EXCLUDED.previous, \
-             keep = EXCLUDED.keep, version = EXCLUDED.version WHERE aliases.version = $6"
+             keep = EXCLUDED.keep, version = EXCLUDED.version, rolled_back = EXCLUDED.rolled_back \
+             WHERE aliases.version = $6"
         } else {
-            "UPDATE aliases SET current = $2, previous = $3, keep = $4, version = $5 WHERE project = $1 AND version = $6"
+            "UPDATE aliases SET current = $2, previous = $3, keep = $4, version = $5, rolled_back = $7 \
+             WHERE project = $1 AND version = $6"
         };
         let previous: Vec<&str> = alias.previous().iter().map(RevisionId::as_str).collect();
         let done = sqlx::query(sql)
@@ -161,6 +171,7 @@ impl DeploymentStore for PgStores {
             .bind(i32::try_from(alias.keep()).unwrap_or(i32::MAX))
             .bind(i64::try_from(alias.version()).map_err(unavailable)?)
             .bind(read)
+            .bind(alias.rolled_back())
             .execute(&self.pool)
             .await
             .map_err(unavailable)?;

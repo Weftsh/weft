@@ -71,6 +71,10 @@ pub struct DeploymentView {
     pub warnings: Vec<String>,
     /// Whether production serves this deployment now.
     pub production: bool,
+    /// On the deployment production serves: a person rolled back to it, and builds of the production branch
+    /// that finish wait until one is promoted (decision 0040).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rolled_back: bool,
     /// The branch's preview URL; production's URL when `production` is true.
     pub url: String,
     pub created_at: u64,
@@ -93,6 +97,7 @@ impl DeploymentView {
             error: revision.failure.clone(),
             warnings: revision.warnings.clone(),
             production,
+            rolled_back: false,
             url: url_of(project, &revision.branch, production, domains),
             created_at: revision.created_at.as_millis(),
         }

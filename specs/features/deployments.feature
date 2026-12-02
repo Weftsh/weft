@@ -1,6 +1,7 @@
 Feature: Deployments
-  Every deploy is an immutable revision. A ready build of the production branch goes live; promote and
-  rollback move production between revisions without rebuilding anything.
+  Every deploy is an immutable revision. A ready build of the production branch goes live if it is newer than
+  what production serves; promote and rollback move production between revisions without rebuilding anything,
+  and a rollback holds until someone promotes a deployment (decision 0040).
 
   Background:
     Given the control plane is running
@@ -37,6 +38,29 @@ Feature: Deployments
     Then the command succeeds
     And production serves the first deployment
     And the project has 2 deployments
+
+  Scenario: An earlier deploy whose build finishes last does not replace a newer one
+    Given I ran `weft deploy shop`
+    And I ran `weft deploy shop`
+    When a server reports deployment 2's build succeeded
+    And a server reports deployment 1's build succeeded
+    Then production serves deployment 2
+    And the project has 2 deployments
+
+  Scenario: After a rollback, builds that finish wait until someone promotes one
+    Given a deploy of main whose build succeeded
+    And a deploy of main whose build succeeded
+    And I ran `weft deploy shop`
+    When I run `weft rollback shop`
+    And a server reports deployment 3's build succeeded
+    Then production serves deployment 1
+    And `weft deployments list shop` says "production was rolled back: new deploys wait until you promote one"
+    When I promote deployment 3
+    Then the command succeeds
+    And production serves deployment 3
+    When I run `weft deploy shop`
+    And a server reports deployment 4's build succeeded
+    Then production serves deployment 4
 
   Scenario: A failed deployment cannot be promoted
     Given I ran `weft deploy shop`

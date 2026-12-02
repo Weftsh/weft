@@ -26,7 +26,7 @@ a minute. Postgres runs as the `postgres` user in `/tmp/weft-e2e-pg` (CLAUDE.md,
 | 1 | A static site: deploy, clean URLs, redirects, headers, image optimisation | 2026-12-02 | Pass |
 | 2 | A Node server: variables, logs, a cron | 2026-12-02 | Pass |
 | 3 | A protected preview: refused without sign-in, opened by a bypass token (header and cookie) and a share link | 2026-12-02 | Pass, after two fixes |
-| 4 | A second production deploy, rollback and promote, no rebuild | 2026-12-02 | Pass |
+| 4 | A second production deploy, rollback and promote, no rebuild; a rollback holds while a build finishes | 2026-12-02 | Pass (decision 0040) |
 | 5 | A custom domain serves production | 2026-12-02 | Pass |
 | 6 | A push GitHub signs deploys once; a redelivery deploys nothing; a forged one is refused | 2026-12-02 | Pass |
 | 7 | With the control plane down, apps serve and previews stay protected | 2026-12-02 | Pass |
@@ -83,6 +83,12 @@ $W rollback shop; sleep 6; r shop.weft.localhost /         # v1, its own variabl
 $W promote shop <v2 id>; sleep 6; r shop.weft.localhost /  # v2 again
 $W domains add shop shop.example.test; sleep 6; r shop.example.test /
 ```
+
+A rollback holds (decision 0040): with v2 live, stop the agent (`pkill -f target/debug/weft-agent`), set
+`VERSION v3`, `$W deploy shop`, then `$W rollback shop`. Start the agent again (its line in `tools/e2e/up.sh`): it
+builds v3, which stays a ready deployment while production keeps v1, and `deployments list` ends "production was
+rolled back: new deploys wait until you promote one". `$W promote shop <v3 id>` serves v3, and a v4 deploy then
+goes live on its own. A rollback takes about four seconds to serve, starting the old revision's process (#52).
 
 Push a commit to `acme/site`, then send GitHub's delivery signed with the webhook secret (`openssl dgst
 -sha256 -hmac`): the answer names the new deployment; the same delivery again answers `"deployments":[]`; a

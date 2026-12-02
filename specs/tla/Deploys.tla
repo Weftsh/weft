@@ -1,0 +1,187 @@
+------------------------------ MODULE Deploys ------------------------------
+(***************************************************************************)
+(* Production deploys of one project, from the deploy to production       *)
+(* (decision 0040; crates/application/src/deployments.rs, `finish`). Each  *)
+(* deploy of the production branch is a revision, numbered in the order   *)
+(* the store keeps them (higher is newer). Builds finish in any order,     *)
+(* ready or failed. The control plane that hears a build finish ready     *)
+(* reads the alias and decides whether it goes live, then applies that     *)
+(* with a compare-and-set on the alias's version, reading again on a       *)
+(* conflict. A person rolls back (to the revision production served        *)
+(* before) or promotes any ready revision, with the same compare-and-set.  *)
+(*                                                                         *)
+(* A finished build goes live on its own only if it is newer than the one *)
+(* production serves, and not while production is rolled back: a rollback  *)
+(* holds until a person promotes something, as Vercel's does.              *)
+(*                                                                         *)
+(* Variants: "naive" promotes every ready build as it finishes (the code   *)
+(* before decision 0040); "nopin" checks newer but lets a build override a *)
+(* rollback; "stale" checks newer against what production was when the    *)
+(* build finished, not against the alias the compare-and-set read.         *)
+(***************************************************************************)
+EXTENDS Naturals, Sequences
+
+CONSTANTS
+    MaxDeploys,   \* production deploys in a behaviour
+    MaxActs,      \* rollbacks and promotes a person makes, at most
+    Keep,         \* earlier revisions the alias keeps for rollback
+    Variant       \* "safe", "naive", "nopin" or "stale"
+
+VARIABLES
+    deployed,     \* deploys made so far: revisions 1..deployed
+    status,       \* status[r]: "none", "building", "ready" or "failed"
+    current,      \* the revision production serves, or 0
+    previous,     \* earlier revisions, oldest first, at most Keep of them
+    pinned,       \* production was rolled back, and nothing has been promoted since
+    version,      \* bumped by every change to the alias
+    auto,         \* auto[r]: build r's promotion: "idle", "due" or "read"
+    autoRead,     \* autoRead[r]: the alias build r's promotion read: [version, current, pinned]
+    seen,         \* seen[r]: production when build r finished ("stale" decides on this)
+    person,       \* what a person read and means to do: [op, target, version]
+    acts,         \* rollbacks and promotes a person has started
+    wentBack,     \* an automatic promotion moved production to an older revision
+    overrode      \* an automatic promotion moved production while it was rolled back
+
+vars == <<deployed, status, current, previous, pinned, version, auto, autoRead, seen, person, acts,
+          wentBack, overrode>>
+
+Revs == 1..MaxDeploys
+NoRead == [version |-> 0, current |-> 0, pinned |-> FALSE]
+NoAct == [op |-> "none", target |-> 0, version |-> 0]
+Last(s) == s[Len(s)]
+Trim(s) == IF Len(s) > Keep THEN SubSeq(s, Len(s) - Keep + 1, Len(s)) ELSE s
+Ready(r) == r \in Revs /\ status[r] = "ready"
+
+TypeOK ==
+    /\ deployed \in 0..MaxDeploys
+    /\ status \in [Revs -> {"none", "building", "ready", "failed"}]
+    /\ current \in 0..MaxDeploys
+    /\ pinned \in BOOLEAN
+    /\ auto \in [Revs -> {"idle", "due", "read"}]
+    /\ acts \in 0..MaxActs
+
+Init ==
+    /\ deployed = 0
+    /\ status = [r \in Revs |-> "none"]
+    /\ current = 0
+    /\ previous = <<>>
+    /\ pinned = FALSE
+    /\ version = 0
+    /\ auto = [r \in Revs |-> "idle"]
+    /\ autoRead = [r \in Revs |-> NoRead]
+    /\ seen = [r \in Revs |-> 0]
+    /\ person = NoAct
+    /\ acts = 0
+    /\ wentBack = FALSE
+    /\ overrode = FALSE
+
+\* The alias moved to `to`, the one it served kept for rollback.
+MoveTo(to) ==
+    /\ current' = to
+    /\ previous' = IF current = 0 THEN previous ELSE Trim(Append(previous, current))
+    /\ version' = version + 1
+
+Deploy ==
+    /\ deployed < MaxDeploys
+    /\ deployed' = deployed + 1
+    /\ status' = [status EXCEPT ![deployed + 1] = "building"]
+    /\ UNCHANGED <<current, previous, pinned, version, auto, autoRead, seen, person, acts, wentBack, overrode>>
+
+\* A build finishes; a ready one is due its promotion, which the control plane that heard it carries out.
+Finish(r) ==
+    /\ status[r] = "building"
+    /\ \/ /\ status' = [status EXCEPT ![r] = "ready"]
+          /\ auto' = [auto EXCEPT ![r] = "due"]
+          /\ seen' = [seen EXCEPT ![r] = current]
+       \/ /\ status' = [status EXCEPT ![r] = "failed"]
+          /\ UNCHANGED <<auto, seen>>
+    /\ UNCHANGED <<deployed, current, previous, pinned, version, autoRead, person, acts, wentBack, overrode>>
+
+AutoRead(r) ==
+    /\ auto[r] = "due"
+    /\ auto' = [auto EXCEPT ![r] = "read"]
+    /\ autoRead' = [autoRead EXCEPT ![r] = [version |-> version, current |-> current, pinned |-> pinned]]
+    /\ UNCHANGED <<deployed, status, current, previous, pinned, version, seen, person, acts, wentBack, overrode>>
+
+\* Whether build r goes live, decided on what the promotion read.
+GoesLive(r) ==
+    LET read == autoRead[r]
+        than == IF Variant = "stale" THEN seen[r] ELSE read.current
+    IN CASE Variant = "naive" -> r # read.current
+         [] Variant = "nopin" -> r > than
+         [] OTHER -> r > than /\ ~read.pinned
+
+\* The compare-and-set: the alias is as it was read, or the promotion reads it again.
+AutoApply(r) ==
+    /\ auto[r] = "read"
+    /\ IF autoRead[r].version # version
+       THEN /\ auto' = [auto EXCEPT ![r] = "due"]
+            /\ UNCHANGED <<current, previous, version, wentBack, overrode>>
+       ELSE /\ auto' = [auto EXCEPT ![r] = "idle"]
+            /\ IF GoesLive(r)
+               THEN /\ MoveTo(r)
+                    /\ wentBack' = (wentBack \/ r < current)
+                    /\ overrode' = (overrode \/ pinned)
+               ELSE UNCHANGED <<current, previous, version, wentBack, overrode>>
+    /\ UNCHANGED <<deployed, status, pinned, autoRead, seen, person, acts>>
+
+ReadRollback ==
+    /\ person = NoAct /\ acts < MaxActs
+    /\ person' = [op |-> "rollback", target |-> 0, version |-> version]
+    /\ acts' = acts + 1
+    /\ UNCHANGED <<deployed, status, current, previous, pinned, version, auto, autoRead, seen, wentBack, overrode>>
+
+ReadPromote(t) ==
+    /\ person = NoAct /\ acts < MaxActs /\ Ready(t)
+    /\ person' = [op |-> "promote", target |-> t, version |-> version]
+    /\ acts' = acts + 1
+    /\ UNCHANGED <<deployed, status, current, previous, pinned, version, auto, autoRead, seen, wentBack, overrode>>
+
+\* A person's compare-and-set; on a conflict they are told, and may try again.
+PersonApply ==
+    /\ person # NoAct
+    /\ person' = NoAct
+    /\ IF person.version # version THEN UNCHANGED <<current, previous, pinned, version>>
+       ELSE IF person.op = "rollback"
+       THEN IF previous = <<>> THEN UNCHANGED <<current, previous, pinned, version>>
+            ELSE /\ current' = Last(previous)
+                 /\ previous' = SubSeq(previous, 1, Len(previous) - 1)
+                 /\ pinned' = TRUE
+                 /\ version' = version + 1
+       ELSE IF person.target = current THEN UNCHANGED <<current, previous, pinned, version>>
+       ELSE /\ MoveTo(person.target)
+            /\ pinned' = FALSE
+    /\ UNCHANGED <<deployed, status, auto, autoRead, seen, acts, wentBack, overrode>>
+
+Next ==
+    \/ Deploy
+    \/ \E r \in Revs : Finish(r) \/ AutoRead(r) \/ AutoApply(r) \/ ReadPromote(r)
+    \/ ReadRollback \/ PersonApply
+
+Fairness ==
+    /\ WF_vars(Deploy)
+    /\ \A r \in Revs : WF_vars(Finish(r)) /\ WF_vars(AutoRead(r)) /\ WF_vars(AutoApply(r))
+    /\ WF_vars(PersonApply)
+
+Spec == Init /\ [][Next]_vars /\ Fairness
+
+(***************************************************************************)
+(* What must hold.                                                         *)
+(***************************************************************************)
+
+\* Production serves a ready revision, or nothing before the first.
+ServesReady == current = 0 \/ status[current] = "ready"
+
+\* A build finishing never takes production back to older code: a slow build of an earlier push stays a
+\* deployment of its own, and production keeps the newer one.
+NeverOlderOnItsOwn == ~wentBack
+
+\* After a rollback, production stays where the person put it until a person promotes something.
+RollbackHolds == ~overrode
+
+NewestReady == IF \E r \in Revs : Ready(r) THEN CHOOSE r \in Revs : Ready(r) /\ \A s \in Revs : Ready(s) => s <= r
+               ELSE 0
+
+\* Left alone, production ends on the newest deploy that built, whatever order the builds finished in.
+EndsOnNewest == <>[](acts > 0 \/ current = NewestReady)
+=============================================================================

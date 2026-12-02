@@ -77,3 +77,32 @@ async fn the_list_marks_production(world: &mut Weft) {
     let outcome = weft(world, "weft deployments list shop", TOKEN).await;
     assert!(outcome.stdout.contains(&format!("* {latest}")), "{}", outcome.stdout);
 }
+
+/// The `n`th deployment of `shop`, counting from the first made.
+async fn nth(world: &Weft, n: usize) -> RevisionId {
+    let all = deployments(world).await.0;
+    all.into_iter().rev().nth(n.saturating_sub(1)).unwrap_or_else(|| panic!("shop has no deployment {n}"))
+}
+
+#[when(regex = r"^a server reports deployment (\d+)'s build succeeded$")]
+async fn nth_build_succeeded(world: &mut Weft, n: usize) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let revision = nth(world, n).await;
+    state
+        .deployments()
+        .finish(&shop(world).await, &revision, Ok(()), Vec::new(), PRODUCTION_BRANCH, None)
+        .await
+        .unwrap();
+}
+
+#[then(regex = r"^production serves deployment (\d+)$")]
+async fn production_serves_nth(world: &mut Weft, n: usize) {
+    let wanted = nth(world, n).await;
+    assert_eq!(deployments(world).await.1, Some(wanted));
+}
+
+#[when(regex = r"^I promote deployment (\d+)$")]
+async fn i_promote_nth(world: &mut Weft, n: usize) {
+    let revision = nth(world, n).await;
+    world.last = Some(weft(world, &format!("weft promote shop {revision}"), TOKEN).await);
+}

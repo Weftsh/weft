@@ -224,7 +224,7 @@ Change a project's settings; they apply from its next deploy.
 
 ## `weft deploy`
 
-Deploy a branch of a project; production's branch goes live when its build is ready.
+Deploy a branch of a project; production's branch goes live when its build is ready, unless a newer deploy is live or production was rolled back.
 
 - HTTP: `POST /v1/projects/{name}/deployments`
 - MCP tool: `deploy`
@@ -264,7 +264,7 @@ Point production at a ready deployment, without rebuilding.
 
 ## `weft rollback`
 
-Move production back to the deployment it served before, without rebuilding.
+Move production back to the deployment it served before, without rebuilding; it stays there until a deployment is promoted.
 
 - HTTP: `POST /v1/projects/{name}/rollback`
 - MCP tool: `rollback`

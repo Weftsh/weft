@@ -101,7 +101,12 @@ async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<
     Ok(list
         .revisions
         .iter()
-        .map(|r| DeploymentView::of(project, r, list.production.as_ref() == Some(&r.id), &state.domains))
+        .map(|r| {
+            let production = list.production.as_ref() == Some(&r.id);
+            let mut view = DeploymentView::of(project, r, production, &state.domains);
+            view.rolled_back = production && list.rolled_back;
+            view
+        })
         .collect())
 }
 

@@ -139,7 +139,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}/deployments",
         cli: &["deploy"],
         mcp_tool: "deploy",
-        summary: "Deploy a branch of a project; production's branch goes live when its build is ready",
+        summary: "Deploy a branch of a project; production's branch goes live when its build is ready, unless a newer deploy is live or production was rolled back",
         inputs: &[
             PROJECT,
             Input {
@@ -184,7 +184,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}/rollback",
         cli: &["rollback"],
         mcp_tool: "rollback",
-        summary: "Move production back to the deployment it served before, without rebuilding",
+        summary: "Move production back to the deployment it served before, without rebuilding; it stays there until a deployment is promoted",
         inputs: &[PROJECT],
     },
     Operation {

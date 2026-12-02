@@ -187,3 +187,50 @@ fn gives_up_with_a_clear_answer_when_production_keeps_changing() {
     block_on(deployments.finish(&project().id, &revision.id, Ok(()), Vec::new(), "main", None)).unwrap();
     assert_eq!(block_on(deployments.promote(&project().id, &revision.id)), Err(DeployError::Busy));
 }
+
+impl World {
+    fn started(&self) -> RevisionId {
+        block_on(self.deployments().start(&project(), "main", None)).unwrap().id
+    }
+
+    fn finished(&self, revision: &RevisionId) {
+        block_on(self.deployments().finish(&project().id, revision, Ok(()), Vec::new(), "main", None))
+            .unwrap();
+    }
+}
+
+#[test]
+fn keeps_the_newer_deploy_live_when_an_earlier_ones_build_finishes_last() {
+    let world = World::new();
+    let (earlier, later) = (world.started(), world.started());
+    world.finished(&later);
+    world.finished(&earlier);
+    assert_eq!(
+        world.production(),
+        Some(later),
+        "a slow build of an earlier push never takes production back"
+    );
+    let list = block_on(world.deployments().list(&project().id)).unwrap();
+    let status = list.revisions.iter().find(|r| r.id == earlier).map(|r| r.status);
+    assert_eq!(status, Some(RevisionStatus::Ready), "it stays a deployment a person may promote");
+}
+
+#[test]
+fn holds_a_rollback_while_builds_finish_until_a_person_promotes_one() {
+    let world = World::new();
+    let first = world.built("main", true);
+    world.built("main", true);
+    let running = world.started();
+    block_on(world.deployments().rollback(&project().id)).unwrap();
+    world.finished(&running);
+    let list = block_on(world.deployments().list(&project().id)).unwrap();
+    assert_eq!((list.production, list.rolled_back), (Some(first), true), "the rollback holds");
+    block_on(world.deployments().promote(&project().id, &running)).unwrap();
+    let next = world.built("main", true);
+    let list = block_on(world.deployments().list(&project().id)).unwrap();
+    assert_eq!(
+        (list.production, list.rolled_back),
+        (Some(next), false),
+        "promoting by hand lets builds go live"
+    );
+}

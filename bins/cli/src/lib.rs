@@ -17,6 +17,7 @@ mod output;
 mod project_commands;
 mod reference;
 mod secret;
+mod tables;
 mod tokens;
 
 use std::io::{BufRead, Write};

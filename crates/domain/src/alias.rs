@@ -4,6 +4,9 @@
 //! Neither rebuilds anything. Every change carries the version it was read at, so two promotes racing (two
 //! merges a second apart) cannot both win: the second sees a conflict and re-reads.
 //!
+//! A build that finishes goes live on its own only if it is newer than what production serves, and not after
+//! a rollback: a rollback holds until a person promotes something (decision 0040, `specs/tla/Deploys.tla`).
+//!
 //! The alias keeps a bounded history for rollback. Image garbage collection must keep every revision the
 //! alias `retains`, checked as each image is deleted, in the same transaction: `specs/tla/AliasSwap.tla`
 //! shows a collector working from an earlier read deleting the image production serves.
@@ -41,6 +44,8 @@ pub struct ProductionAlias {
     previous: Vec<RevisionId>,
     keep: usize,
     version: u64,
+    /// A person rolled production back, and nothing has been promoted since: finished builds wait.
+    rolled_back: bool,
 }
 
 impl Default for ProductionAlias {
@@ -52,7 +57,7 @@ impl Default for ProductionAlias {
 impl ProductionAlias {
     /// An empty alias that keeps `keep` earlier revisions for rollback.
     pub const fn with_history(keep: usize) -> Self {
-        Self { current: None, previous: Vec::new(), keep, version: 0 }
+        Self { current: None, previous: Vec::new(), keep, version: 0, rolled_back: false }
     }
 
     /// An alias as a store kept it. `previous` is oldest first and is trimmed to `keep`.
@@ -61,10 +66,17 @@ impl ProductionAlias {
         mut previous: Vec<RevisionId>,
         keep: usize,
         version: u64,
+        rolled_back: bool,
     ) -> Self {
         let excess = previous.len().saturating_sub(keep);
         previous.drain(..excess);
-        Self { current, previous, keep, version }
+        Self { current, previous, keep, version, rolled_back }
+    }
+
+    /// Whether a person rolled production back and nothing has been promoted since, so builds that finish
+    /// wait for a person to promote one.
+    pub const fn rolled_back(&self) -> bool {
+        self.rolled_back
     }
 
     /// The revisions production served before, oldest first.
@@ -96,6 +108,7 @@ impl ProductionAlias {
         self.version
     }
 
+    /// A person points production at `revision`: any ready one, older or newer. A rollback stops holding.
     pub fn promote(
         &mut self,
         revision: &RevisionId,
@@ -109,22 +122,51 @@ impl ProductionAlias {
         if self.current.as_ref() == Some(revision) {
             return Err(AliasError::AlreadyCurrent(revision.clone()));
         }
+        self.move_to(revision);
+        self.rolled_back = false;
+        Ok(())
+    }
+
+    /// A build of the production branch finished ready: it goes live if it was deployed after the revision
+    /// production serves (`newer`, judged against this alias as read) and production was not rolled back.
+    /// Returns whether it went live; one that did not stays a ready deployment a person may promote.
+    pub fn promote_finished(
+        &mut self,
+        revision: &RevisionId,
+        status: RevisionStatus,
+        newer: bool,
+        read_at: u64,
+    ) -> Result<bool, AliasError> {
+        self.check_version(read_at)?;
+        if status != RevisionStatus::Ready {
+            return Err(AliasError::NotReady(revision.clone()));
+        }
+        let serving = self.current.as_ref() == Some(revision);
+        if serving || self.rolled_back || (self.current.is_some() && !newer) {
+            return Ok(false);
+        }
+        self.move_to(revision);
+        Ok(true)
+    }
+
+    /// Moves production back to the revision it served before, and returns it. It holds there: builds that
+    /// finish wait until a person promotes one.
+    pub fn rollback(&mut self, read_at: u64) -> Result<RevisionId, AliasError> {
+        self.check_version(read_at)?;
+        let target = self.previous.pop().ok_or(AliasError::NothingToRollBackTo)?;
+        self.current = Some(target.clone());
+        self.rolled_back = true;
+        self.version += 1;
+        Ok(target)
+    }
+
+    fn move_to(&mut self, revision: &RevisionId) {
         if let Some(replaced) = self.current.replace(revision.clone()) {
             self.previous.push(replaced);
             let excess = self.previous.len().saturating_sub(self.keep);
             self.previous.drain(..excess);
         }
         self.version += 1;
-        Ok(())
-    }
-
-    /// Moves production back to the revision it served before, and returns it.
-    pub fn rollback(&mut self, read_at: u64) -> Result<RevisionId, AliasError> {
-        self.check_version(read_at)?;
-        let target = self.previous.pop().ok_or(AliasError::NothingToRollBackTo)?;
-        self.current = Some(target.clone());
-        self.version += 1;
-        Ok(target)
     }
 
     const fn check_version(&self, read_at: u64) -> Result<(), AliasError> {

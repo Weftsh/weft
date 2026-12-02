@@ -95,6 +95,19 @@ pub async fn saves_the_alias_only_if_nobody_changed_it_since_it_was_read(store: 
     assert_eq!(store.alias(&p).await.unwrap().current(), Some(&rev("rev_1")));
 }
 
+pub async fn keeps_a_rollback_holding_until_something_is_promoted(store: &impl DeploymentStore) {
+    let p = project("prj_1");
+    let mut alias = ProductionAlias::default();
+    alias.promote(&rev("rev_1"), RevisionStatus::Ready, 0).unwrap();
+    alias.promote(&rev("rev_2"), RevisionStatus::Ready, 1).unwrap();
+    store.save_alias(&p, &alias, 0).await.unwrap();
+    alias.rollback(2).unwrap();
+    store.save_alias(&p, &alias, 2).await.unwrap();
+    let stored = store.alias(&p).await.unwrap();
+    assert_eq!((stored.current(), stored.rolled_back()), (Some(&rev("rev_1")), true));
+    assert_eq!(stored, alias, "the alias comes back whole");
+}
+
 pub async fn keeps_each_projects_alias_apart(store: &impl DeploymentStore) {
     let mut alias = ProductionAlias::default();
     alias.promote(&rev("rev_1"), RevisionStatus::Ready, 0).unwrap();
@@ -112,6 +125,7 @@ macro_rules! deployment_store_contract {
                 records_how_a_build_finished,
                 starts_every_project_with_an_empty_alias,
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
+                keeps_a_rollback_holding_until_something_is_promoted,
                 keeps_each_projects_alias_apart);
         }
     };
@@ -123,6 +137,7 @@ macro_rules! deployment_store_contract {
                 records_how_a_build_finished,
                 starts_every_project_with_an_empty_alias,
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
+                keeps_a_rollback_holding_until_something_is_promoted,
                 keeps_each_projects_alias_apart);
         }
     };

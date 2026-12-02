@@ -1,11 +1,12 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
 use weft_contracts::{
-    ApiError, DeploymentStatus, DeploymentView, EnvList, EnvValues, ImportReport, LogLineView, MemberList,
-    ProjectView, ServerConnected, ServerInstalled, ServerView,
+    ApiError, EnvList, EnvValues, ImportReport, LogLineView, MemberList, ProjectView, ServerConnected,
+    ServerInstalled,
 };
 
 use crate::Done;
+use crate::tables::{deployments, servers, table};
 
 /// Signing in, tokens, and the team's members.
 fn people(done: &Done) -> String {
@@ -301,93 +302,6 @@ fn members(list: &MemberList) -> String {
         return "No members yet. Add one by GitHub login with `weft members add <login>`.".to_owned();
     }
     list.members.iter().map(|m| m.login.clone()).collect::<Vec<_>>().join("\n")
-}
-
-fn table(projects: &[ProjectView]) -> String {
-    let name_width = projects.iter().map(|p| p.name.len()).max().unwrap_or(0).max(4);
-    let repo_width = projects.iter().map(|p| p.repo.len()).max().unwrap_or(0).max(4);
-    let mut lines = vec![format!("{:<name_width$}  {:<repo_width$}  URL", "NAME", "REPO")];
-    lines.extend(
-        projects.iter().map(|p| format!("{:<name_width$}  {:<repo_width$}  {}", p.name, p.repo, p.url)),
-    );
-    lines.join("\n")
-}
-
-/// What a server's placed apps set aside, of the memory it has: `768/3936 MB`.
-fn memory(server: &ServerView) -> String {
-    match (server.reserved_mb, server.memory_mb) {
-        (reserved, Some(total)) => format!("{reserved}/{total} MB"),
-        (0, None) => String::new(),
-        (reserved, None) => format!("{reserved} MB"),
-    }
-}
-
-fn servers(list: &[ServerView], now: u64) -> String {
-    let id_width = list.iter().map(|s| s.id.len()).max().unwrap_or(0).max(2);
-    let version_width = list.iter().map(|s| s.agent_version.len()).max().unwrap_or(0).max(5);
-    let status_width = list.iter().map(|s| s.status.len()).max().unwrap_or(0).max(6);
-    // The memory column appears once some agent says how much it has, the host one once some server was
-    // connected over SSH.
-    let memory_width = list.iter().map(|s| memory(s).len()).max().unwrap_or(0);
-    let memory_width = if memory_width > 0 { memory_width.max(6) } else { 0 };
-    let hosts = list.iter().any(|s| s.host.is_some());
-    let mut header =
-        format!("{:<id_width$}  {:<version_width$}  {:<status_width$}  LAST SEEN", "ID", "AGENT", "STATUS");
-    if memory_width > 0 {
-        header = format!("{header}  {:<memory_width$}", "MEMORY");
-    }
-    let mut lines = vec![if hosts { format!("{header}  HOST") } else { header.trim_end().to_owned() }];
-    lines.extend(list.iter().map(|s| {
-        let ago = now.saturating_sub(s.last_seen) / 1000;
-        let when = match ago {
-            0..=59 => format!("{ago}s ago"),
-            60..=3599 => format!("{}m ago", ago / 60),
-            _ => format!("{}h ago", ago / 3600),
-        };
-        let host = s.host.as_deref().unwrap_or("");
-        let memory = if memory_width > 0 { format!("{:<memory_width$}  ", memory(s)) } else { String::new() };
-        let row = format!(
-            "{:<id_width$}  {:<version_width$}  {:<status_width$}  {when:<9}  {memory}{host}",
-            s.id, s.agent_version, s.status
-        );
-        let row = row.trim_end().to_owned();
-        // A server takes prod, preview and build apps until it is labelled: only a narrower one says so.
-        let takes =
-            (!s.labels.is_empty() && s.labels.len() < 3).then(|| format!("takes {}", s.labels.join(", ")));
-        let under: Vec<String> =
-            [(!s.apps.is_empty()).then(|| s.apps.join(", ")), takes].into_iter().flatten().collect();
-        if under.is_empty() { row } else { format!("{row}\n    {}", under.join("; ")) }
-    }));
-    lines.join("\n")
-}
-
-fn deployments(list: &[DeploymentView]) -> String {
-    let id_width = list.iter().map(|d| d.id.len()).max().unwrap_or(0).max(2);
-    let branch_width = list.iter().map(|d| d.branch.len()).max().unwrap_or(0).max(6);
-    let mut lines = vec![format!("  {:<id_width$}  {:<branch_width$}  {:<8}  URL", "ID", "BRANCH", "STATUS")];
-    lines.extend(list.iter().map(|d| {
-        let status = match d.status {
-            DeploymentStatus::Building => "building",
-            DeploymentStatus::Ready => "ready",
-            DeploymentStatus::Failed => "failed",
-        };
-        let live = if d.production { "*" } else { " " };
-        let mut row =
-            format!("{live} {:<id_width$}  {:<branch_width$}  {status:<8}  {}", d.id, d.branch, d.url);
-        // The last line of a failed build's output is usually the error itself.
-        if let Some(reason) = d.error.as_deref().and_then(|e| e.lines().rev().find(|l| !l.trim().is_empty()))
-        {
-            row.push_str(&format!("\n    {}", reason.trim()));
-        }
-        for warning in &d.warnings {
-            row.push_str(&format!("\n    warning: {warning}"));
-        }
-        row
-    }));
-    if list.iter().any(|d| d.production) {
-        lines.push("* production".to_owned());
-    }
-    lines.join("\n")
 }
 
 #[cfg(test)]

@@ -1,3 +1,5 @@
+use weft_contracts::{DeploymentStatus, DeploymentView, ServerView};
+
 use super::*;
 
 fn project(name: &str) -> ProjectView {
@@ -42,9 +44,19 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
         error: None,
         warnings: Vec::new(),
         production,
+        rolled_back: false,
         url: format!("https://{id}.test"),
         created_at: 1,
     }
+}
+
+#[test]
+fn says_when_production_was_rolled_back_and_how_builds_go_live_again() {
+    let mut live = deployment("rev_1", "main", DeploymentStatus::Ready, true);
+    live.rolled_back = true;
+    let printed =
+        text(&Done::Deployments(vec![deployment("rev_2", "main", DeploymentStatus::Ready, false), live]));
+    assert!(printed.ends_with("* production\nproduction was rolled back: new deploys wait until you promote one (`weft promote <project> <id>`)"), "{printed}");
 }
 
 #[test]

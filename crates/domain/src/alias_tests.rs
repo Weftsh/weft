@@ -77,8 +77,45 @@ fn comes_back_whole_from_what_a_store_kept() {
         alias.previous().to_vec(),
         alias.keep(),
         alias.version(),
+        alias.rolled_back(),
     );
     assert_eq!(stored, alias);
+}
+
+#[test]
+fn takes_a_finished_build_live_only_when_it_is_newer_than_what_production_serves() {
+    let mut alias = ProductionAlias::default();
+    assert_eq!(alias.promote_finished(&rev(2), RevisionStatus::Ready, true, alias.version()), Ok(true));
+    assert_eq!(
+        alias.promote_finished(&rev(1), RevisionStatus::Ready, false, alias.version()),
+        Ok(false),
+        "an earlier push whose build was slower stays a deployment of its own"
+    );
+    assert_eq!(alias.current(), Some(&rev(2)));
+    assert_eq!(alias.promote_finished(&rev(3), RevisionStatus::Ready, true, alias.version()), Ok(true));
+    assert_eq!(alias.current(), Some(&rev(3)));
+    let stale = alias.version() - 1;
+    assert!(matches!(
+        alias.promote_finished(&rev(4), RevisionStatus::Ready, true, stale),
+        Err(AliasError::Conflict { .. })
+    ));
+}
+
+#[test]
+fn holds_a_rollback_until_a_person_promotes_something() {
+    let mut alias = promoted(&[1, 2]);
+    assert_eq!(alias.rollback(alias.version()), Ok(rev(1)));
+    assert!(alias.rolled_back());
+    assert_eq!(
+        alias.promote_finished(&rev(3), RevisionStatus::Ready, true, alias.version()),
+        Ok(false),
+        "a build still running when the person rolled back does not put production forward again"
+    );
+    assert_eq!(alias.current(), Some(&rev(1)));
+    alias.promote(&rev(3), RevisionStatus::Ready, alias.version()).unwrap();
+    assert!(!alias.rolled_back(), "promoting by hand lets builds go live again");
+    assert_eq!(alias.promote_finished(&rev(4), RevisionStatus::Ready, true, alias.version()), Ok(true));
+    assert_eq!(alias.current(), Some(&rev(4)));
 }
 
 #[derive(Debug, Clone)]

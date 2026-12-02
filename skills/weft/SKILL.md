@@ -40,7 +40,9 @@ unreachable: try again.
 
 - **What is live, and what was**: `weft deployments list shop` (production is marked); put an earlier
   deployment back with `weft promote shop <id>` (MCP `promote_deployment`), or the one before with
-  `weft rollback shop` (MCP `rollback`). Neither rebuilds anything.
+  `weft rollback shop` (MCP `rollback`). Neither rebuilds anything. After a rollback, production stays
+  put: builds of main that finish do not go live until a deployment is promoted. A build of an earlier
+  push that finishes after a newer one never replaces it.
 - **Variables**: `weft env list shop` names them (MCP `list_env`); `weft env set shop API_URL <value>`
   sets one for both environments, or add `--environment production` or `preview` (MCP `set_env`). Read
   the value from the user or a secret store, never invent one. A change applies from the next deploy.
