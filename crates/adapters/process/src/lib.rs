@@ -22,14 +22,16 @@ pub struct ShellRunner;
 impl CommandRunner for ShellRunner {
     fn run(&self, spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
         let mut command = Command::new("sh");
+        // `exec 2>&1` sends errors down the same pipe as output, so the log keeps the order it was written in
+        // (two pipes read by two threads would interleave by chance).
         command
             .arg("-c")
-            .arg(spec.command)
+            .arg(format!("exec 2>&1\n{}", spec.command))
             .current_dir(spec.dir)
             .envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .stderr(Stdio::null());
         // Its own process group, so a time limit stops everything the command started, not just the shell.
         #[cfg(unix)]
         command.process_group(0);
@@ -37,13 +39,10 @@ impl CommandRunner for ShellRunner {
             .spawn()
             .map_err(|e| CommandError { command: spec.command.to_owned(), reason: e.to_string() })?;
         let tail = Arc::new(Mutex::new(Vec::new()));
-        let readers = [
-            child.stdout.take().map(|out| collect(out, Arc::clone(&tail))),
-            child.stderr.take().map(|err| collect(err, Arc::clone(&tail))),
-        ];
+        let reader = child.stdout.take().map(|out| collect(out, Arc::clone(&tail)));
         let (status, timed_out) = wait(&mut child, spec.timeout)
             .map_err(|e| CommandError { command: spec.command.to_owned(), reason: e.to_string() })?;
-        for reader in readers.into_iter().flatten() {
+        if let Some(reader) = reader {
             let _ = reader.join();
         }
         let output = tail.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -86,7 +85,7 @@ fn kill_group(child: &mut Child) -> std::io::Result<()> {
     child.kill()
 }
 
-/// Reads a pipe to its end, keeping the last `TAIL_BYTES` (both pipes share one buffer, in arrival order).
+/// Reads the pipe to its end, keeping the last `TAIL_BYTES`.
 fn collect(mut pipe: impl Read + Send + 'static, tail: Arc<Mutex<Vec<u8>>>) -> JoinHandle<()> {
     std::thread::spawn(move || {
         let mut chunk = [0u8; 1024];
@@ -128,6 +127,14 @@ mod tests {
         assert!(!outcome.succeeded && !outcome.timed_out);
         assert_eq!(outcome.exit_code, Some(3));
         assert!(outcome.output_tail.ends_with("error: missing script build"), "{}", outcome.output_tail);
+    }
+
+    #[test]
+    fn keeps_output_and_errors_in_the_order_they_were_written() {
+        for _ in 0..20 {
+            let outcome = run("echo one; echo two >&2; echo three", Duration::from_secs(5));
+            assert_eq!(outcome.output_tail, "one\ntwo\nthree");
+        }
     }
 
     #[test]

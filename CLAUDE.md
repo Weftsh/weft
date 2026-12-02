@@ -85,6 +85,11 @@ down gets paid for again.
 - A build command that hits its time limit keeps running: killing `sh` leaves the commands it started alive
   and holding the output pipes. Start each command in its own process group (`CommandExt::process_group(0)`)
   and kill the group (`kill -KILL -- -<pgid>`; `killpg` would need `unsafe`). See `weft-adapter-process`.
+- `cargo xtask gates 2>&1 | grep ... && git commit` commits even when a gate fails: a pipeline's exit status
+  is its last command's (grep found lines). Run the gates unpiped before committing, or `set -o pipefail`
+  first. This let one red commit reach `main` (fixed in the next commit).
+- A build log's lines came out of order now and then: output and errors were two pipes read by two threads.
+  The runner now starts the shell with `exec 2>&1`, so both share one pipe in the order they were written.
 - The cloud sandbox's GitHub proxy refuses repository settings (default branch, Actions settings). Ask the
   maintainer to change them.
 
