@@ -13,6 +13,8 @@ use crate::metadata::{DepKind, Package, field};
 /// What one layer may depend on.
 #[derive(Debug)]
 struct Layer {
+    /// Text that may not appear in the layer's non-test code (`std::fs`, `Instant::now`, ...).
+    forbidden_code: Vec<String>,
     may_use: Vec<String>,
     dev_may_use: Vec<String>,
     external: Allow,
@@ -84,6 +86,18 @@ impl Architecture {
             }
         }
         Ok(Self { layers, vendors: strings(field(json, "vendors")), crates, closed })
+    }
+
+    /// Each crate's directory with the code its layer forbids: (crate dir, forbidden texts).
+    pub(crate) fn forbidden_code<'a>(&'a self, packages: &'a [Package]) -> Vec<(&'a str, &'a [String])> {
+        packages
+            .iter()
+            .filter_map(|p| {
+                let layer = self.layers.get(self.layer_of(&p.name)?)?;
+                (!layer.forbidden_code.is_empty())
+                    .then_some((p.dir.as_str(), layer.forbidden_code.as_slice()))
+            })
+            .collect()
     }
 
     pub(crate) fn layer_of(&self, crate_name: &str) -> Option<&str> {
@@ -183,6 +197,7 @@ fn parse_layer(name: &str, layer: &Value) -> Result<Layer> {
         return Err(format!("architecture.json: layer `{name}` must be an object").into());
     }
     Ok(Layer {
+        forbidden_code: strings(field(layer, "forbiddenCode")),
         may_use: strings(field(layer, "mayUse")),
         dev_may_use: strings(field(layer, "devMayUse")),
         external: allow(field(layer, "external")),

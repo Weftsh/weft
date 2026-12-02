@@ -90,7 +90,9 @@ pub(crate) fn pre_commit(root: &Path) -> Result {
 pub(crate) fn static_checks(root: &Path) -> Result {
     let packages = metadata::workspace_packages(root)?;
     let files = scan::repo_files(root)?;
-    let mut problems = Architecture::load(root)?.violations(&packages);
+    let architecture = Architecture::load(root)?;
+    let mut problems = architecture.violations(&packages);
+    problems.extend(scan::forbidden_code(root, &files, &architecture.forbidden_code(&packages)));
     problems.extend(scan::oversized_files(root, &files));
     problems.extend(scan::secrets(root, &files));
     problems.extend(packages.iter().filter(|p| p.description.is_none()).map(|p| {

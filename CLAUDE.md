@@ -126,7 +126,9 @@ never as an empty shell.
 Hexagonal, enforced by machines, so reviews can be about intent. `architecture.json` gives every crate a layer
 and every layer what it may depend on; `cargo xtask check` reads `cargo metadata` and fails on any declared
 dependency the file does not allow. Cargo refuses an undeclared dependency, so checking declarations is
-checking the code.
+checking the code. `std` is always available, so the pure layers (domain, ports, application, contracts) also
+list `forbiddenCode` (`std::fs`, `std::net`, `std::process`, `std::env`, `SystemTime::now`, `Instant::now`,
+`thread::sleep`, `tokio::`, printing), which the check finds in their non-test code.
 
 | Layer | May depend on | May not depend on |
 | --- | --- | --- |
@@ -229,7 +231,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Gate | Pre-commit hook | CI (pull request and `main`) |
 | --- | --- | --- |
 | rustfmt | Yes | Yes |
-| Architecture, file sizes, crate map, secret scan (`cargo xtask check`) | Yes | Yes |
+| Architecture (dependencies, and no I/O calls in pure layers), file sizes, crate map, secret scan (`cargo xtask check`) | Yes | Yes |
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |
 | Unit, property, contract (fakes), conformance tests (nextest) | | Affected crates |
 | Cucumber features in `specs/features` (one nextest test in `weft-features`) | | When a scenario or anything the runner uses changed |

@@ -36,6 +36,31 @@ pub(crate) fn oversized_files(root: &Path, files: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// Calls a pure layer may not make, in its non-test code: lines before the first `#[cfg(test)]` of each file,
+/// skipping `*_tests.rs` files and comments.
+pub(crate) fn forbidden_code(root: &Path, files: &[String], rules: &[(&str, &[String])]) -> Vec<String> {
+    let mut found = Vec::new();
+    for (dir, forbidden) in rules {
+        let prefix = format!("{dir}/src/");
+        for file in
+            files.iter().filter(|f| f.starts_with(&prefix) && f.ends_with(".rs") && !f.ends_with("_tests.rs"))
+        {
+            let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
+            let code = text.lines().take_while(|line| !line.trim_start().starts_with("#[cfg(test)]"));
+            for (number, line) in code.enumerate() {
+                let line = line.split("//").next().unwrap_or_default();
+                if let Some(call) = forbidden.iter().find(|f| line.contains(f.as_str())) {
+                    found.push(format!(
+                        "{file}:{}: `{call}` in a pure layer: take it as a port (Clock, a store, a runner) and implement it in an adapter",
+                        number + 1
+                    ));
+                }
+            }
+        }
+    }
+    found
+}
+
 pub(crate) fn secrets(root: &Path, files: &[String]) -> Vec<String> {
     files
         .iter()
@@ -72,7 +97,22 @@ fn token_after(line: &str, prefix: &str, len: usize, allowed: impl Fn(char) -> b
 
 #[cfg(test)]
 mod tests {
-    use super::looks_like_secret;
+    use super::{forbidden_code, looks_like_secret};
+
+    #[test]
+    fn finds_io_in_a_pure_layers_code_but_not_in_its_tests_or_comments() {
+        let dir = std::env::temp_dir().join(format!("weft-xtask-scan-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("crates/domain/src")).unwrap();
+        let code = "fn a() {}\n// std::fs is fine in a comment\nfn b() { let _ = std::fs::read(\"x\"); }\n#[cfg(test)]\nmod t { fn c() { std::fs::read(\"y\"); } }\n";
+        std::fs::write(dir.join("crates/domain/src/lib.rs"), code).unwrap();
+        std::fs::write(dir.join("crates/domain/src/x_tests.rs"), "std::fs::read(\"z\");").unwrap();
+        let files = ["crates/domain/src/lib.rs".to_owned(), "crates/domain/src/x_tests.rs".to_owned()];
+        let forbidden = ["std::fs".to_owned()];
+        let found = forbidden_code(&dir, &files, &[("crates/domain", &forbidden)]);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("crates/domain/src/lib.rs:3: `std::fs`"), "{}", found[0]);
+    }
 
     #[test]
     fn flags_a_private_key_header() {

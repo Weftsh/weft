@@ -1,20 +1,23 @@
 {
-  "$comment": "The shape of the workspace. A crate is \"name\": \"layer\", or an object with its layer, the crates allowed to depend on it (importableBy) and why, checked by `cargo xtask check` against every crate's declared dependencies. A new crate gets a layer here before it gets code; a new cross-layer dependency or vendor is a deliberate change to this file, made in the same commit as the code that needs it.",
+  "$comment": "The shape of the workspace. forbiddenCode lists calls a layer's non-test code may not make: std is always available, so dependencies alone cannot keep I/O out of the pure layers. A crate is \"name\": \"layer\", or an object with its layer, the crates allowed to depend on it (importableBy) and why, checked by `cargo xtask check` against every crate's declared dependencies. A new crate gets a layer here before it gets code; a new cross-layer dependency or vendor is a deliberate change to this file, made in the same commit as the code that needs it.",
   "layers": {
     "domain": {
       "description": "Entities and state machines. No I/O, no async, only small pure crates. regex-lite (pure Rust, no dependencies) is here because route matching must use Vercel's rules, which compile patterns to regular expressions",
+      "forbiddenCode": ["std::fs", "std::net", "std::process", "std::env", "SystemTime::now", "Instant::now", "thread::sleep", "tokio::", "println!", "eprintln!"],
       "mayUse": [],
       "external": ["regex-lite", "serde", "thiserror"],
       "devExternal": ["proptest", "serde_json"]
     },
     "ports": {
       "description": "Traits the application needs from the outside world, one per capability",
+      "forbiddenCode": ["std::fs", "std::net", "std::process", "std::env", "SystemTime::now", "Instant::now", "thread::sleep", "tokio::", "println!", "eprintln!"],
       "mayUse": ["domain"],
       "external": ["serde", "thiserror"],
       "devExternal": ["proptest"]
     },
     "application": {
       "description": "Use cases and policies over domain and ports; never touches a vendor",
+      "forbiddenCode": ["std::fs", "std::net", "std::process", "std::env", "SystemTime::now", "Instant::now", "thread::sleep", "tokio::", "println!", "eprintln!"],
       "mayUse": ["domain", "ports"],
       "external": ["serde", "thiserror", "tracing"],
       "devMayUse": ["adapter", "fake", "testkit"],
@@ -22,6 +25,7 @@
     },
     "contracts": {
       "description": "API types: the one contract the API, SDK, CLI and MCP are generated from",
+      "forbiddenCode": ["std::fs", "std::net", "std::process", "std::env", "SystemTime::now", "Instant::now", "thread::sleep", "tokio::", "println!", "eprintln!"],
       "mayUse": ["domain"],
       "external": ["serde", "serde_json", "thiserror", "utoipa"],
       "devExternal": ["insta", "proptest"]
