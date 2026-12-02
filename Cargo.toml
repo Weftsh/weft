@@ -53,6 +53,7 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
 http-body-util = "0.1"
+hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "http1", "tokio"] }
 tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "signal"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
 ureq = { version = "3", default-features = false, features = ["json", "rustls"] }

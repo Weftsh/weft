@@ -1,24 +1,29 @@
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use weft_domain::RepoRef;
 use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec, Source, SourceError};
 
 use crate::lock;
 
-/// A repository as a fixed set of files, written into the checkout on fetch. Any other repository is missing.
+/// A repository as a set of files, written into the checkout on fetch. Any other repository is missing.
+/// Clones share the files, so a test can commit a new version that the next fetch gets.
 #[derive(Debug, Clone)]
 pub struct FixtureSource {
     repo: String,
-    files: Vec<(String, String)>,
+    files: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 impl FixtureSource {
     pub fn new(repo: &str, files: &[(&str, &str)]) -> Self {
-        Self {
-            repo: repo.to_owned(),
-            files: files.iter().map(|(p, t)| ((*p).to_owned(), (*t).to_owned())).collect(),
-        }
+        let source = Self { repo: repo.to_owned(), files: Arc::default() };
+        source.commit(files);
+        source
+    }
+
+    /// Replaces the repository's files, as a new commit would.
+    pub fn commit(&self, files: &[(&str, &str)]) {
+        *lock(&self.files) = files.iter().map(|(p, t)| ((*p).to_owned(), (*t).to_owned())).collect();
     }
 }
 
@@ -33,7 +38,7 @@ impl Source for FixtureSource {
         if repo.to_string() != self.repo {
             return Err(SourceError::NotFound(format!("{repo} at {branch}")));
         }
-        for (path, text) in &self.files {
+        for (path, text) in lock(&self.files).iter() {
             let target = into.join(path);
             let written = target
                 .parent()

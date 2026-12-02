@@ -1,27 +1,22 @@
 //! One request: which build, then the build's own routes (redirects, the filesystem, rewrites, headers),
-//! then the file.
+//! then a file, or the app that serves the build.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::extract::State;
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use weft_contracts::RouteEnvironment;
+use weft_contracts::{HostRoute, RouteEnvironment};
 use weft_domain::{RouteOutcome, RouteRequest};
 
 use crate::files::{self, Site};
+use crate::proxy::{self, plain as text};
 use crate::state::RouterState;
 
-pub(crate) async fn handle(
-    State(state): State<Arc<RouterState>>,
-    method: Method,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Response {
-    if method != Method::GET && method != Method::HEAD {
-        return text(StatusCode::METHOD_NOT_ALLOWED, "static deployments answer GET and HEAD only");
-    }
+pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Request) -> Response {
+    let (method, uri, headers) = (request.method().clone(), request.uri().clone(), request.headers().clone());
     let host = headers
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
@@ -46,6 +41,10 @@ pub(crate) async fn handle(
             );
         }
     };
+    let app = compiled.spec.web().is_some();
+    if !app && method != Method::GET && method != Method::HEAD {
+        return text(StatusCode::METHOD_NOT_ALLOWED, "static deployments answer GET and HEAD only");
+    }
     let site = state.site(&route, &compiled.spec);
     let request_headers: Vec<(String, String)> = headers
         .iter()
@@ -53,14 +52,17 @@ pub(crate) async fn handle(
         .collect();
     let cookies = parse_pairs(headers.get(header::COOKIE).and_then(|c| c.to_str().ok()).unwrap_or(""), ';');
     let query = parse_pairs(uri.query().unwrap_or(""), '&');
-    let request = RouteRequest {
+    let route_request = RouteRequest {
         path: uri.path(),
         host: &host,
         headers: &request_headers,
         cookies: &cookies,
         query: &query,
     };
-    let resolution = compiled.table.resolve(&request, |path| site.resolve(path).is_some());
+    let resolution = compiled
+        .table
+        .resolve(&route_request, |path| site.as_ref().is_some_and(|site| site.resolve(path).is_some()));
+    let target = Target { state: &state, route: &route, site: site.as_ref(), app, host: &host };
     let mut response = match resolution.outcome {
         RouteOutcome::Redirect { location, status } => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::PERMANENT_REDIRECT);
@@ -72,9 +74,13 @@ pub(crate) async fn handle(
             text(StatusCode::BAD_GATEWAY, "Rewrites to other hosts are not supported on Weft yet.")
         }
         RouteOutcome::Rewrite { destination } => {
-            file(&site, destination.split('?').next().unwrap_or("/")).await
+            let (path, rewritten_query) = match destination.split_once('?') {
+                Some((path, query)) => (path, Some(query)),
+                None => (destination.as_str(), None),
+            };
+            target.respond(path, rewritten_query.or(uri.query()), request).await
         }
-        RouteOutcome::Serve => file(&site, uri.path()).await,
+        RouteOutcome::Serve => target.respond(uri.path(), uri.query(), request).await,
     };
     for (name, value) in resolution.headers {
         if let (Ok(name), Ok(value)) = (HeaderName::try_from(name), HeaderValue::try_from(value)) {
@@ -87,17 +93,50 @@ pub(crate) async fn handle(
     response
 }
 
-/// The file at `path`, or the build's own `404.html` (with status 404), or a plain 404.
-async fn file(site: &Site, path: &str) -> Response {
-    if let Some(found) = site.resolve(path)
-        && let Ok(bytes) = tokio::fs::read(&found).await
-    {
-        return ([(header::CONTENT_TYPE, files::content_type(&found))], bytes).into_response();
+/// What answers a request once the routes have had their say.
+struct Target<'a> {
+    state: &'a RouterState,
+    route: &'a HostRoute,
+    /// The build's files; none for an app without an output directory, whose checkout is its source.
+    site: Option<&'a Site>,
+    app: bool,
+    host: &'a str,
+}
+
+impl Target<'_> {
+    /// A file if one is there (Vercel's filesystem phase), else the app, else the build's 404.
+    async fn respond(&self, path: &str, query: Option<&str>, request: Request) -> Response {
+        let readable = matches!(*request.method(), Method::GET | Method::HEAD);
+        if let Some(found) = self.site.filter(|_| readable).and_then(|site| site.resolve(path))
+            && let Ok(bytes) = tokio::fs::read(&found).await
+        {
+            return ([(header::CONTENT_TYPE, files::content_type(&found))], bytes).into_response();
+        }
+        if !self.app {
+            return not_found(self.site).await;
+        }
+        let Some(upstream) = self.state.upstream_for(self.route) else {
+            let mut starting =
+                text(StatusCode::SERVICE_UNAVAILABLE, "This app is starting: try again in a moment.");
+            starting.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("2"));
+            return starting;
+        };
+        let visitor = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0);
+        let path_and_query = query.map_or_else(|| path.to_owned(), |query| format!("{path}?{query}"));
+        proxy::forward(&self.state.client, &upstream, &path_and_query, self.host, visitor, request).await
     }
-    match tokio::fs::read(site.root.join("404.html")).await {
-        Ok(page) => (StatusCode::NOT_FOUND, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], page)
+}
+
+/// The build's own `404.html` (with status 404), or a plain 404.
+async fn not_found(site: Option<&Site>) -> Response {
+    let page = match site {
+        Some(site) => tokio::fs::read(site.root.join("404.html")).await.ok(),
+        None => None,
+    };
+    match page {
+        Some(page) => (StatusCode::NOT_FOUND, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], page)
             .into_response(),
-        Err(_) => text(StatusCode::NOT_FOUND, "Not found."),
+        None => text(StatusCode::NOT_FOUND, "Not found."),
     }
 }
 
@@ -113,10 +152,10 @@ fn parse_pairs(text: &str, separator: char) -> Vec<(String, String)> {
         .collect()
 }
 
-fn text(status: StatusCode, message: &str) -> Response {
-    (status, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], format!("{message}\n")).into_response()
-}
-
 #[cfg(test)]
 #[path = "serve_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "serve_app_tests.rs"]
+mod app_tests;

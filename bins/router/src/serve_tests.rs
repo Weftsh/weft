@@ -1,4 +1,4 @@
-use axum::http::Request;
+use axum::http::{HeaderMap, Request};
 use http_body_util::BodyExt;
 use serde_json::json;
 use tower::ServiceExt;

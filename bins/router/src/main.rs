@@ -1,5 +1,6 @@
 //! `weft-router`: serve the builds on this server until interrupted.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use weft_router::{Config, RouterState, router};
@@ -10,7 +11,9 @@ async fn main() -> anyhow::Result<()> {
     let state = Arc::new(RouterState::new(&config.data_dir));
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     eprintln!("weft router on http://{} serving {}", listener.local_addr()?, config.data_dir.display());
-    axum::serve(listener, router(state)).with_graceful_shutdown(shutdown()).await?;
+    // The visitor's address, for the X-Forwarded-For an app is told.
+    let service = router(state).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, service).with_graceful_shutdown(shutdown()).await?;
     Ok(())
 }
 

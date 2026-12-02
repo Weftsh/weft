@@ -1,0 +1,158 @@
+//! A build that is an app: the router passes what its files do not answer to the app, where the agent
+//! says it listens.
+
+use axum::extract::Request;
+use axum::http::{HeaderMap, StatusCode, Version};
+use axum::routing::any;
+use http_body_util::BodyExt;
+use serde_json::json;
+use tower::ServiceExt;
+use weft_testkit::TempDir;
+
+use crate::{RouterState, router};
+
+/// An app that answers with what it was asked: method, path, query, body and some headers.
+async fn echo_app() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let app = axum::Router::new().fallback(any(|request: Request| async move {
+        let (parts, body) = request.into_parts();
+        let header =
+            |name: &str| parts.headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or("-").to_owned();
+        let body = String::from_utf8(body.collect().await.unwrap().to_bytes().to_vec()).unwrap();
+        let seen = [
+            parts.method.to_string(),
+            parts.uri.to_string(),
+            body,
+            header("host"),
+            header("x-forwarded-host"),
+            header("x-secret-hop"),
+        ];
+        ([("x-app", "yes"), ("connection", "x-app-hop"), ("x-app-hop", "leaks")], seen.join(" | "))
+    }));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    address
+}
+
+/// A data directory with one app build (a Procfile web process and its source, no output directory) and,
+/// when given, where the app listens.
+fn data(upstream: Option<&str>, output_directory: Option<&str>) -> TempDir {
+    let dir = TempDir::new("router-app");
+    let routes = json!({"routes": [
+        {"host": "api.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production"}
+    ]});
+    std::fs::write(dir.path().join("routes.json"), routes.to_string()).unwrap();
+    let checkout = dir.path().join("builds/prj_1/rev_1");
+    std::fs::create_dir_all(checkout.join("public")).unwrap();
+    std::fs::write(checkout.join("server.py"), "SECRET = 'source code'").unwrap();
+    std::fs::write(checkout.join("public/logo.svg"), "<svg/>").unwrap();
+    let spec = json!({
+        "source": "Procfile", "build": {"output_directory": output_directory, "env": {}},
+        "services": [{"name": "web", "command": "python3 server.py", "kind": "Web"}],
+        "redirects": [{"source": "/old", "destination": "/new", "status": 308, "when": {"has": [], "missing": []}}],
+        "rewrites": [{"source": "/v1/:path*", "destination": "/api/:path*?from=v1", "when": {"has": [], "missing": []}}],
+        "headers": [{"source": "/(.*)", "headers": [["X-Frame-Options", "DENY"]], "when": {"has": [], "missing": []}}],
+        "url_style": {"clean_urls": false, "trailing_slash": null},
+        "crons": [], "functions": [], "images": null,
+        "branches": {"ignore_command": null, "deployments_enabled": true, "per_branch": {}},
+        "warnings": []
+    });
+    std::fs::write(dir.path().join("builds/prj_1/rev_1.deploy.json"), spec.to_string()).unwrap();
+    if let Some(upstream) = upstream {
+        let upstreams = json!({"upstreams": {"prj_1/rev_1": upstream}});
+        std::fs::write(dir.path().join("upstreams.json"), upstreams.to_string()).unwrap();
+    }
+    dir
+}
+
+async fn send(dir: &TempDir, request: Request) -> (StatusCode, HeaderMap, String) {
+    let response = router(std::sync::Arc::new(RouterState::new(dir.path()))).oneshot(request).await.unwrap();
+    let (status, headers) = (response.status(), response.headers().clone());
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, String::from_utf8_lossy(&body).into_owned())
+}
+
+fn request(method: &str, path: &str, body: &str) -> Request {
+    Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", "api.weft.test")
+        .header("connection", "x-secret-hop")
+        .header("x-secret-hop", "for the router only")
+        .body(axum::body::Body::from(body.to_owned()))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn passes_every_method_to_the_app_with_the_visitors_host() {
+    let dir = data(Some(&echo_app().await), None);
+    let (status, headers, body) = send(&dir, request("POST", "/orders?id=7", "{\"qty\":2}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, "POST | /orders?id=7 | {\"qty\":2} | api.weft.test | api.weft.test | -");
+    assert_eq!(headers["x-app"], "yes");
+    assert_eq!(headers["x-frame-options"], "DENY", "the deploy's headers apply to the app's answers");
+    assert!(headers.get("x-app-hop").is_none(), "a hop-by-hop header the app named came back");
+}
+
+#[tokio::test]
+async fn follows_the_deploys_routes_before_the_app() {
+    let dir = data(Some(&echo_app().await), None);
+    let (status, headers, _) = send(&dir, request("GET", "/old", "")).await;
+    assert_eq!((status, headers["location"].to_str().unwrap()), (StatusCode::PERMANENT_REDIRECT, "/new"));
+    let (_, _, body) = send(&dir, request("GET", "/v1/users", "")).await;
+    assert!(body.starts_with("GET | /api/users?from=v1 |"), "{body}");
+}
+
+#[tokio::test]
+async fn never_serves_an_apps_source_as_files() {
+    let dir = data(Some(&echo_app().await), None);
+    let (_, _, body) = send(&dir, request("GET", "/server.py", "")).await;
+    assert!(body.starts_with("GET | /server.py |"), "{body}");
+    assert!(!body.contains("source code"));
+}
+
+#[tokio::test]
+async fn serves_an_apps_built_files_and_passes_the_rest_on() {
+    let dir = data(Some(&echo_app().await), Some("public"));
+    assert_eq!(send(&dir, request("GET", "/logo.svg", "")).await.2, "<svg/>");
+    assert!(send(&dir, request("GET", "/api", "")).await.2.starts_with("GET | /api |"));
+}
+
+#[tokio::test]
+async fn says_an_app_is_starting_until_it_listens() {
+    let dir = data(None, None);
+    let (status, headers, body) = send(&dir, request("GET", "/", "")).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(headers["retry-after"], "2");
+    assert!(body.contains("starting"));
+}
+
+#[tokio::test]
+async fn says_an_app_is_not_answering_when_nothing_listens_where_it_should() {
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    let dir = data(Some(&free), None);
+    let (status, _, body) = send(&dir, request("GET", "/", "")).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert!(body.contains("not answering"));
+}
+
+#[tokio::test]
+async fn answers_in_the_visitors_http_version_whatever_the_app_speaks() {
+    use std::io::{Read, Write};
+    // An app that answers in HTTP/1.0, as Python's http.server does.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = [0u8; 1024];
+        let _ = socket.read(&mut request).unwrap();
+        socket.write_all(b"HTTP/1.0 200 OK\r\nContent-Length: 5\r\n\r\nhello").unwrap();
+    });
+    let dir = data(Some(&address), None);
+    let response = router(std::sync::Arc::new(RouterState::new(dir.path())))
+        .oneshot(request("GET", "/", ""))
+        .await
+        .unwrap();
+    assert_eq!(response.version(), Version::HTTP_11);
+    assert_eq!(response.into_body().collect().await.unwrap().to_bytes(), "hello");
+}

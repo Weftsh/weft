@@ -1,7 +1,7 @@
 //! `apps.feature`: repositories whose Procfile has a web process, run by the real agent with the process
 //! runtime. The app is a small Python HTTP server, since Python is on every machine the gates run on.
 
-use cucumber::given;
+use cucumber::{given, then, when};
 
 use crate::world::Weft;
 
@@ -27,13 +27,39 @@ http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler)
     )
 }
 
+fn app_files(greeting: &str) -> Vec<(String, String)> {
+    vec![
+        ("Procfile".to_owned(), "web: python3 server.py\n".to_owned()),
+        ("server.py".to_owned(), app_answering(greeting)),
+    ]
+}
+
 #[given(regex = r#"^the repository (\S+) is an app that answers "([^"]+)"$"#)]
 fn an_app_that_answers(world: &mut Weft, repo: String, greeting: String) {
-    let files = vec![
-        ("Procfile".to_owned(), "web: python3 server.py\n".to_owned()),
-        ("server.py".to_owned(), app_answering(&greeting)),
-    ];
-    world.repository = Some((repo, files));
+    world.repository = Some((repo, app_files(&greeting)));
+}
+
+#[when(regex = r#"^the repository \S+ changes to answer "([^"]+)"$"#)]
+fn the_app_changes(world: &mut Weft, greeting: String) {
+    let files = app_files(&greeting);
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+    world.source.as_ref().expect("no server is connected").commit(&files);
+}
+
+/// Counts the processes the server runs for a project: the process runtime keeps a record of each one
+/// until it stops it.
+#[then(expr = "the server runs one process for {word}")]
+async fn one_process_for(world: &mut Weft, name: String) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let project = state.projects().get(&state.team, &name).await.unwrap();
+    let run = world.agent_data.as_ref().expect("no server is connected").path().join("run");
+    let records: Vec<String> = std::fs::read_dir(run)
+        .unwrap()
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.starts_with(&format!("{}.", project.id)) && name.ends_with(".pid"))
+        .collect();
+    assert_eq!(records.len(), 1, "{records:?}");
 }
 
 #[given(regex = r#"^the repository (\S+) is an app whose web process says "([^"]+)" and exits$"#)]

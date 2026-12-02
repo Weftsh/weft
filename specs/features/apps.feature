@@ -7,7 +7,6 @@ Feature: Apps run on your servers
     Given the control plane is running
     And I ran `weft projects create shop --repo acme/shop`
 
-  @pending
   Scenario: A web process gets its URL's traffic once it listens
     Given the repository acme/shop is an app that answers "Hello from the app"
     And a server is connected
@@ -25,7 +24,6 @@ Feature: Apps run on your servers
     Then the server reported "Error: DATABASE_URL is not set"
     And nothing is in production
 
-  @pending
   Scenario: A new production deploy replaces the old process
     Given the repository acme/shop is an app that answers "v1"
     And a server is connected

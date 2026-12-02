@@ -39,6 +39,8 @@ pub(crate) struct Weft {
     pub(crate) resolution: Option<Resolution>,
     /// The repository a server will fetch: its name and files.
     pub(crate) repository: Option<(String, Vec<(String, String)>)>,
+    /// What the connected server fetches from, for scenarios that push a new version.
+    pub(crate) source: Option<weft_adapter_fakes::FixtureSource>,
     pub(crate) agent: Option<Arc<Agent>>,
     /// The connected server's data directory, removed with the scenario.
     pub(crate) agent_data: Option<TempDir>,

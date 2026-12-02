@@ -42,6 +42,7 @@ fn a_server_is_connected(world: &mut Weft) {
     let (repo, files) = world.repository.clone().unwrap_or_else(|| ("acme/shop".to_owned(), Vec::new()));
     let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
     let source = FixtureSource::new(&repo, &files);
+    world.source = Some(source.clone());
     let runtime = ProcessRuntime::new(data.path().join("run")).unwrap();
     world.agent =
         Some(Arc::new(Agent::new(config, Box::new(source), Box::new(ShellRunner), Box::new(runtime))));
@@ -49,6 +50,7 @@ fn a_server_is_connected(world: &mut Weft) {
 }
 
 #[given("the server takes its next job")]
+#[given("the server took its next job")]
 #[when("the server takes its next job")]
 async fn the_server_takes_its_next_job(world: &mut Weft) {
     let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
