@@ -20,7 +20,7 @@ fn mask(bytes: &[u8], counter: u64) -> Vec<u8> {
 }
 
 /// FNV-1a: changing any one byte of its input changes the result, since every step is a bijection.
-fn checksum(parts: &[&[u8]]) -> u64 {
+pub(crate) fn checksum(parts: &[&[u8]]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for part in parts {
         for byte in part.iter().chain(&(part.len() as u64).to_le_bytes()) {

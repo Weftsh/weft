@@ -125,3 +125,27 @@ fn fails_a_build_whose_servers_all_stopped_responding() {
     assert_eq!(world.status(&revision.id), RevisionStatus::Failed);
     assert_eq!(world.production(), None);
 }
+
+#[test]
+fn deploys_a_pushed_commit_once_however_often_it_is_delivered() {
+    let world = World::new();
+    let first = block_on(world.builds().deploy_push(&project(), "feature/x", "abc123")).unwrap();
+    let (revision, job) = first.expect("the first delivery deploys");
+    assert_eq!(revision.commit.as_deref(), Some("abc123"));
+    let JobKind::Build { commit, .. } = &job.kind;
+    assert_eq!(commit.as_deref(), Some("abc123"));
+    assert!(block_on(world.builds().deploy_push(&project(), "feature/x", "abc123")).unwrap().is_none());
+    // The same commit on another branch, or the next commit, is a deploy of its own.
+    assert!(block_on(world.builds().deploy_push(&project(), "main", "abc123")).unwrap().is_some());
+    assert!(block_on(world.builds().deploy_push(&project(), "feature/x", "def456")).unwrap().is_some());
+}
+
+#[test]
+fn deploys_a_pushed_commit_again_after_it_failed() {
+    let world = World::new();
+    let (_, job) = block_on(world.builds().deploy_push(&project(), "main", "abc123")).unwrap().unwrap();
+    let claimed = block_on(world.builds().claim(&server("s1"))).unwrap().unwrap();
+    assert_eq!(claimed.id, job.id);
+    block_on(world.builds().report(&job.id, &server("s1"), Err("flaky".into()), Vec::new())).unwrap();
+    assert!(block_on(world.builds().deploy_push(&project(), "main", "abc123")).unwrap().is_some());
+}

@@ -7,7 +7,7 @@ use weft_adapter_fakes::{
     ManualClock, MemoryDeployments, MemoryEnv, MemoryJobs, MemoryProjects, MemoryServers, SequentialIds,
     TestSealer,
 };
-use weft_contracts::{AGENT_ROUTES, OPERATIONS, Operation};
+use weft_contracts::{AGENT_ROUTES, OPERATIONS, Operation, WEBHOOK_ROUTES};
 
 use super::*;
 use crate::config::Config;
@@ -27,6 +27,7 @@ fn state() -> State {
         agent_token: Some(AGENT_TOKEN.to_owned()),
         database_url: None,
         secret_key: None,
+        github_webhook_secret: None,
     };
     let stores = (
         MemoryProjects::default(),
@@ -281,6 +282,17 @@ async fn keeps_user_and_agent_tokens_apart() {
 }
 
 /// Every agent route in the contract is served.
+/// Webhook routes answer with JSON even when they are off (a 404 saying how to turn them on).
+#[tokio::test]
+async fn serves_every_webhook_route_in_the_contract() {
+    let app = app();
+    for (method, path) in WEBHOOK_ROUTES {
+        let (status, answer) = call(&app, http_method(*method), path, Some(json!({})), None).await;
+        assert_ne!(status, StatusCode::METHOD_NOT_ALLOWED, "{path}");
+        assert!(!answer.is_null(), "{path} answered {status} without JSON: not routed");
+    }
+}
+
 #[tokio::test]
 async fn serves_every_agent_route_in_the_contract() {
     let app = app();

@@ -1,9 +1,15 @@
+//! Secrets and signatures: `XChaChaSealer` seals values, `HmacSha256` checks webhook signatures.
+//!
 //! Sealing with XChaCha20-Poly1305: authenticated encryption with a random 192-bit nonce per seal (safe to
 //! draw at random for any number of values under one key), and the context as associated data, so a
 //! sealed value opens only for the project and name it was sealed for.
 //!
 //! Sealed bytes are `version (1) || nonce (24) || ciphertext and tag`. The version byte leaves room to
 //! rotate keys or algorithms without guessing what old values are.
+
+mod hmac;
+
+pub use crate::hmac::HmacSha256;
 
 use chacha20poly1305::aead::{Aead, AeadCore, KeyInit, OsRng, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};

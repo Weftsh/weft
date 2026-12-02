@@ -11,6 +11,8 @@ use weft_testkit::TempDir;
 
 pub(crate) const TOKEN: &str = "features-token-features-token-0000";
 pub(crate) const AGENT_TOKEN: &str = "features-agent-features-agent-0000";
+/// The secret the scenario's GitHub signs webhook deliveries with.
+pub(crate) const WEBHOOK_SECRET: &str = "features-webhook-secret";
 
 /// What one `weft` command did.
 #[derive(Debug, Clone)]
@@ -42,6 +44,8 @@ pub(crate) struct Weft {
     /// What the connected server fetches from, for scenarios that push a new version.
     pub(crate) source: Option<weft_adapter_fakes::FixtureSource>,
     pub(crate) agent: Option<Arc<Agent>>,
+    /// The status and body the control plane answered GitHub's last delivery with.
+    pub(crate) delivery: Option<(u16, String)>,
     /// The connected server's data directory, removed with the scenario.
     pub(crate) agent_data: Option<TempDir>,
     /// What the server's last turn did: `Some(None)` when there was nothing to do.

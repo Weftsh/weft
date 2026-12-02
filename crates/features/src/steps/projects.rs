@@ -9,7 +9,7 @@ use weft_adapter_fakes::{
 use weft_contracts::OPERATIONS;
 use weft_control_plane::{AppState, Config, InMemory, router};
 
-use crate::world::{AGENT_TOKEN, Outcome, TOKEN, Weft};
+use crate::world::{AGENT_TOKEN, Outcome, TOKEN, WEBHOOK_SECRET, Weft};
 
 #[given("the control plane is running")]
 async fn the_control_plane_is_running(world: &mut Weft) {
@@ -21,6 +21,7 @@ async fn the_control_plane_is_running(world: &mut Weft) {
         agent_token: Some(AGENT_TOKEN.to_owned()),
         database_url: None,
         secret_key: None,
+        github_webhook_secret: Some(WEBHOOK_SECRET.to_owned()),
     };
     let stores = (
         MemoryProjects::default(),
@@ -31,8 +32,10 @@ async fn the_control_plane_is_running(world: &mut Weft) {
     );
     let clock = std::sync::Arc::new(ManualClock::at(1_000));
     world.clock = Some(std::sync::Arc::clone(&clock));
+    // The real HMAC, so the scenarios sign deliveries exactly as GitHub does.
     let state =
-        AppState::<InMemory>::new(stores, SequentialIds::default(), clock, TestSealer::default(), &config);
+        AppState::<InMemory>::new(stores, SequentialIds::default(), clock, TestSealer::default(), &config)
+            .with_github_webhook(weft_adapter_crypto::HmacSha256::new(WEBHOOK_SECRET));
     let listener = tokio::net::TcpListener::bind(config.listen).await.unwrap();
     let address = listener.local_addr().unwrap();
     let app = router(state.clone());

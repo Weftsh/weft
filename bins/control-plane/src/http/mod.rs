@@ -4,6 +4,7 @@ mod agent;
 mod deployments;
 mod env;
 mod failure;
+mod github;
 mod projects;
 mod servers;
 
@@ -36,7 +37,14 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/agent/jobs/{id}/renew", post(agent::renew::<S>))
         .route("/v1/agent/jobs/{id}/report", post(agent::report::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_agent_token::<S>));
-    Router::new().route("/healthz", get(|| async { "ok" })).merge(api).merge(agents).with_state(state)
+    // GitHub's deliveries carry no token: their signature is their credential, checked in the handler.
+    let webhooks = Router::new().route("/v1/webhooks/github", post(github::deliver::<S>));
+    Router::new()
+        .route("/healthz", get(|| async { "ok" }))
+        .merge(api)
+        .merge(agents)
+        .merge(webhooks)
+        .with_state(state)
 }
 
 async fn require_token<S: Stores>(

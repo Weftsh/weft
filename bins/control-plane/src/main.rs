@@ -1,6 +1,6 @@
 //! `weft-control-plane`: serve the API until interrupted.
 
-use weft_adapter_crypto::XChaChaSealer;
+use weft_adapter_crypto::{HmacSha256, XChaChaSealer};
 use weft_adapter_fakes::{MemoryDeployments, MemoryEnv, MemoryJobs, MemoryProjects, MemoryServers};
 use weft_adapter_postgres::PgStores;
 use weft_adapter_system::{RandomIds, SystemClock};
@@ -19,7 +19,8 @@ async fn main() -> anyhow::Result<()> {
                 PgStores::connect(url).await.map_err(|e| anyhow::anyhow!("WEFT_DATABASE_URL: {e}"))?;
             eprintln!("projects, deployments, jobs and variables are kept in Postgres");
             let stores = (stores.clone(), stores.clone(), stores.clone(), stores.clone(), stores);
-            serve(AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config), &config).await
+            let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config);
+            serve(with_webhook(state, &config), &config).await
         }
         None => {
             eprintln!(
@@ -33,8 +34,16 @@ async fn main() -> anyhow::Result<()> {
                 MemoryServers::default(),
                 MemoryEnv::default(),
             );
-            serve(AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config), &config).await
+            let state = AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config);
+            serve(with_webhook(state, &config), &config).await
         }
+    }
+}
+
+fn with_webhook<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
+    match &config.github_webhook_secret {
+        Some(secret) => state.with_github_webhook(HmacSha256::new(secret)),
+        None => state,
     }
 }
 

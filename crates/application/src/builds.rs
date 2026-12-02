@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use weft_domain::{
-    Job, JobId, JobKind, JobState, Lease, LeaseError, Project, Revision, RevisionId, ServerId,
+    Job, JobId, JobKind, JobState, Lease, LeaseError, Project, Revision, RevisionId, RevisionStatus, ServerId,
 };
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError};
 
@@ -68,6 +68,22 @@ impl<Q: JobQueue, D: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Builds
         let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
         let job = self.jobs.enqueue(Job { id, kind, lease, created_at: self.clock.now() }).await?;
         Ok((revision, job))
+    }
+
+    /// A deploy of a pushed commit, unless the branch's newest deployment is that commit already and did not
+    /// fail: GitHub may deliver one push more than once, and a redelivery must not build it twice.
+    pub async fn deploy_push(
+        &self,
+        project: &Project,
+        branch: &str,
+        commit: &str,
+    ) -> Result<Option<(Revision, Job)>, BuildError> {
+        let list = self.deployments().list(&project.id).await?;
+        let newest = list.revisions.iter().find(|r| r.branch == branch);
+        if newest.is_some_and(|r| r.commit.as_deref() == Some(commit) && r.status != RevisionStatus::Failed) {
+            return Ok(None);
+        }
+        Ok(Some(self.deploy(project, branch, Some(commit.to_owned())).await?))
     }
 
     /// The next job for `server`, if there is one.

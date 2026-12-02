@@ -113,7 +113,7 @@ down gets paid for again.
 | `bins/router` (`weft-router`) | bin | The edge on each customer server: maps hostnames to builds and serves their files, or passes requests to the app, with the deploy's own redirects, rewrites and headers | `weft-contracts`, `weft-domain` |
 | `crates/adapters/config-procfile` (`weft-adapter-config-procfile`) | adapter | ConfigSource for a Procfile: web and worker processes, and the release phase | `weft-domain`, `weft-ports` |
 | `crates/adapters/config-vercel` (`weft-adapter-config-vercel`) | adapter | ConfigSource for vercel.json: honoured key by key, every key it does not apply listed as a warning | `weft-domain`, `weft-ports` |
-| `crates/adapters/crypto` (`weft-adapter-crypto`) | adapter | Sealer over XChaCha20-Poly1305 (RustCrypto): secrets encrypted and bound to what they belong to, under a key from the environment | `weft-ports` |
+| `crates/adapters/crypto` (`weft-adapter-crypto`) | adapter | Sealer over XChaCha20-Poly1305 and MessageAuth over HMAC-SHA256 (RustCrypto): secrets encrypted and bound to what they belong to, and webhook signatures checked in constant time | `weft-ports` |
 | `crates/adapters/fakes` (`weft-adapter-fakes`) | fake | In-memory fakes for every port: what tests and local runs use in place of the outside world | `weft-domain`, `weft-ports` |
 | `crates/adapters/fs` (`weft-adapter-fs`) | adapter | Local disk: ObjectStore for servers with no bucket (atomic, fsynced writes), and RepoFiles over a checkout | `weft-domain`, `weft-ports` |
 | `crates/adapters/git` (`weft-adapter-git`) | adapter | Source over the git command line: a shallow clone of a branch, or exactly one commit | `weft-domain`, `weft-ports` |

@@ -6,6 +6,7 @@ pub mod config_source;
 pub mod deployment_store;
 pub mod env_store;
 pub mod job_queue;
+pub mod message_auth;
 pub mod object_store;
 pub mod project_store;
 mod run;

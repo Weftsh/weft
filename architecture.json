@@ -77,6 +77,8 @@
   "vendors": [
     "aws-config",
     "chacha20poly1305",
+    "hmac",
+    "sha2",
     "aws-sdk-s3",
     "object_store",
     "russh",

@@ -7,7 +7,9 @@ use weft_adapter_postgres::PgStores;
 use weft_application::{BuildPolicy, Builds, Deployments, EnvVars, Projects, Servers};
 use weft_contracts::Domains;
 use weft_domain::TeamId;
-use weft_ports::{Clock, DeploymentStore, EnvStore, Ids, JobQueue, ProjectStore, Sealer, ServerStore};
+use weft_ports::{
+    Clock, DeploymentStore, EnvStore, Ids, JobQueue, MessageAuth, ProjectStore, Sealer, ServerStore,
+};
 
 use crate::config::Config;
 
@@ -65,6 +67,8 @@ pub struct AppState<S: Stores> {
     pub env: Arc<S::Env>,
     /// Seals variable values before they are stored, and opens them for `env pull` and builds.
     pub sealer: Arc<dyn Sealer>,
+    /// Checks GitHub's webhook signatures; `None` turns the webhook off.
+    pub github_webhook: Option<Arc<dyn MessageAuth>>,
     pub ids: Arc<dyn Ids>,
     pub clock: Arc<dyn Clock>,
     pub domains: Domains,
@@ -92,6 +96,7 @@ impl<S: Stores> AppState<S> {
             servers: Arc::new(servers),
             env: Arc::new(env),
             sealer: Arc::new(sealer),
+            github_webhook: None,
             ids: Arc::new(ids),
             clock: Arc::new(clock),
             domains: Domains {
@@ -103,6 +108,13 @@ impl<S: Stores> AppState<S> {
             build_policy: BuildPolicy::default(),
             team: TeamId::first(),
         }
+    }
+
+    /// Turns on GitHub's webhook, checking deliveries with `auth` (the webhook secret).
+    #[must_use]
+    pub fn with_github_webhook(mut self, auth: impl MessageAuth + 'static) -> Self {
+        self.github_webhook = Some(Arc::new(auth));
+        self
     }
 
     pub fn projects(&self) -> Projects<'_, S::Projects, dyn Ids, dyn Clock> {
@@ -142,6 +154,7 @@ impl<S: Stores> Clone for AppState<S> {
             servers: Arc::clone(&self.servers),
             env: Arc::clone(&self.env),
             sealer: Arc::clone(&self.sealer),
+            github_webhook: self.github_webhook.clone(),
             ids: Arc::clone(&self.ids),
             clock: Arc::clone(&self.clock),
             domains: self.domains.clone(),

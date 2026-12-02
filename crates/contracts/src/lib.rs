@@ -11,7 +11,7 @@ pub mod projects;
 
 pub use agent::{
     AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, Report, RouteEnvironment, RoutingTable,
-    Upstreams, Work,
+    Upstreams, WEBHOOK_ROUTES, Work,
 };
 pub use deployments::{DeploymentStatus, DeploymentView, Domains, StartDeploy};
 pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv};

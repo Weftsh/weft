@@ -28,6 +28,6 @@ pub use jobs::{JobQueue, JobQueueError};
 pub use object_store::{ObjectStore, StoreError, StoreOperation};
 pub use projects::{ProjectStore, ProjectStoreError};
 pub use runtime::{ProcessSpec, ProcessStatus, Runtime, RuntimeError};
-pub use secrets::{OpenError, Sealer};
+pub use secrets::{MessageAuth, OpenError, Sealer};
 pub use servers::{ServerStore, ServerStoreError};
 pub use source::{Source, SourceError};

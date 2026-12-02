@@ -21,6 +21,9 @@ pub struct Config {
     /// Required with a database, since values sealed under a lost key never open again; without one, a
     /// fresh key lives as long as the control plane's memory does.
     pub secret_key: Option<String>,
+    /// The secret GitHub signs webhook deliveries with (`WEFT_GITHUB_WEBHOOK_SECRET`); without one, the
+    /// webhook is off and pushes deploy nothing.
+    pub github_webhook_secret: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -50,7 +53,7 @@ impl Config {
     pub const DEFAULT_PREVIEWS_DOMAIN: &str = "preview.weft.localhost";
 
     /// Reads `WEFT_LISTEN`, `WEFT_PLATFORM_DOMAIN`, `WEFT_PREVIEWS_DOMAIN`, `WEFT_TOKEN`, `WEFT_AGENT_TOKEN`,
-    /// `WEFT_DATABASE_URL` and `WEFT_SECRET_KEY` through `get`.
+    /// `WEFT_DATABASE_URL`, `WEFT_SECRET_KEY` and `WEFT_GITHUB_WEBHOOK_SECRET` through `get`.
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let listen_text = get("WEFT_LISTEN").unwrap_or_else(|| Self::DEFAULT_LISTEN.to_owned());
         let listen = listen_text.parse().map_err(|_| ConfigError::BadListen(listen_text))?;
@@ -76,7 +79,17 @@ impl Config {
         if database_url.is_some() && secret_key.is_none() {
             return Err(ConfigError::MissingSecretKey);
         }
-        Ok(Self { listen, platform_domain, previews_domain, token, agent_token, database_url, secret_key })
+        let github_webhook_secret = get("WEFT_GITHUB_WEBHOOK_SECRET").filter(|s| !s.is_empty());
+        Ok(Self {
+            listen,
+            platform_domain,
+            previews_domain,
+            token,
+            agent_token,
+            database_url,
+            secret_key,
+            github_webhook_secret,
+        })
     }
 }
 

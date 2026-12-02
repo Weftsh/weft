@@ -50,6 +50,11 @@ cargo run -p weft-cli -- deploy hello
 curl -H "Host: hello.weft.localhost" http://127.0.0.1:8080/        # the build, with its own redirects and headers
 ```
 
+To deploy on every push, set `WEFT_GITHUB_WEBHOOK_SECRET` on the control plane and add a webhook to the
+repository on GitHub: payload URL `https://<control plane>/v1/webhooks/github`, content type
+`application/json`, the same secret, the push event. Each pushed branch deploys at its commit: main goes
+live when it is ready, other branches get their preview (decision 0007).
+
 Configuration and secrets are environment variables, set for production, previews or both, kept encrypted,
 and given to builds and apps from the next deploy (decision 0006):
 

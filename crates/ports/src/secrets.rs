@@ -16,3 +16,14 @@ pub trait Sealer: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("a sealed value does not open: it was changed, sealed for something else, or under another key")]
 pub struct OpenError;
+
+/// Signs and checks messages with a shared secret (HMAC), as GitHub signs its webhook deliveries.
+///
+/// - `verify(m, sign(m))` holds; any change to the message or the tag, or a tag made with another secret,
+///   fails.
+/// - `verify` takes as long whatever the tag, so timing reveals nothing about the right one.
+pub trait MessageAuth: Send + Sync {
+    fn sign(&self, message: &[u8]) -> Vec<u8>;
+
+    fn verify(&self, message: &[u8], tag: &[u8]) -> bool;
+}

@@ -8,5 +8,6 @@ mod config;
 mod deployments;
 mod env;
 pub(crate) mod projects;
+mod push;
 mod routing;
 mod storage;

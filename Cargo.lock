@@ -358,6 +358,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "const-oid"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
 name = "convert_case"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -601,6 +607,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
 dependencies = [
  "block-buffer",
+ "const-oid",
  "crypto-common 0.2.2",
  "ctutils",
 ]
@@ -2693,6 +2700,8 @@ name = "weft-adapter-crypto"
 version = "0.0.0"
 dependencies = [
  "chacha20poly1305",
+ "hmac",
+ "sha2",
  "thiserror",
  "weft-ports",
  "weft-testkit",
@@ -2816,6 +2825,7 @@ dependencies = [
  "anyhow",
  "axum",
  "http-body-util",
+ "serde",
  "serde_json",
  "thiserror",
  "tokio",
@@ -2852,8 +2862,10 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower",
+ "ureq",
  "weft-adapter-config-procfile",
  "weft-adapter-config-vercel",
+ "weft-adapter-crypto",
  "weft-adapter-fakes",
  "weft-adapter-process",
  "weft-agent",
