@@ -1,0 +1,57 @@
+---
+import Base from "../layouts/Base.astro";
+import Cta from "../components/Cta.astro";
+import FinalCta from "../components/FinalCta.astro";
+import { MOVE, NO_CARD, PAGES } from "../content";
+---
+
+<Base page={PAGES.move}>
+  <section class="wrap move-head" aria-labelledby="move-title">
+    <h1 id="move-title">{MOVE.headline}</h1>
+    <p class="lead">{MOVE.lead}</p>
+    <div class="cta-row">
+      <Cta position="hero" variant="large" />
+      <p class="muted" style="font-size: 14px;">{NO_CARD}</p>
+    </div>
+  </section>
+
+  <section id="steps" class="band" aria-labelledby="steps-title">
+    <div class="wrap section" style="gap: 28px; padding-top: 64px; padding-bottom: 64px;">
+      <h2 id="steps-title" style="font-size: 34px;">{MOVE.stepsTitle}</h2>
+      <ol class="steps">
+        {
+          MOVE.steps.map((step, i) => (
+            <li>
+              <span class="num" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
+              <h3 style="font-size: 18px;">{step.title}</h3>
+              <p>{step.body}</p>
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+  </section>
+
+  <section class="wrap section" style="gap: 24px; padding-top: 64px; padding-bottom: 64px;" aria-labelledby="carries-title">
+    <h2 id="carries-title" style="font-size: 34px;">{MOVE.carriesTitle}</h2>
+    <div class="table-box" tabindex="0" role="region" aria-label="Vercel features and how they work on Weft">
+      <table>
+        <thead>
+          <tr><th scope="col">From Vercel</th><th scope="col">On Weft</th></tr>
+        </thead>
+        <tbody>
+          {
+            MOVE.carries.map((row) => (
+              <tr>
+                <td>{row.from}</td>
+                <td class={row.muted ? "muted" : undefined}>{row.on}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <FinalCta title={MOVE.final} note={`${NO_CARD}. ${MOVE.finalNote}.`} />
+</Base>

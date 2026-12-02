@@ -64,7 +64,7 @@ fn tells_nested_crates_apart() {
 fn runs_nothing_rust_for_a_docs_or_architecture_change() {
     let plan =
         plan_for(&files(&["docs/decisions/0003-x.md", "architecture.json", "CLAUDE.md"]), &workspace());
-    assert_eq!(plan, Plan { rust: crates(&[]), specs: false, deny: false });
+    assert_eq!(plan, Plan { rust: crates(&[]), specs: false, deny: false, site: false });
 }
 
 #[test]
@@ -85,16 +85,20 @@ fn checks_licences_when_a_crate_manifest_changes() {
 
 #[test]
 fn runs_everything_when_a_global_input_changes() {
-    for global in [
-        "Cargo.lock",
-        "Cargo.toml",
-        "rust-toolchain.toml",
-        ".github/workflows/ci.yml",
-        ".unslop/clippy.toml",
-        "xtask/src/gates.rs",
-    ] {
+    for global in [".github/workflows/ci.yml", "xtask/src/gates.rs"] {
         assert_eq!(plan_for(&files(&[global]), &workspace()), Plan::EVERYTHING, "{global}");
     }
+    // A Rust-wide input runs every Rust gate, but not the site's, which builds with Node.
+    for rust_wide in ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".unslop/clippy.toml"] {
+        let plan = plan_for(&files(&[rust_wide]), &workspace());
+        assert_eq!(plan, Plan { site: false, ..Plan::EVERYTHING }, "{rust_wide}");
+    }
+}
+
+#[test]
+fn runs_only_the_site_gate_when_only_the_site_changes() {
+    let plan = plan_for(&files(&["web/site/src/pages/index.astro", "web/pnpm-lock.yaml"]), &workspace());
+    assert_eq!(plan, Plan { rust: crates(&[]), specs: false, deny: false, site: true });
 }
 
 #[test]

@@ -8,7 +8,9 @@ name: CI
 #   global input (toolchain, lockfile, workspace config, this workflow, xtask) or an unknown base runs
 #   everything;
 # - the pinned toolchain, dependencies, tools and the TLC jar come from caches saved by main;
-# - the Postgres adapter's tests get a throwaway Postgres from the runner's own binaries (decision 0004).
+# - the Postgres adapter's tests get a throwaway Postgres from the runner's own binaries (decision 0004);
+# - the marketing site's gate (web/) sets up Node and pnpm only when a change can reach it, and uses the
+#   runner's Google Chrome for its browser tests and Lighthouse.
 
 on:
   push:
@@ -40,6 +42,8 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   RUST_BACKTRACE: short
+  CHROME_PATH: /usr/bin/google-chrome
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
   # The commit this change is compared against: the pull request's base, or main before this push.
   BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
 
@@ -73,5 +77,34 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest,cargo-deny
+      # The site's gate needs Node (web/.node-version) and pnpm (the version web/package.json pins, from
+      # corepack): set up only when the change touches web/ or how the gates run, or the base is unknown.
+      - name: Does this change reach the marketing site?
+        id: site
+        run: |
+          if git cat-file -e "$BASE^{commit}" 2>/dev/null && git diff --quiet "$BASE" HEAD -- web .github xtask; then
+            echo "runs=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "runs=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.site.outputs.runs == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.node-version
+      - if: steps.site.outputs.runs == 'true'
+        name: pnpm, at the pinned version
+        run: corepack enable && echo "PNPM_STORE=$(cd web && pnpm store path)" >> "$GITHUB_ENV"
+      - if: steps.site.outputs.runs == 'true'
+        id: pnpm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
       - name: The gates, on what changed
         run: cargo xtask ci --base "$BASE"
+      # Like the Rust cache: only main writes it.
+      - if: steps.site.outputs.runs == 'true' && github.ref == 'refs/heads/main' && steps.pnpm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}

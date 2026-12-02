@@ -1,0 +1,9 @@
+{
+  "name": "weft-web",
+  "private": true,
+  "description": "Weft's web workspace: the marketing site now; the dashboard, UI kit and SDK as they land",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  }
+}

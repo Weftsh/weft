@@ -26,12 +26,14 @@ cargo run -p weft-cli -- projects list         # the CLI against it (needs the s
 WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_dev WEFT_AGENT_TOKEN=... WEFT_DATA_DIR=/tmp/weft \
   cargo run -p weft-agent                      # an agent that claims and runs builds (WEFT_GIT_BASE=file://... for local repos)
 WEFT_DATA_DIR=/tmp/weft cargo run -p weft-router   # serves the agent's builds on 127.0.0.1:8080 (send a Host header)
+pnpm --dir web install && pnpm --dir web/site dev    # weft.sh, the marketing site, on localhost:4321 (web/site/README.md)
 ```
 
 Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, Java 11+ for TLC,
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
-for them on its own (decision 0004). A local `gates` run skips a gate or crate whose tool is missing and says
-so; CI never skips.
+for them on its own (decision 0004). The marketing site (`web/site`) needs Node (pinned in `web/.node-version`),
+pnpm (`corepack enable`; the version is pinned in `web/package.json`) and Google Chrome (`CHROME_PATH`). A local
+`gates` run skips a gate or crate whose tool is missing and says so; CI never skips.
 
 ## Rules for agents working here
 
@@ -133,7 +135,7 @@ Generated from `cargo metadata` and `architecture.json` by `cargo xtask map --wr
 
 Planned layout (PRD, "Repo layout"): `crates/` holds domain, application, ports, contracts, adapters (one crate
 per vendor, plus `fakes`), frameworks, telemetry and testkit; `bins/` holds control-plane, agent, router and
-cli; `web/` the pnpm workspace (dashboard, ui, sdk); `ee/` hosted-only crates; `specs/tla` and
+cli; `web/` the pnpm workspace (the marketing site `web/site` now; dashboard, ui, sdk later); `ee/` hosted-only crates; `specs/tla` and
 `specs/features`; `install/`, `skills/`, `docs/`. A crate is added to the workspace when it gets its first code,
 never as an empty shell.
 
@@ -176,7 +178,7 @@ list `forbiddenCode` (`std::fs`, `std::net`, `std::process`, `std::env`, `System
 - **Config is declarative.** `platform.json` per project, schema-validated; secrets only through the
   environment, never in code or in a committed file (the static checks scan for credential shapes).
 - **Migrations expand, then contract**, checked by a migration lint once Postgres lands.
-- **Small files, one job each.** Under 400 lines (`.rs`, `.ts`, `.tsx`, `.tla`), enforced. Split by
+- **Small files, one job each.** Under 400 lines (`.rs`, `.ts`, `.tsx`, `.tla`, `.astro`, `.mjs`), enforced. Split by
   responsibility before a file takes on a second job; tests for a large module go in a sibling
   `<module>_tests.rs` included with `#[path]`.
 
@@ -256,10 +258,12 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Cucumber features in `specs/features` (one nextest test in `weft-features`) | | When a scenario or anything the runner uses changed |
 | cargo-deny: licences, advisories, bans, sources | | When a manifest changed |
 | TLA+ model check, including every `must-fail` config breaking | | When a spec changed |
+| Marketing site (`web/site`): build, Playwright (every call to action sends its event, copy rules, attribution, axe at desktop and phone widths, no sideways scroll), Lighthouse on every page as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) | | When `web/`, `.github/` or `xtask/` changed |
 
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.
 A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`,
-`rustfmt.toml`, `.cargo/`, `.unslop/`, `.github/`, `xtask/`. `xtask/src/affected.rs` holds those lists; a
+`rustfmt.toml`, `.cargo/`, `.unslop/`, `.github/`, `xtask/`, except the marketing site's gate, which a Rust-wide
+input leaves alone. `xtask/src/affected.rs` holds those lists; a
 crate that reads files outside its own directory at compile time is listed there too (`READ_BY`), so a change
 to `specs/tla` reruns the domain's conformance test.
 

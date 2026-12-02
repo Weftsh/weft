@@ -1,0 +1,61 @@
+---
+// Every page's shell: meta for search and sharing, self-hosted fonts (preloaded, never swapped in after
+// the first paint), the stylesheet inlined, the header, the footer and the analytics script.
+import interRegular from "@fontsource/inter/files/inter-latin-400-normal.woff2?url";
+import interMedium from "@fontsource/inter/files/inter-latin-500-normal.woff2?url";
+import interSemibold from "@fontsource/inter/files/inter-latin-600-normal.woff2?url";
+import groteskBold from "@fontsource/space-grotesk/files/space-grotesk-latin-700-normal.woff2?url";
+import Header from "../components/Header.astro";
+import Footer from "../components/Footer.astro";
+import { SITE, type Page } from "../content";
+import "../styles/site.css";
+
+interface Props {
+  page: Page;
+}
+
+const { page } = Astro.props;
+const canonical = new URL(page.path, SITE.url).toString();
+// `optional`: a font that is not there for the first paint is not swapped in later, so nothing moves.
+const face = (family: string, weight: number, url: string) =>
+  `@font-face{font-family:"${family}";font-style:normal;font-weight:${weight};font-display:optional;src:url(${url}) format("woff2")}`;
+const fonts = [
+  face("Inter", 400, interRegular),
+  face("Inter", 500, interMedium),
+  face("Inter", 600, interSemibold),
+  face("Space Grotesk", 700, groteskBold),
+].join("");
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{page.title}</title>
+    <meta name="description" content={page.description} />
+    <link rel="canonical" href={canonical} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={SITE.name} />
+    <meta property="og:title" content={page.title} />
+    <meta property="og:description" content={page.description} />
+    <meta property="og:url" content={canonical} />
+    <meta name="twitter:card" content="summary" />
+    <meta name="theme-color" content="#f7f7f5" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href={groteskBold} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={interRegular} as="font" type="font/woff2" crossorigin />
+    <style is:inline set:html={fonts}></style>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <Header current={page.path} />
+    <main id="main">
+      <slot />
+    </main>
+    <Footer />
+    <script>
+      import "../scripts/analytics.ts";
+    </script>
+  </body>
+</html>

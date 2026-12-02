@@ -1,0 +1,26 @@
+---
+import Cta from "./Cta.astro";
+import { NAV, SITE } from "../content";
+import { SIGN_IN_URL } from "../config";
+
+interface Props {
+  current: string;
+}
+
+const { current } = Astro.props;
+---
+
+<header class="wrap site-header">
+  <a class="logo" href="/">{SITE.name}</a>
+  <nav class="nav" aria-label="Main">
+    {
+      NAV.map((item) => (
+        <a href={item.href} aria-current={item.href === current ? "page" : undefined}>
+          {item.label}
+        </a>
+      ))
+    }
+    <a href={SIGN_IN_URL} data-cta="sign-in" data-position="header" data-signup>Sign in</a>
+    <Cta position="header" />
+  </nav>
+</header>

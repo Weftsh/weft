@@ -1,0 +1,247 @@
+// Every word the site says, in one place, from the PRD's "Marketing site" section and the mockups canvas
+// (Marketing site page). One call to action, the same words everywhere: change it here, nowhere else.
+
+/** The one primary call to action. */
+export const CTA_LABEL = "Deploy with GitHub";
+/** Beside every primary call to action. */
+export const NO_CARD = "No card until your first app is live";
+/** The only secondary path. */
+export const MOVING_LABEL = "Moving from Vercel?";
+
+export const SITE = {
+  name: "Weft",
+  url: "https://weft.sh",
+  footer: "Weft · FSL licensed · weft.sh",
+} as const;
+
+/** Where links point; each can be set at build time (see `config.ts`). */
+export const LINKS = {
+  repo: "https://github.com/weftsh/weft",
+  /** Until the docs live at /docs (PRD: "docs stay at /docs"), the repository's README. */
+  docs: "https://github.com/weftsh/weft#readme",
+} as const;
+
+export interface Page {
+  path: string;
+  title: string;
+  description: string;
+}
+
+export const PAGES = {
+  home: {
+    path: "/",
+    title: "Weft: Vercel simplicity on your own servers",
+    description:
+      "Push to GitHub, get a URL. Previews, rollbacks and autoscaling on servers you own. Open source; $5 a month hosted, free to self-host.",
+  },
+  pricing: {
+    path: "/pricing",
+    title: "Pricing: pay your cloud, not a markup · Weft",
+    description:
+      "Your servers are billed by your cloud provider at their price. Weft is $5 a month including 2 servers, or free if you run it yourself.",
+  },
+  move: {
+    path: "/move-from-vercel",
+    title: "Move from Vercel to your own servers · Weft",
+    description:
+      "Keep your code and your vercel.json. Same push-to-deploy, previews and rollbacks, on servers you own, for $5 a month.",
+  },
+} satisfies Record<string, Page>;
+
+export const NAV = [
+  { label: "Pricing", href: PAGES.pricing.path },
+  { label: "Move from Vercel", href: PAGES.move.path },
+  { label: "Docs", href: LINKS.docs },
+  { label: "GitHub", href: LINKS.repo },
+] as const;
+
+export const HOME = {
+  badge: "Open source · Runs on any cloud",
+  headline: ["Vercel simplicity.", "On your own servers."],
+  lead: "Push to GitHub, get a URL. Previews, rollbacks and autoscaling on servers you own: DigitalOcean, Hetzner, Vultr or anything with SSH.",
+  priceLine: "Free to self-host · $5/month hosted · " + NO_CARD,
+  terminal: [
+    { text: "$ git push origin main", note: "", prompt: true },
+    { text: "✓ Detected Next.js", note: "vercel.json found" },
+    { text: "✓ Built on ash-1", note: "Hetzner · your account" },
+    { text: "✓ Assets cached", note: "your S3 bucket" },
+    { text: "✓ Preview protected", note: "GitHub · acme org" },
+  ],
+  terminalLive: "Live → https://acme-web.com",
+  deploys: ["Next.js", "Astro", "SvelteKit", "Node", "Static sites", "Dockerfiles"],
+  runsOn: ["DigitalOcean", "Hetzner", "Vultr", "Any Linux server"],
+  why: {
+    title: "Why teams move to Weft",
+    items: [
+      {
+        title: "Your cloud bill, not our markup",
+        body: "Servers are billed by your cloud provider at their price. Weft is $5 a month on top, or free if you self-host.",
+      },
+      {
+        title: "Nothing new to learn",
+        body: "Push to deploy, previews per branch, one-click rollback. Your vercel.json already works.",
+      },
+      {
+        title: "No lock-in, ever",
+        body: "Open source, your servers, your S3. If you leave, your apps keep running.",
+      },
+    ],
+  },
+  steps: {
+    title: "Live in three steps",
+    items: [
+      {
+        title: "Connect a server",
+        body: "Add our key to any server, or connect DigitalOcean, Hetzner or Vultr and we create one.",
+      },
+      { title: "Pick a repo", body: "We detect the framework, functions, workers and cron jobs. No YAML." },
+      { title: "Get a URL", body: "Every branch gets a protected preview. Servers scale up and down on their own." },
+    ],
+  },
+  vercelJson: {
+    title: "Your vercel.json already works",
+    body: "Rewrites, redirects, headers and crons carry over as written. Frameworks that build for Vercel build for Weft. Anything we don't support gets a clear warning, never a silent skip.",
+    link: "See how moving works →",
+    sample: `{
+  "rewrites": [{ "source": "/blog/:slug", "destination": "/posts/:slug" }],
+  "crons": [{ "path": "/api/digest", "schedule": "0 8 * * *" }],
+  "headers": [{ "source": "/(.*)", "headers": [{ "key": "X-Frame-Options", "value": "DENY" }] }]
+}`,
+  },
+  bill: {
+    title: "The whole bill, up front",
+    link: "Compare plans →",
+    items: [
+      { name: "Self-host", price: "Free", unit: "", body: "Run everything yourself with one command.", featured: false },
+      { name: "Hosted", price: "$5", unit: " /month", body: "Includes 2 servers, then $3 per server.", featured: true },
+      { name: "Your servers", price: "At cost", unit: "", body: "Billed by your cloud provider. No markup from us.", featured: false },
+    ],
+  },
+  faqTitle: "Questions",
+  /** The five objections the PRD names: security, Weft disappearing, DigitalOcean, Next.js, total cost. */
+  faq: [
+    {
+      q: "Is it safe to give you SSH access?",
+      a: "We use SSH once to install. After that an agent on your server connects out to us, so no inbound ports stay open. Revoke our key any time.",
+    },
+    {
+      q: "What happens if Weft goes away?",
+      a: "Your apps keep running on your servers. Weft is open source, so you can run the control plane yourself.",
+    },
+    {
+      q: "Do I need a DigitalOcean account?",
+      a: "No. Use any server with SSH, or connect DigitalOcean, Hetzner or Vultr so we can add servers for you.",
+    },
+    {
+      q: "Will my Next.js app work?",
+      a: "Yes, along with Astro, SvelteKit, Node and anything with a Dockerfile. Your vercel.json carries over.",
+    },
+    {
+      q: "What will I pay in total?",
+      a: "Your cloud provider's price for the servers you use, plus $5 a month for Weft (2 servers included, $3 each after).",
+    },
+  ],
+  final: "Ship your first app in about 5 minutes",
+};
+
+export const PRICING = {
+  headline: "Pay your cloud. Not a markup.",
+  lead: "Your servers are billed by your cloud provider at their price. Weft is a small flat fee on top, or free if you run it yourself.",
+  plans: [
+    {
+      id: "self-host",
+      name: "Self-host",
+      price: "Free",
+      unit: "",
+      badge: "",
+      body: "Run the control plane and agent on your own server with one command.",
+      features: ["Every deploy feature", "Bring your own servers and S3", "Community support"],
+      action: { label: "Read the install guide", href: LINKS.docs, primary: false },
+    },
+    {
+      id: "hosted",
+      name: "Hosted",
+      price: "$5",
+      unit: " /month",
+      badge: "Most popular",
+      body: "Includes 2 servers. $3 a month for each extra server. We run the control plane.",
+      features: [
+        "Everything in Self-host",
+        "Free app subdomains and DNS",
+        "Autoscaling on DigitalOcean, Hetzner, Vultr",
+        "Control plane updates handled",
+      ],
+      action: { label: CTA_LABEL, href: "", primary: true },
+    },
+    {
+      id: "teams",
+      name: "Teams",
+      // Open in the PRD (Weft lineup: per-product tiers by team size): a placeholder, never an invented price.
+      price: "[Team price]",
+      unit: "",
+      badge: "",
+      body: "For companies that need access control and audit trails across many projects.",
+      features: ["Everything in Hosted", "SAML, SCIM and audit logs", "Bundle with the rest of Weft", "Priority support"],
+      action: { label: "Talk to us", href: LINKS.repo, primary: false },
+    },
+  ],
+  faqTitle: "Pricing questions",
+  faq: [
+    {
+      q: "Do autoscaled servers count?",
+      // Open in the PRD: kept as the placeholder the mockup has until it is decided.
+      a: "[Decision pending: billed at $3 each, prorated hourly, or included in a flat plan.]",
+    },
+    { q: "Who bills me for the servers?", a: "Your cloud provider, directly, at their price. Weft never marks up compute." },
+    {
+      q: "Can I switch from hosted to self-host?",
+      a: "Yes. It is the same open-source software, and your apps never leave your servers.",
+    },
+  ],
+};
+
+export const MOVE = {
+  headline: "Keep your code. Keep your vercel.json. Move to servers you own.",
+  lead: "Same push-to-deploy, previews and rollbacks. Your cloud bills you for servers at its price, and Weft is $5 a month.",
+  stepsTitle: "How the move works",
+  steps: [
+    { title: "Sign in with GitHub", body: "Pick the same repos you deploy on Vercel." },
+    { title: "Connect a server or cloud", body: "Any server with SSH, or DigitalOcean, Hetzner or Vultr." },
+    { title: "Import from Vercel", body: "Paste a Vercel token. We copy env vars and domains." },
+    { title: "Switch DNS", body: "Test on a preview URL first, then point your domain when you're ready." },
+  ],
+  carriesTitle: "What carries over",
+  carries: [
+    { from: "rewrites, redirects, headers", on: "Work as written", muted: false },
+    { from: "crons", on: "Become cron jobs on the same schedule", muted: false },
+    { from: "Build settings and framework", on: "Work as written", muted: false },
+    { from: "Preview deployments", on: "Every branch, protected with GitHub sign-in", muted: false },
+    { from: "Functions, middleware, image optimization", on: "Supported", muted: false },
+    {
+      from: "regions, function memory",
+      on: "Not needed: servers scale automatically. You'll see a note, not an error.",
+      muted: true,
+    },
+  ],
+  final: "Try it on one project today",
+  finalNote: "Your Vercel project keeps running until you switch DNS",
+};
+
+/** Social proof ships empty and fills only with real logos, quotes and counts: nothing invented (PRD). */
+export const PROOF: { logos: { name: string; src: string }[]; quotes: { text: string; who: string }[] } = {
+  logos: [],
+  quotes: [],
+};
+
+/**
+ * A/B tests run on PostHog feature flags. A flag's payload `{"text": "..."}` replaces the words of every
+ * element tagged with it, so a variant is set up in PostHog without a deploy; without a payload, the words
+ * above stay.
+ */
+export const EXPERIMENTS = {
+  heroHeadline: "hero-headline",
+  ctaLabel: "cta-label",
+} as const;
+
+/** The event every call to action sends. */
+export const CTA_EVENT = "cta_click";

@@ -1,0 +1,25 @@
+{
+  "name": "@weft/site",
+  "private": true,
+  "description": "weft.sh: the marketing site, three static pages that push one action (Deploy with GitHub)",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "test": "playwright test",
+    "lighthouse": "node tests/lighthouse.mjs"
+  },
+  "dependencies": {
+    "@astrojs/sitemap": "3.7.7",
+    "@fontsource/inter": "5.3.0",
+    "@fontsource/space-grotesk": "5.3.0",
+    "astro": "7.4.14",
+    "posthog-js": "1.456.5"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.63.0",
+    "chrome-launcher": "1.2.3",
+    "lighthouse": "13.6.0"
+  }
+}

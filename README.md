@@ -95,7 +95,8 @@ cargo xtask gates   # every gate CI runs
 
 You need Rust (rustup installs the version pinned in `rust-toolchain.toml`), and for the full set of gates
 `cargo-nextest`, `cargo-deny`, Java 11+ (for the TLA+ model checker) and Postgres (the gates start a throwaway
-server for the Postgres adapter's tests). `CLAUDE.md` is the working guide for people and agents: architecture, the development
+server for the Postgres adapter's tests). The marketing site, weft.sh, lives in `web/site` (Astro); its gate needs
+Node 22, pnpm and Google Chrome (`web/site/README.md`). `CLAUDE.md` is the working guide for people and agents: architecture, the development
 flow, testing standards and the gates.
 
 ## License

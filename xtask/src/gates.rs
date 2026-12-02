@@ -9,7 +9,7 @@ use crate::affected::{self, Plan, Scope};
 use crate::architecture::Architecture;
 use crate::metadata::{self, cargo};
 use crate::postgres::{self, Throwaway};
-use crate::{Result, map, scan};
+use crate::{Result, map, scan, site};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -50,6 +50,9 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     if plan.specs {
         step("TLA+ specs", || specs(root, mode))?;
     }
+    if plan.site {
+        step("marketing site", || site::gate(root, mode))?;
+    }
     println!("\nall gates green in {:.1}s", started.elapsed().as_secs_f64());
     Ok(())
 }
@@ -64,7 +67,12 @@ fn describe(changed: Option<&[String]>, plan: &Plan) {
                 Scope::Packages(names) => names.iter().cloned().collect::<Vec<_>>().join(", "),
             };
             println!("plan: {} changed file(s); clippy and tests on {rust}", files.len());
-            println!("      cargo-deny: {}; TLA+: {}", ran(plan.deny), ran(plan.specs));
+            println!(
+                "      cargo-deny: {}; TLA+: {}; marketing site: {}",
+                ran(plan.deny),
+                ran(plan.specs),
+                ran(plan.site)
+            );
         }
     }
 }
@@ -186,7 +194,7 @@ fn deny(root: &Path, mode: Mode) -> Result {
     )
 }
 
-fn missing(tool: &str, mode: Mode) -> Result {
+pub(crate) fn missing(tool: &str, mode: Mode) -> Result {
     match mode {
         Mode::Ci => Err(format!("{tool} is required in CI and is not installed").into()),
         Mode::Local => {
@@ -217,6 +225,6 @@ fn run_with(root: &Path, program: &str, args: &[&str], env: &[(&str, &str)]) -> 
     }
 }
 
-fn has_tool(program: &str, args: &[&str]) -> bool {
+pub(crate) fn has_tool(program: &str, args: &[&str]) -> bool {
     Command::new(program).args(args).output().is_ok_and(|output| output.status.success())
 }

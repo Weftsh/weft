@@ -1,0 +1,56 @@
+# weft.sh
+
+The marketing site: three static pages (Home, Pricing, Move from Vercel) that say one thing, Vercel
+simplicity on your own servers, and push one action, Deploy with GitHub. The spec is the PRD's "Marketing
+site" section; the look and the copy come from the mockups canvas (Marketing site page). All copy lives in
+`src/content.ts`.
+
+```sh
+pnpm --dir web install            # once (Node 22 from web/.node-version; `corepack enable` for pnpm)
+pnpm --dir web/site dev           # http://localhost:4321
+pnpm --dir web/site build         # dist/: static files
+pnpm --dir web/site test          # the browser tests, against dist/ (build first)
+pnpm --dir web/site lighthouse    # the Lighthouse gate, against dist/
+cargo xtask affected              # all of it, as CI runs it, when web/ changed
+```
+
+The browser tests and Lighthouse use `CHROME_PATH` (Google Chrome is at `/usr/bin/google-chrome` on
+GitHub's runners and in this repo's sandbox).
+
+## Settings (build time)
+
+| Variable | What it sets | Default |
+| --- | --- | --- |
+| `PUBLIC_SIGN_IN_URL` | Where every "Deploy with GitHub" and "Sign in" goes | `/sign-in` |
+| `PUBLIC_POSTHOG_KEY` | PostHog project key; without it nothing is sent anywhere | none |
+| `PUBLIC_POSTHOG_HOST` | PostHog API host | `https://us.i.posthog.com` |
+
+## What it promises, and where that is checked
+
+| Promise (PRD) | Checked by |
+| --- | --- |
+| One call to action, the same words everywhere; "No card until your first app is live" beside each | `tests/site.spec.ts` |
+| Every call to action sends `cta_click` (id, label, page, position) | `tests/site.spec.ts` |
+| UTM parameters and the referrer go with the visitor to sign-in | `tests/site.spec.ts` |
+| Price on the home page; an FAQ that answers the five objections | `tests/site.spec.ts` |
+| Social proof slots stay empty until there is real proof | `tests/site.spec.ts`, `src/content.ts` (`PROOF`) |
+| Hero headline and CTA wording A/B tested with PostHog flags (a flag's `{"text": ...}` payload) | `tests/site.spec.ts` |
+| axe clean, at desktop and phone widths; no sideways scrolling on a phone | `tests/site.spec.ts` |
+| Lighthouse performance and accessibility ≥ 95, LCP under 1.5 s on mobile | `tests/lighthouse.mjs` |
+| Nothing fetched from another host without an analytics key | `tests/site.spec.ts` |
+
+## Before launch
+
+- **Placeholders from the mockups**, still open in the PRD: the Teams price (`[Team price]`) and whether
+  autoscaled servers count toward the bill (the Pricing FAQ).
+- **Links**: the dashboard's sign-in URL (`PUBLIC_SIGN_IN_URL`), and the docs, which point at the
+  repository's README until they live at `/docs`. "Talk to us" points at the repository.
+- **Claims the product has to meet first.** The copy promises what the PRD plans for v1, and some of it is
+  not built yet: cron jobs that run, functions, middleware and image optimization, importing from Vercel
+  with a token, previews protected by GitHub sign-in, autoscaling on DigitalOcean, Hetzner and Vultr,
+  installing over SSH, framework detection and free app subdomains. Each needs to work, or its line needs
+  to change, before the site goes live.
+- **Analytics consent**: PostHog runs with its defaults (a first-party cookie) once a key is set. Whether
+  EU visitors need a consent prompt first is open.
+- **Deploying it on Weft**: `vercel.json` here is its deploy configuration, but Weft builds from a
+  repository's root and has no root-directory setting (Vercel's "Root Directory") yet.

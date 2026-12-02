@@ -1,0 +1,114 @@
+---
+import Base from "../layouts/Base.astro";
+import Cta from "../components/Cta.astro";
+import Faq from "../components/Faq.astro";
+import FinalCta from "../components/FinalCta.astro";
+import Proof from "../components/Proof.astro";
+import { EXPERIMENTS, HOME, MOVING_LABEL, NO_CARD, PAGES } from "../content";
+---
+
+<Base page={PAGES.home}>
+  <section class="wrap hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <p class="badge">{HOME.badge}</p>
+      <h1 id="hero-title" data-experiment={EXPERIMENTS.heroHeadline}>
+        {HOME.headline[0]}<br />{HOME.headline[1]}
+      </h1>
+      <p class="lead">{HOME.lead}</p>
+      <div class="cta-row">
+        <Cta position="hero" variant="large" icon />
+        <a class="secondary" href={PAGES.move.path} data-cta="move-from-vercel" data-position="hero">{MOVING_LABEL} →</a>
+      </div>
+      <p class="muted" style="font-size: 14px;">{HOME.priceLine}</p>
+    </div>
+    <div class="terminal" tabindex="0" role="region" aria-label="A deploy, as the terminal shows it">
+      {
+        HOME.terminal.map((line) => (
+          <div class={line.prompt ? "dim" : undefined}>
+            {line.text}
+            {line.note && <span class="dim">{line.note}</span>}
+          </div>
+        ))
+      }
+      <div class="ok">{HOME.terminalLive}</div>
+    </div>
+  </section>
+
+  <section class="band" aria-label="Works with">
+    <div class="wrap works">
+      <strong>Deploys</strong>
+      <ul>{HOME.deploys.map((name) => <li>{name}</li>)}</ul>
+      <strong>Runs on</strong>
+      <ul>{HOME.runsOn.map((name) => <li>{name}</li>)}</ul>
+    </div>
+  </section>
+
+  <section class="wrap section" aria-labelledby="why-title">
+    <h2 id="why-title">{HOME.why.title}</h2>
+    <div class="grid">
+      {
+        HOME.why.items.map((item) => (
+          <div class="card">
+            <h3>{item.title}</h3>
+            <p>{item.body}</p>
+          </div>
+        ))
+      }
+    </div>
+  </section>
+
+  <Proof />
+
+  <section class="band" aria-labelledby="steps-title">
+    <div class="wrap section">
+      <h2 id="steps-title">{HOME.steps.title}</h2>
+      <ol class="steps">
+        {
+          HOME.steps.items.map((item, i) => (
+            <li>
+              <span class="num" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
+              <h3>{item.title}</h3>
+              <p>{item.body}</p>
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+  </section>
+
+  <section class="wrap section split" aria-labelledby="vercel-title">
+    <div style="display: flex; flex-direction: column; gap: 16px;">
+      <h2 id="vercel-title">{HOME.vercelJson.title}</h2>
+      <p class="lead" style="font-size: 17px;">{HOME.vercelJson.body}</p>
+      <a href={PAGES.move.path} style="font-weight: 600;">{HOME.vercelJson.link}</a>
+    </div>
+    <pre class="code" tabindex="0" role="region" aria-label="A vercel.json that works on Weft as written"><code>{HOME.vercelJson.sample}</code></pre>
+  </section>
+
+  <section class="band" aria-labelledby="bill-title">
+    <div class="wrap section" style="gap: 28px;">
+      <div class="head-row">
+        <h2 id="bill-title">{HOME.bill.title}</h2>
+        <a href={PAGES.pricing.path} style="font-weight: 600;">{HOME.bill.link}</a>
+      </div>
+      <div class="grid">
+        {
+          HOME.bill.items.map((item) => (
+            <div class={item.featured ? "card featured" : "card"} style="gap: 8px;">
+              <h3 style="font-size: 17px;">{item.name}</h3>
+              <p class="price" style="color: var(--ink);">
+                {item.price}
+                {item.unit && <small>{item.unit}</small>}
+              </p>
+              <p>{item.body}</p>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <Faq title={HOME.faqTitle} items={HOME.faq} />
+
+  <FinalCta title={HOME.final} note={NO_CARD} />
+</Base>

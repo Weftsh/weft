@@ -7,7 +7,7 @@ use crate::Result;
 
 /// The Unslop bar: a file has one job, and past this many lines it has more than one.
 pub(crate) const MAX_LINES: usize = 400;
-const SIZED_EXTENSIONS: [&str; 4] = ["rs", "ts", "tsx", "tla"];
+const SIZED_EXTENSIONS: [&str; 6] = ["rs", "ts", "tsx", "tla", "astro", "mjs"];
 
 /// Every file git would commit: tracked, plus new files that are not ignored.
 pub(crate) fn repo_files(root: &Path) -> Result<Vec<String>> {

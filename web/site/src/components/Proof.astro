@@ -1,0 +1,32 @@
+---
+// Social proof: renders nothing until `PROOF` holds real logos or quotes. Nothing is ever invented.
+import { PROOF } from "../content";
+
+const empty = PROOF.logos.length === 0 && PROOF.quotes.length === 0;
+---
+
+{
+  !empty && (
+    <section class="wrap section" aria-label="Who deploys with Weft">
+      {PROOF.logos.length > 0 && (
+        <ul class="works">
+          {PROOF.logos.map((logo) => (
+            <li>
+              <img src={logo.src} alt={logo.name} height="28" />
+            </li>
+          ))}
+        </ul>
+      )}
+      {PROOF.quotes.length > 0 && (
+        <div class="grid">
+          {PROOF.quotes.map((quote) => (
+            <figure class="card">
+              <blockquote>{quote.text}</blockquote>
+              <figcaption class="muted">{quote.who}</figcaption>
+            </figure>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}

@@ -12,6 +12,9 @@ use crate::metadata::Package;
 const GLOBAL_FILES: [&str; 4] = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml"];
 const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", ".github/", "xtask/"];
 
+/// Inputs of the marketing site's gate beyond `web/` itself: how the gates run.
+const SITE_INPUTS: [&str; 3] = ["web/", ".github/", "xtask/"];
+
 /// Directories some crate reads (at compile time or when it runs) without them being inside the crate.
 const READ_BY: [(&str, &str); 2] = [("specs/tla/", "weft-domain"), ("specs/features/", "weft-features")];
 
@@ -42,10 +45,12 @@ pub(crate) struct Plan {
     pub(crate) specs: bool,
     /// Whether cargo-deny runs.
     pub(crate) deny: bool,
+    /// Whether the marketing site's gate runs (build, browser tests, Lighthouse).
+    pub(crate) site: bool,
 }
 
 impl Plan {
-    pub(crate) const EVERYTHING: Self = Self { rust: Scope::Everything, specs: true, deny: true };
+    pub(crate) const EVERYTHING: Self = Self { rust: Scope::Everything, specs: true, deny: true, site: true };
 }
 
 /// The files that differ between `base` and the working tree (committed or not, new files included), or
@@ -79,8 +84,10 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     let global = changed.iter().any(|file| {
         GLOBAL_FILES.contains(&file.as_str()) || GLOBAL_DIRS.iter().any(|dir| file.starts_with(dir))
     });
+    // The site builds with Node, not Cargo: a Rust-wide input leaves it alone.
+    let site = changed.iter().any(|file| SITE_INPUTS.iter().any(|dir| file.starts_with(dir)));
     if global {
-        return Plan::EVERYTHING;
+        return Plan { site, ..Plan::EVERYTHING };
     }
     let mut touched = BTreeSet::new();
     for file in changed {
@@ -97,6 +104,7 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
         rust: Scope::Packages(with_dependents(touched, packages)),
         specs: changed.iter().any(|f| f.starts_with("specs/tla/") || f == "tools/check-specs.sh"),
         deny: changed.iter().any(|f| f.ends_with("Cargo.toml") || f.ends_with("deny.toml")),
+        site,
     }
 }
 

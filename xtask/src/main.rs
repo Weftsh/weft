@@ -8,6 +8,7 @@ mod map;
 mod metadata;
 mod postgres;
 mod scan;
+mod site;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
