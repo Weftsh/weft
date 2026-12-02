@@ -1,0 +1,85 @@
+use proptest::prelude::*;
+
+use super::*;
+
+fn matches(source: &str, path: &str) -> Option<Captures> {
+    PathPattern::parse(source).unwrap().captures(path)
+}
+
+fn named(source: &str, path: &str, name: &str) -> Option<String> {
+    matches(source, path).and_then(|c| c.named.get(name).cloned())
+}
+
+#[test]
+fn matches_literal_paths_exactly_and_case_sensitively() {
+    assert!(matches("/about", "/about").is_some());
+    assert!(matches("/about", "/About").is_none());
+    assert!(matches("/about", "/about/").is_none(), "strict: a trailing slash is a different path");
+    assert!(matches("/a.b", "/axb").is_none(), "a dot is literal");
+}
+
+#[test]
+fn captures_one_segment_per_named_parameter() {
+    assert_eq!(named("/blog/:slug", "/blog/hello-world", "slug").as_deref(), Some("hello-world"));
+    assert!(matches("/blog/:slug", "/blog/a/b").is_none());
+    assert!(matches("/blog/:slug", "/blog/").is_none());
+}
+
+#[test]
+fn handles_optional_and_repeated_parameters() {
+    assert_eq!(named("/user/:id?", "/user", "id").as_deref(), Some(""));
+    assert_eq!(named("/user/:id?", "/user/7", "id").as_deref(), Some("7"));
+    assert_eq!(named("/docs/:path*", "/docs", "path").as_deref(), Some(""));
+    assert_eq!(named("/docs/:path*", "/docs/a/b/c", "path").as_deref(), Some("a/b/c"));
+    assert!(matches("/docs/:path+", "/docs").is_none());
+    assert_eq!(named("/docs/:path+", "/docs/a/b", "path").as_deref(), Some("a/b"));
+}
+
+#[test]
+fn honours_a_parameters_own_pattern_and_unnamed_groups() {
+    assert_eq!(named("/post/:id(\\d+)", "/post/42", "id").as_deref(), Some("42"));
+    assert!(matches("/post/:id(\\d+)", "/post/abc").is_none());
+    let all = matches("/(.*)", "/any/thing").unwrap();
+    assert_eq!(all.positional, ["any/thing"]);
+    assert!(matches("/(.*)", "/").is_some());
+}
+
+#[test]
+fn refuses_what_it_does_not_support() {
+    assert!(PathPattern::parse("/a{-:b}").is_err());
+    assert!(PathPattern::parse("/a/(b").is_err());
+    assert!(PathPattern::parse("/:id((x)y)").is_err(), "a capture inside a parameter would shift $n");
+}
+
+#[test]
+fn fills_destinations_from_names_and_positions() {
+    let captures = matches("/api/:path*", "/api/v1/users").unwrap();
+    assert_eq!(fill("https://api.example.com/:path*", &captures), "https://api.example.com/v1/users");
+    assert_eq!(fill("http://localhost:8080/:path", &captures), "http://localhost:8080/v1/users");
+    let captures = matches("/old/(.*)", "/old/x/y").unwrap();
+    assert_eq!(fill("/new/$1", &captures), "/new/x/y");
+    assert_eq!(fill("/new/$2", &captures), "/new/", "a missing position is empty");
+    assert_eq!(fill("/keep/:unknown", &captures), "/keep/:unknown");
+}
+
+proptest! {
+    /// A named segment captures exactly the segment it was given, and fills back to the same path.
+    #[test]
+    fn a_segment_round_trips_through_source_and_destination(segment in "[A-Za-z0-9._~-]{1,20}") {
+        let path = format!("/blog/{segment}");
+        let captures = matches("/blog/:slug", &path).unwrap();
+        prop_assert_eq!(captures.named.get("slug"), Some(&segment));
+        prop_assert_eq!(fill("/blog/:slug", &captures), path);
+    }
+
+    /// Literal text never acts as a pattern, however many regex characters it holds.
+    #[test]
+    fn literal_text_is_never_a_pattern(text in "[a-z.+^$|\\[\\]]{1,12}") {
+        let source = format!("/{text}");
+        prop_assume!(!text.contains('(') && !text.contains(':'));
+        let pattern = PathPattern::parse(&source).unwrap();
+        let longer = format!("/{text}x");
+        prop_assert!(pattern.captures(&source).is_some());
+        prop_assert!(pattern.captures(&longer).is_none());
+    }
+}

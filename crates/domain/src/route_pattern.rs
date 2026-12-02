@@ -1,0 +1,190 @@
+//! Route `source` patterns as Vercel reads them, and filling a `destination` from what they captured.
+//!
+//! Vercel compiles `source` with path-to-regexp (strict and case-sensitive) into a regular expression; this
+//! does the same, so a route matches here exactly when it matches there:
+//!
+//! - `:name` matches one segment; `:name?` an optional one; `:name*` zero or more; `:name+` one or more.
+//! - `:name(\\d+)` gives the parameter its own pattern; `(.*)` is an unnamed parameter, filled as `$1`.
+//! - Everything else is literal. `{...}` groups are not supported and are refused.
+
+use std::collections::BTreeMap;
+
+use regex_lite::Regex;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PatternError {
+    #[error("`{pattern}`: {problem}")]
+    Invalid { pattern: String, problem: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Key {
+    Named(String),
+    Unnamed,
+}
+
+/// A compiled `source`.
+#[derive(Debug, Clone)]
+pub struct PathPattern {
+    source: String,
+    regex: Regex,
+    keys: Vec<Key>,
+}
+
+/// What a match captured: by name, and every capture in order for `$1`, `$2`, ...
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Captures {
+    pub named: BTreeMap<String, String>,
+    pub positional: Vec<String>,
+}
+
+const DEFAULT_SEGMENT: &str = "[^/#?]+?";
+
+impl PathPattern {
+    pub fn parse(source: &str) -> Result<Self, PatternError> {
+        let fail =
+            |problem: &str| PatternError::Invalid { pattern: source.to_owned(), problem: problem.to_owned() };
+        let mut body = String::from("^");
+        let mut keys = Vec::new();
+        let mut chars = source.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => {
+                    body.push_str(&regex_lite::escape(&chars.next().map(String::from).unwrap_or_default()));
+                }
+                '{' | '}' => return Err(fail("`{...}` groups are not supported")),
+                ':' if chars.peek().is_some_and(|n| n.is_ascii_alphanumeric() || *n == '_') => {
+                    let mut name = String::new();
+                    while let Some(n) = chars.next_if(|n| n.is_ascii_alphanumeric() || *n == '_') {
+                        name.push(n);
+                    }
+                    let pattern = if chars.peek() == Some(&'(') {
+                        chars.next();
+                        group(&mut chars).ok_or_else(|| fail("a `(` is never closed"))?
+                    } else {
+                        DEFAULT_SEGMENT.to_owned()
+                    };
+                    keys.push(Key::Named(name));
+                    push_param(&mut body, &pattern, chars.next_if(|m| matches!(m, '?' | '*' | '+')));
+                }
+                '(' => {
+                    let pattern = group(&mut chars).ok_or_else(|| fail("a `(` is never closed"))?;
+                    keys.push(Key::Unnamed);
+                    push_param(&mut body, &pattern, chars.next_if(|m| matches!(m, '?' | '*' | '+')));
+                }
+                _ => body.push_str(&regex_lite::escape(&c.to_string())),
+            }
+        }
+        body.push('$');
+        let regex = Regex::new(&body).map_err(|error| fail(&format!("not a valid pattern: {error}")))?;
+        if regex.captures_len() != keys.len() + 1 {
+            return Err(fail("capturing groups are not allowed inside a parameter's pattern; use (?:...)"));
+        }
+        Ok(Self { source: source.to_owned(), regex, keys })
+    }
+
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// What `path` captured, or `None` if the pattern does not match it.
+    pub fn captures(&self, path: &str) -> Option<Captures> {
+        let found = self.regex.captures(path)?;
+        let mut captures = Captures::default();
+        for (index, key) in self.keys.iter().enumerate() {
+            let value = found.get(index + 1).map_or("", |m| m.as_str()).to_owned();
+            if let Key::Named(name) = key {
+                captures.named.insert(name.clone(), value.clone());
+            }
+            captures.positional.push(value);
+        }
+        Some(captures)
+    }
+}
+
+/// Reads a parenthesised pattern after its `(`, through the matching `)`, honouring escapes and nesting.
+fn group(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Option<String> {
+    let (mut depth, mut pattern) = (1, String::new());
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                pattern.push(c);
+                pattern.push(chars.next()?);
+                continue;
+            }
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(pattern);
+                }
+            }
+            _ => {}
+        }
+        pattern.push(c);
+    }
+    None
+}
+
+/// Appends one parameter. With `?` or `*`, a `/` just before it is optional along with it, as in
+/// path-to-regexp: `/user/:id?` matches both `/user` and `/user/7`.
+fn push_param(body: &mut String, pattern: &str, modifier: Option<char>) {
+    let prefix = if matches!(modifier, Some('?' | '*' | '+')) && body.ends_with('/') {
+        body.pop();
+        "/"
+    } else {
+        ""
+    };
+    let repeated = format!("((?:{pattern})(?:{prefix}(?:{pattern}))*)");
+    let piece = match modifier {
+        Some('?') => format!("(?:{prefix}({pattern}))?"),
+        Some('*') => format!("(?:{prefix}{repeated})?"),
+        Some('+') => format!("{prefix}{repeated}"),
+        _ => format!("({pattern})"),
+    };
+    body.push_str(&piece);
+}
+
+/// `destination` with `:name` and `$n` replaced by what the source captured. Unknown names stay as written,
+/// so `https://api.example.com:8443/:path*` keeps its port. A modifier after a name (`:path*`) is dropped.
+pub fn fill(destination: &str, captures: &Captures) -> String {
+    let mut out = String::with_capacity(destination.len());
+    let mut chars = destination.chars().peekable();
+    while let Some(c) = chars.next() {
+        let is_name = |n: &char| n.is_ascii_alphanumeric() || *n == '_';
+        if c == ':' && chars.peek().is_some_and(is_name) {
+            let mut name = String::new();
+            while let Some(n) = chars.next_if(is_name) {
+                name.push(n);
+            }
+            match captures.named.get(&name) {
+                Some(value) => {
+                    out.push_str(value);
+                    chars.next_if(|m| matches!(m, '?' | '*' | '+'));
+                }
+                None => {
+                    out.push(':');
+                    out.push_str(&name);
+                }
+            }
+        } else if c == '$' && chars.peek().is_some_and(char::is_ascii_digit) {
+            let mut digits = String::new();
+            while let Some(d) = chars.next_if(char::is_ascii_digit) {
+                digits.push(d);
+            }
+            let value = digits
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+                .and_then(|i| captures.positional.get(i));
+            out.push_str(value.map_or("", String::as_str));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "route_pattern_tests.rs"]
+mod tests;

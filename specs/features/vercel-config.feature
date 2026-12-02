@@ -16,6 +16,30 @@ Feature: Vercel config compatibility
     And there is a rewrite from "/api/:path*" to "https://api.example.com/:path*"
     And every response gets the header "X-Frame-Options: DENY"
 
+  Scenario Outline: Requests are routed the way Vercel routes them
+    Given a repository whose vercel.json is
+      """
+      {
+        "redirects": [{ "source": "/old-blog/:slug", "destination": "/blog/:slug" }],
+        "rewrites": [
+          { "source": "/api/:path*", "destination": "https://api.example.com/:path*" },
+          { "source": "/(.*)", "destination": "/index.html" }
+        ],
+        "headers": [{ "source": "/(.*)", "headers": [{ "key": "X-Frame-Options", "value": "DENY" }] }]
+      }
+      """
+    And the build produced the file "/logo.png"
+    When a request for "<path>" arrives
+    Then it is <outcome>
+    And the response carries "X-Frame-Options: DENY"
+
+    Examples:
+      | path            | outcome                                         |
+      | /old-blog/hello | redirected to "/blog/hello" with status 308     |
+      | /api/v1/users   | rewritten to "https://api.example.com/v1/users" |
+      | /logo.png       | served as it is                                 |
+      | /pricing        | rewritten to "/index.html"                      |
+
   Scenario: vercel.json crons become cron jobs
     Given a repository whose vercel.json is
       """

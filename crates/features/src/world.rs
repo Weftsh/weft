@@ -2,7 +2,7 @@
 
 use weft_adapter_fakes::MemoryStore;
 use weft_application::StorageCheckError;
-use weft_domain::{AccessPolicy, AppState, DeploySpec, RouterAction};
+use weft_domain::{AccessPolicy, AppState, DeploySpec, Resolution, RouterAction};
 use weft_ports::ConfigError;
 
 pub(crate) const TOKEN: &str = "features-token-features-token-0000";
@@ -23,6 +23,9 @@ pub(crate) struct Weft {
     /// The repository a config scenario reads.
     pub(crate) files: Vec<(String, String)>,
     pub(crate) config: Option<Result<Option<DeploySpec>, ConfigError>>,
+    /// Files the build produced, for routing scenarios.
+    pub(crate) built: Vec<String>,
+    pub(crate) resolution: Option<Resolution>,
     pub(crate) bucket: Option<MemoryStore>,
     pub(crate) check: Option<Result<(), StorageCheckError>>,
     pub(crate) policy: Option<AccessPolicy>,

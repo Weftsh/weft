@@ -2,9 +2,9 @@
   "$comment": "The shape of the workspace. A crate is \"name\": \"layer\", or an object with its layer, the crates allowed to depend on it (importableBy) and why, checked by `cargo xtask check` against every crate's declared dependencies. A new crate gets a layer here before it gets code; a new cross-layer dependency or vendor is a deliberate change to this file, made in the same commit as the code that needs it.",
   "layers": {
     "domain": {
-      "description": "Entities and state machines. No I/O, no async, only small pure crates",
+      "description": "Entities and state machines. No I/O, no async, only small pure crates. regex-lite (pure Rust, no dependencies) is here because route matching must use Vercel's rules, which compile patterns to regular expressions",
       "mayUse": [],
-      "external": ["serde", "thiserror"],
+      "external": ["regex-lite", "serde", "thiserror"],
       "devExternal": ["proptest", "serde_json"]
     },
     "ports": {
