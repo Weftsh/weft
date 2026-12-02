@@ -19,7 +19,8 @@ pub enum JobQueueError {
 ///
 /// - `enqueue` is idempotent: a job whose work (`JobKind::idempotency_key`) is already queued, running or
 ///   done is not added again; the existing job is returned.
-/// - `claim` leases the oldest claimable job to `server`, or returns `None`.
+/// - `claim` leases to `server` the oldest claimable job that `eligible` accepts, or returns `None`.
+/// - `waiting` lists the claimable jobs, oldest first, without claiming any.
 /// - `renew` and `finish` succeed only for the server holding a live lease.
 /// - `expire` fails the jobs whose last attempt ran out of lease, and returns them.
 pub trait JobQueue: Send + Sync {
@@ -30,7 +31,10 @@ pub trait JobQueue: Send + Sync {
         server: &ServerId,
         now: Timestamp,
         lease: Duration,
+        eligible: &(dyn Fn(&Job) -> bool + Sync),
     ) -> impl Future<Output = Result<Option<Job>, JobQueueError>> + Send;
+
+    fn waiting(&self, now: Timestamp) -> impl Future<Output = Result<Vec<Job>, JobQueueError>> + Send;
 
     fn renew(
         &self,

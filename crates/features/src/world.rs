@@ -83,6 +83,12 @@ pub(crate) struct Weft {
     pub(crate) cloud: Option<Arc<weft_adapter_fakes::FakeCloud>>,
     /// The servers Weft reaches over SSH, in memory.
     pub(crate) ssh: Option<weft_adapter_fakes::FakeServers>,
+    /// The memory the scenario's real agent reports, when the scenario gives one.
+    pub(crate) server_memory_mb: Option<u64>,
+    /// Servers played through the agent API: id and memory.
+    pub(crate) other_servers: Vec<(String, u64)>,
+    /// What the last of them was given when it asked for work.
+    pub(crate) claimed: Option<weft_contracts::Claimed>,
     /// What the server's last turn did: `Some(None)` when there was nothing to do.
     pub(crate) done: Option<Option<Done>>,
     pub(crate) bucket: Option<MemoryStore>,

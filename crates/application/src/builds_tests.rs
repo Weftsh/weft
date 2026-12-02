@@ -1,4 +1,4 @@
-use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, SequentialIds};
+use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, MemoryServers, SequentialIds};
 use weft_domain::{ProjectId, ProjectSlug, RepoRef, RevisionStatus, TeamId, Timestamp};
 use weft_ports::DeploymentStore;
 use weft_testkit::block_on;
@@ -8,6 +8,7 @@ use super::*;
 struct World {
     jobs: MemoryJobs,
     deployments: MemoryDeployments,
+    servers: MemoryServers,
     ids: SequentialIds,
     clock: ManualClock,
 }
@@ -19,15 +20,17 @@ impl World {
         Self {
             jobs: MemoryJobs::default(),
             deployments: MemoryDeployments::default(),
+            servers: MemoryServers::default(),
             ids: SequentialIds::default(),
             clock: ManualClock::at(0),
         }
     }
 
-    fn builds(&self) -> Builds<'_, MemoryJobs, MemoryDeployments, SequentialIds, ManualClock> {
+    fn builds(&self) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock> {
         Builds {
             jobs: &self.jobs,
             deployments: &self.deployments,
+            servers: &self.servers,
             ids: &self.ids,
             clock: &self.clock,
             policy: POLICY,
@@ -86,17 +89,22 @@ fn puts_a_build_live_when_the_server_holding_it_reports_success() {
 }
 
 #[test]
-fn refuses_a_server_that_went_quiet_and_takes_its_successors_report() {
+fn gives_a_build_back_only_to_the_server_its_app_is_placed_on_when_that_server_went_quiet() {
     let world = World::new();
     let (revision, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
     let job = block_on(world.builds().claim(&server("s1"))).unwrap().unwrap();
     world.wait(31);
-    let again = block_on(world.builds().claim(&server("s2"))).unwrap().unwrap();
-    assert_eq!(again.id, job.id);
+    // The app runs where it is built: another server does not take its build over.
+    assert_eq!(block_on(world.builds().claim(&server("s2"))).unwrap(), None);
     let stale = block_on(world.builds().report(&job.id, &server("s1"), Ok(()), Vec::new()));
-    assert_eq!(stale, Err(BuildError::Queue(JobQueueError::Lease(LeaseError::NotHolder))));
-    assert_eq!(world.status(&revision.id), RevisionStatus::Building);
-    block_on(world.builds().report(&job.id, &server("s2"), Err("npm run build exited 1".into()), Vec::new()))
+    assert_eq!(
+        stale,
+        Err(BuildError::Queue(JobQueueError::Lease(LeaseError::NotHolder))),
+        "its lease ran out"
+    );
+    let again = block_on(world.builds().claim(&server("s1"))).unwrap().unwrap();
+    assert_eq!(again.id, job.id, "back on its feet, the same server builds it again");
+    block_on(world.builds().report(&job.id, &server("s1"), Err("npm run build exited 1".into()), Vec::new()))
         .unwrap();
     assert_eq!(world.status(&revision.id), RevisionStatus::Failed);
 }
@@ -116,14 +124,14 @@ fn takes_a_retried_report_of_the_same_outcome_and_refuses_a_different_one() {
 }
 
 #[test]
-fn fails_a_build_whose_servers_all_stopped_responding() {
+fn fails_a_build_whose_server_stopped_responding_on_every_attempt() {
     let world = World::new();
     let (revision, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
     block_on(world.builds().claim(&server("s1"))).unwrap();
     world.wait(31);
-    block_on(world.builds().claim(&server("s2"))).unwrap();
+    block_on(world.builds().claim(&server("s1"))).unwrap();
     world.wait(31);
-    assert_eq!(block_on(world.builds().claim(&server("s3"))).unwrap(), None);
+    assert_eq!(block_on(world.builds().claim(&server("s1"))).unwrap(), None);
     assert_eq!(world.status(&revision.id), RevisionStatus::Failed);
     assert_eq!(world.production(), None);
 }

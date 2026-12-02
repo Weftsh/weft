@@ -21,6 +21,7 @@ mod images;
 mod import;
 mod install;
 mod logs;
+mod placement;
 pub(crate) mod preview_sign_in;
 pub(crate) mod projects;
 mod push;

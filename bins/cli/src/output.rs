@@ -284,15 +284,30 @@ fn table(projects: &[ProjectView]) -> String {
     lines.join("\n")
 }
 
+/// What a server's placed apps set aside, of the memory it has: `768/3936 MB`.
+fn memory(server: &ServerView) -> String {
+    match (server.reserved_mb, server.memory_mb) {
+        (reserved, Some(total)) => format!("{reserved}/{total} MB"),
+        (0, None) => String::new(),
+        (reserved, None) => format!("{reserved} MB"),
+    }
+}
+
 fn servers(list: &[ServerView], now: u64) -> String {
     let id_width = list.iter().map(|s| s.id.len()).max().unwrap_or(0).max(2);
     let version_width = list.iter().map(|s| s.agent_version.len()).max().unwrap_or(0).max(5);
     let status_width = list.iter().map(|s| s.status.len()).max().unwrap_or(0).max(6);
-    // The host column appears once some server was connected over SSH.
+    // The memory column appears once some agent says how much it has, the host one once some server was
+    // connected over SSH.
+    let memory_width = list.iter().map(|s| memory(s).len()).max().unwrap_or(0);
+    let memory_width = if memory_width > 0 { memory_width.max(6) } else { 0 };
     let hosts = list.iter().any(|s| s.host.is_some());
-    let header =
+    let mut header =
         format!("{:<id_width$}  {:<version_width$}  {:<status_width$}  LAST SEEN", "ID", "AGENT", "STATUS");
-    let mut lines = vec![if hosts { format!("{header}  HOST") } else { header }];
+    if memory_width > 0 {
+        header = format!("{header}  {:<memory_width$}", "MEMORY");
+    }
+    let mut lines = vec![if hosts { format!("{header}  HOST") } else { header.trim_end().to_owned() }];
     lines.extend(list.iter().map(|s| {
         let ago = now.saturating_sub(s.last_seen) / 1000;
         let when = match ago {
@@ -301,12 +316,13 @@ fn servers(list: &[ServerView], now: u64) -> String {
             _ => format!("{}h ago", ago / 3600),
         };
         let host = s.host.as_deref().unwrap_or("");
-        format!(
-            "{:<id_width$}  {:<version_width$}  {:<status_width$}  {when:<9}  {host}",
+        let memory = if memory_width > 0 { format!("{:<memory_width$}  ", memory(s)) } else { String::new() };
+        let row = format!(
+            "{:<id_width$}  {:<version_width$}  {:<status_width$}  {when:<9}  {memory}{host}",
             s.id, s.agent_version, s.status
-        )
-        .trim_end()
-        .to_owned()
+        );
+        let row = row.trim_end().to_owned();
+        if s.apps.is_empty() { row } else { format!("{row}\n    {}", s.apps.join(", ")) }
     }));
     lines.join("\n")
 }

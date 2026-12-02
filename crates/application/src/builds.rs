@@ -1,14 +1,17 @@
 //! Builds on customers' servers: a deploy becomes a revision and a build job; agents claim, renew and report
-//! on jobs under leases (`specs/tla/JobLease.tla`); a report moves the revision to ready or failed.
+//! on jobs under leases (`specs/tla/JobLease.tla`); a report moves the revision to ready or failed. A server
+//! is handed only builds of apps placed on it (`placing`, `specs/tla/Placement.tla`), since an app runs where
+//! it is built.
 
 use std::time::Duration;
 
 use weft_domain::{
     Job, JobId, JobKind, JobState, Lease, LeaseError, Project, Revision, RevisionId, RevisionStatus, ServerId,
 };
-use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError};
+use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, ServerStore, ServerStoreError};
 
 use crate::deployments::{DeployError, Deployments};
+use crate::placing::{Placing, app_of};
 
 /// How builds are leased: how long a lease lasts, how often a build is tried, how long it may take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,19 +34,24 @@ pub enum BuildError {
     Queue(#[from] JobQueueError),
     #[error("{0}")]
     Deploy(#[from] DeployError),
+    #[error("{0}")]
+    Servers(#[from] ServerStoreError),
 }
 
 #[derive(Debug)]
-pub struct Builds<'a, Q, D, I: ?Sized, C: ?Sized> {
+pub struct Builds<'a, Q, D, S, I: ?Sized, C: ?Sized> {
     pub jobs: &'a Q,
     pub deployments: &'a D,
+    pub servers: &'a S,
     pub ids: &'a I,
     pub clock: &'a C,
     pub policy: BuildPolicy,
     pub production_branch: &'a str,
 }
 
-impl<Q: JobQueue, D: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Builds<'_, Q, D, I, C> {
+impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock + ?Sized>
+    Builds<'_, Q, D, S, I, C>
+{
     fn deployments(&self) -> Deployments<'_, D, I, C> {
         Deployments { store: self.deployments, ids: self.ids, clock: self.clock }
     }
@@ -87,10 +95,20 @@ impl<Q: JobQueue, D: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Builds
         Ok(Some(self.deploy(project, branch, Some(commit.to_owned())).await?))
     }
 
-    /// The next job for `server`, if there is one.
+    /// The next job for `server`, if there is one: the oldest build of an app placed on it, placing waiting
+    /// apps it is the best server for on the way.
     pub async fn claim(&self, server: &ServerId) -> Result<Option<Job>, BuildError> {
         self.expire().await?;
-        Ok(self.jobs.claim(server, self.clock.now(), self.policy.lease).await?)
+        let now = self.clock.now();
+        let waiting = self.jobs.waiting(now).await?;
+        if waiting.is_empty() {
+            return Ok(None);
+        }
+        let placing =
+            Placing { servers: self.servers, clock: self.clock, production_branch: self.production_branch };
+        let mine = placing.apps_for(server, &waiting).await?;
+        let eligible = |job: &Job| mine.contains(&app_of(job, self.production_branch));
+        Ok(self.jobs.claim(server, now, self.policy.lease, &eligible).await?)
     }
 
     pub async fn renew(&self, job: &JobId, server: &ServerId) -> Result<(), BuildError> {

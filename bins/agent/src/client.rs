@@ -10,6 +10,8 @@ pub(crate) struct Client {
     base: String,
     token: String,
     server: String,
+    /// What it tells the control plane its server has, for placement.
+    memory_mb: Option<u64>,
     agent: ureq::Agent,
 }
 
@@ -23,24 +25,28 @@ impl std::fmt::Debug for Client {
 }
 
 impl Client {
-    pub(crate) fn new(base: &str, token: &str, server: &str) -> Self {
+    pub(crate) fn new(base: &str, token: &str, server: &str, memory_mb: Option<u64>) -> Self {
         let agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
-        Self { base: base.to_owned(), token: token.to_owned(), server: server.to_owned(), agent }
+        let (base, token, server) = (base.to_owned(), token.to_owned(), server.to_owned());
+        Self { base, token, server, memory_mb, agent }
+    }
+
+    /// Who is calling, with the memory placement weighs (decision 0024).
+    fn hello(&self) -> AgentHello {
+        AgentHello {
+            server: self.server.clone(),
+            version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+            memory_mb: self.memory_mb,
+        }
     }
 
     pub(crate) fn claim(&self) -> Result<Option<AssignedJob>, ApiError> {
-        let claimed: Claimed = self.post(
-            "/v1/agent/claim",
-            &AgentHello { server: self.server.clone(), version: Some(env!("CARGO_PKG_VERSION").to_owned()) },
-        )?;
+        let claimed: Claimed = self.post("/v1/agent/claim", &self.hello())?;
         Ok(claimed.job)
     }
 
     pub(crate) fn renew(&self, job: &str) -> Result<(), ApiError> {
-        let _: serde_json::Value = self.post(
-            &format!("/v1/agent/jobs/{job}/renew"),
-            &AgentHello { server: self.server.clone(), version: Some(env!("CARGO_PKG_VERSION").to_owned()) },
-        )?;
+        let _: serde_json::Value = self.post(&format!("/v1/agent/jobs/{job}/renew"), &self.hello())?;
         Ok(())
     }
 
@@ -70,7 +76,8 @@ impl Client {
     }
 
     pub(crate) fn routes(&self) -> Result<RoutingTable, ApiError> {
-        let url = format!("{}/v1/agent/routes", self.base);
+        // Server ids are `srv_` and letters and digits: nothing in one needs escaping in a query.
+        let url = format!("{}/v1/agent/routes?server={}", self.base, self.server);
         self.read(self.agent.get(&url).header("Authorization", &self.bearer()).call())
     }
 
@@ -105,4 +112,13 @@ impl Client {
         Err(serde_json::from_str(&text)
             .unwrap_or_else(|_| ApiError::new(ErrorCode::Internal, format!("{status}: {text}"))))
     }
+}
+
+/// The server's memory from `/proc/meminfo`, in megabytes; `None` where there is none (a laptop that is not
+/// Linux), and the control plane then takes the server to have room.
+pub(crate) fn memory_on_this_server() -> Option<u64> {
+    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let line = info.lines().find(|line| line.starts_with("MemTotal:"))?;
+    let kilobytes: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kilobytes / 1024)
 }

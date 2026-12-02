@@ -26,6 +26,11 @@ pub fn build_job(id: &str, revision: &str, created: u64) -> Job {
     }
 }
 
+/// Every job is the caller's to take: who may build what is decided above the queue (placement).
+fn any(_: &Job) -> bool {
+    true
+}
+
 fn server(id: &str) -> ServerId {
     ServerId::parse(id).unwrap()
 }
@@ -53,16 +58,16 @@ pub async fn enqueues_the_same_work_once(queue: &impl JobQueue) {
 pub async fn hands_out_the_oldest_job_and_each_job_to_one_server(queue: &impl JobQueue) {
     queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
     queue.enqueue(build_job("job_2", "rev_2", 2)).await.unwrap();
-    let first = queue.claim(&server("s1"), at(0), LEASE).await.unwrap().unwrap();
-    let second = queue.claim(&server("s2"), at(0), LEASE).await.unwrap().unwrap();
+    let first = queue.claim(&server("s1"), at(0), LEASE, &any).await.unwrap().unwrap();
+    let second = queue.claim(&server("s2"), at(0), LEASE, &any).await.unwrap().unwrap();
     assert_eq!((first.id.as_str(), second.id.as_str()), ("job_1", "job_2"));
-    assert_eq!(queue.claim(&server("s3"), at(0), LEASE).await.unwrap(), None);
+    assert_eq!(queue.claim(&server("s3"), at(0), LEASE, &any).await.unwrap(), None);
 }
 
 pub async fn gives_an_expired_lease_to_another_server_and_refuses_the_first(queue: &impl JobQueue) {
     queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
-    let id = queue.claim(&server("s1"), at(0), LEASE).await.unwrap().unwrap().id;
-    let taken = queue.claim(&server("s2"), at(31), LEASE).await.unwrap().unwrap();
+    let id = queue.claim(&server("s1"), at(0), LEASE, &any).await.unwrap().unwrap().id;
+    let taken = queue.claim(&server("s2"), at(31), LEASE, &any).await.unwrap().unwrap();
     assert_eq!(taken.id, id);
     let late = queue.finish(&id, &server("s1"), at(32), Ok(())).await;
     assert_eq!(late, Err(JobQueueError::Lease(LeaseError::NotHolder)));
@@ -72,9 +77,9 @@ pub async fn gives_an_expired_lease_to_another_server_and_refuses_the_first(queu
 
 pub async fn renews_only_for_the_holder(queue: &impl JobQueue) {
     queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
-    let id = queue.claim(&server("s1"), at(0), LEASE).await.unwrap().unwrap().id;
+    let id = queue.claim(&server("s1"), at(0), LEASE, &any).await.unwrap().unwrap().id;
     queue.renew(&id, &server("s1"), at(25), LEASE).await.unwrap();
-    assert_eq!(queue.claim(&server("s2"), at(40), LEASE).await.unwrap(), None, "renewed until 55");
+    assert_eq!(queue.claim(&server("s2"), at(40), LEASE, &any).await.unwrap(), None, "renewed until 55");
     let stranger = queue.renew(&id, &server("s2"), at(40), LEASE).await;
     assert_eq!(stranger, Err(JobQueueError::Lease(LeaseError::NotHolder)));
     let unknown = JobId::parse("job_404").unwrap();
@@ -86,13 +91,26 @@ pub async fn renews_only_for_the_holder(queue: &impl JobQueue) {
 
 pub async fn fails_jobs_whose_last_attempt_ran_out(queue: &impl JobQueue) {
     queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
-    queue.claim(&server("s1"), at(0), LEASE).await.unwrap();
+    queue.claim(&server("s1"), at(0), LEASE, &any).await.unwrap();
     assert_eq!(queue.expire(at(31)).await.unwrap(), vec![], "an attempt is left");
-    queue.claim(&server("s2"), at(31), LEASE).await.unwrap();
+    queue.claim(&server("s2"), at(31), LEASE, &any).await.unwrap();
     let expired = queue.expire(at(62)).await.unwrap();
     assert_eq!(expired.len(), 1);
     assert!(matches!(expired[0].lease.state, JobState::Failed { .. }));
     assert_eq!(queue.expire(at(100)).await.unwrap(), vec![], "a failed job expires once");
+}
+
+pub async fn hands_out_only_what_the_caller_accepts_and_lists_what_waits(queue: &impl JobQueue) {
+    queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
+    queue.enqueue(build_job("job_2", "rev_2", 2)).await.unwrap();
+    let waiting: Vec<String> = queue.waiting(at(0)).await.unwrap().iter().map(|j| j.id.to_string()).collect();
+    assert_eq!(waiting, ["job_1", "job_2"]);
+    let only_two = |job: &Job| job.id.as_str() == "job_2";
+    let taken = queue.claim(&server("s1"), at(0), LEASE, &only_two).await.unwrap().unwrap();
+    assert_eq!(taken.id.as_str(), "job_2", "the older job is not the caller's");
+    let waiting: Vec<String> = queue.waiting(at(0)).await.unwrap().iter().map(|j| j.id.to_string()).collect();
+    assert_eq!(waiting, ["job_1"], "a leased job is not waiting");
+    assert_eq!(queue.claim(&server("s1"), at(0), LEASE, &only_two).await.unwrap(), None);
 }
 
 #[macro_export]
@@ -106,7 +124,8 @@ macro_rules! job_queue_contract {
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
                 renews_only_for_the_holder,
-                fails_jobs_whose_last_attempt_ran_out);
+                fails_jobs_whose_last_attempt_ran_out,
+                hands_out_only_what_the_caller_accepts_and_lists_what_waits);
         }
     };
     ($make:expr) => {
@@ -118,7 +137,8 @@ macro_rules! job_queue_contract {
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
                 renews_only_for_the_holder,
-                fails_jobs_whose_last_attempt_ran_out);
+                fails_jobs_whose_last_attempt_ran_out,
+                hands_out_only_what_the_caller_accepts_and_lists_what_waits);
         }
     };
 }

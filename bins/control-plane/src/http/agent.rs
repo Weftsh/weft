@@ -2,16 +2,16 @@
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use weft_contracts::{
     AgentHello, AssignedJob, BypassDigest, Claimed, ErrorCode, HostRoute, PreviewSignIn, ProjectAccess,
-    Report, RouteEnvironment, RoutingTable,
+    Report, RouteEnvironment, RoutesFor, RoutingTable,
 };
 use weft_domain::{
     BranchLabel, EnvTarget, JobId, JobKind, RevisionStatus, ServerId, preview_host, production_host,
 };
 
-use weft_ports::{BypassStore, DomainStore};
+use weft_ports::{BypassStore, DomainStore, ServerStore};
 
 use super::failure::Failure;
 use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
@@ -25,7 +25,7 @@ pub(super) async fn claim<S: Stores>(
     // Every claim is a heartbeat: it is how the control plane knows the server is there.
     state
         .servers()
-        .heartbeat(&server, hello.version.as_deref().unwrap_or("unknown"))
+        .heartbeat(&server, hello.version.as_deref().unwrap_or("unknown"), hello.memory_mb)
         .await
         .map_err(unavailable)?;
     let Some(job) = state.builds().claim(&server).await? else { return Ok(Json(Claimed { job: None })) };
@@ -72,10 +72,20 @@ pub(super) async fn report<S: Stores>(
 }
 
 /// Production for every project, on its own host and every custom domain, and the newest ready build of
-/// each branch as its preview.
+/// each branch as its preview. A server asking gets only the apps placed on it, and those placed nowhere
+/// yet (deployed before placement, decision 0024).
 pub(super) async fn routes<S: Stores>(
     State(state): State<AppState<S>>,
+    Query(asking): Query<RoutesFor>,
 ) -> Result<Json<RoutingTable>, Failure> {
+    let placements = state.servers.placements().await.map_err(unavailable)?;
+    let serves = |project: &weft_domain::ProjectId, environment: EnvTarget| {
+        let Some(asking) = &asking.server else { return true };
+        placements
+            .iter()
+            .find(|p| &p.project == project && p.environment == environment)
+            .is_none_or(|p| p.server.as_str() == asking)
+    };
     let mut routes = Vec::new();
     let mut live_of = std::collections::BTreeMap::new();
     let mut access = Vec::new();
@@ -88,7 +98,7 @@ pub(super) async fn routes<S: Stores>(
             });
         }
         let list = state.deployments().list(&project.id).await?;
-        if let Some(live) = &list.production {
+        if let Some(live) = list.production.as_ref().filter(|_| serves(&project.id, EnvTarget::Production)) {
             routes.push(HostRoute {
                 host: production_host(&project.name, &state.domains.platform),
                 project: project.id.to_string(),
@@ -99,7 +109,8 @@ pub(super) async fn routes<S: Stores>(
             live_of.insert(project.id.clone(), live.clone());
         }
         let mut seen = std::collections::BTreeSet::new();
-        for revision in list.revisions.iter().filter(|r| r.status == RevisionStatus::Ready) {
+        let previews = serves(&project.id, EnvTarget::Preview);
+        for revision in list.revisions.iter().filter(|r| previews && r.status == RevisionStatus::Ready) {
             let label = BranchLabel::from_branch(&revision.branch);
             if seen.insert(label.clone()) {
                 routes.push(HostRoute {
@@ -125,6 +136,15 @@ pub(super) async fn routes<S: Stores>(
             });
         }
     }
+    let (bypass, sign_in) = openers(&state).await?;
+    let key = Some(state.signer.public_key());
+    Ok(Json(RoutingTable { routes, bypass, sign_in, access, key }))
+}
+
+/// Who may open a preview besides the project's policy: bypass tokens, and GitHub sign-in when it is set up.
+async fn openers<S: Stores>(
+    state: &AppState<S>,
+) -> Result<(Vec<BypassDigest>, Option<PreviewSignIn>), Failure> {
     let bypass = state
         .bypass_tokens
         .all()
@@ -151,8 +171,7 @@ pub(super) async fn routes<S: Stores>(
         }),
         None => None,
     };
-    let key = Some(state.signer.public_key());
-    Ok(Json(RoutingTable { routes, bypass, sign_in, access, key }))
+    Ok((bypass, sign_in))
 }
 
 /// The most warnings one build records.

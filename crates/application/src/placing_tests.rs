@@ -1,0 +1,123 @@
+use weft_adapter_fakes::{ManualClock, MemoryServers};
+use weft_domain::{JobId, Lease, Placement, RepoRef, RevisionId, ServerConnection, ServerRecord, Timestamp};
+use weft_testkit::block_on;
+
+use super::*;
+
+fn server(id: &str) -> ServerId {
+    ServerId::parse(id).unwrap()
+}
+
+fn build(project: &str, branch: &str) -> Job {
+    Job {
+        id: JobId::parse(&format!("job_{project}_{}", branch.replace('/', "_"))).unwrap(),
+        kind: JobKind::Build {
+            project: ProjectId::parse(project).unwrap(),
+            revision: RevisionId::parse("rev_1").unwrap(),
+            repo: RepoRef::parse("acme/shop").unwrap(),
+            branch: branch.to_owned(),
+            commit: None,
+            root: None,
+        },
+        lease: Lease::new(3, 10),
+        created_at: Timestamp::from_millis(0),
+    }
+}
+
+fn app(project: &str, environment: EnvTarget) -> (ProjectId, EnvTarget) {
+    (ProjectId::parse(project).unwrap(), environment)
+}
+
+fn placing<'a, S: ServerStore>(store: &'a S, clock: &'a ManualClock) -> Placing<'a, S, ManualClock> {
+    Placing { servers: store, clock, production_branch: "main" }
+}
+
+#[test]
+fn places_a_waiting_app_on_the_server_with_the_most_free_memory_and_only_there() {
+    let (store, clock) = (MemoryServers::default(), ManualClock::at(0));
+    block_on(store.seen(&server("srv_small"), "0.1.0", Some(2048), clock.now())).unwrap();
+    block_on(store.seen(&server("srv_big"), "0.1.0", Some(8192), clock.now())).unwrap();
+    let waiting = [build("prj_1", "main"), build("prj_1", "feature/x")];
+    let small = block_on(placing(&store, &clock).apps_for(&server("srv_small"), &waiting)).unwrap();
+    assert!(small.is_empty(), "the bigger server is the better place: {small:?}");
+    let big = block_on(placing(&store, &clock).apps_for(&server("srv_big"), &waiting)).unwrap();
+    let both = BTreeSet::from([app("prj_1", EnvTarget::Production), app("prj_1", EnvTarget::Preview)]);
+    assert_eq!(big, both);
+    let placed: Vec<(String, u64)> =
+        block_on(store.placements()).unwrap().iter().map(|p| (p.server.to_string(), p.memory_mb)).collect();
+    assert_eq!(placed, [("srv_big".to_owned(), 256), ("srv_big".to_owned(), 512)]);
+}
+
+#[test]
+fn keeps_building_an_app_where_it_was_placed_when_another_server_has_more_room() {
+    let (store, clock) = (MemoryServers::default(), ManualClock::at(0));
+    block_on(store.seen(&server("srv_a"), "0.1.0", Some(1024), clock.now())).unwrap();
+    let waiting = [build("prj_1", "main")];
+    assert_eq!(block_on(placing(&store, &clock).apps_for(&server("srv_a"), &waiting)).unwrap().len(), 1);
+    block_on(store.seen(&server("srv_b"), "0.1.0", Some(65_536), clock.now())).unwrap();
+    assert!(block_on(placing(&store, &clock).apps_for(&server("srv_b"), &waiting)).unwrap().is_empty());
+    assert_eq!(block_on(placing(&store, &clock).apps_for(&server("srv_a"), &waiting)).unwrap().len(), 1);
+}
+
+#[test]
+fn leaves_an_app_alone_when_no_server_has_room_for_it() {
+    let (store, clock) = (MemoryServers::default(), ManualClock::at(0));
+    block_on(store.seen(&server("srv_tiny"), "0.1.0", Some(128), clock.now())).unwrap();
+    let mine = block_on(placing(&store, &clock).apps_for(&server("srv_tiny"), &[build("prj_1", "main")]));
+    assert!(mine.unwrap().is_empty());
+    assert!(block_on(store.placements()).unwrap().is_empty(), "it waits for room, unplaced");
+}
+
+/// A server whose read of the placements is stale: another server placed the app after it read them
+/// (`Placement.tla`'s race). Everything else is the memory store's.
+struct ReadBeforeAnotherPlaced(MemoryServers);
+
+impl ServerStore for ReadBeforeAnotherPlaced {
+    async fn seen(
+        &self,
+        s: &ServerId,
+        v: &str,
+        m: Option<u64>,
+        t: Timestamp,
+    ) -> Result<(), ServerStoreError> {
+        self.0.seen(s, v, m, t).await
+    }
+    async fn list(&self) -> Result<Vec<ServerRecord>, ServerStoreError> {
+        self.0.list().await
+    }
+    async fn connect(&self, c: ServerConnection) -> Result<(), ServerStoreError> {
+        self.0.connect(c).await
+    }
+    async fn connections(&self) -> Result<Vec<ServerConnection>, ServerStoreError> {
+        self.0.connections().await
+    }
+    async fn connection(&self, s: &ServerId) -> Result<Option<ServerConnection>, ServerStoreError> {
+        self.0.connection(s).await
+    }
+    async fn pin_host_key(&self, s: &ServerId, k: &str) -> Result<(), ServerStoreError> {
+        self.0.pin_host_key(s, k).await
+    }
+    async fn place(&self, p: Placement) -> Result<Placement, ServerStoreError> {
+        self.0.place(p).await
+    }
+    async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {
+        Ok(Vec::new())
+    }
+}
+
+#[test]
+fn builds_nothing_of_an_app_another_server_placed_first() {
+    let (store, clock) = (ReadBeforeAnotherPlaced(MemoryServers::default()), ManualClock::at(0));
+    let theirs = Placement {
+        project: ProjectId::parse("prj_1").unwrap(),
+        environment: EnvTarget::Production,
+        server: server("srv_other"),
+        memory_mb: 512,
+        placed_at: clock.now(),
+    };
+    block_on(store.0.place(theirs.clone())).unwrap();
+    let mine =
+        block_on(placing(&store, &clock).apps_for(&server("srv_me"), &[build("prj_1", "main")])).unwrap();
+    assert!(mine.is_empty(), "it chose itself from a stale read, but the other placement won");
+    assert_eq!(block_on(store.0.placements()).unwrap(), [theirs]);
+}

@@ -22,6 +22,9 @@ pub struct Config {
     pub git_base: String,
     /// The router beside this agent, which cron calls go through (`WEFT_ROUTER_URL`).
     pub router: String,
+    /// The memory placement may count on (`WEFT_MEMORY_MB`), when apps should not have the whole server;
+    /// `None` offers what `/proc/meminfo` says the server has.
+    pub memory_mb: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -32,6 +35,8 @@ pub enum ConfigError {
     BadServer(String),
     #[error("{0} must be a whole number of seconds")]
     BadSeconds(&'static str),
+    #[error("WEFT_MEMORY_MB must be a whole number of megabytes")]
+    BadMemory,
 }
 
 impl Config {
@@ -54,6 +59,10 @@ impl Config {
             start_timeout: seconds("WEFT_START_TIMEOUT_SECONDS", 60)?,
             git_base: get("WEFT_GIT_BASE").unwrap_or_else(|| "https://github.com".to_owned()),
             router: get("WEFT_ROUTER_URL").unwrap_or_else(|| "http://127.0.0.1:8080".to_owned()),
+            memory_mb: get("WEFT_MEMORY_MB")
+                .filter(|v| !v.is_empty())
+                .map(|text| text.parse().map_err(|_| ConfigError::BadMemory))
+                .transpose()?,
         })
     }
 }
@@ -80,5 +89,22 @@ mod tests {
         assert_eq!(Config::from_env(env(&[])), Err(ConfigError::Missing("WEFT_SERVER_ID")));
         let bad = Config::from_env(env(&[("WEFT_SERVER_ID", "Bad Id")]));
         assert_eq!(bad, Err(ConfigError::BadServer("Bad Id".to_owned())));
+        assert_eq!(ok.memory_mb, None, "the server's own memory, unless told otherwise");
+    }
+
+    #[test]
+    fn offers_placement_only_the_memory_it_is_told_to() {
+        let base = [
+            ("WEFT_CONTROL_PLANE", "https://cp.example"),
+            ("WEFT_AGENT_TOKEN", "t"),
+            ("WEFT_SERVER_ID", "srv_1"),
+        ];
+        let with = |memory: &'static str| {
+            let mut pairs = base.to_vec();
+            pairs.push(("WEFT_MEMORY_MB", memory));
+            Config::from_env(env(&pairs))
+        };
+        assert_eq!(with("3072").map(|c| c.memory_mb), Ok(Some(3072)));
+        assert_eq!(with("3 GB"), Err(ConfigError::BadMemory));
     }
 }

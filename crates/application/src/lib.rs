@@ -14,6 +14,7 @@ pub mod import_plan;
 pub mod install;
 pub mod logs;
 pub mod not_run_yet;
+pub mod placing;
 pub mod processes;
 pub mod projects;
 pub mod server_build;
@@ -35,6 +36,7 @@ pub use import_plan::{ImportPlan, PlannedVariable, plan_import};
 pub use install::{InstallSettings, UnsafeSetting, install_script};
 pub use logs::{Logs, LogsError, redact};
 pub use not_run_yet::note_what_is_not_run_yet;
+pub use placing::{Placing, app_of};
 pub use processes::{
     ProcessPlan, STABLE_AFTER, WantedProcess, plan_processes, process_id, restart_delay, wanted_processes,
 };

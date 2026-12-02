@@ -71,7 +71,8 @@ impl Agent {
         runner: Box<dyn CommandRunner + Send + Sync>,
         runtime: Box<dyn Runtime + Send + Sync>,
     ) -> Self {
-        let client = Client::new(&config.control_plane, &config.token, config.server.as_str());
+        let memory_mb = config.memory_mb.or_else(client::memory_on_this_server);
+        let client = Client::new(&config.control_plane, &config.token, config.server.as_str(), memory_mb);
         let apps = Arc::new(Apps::new(
             config.data_dir.clone(),
             runtime,

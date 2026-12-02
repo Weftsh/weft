@@ -1,6 +1,10 @@
 use proptest::prelude::*;
 
 use super::*;
+use crate::env::EnvTarget;
+use crate::ids::ProjectId;
+use crate::server::ServerRecord;
+use crate::time::Timestamp;
 
 fn label(name: &str) -> ServerLabel {
     ServerLabel::parse(name).unwrap()
@@ -90,4 +94,49 @@ proptest! {
             Err(_) => prop_assert!(servers.iter().all(|s| !s.fits(&need))),
         }
     }
+}
+
+fn record(id: &str, last_seen_ms: u64, memory_mb: Option<u64>) -> ServerRecord {
+    ServerRecord {
+        id: ServerId::parse(id).unwrap(),
+        agent_version: "0.1.0".to_owned(),
+        first_seen: Timestamp::from_millis(0),
+        last_seen: Timestamp::from_millis(last_seen_ms),
+        memory_mb,
+    }
+}
+
+fn placed(server: &str, environment: EnvTarget, memory_mb: u64) -> Placement {
+    Placement {
+        project: ProjectId::parse("prj_1").unwrap(),
+        environment,
+        server: ServerId::parse(server).unwrap(),
+        memory_mb,
+        placed_at: Timestamp::from_millis(0),
+    }
+}
+
+#[test]
+fn counts_what_placed_apps_set_aside_and_who_is_online() {
+    let servers = [record("s1", 100_000, Some(4096)), record("s2", 0, Some(8192))];
+    let placements = [placed("s1", EnvTarget::Production, 512), placed("s1", EnvTarget::Preview, 256)];
+    let now = Timestamp::from_millis(100_000);
+    let known = capacities(&servers, &placements, None, now);
+    assert_eq!((known[0].memory_reserved_mb, known[0].online), (768, true));
+    assert_eq!((known[1].memory_reserved_mb, known[1].online), (0, false), "quiet for 100 s");
+    let need = Need::for_environment(EnvTarget::Production);
+    assert_eq!(place(&need, &known), Ok(ServerId::parse("s1").unwrap()), "s2 is offline");
+    let s2 = ServerId::parse("s2").unwrap();
+    let asked = capacities(&servers, &placements, Some(&s2), now);
+    assert_eq!(place(&need, &asked), Ok(s2), "the server asking is there, with the most room");
+}
+
+#[test]
+fn counts_a_server_asking_for_the_first_time_and_one_that_cannot_tell_its_memory() {
+    let s9 = ServerId::parse("s9").unwrap();
+    let known = capacities(&[record("s1", 0, Some(1024))], &[], Some(&s9), Timestamp::from_millis(0));
+    assert_eq!(known.len(), 2);
+    let need = Need::for_environment(EnvTarget::Preview);
+    assert_eq!(place(&need, &known), Ok(s9), "taken to have room for anything");
+    assert!(ServerLabel::every().contains(&need.label));
 }

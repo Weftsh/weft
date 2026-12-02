@@ -337,11 +337,12 @@ async fn tells_routers_which_build_serves_each_host() {
 #[tokio::test]
 async fn lists_the_servers_whose_agents_called() {
     let app = app();
-    agent(&app, "/v1/agent/claim", json!({"server": "srv_1", "version": "0.3.0"})).await;
+    agent(&app, "/v1/agent/claim", json!({"server": "srv_1", "version": "0.3.0", "memory_mb": 3936})).await;
     let (status, servers) = authed(&app, Method::GET, "/v1/servers", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         servers,
-        json!([{"id": "srv_1", "agent_version": "0.3.0", "status": "online", "first_seen": 1000, "last_seen": 1000}])
+        json!([{"id": "srv_1", "agent_version": "0.3.0", "status": "online", "first_seen": 1000, "last_seen": 1000,
+            "memory_mb": 3936, "reserved_mb": 0}])
     );
 }

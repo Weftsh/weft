@@ -61,6 +61,15 @@ pub struct ServerView {
     pub host: Option<String>,
     pub first_seen: u64,
     pub last_seen: u64,
+    /// Its memory, as its agent last said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_mb: Option<u64>,
+    /// What the apps placed on it set aside.
+    #[serde(default)]
+    pub reserved_mb: u64,
+    /// The apps placed on it: `shop`, or `shop previews`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apps: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

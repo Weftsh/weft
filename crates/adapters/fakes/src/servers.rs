@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::{ServerConnection, ServerId, ServerRecord, Timestamp};
+use weft_domain::{EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerRecord, Timestamp};
 use weft_ports::{ServerStore, ServerStoreError};
 
 use crate::lock;
@@ -10,13 +10,20 @@ use crate::lock;
 pub struct MemoryServers(
     Mutex<BTreeMap<ServerId, ServerRecord>>,
     Mutex<BTreeMap<ServerId, ServerConnection>>,
+    Mutex<BTreeMap<(ProjectId, &'static str), Placement>>,
 );
+
+/// A placement's key, in the order `placements` lists them: by project, then environment by name.
+fn key(placement: &Placement) -> (ProjectId, &'static str) {
+    (placement.project.clone(), EnvTarget::as_str(placement.environment))
+}
 
 impl ServerStore for MemoryServers {
     async fn seen(
         &self,
         server: &ServerId,
         agent_version: &str,
+        memory_mb: Option<u64>,
         now: Timestamp,
     ) -> Result<(), ServerStoreError> {
         let mut servers = lock(&self.0);
@@ -25,9 +32,11 @@ impl ServerStore for MemoryServers {
             agent_version: agent_version.to_owned(),
             first_seen: now,
             last_seen: now,
+            memory_mb,
         });
         record.agent_version = agent_version.to_owned();
         record.last_seen = now;
+        record.memory_mb = memory_mb;
         Ok(())
     }
 
@@ -53,6 +62,14 @@ impl ServerStore for MemoryServers {
             connection.host_key = Some(host_key.to_owned());
         }
         Ok(())
+    }
+
+    async fn place(&self, placement: Placement) -> Result<Placement, ServerStoreError> {
+        Ok(lock(&self.2).entry(key(&placement)).or_insert(placement).clone())
+    }
+
+    async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {
+        Ok(lock(&self.2).values().cloned().collect())
     }
 }
 

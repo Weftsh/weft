@@ -24,8 +24,8 @@ pub mod wake;
 
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction};
 pub use agent::{
-    AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, Report, RouteEnvironment, RoutingTable,
-    Upstreams, WEBHOOK_ROUTES, Work,
+    AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, Report, RouteEnvironment, RoutesFor,
+    RoutingTable, Upstreams, WEBHOOK_ROUTES, Work,
 };
 pub use bypass::{
     BYPASS_COOKIE, BYPASS_HEADER, BypassCreated, BypassDigest, BypassList, BypassRevoked, BypassView,

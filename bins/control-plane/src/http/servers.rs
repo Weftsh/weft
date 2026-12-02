@@ -1,23 +1,46 @@
 //! `servers.list`, `servers.connect`, `servers.install_script` and `servers.install` (decision 0016).
 
+use std::collections::BTreeMap;
+
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use weft_application::{InstallSettings, Release, install_script};
 use weft_contracts::{ConnectServer, ErrorCode, InstallScript, ServerConnected, ServerInstalled, ServerView};
-use weft_domain::Connection;
-use weft_ports::ServerStore;
+use weft_domain::{Connection, EnvTarget, ServerId};
+use weft_ports::{ProjectStore, ServerStore};
 
 use super::agent::unavailable;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
+
+/// The apps placed on each server (`shop`, `shop previews`), and the memory they set aside there.
+async fn placed_apps<S: Stores>(
+    state: &AppState<S>,
+) -> Result<BTreeMap<ServerId, (Vec<String>, u64)>, Failure> {
+    let placements = state.servers.placements().await.map_err(unavailable)?;
+    let projects = state.projects.list(&state.team).await.map_err(unavailable)?;
+    let mut apps: BTreeMap<ServerId, (Vec<String>, u64)> = BTreeMap::new();
+    for placement in placements {
+        let Some(project) = projects.iter().find(|p| p.id == placement.project) else { continue };
+        let name = match placement.environment {
+            EnvTarget::Production => project.name.to_string(),
+            EnvTarget::Preview => format!("{} previews", project.name),
+        };
+        let entry = apps.entry(placement.server).or_default();
+        entry.0.push(name);
+        entry.1 += placement.memory_mb;
+    }
+    Ok(apps)
+}
 
 /// Every server whose agent has called, and every server connected over SSH whose agent has not yet.
 pub(super) async fn list<S: Stores>(
     State(state): State<AppState<S>>,
 ) -> Result<Json<Vec<ServerView>>, Failure> {
     let servers = state.servers().list().await.map_err(unavailable)?;
+    let placed = placed_apps(&state).await?;
     let connections = state.servers.connections().await.map_err(unavailable)?;
     let host = |id: &weft_domain::ServerId| {
         connections.iter().find(|c| c.id == *id).map(|c| format!("{}@{}", c.target.user, c.target.host))
@@ -34,6 +57,9 @@ pub(super) async fn list<S: Stores>(
             host: host(&record.id),
             first_seen: record.first_seen.as_millis(),
             last_seen: record.last_seen.as_millis(),
+            memory_mb: record.memory_mb,
+            reserved_mb: placed.get(&record.id).map_or(0, |(_, mb)| *mb),
+            apps: placed.get(&record.id).map(|(apps, _)| apps.clone()).unwrap_or_default(),
         })
         .collect();
     views.extend(connections.iter().filter(|c| servers.iter().all(|(r, _)| r.id != c.id)).map(|c| {
@@ -44,6 +70,9 @@ pub(super) async fn list<S: Stores>(
             host: host(&c.id),
             first_seen: c.created_at.as_millis(),
             last_seen: c.created_at.as_millis(),
+            memory_mb: None,
+            reserved_mb: 0,
+            apps: Vec::new(),
         }
     }));
     // Servers made in a cloud account are installing themselves until their agent calls.
@@ -57,6 +86,9 @@ pub(super) async fn list<S: Stores>(
         host: Some(format!("{} {}", c.kind.as_str(), c.region)),
         first_seen: c.created_at.as_millis(),
         last_seen: c.created_at.as_millis(),
+        memory_mb: None,
+        reserved_mb: 0,
+        apps: Vec::new(),
     }));
     views.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(Json(views))

@@ -1,0 +1,86 @@
+//! `placement.feature`: the real agent as one server, of a size the scenario gives, and another server played
+//! through the agent API, as its agent would call it.
+
+use cucumber::{given, then, when};
+use weft_contracts::{AgentHello, Claimed, RoutingTable};
+
+use super::projects::weft;
+use crate::world::{AGENT_TOKEN, TOKEN, Weft};
+
+#[given(expr = "a server with {int} MB is connected")]
+async fn a_server_of_a_size(world: &mut Weft, memory_mb: u64) {
+    world.server_memory_mb = Some(memory_mb);
+    super::builds::connect(world).await;
+}
+
+/// One call to the control plane's agent API, as `server`'s agent makes it.
+async fn agent_call(
+    world: &Weft,
+    method: &'static str,
+    path: String,
+    body: Option<serde_json::Value>,
+) -> String {
+    let url = format!("{}{path}", world.api.clone().expect("the control plane is not running"));
+    tokio::task::spawn_blocking(move || {
+        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        let bearer = format!("Bearer {AGENT_TOKEN}");
+        let response = match body {
+            Some(body) => agent.post(&url).header("Authorization", &bearer).send_json(body),
+            None if method == "GET" => agent.get(&url).header("Authorization", &bearer).call(),
+            None => unreachable!("every call here is a GET or has a body"),
+        };
+        let mut response = response.unwrap();
+        assert_eq!(response.status().as_u16(), 200, "{url}");
+        response.body_mut().read_to_string().unwrap()
+    })
+    .await
+    .unwrap()
+}
+
+async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
+    let memory_mb = world.other_servers.iter().find(|(id, _)| id == server).map(|(_, mb)| *mb);
+    let hello = AgentHello { server: server.to_owned(), version: Some("0.1.0".to_owned()), memory_mb };
+    let body =
+        agent_call(world, "POST", "/v1/agent/claim".to_owned(), Some(serde_json::to_value(hello).unwrap()));
+    serde_json::from_str(&body.await).unwrap()
+}
+
+#[given(expr = "another server, {word}, with {int} MB calls in")]
+async fn another_server_calls_in(world: &mut Weft, server: String, memory_mb: u64) {
+    world.other_servers.push((server.clone(), memory_mb));
+    let claimed = ask_for_work(world, &server).await;
+    assert_eq!(claimed.job, None, "it calls in before there is anything for it");
+}
+
+#[when(expr = "{word} asks for work")]
+async fn asks_for_work(world: &mut Weft, server: String) {
+    world.claimed = Some(ask_for_work(world, &server).await);
+}
+
+#[then(expr = "{word} is given the build of {word}")]
+fn is_given_the_build_of(world: &mut Weft, _server: String, project: String) {
+    let job = world.claimed.clone().and_then(|c| c.job).expect("it was given nothing");
+    let weft_contracts::Work::Build { repo, .. } = &job.work;
+    assert_eq!(repo, &format!("acme/{project}"));
+}
+
+#[then(expr = "{word} is given nothing")]
+fn is_given_nothing(world: &mut Weft, _server: String) {
+    assert_eq!(world.claimed.clone().and_then(|c| c.job), None);
+}
+
+#[then(expr = "`weft servers list` shows {string} on {word}")]
+async fn the_list_shows_an_app_on(world: &mut Weft, app: String, server: String) {
+    let outcome = weft(world, "weft servers list", TOKEN).await;
+    let lines: Vec<&str> = outcome.stdout.lines().collect();
+    let at = lines.iter().position(|line| line.starts_with(&format!("{server} "))).expect(&outcome.stdout);
+    let apps = lines.get(at + 1).map(|line| line.trim()).unwrap_or_default();
+    assert!(apps.split(", ").any(|placed| placed == app), "{}", outcome.stdout);
+}
+
+#[then(expr = "the routes for {word} send nothing to {word}")]
+async fn the_routes_for_send_nothing_to(world: &mut Weft, server: String, host: String) {
+    let body = agent_call(world, "GET", format!("/v1/agent/routes?server={server}"), None).await;
+    let table: RoutingTable = serde_json::from_str(&body).unwrap();
+    assert!(table.routes.iter().all(|route| route.host != host), "{body}");
+}

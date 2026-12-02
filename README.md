@@ -60,6 +60,11 @@ time, and a server that presents another later is sent nothing. `weft servers in
 root@<host> bash` does the same by hand. It downloads a release, which the hand-started
 Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` to use your own builds.
 
+With several servers, each app (a project's production, or its previews) is placed on the one with the most
+free memory when it is first built, and is built and served only there from then on (decision 0024).
+`weft servers list` shows each server's memory, what its apps set aside, and which apps it holds. Agents
+report their server's memory; `WEFT_MEMORY_MB` on an agent offers apps less than the whole server.
+
 To let Weft create servers in your own cloud account instead (decision 0021):
 `HCLOUD_TOKEN=... weft clouds connect hetzner --region fsn1 --max-servers 3` (or `digitalocean` with
 `DIGITALOCEAN_TOKEN`, `vultr` with `VULTR_API_KEY`; the token can also be piped in), then

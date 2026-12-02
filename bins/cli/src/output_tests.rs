@@ -68,12 +68,25 @@ fn shows_each_server_with_how_long_ago_it_called() {
         host: None,
         first_seen: 0,
         last_seen,
+        memory_mb: None,
+        reserved_mb: 0,
+        apps: Vec::new(),
     };
     let printed =
         text(&Done::Servers(vec![server("srv_1", "online", 95_000), server("srv_2", "offline", 0)], 100_000));
     assert_eq!(
         printed,
         "ID     AGENT  STATUS   LAST SEEN\nsrv_1  0.1.0  online   5s ago\nsrv_2  0.1.0  offline  1m ago"
+    );
+    let mut busy = server("srv_1", "online", 95_000);
+    (busy.memory_mb, busy.reserved_mb) = (Some(3936), 768);
+    busy.apps = vec!["shop".to_owned(), "shop previews".to_owned()];
+    let mut idle = server("srv_2", "online", 95_000);
+    idle.memory_mb = Some(1983);
+    let printed = text(&Done::Servers(vec![busy, idle], 100_000));
+    assert_eq!(
+        printed,
+        "ID     AGENT  STATUS  LAST SEEN  MEMORY\nsrv_1  0.1.0  online  5s ago     768/3936 MB\n    shop, shop previews\nsrv_2  0.1.0  online  5s ago     0/1983 MB"
     );
 }
 

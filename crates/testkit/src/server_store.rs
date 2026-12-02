@@ -1,6 +1,6 @@
 //! The `ServerStore` contract: `weft_testkit::server_store_contract!((store, guard))`.
 
-use weft_domain::{ServerConnection, ServerId, SshTarget, Timestamp};
+use weft_domain::{EnvTarget, Placement, ProjectId, ServerConnection, ServerId, SshTarget, Timestamp};
 use weft_ports::ServerStore;
 
 fn server(id: &str) -> ServerId {
@@ -8,23 +8,24 @@ fn server(id: &str) -> ServerId {
 }
 
 pub async fn adds_a_new_server_on_its_first_call(store: &impl ServerStore) {
-    store.seen(&server("srv_1"), "0.1.0", Timestamp::from_millis(5)).await.unwrap();
+    store.seen(&server("srv_1"), "0.1.0", Some(2048), Timestamp::from_millis(5)).await.unwrap();
     let all = store.list().await.unwrap();
     assert_eq!(all.len(), 1);
     assert_eq!((all[0].first_seen.as_millis(), all[0].last_seen.as_millis()), (5, 5));
+    assert_eq!(all[0].memory_mb, Some(2048));
 }
 
 pub async fn keeps_the_first_contact_and_updates_the_rest(store: &impl ServerStore) {
-    store.seen(&server("srv_1"), "0.1.0", Timestamp::from_millis(5)).await.unwrap();
-    store.seen(&server("srv_1"), "0.2.0", Timestamp::from_millis(9)).await.unwrap();
+    store.seen(&server("srv_1"), "0.1.0", Some(2048), Timestamp::from_millis(5)).await.unwrap();
+    store.seen(&server("srv_1"), "0.2.0", None, Timestamp::from_millis(9)).await.unwrap();
     let record = store.list().await.unwrap().remove(0);
     assert_eq!((record.first_seen.as_millis(), record.last_seen.as_millis()), (5, 9));
-    assert_eq!(record.agent_version, "0.2.0");
+    assert_eq!((record.agent_version.as_str(), record.memory_mb), ("0.2.0", None));
 }
 
 pub async fn lists_servers_by_id(store: &impl ServerStore) {
     for id in ["srv_b", "srv_a", "srv_c"] {
-        store.seen(&server(id), "0.1.0", Timestamp::from_millis(1)).await.unwrap();
+        store.seen(&server(id), "0.1.0", None, Timestamp::from_millis(1)).await.unwrap();
     }
     let ids: Vec<String> = store.list().await.unwrap().iter().map(|r| r.id.to_string()).collect();
     assert_eq!(ids, ["srv_a", "srv_b", "srv_c"]);
@@ -59,6 +60,30 @@ pub async fn pins_the_host_key_a_server_first_presented(store: &impl ServerStore
     assert_eq!(store.connection(&server("srv_never")).await.unwrap(), None);
 }
 
+fn placement(project: &str, environment: EnvTarget, on: &str, at: u64) -> Placement {
+    Placement {
+        project: ProjectId::parse(project).unwrap(),
+        environment,
+        server: server(on),
+        memory_mb: 512,
+        placed_at: Timestamp::from_millis(at),
+    }
+}
+
+/// Two servers that both read an app as unplaced each try to place it on themselves (`Placement.tla`): the
+/// first placement stays, and the second is told which one won.
+pub async fn keeps_the_first_placement_of_an_app_and_says_which_won(store: &impl ServerStore) {
+    let first = placement("prj_1", EnvTarget::Production, "srv_a", 1);
+    assert_eq!(store.place(first.clone()).await.unwrap(), first);
+    let late = placement("prj_1", EnvTarget::Production, "srv_b", 2);
+    assert_eq!(store.place(late).await.unwrap(), first, "the first placement stays");
+    let preview = placement("prj_1", EnvTarget::Preview, "srv_b", 3);
+    assert_eq!(store.place(preview.clone()).await.unwrap(), preview, "previews are an app of their own");
+    let other = placement("prj_0", EnvTarget::Production, "srv_b", 4);
+    store.place(other.clone()).await.unwrap();
+    assert_eq!(store.placements().await.unwrap(), [other, preview, first], "by project, then environment");
+}
+
 #[macro_export]
 macro_rules! server_store_contract {
     (async $make:expr, $run:path) => {
@@ -69,7 +94,8 @@ macro_rules! server_store_contract {
                 keeps_the_first_contact_and_updates_the_rest,
                 lists_servers_by_id,
                 keeps_connections_until_asked_for,
-                pins_the_host_key_a_server_first_presented);
+                pins_the_host_key_a_server_first_presented,
+                keeps_the_first_placement_of_an_app_and_says_which_won);
         }
     };
     ($make:expr) => {
@@ -80,7 +106,8 @@ macro_rules! server_store_contract {
                 keeps_the_first_contact_and_updates_the_rest,
                 lists_servers_by_id,
                 keeps_connections_until_asked_for,
-                pins_the_host_key_a_server_first_presented);
+                pins_the_host_key_a_server_first_presented,
+                keeps_the_first_placement_of_an_app_and_says_which_won);
         }
     };
 }

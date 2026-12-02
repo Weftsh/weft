@@ -1,0 +1,78 @@
+//! Placing apps on servers as their agents ask for work (PRD, "Servers and placement"; decision 0024).
+//!
+//! An app is a project's production, or its previews. When a server asks for work, every app with a build
+//! waiting is either placed already, or placed now: `weft_domain::place` picks the server with the most free
+//! memory, and if that is the server asking, the placement is recorded with a compare-and-set
+//! (`ServerStore::place`). The server then builds only apps placed on it, by whichever placement won, so two
+//! servers that both read an app as unplaced never both build it (`specs/tla/Placement.tla`).
+
+use std::collections::BTreeSet;
+
+use weft_domain::{EnvTarget, Job, JobKind, Need, Placement, ProjectId, ServerId, capacities, place};
+use weft_ports::{Clock, ServerStore, ServerStoreError};
+
+/// The app a job builds: its project, and production or previews.
+pub fn app_of(job: &Job, production_branch: &str) -> (ProjectId, EnvTarget) {
+    let JobKind::Build { project, branch, .. } = &job.kind;
+    (project.clone(), EnvTarget::for_branch(branch, production_branch))
+}
+
+#[derive(Debug)]
+pub struct Placing<'a, S: ?Sized, C: ?Sized> {
+    pub servers: &'a S,
+    pub clock: &'a C,
+    pub production_branch: &'a str,
+}
+
+impl<S: ServerStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
+    /// The apps among `waiting`'s that `server` may build now: those placed on it, and those it is the best
+    /// place for, which are placed on it on the way unless another server placed them first.
+    pub async fn apps_for(
+        &self,
+        server: &ServerId,
+        waiting: &[Job],
+    ) -> Result<BTreeSet<(ProjectId, EnvTarget)>, ServerStoreError> {
+        let now = self.clock.now();
+        let mut placements = self.servers.placements().await?;
+        let records = self.servers.list().await?;
+        let mut apps: Vec<(ProjectId, EnvTarget)> = Vec::new();
+        for app in waiting.iter().map(|job| app_of(job, self.production_branch)) {
+            if !apps.contains(&app) {
+                apps.push(app);
+            }
+        }
+        let mut mine = BTreeSet::new();
+        for (project, environment) in apps {
+            let placed = placements.iter().find(|p| p.project == project && p.environment == environment);
+            let on = match placed {
+                Some(placement) => placement.server.clone(),
+                None => {
+                    let need = Need::for_environment(environment);
+                    let room = capacities(&records, &placements, Some(server), now);
+                    if place(&need, &room).ok().as_ref() != Some(server) {
+                        continue;
+                    }
+                    let mine = Placement {
+                        project: project.clone(),
+                        environment,
+                        server: server.clone(),
+                        memory_mb: need.memory_mb,
+                        placed_at: now,
+                    };
+                    // The compare-and-set: whichever placement is there afterwards is the one that counts.
+                    let won = self.servers.place(mine).await?;
+                    placements.push(won.clone());
+                    won.server
+                }
+            };
+            if &on == server {
+                mine.insert((project, environment));
+            }
+        }
+        Ok(mine)
+    }
+}
+
+#[cfg(test)]
+#[path = "placing_tests.rs"]
+mod tests;

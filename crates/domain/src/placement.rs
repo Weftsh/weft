@@ -1,12 +1,25 @@
-//! Placing an app on a server: by label and free memory (PRD, "Servers and placement").
+//! Placing an app on a server: by label and free memory (PRD, "Servers and placement"; decision 0024).
 //!
-//! One app runs on one server. Among the online servers that carry the label and have room, the one with
-//! the most free memory wins, so load spreads; ties go to the lowest id, so placement is deterministic.
+//! One app runs on one server: a project's production is one app, its previews another. Among the online
+//! servers that carry the label and have room, the one with the most free memory wins, so load spreads; ties
+//! go to the lowest id, so placement is deterministic. A placement, once made, stays
+//! (`specs/tla/Placement.tla`): moving an app is the autoscaler's drain.
 
 use std::collections::BTreeSet;
 
-use crate::ids::ServerId;
+use crate::env::EnvTarget;
+use crate::ids::{ProjectId, ServerId};
 use crate::names::{NameError, ProjectSlug};
+use crate::server::{Connection, ServerRecord};
+use crate::time::Timestamp;
+
+/// Memory set aside on its server for a project's production, until apps say what they need.
+pub const PRODUCTION_MEMORY_MB: u64 = 512;
+/// The same for its previews, which get tighter defaults (PRD).
+pub const PREVIEW_MEMORY_MB: u64 = 256;
+/// What a server whose agent cannot tell its memory is taken to have: room for anything, so apps spread over
+/// such servers by what is already placed on them.
+const UNKNOWN_MEMORY_MB: u64 = u64::MAX / 4;
 
 /// A label a team puts on servers: `prod`, `preview`, `build`. Same rules as a project name.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -19,6 +32,11 @@ impl ServerLabel {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// What a server carries until the team labels it: every role, so one server does everything.
+    pub fn every() -> BTreeSet<Self> {
+        ["prod", "preview", "build"].into_iter().map(|label| Self(label.to_owned())).collect()
     }
 }
 
@@ -48,6 +66,58 @@ impl ServerCapacity {
 pub struct Need {
     pub label: ServerLabel,
     pub memory_mb: u64,
+}
+
+impl Need {
+    /// What an app of this environment needs: production on a `prod` server, previews on a `preview` one.
+    pub fn for_environment(environment: EnvTarget) -> Self {
+        let (label, memory_mb) = match environment {
+            EnvTarget::Production => ("prod", PRODUCTION_MEMORY_MB),
+            EnvTarget::Preview => ("preview", PREVIEW_MEMORY_MB),
+        };
+        Self { label: ServerLabel(label.to_owned()), memory_mb }
+    }
+}
+
+/// Where an app runs: the server a project's production, or its previews, are built and served on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Placement {
+    pub project: ProjectId,
+    pub environment: EnvTarget,
+    pub server: ServerId,
+    /// What it sets aside on that server.
+    pub memory_mb: u64,
+    pub placed_at: Timestamp,
+}
+
+/// What the scheduler knows of each server: online by its agent's last call, every label (until a team can
+/// set them), the memory its agent reported, and what the apps placed on it set aside. `asking` is the server
+/// calling now: it is online, and counted even before its first call is on record.
+pub fn capacities(
+    servers: &[ServerRecord],
+    placements: &[Placement],
+    asking: Option<&ServerId>,
+    now: Timestamp,
+) -> Vec<ServerCapacity> {
+    let reserved = |id: &ServerId| placements.iter().filter(|p| &p.server == id).map(|p| p.memory_mb).sum();
+    let capacity = |id: &ServerId, online: bool, memory_mb: Option<u64>| ServerCapacity {
+        id: id.clone(),
+        labels: ServerLabel::every(),
+        online,
+        memory_total_mb: memory_mb.unwrap_or(UNKNOWN_MEMORY_MB),
+        memory_reserved_mb: reserved(id),
+    };
+    let mut known: Vec<ServerCapacity> = servers
+        .iter()
+        .map(|s| {
+            let online = Some(&s.id) == asking || s.connection(now) == Connection::Online;
+            capacity(&s.id, online, s.memory_mb)
+        })
+        .collect();
+    if let Some(asking) = asking.filter(|id| !servers.iter().any(|s| &s.id == *id)) {
+        known.push(capacity(asking, true, None));
+    }
+    known
 }
 
 /// Why no server was chosen, in terms a person can act on.

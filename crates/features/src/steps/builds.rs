@@ -47,6 +47,11 @@ async fn a_server_is_connected(world: &mut Weft) {
     connect_a_server(world, None).await;
 }
 
+/// The real agent, as `a server is connected` starts it.
+pub(super) async fn connect(world: &mut Weft) {
+    connect_a_server(world, None).await;
+}
+
 /// A server whose router serves HTTPS too, with certificates from a test authority (decision 0018).
 #[given("a server that serves HTTPS is connected")]
 async fn a_server_that_serves_https(world: &mut Weft) {
@@ -93,6 +98,7 @@ async fn connect_a_server(world: &mut Weft, authority: Option<Arc<weft_adapter_f
         start_timeout: Duration::from_secs(10),
         git_base: "unused".to_owned(),
         router: router_url,
+        memory_mb: world.server_memory_mb,
     };
     let (repo, files) = world.repository.clone().unwrap_or_else(|| ("acme/shop".to_owned(), Vec::new()));
     let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
@@ -158,6 +164,7 @@ async fn nothing_in_production(world: &mut Weft) {
 }
 
 #[then("it had nothing to do")]
+#[then("the server had nothing to do")]
 fn it_had_nothing_to_do(world: &mut Weft) {
     assert_eq!(world.done, Some(None));
 }

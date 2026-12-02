@@ -302,10 +302,11 @@ impl<S: Stores> AppState<S> {
         Servers { store: &self.servers, clock: &*self.clock }
     }
 
-    pub fn builds(&self) -> Builds<'_, S::Jobs, S::Deployments, dyn Ids, dyn Clock> {
+    pub fn builds(&self) -> Builds<'_, S::Jobs, S::Deployments, S::Servers, dyn Ids, dyn Clock> {
         Builds {
             jobs: &self.jobs,
             deployments: &self.deployments,
+            servers: &self.servers,
             ids: &*self.ids,
             clock: &*self.clock,
             policy: self.build_policy,

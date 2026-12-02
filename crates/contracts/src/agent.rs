@@ -26,6 +26,17 @@ pub struct AgentHello {
     pub server: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// The server's memory, which placement weighs (decision 0024); absent from an agent that cannot tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_mb: Option<u64>,
+}
+
+/// Who asks for the routing table: a server gets the routes of the apps placed on it, and of apps placed
+/// nowhere yet (decision 0024).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutesFor {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

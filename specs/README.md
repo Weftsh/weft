@@ -11,6 +11,7 @@ Two kinds of specification live here, and both are executable.
 
 | Spec | What it models | Checked |
 | --- | --- | --- |
+| `Placement.tla` | Apps placed on servers as agents ask for work (`crates/application/src/placing.rs`): agents reading an app's placement, choosing from loads that may have changed since another agent read them, recording the placement with a compare-and-set and claiming builds of the apps placed on them | **Yes**, every CI run that touches a spec: every state of `PlacementMC` (567 of them: three servers, two apps, two builds each), with every build claimed. Recording the placement with a plain write must break |
 | `Lifecycle.tla` | One app across two servers (`crates/domain/src/lifecycle.rs`): build, serve, idle, checkpoint and upload, freeze, a wake that may land on the other server, the local restore when a request beats the upload, the cold-start fallback, crashes, redeploys, a lapsed subscription; requests arriving in every state and the router's hold timeout | **Yes**, every CI run: every state of `LifecycleMC` (689 of them, three requests, two servers), with held requests always answered. Marking Frozen before the upload is confirmed must break |
 | `Autoscaler.tla` | The server pool (`crates/domain/src/autoscale.rs`): two control-plane instances each deciding (scale out, drain, undrain, destroy) from what they read and applying later, while the scheduler places waiting apps and moves apps off draining servers, and new servers boot. Thresholds are abstracted: any proposal the policy's guards allow | **Yes**, every CI run: every state of `AutoscalerMC` (5,091 of them: three server ids against a limit of two, two apps, two instances), with every waiting app placed. Applying decisions without the re-check must break |
 | `AliasSwap.tla` | A project's production alias (`crates/domain/src/alias.rs`): builds finishing ready or failed, two actors each reading the alias and promoting or rolling back with a compare-and-set, a bounded rollback history, and image garbage collection alongside | **Yes**, every CI run that touches a spec: every state of `AliasSwapMC` (74,144 of them: three revisions, two actors, one revision kept for rollback), deadlock checking on. A collector deleting from what it read earlier must break |
@@ -115,6 +116,17 @@ while the control plane is unreachable. The first draft of `RevokedDenied` looke
 been let in at any time, and failed for a request allowed before the revocation arrived: the claim is about
 the next request, so the model counts at the moment of each decision.
 
+## What `Placement` claims
+
+- `OneServerPerApp`: every build of an app is claimed by the same server, so one app runs on one server.
+- `BuiltWherePlaced`: and that server is the one the app is placed on.
+- `PlacementStays`: a placement, once made, is never changed by agents racing; moving an app is the
+  autoscaler's drain.
+- `EveryBuildClaimed`: every waiting build is claimed.
+
+With the placement recorded by a plain write, two agents that both read an app as unplaced each record
+themselves and each claim a build: `OneServerPerApp` breaks. `PlacementMC.must-fail.cfg` keeps that version.
+
 ## What `Autoscaler` claims
 
 - `NeverOverMax`: never more servers than the account's max, booting and draining ones included.
@@ -131,5 +143,5 @@ compare-and-set in the store (one transaction that reads the pool, checks, and w
 by a separate write.
 
 Every model the PRD lists is written: lifecycle, alias swap, auth session, agent update and autoscaler, plus
-the job lease the agent protocol needed and the cron firing the agents do. Each gets a row
+the job lease the agent protocol needed, the cron firing the agents do, and the placement agents race for. Each gets a row
 here in the commit that adds it.

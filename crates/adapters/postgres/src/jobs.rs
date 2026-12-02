@@ -162,32 +162,56 @@ impl JobQueue for PgStores {
         read_job(&row)
     }
 
+    /// Reads what waits without locking it, then locks one job the caller accepts and checks again that it is
+    /// still claimable: a server never holds locks on jobs that are not its own to take.
     async fn claim(
         &self,
         server: &ServerId,
         now: Timestamp,
         lease: Duration,
+        eligible: &(dyn Fn(&Job) -> bool + Sync),
     ) -> Result<Option<Job>, JobQueueError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        for candidate in self.waiting(now).await?.into_iter().filter(|job| eligible(job)) {
+            let mut tx = self.pool.begin().await.map_err(unavailable)?;
+            let row = sqlx::query(concat!(
+                "SELECT ",
+                columns!(),
+                " FROM jobs WHERE id = $1 FOR UPDATE SKIP LOCKED"
+            ))
+            .bind(candidate.id.as_str())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+            let Some(row) = row else { continue };
+            let mut job = read_job(&row)?;
+            if job.lease.claimable(now) {
+                job.lease.claim(server, now, lease)?;
+                write(&mut tx, &job).await?;
+                tx.commit().await.map_err(unavailable)?;
+                return Ok(Some(job));
+            }
+            tx.commit().await.map_err(unavailable)?;
+        }
+        Ok(None)
+    }
+
+    async fn waiting(&self, now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
         let rows = sqlx::query(concat!(
             "SELECT ",
             columns!(),
-            " FROM jobs WHERE state IN ('queued', 'leased') ORDER BY seq LIMIT 100 FOR UPDATE SKIP LOCKED"
+            " FROM jobs WHERE state IN ('queued', 'leased') ORDER BY seq"
         ))
-        .fetch_all(&mut *tx)
+        .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
+        let mut waiting = Vec::new();
         for row in &rows {
-            let mut candidate = read_job(row)?;
-            if candidate.lease.claimable(now) {
-                candidate.lease.claim(server, now, lease)?;
-                write(&mut tx, &candidate).await?;
-                tx.commit().await.map_err(unavailable)?;
-                return Ok(Some(candidate));
+            let job = read_job(row)?;
+            if job.lease.claimable(now) {
+                waiting.push(job);
             }
         }
-        tx.commit().await.map_err(unavailable)?;
-        Ok(None)
+        Ok(waiting)
     }
 
     async fn renew(

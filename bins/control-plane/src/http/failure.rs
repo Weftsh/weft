@@ -120,6 +120,7 @@ impl From<BuildError> for Failure {
     fn from(error: BuildError) -> Self {
         match error {
             BuildError::Deploy(error) => error.into(),
+            BuildError::Servers(error) => Self::new(ErrorCode::Unavailable, error.to_string()),
             BuildError::Queue(error) => {
                 let code = match &error {
                     JobQueueError::UnknownJob(_) => ErrorCode::NotFound,

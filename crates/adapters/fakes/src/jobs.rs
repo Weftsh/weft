@@ -26,11 +26,18 @@ impl JobQueue for MemoryJobs {
         server: &ServerId,
         now: Timestamp,
         lease: Duration,
+        eligible: &(dyn Fn(&Job) -> bool + Sync),
     ) -> Result<Option<Job>, JobQueueError> {
         let mut jobs = lock(&self.0);
-        let Some(job) = jobs.iter_mut().find(|j| j.lease.claimable(now)) else { return Ok(None) };
+        let Some(job) = jobs.iter_mut().find(|j| j.lease.claimable(now) && eligible(j)) else {
+            return Ok(None);
+        };
         job.lease.claim(server, now, lease)?;
         Ok(Some(job.clone()))
+    }
+
+    async fn waiting(&self, now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
+        Ok(lock(&self.0).iter().filter(|j| j.lease.claimable(now)).cloned().collect())
     }
 
     async fn renew(
