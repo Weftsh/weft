@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use weft_domain::{Cron, CronSchedule, DeploySpec, FunctionRule, ImageSettings};
+use weft_domain::{Cron, CronSchedule, DeploySpec, FunctionRule, ImageSettings, RemotePattern};
 use weft_ports::ConfigError;
 
 use crate::json::{FILE, array, boolean, invalid, number, object, required_string, string_map, strings};
@@ -58,15 +58,12 @@ pub(crate) fn images(spec: &mut DeploySpec, value: &Value) -> Result<(), ConfigE
                     .collect::<Result<_, _>>()?;
             }
             "formats" => images.formats = strings(&at, setting)?,
-            "domains" => images.remote_hosts.extend(strings(&at, setting)?),
+            "domains" => {
+                images.remote.extend(strings(&at, setting)?.iter().map(|host| RemotePattern::domain(host)));
+            }
             "remotePatterns" => {
                 for (i, pattern) in array(&at, setting)?.iter().enumerate() {
-                    let entry = format!("{at}[{i}]");
-                    let host = required_string(
-                        &format!("{entry}.hostname"),
-                        object(&entry, pattern)?.get("hostname"),
-                    )?;
-                    images.remote_hosts.push(host);
+                    images.remote.push(remote_pattern(spec, &format!("{at}[{i}]"), pattern)?);
                 }
             }
             "minimumCacheTTL" => images.minimum_cache_ttl = Some(Duration::from_secs(number(&at, setting)?)),
@@ -75,6 +72,29 @@ pub(crate) fn images(spec: &mut DeploySpec, value: &Value) -> Result<(), ConfigE
     }
     spec.images = Some(images);
     Ok(())
+}
+
+/// One of `images.remotePatterns`: its host is required, and a protocol other than http or https refused.
+fn remote_pattern(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<RemotePattern, ConfigError> {
+    let entry = object(at, value)?;
+    let text = |key: &str| entry.get(key).and_then(Value::as_str).map(str::to_owned);
+    let hostname = required_string(&format!("{at}.hostname"), entry.get("hostname"))?;
+    let protocol = text("protocol");
+    if protocol.as_deref().is_some_and(|p| !["http", "https"].contains(&p.trim_end_matches(':'))) {
+        return Err(invalid(&format!("{at}.protocol"), "must be http or https"));
+    }
+    for key in
+        entry.keys().filter(|k| !["protocol", "hostname", "port", "pathname", "search"].contains(&k.as_str()))
+    {
+        spec.warn(FILE, &format!("{at}.{key}"), "not supported by Weft; ignored");
+    }
+    Ok(RemotePattern {
+        protocol,
+        hostname,
+        port: text("port"),
+        pathname: text("pathname"),
+        search: text("search"),
+    })
 }
 
 /// `git.deploymentEnabled`: `false` for every branch, or an object of branch (or glob) to on/off.

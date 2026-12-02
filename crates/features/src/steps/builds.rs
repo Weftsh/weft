@@ -70,7 +70,11 @@ async fn connect_a_server(world: &mut Weft, authority: Option<Arc<weft_adapter_f
     // The router tells time by the control plane's clock, so what it signed is current here too. It
     // freezes and wakes apps through the agent's socket, as on a server.
     let socket = weft_router::UnixAgent::at(data.path().join(weft_contracts::AGENT_SOCKET));
-    let mut router_state = weft_router::RouterState::new(data.path()).with_agent(socket);
+    // Remote images come from one host in memory, which refuses private addresses as the real fetcher does.
+    let remote = weft_adapter_fakes::FakeImageHost::default()
+        .answering("/photos/remote.png", 200, &weft_testkit::image_optimizer::TINY_PNG)
+        .answering("/photos/page.html", 200, b"<html><script>alert(1)</script></html>");
+    let mut router_state = weft_router::RouterState::new(data.path()).with_agent(socket).with_fetcher(remote);
     if let Some(clock) = &world.clock {
         router_state = router_state.with_clock(Arc::clone(clock));
     }

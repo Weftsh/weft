@@ -45,14 +45,14 @@ Feature: Builds on your servers
   Scenario: What a deploy asks for and Weft does not do is listed on the deployment
     Given the repository acme/shop has this vercel.json:
       """
-      { "buildCommand": "true", "regions": ["iad1"], "images": { "sizes": [640], "domains": ["cdn.example.com"] } }
+      { "buildCommand": "true", "regions": ["iad1"], "ignoreCommand": "git diff --quiet HEAD^ HEAD" }
       """
     And a server is connected
     When I run `weft deploy shop`
     And the server takes its next job
     Then the server built it and reported back
     And `weft deployments list shop` says "vercel.json: regions: ignored: autoscaling decides placement"
-    And `weft deployments list shop` says "vercel.json: images.remotePatterns: read, but remote images are not optimised yet"
+    And `weft deployments list shop` says "vercel.json: ignoreCommand: read, but not run yet: every deploy builds"
 
   Scenario: With nothing to build, a server waits
     Given a server is connected

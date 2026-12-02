@@ -45,7 +45,7 @@ pub use domains::MemoryDomains;
 pub use env::MemoryEnv;
 pub use github::FakeGitHub;
 pub use ids::SequentialIds;
-pub use images::MarkingImages;
+pub use images::{FakeImageHost, MarkingImages};
 pub use importer::FakeHost;
 pub use jobs::MemoryJobs;
 pub use logs::MemoryLogs;

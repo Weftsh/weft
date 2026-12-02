@@ -140,7 +140,9 @@ functions, prerender caching and route conditions are named on the deploy as not
 
 A `vercel.json` with `images` gets Vercel's image optimisation from the router (decision 0022):
 `/_vercel/image?url=/photo.png&w=640&q=75` answers the deployment's own image resized to one of its `sizes`, in
-WebP for browsers that take it, kept so each is made once.
+WebP for browsers that take it, kept so each is made once. Images from the hosts its `remotePatterns` or
+`domains` allow are fetched once per deploy and optimised the same way, never from a private or local address
+whatever the patterns say (decision 0026).
 
 A `vercel.json`'s crons run as Vercel's do: at each time the schedule names (UTC), the agent on the server
 running production calls the cron's path with a GET through its router, as `vercel-cron/1.0`, with

@@ -27,6 +27,7 @@ pub mod never_served;
 pub mod placement;
 pub mod preset;
 pub mod project;
+pub mod remote_images;
 pub mod revision;
 pub mod rollout;
 pub mod route_pattern;
@@ -71,7 +72,7 @@ pub use grantee::{Grantee, GranteeError};
 pub use hostname::{PreviewLabel, preview_host, production_host};
 pub use ids::{InvalidId, JobId, ProjectId, RevisionId, ServerId, TeamId};
 pub use images::{
-    DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, answer_format,
+    DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource, answer_format,
     image_request,
 };
 pub use job::{Job, JobKind, JobState, Lease, LeaseError};
@@ -84,6 +85,7 @@ pub use placement::{
 };
 pub use preset::Preset;
 pub use project::{Project, RepoError, RepoRef, RootDirectory, RootDirectoryError};
+pub use remote_images::{RemotePattern, RemoteUrl};
 pub use revision::{Revision, StatusChangeRefused};
 pub use rollout::{Health, Rollout, RolloutError, Stage, cohort};
 pub use route_pattern::{Captures, PathPattern, PatternError, fill};

@@ -4259,6 +4259,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-adapter-fetch"
+version = "0.0.0"
+dependencies = [
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "rustls",
+ "tokio",
+ "tower-service",
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-adapter-frameworks"
 version = "0.0.0"
 dependencies = [
@@ -4520,6 +4536,7 @@ dependencies = [
  "weft-adapter-acme",
  "weft-adapter-crypto",
  "weft-adapter-fakes",
+ "weft-adapter-fetch",
  "weft-adapter-images",
  "weft-contracts",
  "weft-domain",

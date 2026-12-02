@@ -3,6 +3,7 @@
 //! `ImageOptimizer` port.
 
 use crate::deploy_spec::ImageSettings;
+use crate::remote_images::RemoteUrl;
 
 /// The formats Weft reads and writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -50,11 +51,19 @@ pub const DEFAULT_SIZES: [u32; 8] = [640, 750, 828, 1080, 1200, 1920, 2048, 3840
 /// Vercel's quality when a request names none.
 pub const DEFAULT_QUALITY: u8 = 75;
 
+/// Where the image comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImageSource {
+    /// A path in the deployment.
+    Local(String),
+    /// A URL one of the deployment's remote patterns allows (decision 0026).
+    Remote(RemoteUrl),
+}
+
 /// What one request asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageRequest {
-    /// The image's path in the deployment.
-    pub path: String,
+    pub source: ImageSource,
     pub width: u32,
     pub quality: u8,
 }
@@ -63,8 +72,8 @@ pub struct ImageRequest {
 pub enum ImageRequestError {
     #[error("url is required, as a path in this deployment: /_vercel/image?url=/photo.png&w=640&q=75")]
     NoUrl,
-    #[error("remote images are not optimised yet: only paths in this deployment")]
-    Remote,
+    #[error("url is not one this deployment's images.remotePatterns or images.domains allow")]
+    NotAllowed,
     #[error("w must be one of this deployment's image sizes: {0}")]
     Width(String),
     #[error("q must be a quality from 1 to 100")]
@@ -79,12 +88,20 @@ pub fn image_request(
     quality: Option<&str>,
 ) -> Result<ImageRequest, ImageRequestError> {
     let url = url.filter(|u| !u.is_empty()).ok_or(ImageRequestError::NoUrl)?;
-    if url.starts_with("//") || url.contains("://") {
-        return Err(ImageRequestError::Remote);
-    }
-    if !url.starts_with('/') {
+    let source = if url.contains("://") {
+        let remote = RemoteUrl::parse(url).ok_or(ImageRequestError::NotAllowed)?;
+        if !settings.remote.iter().any(|pattern| pattern.matches(&remote)) {
+            return Err(ImageRequestError::NotAllowed);
+        }
+        ImageSource::Remote(remote)
+    } else if url.starts_with("//") {
+        // Protocol-relative: whatever the page was fetched with, which the router cannot know.
+        return Err(ImageRequestError::NotAllowed);
+    } else if url.starts_with('/') {
+        ImageSource::Local(url.split(['?', '#']).next().unwrap_or(url).to_owned())
+    } else {
         return Err(ImageRequestError::NoUrl);
-    }
+    };
     let sizes: &[u32] = if settings.sizes.is_empty() { &DEFAULT_SIZES } else { &settings.sizes };
     let listed = || sizes.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
     let width = width.and_then(|w| w.parse::<u32>().ok()).filter(|w| sizes.contains(w));
@@ -95,8 +112,7 @@ pub fn image_request(
             q.parse::<u8>().ok().filter(|q| (1..=100).contains(q)).ok_or(ImageRequestError::Quality)?
         }
     };
-    let path = url.split(['?', '#']).next().unwrap_or(url).to_owned();
-    Ok(ImageRequest { path, width, quality })
+    Ok(ImageRequest { source, width, quality })
 }
 
 /// The format to answer in: WebP when the deployment allows it and the browser takes it, the image's own
@@ -121,7 +137,8 @@ mod tests {
     #[test]
     fn takes_only_the_deployments_own_widths_and_paths() {
         let fine = image_request(&settings(&[256, 640], &[]), Some("/photo.png?v=2"), Some("640"), None);
-        assert_eq!(fine, Ok(ImageRequest { path: "/photo.png".to_owned(), width: 640, quality: 75 }));
+        let local = ImageSource::Local("/photo.png".to_owned());
+        assert_eq!(fine, Ok(ImageRequest { source: local, width: 640, quality: 75 }));
         let defaults = image_request(&settings(&[], &[]), Some("/a.jpg"), Some("1080"), Some("90"));
         assert_eq!(defaults.map(|r| (r.width, r.quality)), Ok((1080, 90)));
         assert!(matches!(
@@ -130,11 +147,11 @@ mod tests {
         ));
         assert_eq!(
             image_request(&settings(&[], &[]), Some("https://evil.test/a.png"), Some("640"), None),
-            Err(ImageRequestError::Remote)
+            Err(ImageRequestError::NotAllowed)
         );
         assert_eq!(
             image_request(&settings(&[], &[]), Some("//evil.test/a.png"), Some("640"), None),
-            Err(ImageRequestError::Remote)
+            Err(ImageRequestError::NotAllowed)
         );
         assert_eq!(
             image_request(&settings(&[], &[]), Some("/a.png"), Some("640"), Some("0")),
@@ -144,6 +161,19 @@ mod tests {
             image_request(&settings(&[], &[]), None, Some("640"), None),
             Err(ImageRequestError::NoUrl)
         );
+    }
+
+    #[test]
+    fn takes_a_remote_image_only_from_where_the_deployment_allows() {
+        let mut allowed = settings(&[640], &[]);
+        allowed.remote = vec![crate::remote_images::RemotePattern::domain("cdn.example.com")];
+        let fetched = image_request(&allowed, Some("https://cdn.example.com/a.png?v=1"), Some("640"), None);
+        let ImageSource::Remote(remote) = fetched.unwrap().source else { panic!("not remote") };
+        assert_eq!(remote.to_url(), "https://cdn.example.com/a.png?v=1");
+        let elsewhere = image_request(&allowed, Some("https://cdn.example.org/a.png"), Some("640"), None);
+        assert_eq!(elsewhere, Err(ImageRequestError::NotAllowed));
+        let sneaky = image_request(&allowed, Some("https://x@cdn.example.com/a.png"), Some("640"), None);
+        assert_eq!(sneaky, Err(ImageRequestError::NotAllowed), "credentials in a URL are refused");
     }
 
     #[test]

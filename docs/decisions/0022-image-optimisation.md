@@ -26,7 +26,6 @@ Weft answer, and where?
 
 ## What this leaves for later
 
-- Remote images (`domains`, `remotePatterns`): still warned about; they need the router to fetch from the
-  hosts the deployment names.
+- Remote images (`domains`, `remotePatterns`): done in decision 0026.
 - AVIF, and lossy WebP.
 - The cache in the customer's bucket (the PRD's `image-cache/`), shared by a project's servers, and pruned.

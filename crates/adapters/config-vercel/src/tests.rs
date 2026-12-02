@@ -121,7 +121,9 @@ fn reads_image_settings_for_the_optimiser() {
     );
     let images = s.images.as_ref().unwrap();
     assert_eq!(images.sizes, [640, 1080]);
-    assert_eq!(images.remote_hosts, ["cdn.example.com", "img.example.com"]);
+    let hosts: Vec<&str> = images.remote.iter().map(|p| p.hostname.as_str()).collect();
+    assert_eq!(hosts, ["cdn.example.com", "img.example.com"]);
+    assert_eq!(images.remote[1].protocol.as_deref(), Some("https"));
     assert_eq!(images.minimum_cache_ttl, Some(Duration::from_secs(60)));
     assert_eq!(warned_keys(&s), ["images.dangerouslyAllowSVG"]);
 }

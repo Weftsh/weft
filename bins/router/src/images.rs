@@ -1,6 +1,7 @@
-//! `/_vercel/image` (decision 0022): a deployment's own images, resized to one of its widths and sent in
-//! WebP to browsers that take it, as Vercel's image optimisation does for a deployment whose `vercel.json`
-//! has `images`. Each result is kept beside the builds, per revision, so it is made once.
+//! `/_vercel/image` (decision 0022): a deployment's own images, and those its remote patterns allow (decision
+//! 0026), resized to one of its widths and sent in WebP to browsers that take it, as Vercel's image
+//! optimisation does for a deployment whose `vercel.json` has `images`. Each result is kept beside the
+//! builds, per revision, so it is made once.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,11 +10,12 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use weft_adapter_crypto::RandomTokens;
 use weft_contracts::HostRoute;
-use weft_domain::{ImageFormat, ImageSettings, answer_format, image_request};
+use weft_domain::{ImageFormat, ImageSettings, ImageSource, answer_format, image_request};
 use weft_ports::{ImageError, Tokens};
 
 use crate::files::{self, Site};
 use crate::proxy::plain as text;
+use crate::remote_images;
 use crate::state::RouterState;
 
 /// Where browsers ask for an optimised image.
@@ -68,22 +70,39 @@ pub(crate) async fn answer(
         Ok(asked) => asked,
         Err(reason) => return text(StatusCode::BAD_REQUEST, &reason.to_string()),
     };
-    let Some(found) = site.and_then(|site| site.resolve(&asked.path)) else {
-        return text(StatusCode::NOT_FOUND, "No such image in this deployment.");
-    };
-    let Ok(source) = tokio::fs::read(&found).await else {
-        return text(StatusCode::NOT_FOUND, "No such image in this deployment.");
+    let (source, named, local_type) = match &asked.source {
+        ImageSource::Local(path) => {
+            let found = site.and_then(|site| site.resolve(path));
+            let read = match &found {
+                Some(found) => tokio::fs::read(found).await.ok(),
+                None => None,
+            };
+            let (Some(found), Some(bytes)) = (found, read) else {
+                return text(StatusCode::NOT_FOUND, "No such image in this deployment.");
+            };
+            (bytes, path.clone(), Some(files::content_type(&found)))
+        }
+        ImageSource::Remote(url) => match remote_images::original(state, route, url).await {
+            Ok(bytes) => (bytes, url.to_url(), None),
+            Err(refused) => return refused,
+        },
     };
     let ttl = settings.minimum_cache_ttl.map_or(DEFAULT_TTL_SECONDS, |ttl| ttl.as_secs());
-    // SVG, GIF and anything else it does not read go out as they are.
     let Some(own) = ImageFormat::sniff(&source) else {
-        return ([(header::CONTENT_TYPE, files::content_type(&found))], source).into_response();
+        return match local_type {
+            // The deployment's own SVG, GIF and the rest go out as they are.
+            Some(kind) => ([(header::CONTENT_TYPE, kind)], source).into_response(),
+            // Another host's never do: whatever it is would be served from this deployment's own address.
+            None => {
+                text(StatusCode::BAD_REQUEST, "Only PNG, JPEG and WebP images are taken from other hosts.")
+            }
+        };
     };
     let accept = headers.get(header::ACCEPT).and_then(|a| a.to_str().ok()).unwrap_or_default();
     let format = answer_format(settings, accept, own);
     let key = RandomTokens.digest(&format!(
         "{}?w={}&q={}&{}",
-        asked.path,
+        named,
         asked.width,
         asked.quality,
         format.extension()

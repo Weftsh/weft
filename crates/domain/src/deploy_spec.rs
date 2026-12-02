@@ -129,8 +129,9 @@ pub struct FunctionRule {
 pub struct ImageSettings {
     pub sizes: Vec<u32>,
     pub formats: Vec<String>,
-    /// Hosts whose images may be optimised.
-    pub remote_hosts: Vec<String>,
+    /// The remote images that may be optimised: `remotePatterns`, and `domains` as patterns of their own.
+    #[serde(default)]
+    pub remote: Vec<crate::remote_images::RemotePattern>,
     pub minimum_cache_ttl: Option<Duration>,
 }
 

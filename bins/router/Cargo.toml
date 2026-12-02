@@ -1,6 +1,6 @@
 [package]
 name = "weft-router"
-description = "The edge on each customer server: maps hostnames to builds and serves their files, or passes requests to the app, with the deploy's own redirects, rewrites and headers, or a build output's own routes to its files and functions; serves HTTPS with certificates it gets over ACME, and freezes idle apps and holds requests while they wake"
+description = "The edge on each customer server: maps hostnames to builds and serves their files, or passes requests to the app, with the deploy's own redirects, rewrites and headers, or a build output's own routes to its files and functions; optimises images, its own and those its remote patterns allow; serves HTTPS with certificates it gets over ACME, and freezes idle apps and holds requests while they wake"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -25,6 +25,7 @@ tokio-rustls.workspace = true
 tower.workspace = true
 weft-adapter-acme.workspace = true
 weft-adapter-crypto.workspace = true
+weft-adapter-fetch.workspace = true
 weft-adapter-images.workspace = true
 weft-contracts.workspace = true
 weft-domain.workspace = true

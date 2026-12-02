@@ -16,7 +16,11 @@ const CERTIFICATE_CHECK: Duration = Duration::from_secs(60);
 async fn main() -> anyhow::Result<()> {
     let config = Config::from_env(|key| std::env::var(key).ok())?;
     let agent = UnixAgent::at(config.data_dir.join(weft_contracts::AGENT_SOCKET));
-    let mut state = RouterState::new(&config.data_dir).with_scheme(&config.scheme).with_agent(agent);
+    let fetcher = weft_adapter_fetch::HttpImages::new()?;
+    let mut state = RouterState::new(&config.data_dir)
+        .with_scheme(&config.scheme)
+        .with_agent(agent)
+        .with_fetcher(fetcher);
     // HTTPS with certificates issued here (decision 0018): the authority's challenges come in on the plain
     // listener, so it must be reachable on port 80.
     let certificates = config

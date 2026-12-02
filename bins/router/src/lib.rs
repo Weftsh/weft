@@ -26,6 +26,7 @@ pub mod lifecycle;
 mod output;
 mod preview;
 mod proxy;
+mod remote_images;
 mod serve;
 mod state;
 pub mod tls;

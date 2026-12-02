@@ -12,7 +12,7 @@ use weft_adapter_crypto::RandomTokens;
 use weft_contracts::{HostRoute, PreviewSignIn, RoutingTable, Upstreams};
 use weft_domain::Timestamp;
 use weft_domain::{AccessPolicy, DeploySpec, Grantee, OutputRoutes, RouteTable, TokenScope};
-use weft_ports::{Clock, ImageOptimizer, Tokens};
+use weft_ports::{Clock, ImageFetcher, ImageOptimizer, Tokens};
 
 use crate::files::Site;
 use crate::lifecycle::{AgentLink, Lifecycle};
@@ -79,6 +79,8 @@ pub struct RouterState {
     pub(crate) certificates: Option<Arc<Certificates>>,
     /// Resizes images for `/_vercel/image`.
     pub(crate) images: Arc<dyn ImageOptimizer>,
+    /// Fetches remote images for `/_vercel/image`.
+    pub(crate) fetcher: Option<Arc<dyn crate::remote_images::FetchImages>>,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -104,7 +106,16 @@ impl RouterState {
             wake_waits: (crate::waking::PAGE_AFTER, crate::waking::HARD_LIMIT),
             certificates: None,
             images: Arc::new(weft_adapter_images::RasterImages),
+            fetcher: None,
         }
+    }
+
+    /// Fetches the remote images deployments allow with `fetcher` (decision 0026); without one, a request
+    /// for one is answered 502.
+    #[must_use]
+    pub fn with_fetcher(mut self, fetcher: impl ImageFetcher + 'static) -> Self {
+        self.fetcher = Some(Arc::new(fetcher));
+        self
     }
 
     /// Resizes images with `images` instead of the image crate.
