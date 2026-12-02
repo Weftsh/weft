@@ -6,13 +6,12 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use weft_contracts::{DeploymentView, StartDeploy};
 use weft_domain::{Project, RevisionId};
-use weft_ports::{DeploymentStore, ProjectStore};
 
 use super::failure::Failure;
-use crate::state::{AppState, PRODUCTION_BRANCH};
+use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
 
-pub(super) async fn start<P: ProjectStore + 'static, D: DeploymentStore + 'static>(
-    State(state): State<AppState<P, D>>,
+pub(super) async fn start<S: Stores>(
+    State(state): State<AppState<S>>,
     Path(name): Path<String>,
     body: Bytes,
 ) -> Result<(StatusCode, Json<DeploymentView>), Failure> {
@@ -26,20 +25,20 @@ pub(super) async fn start<P: ProjectStore + 'static, D: DeploymentStore + 'stati
     };
     let project = state.projects().get(&state.team, &name).await?;
     let branch = input.branch.unwrap_or_else(|| PRODUCTION_BRANCH.to_owned());
-    let revision = state.deployments().start(&project, &branch, input.commit).await?;
+    let (revision, _job) = state.builds().deploy(&project, &branch, input.commit).await?;
     Ok((StatusCode::ACCEPTED, Json(DeploymentView::of(&project, &revision, false, &state.domains))))
 }
 
-pub(super) async fn list<P: ProjectStore + 'static, D: DeploymentStore + 'static>(
-    State(state): State<AppState<P, D>>,
+pub(super) async fn list<S: Stores>(
+    State(state): State<AppState<S>>,
     Path(name): Path<String>,
 ) -> Result<Json<Vec<DeploymentView>>, Failure> {
     let project = state.projects().get(&state.team, &name).await?;
     Ok(Json(views(&state, &project).await?))
 }
 
-pub(super) async fn promote<P: ProjectStore + 'static, D: DeploymentStore + 'static>(
-    State(state): State<AppState<P, D>>,
+pub(super) async fn promote<S: Stores>(
+    State(state): State<AppState<S>>,
     Path((name, id)): Path<(String, String)>,
 ) -> Result<Json<DeploymentView>, Failure> {
     let project = state.projects().get(&state.team, &name).await?;
@@ -48,8 +47,8 @@ pub(super) async fn promote<P: ProjectStore + 'static, D: DeploymentStore + 'sta
     live(&state, &project).await
 }
 
-pub(super) async fn rollback<P: ProjectStore + 'static, D: DeploymentStore + 'static>(
-    State(state): State<AppState<P, D>>,
+pub(super) async fn rollback<S: Stores>(
+    State(state): State<AppState<S>>,
     Path(name): Path<String>,
 ) -> Result<Json<DeploymentView>, Failure> {
     let project = state.projects().get(&state.team, &name).await?;
@@ -58,19 +57,13 @@ pub(super) async fn rollback<P: ProjectStore + 'static, D: DeploymentStore + 'st
 }
 
 /// The deployment production serves now.
-async fn live<P: ProjectStore, D: DeploymentStore>(
-    state: &AppState<P, D>,
-    project: &Project,
-) -> Result<Json<DeploymentView>, Failure> {
+async fn live<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Json<DeploymentView>, Failure> {
     let all = views(state, project).await?;
     let current = all.into_iter().find(|d| d.production).ok_or_else(|| unknown("production"))?;
     Ok(Json(current))
 }
 
-async fn views<P: ProjectStore, D: DeploymentStore>(
-    state: &AppState<P, D>,
-    project: &Project,
-) -> Result<Vec<DeploymentView>, Failure> {
+async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<DeploymentView>, Failure> {
     let list = state.deployments().list(&project.id).await?;
     Ok(list
         .revisions

@@ -2,38 +2,61 @@
 
 use std::sync::Arc;
 
-use weft_application::{Deployments, Projects};
+use weft_adapter_fakes::{MemoryDeployments, MemoryJobs, MemoryProjects};
+use weft_application::{BuildPolicy, Builds, Deployments, Projects};
 use weft_contracts::Domains;
 use weft_domain::TeamId;
-use weft_ports::{Clock, DeploymentStore, Ids, ProjectStore};
+use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, ProjectStore};
 
 use crate::config::Config;
 
 /// The branch whose ready builds go live. One per project, configurable once projects carry settings.
 pub const PRODUCTION_BRANCH: &str = "main";
 
-pub struct AppState<P, D> {
-    pub projects: Arc<P>,
-    pub deployments: Arc<D>,
+/// Which store implements each port: in memory today, Postgres when its adapter lands.
+pub trait Stores: Send + Sync + 'static {
+    type Projects: ProjectStore + 'static;
+    type Deployments: DeploymentStore + 'static;
+    type Jobs: JobQueue + 'static;
+}
+
+/// Everything in memory: tests, and the control plane until the Postgres adapter lands.
+#[derive(Debug)]
+pub struct InMemory;
+
+impl Stores for InMemory {
+    type Projects = MemoryProjects;
+    type Deployments = MemoryDeployments;
+    type Jobs = MemoryJobs;
+}
+
+pub struct AppState<S: Stores> {
+    pub projects: Arc<S::Projects>,
+    pub deployments: Arc<S::Deployments>,
+    pub jobs: Arc<S::Jobs>,
     pub ids: Arc<dyn Ids>,
     pub clock: Arc<dyn Clock>,
     pub domains: Domains,
     pub token: String,
+    /// The token agents present; `None` turns the agent API off.
+    pub agent_token: Option<String>,
+    pub build_policy: BuildPolicy,
     /// One team until GitHub sign-in lands: everyone with the token acts for it.
     pub team: TeamId,
 }
 
-impl<P: ProjectStore, D: DeploymentStore> AppState<P, D> {
+impl<S: Stores> AppState<S> {
     pub fn new(
-        projects: P,
-        deployments: D,
+        stores: (S::Projects, S::Deployments, S::Jobs),
         ids: impl Ids + 'static,
         clock: impl Clock + 'static,
         config: &Config,
     ) -> Self {
+        let (projects, deployments, jobs) = stores;
         Self {
             projects: Arc::new(projects),
             deployments: Arc::new(deployments),
+            jobs: Arc::new(jobs),
             ids: Arc::new(ids),
             clock: Arc::new(clock),
             domains: Domains {
@@ -41,34 +64,50 @@ impl<P: ProjectStore, D: DeploymentStore> AppState<P, D> {
                 previews: config.previews_domain.clone(),
             },
             token: config.token.clone(),
+            agent_token: config.agent_token.clone(),
+            build_policy: BuildPolicy::default(),
             team: TeamId::first(),
         }
     }
 
-    pub fn projects(&self) -> Projects<'_, P, dyn Ids, dyn Clock> {
+    pub fn projects(&self) -> Projects<'_, S::Projects, dyn Ids, dyn Clock> {
         Projects { store: &self.projects, ids: &*self.ids, clock: &*self.clock }
     }
 
-    pub fn deployments(&self) -> Deployments<'_, D, dyn Ids, dyn Clock> {
+    pub fn deployments(&self) -> Deployments<'_, S::Deployments, dyn Ids, dyn Clock> {
         Deployments { store: &self.deployments, ids: &*self.ids, clock: &*self.clock }
+    }
+
+    pub fn builds(&self) -> Builds<'_, S::Jobs, S::Deployments, dyn Ids, dyn Clock> {
+        Builds {
+            jobs: &self.jobs,
+            deployments: &self.deployments,
+            ids: &*self.ids,
+            clock: &*self.clock,
+            policy: self.build_policy,
+            production_branch: PRODUCTION_BRANCH,
+        }
     }
 }
 
-impl<P, D> Clone for AppState<P, D> {
+impl<S: Stores> Clone for AppState<S> {
     fn clone(&self) -> Self {
         Self {
             projects: Arc::clone(&self.projects),
             deployments: Arc::clone(&self.deployments),
+            jobs: Arc::clone(&self.jobs),
             ids: Arc::clone(&self.ids),
             clock: Arc::clone(&self.clock),
             domains: self.domains.clone(),
             token: self.token.clone(),
+            agent_token: self.agent_token.clone(),
+            build_policy: self.build_policy,
             team: self.team.clone(),
         }
     }
 }
 
-impl<P, D> std::fmt::Debug for AppState<P, D> {
+impl<S: Stores> std::fmt::Debug for AppState<S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AppState")
             .field("domains", &self.domains)

@@ -1,0 +1,53 @@
+//! The agent API (`weft_contracts::AGENT_ROUTES`): claim a job, renew its lease, report how it went.
+
+use axum::Json;
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{Path, State};
+use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, Report};
+use weft_domain::{JobId, ServerId};
+
+use super::failure::Failure;
+use crate::state::{AppState, Stores};
+
+pub(super) async fn claim<S: Stores>(
+    State(state): State<AppState<S>>,
+    body: Result<Json<AgentHello>, JsonRejection>,
+) -> Result<Json<Claimed>, Failure> {
+    let Json(hello) = body?;
+    let job = state.builds().claim(&server(&hello.server)?).await?;
+    let lease_seconds = state.build_policy.lease.as_secs();
+    Ok(Json(Claimed { job: job.map(|job| AssignedJob::of(&job, lease_seconds)) }))
+}
+
+pub(super) async fn renew<S: Stores>(
+    State(state): State<AppState<S>>,
+    Path(id): Path<String>,
+    body: Result<Json<AgentHello>, JsonRejection>,
+) -> Result<Json<serde_json::Value>, Failure> {
+    let Json(hello) = body?;
+    state.builds().renew(&job(&id)?, &server(&hello.server)?).await?;
+    Ok(Json(serde_json::json!({ "renewed": true })))
+}
+
+pub(super) async fn report<S: Stores>(
+    State(state): State<AppState<S>>,
+    Path(id): Path<String>,
+    body: Result<Json<Report>, JsonRejection>,
+) -> Result<Json<serde_json::Value>, Failure> {
+    let Json(report) = body?;
+    let outcome = if report.succeeded {
+        Ok(())
+    } else {
+        Err(report.detail.unwrap_or_else(|| "the build failed".into()))
+    };
+    let revision = state.builds().report(&job(&id)?, &server(&report.server)?, outcome).await?;
+    Ok(Json(serde_json::json!({ "revision": revision.id.to_string() })))
+}
+
+fn server(id: &str) -> Result<ServerId, Failure> {
+    ServerId::parse(id).map_err(|e| Failure::new(ErrorCode::InvalidInput, e.to_string()))
+}
+
+fn job(id: &str) -> Result<JobId, Failure> {
+    JobId::parse(id).map_err(|_| Failure::new(ErrorCode::NotFound, format!("no job {id}")))
+}

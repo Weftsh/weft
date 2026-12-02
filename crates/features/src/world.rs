@@ -1,11 +1,12 @@
 //! What a scenario knows as it runs.
 
-use weft_adapter_fakes::{MemoryDeployments, MemoryProjects, MemoryStore};
+use weft_adapter_fakes::MemoryStore;
 use weft_application::StorageCheckError;
 use weft_domain::{AccessPolicy, AppState, DeploySpec, Resolution, RouterAction};
 use weft_ports::ConfigError;
 
 pub(crate) const TOKEN: &str = "features-token-features-token-0000";
+pub(crate) const AGENT_TOKEN: &str = "features-agent-features-agent-0000";
 
 /// What one `weft` command did.
 #[derive(Debug, Clone)]
@@ -20,7 +21,7 @@ pub(crate) struct Weft {
     /// The control plane's address, once it is running.
     pub(crate) api: Option<String>,
     /// The control plane's state, for what servers report (builds finishing) until agents exist.
-    pub(crate) control_plane: Option<weft_control_plane::AppState<MemoryProjects, MemoryDeployments>>,
+    pub(crate) control_plane: Option<weft_control_plane::AppState<weft_control_plane::InMemory>>,
     pub(crate) last: Option<Outcome>,
     /// The repository a config scenario reads.
     pub(crate) files: Vec<(String, String)>,

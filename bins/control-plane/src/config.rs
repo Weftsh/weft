@@ -12,6 +12,8 @@ pub struct Config {
     pub previews_domain: String,
     /// The bearer token every API client must send.
     pub token: String,
+    /// The token agents send (`WEFT_AGENT_TOKEN`); without one, the agent API refuses every call.
+    pub agent_token: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -24,6 +26,8 @@ pub enum ConfigError {
     ShortToken,
     #[error("WEFT_LISTEN `{0}` is not an address such as 127.0.0.1:4700")]
     BadListen(String),
+    #[error("WEFT_AGENT_TOKEN must be at least 32 characters, and not the same as WEFT_TOKEN")]
+    WeakAgentToken,
 }
 
 impl Config {
@@ -43,7 +47,11 @@ impl Config {
             get("WEFT_PLATFORM_DOMAIN").unwrap_or_else(|| Self::DEFAULT_PLATFORM_DOMAIN.to_owned());
         let previews_domain =
             get("WEFT_PREVIEWS_DOMAIN").unwrap_or_else(|| Self::DEFAULT_PREVIEWS_DOMAIN.to_owned());
-        Ok(Self { listen, platform_domain, previews_domain, token })
+        let agent_token = get("WEFT_AGENT_TOKEN").filter(|t| !t.is_empty());
+        if agent_token.as_ref().is_some_and(|t| t.len() < 32 || *t == token) {
+            return Err(ConfigError::WeakAgentToken);
+        }
+        Ok(Self { listen, platform_domain, previews_domain, token, agent_token })
     }
 }
 

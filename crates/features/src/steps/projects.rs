@@ -2,11 +2,11 @@
 
 use clap::CommandFactory;
 use cucumber::{given, then, when};
-use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryProjects, SequentialIds};
+use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, MemoryProjects, SequentialIds};
 use weft_contracts::OPERATIONS;
-use weft_control_plane::{AppState, Config, router};
+use weft_control_plane::{AppState, Config, InMemory, router};
 
-use crate::world::{Outcome, TOKEN, Weft};
+use crate::world::{AGENT_TOKEN, Outcome, TOKEN, Weft};
 
 #[given("the control plane is running")]
 async fn the_control_plane_is_running(world: &mut Weft) {
@@ -15,14 +15,10 @@ async fn the_control_plane_is_running(world: &mut Weft) {
         platform_domain: "weft.test".to_owned(),
         previews_domain: "preview.test".to_owned(),
         token: TOKEN.to_owned(),
+        agent_token: Some(AGENT_TOKEN.to_owned()),
     };
-    let state = AppState::new(
-        MemoryProjects::default(),
-        MemoryDeployments::default(),
-        SequentialIds::default(),
-        ManualClock::at(1_000),
-        &config,
-    );
+    let stores = (MemoryProjects::default(), MemoryDeployments::default(), MemoryJobs::default());
+    let state = AppState::<InMemory>::new(stores, SequentialIds::default(), ManualClock::at(1_000), &config);
     let listener = tokio::net::TcpListener::bind(config.listen).await.unwrap();
     let address = listener.local_addr().unwrap();
     let app = router(state.clone());

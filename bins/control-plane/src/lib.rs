@@ -7,4 +7,4 @@ pub mod state;
 
 pub use config::Config;
 pub use http::router;
-pub use state::{AppState, PRODUCTION_BRANCH};
+pub use state::{AppState, InMemory, PRODUCTION_BRANCH, Stores};

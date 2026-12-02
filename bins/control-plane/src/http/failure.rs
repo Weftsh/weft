@@ -4,9 +4,10 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use weft_application::{DeployError, ProjectError};
+use weft_application::{BuildError, DeployError, ProjectError};
 use weft_contracts::{ApiError, ErrorCode};
 use weft_domain::AliasError;
+use weft_ports::JobQueueError;
 
 #[derive(Debug)]
 pub(crate) struct Failure(ApiError);
@@ -45,6 +46,22 @@ impl From<DeployError> for Failure {
             DeployError::Alias(_) | DeployError::Status(_) => ErrorCode::Conflict,
         };
         Self::new(code, error.to_string())
+    }
+}
+
+impl From<BuildError> for Failure {
+    fn from(error: BuildError) -> Self {
+        match error {
+            BuildError::Deploy(error) => error.into(),
+            BuildError::Queue(error) => {
+                let code = match &error {
+                    JobQueueError::UnknownJob(_) => ErrorCode::NotFound,
+                    JobQueueError::Lease(_) => ErrorCode::Conflict,
+                    JobQueueError::Unavailable(_) => ErrorCode::Unavailable,
+                };
+                Self::new(code, error.to_string())
+            }
+        }
     }
 }
 

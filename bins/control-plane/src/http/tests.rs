@@ -3,15 +3,17 @@ use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryProjects, SequentialIds};
-use weft_contracts::{OPERATIONS, Operation};
+use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, MemoryProjects, SequentialIds};
+use weft_contracts::{AGENT_ROUTES, OPERATIONS, Operation};
 
 use super::*;
 use crate::config::Config;
+use crate::state::InMemory;
 
 const TOKEN: &str = "test-token-test-token-test-token-0";
+const AGENT_TOKEN: &str = "agent-token-agent-token-agent-token";
 
-type State = AppState<MemoryProjects, MemoryDeployments>;
+type State = AppState<InMemory>;
 
 fn state() -> State {
     let config = Config {
@@ -19,14 +21,10 @@ fn state() -> State {
         platform_domain: "weft.test".to_owned(),
         previews_domain: "preview.test".to_owned(),
         token: TOKEN.to_owned(),
+        agent_token: Some(AGENT_TOKEN.to_owned()),
     };
-    AppState::new(
-        MemoryProjects::default(),
-        MemoryDeployments::default(),
-        SequentialIds::default(),
-        ManualClock::at(1_000),
-        &config,
-    )
+    let stores = (MemoryProjects::default(), MemoryDeployments::default(), MemoryJobs::default());
+    AppState::new(stores, SequentialIds::default(), ManualClock::at(1_000), &config)
 }
 
 fn app() -> Router {
@@ -208,4 +206,71 @@ async fn explains_what_cannot_be_promoted_or_rolled_back() {
         (status, body["message"].as_str()),
         (StatusCode::CONFLICT, Some("there is no earlier revision to roll back to"))
     );
+}
+
+async fn agent(app: &Router, path: &str, body: Value) -> (StatusCode, Value) {
+    call(app, Method::POST, path, Some(body), Some(AGENT_TOKEN)).await
+}
+
+#[tokio::test]
+async fn hands_a_deploy_to_an_agent_and_puts_it_live_on_its_report() {
+    let (app, _) = project_with_builds(&[]).await;
+    let (_, started) = authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    let (status, claimed) = agent(&app, "/v1/agent/claim", json!({"server": "srv_1"})).await;
+    assert_eq!(status, StatusCode::OK);
+    let job = claimed["job"].clone();
+    assert_eq!(job["work"]["kind"], "build");
+    assert_eq!(job["work"]["revision"], started["id"]);
+    assert_eq!(job["work"]["repo"], "acme/shop");
+    assert_eq!(job["lease_seconds"], 30);
+    let id = job["id"].as_str().unwrap();
+    let (status, _) = agent(&app, &format!("/v1/agent/jobs/{id}/renew"), json!({"server": "srv_1"})).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) =
+        agent(&app, &format!("/v1/agent/jobs/{id}/report"), json!({"server": "srv_1", "succeeded": true}))
+            .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, list) = authed(&app, Method::GET, "/v1/projects/shop/deployments", None).await;
+    assert_eq!((list[0]["status"].as_str(), list[0]["production"].as_bool()), (Some("ready"), Some(true)));
+}
+
+#[tokio::test]
+async fn tells_an_agent_when_there_is_nothing_to_do_and_refuses_a_stranger() {
+    let (app, _) = project_with_builds(&[]).await;
+    let (status, claimed) = agent(&app, "/v1/agent/claim", json!({"server": "srv_1"})).await;
+    assert_eq!((status, claimed), (StatusCode::OK, json!({})));
+    authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    let (_, claimed) = agent(&app, "/v1/agent/claim", json!({"server": "srv_1"})).await;
+    let id = claimed["job"]["id"].as_str().unwrap().to_owned();
+    let (status, body) =
+        agent(&app, &format!("/v1/agent/jobs/{id}/report"), json!({"server": "srv_2", "succeeded": true}))
+            .await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("conflict")));
+}
+
+#[tokio::test]
+async fn keeps_user_and_agent_tokens_apart() {
+    let app = app();
+    let (status, _) =
+        call(&app, Method::POST, "/v1/agent/claim", Some(json!({"server": "srv_1"})), Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "a user token is not an agent token");
+    let (status, _) = call(&app, Method::GET, "/v1/projects", None, Some(AGENT_TOKEN)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "an agent token is not a user token");
+}
+
+/// Every agent route in the contract is served.
+#[tokio::test]
+async fn serves_every_agent_route_in_the_contract() {
+    let app = app();
+    for (method, path) in AGENT_ROUTES {
+        let path = path.replace("{id}", "job_probe");
+        let method = match method {
+            weft_contracts::Method::Get => Method::GET,
+            weft_contracts::Method::Post => Method::POST,
+        };
+        let body = Some(json!({"server": "srv_1", "succeeded": true}));
+        let (status, answer) = call(&app, method, &path, body, Some(AGENT_TOKEN)).await;
+        assert_ne!(status, StatusCode::METHOD_NOT_ALLOWED, "{path}");
+        assert!(!answer.is_null(), "{path} answered {status} without JSON: not routed");
+    }
 }

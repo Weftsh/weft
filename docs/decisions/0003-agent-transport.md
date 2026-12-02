@@ -1,0 +1,28 @@
+# 0003: Agents talk to the control plane over HTTPS calls first; WebSocket later
+
+Date: 2026-12-02. Status: accepted for Phase 0, to be revisited.
+
+## Question
+
+The PRD's agent gateway "holds outbound agent connections, pushes jobs, receives logs and metrics" over
+"mTLS over WebSocket". What should the first agent use?
+
+## Decision
+
+Phase 0 agents make ordinary outbound HTTPS calls to `/v1/agent/*`: claim a job (the control plane may hold
+the call open while it waits for one), renew its lease, report its outcome. Each call carries the agent's
+token. The messages are typed in `weft_contracts::agent`, so the WebSocket gateway, when it lands, carries
+the same types and the agent's job loop does not change.
+
+## Why
+
+- The safety of the protocol lives in the leases (`specs/tla/JobLease.tla`), not in the transport: a job is
+  accepted only from the agent holding a live lease, so a dropped call or connection costs time, never
+  correctness. HTTPS calls are enough to prove the deploy loop end to end now.
+- Outbound-only and firewall-friendly, like the WebSocket will be, with no extra dependencies on either side.
+
+## What this leaves for later (tracked here until done)
+
+- Streaming build logs to `cli logs --tail` needs a push channel: the WebSocket gateway.
+- Per-server identity: today a shared agent token (`WEFT_AGENT_TOKEN`). The PRD's per-server keys and mTLS,
+  issued at install, replace it before any hosted use.

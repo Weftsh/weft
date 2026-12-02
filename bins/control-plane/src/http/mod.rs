@@ -1,5 +1,6 @@
 //! The HTTP API: the routes in `weft_contracts::OPERATIONS`, behind a bearer token.
 
+mod agent;
 mod deployments;
 mod failure;
 mod projects;
@@ -11,40 +12,60 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use weft_contracts::ErrorCode;
-use weft_ports::{DeploymentStore, ProjectStore};
 
 use self::failure::Failure;
-use crate::state::AppState;
+use crate::state::{AppState, Stores};
 
-pub fn router<P, D>(state: AppState<P, D>) -> Router
-where
-    P: ProjectStore + 'static,
-    D: DeploymentStore + 'static,
-{
+pub fn router<S: Stores>(state: AppState<S>) -> Router {
     let api = Router::new()
-        .route("/v1/projects", post(projects::create::<P, D>).get(projects::list::<P, D>))
-        .route("/v1/projects/{name}", get(projects::show::<P, D>))
-        .route(
-            "/v1/projects/{name}/deployments",
-            post(deployments::start::<P, D>).get(deployments::list::<P, D>),
-        )
-        .route("/v1/projects/{name}/deployments/{id}/promote", post(deployments::promote::<P, D>))
-        .route("/v1/projects/{name}/rollback", post(deployments::rollback::<P, D>))
-        .route_layer(middleware::from_fn_with_state(state.clone(), require_token::<P, D>));
-    Router::new().route("/healthz", get(|| async { "ok" })).merge(api).with_state(state)
+        .route("/v1/projects", post(projects::create::<S>).get(projects::list::<S>))
+        .route("/v1/projects/{name}", get(projects::show::<S>))
+        .route("/v1/projects/{name}/deployments", post(deployments::start::<S>).get(deployments::list::<S>))
+        .route("/v1/projects/{name}/deployments/{id}/promote", post(deployments::promote::<S>))
+        .route("/v1/projects/{name}/rollback", post(deployments::rollback::<S>))
+        .route_layer(middleware::from_fn_with_state(state.clone(), require_token::<S>));
+    let agents = Router::new()
+        .route("/v1/agent/claim", post(agent::claim::<S>))
+        .route("/v1/agent/jobs/{id}/renew", post(agent::renew::<S>))
+        .route("/v1/agent/jobs/{id}/report", post(agent::report::<S>))
+        .route_layer(middleware::from_fn_with_state(state.clone(), require_agent_token::<S>));
+    Router::new().route("/healthz", get(|| async { "ok" })).merge(api).merge(agents).with_state(state)
 }
 
-async fn require_token<P, D>(State(state): State<AppState<P, D>>, request: Request, next: Next) -> Response {
-    let presented = request
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "));
-    match presented {
-        Some(token) if same(token.as_bytes(), state.token.as_bytes()) => next.run(request).await,
-        _ => Failure::new(ErrorCode::Unauthorized, "send `Authorization: Bearer <token>` with a valid token")
-            .into_response(),
+async fn require_token<S: Stores>(
+    State(state): State<AppState<S>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if bearer(&request).is_some_and(|token| same(token.as_bytes(), state.token.as_bytes())) {
+        return next.run(request).await;
     }
+    Failure::new(ErrorCode::Unauthorized, "send `Authorization: Bearer <token>` with a valid token")
+        .into_response()
+}
+
+/// Agents use their own token, so a user token can never act as a server and the other way round.
+async fn require_agent_token<S: Stores>(
+    State(state): State<AppState<S>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let Some(expected) = state.agent_token.as_deref() else {
+        return Failure::new(ErrorCode::Unauthorized, "agents are not enabled: set WEFT_AGENT_TOKEN")
+            .into_response();
+    };
+    if bearer(&request).is_some_and(|token| same(token.as_bytes(), expected.as_bytes())) {
+        return next.run(request).await;
+    }
+    Failure::new(
+        ErrorCode::Unauthorized,
+        "send `Authorization: Bearer <agent token>` with a valid agent token",
+    )
+    .into_response()
+}
+
+fn bearer(request: &Request) -> Option<&str> {
+    request.headers().get(header::AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")
 }
 
 /// Compares in time that depends only on the length, so a token cannot be guessed byte by byte.
