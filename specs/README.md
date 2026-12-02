@@ -12,6 +12,7 @@ Two kinds of specification live here, and both are executable.
 | Spec | What it models | Checked |
 | --- | --- | --- |
 | `Lifecycle.tla` | One app across two servers (`crates/domain/src/lifecycle.rs`): build, serve, idle, checkpoint and upload, freeze, a wake that may land on the other server, the local restore when a request beats the upload, the cold-start fallback, crashes, redeploys, a lapsed subscription; requests arriving in every state and the router's hold timeout | **Yes**, every CI run: every state of `LifecycleMC` (689 of them, three requests, two servers), with held requests always answered. Marking Frozen before the upload is confirmed must break |
+| `Autoscaler.tla` | The server pool (`crates/domain/src/autoscale.rs`): two control-plane instances each deciding (scale out, drain, undrain, destroy) from what they read and applying later, while the scheduler places waiting apps and moves apps off draining servers, and new servers boot. Thresholds are abstracted: any proposal the policy's guards allow | **Yes**, every CI run: every state of `AutoscalerMC` (5,091 of them: three server ids against a limit of two, two apps, two instances), with every waiting app placed. Applying decisions without the re-check must break |
 
 ## What `Lifecycle` claims
 
@@ -28,5 +29,20 @@ Every state change in the model goes through `Go(event, to)`, which only takes s
 assumptions are at the top of the file: the agent reports a process stopped only once it is, an upload is
 confirmed only once the object is durable, and the control plane never re-places a live app.
 
-The PRD lists the models to write: lifecycle, alias swap, auth session, agent update rollout and autoscaler.
-Each row above is added in the commit that adds its spec.
+## What `Autoscaler` claims
+
+- `NeverOverMax`: never more servers than the account's max, booting and draining ones included.
+- `AppsOnLiveServers`: never destroys a server that still hosts an app.
+- `AlwaysAnActiveServer`: scaling in never leaves the pool with nowhere to put an app.
+- `DestroyOnlyEmptyDraining`: a scale-in and a scale-out never act on the same server at once; a server is
+  destroyed only while draining and empty, so an undrain or a move that reached it first wins.
+- `WaitingAppsArePlaced`: every app waiting for a server gets one.
+
+Without the apply-time re-check (`still_valid` in code, `Valid` in the model) every one of the four safety
+claims breaks: two instances scale out past the limit together, or a destroy decided while a server was empty
+lands after it was put back to work. `AutoscalerMC.must-fail.cfg` keeps that version. The re-check must be a
+compare-and-set in the store (one transaction that reads the pool, checks, and writes), not a read followed
+by a separate write.
+
+The PRD lists the models still to write: alias swap, auth session and agent update rollout. Each gets a row
+here in the commit that adds it.
