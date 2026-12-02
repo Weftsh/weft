@@ -1,14 +1,15 @@
-//! A `DeploySpec`'s routes, compiled once and applied to each request in Vercel's order: headers, then
-//! redirects (first match wins), then the filesystem (a file that exists is served as it is), then rewrites
-//! (first match wins).
+//! A `DeploySpec`'s routes, compiled once and applied to each request in Vercel's order: headers, then the
+//! `cleanUrls` and `trailingSlash` redirects, then the deploy's redirects (first match wins), then the
+//! filesystem (a file that exists is served as it is), then rewrites (first match wins).
 //!
 //! `has` and `missing` conditions match a header, cookie or query parameter by key (and, when given, a
 //! value that is a regular expression over the whole value), or the host.
 
 use regex_lite::Regex;
 
-use crate::deploy_spec::{Conditions, DeploySpec, RouteCondition};
+use crate::deploy_spec::{Conditions, DeploySpec, RouteCondition, UrlStyle};
 use crate::route_pattern::{PathPattern, PatternError, fill};
+use crate::url_style::canonical_path;
 
 /// The parts of a request that routes can look at. Header names are lowercase.
 #[derive(Debug, Clone, Copy)]
@@ -57,6 +58,7 @@ struct Condition {
 
 #[derive(Debug, Clone)]
 pub struct RouteTable {
+    url_style: UrlStyle,
     headers: Vec<(Matcher, Vec<(String, String)>)>,
     redirects: Vec<(Matcher, String, u16)>,
     rewrites: Vec<(Matcher, String)>,
@@ -65,6 +67,7 @@ pub struct RouteTable {
 impl RouteTable {
     pub fn compile(spec: &DeploySpec) -> Result<Self, PatternError> {
         Ok(Self {
+            url_style: spec.url_style.clone(),
             headers: spec
                 .headers
                 .iter()
@@ -95,6 +98,9 @@ impl RouteTable {
     }
 
     fn outcome(&self, request: &RouteRequest<'_>, file_exists: impl Fn(&str) -> bool) -> RouteOutcome {
+        if let Some(location) = canonical_path(request.path, &self.url_style) {
+            return RouteOutcome::Redirect { location, status: 308 };
+        }
         for (matcher, destination, status) in &self.redirects {
             if let Some(captures) = matcher.applies(request) {
                 return RouteOutcome::Redirect { location: fill(destination, &captures), status: *status };

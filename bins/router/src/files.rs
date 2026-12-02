@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 
 /// The file `url_path` names under `root`: a directory serves its `index.html`, and with clean URLs `/about`
-/// serves `about.html`. `None` for anything missing, or any path that tries to leave `root`.
+/// (or `/about/`, the form `trailingSlash: true` redirects to) serves `about.html`. `None` for anything
+/// missing, or any path that tries to leave `root`.
 pub(crate) fn resolve(root: &Path, url_path: &str, clean_urls: bool) -> Option<PathBuf> {
     let mut path = root.to_path_buf();
     for segment in url_path.split('/').filter(|s| !s.is_empty()) {
@@ -20,8 +21,11 @@ pub(crate) fn resolve(root: &Path, url_path: &str, clean_urls: bool) -> Option<P
     if path.is_file() {
         return Some(path);
     }
-    let html = path.with_extension("html");
-    (clean_urls && !url_path.ends_with('/') && html.is_file()).then_some(html)
+    // Appended, not swapped: `/v1.2` is `v1.2.html`, never `v1.html`.
+    let mut html = path.into_os_string();
+    html.push(".html");
+    let html = PathBuf::from(html);
+    (clean_urls && html.is_file()).then_some(html)
 }
 
 /// Percent-decodes one path segment; `None` if it is not valid UTF-8 or a `%` is malformed.
@@ -74,9 +78,14 @@ mod tests {
     fn site() -> TempDir {
         let dir = TempDir::new("router-files");
         std::fs::create_dir_all(dir.path().join("docs")).unwrap();
-        for (path, text) in
-            [("index.html", "home"), ("about.html", "about"), ("docs/index.html", "docs"), ("a b.txt", "x")]
-        {
+        for (path, text) in [
+            ("index.html", "home"),
+            ("about.html", "about"),
+            ("docs/index.html", "docs"),
+            ("a b.txt", "x"),
+            ("v1.html", "v1"),
+            ("v1.2.html", "v1.2"),
+        ] {
             std::fs::write(dir.path().join(path), text).unwrap();
         }
         dir
@@ -89,7 +98,9 @@ mod tests {
         assert_eq!(resolve(root, "/", false), Some(root.join("index.html")));
         assert_eq!(resolve(root, "/docs/", false), Some(root.join("docs/index.html")));
         assert_eq!(resolve(root, "/about", true), Some(root.join("about.html")));
+        assert_eq!(resolve(root, "/about/", true), Some(root.join("about.html")));
         assert_eq!(resolve(root, "/about", false), None);
+        assert_eq!(resolve(root, "/v1.2", true), Some(root.join("v1.2.html")));
         assert_eq!(resolve(root, "/a%20b.txt", false), Some(root.join("a b.txt")));
     }
 

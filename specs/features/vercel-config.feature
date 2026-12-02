@@ -40,6 +40,39 @@ Feature: Vercel config compatibility
       | /logo.png       | served as it is                                 |
       | /pricing        | rewritten to "/index.html"                      |
 
+  Scenario Outline: Clean URLs drop .html and index, and trailingSlash false drops the slash
+    Given a repository whose vercel.json is
+      """
+      { "cleanUrls": true, "trailingSlash": false }
+      """
+    And the build produced the file "/about.html"
+    When a request for "<path>" arrives
+    Then it is <outcome>
+
+    Examples:
+      | path        | outcome                                |
+      | /about.html | redirected to "/about" with status 308 |
+      | /index.html | redirected to "/" with status 308      |
+      | /blog/index | redirected to "/blog" with status 308  |
+      | /about/     | redirected to "/about" with status 308 |
+      | /about      | served as it is                        |
+
+  Scenario Outline: trailingSlash true adds the slash to pages and takes it off files
+    Given a repository whose vercel.json is
+      """
+      { "trailingSlash": true }
+      """
+    And the build produced the file "/logo.png"
+    When a request for "<path>" arrives
+    Then it is <outcome>
+
+    Examples:
+      | path                      | outcome                                   |
+      | /docs                     | redirected to "/docs/" with status 308    |
+      | /logo.png/                | redirected to "/logo.png" with status 308 |
+      | /logo.png                 | served as it is                           |
+      | /.well-known/security.txt | served as it is                           |
+
   Scenario: vercel.json crons become cron jobs
     Given a repository whose vercel.json is
       """

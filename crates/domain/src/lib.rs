@@ -23,6 +23,7 @@ pub mod server;
 pub mod session;
 pub mod storage;
 pub mod time;
+pub mod url_style;
 
 #[cfg(test)]
 mod lifecycle_conformance;
@@ -52,3 +53,4 @@ pub use server::{Connection, OFFLINE_AFTER, ServerRecord};
 pub use session::{Revocations, SESSION_LENGTH, Session, SessionCheck, check_session};
 pub use storage::{BucketArea, KeyError, ObjectKey};
 pub use time::Timestamp;
+pub use url_style::canonical_path;

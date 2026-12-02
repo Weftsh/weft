@@ -78,6 +78,19 @@ async fn follows_the_builds_own_routes() {
 }
 
 #[tokio::test]
+async fn redirects_html_and_index_paths_to_their_clean_urls() {
+    let dir = data();
+    for (path, location) in [("/about.html", "/about"), ("/index.html", "/"), ("/index", "/")] {
+        let (status, headers, _) = get(&dir, "GET", "shop.weft.test", path).await;
+        assert_eq!(
+            (status, headers["location"].to_str().unwrap()),
+            (StatusCode::PERMANENT_REDIRECT, location)
+        );
+        assert_eq!(headers["x-frame-options"], "DENY", "a redirect still carries the build's headers");
+    }
+}
+
+#[tokio::test]
 async fn answers_missing_pages_with_the_builds_404() {
     let dir = data();
     let (status, _, body) = get(&dir, "GET", "shop.weft.test", "/nope").await;
