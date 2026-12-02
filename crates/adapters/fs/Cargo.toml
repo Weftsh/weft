@@ -1,0 +1,21 @@
+[package]
+name = "weft-adapter-fs"
+description = "ObjectStore on local disk: what a server uses when no bucket is connected. Atomic, fsynced writes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+weft-domain.workspace = true
+weft-ports.workspace = true
+
+[dev-dependencies]
+weft-testkit.workspace = true
+
+[lints]
+workspace = true

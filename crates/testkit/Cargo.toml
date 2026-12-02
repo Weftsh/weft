@@ -1,0 +1,18 @@
+[package]
+name = "weft-testkit"
+description = "Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on and temporary directories"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+weft-domain.workspace = true
+weft-ports.workspace = true
+
+[lints]
+workspace = true

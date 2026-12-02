@@ -242,11 +242,45 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "weft-adapter-fakes"
+version = "0.0.0"
+dependencies = [
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
+name = "weft-adapter-fs"
+version = "0.0.0"
+dependencies = [
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-domain"
 version = "0.0.0"
 dependencies = [
  "proptest",
  "thiserror",
+]
+
+[[package]]
+name = "weft-ports"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "weft-domain",
+]
+
+[[package]]
+name = "weft-testkit"
+version = "0.0.0"
+dependencies = [
+ "weft-domain",
+ "weft-ports",
 ]
 
 [[package]]

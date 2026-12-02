@@ -8,6 +8,8 @@ pub mod hostname;
 pub mod ids;
 pub mod lifecycle;
 pub mod names;
+pub mod storage;
+pub mod time;
 
 #[cfg(test)]
 mod lifecycle_conformance;
@@ -17,3 +19,5 @@ pub use hostname::{PreviewLabel, preview_host, production_host};
 pub use ids::{InvalidId, ProjectId, RevisionId, ServerId, TeamId};
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use names::{BranchLabel, NameError, ProjectSlug};
+pub use storage::{BucketArea, KeyError, ObjectKey};
+pub use time::Timestamp;

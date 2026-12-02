@@ -2,6 +2,10 @@
 resolver = "3"
 members = [
   "crates/domain",
+  "crates/ports",
+  "crates/adapters/fakes",
+  "crates/adapters/fs",
+  "crates/testkit",
   "xtask",
 ]
 
@@ -15,7 +19,11 @@ publish = false
 
 [workspace.dependencies]
 # Internal crates. Every dependency between them must also be allowed by architecture.json.
+weft-adapter-fakes = { path = "crates/adapters/fakes" }
+weft-adapter-fs = { path = "crates/adapters/fs" }
 weft-domain = { path = "crates/domain" }
+weft-ports = { path = "crates/ports" }
+weft-testkit = { path = "crates/testkit" }
 
 # External crates. Versions live here so every crate builds against the same ones.
 proptest = { version = "1", default-features = false, features = ["std"] }

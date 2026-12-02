@@ -67,7 +67,11 @@ down gets paid for again.
 <!-- weft:crates:start -->
 | Crate | Layer | What it is | Depends on |
 | --- | --- | --- | --- |
+| `crates/adapters/fakes` (`weft-adapter-fakes`) | adapter | In-memory fakes for every port: what tests and local runs use in place of the outside world | `weft-domain`, `weft-ports` |
+| `crates/adapters/fs` (`weft-adapter-fs`) | adapter | ObjectStore on local disk: what a server uses when no bucket is connected. Atomic, fsynced writes | `weft-domain`, `weft-ports` |
 | `crates/domain` (`weft-domain`) | domain | Entities and state machines: names and preview hostnames, ids, the app lifecycle table and the production alias. No I/O, no async | nothing |
+| `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, ObjectStore, and one per capability as it arrives | `weft-domain` |
+| `crates/testkit` (`weft-testkit`) | testkit | Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on and temporary directories | `weft-domain`, `weft-ports` |
 | `xtask` (`xtask`) | tool | The gate runner: formatting, lints, architecture, file sizes, the crate map, tests, licences and TLA+ specs, the same locally and in CI | nothing |
 
 Generated from `cargo metadata` and `architecture.json` by `cargo xtask map --write`; a crate's line is the `description` in its `Cargo.toml`.
@@ -105,6 +109,7 @@ checking the code.
   check fails a UI-only or CLI-only action.
 - **Errors.** `thiserror` in libraries, `anyhow` only in bins. No `unwrap`, `expect`, `panic!`, `todo!`, or
   unchecked indexing outside tests: clippy denies them (`Cargo.toml` `[workspace.lints]`, `.unslop/clippy.toml`).
+  `weft-testkit` alone lifts them, because it is test code and a broken contract must fail loudly.
 - **No unsafe.** `unsafe_code` is forbidden workspace-wide; an exception needs a per-crate allow with a written
   safety note and the maintainer's agreement.
 - **Idempotent, observable jobs.** Every job has an idempotency key, a `tracing` span and a telemetry event.
@@ -166,7 +171,8 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 
 - **Test through the public interface**: a crate's `lib.rs` exports, an HTTP route, the CLI.
 - **No vendor in a test.** Use the fakes. Real S3, SSH and cloud APIs run only in the on-demand contract job.
-- **A new adapter passes the port's contract unchanged.** If the contract must change, it changes for every
+- **A new adapter passes the port's contract unchanged**: one line, `weft_testkit::object_store_contract!(make())`,
+  generates a `#[test]` per case. If the contract must change, it changes for every
   adapter in the same commit.
 - **A bug fix starts with a test that fails for the bug's reason.**
 - **Name a test for what the thing does**, in plain words: `refuses_a_preview_for_someone_outside_the_org`.

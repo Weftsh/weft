@@ -73,6 +73,10 @@
   ],
   "crates": {
     "weft-domain": "domain",
+    "weft-ports": "ports",
+    "weft-adapter-fakes": "adapter",
+    "weft-adapter-fs": "adapter",
+    "weft-testkit": "testkit",
     "xtask": "tool"
   }
 }
