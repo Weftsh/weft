@@ -31,18 +31,29 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
+/// The base64 blob of the public half of the `n`th key.
+fn public_blob(n: u64) -> String {
+    let mut key = [0u8; 32];
+    key[..8].copy_from_slice(&n.to_be_bytes());
+    let mut blob = Vec::new();
+    blob.extend_from_slice(&11u32.to_be_bytes());
+    blob.extend_from_slice(b"ssh-ed25519");
+    blob.extend_from_slice(&32u32.to_be_bytes());
+    blob.extend_from_slice(&key);
+    base64(&blob)
+}
+
+/// The base64 blob of the public half that goes with a private key `TestSshKeys` made, as a server holding
+/// that public half in `authorized_keys` would match it.
+pub(crate) fn public_of(private: &str) -> Option<String> {
+    private.strip_prefix("test-private-key-")?.parse().ok().map(public_blob)
+}
+
 impl SshKeys for TestSshKeys {
     fn generate(&self, comment: &str) -> SshKeyPair {
         let n = self.next.fetch_add(1, Ordering::Relaxed);
-        let mut key = [0u8; 32];
-        key[..8].copy_from_slice(&n.to_be_bytes());
-        let mut blob = Vec::new();
-        blob.extend_from_slice(&11u32.to_be_bytes());
-        blob.extend_from_slice(b"ssh-ed25519");
-        blob.extend_from_slice(&32u32.to_be_bytes());
-        blob.extend_from_slice(&key);
         SshKeyPair {
-            public: format!("ssh-ed25519 {} {comment}", base64(&blob)),
+            public: format!("ssh-ed25519 {} {comment}", public_blob(n)),
             private: format!("test-private-key-{n}"),
         }
     }

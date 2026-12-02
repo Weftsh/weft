@@ -58,6 +58,11 @@ async fn start_control_plane(world: &mut Weft, sign_in: bool) {
     let vercel = std::sync::Arc::new(weft_adapter_fakes::FakeHost::default());
     world.vercel = Some(std::sync::Arc::clone(&vercel));
     state = state.with_importer(vercel);
+    // Keys the in-memory servers can check, so a scenario can add Weft's key to one.
+    state.ssh_keys = std::sync::Arc::new(weft_adapter_fakes::TestSshKeys::default());
+    let ssh = weft_adapter_fakes::FakeServers::default();
+    world.ssh = Some(ssh.clone());
+    state = state.with_shell(ssh);
     if sign_in {
         let github = std::sync::Arc::new(weft_adapter_fakes::FakeGitHub::default());
         world.github = Some(std::sync::Arc::clone(&github));

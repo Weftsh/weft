@@ -37,5 +37,6 @@ pub use preview::{
     PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,
 };
 pub use projects::{
-    ConnectServer, CreateProject, InstallScript, ProjectView, ServerConnected, ServerView, UpdateProject,
+    ConnectServer, CreateProject, InstallScript, ProjectView, ServerConnected, ServerInstalled, ServerView,
+    UpdateProject,
 };

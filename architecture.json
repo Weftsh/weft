@@ -117,6 +117,7 @@
     "weft-adapter-git": "adapter",
     "weft-adapter-postgres": "adapter",
     "weft-adapter-process": "adapter",
+    "weft-adapter-ssh": "adapter",
     "weft-adapter-system": "adapter",
     "weft-adapter-vercel": "adapter",
     "weft-testkit": "testkit",

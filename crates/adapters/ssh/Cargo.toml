@@ -1,0 +1,23 @@
+[package]
+name = "weft-adapter-ssh"
+description = "RemoteShell over SSH (russh): runs commands and the install script on a server with its own key, and trusts the host key it first saw"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+russh.workspace = true
+tokio.workspace = true
+weft-ports.workspace = true
+
+[dev-dependencies]
+weft-domain.workspace = true
+weft-testkit.workspace = true
+
+[lints]
+workspace = true

@@ -13,6 +13,7 @@ mod domains;
 mod env;
 mod frameworks;
 mod import;
+mod install;
 mod logs;
 mod preview_sign_in;
 pub(crate) mod projects;

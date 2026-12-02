@@ -1,6 +1,8 @@
 //! The script that installs Weft on a connected server (decision 0016), as text, so what it does is tested
 //! and the same for every server. It runs as root, on Ubuntu or Debian, and it is fed on standard input:
-//! the agent's token is inside it, never on a command line where `ps` would show it.
+//! the agent's token is inside it, never on a command line where `ps` would show it. Its body is one function,
+//! called with standard input closed, so bash has read all of it before any of it runs, and nothing it runs
+//! (apt, dpkg) can swallow the rest of it.
 
 use weft_domain::ServerId;
 
@@ -28,6 +30,7 @@ fn plain(value: &str) -> bool {
 const SCRIPT: &str = r#"#!/bin/bash
 # Installs Weft's agent and router on this server (decision 0016). Runs as root, on Ubuntu or Debian.
 set -euo pipefail
+install_weft() {
 case "$(uname -m)" in
   x86_64|amd64) target=x86_64-unknown-linux-musl ;;
   aarch64|arm64) target=aarch64-unknown-linux-musl ;;
@@ -93,6 +96,8 @@ WEFT_UNIT
 systemctl daemon-reload
 systemctl enable --now weft-agent weft-router
 echo "Weft is installed: this server's agent calls {control_plane} as {server}"
+}
+install_weft </dev/null
 "#;
 
 /// The install script for one server, or which setting it could not carry safely.
@@ -157,6 +162,16 @@ mod tests {
             line, "WEFT_AGENT_TOKEN=a-token-of-at-least-thirty-two-chars",
             "only inside the quoted heredoc"
         );
+    }
+
+    #[test]
+    fn is_read_whole_before_any_of_it_runs() {
+        let server = ServerId::parse("srv_abc").unwrap();
+        let script = install_script(&settings(&server, "a-token-of-at-least-thirty-two-chars")).unwrap();
+        let lines: Vec<&str> = script.lines().collect();
+        let opens = lines.iter().position(|l| *l == "install_weft() {").unwrap();
+        assert!(lines[..opens].iter().all(|l| l.starts_with('#') || l.starts_with("set ")), "{script}");
+        assert_eq!(lines[lines.len() - 2..], ["}", "install_weft </dev/null"]);
     }
 
     #[test]

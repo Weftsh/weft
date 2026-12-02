@@ -1,0 +1,104 @@
+//! `install.feature`: `weft servers install` against the real control plane, with the server in memory.
+
+use cucumber::{given, then, when};
+
+use crate::world::Weft;
+
+const UBUNTU: &str = "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n";
+const CENTOS: &str = "PRETTY_NAME=\"CentOS Linux 7 (Core)\"\nVERSION_ID=\"7\"\nID=centos\n";
+
+/// The public key the scenario's `weft servers connect` printed.
+fn printed_key(world: &Weft) -> String {
+    world
+        .history
+        .iter()
+        .filter(|(command, _)| command.contains("servers connect"))
+        .find_map(|(_, outcome)| {
+            let start = outcome.stdout.find("ssh-ed25519 ")?;
+            Some(outcome.stdout.get(start..)?.split_whitespace().take(3).collect::<Vec<_>>().join(" "))
+        })
+        .expect("no `weft servers connect` printed a key")
+}
+
+/// A server at `host` with `os_release`, answering the facts as a fresh one would and the script with
+/// what the real one prints last.
+fn add_server(world: &mut Weft, host: &str, os_release: &'static str, root: &'static str) {
+    let servers = world.ssh.as_ref().expect("the control plane is not running");
+    servers.add(host, move |command, _stdin| {
+        if command == weft_application::FACTS_COMMAND {
+            let facts = format!(
+                "x86_64\n--- os-release\n{os_release}--- weft\nsystemd=yes\nroot={root}\n\
+                 MemTotal:        4014340 kB\n"
+            );
+            (0, facts.into_bytes(), Vec::new())
+        } else {
+            (0, b"Weft is installed\n".to_vec(), Vec::new())
+        }
+    });
+}
+
+fn system(name: &str) -> &'static str {
+    match name {
+        "Ubuntu 24.04" => UBUNTU,
+        "CentOS 7" => CENTOS,
+        other => panic!("no system called {other} in these scenarios"),
+    }
+}
+
+#[given(regex = r"^the server at (\S+) runs (Ubuntu 24\.04|CentOS 7)$")]
+fn server_runs(world: &mut Weft, host: String, name: String) {
+    add_server(world, &host, system(&name), "root");
+}
+
+#[given(regex = r"^the server at (\S+) runs (Ubuntu 24\.04|CentOS 7) and has Weft's key$")]
+fn server_runs_with_key(world: &mut Weft, host: String, name: String) {
+    let root = if name == "CentOS 7" { "no" } else { "root" };
+    add_server(world, &host, system(&name), root);
+    let key = printed_key(world);
+    world.ssh.as_ref().unwrap().authorize(&host, "deploy", &key);
+}
+
+#[given(regex = r"^the server at (\S+) runs Ubuntu 24\.04 and has Weft's key, and (\S+) may use sudo$")]
+fn server_with_sudo(world: &mut Weft, host: String, user: String) {
+    add_server(world, &host, UBUNTU, "sudo");
+    let key = printed_key(world);
+    world.ssh.as_ref().unwrap().authorize(&host, &user, &key);
+}
+
+#[when(regex = r"^the server at (\S+) presents another host key$")]
+fn server_rekeyed(world: &mut Weft, host: String) {
+    world.ssh.as_ref().unwrap().rekey(&host).expect("no such server");
+}
+
+/// The install scripts `host` was sent, with the command each ran under.
+fn scripts(world: &Weft, host: &str) -> Vec<(String, String)> {
+    world
+        .ssh
+        .as_ref()
+        .unwrap()
+        .ran()
+        .into_iter()
+        .filter(|ran| ran.host == host && ran.command != weft_application::FACTS_COMMAND)
+        .map(|ran| (ran.command, String::from_utf8_lossy(&ran.stdin).into_owned()))
+        .collect()
+}
+
+#[then(regex = r"^the server at (\S+) ran the install script as root, once$")]
+fn ran_as_root(world: &mut Weft, host: String) {
+    let scripts = scripts(world, &host);
+    assert_eq!(scripts.len(), 1, "{scripts:?}");
+    let (command, script) = &scripts[0];
+    assert_eq!(command, "bash -s 2>&1");
+    assert!(script.contains("WEFT_SERVER_ID=srv_1\n") && script.contains("systemctl enable --now"));
+}
+
+#[then(regex = r"^the server at (\S+) ran the install script with sudo$")]
+fn ran_with_sudo(world: &mut Weft, host: String) {
+    let commands: Vec<String> = scripts(world, &host).into_iter().map(|(command, _)| command).collect();
+    assert_eq!(commands, ["sudo -n bash -s 2>&1"]);
+}
+
+#[then(regex = r"^the server at (\S+) never ran the install script$")]
+fn never_ran(world: &mut Weft, host: String) {
+    assert!(scripts(world, &host).is_empty());
+}

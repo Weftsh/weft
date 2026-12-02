@@ -2,7 +2,7 @@
 
 use weft_contracts::{
     ApiError, DeploymentStatus, DeploymentView, EnvChanged, EnvList, EnvValues, ImportReport, LogLineView,
-    MemberList, ProjectView, ServerConnected, ServerView,
+    MemberList, ProjectView, ServerConnected, ServerInstalled, ServerView,
 };
 
 use crate::Done;
@@ -47,6 +47,7 @@ pub(crate) fn text(done: &Done) -> String {
         Done::ServerConnected(server) => connected(server),
         // Only the script, so it can be piped into a shell on the server.
         Done::InstallScript(install) => install.script.trim_end().to_owned(),
+        Done::Installed(installed) => installed_on(installed),
         Done::MemberRemoved(removed) if removed.removed => {
             format!("Removed {}: their tokens and sessions stop working now.", removed.login)
         }
@@ -116,6 +117,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Imported(report) => serde_json::to_string_pretty(report),
         Done::ServerConnected(server) => serde_json::to_string_pretty(server),
         Done::InstallScript(install) => serde_json::to_string_pretty(install),
+        Done::Installed(installed) => serde_json::to_string_pretty(installed),
         Done::MemberRemoved(removed) => serde_json::to_string_pretty(removed),
         Done::EnvList(_, list) => serde_json::to_string_pretty(list),
         Done::EnvChanged(_, changed) => serde_json::to_string_pretty(changed),
@@ -189,9 +191,21 @@ fn details(project: &ProjectView) -> String {
 fn connected(server: &ServerConnected) -> String {
     format!(
         "Connected {} ({}). Weft made it a key of its own; add the public half to the server:\n  {}\n\
-         Then install Weft on it, from this machine:\n  {}",
+         Then install Weft on it. Weft checks the server over SSH first, and installs nothing on one that \
+         cannot run it:\n  {}",
         server.id, server.ssh, server.add_key, server.install
     )
+}
+
+fn installed_on(installed: &ServerInstalled) -> String {
+    let mut lines = vec![format!(
+        "Installed Weft on {} ({}, {}). Its agent dials out to the control plane, and the server shows as \
+         online in `weft servers list` within seconds.",
+        installed.id, installed.system, installed.arch
+    )];
+    lines.extend(installed.warnings.iter().map(|w| format!("Warning: {w}")));
+    lines.extend(installed.log.lines().map(|line| format!("  | {line}")));
+    lines.join("\n")
 }
 
 fn imported(report: &ImportReport) -> String {

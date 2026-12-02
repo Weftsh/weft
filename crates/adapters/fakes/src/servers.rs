@@ -47,6 +47,13 @@ impl ServerStore for MemoryServers {
     async fn connection(&self, server: &ServerId) -> Result<Option<ServerConnection>, ServerStoreError> {
         Ok(lock(&self.1).get(server).cloned())
     }
+
+    async fn pin_host_key(&self, server: &ServerId, host_key: &str) -> Result<(), ServerStoreError> {
+        if let Some(connection) = lock(&self.1).get_mut(server) {
+            connection.host_key = Some(host_key.to_owned());
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

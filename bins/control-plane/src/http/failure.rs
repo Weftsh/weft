@@ -5,12 +5,12 @@ use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use weft_application::{
-    AccountError, BuildError, BypassError, ConnectError, DeployError, DomainsError, EnvVarError, LogsError,
-    ProjectError,
+    AccountError, BuildError, BypassError, ConnectError, DeployError, DomainsError, EnvVarError,
+    InstallError, LogsError, ProjectError,
 };
 use weft_contracts::{ApiError, ErrorCode};
 use weft_domain::AliasError;
-use weft_ports::JobQueueError;
+use weft_ports::{JobQueueError, RemoteError};
 
 #[derive(Debug)]
 pub(crate) struct Failure(ApiError);
@@ -33,6 +33,24 @@ impl From<ConnectError> for Failure {
             ConnectError::InvalidTarget(_) => ErrorCode::InvalidInput,
             ConnectError::NotFound(_) => ErrorCode::NotFound,
             ConnectError::Unavailable(_) => ErrorCode::Unavailable,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
+impl From<InstallError> for Failure {
+    fn from(error: InstallError) -> Self {
+        let code = match &error {
+            InstallError::Connect(inner) => return inner.clone().into(),
+            // The server is not ready for Weft: what to change on it is in the message.
+            InstallError::Unfit(_)
+            | InstallError::Remote(RemoteError::KeyRefused(_) | RemoteError::HostKeyChanged { .. }) => {
+                ErrorCode::Conflict
+            }
+            InstallError::Remote(_)
+            | InstallError::ScriptFailed { .. }
+            | InstallError::Unsafe(_)
+            | InstallError::KeyDoesNotOpen => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
     }

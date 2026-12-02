@@ -17,6 +17,8 @@ pub enum ServerStoreError {
 /// - `list` returns every server, sorted by id.
 /// - `connect` keeps a server connected over SSH but not installed yet (decision 0016); `connections`
 ///   lists them by id, and `connection` finds one.
+/// - `pin_host_key` keeps the key the server presented on its first SSH connection, which every later
+///   connection is held to. Pinning a server that was never connected does nothing.
 pub trait ServerStore: Send + Sync {
     fn seen(
         &self,
@@ -38,4 +40,10 @@ pub trait ServerStore: Send + Sync {
         &self,
         server: &ServerId,
     ) -> impl Future<Output = Result<Option<ServerConnection>, ServerStoreError>> + Send;
+
+    fn pin_host_key(
+        &self,
+        server: &ServerId,
+        host_key: &str,
+    ) -> impl Future<Output = Result<(), ServerStoreError>> + Send;
 }

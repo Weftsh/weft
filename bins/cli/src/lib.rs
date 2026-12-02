@@ -15,7 +15,7 @@ use weft_contracts::{
     AddDomain, AddMember, ApiError, BypassCreated, BypassList, BypassRevoked, ConnectServer, CreateBypass,
     CreateProject, DeploymentView, DomainList, DomainRemoved, DomainView, EnvChanged, EnvList, EnvValues,
     ErrorCode, ImportReport, ImportVercel, InstallScript, LogView, MemberAdded, MemberList, MemberRemoved,
-    ProjectView, ServerConnected, ServerView, SetEnv, StartDeploy, UpdateProject, WhoAmI,
+    ProjectView, ServerConnected, ServerInstalled, ServerView, SetEnv, StartDeploy, UpdateProject, WhoAmI,
 };
 
 pub use args::{
@@ -121,6 +121,7 @@ pub(crate) enum Done {
     Imported(ImportReport),
     ServerConnected(ServerConnected),
     InstallScript(InstallScript),
+    Installed(ServerInstalled),
 }
 
 /// `weft import vercel`: the Vercel token from `VERCEL_TOKEN`, or read from the input, never from the
@@ -263,6 +264,9 @@ fn execute(
         Command::Servers(ServersCommand::InstallScript { id }) => {
             client.get(&format!("/v1/servers/{}/install-script", segment(&id))).map(Done::InstallScript)
         }
+        Command::Servers(ServersCommand::Install { id }) => client
+            .post(&format!("/v1/servers/{}/install", segment(&id)), &serde_json::json!({}))
+            .map(Done::Installed),
         Command::Mcp => Err(ApiError::new(ErrorCode::Internal, "`weft mcp` is served by run")),
         Command::Rollback { project } => client
             .post(&format!("/v1/projects/{}/rollback", segment(&project)), &serde_json::json!({}))

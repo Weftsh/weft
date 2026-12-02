@@ -10,14 +10,14 @@ fn unavailable(error: impl std::fmt::Display) -> ServerStoreError {
 /// The columns a connection is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! connection_columns {
     () => {
-        "id, host, ssh_user, port, public_key, sealed_key, created_at"
+        "id, host, ssh_user, port, public_key, sealed_key, host_key, created_at"
     };
 }
 
-type ConnectionRow = (String, String, String, i32, String, Vec<u8>, i64);
+type ConnectionRow = (String, String, String, i32, String, Vec<u8>, Option<String>, i64);
 
 fn connection(
-    (id, host, user, port, public_key, sealed_key, created_at): ConnectionRow,
+    (id, host, user, port, public_key, sealed_key, host_key, created_at): ConnectionRow,
 ) -> Result<ServerConnection, ServerStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("server_connections", e));
     Ok(ServerConnection {
@@ -25,6 +25,7 @@ fn connection(
         target: SshTarget::parse(&host, Some(&user), Some(&port.to_string())).map_err(|e| bad(&e))?,
         public_key,
         sealed_key,
+        host_key,
         created_at: timestamp(created_at),
     })
 }
@@ -71,7 +72,7 @@ impl ServerStore for PgStores {
         sqlx::query(concat!(
             "INSERT INTO server_connections (",
             connection_columns!(),
-            ") VALUES ($1, $2, $3, $4, $5, $6, $7)"
+            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"
         ))
         .bind(connection.id.as_str())
         .bind(&connection.target.host)
@@ -79,6 +80,7 @@ impl ServerStore for PgStores {
         .bind(i32::from(connection.target.port))
         .bind(&connection.public_key)
         .bind(&connection.sealed_key)
+        .bind(&connection.host_key)
         .bind(millis(connection.created_at))
         .execute(&self.pool)
         .await
@@ -106,5 +108,15 @@ impl ServerStore for PgStores {
         .await
         .map_err(unavailable)?;
         row.map(connection).transpose()
+    }
+
+    async fn pin_host_key(&self, server: &ServerId, host_key: &str) -> Result<(), ServerStoreError> {
+        sqlx::query("UPDATE server_connections SET host_key = $2 WHERE id = $1")
+            .bind(server.as_str())
+            .bind(host_key)
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
     }
 }

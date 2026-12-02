@@ -55,6 +55,7 @@ impl<S: ServerStore, K: SshKeys + ?Sized, X: Sealer + ?Sized, I: Ids + ?Sized, C
             target,
             public_key: pair.public,
             sealed_key,
+            host_key: None,
             created_at: self.clock.now(),
         };
         self.store.connect(connection.clone()).await?;

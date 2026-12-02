@@ -16,6 +16,7 @@ pub mod not_run_yet;
 pub mod processes;
 pub mod projects;
 pub mod server_build;
+pub mod server_install;
 pub mod servers;
 pub mod storage_check;
 
@@ -37,5 +38,6 @@ pub use processes::{
 };
 pub use projects::{NewProject, ProjectError, Projects};
 pub use server_build::{BuildOutcome, BuildRequest, BuildTools, run_build};
+pub use server_install::{FACTS_COMMAND, Install, InstallError, Installed, Release, read_facts};
 pub use servers::Servers;
 pub use storage_check::{StorageCheckError, check_storage};

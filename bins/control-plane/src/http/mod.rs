@@ -48,6 +48,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/domains/{domain}", axum::routing::delete(domains::remove::<S>))
         .route("/v1/servers", get(servers::list::<S>).post(servers::connect::<S>))
         .route("/v1/servers/{id}/install-script", get(servers::install_script_of::<S>))
+        .route("/v1/servers/{id}/install", post(servers::install::<S>))
         .route("/v1/me", get(members::whoami))
         .route("/v1/import/vercel", post(import::vercel::<S>))
         .route("/v1/members", post(members::add::<S>).get(members::list::<S>))

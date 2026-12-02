@@ -1,0 +1,127 @@
+use weft_adapter_fakes::{FakeServers, ManualClock, MemoryServers, SequentialIds, TestSealer, TestSshKeys};
+use weft_domain::{Arch, ServerConnection};
+use weft_ports::ServerStore;
+use weft_testkit::block_on;
+
+use super::*;
+use crate::connect::Connect;
+
+const UBUNTU: &str = "x86_64\n--- os-release\nPRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n\
+--- weft\nsystemd=yes\nroot=root\nMemTotal:        2014340 kB\n";
+
+const RELEASE: Release<'static> = Release {
+    control_plane: "https://cp.example.com",
+    agent_token: "an-agent-token-of-at-least-thirty-two-chars",
+    releases: "https://github.com/weftsh/weft/releases/download",
+    version: "0.1.0",
+};
+
+struct World {
+    store: MemoryServers,
+    sealer: TestSealer,
+    servers: FakeServers,
+    connection: ServerConnection,
+}
+
+/// A server connected as `deploy@203.0.113.10` whose key was added, answering the facts with `facts` and
+/// the script with `script`.
+fn world(facts: &'static str, script: (u32, &'static str)) -> World {
+    let (store, keys, sealer) = (MemoryServers::default(), TestSshKeys::default(), TestSealer::default());
+    let (ids, clock) = (SequentialIds::default(), ManualClock::at(5));
+    let connect = Connect { store: &store, keys: &keys, sealer: &sealer, ids: &ids, clock: &clock };
+    let connection = block_on(connect.connect("203.0.113.10", Some("deploy"), None)).unwrap();
+    let servers = FakeServers::default();
+    servers.add("203.0.113.10", move |command, _stdin| {
+        if command == FACTS_COMMAND {
+            (0, facts.as_bytes().to_vec(), Vec::new())
+        } else {
+            (script.0, script.1.as_bytes().to_vec(), Vec::new())
+        }
+    });
+    servers.authorize("203.0.113.10", "deploy", &connection.public_key);
+    World { store, sealer, servers, connection }
+}
+
+fn install(world: &World) -> Result<Installed, InstallError> {
+    let install = Install { store: &world.store, sealer: &world.sealer, shell: &world.servers };
+    block_on(install.install(world.connection.id.as_str(), &RELEASE))
+}
+
+fn commands(world: &World) -> Vec<String> {
+    world.servers.ran().into_iter().map(|r| r.command).collect()
+}
+
+#[test]
+fn reads_what_a_server_says_about_itself() {
+    let facts = read_facts(UBUNTU);
+    assert_eq!(facts.machine, "x86_64");
+    assert!(facts.os_release.contains("ID=ubuntu") && !facts.os_release.contains("systemd"));
+    assert!(facts.systemd);
+    assert_eq!((facts.root, facts.memory_kib), (RootAccess::Root, Some(2_014_340)));
+    let bare = read_facts("armv7l\n--- os-release\n--- weft\nsystemd=no\nroot=no\n");
+    assert_eq!((bare.root, bare.systemd, bare.memory_kib), (RootAccess::No, false, None));
+}
+
+#[test]
+fn checks_the_server_then_runs_the_script_as_root_and_pins_its_key() {
+    let world = world(UBUNTU, (0, "Weft is installed"));
+    let installed = install(&world).unwrap();
+    assert_eq!((installed.check.arch, installed.check.system.as_str()), (Arch::X86_64, "Ubuntu 24.04.1 LTS"));
+    assert_eq!(installed.log, "Weft is installed");
+    assert_eq!(commands(&world), [FACTS_COMMAND, "bash -s 2>&1"]);
+    let script = String::from_utf8(world.servers.ran()[1].stdin.clone()).unwrap();
+    assert!(script.contains(&format!("WEFT_SERVER_ID={}\n", world.connection.id)));
+    let pinned = block_on(world.store.connection(&world.connection.id)).unwrap().unwrap();
+    assert!(pinned.host_key.is_some_and(|key| key.starts_with("ssh-ed25519 ")));
+}
+
+#[test]
+fn becomes_root_with_sudo_when_the_user_is_not() {
+    let world = world(
+        "aarch64\n--- os-release\nPRETTY_NAME=\"Debian GNU/Linux 12\"\nVERSION_ID=\"12\"\nID=debian\n--- weft\n\
+         systemd=yes\nroot=sudo\n",
+        (0, "done"),
+    );
+    install(&world).unwrap();
+    assert_eq!(commands(&world)[1], "sudo -n bash -s 2>&1");
+}
+
+#[test]
+fn installs_nothing_on_a_server_that_cannot_run_weft() {
+    let world = world(
+        "x86_64\n--- os-release\nPRETTY_NAME=\"CentOS Linux 7\"\nVERSION_ID=\"7\"\nID=centos\n--- weft\n\
+         systemd=yes\nroot=no\n",
+        (0, "done"),
+    );
+    let Err(InstallError::Unfit(problems)) = install(&world) else { panic!("installed on CentOS") };
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert_eq!(commands(&world), [FACTS_COMMAND]);
+}
+
+#[test]
+fn refuses_a_server_whose_key_changed_since_it_was_first_seen() {
+    let world = world(UBUNTU, (0, "done"));
+    install(&world).unwrap();
+    world.servers.rekey("203.0.113.10");
+    let refused = install(&world);
+    assert!(matches!(refused, Err(InstallError::Remote(RemoteError::HostKeyChanged { .. }))), "{refused:?}");
+    assert_eq!(commands(&world).len(), 2, "nothing more ran");
+}
+
+#[test]
+fn says_what_the_script_said_when_it_stops() {
+    let world = world(UBUNTU, (22, "curl: (22) The requested URL returned error: 404"));
+    let Err(InstallError::ScriptFailed { status, log }) = install(&world) else { panic!("it stopped") };
+    assert_eq!(status, Some(22));
+    assert!(log.contains("404"));
+}
+
+#[test]
+fn says_when_the_key_was_never_added() {
+    let world = world(UBUNTU, (0, "done"));
+    let fresh = FakeServers::default();
+    fresh.add("203.0.113.10", |_, _| (0, Vec::new(), Vec::new()));
+    let install = Install { store: &world.store, sealer: &world.sealer, shell: &fresh };
+    let refused = block_on(install.install(world.connection.id.as_str(), &RELEASE));
+    assert!(matches!(refused, Err(InstallError::Remote(RemoteError::KeyRefused(_)))), "{refused:?}");
+}

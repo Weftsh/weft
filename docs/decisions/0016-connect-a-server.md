@@ -14,19 +14,27 @@ connects out to us"). How is a server connected, and what is checked before anyt
 - **`weft servers connect <host> [--user] [--port]`** records the server and makes it a key of its own: an
   Ed25519 key pair whose private half is sealed at rest under `WEFT_SECRET_KEY` and never shown. The answer is
   the public key and the one line that adds it to the server's `authorized_keys`.
-- **`weft servers install-script <id>`** prints that server's install script, to pipe into a root shell on it
-  (`weft servers install-script srv_… | ssh root@host bash`); `weft servers connect` prints that line. The
-  agent it starts dials out, and the server shows as online; until then it is listed as `not installed`.
-- **`weft servers install <id>`** (next) does the same over SSH itself, with the server's key: it runs the
-  check below first, then the script.
+- **`weft servers install <id>`** connects over SSH with that key (the `RemoteShell` port; russh in
+  `weft-adapter-ssh`), asks the server what it is with one read-only command (`FACTS_COMMAND`: `uname -m`,
+  `/etc/os-release`, systemd, root or `sudo -n`, memory), runs the check below, and only on a server that
+  passes runs the install script, as root or through `sudo -n`. The agent it starts dials out, and the server
+  shows as online; until then it is listed as `not installed`. `weft servers connect` prints this command.
+- **The server's own key is trusted on first use and held to after.** The key it presents on the first
+  connection that runs is kept with the server (`ServerStore::pin_host_key`); any later connection to a
+  server presenting another is refused before Weft signs in or sends anything, with both keys named. A
+  reinstalled server is connected again, which makes it a new key and a new id.
+- **`weft servers install-script <id>`** prints the same script, for an install by hand
+  (`weft servers install-script srv_… | ssh root@host bash`).
 - **The check comes first, and says exactly what to fix** (`weft_domain::check_server`): the processor
   (x86-64 or arm64), the system (provisionally Ubuntu 22.04 or later and Debian 12 or later, the PRD's "first"),
   systemd, and root or passwordless sudo. Less than 1 GiB of memory is a warning, not a refusal.
 - **The install script is generated, not hand-written per server** (`weft_application::install_script`), and
-  tested as text: it installs the agent and router binaries for the processor, a `weft` system user, the
-  agent's settings in `/etc/weft/agent.env` (readable by root only), and two systemd services. The router
-  listens on port 80 without running as root. Secrets reach the server inside the script on SSH's standard
-  input, never on a command line, where `ps` would show them.
+  tested as text. Its body is one function called with standard input closed, so bash reads all of it before
+  any of it runs, and nothing it runs (apt, dpkg) can read the rest of the script piped to it. It installs the
+  agent and router binaries for the processor, a `weft` system user, the agent's settings in
+  `/etc/weft/agent.env` (readable by root only), and two systemd services. The router listens on port 80
+  without running as root. Secrets reach the server inside the script on SSH's standard input, never on a
+  command line, where `ps` would show them.
 - **Binaries come from a release** (`WEFT_RELEASES_URL`, GitHub releases by default; `WEFT_RELEASE_VERSION`,
   the control plane's own version by default): static musl builds for x86-64 and arm64, made by
   `.github/workflows/release.yml`, a workflow started by hand (`workflow_dispatch`), as the CI budget asks of

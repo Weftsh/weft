@@ -8,20 +8,22 @@ use weft_adapter_fakes::{
     MemoryProjects, MemoryServers,
 };
 use weft_adapter_postgres::PgStores;
+use weft_adapter_ssh::SshShell;
 use weft_application::{
-    Accounts, BuildPolicy, Builds, Bypass, Connect, Deployments, Domains as CustomDomains, EnvVars, Logs,
-    Projects, Servers,
+    Accounts, BuildPolicy, Builds, Bypass, Connect, Deployments, Domains as CustomDomains, EnvVars, Install,
+    Logs, Projects, Servers,
 };
 use weft_contracts::Domains;
 use weft_domain::TeamId;
 use weft_ports::{
     AccountStore, BypassStore, Clock, DeploymentStore, DomainStore, EnvStore, GitHubSignIn, Ids, Importer,
-    JobQueue, LogStore, MessageAuth, ProjectStore, Sealer, ServerStore, Signer, SshKeys, Tokens,
+    JobQueue, LogStore, MessageAuth, ProjectStore, RemoteShell, Sealer, ServerStore, Signer, SshKeys, Tokens,
 };
 
 use crate::config::Config;
 use crate::github::SignInWithGitHub;
 use crate::importer::ImportFrom;
+use crate::shell::Shell;
 
 /// The branch whose ready builds go live. One per project, configurable once projects carry settings.
 pub const PRODUCTION_BRANCH: &str = "main";
@@ -109,6 +111,8 @@ pub struct AppState<S: Stores> {
     pub importer: Option<Arc<dyn ImportFrom>>,
     /// Makes each connected server a key of its own (decision 0016).
     pub ssh_keys: Arc<dyn SshKeys>,
+    /// Runs commands on connected servers over SSH, to install Weft on them.
+    pub shell: Shell,
     /// Where servers download the agent and router, and which release.
     pub releases_url: String,
     pub release_version: String,
@@ -152,6 +156,7 @@ impl<S: Stores> AppState<S> {
             signer: Arc::new(Ed25519Signer::ephemeral()),
             importer: None,
             ssh_keys: Arc::new(Ed25519SshKeys),
+            shell: Shell(Arc::new(SshShell)),
             releases_url: config.releases_url.clone(),
             release_version: config.release_version.clone(),
             public_url: config.public_url.clone(),
@@ -193,6 +198,13 @@ impl<S: Stores> AppState<S> {
     #[must_use]
     pub fn with_importer(mut self, importer: impl Importer + 'static) -> Self {
         self.importer = Some(Arc::new(importer));
+        self
+    }
+
+    /// Reaches servers over SSH through `shell` instead of SSH itself.
+    #[must_use]
+    pub fn with_shell(mut self, shell: impl RemoteShell + 'static) -> Self {
+        self.shell = Shell(Arc::new(shell));
         self
     }
 
@@ -240,6 +252,10 @@ impl<S: Stores> AppState<S> {
         }
     }
 
+    pub fn install(&self) -> Install<'_, S::Servers, dyn Sealer, Shell> {
+        Install { store: &self.servers, sealer: &*self.sealer, shell: &self.shell }
+    }
+
     pub fn servers(&self) -> Servers<'_, S::Servers, dyn Clock> {
         Servers { store: &self.servers, clock: &*self.clock }
     }
@@ -275,6 +291,7 @@ impl<S: Stores> Clone for AppState<S> {
             signer: Arc::clone(&self.signer),
             importer: self.importer.clone(),
             ssh_keys: Arc::clone(&self.ssh_keys),
+            shell: self.shell.clone(),
             releases_url: self.releases_url.clone(),
             release_version: self.release_version.clone(),
             public_url: self.public_url.clone(),

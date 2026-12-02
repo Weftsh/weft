@@ -59,6 +59,8 @@ pub struct ServerConnection {
     pub public_key: String,
     /// The private half, sealed: it never leaves the control plane in the clear.
     pub sealed_key: Vec<u8>,
+    /// The server's own key as Weft first saw it (`ssh-ed25519 AAAA…`), held to on every connection after.
+    pub host_key: Option<String>,
     pub created_at: Timestamp,
 }
 
@@ -78,6 +80,17 @@ impl Arch {
     }
 }
 
+/// How the connecting user becomes root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RootAccess {
+    /// It is root.
+    Root,
+    /// Through `sudo` with no password.
+    Sudo,
+    /// Not at all, without a password nobody can type.
+    No,
+}
+
 /// What a server said about itself before anything was installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerFacts {
@@ -86,8 +99,7 @@ pub struct ServerFacts {
     /// `/etc/os-release`.
     pub os_release: String,
     pub systemd: bool,
-    /// Root, or passwordless sudo.
-    pub can_be_root: bool,
+    pub root: RootAccess,
     pub memory_kib: Option<u64>,
 }
 
@@ -142,7 +154,7 @@ pub fn check_server(facts: &ServerFacts) -> Result<ServerCheck, Vec<String>> {
     if !facts.systemd {
         problems.push("systemd is not running: Weft's agent and router run as systemd services".to_owned());
     }
-    if !facts.can_be_root {
+    if facts.root == RootAccess::No {
         problems.push(
             "the user is not root and cannot use sudo without a password: connect as root, or allow it with a line \
              such as `deploy ALL=(ALL) NOPASSWD:ALL` in /etc/sudoers.d/weft"
@@ -168,7 +180,7 @@ mod tests {
             machine: machine.to_owned(),
             os_release: os_release.to_owned(),
             systemd: true,
-            can_be_root: true,
+            root: RootAccess::Root,
             memory_kib: Some(2 * 1024 * 1024),
         }
     }
@@ -214,7 +226,7 @@ mod tests {
         let old = "PRETTY_NAME=\"Ubuntu 20.04.6 LTS\"\nVERSION_ID=\"20.04\"\nID=ubuntu\n";
         let mut bad = facts("armv7l", old);
         bad.systemd = false;
-        bad.can_be_root = false;
+        bad.root = RootAccess::No;
         let problems = check_server(&bad).unwrap_err();
         assert_eq!(problems.len(), 4, "{problems:?}");
         assert!(problems[1].contains("Ubuntu 20.04.6 LTS") && problems[1].contains("22.04 or later"));

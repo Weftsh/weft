@@ -1,11 +1,11 @@
-//! `servers.list`, `servers.connect` and `servers.install_script` (decision 0016).
+//! `servers.list`, `servers.connect`, `servers.install_script` and `servers.install` (decision 0016).
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use weft_application::{InstallSettings, install_script};
-use weft_contracts::{ConnectServer, ErrorCode, InstallScript, ServerConnected, ServerView};
+use weft_application::{InstallSettings, Release, install_script};
+use weft_contracts::{ConnectServer, ErrorCode, InstallScript, ServerConnected, ServerInstalled, ServerView};
 use weft_domain::Connection;
 use weft_ports::ServerStore;
 
@@ -63,7 +63,7 @@ pub(super) async fn connect<S: Stores>(
     } else {
         format!("ssh -p {} {}@{}", target.port, target.user, target.host)
     };
-    let sudo = if target.user == "root" { "bash" } else { "sudo bash" };
+
     Ok((
         StatusCode::CREATED,
         Json(ServerConnected {
@@ -74,9 +74,25 @@ pub(super) async fn connect<S: Stores>(
                 connection.public_key
             ),
             public_key: connection.public_key.clone(),
-            install: format!("weft servers install-script {} | {ssh} {sudo}", connection.id),
+            install: format!("weft servers install {}", connection.id),
         }),
     ))
+}
+
+/// What every server's install is given: where its agent calls, with which token, and what to download.
+fn release<S: Stores>(state: &AppState<S>) -> Result<Release<'_>, Failure> {
+    let agent_token = state.agent_token.as_deref().ok_or_else(|| {
+        Failure::new(
+            ErrorCode::Unavailable,
+            "agents are off on this control plane: its operator sets WEFT_AGENT_TOKEN",
+        )
+    })?;
+    Ok(Release {
+        control_plane: &state.public_url,
+        agent_token,
+        releases: &state.releases_url,
+        version: &state.release_version,
+    })
 }
 
 pub(super) async fn install_script_of<S: Stores>(
@@ -84,20 +100,30 @@ pub(super) async fn install_script_of<S: Stores>(
     Path(id): Path<String>,
 ) -> Result<Json<InstallScript>, Failure> {
     let connection = state.connect().connection(&id).await?;
-    let agent_token = state.agent_token.as_deref().ok_or_else(|| {
-        Failure::new(
-            ErrorCode::Unavailable,
-            "agents are off on this control plane: its operator sets WEFT_AGENT_TOKEN",
-        )
-    })?;
+    let release = release(&state)?;
     let settings = InstallSettings {
         server: &connection.id,
-        control_plane: &state.public_url,
-        agent_token,
-        releases: &state.releases_url,
-        version: &state.release_version,
+        control_plane: release.control_plane,
+        agent_token: release.agent_token,
+        releases: release.releases,
+        version: release.version,
     };
     let script =
         install_script(&settings).map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
     Ok(Json(InstallScript { id: connection.id.to_string(), script }))
+}
+
+/// Installs Weft on the server over SSH: checks it first, and installs nothing on a server that cannot run it.
+pub(super) async fn install<S: Stores>(
+    State(state): State<AppState<S>>,
+    Path(id): Path<String>,
+) -> Result<Json<ServerInstalled>, Failure> {
+    let installed = state.install().install(&id, &release(&state)?).await?;
+    Ok(Json(ServerInstalled {
+        id: installed.server.to_string(),
+        system: installed.check.system,
+        arch: installed.check.arch.as_str().to_owned(),
+        warnings: installed.check.warnings,
+        log: installed.log,
+    }))
 }

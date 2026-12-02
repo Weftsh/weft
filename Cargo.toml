@@ -16,6 +16,7 @@ members = [
   "crates/adapters/git",
   "crates/adapters/postgres",
   "crates/adapters/process",
+  "crates/adapters/ssh",
   "crates/adapters/system",
   "crates/adapters/vercel",
   "crates/testkit",
@@ -44,6 +45,7 @@ weft-adapter-fs = { path = "crates/adapters/fs" }
 weft-adapter-git = { path = "crates/adapters/git" }
 weft-adapter-postgres = { path = "crates/adapters/postgres" }
 weft-adapter-process = { path = "crates/adapters/process" }
+weft-adapter-ssh = { path = "crates/adapters/ssh" }
 weft-agent = { path = "bins/agent" }
 weft-application = { path = "crates/application" }
 weft-cli = { path = "bins/cli" }
@@ -70,6 +72,7 @@ tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "
 tower = { version = "0.5", default-features = false, features = ["util"] }
 ureq = { version = "3", default-features = false, features = ["json", "rustls"] }
 regex-lite = "0.1"
+russh = { version = "0.65", default-features = false, features = ["ring"] }
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }

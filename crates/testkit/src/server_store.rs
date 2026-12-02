@@ -36,6 +36,7 @@ fn connection(id: &str, host: &str) -> ServerConnection {
         target: SshTarget::parse(host, Some("deploy"), Some("2222")).unwrap(),
         public_key: format!("ssh-ed25519 AAAA weft@{id}"),
         sealed_key: vec![1, 2, 3, 255],
+        host_key: None,
         created_at: Timestamp::from_millis(7),
     }
 }
@@ -49,6 +50,15 @@ pub async fn keeps_connections_until_asked_for(store: &impl ServerStore) {
     assert_eq!(store.connection(&server("srv_c")).await.unwrap(), None);
 }
 
+pub async fn pins_the_host_key_a_server_first_presented(store: &impl ServerStore) {
+    store.connect(connection("srv_a", "203.0.113.10")).await.unwrap();
+    store.pin_host_key(&server("srv_a"), "ssh-ed25519 AAAAhost").await.unwrap();
+    let pinned = store.connection(&server("srv_a")).await.unwrap().unwrap();
+    assert_eq!(pinned.host_key.as_deref(), Some("ssh-ed25519 AAAAhost"));
+    store.pin_host_key(&server("srv_never"), "ssh-ed25519 AAAAhost").await.unwrap();
+    assert_eq!(store.connection(&server("srv_never")).await.unwrap(), None);
+}
+
 #[macro_export]
 macro_rules! server_store_contract {
     (async $make:expr, $run:path) => {
@@ -58,7 +68,8 @@ macro_rules! server_store_contract {
             $crate::__contract_cases!(server_store; async $make, $run; adds_a_new_server_on_its_first_call,
                 keeps_the_first_contact_and_updates_the_rest,
                 lists_servers_by_id,
-                keeps_connections_until_asked_for);
+                keeps_connections_until_asked_for,
+                pins_the_host_key_a_server_first_presented);
         }
     };
     ($make:expr) => {
@@ -68,7 +79,8 @@ macro_rules! server_store_contract {
             $crate::__contract_cases!(server_store; sync $make; adds_a_new_server_on_its_first_call,
                 keeps_the_first_contact_and_updates_the_rest,
                 lists_servers_by_id,
-                keeps_connections_until_asked_for);
+                keeps_connections_until_asked_for,
+                pins_the_host_key_a_server_first_presented);
         }
     };
 }

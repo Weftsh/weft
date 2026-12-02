@@ -51,10 +51,13 @@ curl -H "Host: hello.weft.localhost" http://127.0.0.1:8080/        # the build, 
 ```
 
 To connect a real server, `cargo run -p weft-cli -- servers connect <host> [--user deploy]` makes it an SSH key
-of its own (the private half sealed, never shown) and prints the line that adds the public half to the server,
-then the line that installs Weft on it: `weft servers install-script <id> | ssh root@<host> bash`. The script
-installs the agent and router as systemd services (the router on port 80) and the agent dials out; Ubuntu
-22.04+ and Debian 12+ on x86-64 or arm64 for now (decision 0016). It downloads a release, which the hand-started
+of its own (the private half sealed, never shown) and prints the line that adds the public half to the server.
+Then `weft servers install <id>` connects over SSH with that key, checks the server (Ubuntu 22.04+ or Debian 12+
+on x86-64 or arm64, systemd, root or passwordless sudo, for now: decision 0016) and installs nothing on one that
+fails, saying what to change. On one that passes it runs the install script as root: the agent and router as
+systemd services (the router on port 80), and the agent dials out. The server's own SSH key is kept the first
+time, and a server that presents another later is sent nothing. `weft servers install-script <id> | ssh
+root@<host> bash` does the same by hand. It downloads a release, which the hand-started
 Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` to use your own builds.
 
 To deploy on every push, set `WEFT_GITHUB_WEBHOOK_SECRET` on the control plane and add a webhook to the

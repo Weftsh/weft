@@ -234,6 +234,11 @@ pub enum ServersCommand {
         /// The server's id, from `weft servers connect`
         id: String,
     },
+    /// Install Weft on a connected server over SSH: check it first, then install the agent and router
+    Install {
+        /// The server's id, from `weft servers connect`
+        id: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

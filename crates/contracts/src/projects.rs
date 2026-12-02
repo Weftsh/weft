@@ -95,3 +95,18 @@ pub struct InstallScript {
     pub id: String,
     pub script: String,
 }
+
+/// Weft installed on a server over SSH: what the server is, and what the install said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerInstalled {
+    pub id: String,
+    /// As the system names itself: `Ubuntu 24.04 LTS`.
+    pub system: String,
+    /// `x86_64` or `aarch64`.
+    pub arch: String,
+    /// What is fine to install on, but worth knowing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+    /// What the install script printed.
+    pub log: String,
+}
