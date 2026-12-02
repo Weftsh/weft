@@ -52,6 +52,8 @@ pub(crate) struct Weft {
     pub(crate) delivery: Option<(u16, String)>,
     /// The connected server's data directory, removed with the scenario.
     pub(crate) agent_data: Option<TempDir>,
+    /// The connected server's clock, which the scenario moves.
+    pub(crate) server_clock: Option<Arc<weft_adapter_fakes::ManualClock>>,
     /// What the server's last turn did: `Some(None)` when there was nothing to do.
     pub(crate) done: Option<Option<Done>>,
     pub(crate) bucket: Option<MemoryStore>,

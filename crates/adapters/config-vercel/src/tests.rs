@@ -163,7 +163,12 @@ fn stops_with_the_key_path_when_a_supported_key_is_malformed() {
     );
     assert_eq!(
         message(r#"{"crons": [{"path": "/a", "schedule": "daily"}]}"#),
-        "`crons[0].schedule` must be a cron expression with five fields"
+        "`crons[0].schedule` `daily` is not a cron schedule: it has 1 fields, and a schedule has five"
+    );
+    assert_eq!(
+        message(r#"{"crons": [{"path": "/a", "schedule": "0 9 * * MON"}]}"#),
+        "`crons[0].schedule` `0 9 * * MON` is not a cron schedule: day of week: `MON` is not a number (names \
+         such as MON or JAN are not supported)"
     );
     assert_eq!(message("[]"), "`(top level)` must be an object");
 }

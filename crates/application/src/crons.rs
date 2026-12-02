@@ -1,0 +1,120 @@
+//! Which crons are due on a server (`specs/tla/CronFiring.tla`).
+//!
+//! An agent checks once a minute. A check covers the minutes after its watermark (the last minute it
+//! covered) up to now, and only the production builds its own server runs. A cron whose schedule matches
+//! any of those minutes is called once, so a server that was down at its time calls it when it is back,
+//! once, however many of its times were missed. The agent writes the new watermark before it calls
+//! anything: a restart never calls a minute twice.
+
+use weft_domain::{CronSchedule, DeploySpec, Timestamp};
+
+/// How far a check looks back, in minutes: a week. A server down for longer calls each cron once all the
+/// same, if the cron's time came round in the last week.
+pub const LONGEST_LOOK_BACK: u64 = 7 * 24 * 60;
+
+/// One call to make: GET `path` from `host`, for a production revision this server runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DueCron {
+    pub project: String,
+    pub revision: String,
+    pub host: String,
+    pub path: String,
+}
+
+/// A production build this server runs, and the host its production answers on.
+#[derive(Debug, Clone, Copy)]
+pub struct Production<'a> {
+    pub project: &'a str,
+    pub revision: &'a str,
+    pub host: &'a str,
+    pub spec: &'a DeploySpec,
+}
+
+/// The minute a moment falls in, counted from the Unix epoch.
+pub const fn minute_of(at: Timestamp) -> u64 {
+    at.as_millis() / 60_000
+}
+
+/// The minutes a check at `now` covers, after the watermark `mark` (the last minute covered; `None` on a
+/// server's very first check, which covers the current minute alone). `None` when this minute is covered.
+pub fn window(mark: Option<u64>, now: u64) -> Option<(u64, u64)> {
+    let after = mark.unwrap_or_else(|| now.saturating_sub(1));
+    (after < now).then_some((after.max(now.saturating_sub(LONGEST_LOOK_BACK)), now))
+}
+
+/// Every cron of `production` whose schedule matches a minute in `(after, through]`, once each.
+pub fn due_crons<'a>(
+    production: impl IntoIterator<Item = Production<'a>>,
+    after: u64,
+    through: u64,
+) -> Vec<DueCron> {
+    let mut due = Vec::new();
+    for build in production {
+        for cron in &build.spec.crons {
+            // A schedule was checked when its config was read; one that fails now is left alone.
+            let Ok(schedule) = CronSchedule::parse(&cron.schedule) else { continue };
+            let came_round = (after.saturating_add(1)..=through)
+                .any(|minute| schedule.matches(Timestamp::from_millis(minute.saturating_mul(60_000))));
+            if came_round {
+                due.push(DueCron {
+                    project: build.project.to_owned(),
+                    revision: build.revision.to_owned(),
+                    host: build.host.to_owned(),
+                    path: cron.path.clone(),
+                });
+            }
+        }
+    }
+    due
+}
+
+#[cfg(test)]
+mod tests {
+    use weft_domain::{ConfigKind, Cron};
+
+    use super::*;
+
+    /// 2026-12-02 08:00 UTC, in minutes.
+    const EIGHT: u64 = 29_410_560 + 8 * 60;
+
+    fn spec(crons: &[(&str, &str)]) -> DeploySpec {
+        let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+        spec.crons =
+            crons.iter().map(|(p, s)| Cron { path: (*p).to_owned(), schedule: (*s).to_owned() }).collect();
+        spec
+    }
+
+    fn production(spec: &DeploySpec) -> Production<'_> {
+        Production { project: "prj_1", revision: "rev_1", host: "shop.weft.test", spec }
+    }
+
+    #[test]
+    fn eight_is_eight_oclock_on_the_second_of_december() {
+        assert!(CronSchedule::parse("0 8 2 12 *").unwrap().matches(Timestamp::from_millis(EIGHT * 60_000)));
+    }
+
+    #[test]
+    fn calls_a_cron_whose_time_is_in_the_window() {
+        let spec =
+            spec(&[("/api/digest", "0 8 * * *"), ("/api/hourly", "0 * * * *"), ("/api/never", "0 3 * * *")]);
+        let due = due_crons([production(&spec)], EIGHT - 1, EIGHT);
+        let paths: Vec<&str> = due.iter().map(|d| d.path.as_str()).collect();
+        assert_eq!(paths, ["/api/digest", "/api/hourly"]);
+        assert_eq!(due[0].host, "shop.weft.test");
+        assert!(due_crons([production(&spec)], EIGHT, EIGHT + 1).iter().all(|d| d.path != "/api/digest"));
+    }
+
+    #[test]
+    fn calls_a_cron_once_however_many_of_its_times_were_missed() {
+        let spec = spec(&[("/api/tick", "* * * * *")]);
+        assert_eq!(due_crons([production(&spec)], EIGHT - 90, EIGHT).len(), 1);
+    }
+
+    #[test]
+    fn covers_the_minutes_after_the_watermark_up_to_now() {
+        assert_eq!(window(Some(EIGHT - 3), EIGHT), Some((EIGHT - 3, EIGHT)));
+        assert_eq!(window(Some(EIGHT), EIGHT), None, "this minute is covered");
+        assert_eq!(window(None, EIGHT), Some((EIGHT - 1, EIGHT)), "a first check covers the current minute");
+        assert_eq!(window(Some(0), EIGHT), Some((EIGHT - LONGEST_LOOK_BACK, EIGHT)));
+    }
+}

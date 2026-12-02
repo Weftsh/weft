@@ -20,6 +20,8 @@ pub struct Config {
     pub start_timeout: Duration,
     /// Where repositories are cloned from.
     pub git_base: String,
+    /// The router beside this agent, which cron calls go through (`WEFT_ROUTER_URL`).
+    pub router: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -51,6 +53,7 @@ impl Config {
             build_timeout: seconds("WEFT_BUILD_TIMEOUT_SECONDS", 900)?,
             start_timeout: seconds("WEFT_START_TIMEOUT_SECONDS", 60)?,
             git_base: get("WEFT_GIT_BASE").unwrap_or_else(|| "https://github.com".to_owned()),
+            router: get("WEFT_ROUTER_URL").unwrap_or_else(|| "http://127.0.0.1:8080".to_owned()),
         })
     }
 }

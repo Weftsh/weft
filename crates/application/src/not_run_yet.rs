@@ -7,9 +7,6 @@ use weft_domain::DeploySpec;
 pub fn note_what_is_not_run_yet(spec: &mut DeploySpec) {
     let file = spec.source.file();
     let mut notes = Vec::new();
-    if !spec.crons.is_empty() {
-        notes.push(("crons", "read, but not run yet: cron jobs arrive with the job runner"));
-    }
     if !spec.functions.is_empty() {
         notes.push(("functions", "read, but not applied yet: the app's processes run without them"));
     }
@@ -29,19 +26,19 @@ pub fn note_what_is_not_run_yet(spec: &mut DeploySpec) {
 
 #[cfg(test)]
 mod tests {
-    use weft_domain::{ConfigKind, Cron};
+    use weft_domain::{ConfigKind, ImageSettings};
 
     use super::*;
 
     #[test]
     fn warns_for_each_part_read_but_not_run() {
         let mut spec = DeploySpec::empty(ConfigKind::Vercel);
-        spec.crons.push(Cron { path: "/api/nightly".to_owned(), schedule: "0 3 * * *".to_owned() });
+        spec.images = Some(ImageSettings::default());
         spec.branches.deployments_enabled = false;
         note_what_is_not_run_yet(&mut spec);
         let keys: Vec<(&str, &str)> =
             spec.warnings.iter().map(|w| (w.file.as_str(), w.key.as_str())).collect();
-        assert_eq!(keys, [("vercel.json", "crons"), ("vercel.json", "git.deploymentEnabled")]);
+        assert_eq!(keys, [("vercel.json", "images"), ("vercel.json", "git.deploymentEnabled")]);
     }
 
     #[test]

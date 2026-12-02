@@ -1,0 +1,43 @@
+# 0012: Crons run on the agent that serves production, at most once per server
+
+Date: 2026-12-02. Status: accepted.
+
+## Question
+
+The PRD has `vercel.json` crons "become cron jobs on the same schedule, invoked as HTTP GET requests to the
+path, as on Vercel", and weft.sh says they carry over as written. Until now they were read and listed as
+"not run yet". Where does a schedule fire, and what happens when servers restart or production moves?
+
+## Decision
+
+- The agent on each server checks once a minute, on a thread of its own (a long build never holds it up),
+  for the production builds on its own server. Previews never run crons, as on Vercel.
+- A check covers the minutes after the agent's watermark up to now, and calls each cron whose schedule
+  matches one of them once. A server that was down calls a missed cron once when it is back (looking back a
+  week at most).
+- The watermark is written to `<data>/crons.json` before any call is made, so a restart never calls a minute
+  twice. If it cannot be written, nothing is called.
+- The call is a GET through the router beside the agent, to the production host, so the deploy's rewrites
+  and headers apply: `user-agent: vercel-cron/1.0`, and `Authorization: Bearer <CRON_SECRET>` when the
+  revision has that variable. Redirects are not followed; a call may take as long as Vercel's longest
+  function. Its answer goes into the project's logs from the process `cron`.
+- Schedules are read as Vercel reads them (`weft_domain::CronSchedule`, UTC): a schedule Vercel would refuse
+  (names such as `MON`, a sixth field) stops the deploy when `vercel.json` is read.
+- `specs/tla/CronFiring.tla` holds it: at most once per server, only where production has been, and a
+  settled production fires.
+
+## Why
+
+- Apps keep serving when the control plane is down, and so do their crons: the agent uses the last routing
+  table when it cannot fetch a new one, and production cannot move while the control plane is down.
+- The agent already knows which builds it runs; no new job type, queue or control-plane timer is needed.
+
+## What this gives up
+
+- Exactly once across servers. In the minute production moves to another server, both can call the same
+  cron (TLC finds the trace). Vercel makes no stronger promise, and says a cron handler should be idempotent.
+  If exactly once is ever needed, the calls become jobs in the control plane's queue with one idempotency key
+  per scheduled minute (`specs/tla/JobLease.tla` already holds leases to one holder).
+- Cron jobs as one-off containers (the PRD's "Workloads" row): today a cron is a request to the running app,
+  which is what `vercel.json` crons are. Schedules for worker commands (platform.json, Procfile) come with the
+  jobs API.

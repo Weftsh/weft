@@ -2,6 +2,7 @@
 
 pub mod builds;
 pub mod bypass;
+pub mod crons;
 pub mod deploy_config;
 pub mod deployments;
 pub mod domains;
@@ -16,6 +17,7 @@ pub mod storage_check;
 
 pub use builds::{BuildError, BuildPolicy, Builds};
 pub use bypass::{Bypass, BypassError};
+pub use crons::{DueCron, LONGEST_LOOK_BACK, Production, due_crons, minute_of, window};
 pub use deploy_config::{resolve_config, resolve_deploy};
 pub use deployments::{DeployError, DeploymentList, Deployments};
 pub use domains::{Domains, DomainsError};

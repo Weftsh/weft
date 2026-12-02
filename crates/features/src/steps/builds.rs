@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use cucumber::{given, then, when};
-use weft_adapter_fakes::FixtureSource;
+use weft_adapter_fakes::{FixtureSource, ManualClock};
 use weft_adapter_process::{ProcessRuntime, ShellRunner};
 use weft_agent::{Agent, Config};
 use weft_domain::ServerId;
@@ -43,8 +43,13 @@ fn the_repository_has_this_vercel_json(world: &mut Weft, step: &cucumber::gherki
 }
 
 #[given("a server is connected")]
-fn a_server_is_connected(world: &mut Weft) {
+async fn a_server_is_connected(world: &mut Weft) {
     let data = TempDir::new("features-agent");
+    // The router beside the agent, listening for real: cron calls go through it.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let router_url = format!("http://{}", listener.local_addr().unwrap());
+    let router = weft_router::router(Arc::new(weft_router::RouterState::new(data.path())));
+    tokio::spawn(async move { axum::serve(listener, router).await });
     let config = Config {
         control_plane: world.api.clone().expect("the control plane is not running"),
         token: AGENT_TOKEN.to_owned(),
@@ -54,14 +59,18 @@ fn a_server_is_connected(world: &mut Weft) {
         build_timeout: Duration::from_secs(30),
         start_timeout: Duration::from_secs(10),
         git_base: "unused".to_owned(),
+        router: router_url,
     };
     let (repo, files) = world.repository.clone().unwrap_or_else(|| ("acme/shop".to_owned(), Vec::new()));
     let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
     let source = FixtureSource::new(&repo, &files);
     world.source = Some(source.clone());
     let runtime = ProcessRuntime::new(data.path().join("run")).unwrap();
-    world.agent =
-        Some(Arc::new(Agent::new(config, Box::new(source), Box::new(ShellRunner), Box::new(runtime))));
+    let clock = Arc::new(ManualClock::at(0));
+    world.server_clock = Some(Arc::clone(&clock));
+    let agent =
+        Agent::new(config, Box::new(source), Box::new(ShellRunner), Box::new(runtime)).with_clock(clock);
+    world.agent = Some(Arc::new(agent));
     world.agent_data = Some(data);
 }
 

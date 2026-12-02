@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use weft_domain::{Cron, DeploySpec, FunctionRule, ImageSettings};
+use weft_domain::{Cron, CronSchedule, DeploySpec, FunctionRule, ImageSettings};
 use weft_ports::ConfigError;
 
 use crate::json::{FILE, array, boolean, invalid, number, object, required_string, string_map, strings};
@@ -20,13 +20,10 @@ pub(crate) fn crons(value: &Value) -> Result<Vec<Cron>, ConfigError> {
                 return Err(invalid(&format!("{key}.path"), "must start with `/`"));
             }
             let schedule = required_string(&format!("{key}.schedule"), job.get("schedule"))?;
-            if schedule.split_whitespace().count() != 5 {
-                return Err(invalid(
-                    &format!("{key}.schedule"),
-                    "must be a cron expression with five fields",
-                ));
-            }
-            Ok(Cron { path, schedule })
+            // A schedule that would never run as written stops the deploy, as it does on Vercel.
+            let parsed = CronSchedule::parse(&schedule)
+                .map_err(|error| invalid(&format!("{key}.schedule"), &error.to_string()))?;
+            Ok(Cron { path, schedule: parsed.to_string() })
         })
         .collect()
 }

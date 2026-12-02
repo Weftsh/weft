@@ -17,6 +17,7 @@ Two kinds of specification live here, and both are executable.
 | `JobLease.tla` | One job handed to agents under leases (`crates/domain/src/job.rs`): agents claiming, renewing, finishing, crashing, and losing the network and coming back after their lease ran out; leases ticking down; the last attempt expiring | **Yes**, every CI run that touches a spec: every state of `JobLeaseMC` (601 of them: two agents, three attempts, two renewals per attempt), with every job settling. Accepting a report from any agent that was working on the job must break |
 | `AgentUpdate.tla` | A staged agent update (`crates/domain/src/rollout.rs`): a release reaching the canary, early and full stages, servers taking it and reporting health, an unhealthy report or the kill switch halting it, halted servers rolling back. A good and a bad release are both explored | **Yes**, every CI run that touches a spec: every state of `AgentUpdateMC` (351 of them: four servers across three stages), with halted rollouts rolling back and good releases reaching everyone. Advancing without waiting for health reports must break |
 | `AuthSession.tla` | Preview sessions at a router (`crates/domain/src/session.rs`): people signing in through the control plane, being removed from the org, revocations reaching the router while the control plane goes up and down, requests decided by the router alone | **Yes**, every CI run that touches a spec: every state of `AuthSessionMC` (72 of them, two people), with every revocation arriving. Two naive routers must break: one that caches whom it let in, one that fails open during an outage |
+| `CronFiring.tla` | A project's cron jobs fired by agents (`bins/agent/src/crons.rs`): each agent checking once a minute against the routes it has just read, a watermark written before any call, production moving to another server with a deploy, agents crashing and starting again | **Yes**, every CI run that touches a spec: every state of `CronFiringMC` (6,692 of them: two servers, four minutes, two moves). Two naive agents must break: one with no watermark, one that keeps its watermark in memory only
 
 ## What `Lifecycle` claims
 
@@ -70,6 +71,19 @@ strong fairness: an agent whose network keeps flapping makes a job claimable onl
 health reports: a bad release gets past the canary. `Rollout::advance` waits for every updated server to
 report healthy.
 
+## What `CronFiring` claims
+
+- `AtMostOncePerServer`: no server calls a cron for the same scheduled minute twice, restarts included.
+- `OnlyProductionFires`: only a server that has held production calls crons, and never ahead of the clock.
+- `SettledProductionFires`: once production stays on a running server, its schedule fires.
+
+Not claimed, because it does not hold: once across servers. In the minute production moves, the old server
+(by routes read just before the move) and the new one can both call the same cron; TLC finds that trace.
+Vercel says the same of its crons (a call may arrive more than once), so a cron handler should be
+idempotent. `CronFiringMC.must-fail.cfg` keeps an agent that asks "does the schedule match now?" on every
+check, and calls a minute again and again; `CronFiringMC.must-fail-forgetful.cfg` keeps one whose watermark
+is in memory only, and calls a minute again after a restart within it.
+
 ## What `AuthSession` claims
 
 - `RevokedDenied`: a revoked person is denied on their next request once the revocation reaches the router.
@@ -99,5 +113,5 @@ compare-and-set in the store (one transaction that reads the pool, checks, and w
 by a separate write.
 
 Every model the PRD lists is written: lifecycle, alias swap, auth session, agent update and autoscaler, plus
-the job lease the agent protocol needed. Each gets a row
+the job lease the agent protocol needed and the cron firing the agents do. Each gets a row
 here in the commit that adds it.

@@ -10,8 +10,10 @@
 mod apps;
 mod client;
 pub mod config;
+mod crons;
 
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -23,13 +25,14 @@ use weft_adapter_git::GitSource;
 use weft_adapter_process::{ProcessRuntime, ShellRunner};
 use weft_adapter_system::SystemClock;
 use weft_application::{BuildRequest, BuildTools, run_build};
-use weft_contracts::{ApiError, AssignedJob, ErrorCode, RoutingTable, Work};
+use weft_contracts::{AgentLogLine, ApiError, AssignedJob, ErrorCode, RoutingTable, Work};
 use weft_domain::{ConfigKind, DeploySpec, RepoRef, RootDirectory};
 use weft_ports::{CommandRunner, ConfigSource, RepoFiles, Runtime, Source};
 
 use crate::apps::Apps;
 use crate::client::Client;
 pub use crate::config::Config;
+use crate::crons::Crons;
 
 /// What one turn of the loop did with a job.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +49,7 @@ pub struct Agent {
     source: Box<dyn Source + Send + Sync>,
     runner: Box<dyn CommandRunner + Send + Sync>,
     apps: Apps,
+    crons: Arc<Crons>,
 }
 
 impl std::fmt::Debug for Agent {
@@ -65,7 +69,8 @@ impl Agent {
     ) -> Self {
         let client = Client::new(&config.control_plane, &config.token, config.server.as_str());
         let apps = Apps::new(config.data_dir.clone(), runtime, config.start_timeout, Box::new(SystemClock));
-        Self { config, client, source, runner, apps }
+        let crons = Arc::new(Crons::new(config.data_dir.clone(), &config.router));
+        Self { config, client, source, runner, apps, crons }
     }
 
     /// The same agent, telling time by `clock` (tests move time instead of waiting).
@@ -114,9 +119,57 @@ impl Agent {
         }
     }
 
+    /// Calls the crons whose time came round since the last check, for the production builds on this
+    /// server (`crons`). The calls run on threads of their own; their handles are returned so a caller can
+    /// wait for them, and the agent's loop lets them run. Routes come fresh from the control plane, or from
+    /// the last table when it cannot be reached: production cannot move while it is down.
+    pub fn run_crons(&self) -> Vec<std::thread::JoinHandle<()>> {
+        let now = self.apps.now();
+        let Some(window) = self.crons.window(now) else { return Vec::new() };
+        let Some(table) = self.client.routes().ok().or_else(|| self.last_routes()) else { return Vec::new() };
+        let due = match self.crons.take(&table, window) {
+            Ok(due) => due,
+            Err(reason) => {
+                eprintln!("{reason}");
+                return Vec::new();
+            }
+        };
+        due.into_iter()
+            .map(|due| {
+                let secret = self.apps.env(&due.project, &due.revision).remove("CRON_SECRET");
+                let (crons, notes) = (Arc::clone(&self.crons), self.apps.notes());
+                let at = now.as_millis();
+                std::thread::spawn(move || {
+                    let text = crons.call(&due, secret.as_deref());
+                    let line = AgentLogLine {
+                        project: due.project,
+                        revision: due.revision,
+                        process: "cron".to_owned(),
+                        at,
+                        text,
+                    };
+                    notes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(line);
+                })
+            })
+            .collect()
+    }
+
     /// Runs jobs until `stop` is set, waiting `poll` between empty claims and after errors. A job under way
-    /// is finished first.
+    /// is finished first. Crons are checked every second on a thread of their own, so a long build never
+    /// holds them up.
     pub fn run_until(&self, stop: &AtomicBool) {
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !stop.load(Ordering::SeqCst) {
+                    drop(self.run_crons());
+                    pause(Duration::from_secs(1), stop);
+                }
+            });
+            self.run_jobs_until(stop);
+        });
+    }
+
+    fn run_jobs_until(&self, stop: &AtomicBool) {
         while !stop.load(Ordering::SeqCst) {
             match self.run_once() {
                 Ok(Some(done)) => eprintln!("job {}: {}", done.job, describe(&done)),

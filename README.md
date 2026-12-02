@@ -84,6 +84,12 @@ Vercel's Root Directory does: `weft projects create site --repo acme/monorepo --
 (`weft projects update` changes it for the next deploy). Its config is read, its commands run and what it
 serves is found there.
 
+A `vercel.json`'s crons run as Vercel's do: at each time the schedule names (UTC), the agent on the server
+running production calls the cron's path with a GET through its router, as `vercel-cron/1.0`, with
+`Authorization: Bearer <CRON_SECRET>` when the project sets `CRON_SECRET`. Previews never run crons. A
+schedule missed while the server was down runs once when it is back; each call's answer is in the logs, from
+`cron` (decision 0012). The agent reaches its router at `WEFT_ROUTER_URL` (default `http://127.0.0.1:8080`).
+
 A repository whose Procfile has a `web:` line is an app: the agent starts it with a `PORT` once it is built,
 the deploy goes live only when it listens there, and the router passes it every request its files do not
 answer. A `release:` line (migrations, say) runs after the build; if it fails, the deploy does not go live. A

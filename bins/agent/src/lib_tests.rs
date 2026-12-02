@@ -31,6 +31,7 @@ fn stranded(data: &TempDir, runtime: Arc<MemoryRuntime>) -> Agent {
         build_timeout: Duration::from_secs(5),
         start_timeout: Duration::from_secs(5),
         git_base: "unused".to_owned(),
+        router: "http://127.0.0.1:1".to_owned(),
     };
     Agent::new(
         config,

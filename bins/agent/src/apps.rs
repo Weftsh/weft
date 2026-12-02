@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use weft_application::{
@@ -35,7 +35,12 @@ pub(crate) struct Apps {
     /// Processes that crashed lately: when each last started, how many crashes in a row, and when it may
     /// start again.
     crashes: Mutex<BTreeMap<String, Crashes>>,
+    /// Lines the agent writes itself (how a cron call went), sent with the processes' output.
+    notes: Notes,
 }
+
+/// Lines the agent writes into a project's logs, from any thread.
+pub(crate) type Notes = Arc<Mutex<Vec<AgentLogLine>>>;
 
 #[derive(Debug, Clone, Copy)]
 struct Crashes {
@@ -51,6 +56,8 @@ struct Crashes {
 pub(crate) struct Collected {
     pub(crate) lines: Vec<AgentLogLine>,
     reached: BTreeMap<String, u64>,
+    /// How many of the agent's own notes are among the lines.
+    notes: usize,
 }
 
 impl Apps {
@@ -68,7 +75,17 @@ impl Apps {
             sent: Mutex::default(),
             clock,
             crashes: Mutex::default(),
+            notes: Notes::default(),
         }
+    }
+
+    pub(crate) fn now(&self) -> Timestamp {
+        self.clock.now()
+    }
+
+    /// Where the agent's own lines for the logs go.
+    pub(crate) fn notes(&self) -> Notes {
+        Arc::clone(&self.notes)
     }
 
     pub(crate) fn set_clock(&mut self, clock: Box<dyn Clock + Send + Sync>) {
@@ -108,7 +125,8 @@ impl Apps {
     /// values redacted. A line still being written waits for the next turn.
     pub(crate) fn collect_logs(&self, now_ms: u64) -> Collected {
         let sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let mut collected = Collected { lines: Vec::new(), reached: BTreeMap::new() };
+        let notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let mut collected = Collected { notes: notes.len(), lines: notes, reached: BTreeMap::new() };
         for (id, _) in self.runtime.processes() {
             let Some((project, revision, process)) = split_id(&id) else { continue };
             let (text, next) = self.runtime.read_output(&id, sent.get(&id).copied().unwrap_or(0));
@@ -130,6 +148,9 @@ impl Apps {
     /// Records that collected lines reached the control plane; forgets processes that are gone.
     pub(crate) fn sent(&self, collected: Collected) {
         *self.sent.lock().unwrap_or_else(PoisonError::into_inner) = collected.reached;
+        let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner);
+        let taken = collected.notes.min(notes.len());
+        notes.drain(..taken);
     }
 
     fn listening(&self) -> MutexGuard<'_, BTreeMap<String, (String, u16)>> {
@@ -205,7 +226,7 @@ impl Apps {
         written.map_err(|e| format!("cannot keep the build's variables: {e}"))
     }
 
-    fn env(&self, project: &str, revision: &str) -> BTreeMap<String, String> {
+    pub(crate) fn env(&self, project: &str, revision: &str) -> BTreeMap<String, String> {
         std::fs::read(self.env_file(project, revision))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
