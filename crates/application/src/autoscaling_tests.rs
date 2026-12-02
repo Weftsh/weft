@@ -1,10 +1,13 @@
 use std::time::Duration;
 
 use weft_adapter_fakes::{
-    FakeCloud, ManualClock, MemoryActivity, MemoryClouds, MemoryJobs, MemoryServers, SequentialIds,
-    TestSealer,
+    FakeCloud, ManualClock, MemoryActivity, MemoryClouds, MemoryJobs, MemoryProjects, MemoryServers,
+    SequentialIds, TestSealer,
 };
-use weft_domain::{CloudKind, JobId, JobKind, Lease, RepoRef, RevisionId, ServerId, Standing, TeamId};
+use weft_domain::{
+    CloudKind, JobId, JobKind, Lease, Project, ProjectSlug, RepoRef, RevisionId, ServerId, Standing, TeamId,
+};
+use weft_ports::ProjectStore;
 use weft_testkit::block_on;
 
 use super::*;
@@ -16,6 +19,7 @@ struct World {
     clouds: MemoryClouds,
     jobs: MemoryJobs,
     activity: MemoryActivity,
+    projects: MemoryProjects,
     sealer: TestSealer,
     ids: SequentialIds,
     clock: ManualClock,
@@ -31,6 +35,7 @@ impl World {
             clouds: MemoryClouds::default(),
             jobs: MemoryJobs::default(),
             activity: MemoryActivity::default(),
+            projects: MemoryProjects::default(),
             sealer: TestSealer::default(),
             ids: SequentialIds::default(),
             clock: ManualClock::at(1_000_000),
@@ -44,8 +49,8 @@ impl World {
             world.clock.now(),
         ))
         .unwrap();
-        let clouds =
-            Clouds { store: &world.clouds, sealer: &world.sealer, ids: &world.ids, clock: &world.clock };
+        let autoscaling = world.autoscaling();
+        let clouds = autoscaling.cloud();
         block_on(clouds.connect(&world.cloud, CloudKind::Hetzner, "fra1", limit, "provider-token")).unwrap();
         block_on(clouds.set_scaling(CloudKind::Hetzner, mode)).unwrap();
         world
@@ -59,6 +64,7 @@ impl World {
         MemoryClouds,
         MemoryJobs,
         MemoryActivity,
+        MemoryProjects,
         TestSealer,
         SequentialIds,
         ManualClock,
@@ -69,6 +75,7 @@ impl World {
             clouds: &self.clouds,
             jobs: &self.jobs,
             activity: &self.activity,
+            projects: &self.projects,
             sealer: &self.sealer,
             ids: &self.ids,
             clock: &self.clock,
@@ -127,7 +134,7 @@ fn in_a_dry_run_only_says_what_it_would_do_and_says_it_once() {
     assert_eq!((entry.what.as_str(), entry.done), ("would add a server in hetzner", false));
     assert_eq!(world.machines(), 0);
     assert_eq!(world.tick(), None, "the same again is not written twice");
-    assert_eq!(block_on(world.activity.recent(10)).unwrap().len(), 1);
+    assert_eq!(block_on(world.activity.recent(&world.team, 10)).unwrap().len(), 1);
 }
 
 #[test]
@@ -137,7 +144,7 @@ fn holds_at_the_accounts_limit_and_says_so_once() {
     assert!(world.tick().unwrap().done);
     // Past the cooldown, the new server has called in, with no room either; the team's own calls on.
     world.clock.advance(Duration::from_secs(600));
-    let made = block_on(world.clouds.servers()).unwrap().remove(0);
+    let made = block_on(world.clouds.servers(&world.team)).unwrap().remove(0);
     block_on(world.servers.seen(&made.id, &TeamId::first(), "0.1.0", Some(512), world.clock.now())).unwrap();
     block_on(world.servers.seen(&id("srv_own"), &TeamId::first(), "0.1.0", Some(1024), world.clock.now()))
         .unwrap();
@@ -149,27 +156,53 @@ fn holds_at_the_accounts_limit_and_says_so_once() {
     assert_eq!(world.machines(), 1);
 }
 
+impl World {
+    /// A project of `team`'s, with a build waiting for a server.
+    fn waiting_build(&self, team: &TeamId, project: &str) {
+        let created = Project {
+            id: ProjectId::parse(project).unwrap(),
+            team: team.clone(),
+            name: ProjectSlug::parse(&format!("app-{project}").replace('_', "-")).unwrap(),
+            repo: RepoRef::parse("acme/shop").unwrap(),
+            root: None,
+            access: weft_domain::AccessPolicy::default(),
+            created_at: self.clock.now(),
+        };
+        block_on(self.projects.create(created)).unwrap();
+        let job = Job {
+            id: JobId::parse(&format!("job_{project}")).unwrap(),
+            kind: JobKind::Build {
+                project: ProjectId::parse(project).unwrap(),
+                revision: RevisionId::parse("rev_1").unwrap(),
+                repo: RepoRef::parse("acme/shop").unwrap(),
+                branch: "main".to_owned(),
+                commit: None,
+                root: None,
+                again: None,
+            },
+            lease: Lease::new(3, 10),
+            created_at: self.clock.now(),
+        };
+        block_on(self.jobs.enqueue(job)).unwrap();
+    }
+}
+
 #[test]
 fn adds_a_server_for_an_app_that_fits_nowhere() {
     let world = World::new(200, "2", ScalingMode::On);
-    let job = Job {
-        id: JobId::parse("job_1").unwrap(),
-        kind: JobKind::Build {
-            project: ProjectId::parse("prj_1").unwrap(),
-            revision: RevisionId::parse("rev_1").unwrap(),
-            repo: RepoRef::parse("acme/shop").unwrap(),
-            branch: "main".to_owned(),
-            commit: None,
-            root: None,
-            again: None,
-        },
-        lease: Lease::new(3, 10),
-        created_at: world.clock.now(),
-    };
-    block_on(world.jobs.enqueue(job)).unwrap();
+    world.waiting_build(&TeamId::first(), "prj_1");
     let entry = world.tick().expect("it acts");
     assert!(entry.done, "{entry:?}");
     assert!(entry.why.starts_with("apps waiting for a server need 512 MB"), "{}", entry.why);
+}
+
+/// Another team's app is never placed on this team's servers, so it is no reason to add one here.
+#[test]
+fn adds_no_server_for_another_teams_waiting_app() {
+    let world = World::new(200, "2", ScalingMode::On);
+    world.waiting_build(&TeamId::parse("team_other").unwrap(), "prj_9");
+    assert_eq!(world.tick(), None);
+    assert_eq!(world.machines(), 0);
 }
 
 #[test]
@@ -183,9 +216,12 @@ fn leaves_an_account_alone_when_its_scaling_is_off() {
 impl World {
     /// A server Weft made in the account, called in with `memory_mb`.
     fn made_and_called_in(&self, memory_mb: u64) -> CloudServer {
-        let clouds = Clouds { store: &self.clouds, sealer: &self.sealer, ids: &self.ids, clock: &self.clock };
-        let (server, _) =
-            block_on(clouds.create_server(&self.cloud, CloudKind::Hetzner, &test_release())).unwrap();
+        let (server, _) = block_on(self.autoscaling().cloud().create_server(
+            &self.cloud,
+            CloudKind::Hetzner,
+            &test_release(),
+        ))
+        .unwrap();
         block_on(self.servers.seen(&server.id, &TeamId::first(), "0.1.0", Some(memory_mb), self.clock.now()))
             .unwrap();
         server
@@ -212,7 +248,7 @@ fn drains_a_server_it_made_that_runs_no_apps_and_then_destroys_it() {
     let destroyed = world.tick().expect("it acts");
     assert_eq!(destroyed.what, format!("destroyed {} in hetzner", made.id));
     assert_eq!((world.machines(), world.standing(&made.id)), (0, Standing::Retired));
-    assert!(block_on(world.clouds.servers()).unwrap().is_empty());
+    assert!(block_on(world.clouds.servers(&world.team)).unwrap().is_empty());
     assert_eq!(world.tick(), None, "the team's own server is never drained");
 }
 
@@ -257,7 +293,8 @@ fn removes_by_hand_only_a_server_on_which_no_app_is_placed() {
 #[test]
 fn gives_up_on_a_server_whose_agent_never_calls_in_then_destroys_it() {
     let world = World::new(4096, "2", ScalingMode::On);
-    let clouds = Clouds { store: &world.clouds, sealer: &world.sealer, ids: &world.ids, clock: &world.clock };
+    let autoscaling = world.autoscaling();
+    let clouds = autoscaling.cloud();
     let (made, _) =
         block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
     assert_eq!(world.tick(), None, "booting: the autoscaler waits for it");
@@ -270,7 +307,7 @@ fn gives_up_on_a_server_whose_agent_never_calls_in_then_destroys_it() {
     assert_eq!(destroyed.what, format!("destroyed {} in hetzner", made.id));
     assert_eq!(world.machines(), 0);
     assert!(
-        block_on(world.clouds.servers()).unwrap().is_empty(),
+        block_on(world.clouds.servers(&world.team)).unwrap().is_empty(),
         "and nothing holds the autoscaler any more"
     );
 }
@@ -278,7 +315,8 @@ fn gives_up_on_a_server_whose_agent_never_calls_in_then_destroys_it() {
 #[test]
 fn keeps_a_server_whose_agent_calls_in_however_late() {
     let world = World::new(4096, "2", ScalingMode::On);
-    let clouds = Clouds { store: &world.clouds, sealer: &world.sealer, ids: &world.ids, clock: &world.clock };
+    let autoscaling = world.autoscaling();
+    let clouds = autoscaling.cloud();
     let (made, _) =
         block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
     world.clock.advance(weft_domain::BOOT_DEADLINE);

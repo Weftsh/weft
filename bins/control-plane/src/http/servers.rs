@@ -85,8 +85,11 @@ pub(super) async fn list<S: Stores>(
         }
     }));
     // Servers made in a cloud account are installing themselves until their agent calls.
-    let made =
-        state.clouds().accounts().await.map(|accounts| accounts.into_iter().flat_map(|(_, s)| s).collect());
+    let made = state
+        .clouds(&team)
+        .accounts()
+        .await
+        .map(|accounts| accounts.into_iter().flat_map(|(_, s)| s).collect());
     let made: Vec<weft_domain::CloudServer> = made.unwrap_or_default();
     views.extend(made.iter().filter(|c| servers.iter().all(|(r, _)| r.id != c.id)).map(|c| ServerView {
         id: c.id.to_string(),

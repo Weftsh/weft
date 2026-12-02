@@ -1,6 +1,6 @@
 //! Cloud accounts a team connects so Weft can create servers in them (PRD, "Autoscaling"; decision 0021).
 
-use crate::ids::ServerId;
+use crate::ids::{ServerId, TeamId};
 use crate::time::Timestamp;
 
 /// The providers Weft creates servers with.
@@ -57,6 +57,8 @@ impl CloudKind {
 /// A connected account: where to create servers, the most Weft may run there, and the token, sealed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloudAccount {
+    /// The team that connected it (decision 0041): each team has its own, one per provider.
+    pub team: TeamId,
     pub kind: CloudKind,
     pub region: String,
     /// The one admin setting (PRD): the most servers Weft may run in the account.
@@ -100,6 +102,8 @@ impl ScalingMode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloudServer {
     pub id: ServerId,
+    /// The team in whose account it was made.
+    pub team: TeamId,
     pub kind: CloudKind,
     /// The provider's own id for it.
     pub machine: String,

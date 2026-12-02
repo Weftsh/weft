@@ -17,7 +17,7 @@ use weft_domain::{
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, Clock, CloudStore, ComputeProvider, Ids, JobQueue, JobQueueError,
-    Sealer, ServerStore, ServerStoreError,
+    ProjectStore, ProjectStoreError, Sealer, ServerStore, ServerStoreError,
 };
 
 use crate::clouds::{CloudError, Clouds};
@@ -37,6 +37,8 @@ pub enum AutoscaleError {
     Jobs(#[from] JobQueueError),
     #[error(transparent)]
     Activity(#[from] ActivityStoreError),
+    #[error(transparent)]
+    Projects(#[from] ProjectStoreError),
     #[error(
         "{server} runs {apps} app(s), and Weft cannot move apps between servers yet: it is kept. Remove the \
          projects it runs first, or keep it"
@@ -45,13 +47,15 @@ pub enum AutoscaleError {
 }
 
 #[derive(Debug)]
-pub struct Autoscaling<'a, Sv, Cl, Q, A, X: ?Sized, I: ?Sized, C: ?Sized> {
-    /// The team whose pool this is (decision 0041): it weighs, makes and removes only that team's servers.
+pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, X: ?Sized, I: ?Sized, C: ?Sized> {
+    /// The team whose pool this is (decision 0041): it weighs, makes and removes only that team's servers,
+    /// for that team's waiting apps, in that team's accounts, and writes in that team's log.
     pub team: &'a TeamId,
     pub servers: &'a Sv,
     pub clouds: &'a Cl,
     pub jobs: &'a Q,
     pub activity: &'a A,
+    pub projects: &'a Pr,
     pub sealer: &'a X,
     pub ids: &'a I,
     pub clock: &'a C,
@@ -59,18 +63,19 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, X: ?Sized, I: ?Sized, C: ?Sized> {
     pub production_branch: &'a str,
 }
 
-impl<Sv, Cl, Q, A, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, X, I, C>
+impl<Sv, Cl, Q, A, Pr, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, X, I, C>
 where
     Sv: ServerStore,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore,
+    Pr: ProjectStore,
     X: Sealer + ?Sized,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
-    fn cloud(&self) -> Clouds<'_, Cl, X, I, C> {
-        Clouds { store: self.clouds, sealer: self.sealer, ids: self.ids, clock: self.clock }
+    pub(crate) fn cloud(&self) -> Clouds<'_, Cl, X, I, C> {
+        Clouds { team: self.team, store: self.clouds, sealer: self.sealer, ids: self.ids, clock: self.clock }
     }
 
     /// One look at the pool and what came of it: the entry it wrote in the activity log, if it wrote one.
@@ -79,7 +84,7 @@ where
         provider_for: impl Fn(CloudKind) -> Option<&'p P>,
         release: &Release<'_>,
     ) -> Result<Option<Activity>, AutoscaleError> {
-        let accounts = self.clouds.accounts().await.map_err(CloudError::from)?;
+        let accounts = self.clouds.accounts(self.team).await.map_err(CloudError::from)?;
         let Some(account) = accounts.into_iter().find(|a| a.scaling != ScalingMode::Off) else {
             return Ok(None);
         };
@@ -87,7 +92,7 @@ where
         let now = self.clock.now();
         let made: Vec<CloudServer> = self
             .clouds
-            .servers()
+            .servers(self.team)
             .await
             .map_err(CloudError::from)?
             .into_iter()
@@ -96,7 +101,7 @@ where
         let records = self.servers.list(self.team).await?;
         // Its own entries only: people's changes share the log (decision 0029), and must not push its last
         // action out of sight of the cooldown.
-        let recent = self.activity.recent_by(AUTOSCALER, 50).await?;
+        let recent = self.activity.recent_by(self.team, AUTOSCALER, 50).await?;
         if let Some(note) = self.upkeep(provider, account.kind, &made, &records).await? {
             return self.write(&recent, note).await;
         }
@@ -104,7 +109,7 @@ where
             return self.write(&recent, note).await;
         }
         let placements = self.servers.placements().await?;
-        let waiting = self.jobs.waiting(now).await?;
+        let waiting = self.waiting(now).await?;
         let pool = pool_of(&account, &made, &records, &placements, &waiting, self.production_branch, now);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = decide(&self.policy, &pool, last_action, now);
@@ -192,6 +197,15 @@ where
         Ok(Some((what, format!("{} was retired: it runs no apps and takes none", server.id), done)))
     }
 
+    /// The jobs waiting for a server that are the team's: another team's apps are never placed on its servers,
+    /// so they are no reason to add one (`specs/tla/Placement.tla`).
+    async fn waiting(&self, now: Timestamp) -> Result<Vec<Job>, AutoscaleError> {
+        let ours: BTreeSet<ProjectId> =
+            self.projects.list(self.team).await?.into_iter().map(|project| project.id).collect();
+        let waiting = self.jobs.waiting(now).await?;
+        Ok(waiting.into_iter().filter(|job| ours.contains(&app_of(job, self.production_branch).0)).collect())
+    }
+
     /// Writes an entry, unless it is a hold or a dry run that says what the newest entry says already.
     async fn write(
         &self,
@@ -202,7 +216,14 @@ where
         if !done && newest.is_some_and(|e| !e.done && e.what == what) {
             return Ok(None);
         }
-        let entry = Activity { at: self.clock.now(), by: AUTOSCALER.to_owned(), what, why, done };
+        let entry = Activity {
+            team: self.team.clone(),
+            at: self.clock.now(),
+            by: AUTOSCALER.to_owned(),
+            what,
+            why,
+            done,
+        };
         self.activity.record(entry.clone()).await?;
         Ok(Some(entry))
     }

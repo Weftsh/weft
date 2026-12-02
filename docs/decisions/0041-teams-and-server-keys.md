@@ -31,9 +31,14 @@ what does a team own, and how does an agent prove which server, and which team, 
   plane's machine, or as `docs/e2e.md` does) acts for the first team and names its server, as before. It is
   never written onto a server, so on a hosted control plane it need not be set at all. Agents are on
   whenever the control plane runs; servers it installed or created call in with their own keys.
+- **A team is a customer**: one person, or one company's organisation, which brings its own servers. A
+  self-hosted control plane usually has one; the hosted one has many. GitHub's organisations and teams are
+  something else: who may open a project's previews (decision 0019).
 - **A team owns its members, tokens, projects, servers, cloud accounts and activity log.** Each is read and
   written under the team of whoever calls: a member's team for a session or a personal or agent token, the
-  first team for the operator's token, the key's team for an agent.
+  first team for the operator's token, the key's team for an agent. No server is ever shared between teams:
+  an app is placed only on its own team's servers, and the autoscaler adds and removes servers only in its
+  team's own cloud accounts, for that team's apps.
 - **A project's name is unique on the platform, not only in its team.** A name is the project's free
   address (`shop.weft.app`, and its previews on the previews domain), so two teams cannot both have `shop`:
   the second is told the name is taken. What serves an address (preview sign-in, a custom domain) and what
@@ -55,9 +60,11 @@ The third, servers and their SSH connections, is done: each is its team's, liste
 only by it, and an app is placed only on its own team's servers, however much room another team's have
 (`specs/tla/Placement.tla`: placing across teams lets one team's apps fill another's servers and starve its
 builds, `must-fail-teamless`). A server's record keeps the team it first called in for; an agent of another
-team naming it is refused. Until cloud accounts and the activity log are kept per team, the autoscaler and
-the cloud accounts are the first team's, and a second team must not be made: it would see the first team's
-activity, and the autoscaler would count only the first team's pool. Open sign-up waits for that step.
+team naming it is refused. The fourth, cloud accounts and the activity log, is done too: a team connects one
+account per provider, its sealed token opens only for that team and provider, and the autoscaler looks at
+each team's pool on its own, weighing only that team's waiting apps and writing in that team's log
+(`specs/tla/ServerLifecycle.tla`: a pass for one team that settles and destroys another's servers forgets a
+machine still billed, `must-fail-crossteam`). Open sign-up is the step left.
 
 ## Consequences
 

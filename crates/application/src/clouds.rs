@@ -2,7 +2,9 @@
 //! script as its cloud-init, so it installs Weft on its first boot with no SSH, and its agent dials out as an
 //! SSH-installed one does. The account's token is checked when it is connected and kept sealed.
 
-use weft_domain::{CloudAccount, CloudKind, CloudServer, ScalingMode, ServerId, machine_name, unsettled};
+use weft_domain::{
+    CloudAccount, CloudKind, CloudServer, ScalingMode, ServerId, TeamId, machine_name, unsettled,
+};
 use weft_ports::{
     Clock, CloudStore, CloudStoreError, ComputeProvider, Ids, Machine, NewMachine, ProviderError, Sealer,
 };
@@ -56,13 +58,21 @@ impl From<CloudStoreError> for CloudError {
     }
 }
 
-/// What a sealed token is bound to: it opens for this provider alone.
-fn token_context(kind: CloudKind) -> String {
-    format!("cloud-token/{}", kind.as_str())
+/// What a sealed token is bound to: it opens for this team's account with this provider alone.
+fn token_context(team: &TeamId, kind: CloudKind) -> String {
+    format!("cloud-token/{}/{}", team.as_str(), kind.as_str())
 }
 
+/// What tokens were bound to before accounts were a team's: every such account is the first team's.
+fn first_teams_old_context(team: &TeamId, kind: CloudKind) -> Option<String> {
+    (team == &TeamId::first()).then(|| format!("cloud-token/{}", kind.as_str()))
+}
+
+/// One team's cloud accounts and the servers Weft made in them (decision 0041): it reads, makes and removes
+/// only that team's, with that team's tokens.
 #[derive(Debug)]
 pub struct Clouds<'a, S, X: ?Sized, I: ?Sized, C: ?Sized> {
+    pub team: &'a TeamId,
     pub store: &'a S,
     pub sealer: &'a X,
     pub ids: &'a I,
@@ -90,13 +100,15 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         let max_servers = limit.ok_or_else(|| CloudError::InvalidLimit(max_servers.trim().to_owned()))?;
         provider.list(token.trim(), CLOUD_TAG).await?;
         // Connecting again (a new token, a new limit) keeps how the account is scaled.
-        let scaling = self.store.accounts().await?.into_iter().find(|a| a.kind == kind).map(|a| a.scaling);
+        let scaling =
+            self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind).map(|a| a.scaling);
         let account = CloudAccount {
+            team: self.team.clone(),
             kind,
             region,
             max_servers,
             scaling: scaling.unwrap_or_default(),
-            sealed_token: self.sealer.seal(token.trim(), &token_context(kind)),
+            sealed_token: self.sealer.seal(token.trim(), &token_context(self.team, kind)),
             created_at: self.clock.now(),
         };
         self.store.connect(account.clone()).await?;
@@ -105,8 +117,8 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
 
     /// The connected accounts, each with the servers Weft made in it.
     pub async fn accounts(&self) -> Result<Vec<(CloudAccount, Vec<CloudServer>)>, CloudError> {
-        let servers = self.store.servers().await?;
-        let accounts = self.store.accounts().await?;
+        let servers = self.store.servers(self.team).await?;
+        let accounts = self.store.accounts(self.team).await?;
         Ok(accounts
             .into_iter()
             .map(|account| {
@@ -118,10 +130,10 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
 
     /// Forgets `kind`'s account, once Weft runs no servers in it.
     pub async fn disconnect(&self, kind: CloudKind) -> Result<(), CloudError> {
-        if self.store.servers().await?.iter().any(|s| s.kind == kind) {
+        if self.store.servers(self.team).await?.iter().any(|s| s.kind == kind) {
             return Err(CloudError::HasServers(kind.as_str()));
         }
-        if !self.store.disconnect(kind).await? {
+        if !self.store.disconnect(self.team, kind).await? {
             return Err(CloudError::NotConnected(kind.as_str()));
         }
         Ok(())
@@ -129,7 +141,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
 
     /// Sets how the autoscaler treats `kind`'s account (decision 0025).
     pub async fn set_scaling(&self, kind: CloudKind, mode: ScalingMode) -> Result<(), CloudError> {
-        if self.store.set_scaling(kind, mode).await? {
+        if self.store.set_scaling(self.team, kind, mode).await? {
             Ok(())
         } else {
             Err(CloudError::NotConnected(kind.as_str()))
@@ -138,7 +150,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
 
     /// Whether `kind` is connected: what to say first, before anything else a server would need.
     pub async fn connected(&self, kind: CloudKind) -> Result<(), CloudError> {
-        let accounts = self.store.accounts().await?;
+        let accounts = self.store.accounts(self.team).await?;
         if accounts.iter().any(|a| a.kind == kind) {
             Ok(())
         } else {
@@ -147,13 +159,13 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
     }
 
     async fn account(&self, kind: CloudKind) -> Result<(CloudAccount, String), CloudError> {
-        let account = self.store.accounts().await?.into_iter().find(|a| a.kind == kind);
+        let account = self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind);
         let account = account.ok_or(CloudError::NotConnected(kind.as_str()))?;
-        let token = self
-            .sealer
-            .open(&account.sealed_token, &token_context(kind))
-            .map_err(|_| CloudError::TokenDoesNotOpen)?;
-        Ok((account, token))
+        let sealed = &account.sealed_token;
+        let token = self.sealer.open(sealed, &token_context(self.team, kind)).or_else(|error| {
+            first_teams_old_context(self.team, kind).map_or(Err(error), |old| self.sealer.open(sealed, &old))
+        });
+        Ok((account, token.map_err(|_| CloudError::TokenDoesNotOpen)?))
     }
 
     /// Creates a server in `kind`'s account that installs Weft on its first boot, within the account's limit.
@@ -179,6 +191,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         // autoscaler (or two control planes) creating at once never pass it together (`Autoscaler.tla`).
         let reserved = CloudServer {
             id,
+            team: self.team.clone(),
             kind,
             machine: String::new(),
             region: account.region.clone(),
@@ -199,7 +212,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
                 });
             }
             Err(error) => {
-                self.store.forget(&reserved.id).await?;
+                self.store.forget(self.team, &reserved.id).await?;
                 return Err(error.into());
             }
         };
@@ -218,7 +231,10 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         rows: &[CloudServer],
     ) -> Result<Vec<String>, CloudError> {
         let now = self.clock.now();
-        let open: Vec<&CloudServer> = rows.iter().filter(|r| r.kind == kind && unsettled(r, now)).collect();
+        // Only this team's: another team's reservation is not in this account, and would be freed as "not
+        // found" while its machine runs in its own (`ServerLifecycle.tla`, `must-fail-crossteam`).
+        let open: Vec<&CloudServer> =
+            rows.iter().filter(|r| &r.team == self.team && r.kind == kind && unsettled(r, now)).collect();
         if open.is_empty() {
             return Ok(Vec::new());
         }
@@ -237,7 +253,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
                     ));
                 }
                 None => {
-                    self.store.forget(&row.id).await?;
+                    self.store.forget(self.team, &row.id).await?;
                     done.push(format!("freed {}'s place: {} never made it", row.id, kind.as_str()));
                 }
             }
@@ -247,7 +263,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
 
     /// The server Weft created as `id`, if it did.
     pub async fn server(&self, id: &str) -> Result<CloudServer, CloudError> {
-        let servers = self.store.servers().await?;
+        let servers = self.store.servers(self.team).await?;
         servers
             .into_iter()
             .find(|s| s.id.as_str() == id)
@@ -260,12 +276,15 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         provider: &impl ComputeProvider,
         server: &CloudServer,
     ) -> Result<(), CloudError> {
+        if &server.team != self.team {
+            return Err(CloudError::NoSuchServer(server.id.to_string()));
+        }
         let (_, token) = self.account(server.kind).await?;
         match provider.destroy(&token, &server.machine).await {
             Ok(()) | Err(ProviderError::NotFound(_)) => {}
             Err(error) => return Err(error.into()),
         }
-        self.store.forget(&server.id).await?;
+        self.store.forget(self.team, &server.id).await?;
         Ok(())
     }
 }

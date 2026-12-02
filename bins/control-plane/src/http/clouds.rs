@@ -45,6 +45,7 @@ fn view(account: &CloudAccount, servers: &[CloudServer]) -> CloudView {
 
 pub(super) async fn scaling<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(provider): Path<String>,
     body: Result<Json<SetScaling>, JsonRejection>,
 ) -> Result<Json<CloudView>, Failure> {
@@ -56,7 +57,7 @@ pub(super) async fn scaling<S: Stores>(
             format!("`{}` is not a scaling mode: on, dry-run or off", input.mode),
         )
     })?;
-    let clouds = state.clouds();
+    let clouds = state.clouds(&team);
     clouds.set_scaling(kind, mode).await?;
     let accounts = clouds.accounts().await?;
     let (account, servers) = accounts
@@ -66,12 +67,16 @@ pub(super) async fn scaling<S: Stores>(
     Ok(Json(view(account, servers)))
 }
 
-/// The newest 50 entries of the activity log.
+/// The newest 50 entries of the caller's team's activity log.
 pub(super) async fn activity<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
 ) -> Result<Json<Vec<ActivityView>>, Failure> {
-    let entries =
-        state.activity.recent(50).await.map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
+    let entries = state
+        .activity
+        .recent(&team, 50)
+        .await
+        .map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
     Ok(Json(
         entries
             .into_iter()
@@ -82,11 +87,12 @@ pub(super) async fn activity<S: Stores>(
 
 pub(super) async fn connect<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     body: Result<Json<ConnectCloud>, JsonRejection>,
 ) -> Result<(StatusCode, Json<CloudView>), Failure> {
     let Json(input) = body?;
     let (kind, provider) = kind_and_provider(&state, &input.provider)?;
-    let clouds = state.clouds();
+    let clouds = state.clouds(&team);
     let account = clouds.connect(provider, kind, &input.region, &input.max_servers, &input.token).await?;
     let servers: Vec<CloudServer> = clouds
         .accounts()
@@ -100,17 +106,19 @@ pub(super) async fn connect<S: Stores>(
 
 pub(super) async fn list<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
 ) -> Result<Json<Vec<CloudView>>, Failure> {
-    let accounts = state.clouds().accounts().await?;
+    let accounts = state.clouds(&team).accounts().await?;
     Ok(Json(accounts.iter().map(|(account, servers)| view(account, servers)).collect()))
 }
 
 pub(super) async fn disconnect<S: Stores>(
     State(state): State<AppState<S>>,
+    Team(team): Team,
     Path(provider): Path<String>,
 ) -> Result<Json<CloudDisconnected>, Failure> {
     let (kind, _) = kind_and_provider(&state, &provider)?;
-    state.clouds().disconnect(kind).await?;
+    state.clouds(&team).disconnect(kind).await?;
     Ok(Json(CloudDisconnected { provider: kind.as_str().to_owned() }))
 }
 
@@ -120,7 +128,7 @@ pub(super) async fn create_server<S: Stores>(
     Path(provider): Path<String>,
 ) -> Result<(StatusCode, Json<CloudServerCreated>), Failure> {
     let (kind, cloud) = kind_and_provider(&state, &provider)?;
-    let clouds = state.clouds();
+    let clouds = state.clouds(&team);
     clouds.connected(kind).await?;
     let (server, machine) = clouds.create_server(cloud, kind, &release(&state, &team)).await?;
     Ok((
@@ -140,7 +148,7 @@ pub(super) async fn destroy_server<S: Stores>(
     Team(team): Team,
     Path(id): Path<String>,
 ) -> Result<Json<CloudServerDestroyed>, Failure> {
-    let server = state.clouds().server(&id).await?;
+    let server = state.clouds(&team).server(&id).await?;
     let (_, cloud) = kind_and_provider(&state, server.kind.as_str())?;
     // Drained and retired first, as the autoscaler does: refused while an app is placed on it.
     state.autoscaling(&team).remove(cloud, &server).await?;

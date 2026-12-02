@@ -66,6 +66,9 @@ down gets paid for again.
   a change affects runs (see "CI budget"). CI confirms what the local gates already proved; it should never
   be where a failure is first found. (Said twice, 2 December 2026.)
 - Build in small, complete commits: each one passes the gates and leaves the docs true.
+- Push early and often: every green commit goes to the work branch and `main` straight away. Cut a step into
+  commits small enough that no work sits uncommitted for long; a step that touches every layer lands layer
+  by layer, each commit green. (Said 2 December 2026.)
 - Every feature is tested by hand, end to end, before it is called done: the real binaries (control plane,
   agent, router, CLI, MCP) wired together as a user or agent meets them, through the whole flow the feature is
   part of, not only the piece that changed. Say in the commit message what was run and what it showed. The

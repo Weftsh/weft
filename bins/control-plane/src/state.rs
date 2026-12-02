@@ -213,8 +213,9 @@ impl<S: Stores> AppState<S> {
         self.providers.iter().find(|(k, _)| *k == kind).map(|(_, p)| p)
     }
 
-    pub fn clouds(&self) -> Clouds<'_, S::Clouds, dyn Sealer, dyn Ids, dyn Clock> {
-        Clouds { store: &self.clouds, sealer: &*self.sealer, ids: &*self.ids, clock: &*self.clock }
+    /// `team`'s cloud accounts and the servers Weft made in them (decision 0041).
+    pub fn clouds<'a>(&'a self, team: &'a TeamId) -> Clouds<'a, S::Clouds, dyn Sealer, dyn Ids, dyn Clock> {
+        Clouds { team, store: &self.clouds, sealer: &*self.sealer, ids: &*self.ids, clock: &*self.clock }
     }
 
     pub fn accounts(&self) -> Accounts<'_, S::Accounts, dyn Tokens, dyn Clock, dyn Ids> {
@@ -280,6 +281,7 @@ impl<S: Stores> AppState<S> {
             clouds: &self.clouds,
             jobs: &self.jobs,
             activity: &self.activity,
+            projects: &self.projects,
             sealer: &*self.sealer,
             ids: &*self.ids,
             clock: &*self.clock,

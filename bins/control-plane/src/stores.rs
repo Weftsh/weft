@@ -72,6 +72,7 @@ pub type AutoscalingOf<'a, S> = Autoscaling<
     <S as Stores>::Clouds,
     <S as Stores>::Jobs,
     <S as Stores>::Activity,
+    <S as Stores>::Projects,
     dyn Sealer,
     dyn Ids,
     dyn Clock,

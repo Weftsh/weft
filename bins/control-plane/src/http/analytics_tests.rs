@@ -94,7 +94,8 @@ async fn writes_down_every_change_by_whom_and_no_reading_and_no_value() {
     call(&app, Method::GET, "/v1/projects", None, Some(TOKEN)).await;
     let secret = json!({"value": "s3cr3t-value"});
     call(&app, Method::PUT, "/v1/projects/shop/env/API_KEY", Some(secret), Some(TOKEN)).await;
-    let trail = weft_ports::ActivityStore::recent(&*activity, 10).await.unwrap();
+    let trail =
+        weft_ports::ActivityStore::recent(&*activity, &weft_domain::TeamId::first(), 10).await.unwrap();
     let what: Vec<&str> = trail.iter().map(|e| e.what.as_str()).collect();
     assert_eq!(
         what,

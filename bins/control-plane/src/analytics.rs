@@ -88,7 +88,7 @@ pub(crate) async fn capture_operations<S: Stores>(
         }
         state.capture(&team, operation.id, properties);
         if operation.method != Method::Get {
-            audit(&state, who, operation.id, &path, dry_run).await;
+            audit(&state, &team, who, operation.id, &path, dry_run).await;
         }
     }
     response
@@ -96,13 +96,27 @@ pub(crate) async fn capture_operations<S: Stores>(
 
 /// The audit trail (decision 0029): a change, by whom, as the operation and the path it named, or a dry run
 /// of one, written down as not done. Never a body, so never a variable's value. A trail that cannot be written is logged: the change itself stands.
-async fn audit<S: Stores>(state: &AppState<S>, who: String, operation: &str, path: &str, dry_run: bool) {
+async fn audit<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    who: String,
+    operation: &str,
+    path: &str,
+    dry_run: bool,
+) {
     let what = if dry_run {
         format!("{operation} {path} (dry run, not done)")
     } else {
         format!("{operation} {path}")
     };
-    let entry = Activity { at: state.clock.now(), by: who, what, why: String::new(), done: !dry_run };
+    let entry = Activity {
+        team: team.clone(),
+        at: state.clock.now(),
+        by: who,
+        what,
+        why: String::new(),
+        done: !dry_run,
+    };
     if let Err(error) = state.activity.record(entry).await {
         eprintln!("audit trail: {error}");
     }

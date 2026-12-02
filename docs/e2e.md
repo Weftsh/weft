@@ -39,7 +39,7 @@ a minute. Postgres runs as the `postgres` user in `/tmp/weft-e2e-pg` (CLAUDE.md,
 | 14 | A server that lost its builds (a new data folder) builds its apps again, from the commits they were deployed at, and one that failed in the next round | 2026-12-02 | Pass, after two fixes (decisions 0036 and 0039) |
 | 15 | Replicas: a spike adds them on the same server, light traffic spreads over them, a deploy under load drops nothing, calm removes them one a minute | 2026-12-02 | Pass, after a fix (decision 0035) |
 | 16 | A server's own key: the agent it installs builds and serves as that server, and no other; a changed key is refused; keys outlive a restart | 2026-12-02 | Pass (decision 0041) |
-| 17 | Two teams on one control plane: each sees and changes only its own projects, tokens, members and servers, and its apps go only to its own servers; a name one has is taken for the other; a push deploys both teams' projects of its repository | 2026-12-02 | Pass (decision 0041) |
+| 17 | Two teams on one control plane: each sees and changes only its own projects, tokens, members, servers, cloud accounts and activity log, and its apps go only to its own servers; a name one has is taken for the other; a push deploys both teams' projects of its repository | 2026-12-02 | Pass (decision 0041) |
 
 ### 1. A static site
 
@@ -205,6 +205,11 @@ the operator's connection and `servers label srv_a preview` are 5. `servers conn
 both of `blog`'s waiting builds are claimed and built there, `blog` answers on :8081 and is 404 on :8080, and
 `site` is 404 on :8081. An agent started with that key as `srv_a` logs "this agent's key is <id>'s: it cannot act
 as srv_a"; a deploy of `site` is still built by `srv_a` alone.
+
+Then clouds and the activity log, after migration 0024 (every entry before it is the first team's, octocat's
+`servers.connect` among them). The other team's `activity` is empty until it sets a variable on `blog`, and
+then shows that alone; the operator's shows its own `env set` on `site` and not octocat's. The other team's
+`clouds list` is empty and `servers create hetzner` is 5, "hetzner is not connected".
 
 ## Not run here, and why
 

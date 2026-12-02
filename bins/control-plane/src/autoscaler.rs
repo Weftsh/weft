@@ -1,39 +1,63 @@
-//! The autoscaler's loop (decision 0025): a look at the pool every half minute, on every control plane that
-//! runs. Two of them ticking at once never pass an account's limit: a server is made only after a
-//! reservation under it, a compare-and-set in the store (`specs/tla/Autoscaler.tla`).
+//! The autoscaler's loop (decision 0025): a look at each team's pool every half minute, on every control
+//! plane that runs. Each team's look weighs, makes and removes only that team's servers, in that team's cloud
+//! accounts (decision 0041, `specs/tla/ServerLifecycle.tla`). Two control planes ticking at once never pass an
+//! account's limit: a server is made only after a reservation under it, a compare-and-set in the store
+//! (`specs/tla/Autoscaler.tla`).
 
 use std::time::Duration;
 
 use weft_application::Release;
 use weft_domain::{Activity, TeamId};
+use weft_ports::CloudStore;
 
 use crate::state::{AppState, Stores};
 
 /// How often the pool is looked at. Not a setting: the PRD keeps one, the limit on servers.
 pub const EVERY: Duration = Duration::from_secs(30);
 
-/// One look at the pool: the activity-log entry it wrote, if any. A server it makes calls home with its own key.
-pub async fn autoscale_once<S: Stores>(state: &AppState<S>) -> Result<Option<Activity>, String> {
-    // Clouds are the first team's until they are kept per team (decision 0041).
-    let team = TeamId::first();
+/// One look at `team`'s pool: the activity-log entry it wrote, if any. A server it makes calls home with its
+/// own key, which names the team.
+pub async fn autoscale_once<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+) -> Result<Option<Activity>, String> {
     let release = Release {
         control_plane: &state.public_url,
         keys: state.server_keys.as_ref(),
-        team: &team,
+        team,
         releases: &state.releases_url,
         version: &state.release_version,
     };
-    state.autoscaling(&team).tick(|kind| state.provider(kind), &release).await.map_err(|e| e.to_string())
+    state.autoscaling(team).tick(|kind| state.provider(kind), &release).await.map_err(|e| e.to_string())
 }
 
-/// Looks at the pool every `EVERY` until the process stops, saying in its log what it did.
+/// One look at the pool of every team with a cloud account: what each wrote, or why it could not look. One
+/// team's failure never keeps the others from their look.
+pub async fn autoscale_every_team<S: Stores>(
+    state: &AppState<S>,
+) -> Vec<(TeamId, Result<Option<Activity>, String>)> {
+    let teams = match state.clouds.teams().await {
+        Ok(teams) => teams,
+        Err(error) => return vec![(TeamId::first(), Err(error.to_string()))],
+    };
+    let mut done = Vec::with_capacity(teams.len());
+    for team in teams {
+        let outcome = autoscale_once(state, &team).await;
+        done.push((team, outcome));
+    }
+    done
+}
+
+/// Looks at every team's pool every `EVERY` until the process stops, saying in its log what it did.
 pub async fn run<S: Stores>(state: AppState<S>) {
     loop {
         tokio::time::sleep(EVERY).await;
-        match autoscale_once(&state).await {
-            Ok(Some(entry)) => eprintln!("autoscaler: {}: {}", entry.what, entry.why),
-            Ok(None) => {}
-            Err(error) => eprintln!("autoscaler: {error}"),
+        for (team, outcome) in autoscale_every_team(&state).await {
+            match outcome {
+                Ok(Some(entry)) => eprintln!("autoscaler: {team}: {}: {}", entry.what, entry.why),
+                Ok(None) => {}
+                Err(error) => eprintln!("autoscaler: {team}: {error}"),
+            }
         }
     }
 }

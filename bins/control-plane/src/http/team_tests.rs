@@ -114,3 +114,40 @@ async fn a_member_never_sees_nor_touches_another_teams_servers() {
     let ids: Vec<&str> = ours.as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
     assert_eq!(ids, [id.as_str()], "the other team's server is theirs alone");
 }
+
+#[tokio::test]
+async fn a_member_never_sees_nor_touches_another_teams_clouds_or_activity() {
+    let cloud = weft_adapter_fakes::FakeCloud::for_token("provider-token");
+    let state = state().with_cloud(weft_domain::CloudKind::Hetzner, cloud);
+    let app = router(state.clone());
+    let connect = |region: &str| json!({"provider": "hetzner", "region": region, "max_servers": "2", "token": "provider-token"});
+    assert_eq!(
+        call(&app, Method::POST, "/v1/clouds", Some(connect("fra1")), Some(TOKEN)).await.0,
+        StatusCode::CREATED
+    );
+    let (status, made) = call(&app, Method::POST, "/v1/clouds/hetzner/servers", None, Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let id = made["id"].as_str().unwrap().to_owned();
+    let theirs = member_of(&state, "team_other", "octocat").await;
+
+    assert_eq!(call(&app, Method::GET, "/v1/clouds", None, Some(&theirs)).await.1, json!([]));
+    let their_servers = call(&app, Method::GET, "/v1/servers", None, Some(&theirs)).await.1;
+    assert!(!their_servers.to_string().contains(&id), "{their_servers}");
+    let their_log = call(&app, Method::GET, "/v1/activity", None, Some(&theirs)).await.1;
+    assert!(!their_log.to_string().contains("clouds.connect"), "{their_log}");
+    for (method, path, body) in [
+        (Method::DELETE, format!("/v1/servers/{id}"), None),
+        (Method::POST, "/v1/clouds/hetzner/servers".to_owned(), None),
+        (Method::PUT, "/v1/clouds/hetzner/scaling".to_owned(), Some(json!({"mode": "off"}))),
+        (Method::DELETE, "/v1/clouds/hetzner".to_owned(), None),
+    ] {
+        let (status, answer) = call(&app, method.clone(), &path, body, Some(&theirs)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {answer}");
+    }
+
+    // Their own account with the same provider is theirs; ours is unchanged, with its server.
+    let (status, own) = call(&app, Method::POST, "/v1/clouds", Some(connect("nbg1")), Some(&theirs)).await;
+    assert_eq!((status, own["servers"].clone()), (StatusCode::CREATED, json!([])), "{own}");
+    let ours = call(&app, Method::GET, "/v1/clouds", None, Some(TOKEN)).await.1;
+    assert_eq!((ours[0]["region"].as_str(), ours[0]["servers"].clone()), (Some("fra1"), json!([id])));
+}

@@ -18,10 +18,15 @@
 (* agent calling in at the same moment either wins (and the server stays)  *)
 (* or finds itself retired (and is never placed on).                       *)
 (*                                                                         *)
+(* Each team has an account of its own, with its own limit (decision      *)
+(* 0041), and the autoscaler's pass for a team lists that account's        *)
+(* machines and acts with its token on that team's servers alone.          *)
+(*                                                                         *)
 (* Variant "forget" frees the reservation when the provider's answer is    *)
 (* lost. "nodeadline" never gives up on a server that does not call in.    *)
 (* "unfenced" gives up on one without the tombstone. "noreconcile" never   *)
-(* lists the provider's machines.                                          *)
+(* lists the provider's machines. "crossteam" settles and destroys every   *)
+(* team's servers against the one account its pass lists.                 *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -30,7 +35,8 @@ CONSTANTS
     Planes,     \* control-plane instances
     Max,        \* the account's limit
     MaxCrashes, \* control-plane crashes in one behaviour, at most
-    Variant     \* "safe", "forget", "nodeadline", "unfenced" or "noreconcile"
+    TeamOf,     \* TeamOf[s]: the team that reserves s, in whose account its machine is made
+    Variant     \* "safe", "forget", "nodeadline", "unfenced", "noreconcile" or "crossteam"
 
 VARIABLES
     row,        \* row[s]: the control plane's record of s: "none", "reserved" (no machine id) or "made"
@@ -40,14 +46,20 @@ VARIABLES
     called,     \* called[s]: s's agent has called in
     apps,       \* apps[s]: an app is placed on s
     late,       \* late[s]: s's boot deadline passed before its agent called in
-    pc,         \* pc[p]: what plane p is part-way through, and on which server
+    pc,         \* pc[p]: what plane p is part-way through, on which server, and with which team's token
     crashes     \* crashes so far
 
 vars == <<row, machine, boots, record, called, apps, late, pc, crashes>>
 
-Free == [op |-> "idle", s |-> "none"]
-At(op, s) == [op |-> op, s |-> s]
+Teams == {TeamOf[s] : s \in Ids}
+Free == [op |-> "idle", s |-> "none", t |-> "none"]
+At(op, s, t) == [op |-> op, s |-> s, t |-> t]
 Ops == {"idle", "create", "record", "release", "destroy", "forget"}
+
+\* The servers team t's pass acts on: its own, or in "crossteam" every team's.
+Mine(t, s) == Variant = "crossteam" \/ TeamOf[s] = t
+\* What the provider lists in team t's account.
+Listed(t, s) == machine[s] = "running" /\ TeamOf[s] = t
 
 \* The phases a server goes through, as `weft servers list` shows them, and every step between two of them.
 States == {"none", "reserved", "booting", "active", "draining", "retired", "gone"}
@@ -84,7 +96,7 @@ TypeOK ==
     /\ called \in [Ids -> BOOLEAN]
     /\ apps \in [Ids -> BOOLEAN]
     /\ late \in [Ids -> BOOLEAN]
-    /\ pc \in [Planes -> [op : Ops, s : Ids \cup {"none"}]]
+    /\ pc \in [Planes -> [op : Ops, s : Ids \cup {"none"}, t : Teams \cup {"none"}]]
     /\ crashes \in 0..MaxCrashes
 
 Init ==
@@ -103,13 +115,13 @@ Settled(s) == \A q \in Planes : ~(pc[q].s = s /\ pc[q].op \in {"create", "record
 
 (* ---- Making a server ---- *)
 
-\* CloudStore::reserve: a compare-and-set against the account's limit, before the provider is asked.
+\* CloudStore::reserve: a compare-and-set against the team's account's limit, before the provider is asked.
 Reserve(p, s) ==
     /\ pc[p] = Free
     /\ row[s] = "none" /\ machine[s] = "none" /\ record[s] = "none"
-    /\ Cardinality({t \in Ids : row[t] # "none"}) < Max
+    /\ Cardinality({u \in Ids : row[u] # "none" /\ TeamOf[u] = TeamOf[s]}) < Max
     /\ row' = [row EXCEPT ![s] = "reserved"]
-    /\ pc' = [pc EXCEPT ![p] = At("create", s)]
+    /\ pc' = [pc EXCEPT ![p] = At("create", s, TeamOf[s])]
     /\ UNCHANGED <<machine, boots, record, called, apps, late, crashes>>
 
 \* The provider is asked. It makes the machine and says so; refuses (a bad region, its own limit); or the answer
@@ -119,14 +131,14 @@ Create(p) ==
     /\ pc[p].op = "create"
     /\ \/ /\ machine' = [machine EXCEPT ![s] = "running"]
           /\ \E b \in BOOLEAN : boots' = [boots EXCEPT ![s] = b]
-          /\ pc' = [pc EXCEPT ![p] = At("record", s)]
-       \/ /\ pc' = [pc EXCEPT ![p] = At("release", s)]
+          /\ pc' = [pc EXCEPT ![p] = At("record", s, pc[p].t)]
+       \/ /\ pc' = [pc EXCEPT ![p] = At("release", s, pc[p].t)]
           /\ UNCHANGED <<machine, boots>>
        \/ /\ \E m \in {"none", "running"}, b \in BOOLEAN :
                 /\ machine' = [machine EXCEPT ![s] = m]
                 /\ boots' = [boots EXCEPT ![s] = b]
           \* The safe code keeps the reservation for the next pass to settle; "forget" frees it.
-          /\ pc' = [pc EXCEPT ![p] = IF Variant = "forget" THEN At("release", s) ELSE Free]
+          /\ pc' = [pc EXCEPT ![p] = IF Variant = "forget" THEN At("release", s, pc[p].t) ELSE Free]
     /\ UNCHANGED <<row, record, called, apps, late, crashes>>
 
 \* CloudStore::created: the machine's id is recorded.
@@ -176,20 +188,21 @@ Late(s) ==
 
 (* ---- The autoscaler's passes ---- *)
 
-\* Every pass lists the provider's machines by tag. A reservation whose machine is there becomes the server it
-\* is; one whose machine is not there, once no create can still be on its way, is freed. A tagged machine with
-\* no reservation is left alone: another Weft may share the account, and its servers are not ours to remove.
-Found(p, s) ==
+\* Every pass, for one team, lists the machines in that team's account by tag. A reservation whose machine is
+\* there becomes the server it is; one whose machine is not there, once no create can still be on its way, is
+\* freed. A tagged machine with no reservation is left alone: another Weft may share the account, and its
+\* servers are not ours to remove.
+Found(p, t, s) ==
     /\ Variant # "noreconcile"
-    /\ pc[p] = Free /\ Settled(s)
-    /\ row[s] = "reserved" /\ machine[s] = "running"
+    /\ pc[p] = Free /\ Settled(s) /\ Mine(t, s)
+    /\ row[s] = "reserved" /\ Listed(t, s)
     /\ row' = [row EXCEPT ![s] = "made"]
     /\ UNCHANGED <<machine, boots, record, called, apps, late, pc, crashes>>
 
-NotFound(p, s) ==
+NotFound(p, t, s) ==
     /\ Variant # "noreconcile"
-    /\ pc[p] = Free /\ Settled(s)
-    /\ row[s] = "reserved" /\ machine[s] = "none"
+    /\ pc[p] = Free /\ Settled(s) /\ Mine(t, s)
+    /\ row[s] = "reserved" /\ ~Listed(t, s)
     /\ row' = [row EXCEPT ![s] = "none"]
     /\ UNCHANGED <<machine, boots, record, called, apps, late, pc, crashes>>
 
@@ -212,28 +225,29 @@ Retire(p, s) ==
 
 \* Giving up on a server whose agent never called in: a tombstone record, retired, written only if there is no
 \* record (ServerStore::bury). "unfenced" goes straight to destroying it, from what it read.
-Lost(p, s) ==
-    /\ pc[p] = Free /\ row[s] = "made" /\ late[s] /\ ~called[s]
+Lost(p, t, s) ==
+    /\ pc[p] = Free /\ Mine(t, s) /\ row[s] = "made" /\ late[s] /\ ~called[s]
     /\ IF Variant = "unfenced"
-         THEN /\ pc' = [pc EXCEPT ![p] = At("destroy", s)]
+         THEN /\ pc' = [pc EXCEPT ![p] = At("destroy", s, t)]
               /\ UNCHANGED record
          ELSE /\ record[s] = "none"
               /\ record' = [record EXCEPT ![s] = "retired"]
               /\ UNCHANGED pc
     /\ UNCHANGED <<row, machine, boots, called, apps, late, crashes>>
 
-\* A retired server Weft made is destroyed, then forgotten.
-StartDestroy(p, s) ==
-    /\ pc[p] = Free /\ row[s] = "made" /\ record[s] = "retired" /\ machine[s] = "running"
-    /\ pc' = [pc EXCEPT ![p] = At("destroy", s)]
+\* A retired server Weft made is destroyed, with its team's token, then forgotten.
+StartDestroy(p, t, s) ==
+    /\ pc[p] = Free /\ Mine(t, s) /\ row[s] = "made" /\ record[s] = "retired" /\ machine[s] = "running"
+    /\ pc' = [pc EXCEPT ![p] = At("destroy", s, t)]
     /\ UNCHANGED <<row, machine, boots, record, called, apps, late, crashes>>
 
-\* The provider removes it; one already gone counts as removed.
+\* The provider removes it from the account whose token asked; one not there counts as removed, as one already
+\* gone must.
 Destroy(p) ==
     LET s == pc[p].s IN
     /\ pc[p].op = "destroy"
-    /\ machine' = [machine EXCEPT ![s] = "gone"]
-    /\ pc' = [pc EXCEPT ![p] = At("forget", s)]
+    /\ machine' = [machine EXCEPT ![s] = IF TeamOf[s] = pc[p].t THEN "gone" ELSE machine[s]]
+    /\ pc' = [pc EXCEPT ![p] = At("forget", s, pc[p].t)]
     /\ UNCHANGED <<row, boots, record, called, apps, late, crashes>>
 
 Forget(p) ==
@@ -254,8 +268,8 @@ Next ==
     \/ \E p \in Planes :
         \/ Create(p) \/ Record(p) \/ Release(p) \/ Destroy(p) \/ Forget(p) \/ Crash(p)
         \/ \E s \in Ids :
-            \/ Reserve(p, s) \/ Found(p, s) \/ NotFound(p, s) \/ Drain(p, s) \/ Undrain(p, s)
-            \/ Retire(p, s) \/ Lost(p, s) \/ StartDestroy(p, s)
+            \/ Reserve(p, s) \/ Drain(p, s) \/ Undrain(p, s) \/ Retire(p, s)
+            \/ \E t \in Teams : Found(p, t, s) \/ NotFound(p, t, s) \/ Lost(p, t, s) \/ StartDestroy(p, t, s)
     \/ \E s \in Ids : CallIn(s) \/ Place(s) \/ Leave(s) \/ Late(s)
 
 \* What the control planes and the provider always get round to; the customer's apps and people do as they like.
@@ -263,7 +277,9 @@ Fairness ==
     /\ \A p \in Planes :
         /\ WF_vars(Create(p)) /\ WF_vars(Record(p)) /\ WF_vars(Release(p))
         /\ WF_vars(Destroy(p)) /\ WF_vars(Forget(p))
-    /\ WF_vars(\E p \in Planes, s \in Ids : Found(p, s) \/ NotFound(p, s) \/ Lost(p, s) \/ StartDestroy(p, s))
+    \* Every pass looks at every server: one team's churn never keeps another's servers from being settled.
+    /\ \A s \in Ids :
+        WF_vars(\E p \in Planes, t \in Teams : Found(p, t, s) \/ NotFound(p, t, s) \/ Lost(p, t, s) \/ StartDestroy(p, t, s))
     /\ \A s \in Ids : WF_vars(Late(s)) /\ WF_vars(CallIn(s))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
@@ -272,8 +288,11 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 (* What must hold.                                                         *)
 (***************************************************************************)
 
-\* The customer never pays for more machines than the limit they set.
-NeverOverMax == Cardinality({s \in Ids : machine[s] = "running"}) <= Max
+\* No team pays for more machines than the limit it set.
+NeverOverMax == \A t \in Teams : Cardinality({s \in Ids : TeamOf[s] = t /\ machine[s] = "running"}) <= Max
+
+\* A running machine is always one the control plane keeps a row for: it never forgets one still billed.
+NoneForgottenRunning == \A s \in Ids : machine[s] = "running" => row[s] # "none"
 
 \* A machine is only removed with no app on it.
 NoAppLost == \A s \in Ids : machine[s] = "gone" => ~apps[s]

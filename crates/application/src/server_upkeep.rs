@@ -4,17 +4,19 @@
 //! pass destroys them, and so that they stop holding the autoscaler in "a server is booting".
 
 use weft_domain::{CloudKind, CloudServer, ServerRecord, lost};
-use weft_ports::{ActivityStore, Clock, CloudStore, ComputeProvider, Ids, JobQueue, Sealer, ServerStore};
+use weft_ports::{
+    ActivityStore, Clock, CloudStore, ComputeProvider, Ids, JobQueue, ProjectStore, Sealer, ServerStore,
+};
 
 use crate::autoscaling::{AutoscaleError, Autoscaling};
-use crate::clouds::Clouds;
 
-impl<Sv, Cl, Q, A, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, X, I, C>
+impl<Sv, Cl, Q, A, Pr, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, X, I, C>
 where
     Sv: ServerStore,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore,
+    Pr: ProjectStore,
     X: Sealer + ?Sized,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
@@ -27,8 +29,7 @@ where
         made: &[CloudServer],
         records: &[ServerRecord],
     ) -> Result<Option<(String, String, bool)>, AutoscaleError> {
-        let clouds = Clouds { store: self.clouds, sealer: self.sealer, ids: self.ids, clock: self.clock };
-        let settled = clouds.settle(provider, kind, made).await?;
+        let settled = self.cloud().settle(provider, kind, made).await?;
         if !settled.is_empty() {
             let why = "the cloud's answer to creating it never came, so the cloud was asked what it holds";
             return Ok(Some((settled.join("; "), why.to_owned(), true)));

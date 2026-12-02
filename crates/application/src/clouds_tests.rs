@@ -7,6 +7,7 @@ use super::*;
 use crate::server_install::test_release;
 
 struct World {
+    team: TeamId,
     store: MemoryClouds,
     sealer: TestSealer,
     ids: SequentialIds,
@@ -16,6 +17,7 @@ struct World {
 
 fn world() -> World {
     World {
+        team: TeamId::first(),
         store: MemoryClouds::default(),
         sealer: TestSealer::default(),
         ids: SequentialIds::default(),
@@ -26,7 +28,13 @@ fn world() -> World {
 
 impl World {
     fn clouds(&self) -> Clouds<'_, MemoryClouds, TestSealer, SequentialIds, ManualClock> {
-        Clouds { store: &self.store, sealer: &self.sealer, ids: &self.ids, clock: &self.clock }
+        Clouds {
+            team: &self.team,
+            store: &self.store,
+            sealer: &self.sealer,
+            ids: &self.ids,
+            clock: &self.clock,
+        }
     }
 
     fn connect(&self, limit: &str) -> Result<CloudAccount, CloudError> {
@@ -41,7 +49,7 @@ fn checks_the_token_before_keeping_it_sealed() {
     assert!(matches!(refused, Err(CloudError::Provider(ProviderError::Refused(_)))), "{refused:?}");
     let account = world.connect("3").unwrap();
     assert_eq!((account.region.as_str(), account.max_servers), ("fra1", 3));
-    let opened = world.sealer.open(&account.sealed_token, "cloud-token/hetzner").unwrap();
+    let opened = world.sealer.open(&account.sealed_token, "cloud-token/team_default/hetzner").unwrap();
     assert_eq!(opened, "provider-token");
     assert!(world.connect("0").is_err() && world.connect("lots").is_err());
 }
@@ -97,7 +105,7 @@ fn gives_back_its_place_under_the_limit_when_the_provider_refuses() {
     let revoked = FakeCloud::for_token("another-token");
     let refused = block_on(world.clouds().create_server(&revoked, CloudKind::Hetzner, &test_release()));
     assert!(matches!(refused, Err(CloudError::Provider(ProviderError::Refused(_)))), "{refused:?}");
-    assert!(block_on(world.store.servers()).unwrap().is_empty(), "nothing is kept of it");
+    assert!(block_on(world.store.servers(&world.team)).unwrap().is_empty(), "nothing is kept of it");
     block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
 }
 
@@ -134,14 +142,18 @@ fn settles_a_lost_answer_by_asking_the_provider_what_it_holds() {
     world.connect("2").unwrap();
     world.cloud.lose_next_answer();
     block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap_err();
-    let rows = block_on(world.store.servers()).unwrap();
+    let rows = block_on(world.store.servers(&world.team)).unwrap();
     let early = block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, &rows)).unwrap();
     assert!(early.is_empty(), "a create may still be on its way: {early:?}");
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
     let done = block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, &rows)).unwrap();
     assert!(done[0].starts_with("found srv_"), "{done:?}");
     let machine = &block_on(world.cloud.list("provider-token", "weft")).unwrap()[0];
-    assert_eq!(block_on(world.store.servers()).unwrap()[0].machine, machine.id, "now it is the server it is");
+    assert_eq!(
+        block_on(world.store.servers(&world.team)).unwrap()[0].machine,
+        machine.id,
+        "now it is the server it is"
+    );
 }
 
 #[test]
@@ -151,6 +163,7 @@ fn frees_the_place_of_a_reservation_whose_machine_was_never_made() {
     // A control plane that stopped after reserving, before asking the provider.
     let reserved = CloudServer {
         id: ServerId::parse("srv_half").unwrap(),
+        team: world.team.clone(),
         kind: CloudKind::Hetzner,
         machine: String::new(),
         region: "fra1".to_owned(),
@@ -163,4 +176,42 @@ fn frees_the_place_of_a_reservation_whose_machine_was_never_made() {
     assert!(
         block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).is_ok()
     );
+}
+
+#[test]
+fn opens_a_token_the_first_team_sealed_before_accounts_were_a_teams() {
+    let world = world();
+    world.connect("2").unwrap();
+    let mut account = block_on(world.store.accounts(&world.team)).unwrap().remove(0);
+    account.sealed_token = world.sealer.seal("provider-token", "cloud-token/hetzner");
+    block_on(world.store.connect(account)).unwrap();
+    assert!(
+        block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).is_ok()
+    );
+}
+
+/// `specs/tla/ServerLifecycle.tla`, `must-fail-crossteam`: one team's pass never settles nor destroys another's
+/// servers. Its reservation is not in this team's account, so it would be freed as "not found" while its
+/// machine runs in its own; its machine is not in this account either, so "destroying" it would only forget it.
+#[test]
+fn never_settles_nor_destroys_another_teams_server() {
+    let world = world();
+    world.connect("2").unwrap();
+    let theirs = CloudServer {
+        id: ServerId::parse("srv_theirs").unwrap(),
+        team: TeamId::parse("team_other").unwrap(),
+        kind: CloudKind::Hetzner,
+        machine: String::new(),
+        region: "fra1".to_owned(),
+        created_at: world.clock.now(),
+    };
+    assert!(block_on(world.store.reserve(theirs.clone(), 1)).unwrap());
+    world.clock.advance(weft_domain::RESERVATION_SETTLES);
+    let done =
+        block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, std::slice::from_ref(&theirs)))
+            .unwrap();
+    assert!(done.is_empty(), "{done:?}");
+    let destroyed = block_on(world.clouds().destroy_server(&world.cloud, &theirs));
+    assert_eq!(destroyed, Err(CloudError::NoSuchServer("srv_theirs".to_owned())));
+    assert_eq!(block_on(world.store.servers(&theirs.team)).unwrap(), [theirs], "still theirs, still kept");
 }

@@ -130,6 +130,7 @@ fn keeps_no_more_servers_than_the_limit_when_many_reserve_at_once() {
             tokio::spawn(async move {
                 let server = weft_domain::CloudServer {
                     id: ServerId::parse(&format!("srv_{n}")).unwrap(),
+                    team: weft_domain::TeamId::first(),
                     kind: weft_domain::CloudKind::Hetzner,
                     machine: String::new(),
                     region: "fsn1".to_owned(),
@@ -143,6 +144,9 @@ fn keeps_no_more_servers_than_the_limit_when_many_reserve_at_once() {
             kept += usize::from(reservation.await.unwrap());
         }
         assert_eq!(kept, 3);
-        assert_eq!(weft_ports::CloudStore::servers(&stores).await.unwrap().len(), 3);
+        assert_eq!(
+            weft_ports::CloudStore::servers(&stores, &weft_domain::TeamId::first()).await.unwrap().len(),
+            3
+        );
     });
 }

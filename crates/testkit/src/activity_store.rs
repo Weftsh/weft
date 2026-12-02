@@ -1,10 +1,15 @@
 //! The `ActivityStore` contract: `weft_testkit::activity_store_contract!((store, guard))`.
 
-use weft_domain::{Activity, Timestamp};
+use weft_domain::{Activity, TeamId, Timestamp};
 use weft_ports::ActivityStore;
+
+fn ours() -> TeamId {
+    TeamId::parse("team_a").unwrap()
+}
 
 fn entry(at: u64, what: &str, done: bool) -> Activity {
     Activity {
+        team: ours(),
         at: Timestamp::from_millis(at),
         by: "autoscaler".to_owned(),
         what: what.to_owned(),
@@ -14,15 +19,15 @@ fn entry(at: u64, what: &str, done: bool) -> Activity {
 }
 
 pub async fn keeps_every_entry_and_gives_the_newest_first(store: &impl ActivityStore) {
-    assert!(store.recent(10).await.unwrap().is_empty());
+    assert!(store.recent(&ours(), 10).await.unwrap().is_empty());
     store.record(entry(1, "added srv_a", true)).await.unwrap();
     store.record(entry(2, "would add a server", false)).await.unwrap();
     store.record(entry(2, "added srv_b", true)).await.unwrap();
     assert_eq!(
-        store.recent(10).await.unwrap(),
+        store.recent(&ours(), 10).await.unwrap(),
         [entry(2, "added srv_b", true), entry(2, "would add a server", false), entry(1, "added srv_a", true)]
     );
-    assert_eq!(store.recent(1).await.unwrap(), [entry(2, "added srv_b", true)]);
+    assert_eq!(store.recent(&ours(), 1).await.unwrap(), [entry(2, "added srv_b", true)]);
 }
 
 pub async fn gives_one_authors_newest_entries_alone(store: &impl ActivityStore) {
@@ -30,9 +35,20 @@ pub async fn gives_one_authors_newest_entries_alone(store: &impl ActivityStore) 
     let mut person = entry(2, "env.set /v1/projects/shop/env/API_URL", true);
     person.by = "octocat".to_owned();
     store.record(person.clone()).await.unwrap();
-    assert_eq!(store.recent_by("autoscaler", 10).await.unwrap(), [entry(1, "added srv_a", true)]);
-    assert_eq!(store.recent_by("octocat", 10).await.unwrap(), [person]);
-    assert!(store.recent_by("nobody", 10).await.unwrap().is_empty());
+    assert_eq!(store.recent_by(&ours(), "autoscaler", 10).await.unwrap(), [entry(1, "added srv_a", true)]);
+    assert_eq!(store.recent_by(&ours(), "octocat", 10).await.unwrap(), [person]);
+    assert!(store.recent_by(&ours(), "nobody", 10).await.unwrap().is_empty());
+}
+
+/// Each team reads its own log: another team's entries, the autoscaler's included, are never in it.
+pub async fn keeps_each_teams_log_apart(store: &impl ActivityStore) {
+    let theirs = TeamId::parse("team_b").unwrap();
+    store.record(entry(1, "added srv_a", true)).await.unwrap();
+    store.record(Activity { team: theirs.clone(), ..entry(2, "added srv_b", true) }).await.unwrap();
+    assert_eq!(store.recent(&ours(), 10).await.unwrap(), [entry(1, "added srv_a", true)]);
+    assert_eq!(store.recent_by(&ours(), "autoscaler", 10).await.unwrap(), [entry(1, "added srv_a", true)]);
+    let their_log = store.recent(&theirs, 10).await.unwrap();
+    assert_eq!(their_log.iter().map(|e| e.what.as_str()).collect::<Vec<_>>(), ["added srv_b"]);
 }
 
 #[macro_export]
@@ -43,7 +59,8 @@ macro_rules! activity_store_contract {
             use super::*;
             $crate::__contract_cases!(activity_store; async $make, $run;
                 keeps_every_entry_and_gives_the_newest_first,
-                gives_one_authors_newest_entries_alone);
+                gives_one_authors_newest_entries_alone,
+                keeps_each_teams_log_apart);
         }
     };
     ($make:expr) => {
@@ -52,7 +69,8 @@ macro_rules! activity_store_contract {
             use super::*;
             $crate::__contract_cases!(activity_store; sync $make;
                 keeps_every_entry_and_gives_the_newest_first,
-                gives_one_authors_newest_entries_alone);
+                gives_one_authors_newest_entries_alone,
+                keeps_each_teams_log_apart);
         }
     };
 }

@@ -2,7 +2,7 @@
 
 use std::sync::Mutex;
 
-use weft_domain::Activity;
+use weft_domain::{Activity, TeamId};
 use weft_ports::{ActivityStore, ActivityStoreError};
 
 use crate::lock;
@@ -16,12 +16,18 @@ impl ActivityStore for MemoryActivity {
         Ok(())
     }
 
-    async fn recent(&self, limit: usize) -> Result<Vec<Activity>, ActivityStoreError> {
-        Ok(lock(&self.0).iter().rev().take(limit).cloned().collect())
+    async fn recent(&self, team: &TeamId, limit: usize) -> Result<Vec<Activity>, ActivityStoreError> {
+        Ok(lock(&self.0).iter().rev().filter(|e| &e.team == team).take(limit).cloned().collect())
     }
 
-    async fn recent_by(&self, by: &str, limit: usize) -> Result<Vec<Activity>, ActivityStoreError> {
-        Ok(lock(&self.0).iter().rev().filter(|e| e.by == by).take(limit).cloned().collect())
+    async fn recent_by(
+        &self,
+        team: &TeamId,
+        by: &str,
+        limit: usize,
+    ) -> Result<Vec<Activity>, ActivityStoreError> {
+        let log = lock(&self.0);
+        Ok(log.iter().rev().filter(|e| &e.team == team && e.by == by).take(limit).cloned().collect())
     }
 }
 

@@ -10,6 +10,7 @@ const SPEC: &str = include_str!("../../../specs/tla/ServerLifecycle.tla");
 fn row(machine: &str, created_s: u64) -> CloudServer {
     CloudServer {
         id: ServerId::parse("srv_1").unwrap(),
+        team: crate::ids::TeamId::first(),
         kind: CloudKind::Hetzner,
         machine: machine.to_owned(),
         region: "fra1".to_owned(),

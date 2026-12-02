@@ -11,8 +11,12 @@ use crate::world::{TOKEN, Weft};
 #[when("the autoscaler looks at the pool")]
 async fn the_autoscaler_looks(world: &mut Weft) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    let entry =
-        weft_control_plane::autoscaler::autoscale_once(state).await.expect("the autoscaler could not look");
+    // As its timer does: a look at every team's pool. The scenarios' clouds are the operator's team's.
+    let looks = weft_control_plane::autoscaler::autoscale_every_team(state).await;
+    let mut entry = None;
+    for (_, look) in looks {
+        entry = entry.or(look.expect("the autoscaler could not look"));
+    }
     // "added srv_x in hetzner": the server it made, for the steps that look at it.
     let added = entry.filter(|e| e.done).and_then(|e| e.what.strip_prefix("added ").map(str::to_owned));
     world.made_by_autoscaler = added.and_then(|rest| rest.split_whitespace().next().map(str::to_owned));

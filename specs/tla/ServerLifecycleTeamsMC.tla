@@ -1,0 +1,11 @@
+------------------------- MODULE ServerLifecycleTeamsMC -------------------------
+(* Two teams, each with an account of its own and a server it may make there,   *)
+(* and two control planes whose passes may be for either team, with one crash.  *)
+(* ServerLifecycleMC checks what happens inside one team's account; this checks *)
+(* that one team's passes never settle or destroy another's servers.            *)
+EXTENDS ServerLifecycle
+
+MCIds == {"a1", "b1"}
+MCPlanes == {"p1", "p2"}
+MCTeamOf == [s \in MCIds |-> IF s = "a1" THEN "t1" ELSE "t2"]
+=============================================================================

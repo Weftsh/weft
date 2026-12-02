@@ -1,10 +1,19 @@
 //! The `CloudStore` contract: `weft_testkit::cloud_store_contract!((store, guard))`.
 
-use weft_domain::{CloudAccount, CloudKind, CloudServer, ScalingMode, ServerId, Timestamp};
+use weft_domain::{CloudAccount, CloudKind, CloudServer, ScalingMode, ServerId, TeamId, Timestamp};
 use weft_ports::CloudStore;
+
+fn ours() -> TeamId {
+    TeamId::parse("team_a").unwrap()
+}
+
+fn theirs() -> TeamId {
+    TeamId::parse("team_b").unwrap()
+}
 
 fn account(kind: CloudKind, region: &str) -> CloudAccount {
     CloudAccount {
+        team: ours(),
         kind,
         region: region.to_owned(),
         max_servers: 3,
@@ -17,6 +26,7 @@ fn account(kind: CloudKind, region: &str) -> CloudAccount {
 fn server(id: &str, kind: CloudKind) -> CloudServer {
     CloudServer {
         id: ServerId::parse(id).unwrap(),
+        team: ours(),
         kind,
         machine: format!("m-{id}"),
         region: "fra1".to_owned(),
@@ -24,26 +34,30 @@ fn server(id: &str, kind: CloudKind) -> CloudServer {
     }
 }
 
+fn id(text: &str) -> ServerId {
+    ServerId::parse(text).unwrap()
+}
+
 pub async fn keeps_one_account_per_provider(store: &impl CloudStore) {
     store.connect(account(CloudKind::Vultr, "ams")).await.unwrap();
     store.connect(account(CloudKind::DigitalOcean, "nyc3")).await.unwrap();
     store.connect(account(CloudKind::DigitalOcean, "fra1")).await.unwrap();
-    let accounts = store.accounts().await.unwrap();
+    let accounts = store.accounts(&ours()).await.unwrap();
     assert_eq!(accounts, [account(CloudKind::DigitalOcean, "fra1"), account(CloudKind::Vultr, "ams")]);
-    assert!(store.disconnect(CloudKind::Vultr).await.unwrap());
-    assert!(!store.disconnect(CloudKind::Vultr).await.unwrap());
-    assert_eq!(store.accounts().await.unwrap().len(), 1);
+    assert!(store.disconnect(&ours(), CloudKind::Vultr).await.unwrap());
+    assert!(!store.disconnect(&ours(), CloudKind::Vultr).await.unwrap());
+    assert_eq!(store.accounts(&ours()).await.unwrap().len(), 1);
 }
 
 pub async fn keeps_the_servers_it_created_until_forgotten(store: &impl CloudStore) {
     store.created(server("srv_b", CloudKind::Hetzner)).await.unwrap();
     store.created(server("srv_a", CloudKind::Hetzner)).await.unwrap();
-    let ids: Vec<String> = store.servers().await.unwrap().iter().map(|s| s.id.to_string()).collect();
+    let ids: Vec<String> = store.servers(&ours()).await.unwrap().iter().map(|s| s.id.to_string()).collect();
     assert_eq!(ids, ["srv_a", "srv_b"]);
-    assert_eq!(store.servers().await.unwrap()[0], server("srv_a", CloudKind::Hetzner));
-    assert!(store.forget(&ServerId::parse("srv_a").unwrap()).await.unwrap());
-    assert!(!store.forget(&ServerId::parse("srv_a").unwrap()).await.unwrap());
-    assert_eq!(store.servers().await.unwrap().len(), 1);
+    assert_eq!(store.servers(&ours()).await.unwrap()[0], server("srv_a", CloudKind::Hetzner));
+    assert!(store.forget(&ours(), &id("srv_a")).await.unwrap());
+    assert!(!store.forget(&ours(), &id("srv_a")).await.unwrap());
+    assert_eq!(store.servers(&ours()).await.unwrap().len(), 1);
 }
 
 /// Two creates at once (a person and the autoscaler, or two control planes) each reserve before calling the
@@ -56,16 +70,53 @@ pub async fn reserves_a_server_only_while_under_the_accounts_limit(store: &impl 
     assert!(!store.reserve(server("srv_c", CloudKind::Hetzner), 2).await.unwrap(), "at the limit");
     assert!(store.reserve(server("srv_d", CloudKind::Vultr), 2).await.unwrap(), "each account has its own");
     store.created(server("srv_a", CloudKind::Hetzner)).await.unwrap();
-    let servers = store.servers().await.unwrap();
+    let servers = store.servers(&ours()).await.unwrap();
     let machines: Vec<&str> = servers.iter().map(|s| s.machine.as_str()).collect();
     assert_eq!(machines, ["m-srv_a", "m-srv_b", "m-srv_d"], "the reserved one got its provider's id");
 }
 
 pub async fn changes_an_accounts_scaling_mode(store: &impl CloudStore) {
     store.connect(account(CloudKind::Hetzner, "fsn1")).await.unwrap();
-    assert!(store.set_scaling(CloudKind::Hetzner, ScalingMode::DryRun).await.unwrap());
-    assert_eq!(store.accounts().await.unwrap()[0].scaling, ScalingMode::DryRun);
-    assert!(!store.set_scaling(CloudKind::Vultr, ScalingMode::Off).await.unwrap(), "no such account");
+    assert!(store.set_scaling(&ours(), CloudKind::Hetzner, ScalingMode::DryRun).await.unwrap());
+    assert_eq!(store.accounts(&ours()).await.unwrap()[0].scaling, ScalingMode::DryRun);
+    assert!(
+        !store.set_scaling(&ours(), CloudKind::Vultr, ScalingMode::Off).await.unwrap(),
+        "no such account"
+    );
+}
+
+/// Each team connects its own account with a provider: another team never lists, changes nor disconnects it.
+pub async fn keeps_each_teams_accounts_apart(store: &impl CloudStore) {
+    store.connect(account(CloudKind::Hetzner, "fsn1")).await.unwrap();
+    store.connect(CloudAccount { team: theirs(), ..account(CloudKind::Hetzner, "nbg1") }).await.unwrap();
+    assert_eq!(store.accounts(&ours()).await.unwrap(), [account(CloudKind::Hetzner, "fsn1")]);
+    assert_eq!(store.accounts(&theirs()).await.unwrap()[0].region, "nbg1");
+    assert_eq!(store.teams().await.unwrap(), [ours(), theirs()]);
+    assert!(store.set_scaling(&theirs(), CloudKind::Hetzner, ScalingMode::Off).await.unwrap());
+    assert_eq!(store.accounts(&ours()).await.unwrap()[0].scaling, ScalingMode::On, "only theirs changed");
+    assert!(store.disconnect(&theirs(), CloudKind::Hetzner).await.unwrap());
+    assert_eq!(store.accounts(&ours()).await.unwrap().len(), 1, "ours is still connected");
+    assert_eq!(store.teams().await.unwrap(), [ours()]);
+}
+
+/// A team's servers are its own: another team never counts them under its limit, lists, changes nor forgets
+/// them (`specs/tla/ServerLifecycle.tla`, `must-fail-crossteam`).
+pub async fn keeps_each_teams_servers_apart(store: &impl CloudStore) {
+    assert!(store.reserve(server("srv_a", CloudKind::Hetzner), 1).await.unwrap());
+    let their_server = CloudServer { team: theirs(), ..server("srv_b", CloudKind::Hetzner) };
+    assert!(store.reserve(their_server.clone(), 1).await.unwrap(), "ours is not under their limit");
+    assert_eq!(store.servers(&theirs()).await.unwrap(), std::slice::from_ref(&their_server));
+    let taken =
+        CloudServer { team: theirs(), machine: "m-theirs".to_owned(), ..server("srv_a", CloudKind::Hetzner) };
+    store.created(taken).await.unwrap();
+    assert_eq!(
+        store.servers(&ours()).await.unwrap(),
+        [server("srv_a", CloudKind::Hetzner)],
+        "ours is unchanged"
+    );
+    assert!(!store.forget(&theirs(), &id("srv_a")).await.unwrap());
+    assert!(!store.forget(&ours(), &id("srv_b")).await.unwrap());
+    assert_eq!(store.servers(&theirs()).await.unwrap(), [their_server]);
 }
 
 #[macro_export]
@@ -78,7 +129,9 @@ macro_rules! cloud_store_contract {
                 keeps_one_account_per_provider,
                 keeps_the_servers_it_created_until_forgotten,
                 reserves_a_server_only_while_under_the_accounts_limit,
-                changes_an_accounts_scaling_mode);
+                changes_an_accounts_scaling_mode,
+                keeps_each_teams_accounts_apart,
+                keeps_each_teams_servers_apart);
         }
     };
     ($make:expr) => {
@@ -89,7 +142,9 @@ macro_rules! cloud_store_contract {
                 keeps_one_account_per_provider,
                 keeps_the_servers_it_created_until_forgotten,
                 reserves_a_server_only_while_under_the_accounts_limit,
-                changes_an_accounts_scaling_mode);
+                changes_an_accounts_scaling_mode,
+                keeps_each_teams_accounts_apart,
+                keeps_each_teams_servers_apart);
         }
     };
 }
