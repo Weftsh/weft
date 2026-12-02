@@ -67,3 +67,10 @@ fn an_app_that_exits(world: &mut Weft, repo: String, message: String) {
     let files = vec![("Procfile".to_owned(), format!("web: echo '{message}' >&2; exit 1\n"))];
     world.repository = Some((repo, files));
 }
+
+#[given(regex = r#"^the repository (\S+) is an app whose release command says "([^"]+)" and exits$"#)]
+fn an_app_whose_release_fails(world: &mut Weft, repo: String, message: String) {
+    let mut files = app_files("unreachable");
+    files[0].1 = format!("web: python3 server.py\nrelease: echo '{message}' >&2; exit 1\n");
+    world.repository = Some((repo, files));
+}

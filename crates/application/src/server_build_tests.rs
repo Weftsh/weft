@@ -70,6 +70,20 @@ fn runs_the_install_and_build_commands_the_repository_asks_for() {
 }
 
 #[test]
+fn runs_the_release_command_last_and_fails_the_build_when_it_fails() {
+    let source = FixtureSource::new(
+        "acme/shop",
+        &[("Procfile", "web: node server.js\nrelease: npx prisma migrate deploy\n")],
+    );
+    let runner = ScriptedRunner::default();
+    assert_eq!(build(&source, &runner).result, Ok(()));
+    assert_eq!(runner.ran(), ["npx prisma migrate deploy"]);
+    runner.fail_when("migrate", "Error: P3009 migrate found failed migrations");
+    let reason = build(&source, &runner).result.unwrap_err();
+    assert!(reason.starts_with("`npx prisma migrate deploy` exited with 1"), "{reason}");
+}
+
+#[test]
 fn reports_a_failing_build_with_the_end_of_its_output() {
     let source = FixtureSource::new("acme/shop", &[("vercel.json", r#"{"buildCommand": "npm run build"}"#)]);
     let runner = ScriptedRunner::default();

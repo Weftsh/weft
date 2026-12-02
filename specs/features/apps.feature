@@ -34,3 +34,11 @@ Feature: Apps run on your servers
     And the server takes its next job
     Then the router on that server answers "shop.weft.test/" with "v2 at /"
     And the server runs one process for shop
+
+  Scenario: A release command runs before the deploy takes traffic, and its failure stops the deploy
+    Given the repository acme/shop is an app whose release command says "Error: migration 0042 failed" and exits
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server reported "Error: migration 0042 failed"
+    And nothing is in production

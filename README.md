@@ -61,7 +61,7 @@ cargo run -p weft-cli -- env pull hello --environment preview > .env
 
 A repository whose Procfile has a `web:` line is an app: the agent starts it with a `PORT` once it is built,
 the deploy goes live only when it listens there, and the router passes it every request its files do not
-answer. Until the containerd runtime lands, apps run as plain processes of the agent's user (decision 0005).
+answer. A `release:` line (migrations, say) runs after the build; if it fails, the deploy does not go live. Until the containerd runtime lands, apps run as plain processes of the agent's user (decision 0005).
 
 Coding agents get the same operations as MCP tools: add `weft mcp` as a stdio MCP server (with
 `WEFT_API_URL` and `WEFT_TOKEN` in its environment) to Claude Code or any MCP client.

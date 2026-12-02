@@ -1,5 +1,6 @@
 //! What an agent does with a build job, on the customer's server: fetch the code, read its deploy
-//! configuration (whatever host it was written for), run its install and build commands.
+//! configuration (whatever host it was written for), run its install and build commands, then its release
+//! command (a Procfile's `release:`, such as migrations): a revision takes traffic only if that succeeds.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -66,7 +67,11 @@ pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOut
     merged.extend(request.env.iter().map(|(k, v)| (k.clone(), v.clone())));
     let env: Vec<(String, String)> = merged.into_iter().collect();
     let commands: Vec<String> =
-        [&spec.build.install_command, &spec.build.build_command].into_iter().flatten().cloned().collect();
+        [&spec.build.install_command, &spec.build.build_command, &spec.build.release_command]
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
     for command in &commands {
         let run = CommandSpec { command, dir: request.workdir, env: &env, timeout: request.timeout };
         let outcome = match tools.runner.run(&run) {
