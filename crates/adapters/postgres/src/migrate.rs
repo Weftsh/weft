@@ -4,10 +4,16 @@
 use sqlx::PgPool;
 
 /// Every migration, in order. A new one is appended here; an applied one is never edited.
-const MIGRATIONS: &[(i32, &str, &str)] = &[(1, "initial", include_str!("../migrations/0001_initial.sql"))];
+const MIGRATIONS: &[(i32, &str, &str)] = &[
+    (1, "initial", include_str!("../migrations/0001_initial.sql")),
+    (2, "env", include_str!("../migrations/0002_env.sql")),
+];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.
 const LOCK: i64 = 0x7765_6674;
+
+#[cfg(test)]
+pub(crate) const COUNT: usize = MIGRATIONS.len();
 
 pub(crate) async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;

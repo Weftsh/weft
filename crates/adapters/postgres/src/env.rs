@@ -1,0 +1,58 @@
+use weft_domain::{EnvName, EnvTarget, ProjectId};
+use weft_ports::{EnvStore, EnvStoreError, StoredEnv};
+
+use crate::{PgStores, corrupt, millis, timestamp};
+
+fn unavailable(error: impl std::fmt::Display) -> EnvStoreError {
+    EnvStoreError::Unavailable(error.to_string())
+}
+
+impl EnvStore for PgStores {
+    async fn set(&self, project: &ProjectId, value: StoredEnv) -> Result<(), EnvStoreError> {
+        sqlx::query(
+            "INSERT INTO env_vars (project, name, target, sealed, updated_at) VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (project, name, target) DO UPDATE SET sealed = EXCLUDED.sealed, updated_at = EXCLUDED.updated_at",
+        )
+        .bind(project.as_str())
+        .bind(value.name.as_str())
+        .bind(value.target.as_str())
+        .bind(&value.sealed)
+        .bind(millis(value.updated_at))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn unset(&self, project: &ProjectId, name: &EnvName) -> Result<bool, EnvStoreError> {
+        let done = sqlx::query("DELETE FROM env_vars WHERE project = $1 AND name = $2")
+            .bind(project.as_str())
+            .bind(name.as_str())
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    async fn list(&self, project: &ProjectId) -> Result<Vec<StoredEnv>, EnvStoreError> {
+        let rows: Vec<(String, String, Vec<u8>, i64)> = sqlx::query_as(
+            "SELECT name, target, sealed, updated_at FROM env_vars WHERE project = $1 \
+             ORDER BY name, CASE target WHEN 'production' THEN 0 ELSE 1 END",
+        )
+        .bind(project.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|(name, target, sealed, updated_at)| {
+                let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("env_vars", e));
+                Ok(StoredEnv {
+                    name: EnvName::parse(&name).map_err(|e| bad(&e))?,
+                    target: EnvTarget::parse(&target).map_err(|e| bad(&e))?,
+                    sealed,
+                    updated_at: timestamp(updated_at),
+                })
+            })
+            .collect()
+    }
+}

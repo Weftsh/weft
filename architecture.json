@@ -76,6 +76,7 @@
   },
   "vendors": [
     "aws-config",
+    "chacha20poly1305",
     "aws-sdk-s3",
     "object_store",
     "russh",
@@ -101,6 +102,7 @@
       "importableBy": ["weft-application", "weft-agent", "weft-control-plane", "weft-features"],
       "reason": "host config formats stay behind ConfigSource: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility)"
     },
+    "weft-adapter-crypto": "adapter",
     "weft-adapter-fakes": "fake",
     "weft-adapter-fs": "adapter",
     "weft-adapter-git": "adapter",

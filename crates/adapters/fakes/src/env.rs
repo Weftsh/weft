@@ -1,0 +1,37 @@
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use weft_domain::{EnvName, EnvTarget, ProjectId};
+use weft_ports::{EnvStore, EnvStoreError, StoredEnv};
+
+use crate::lock;
+
+#[derive(Debug, Default)]
+pub struct MemoryEnv {
+    values: Mutex<BTreeMap<(ProjectId, EnvName, EnvTarget), StoredEnv>>,
+}
+
+impl EnvStore for MemoryEnv {
+    async fn set(&self, project: &ProjectId, value: StoredEnv) -> Result<(), EnvStoreError> {
+        lock(&self.values).insert((project.clone(), value.name.clone(), value.target), value);
+        Ok(())
+    }
+
+    async fn unset(&self, project: &ProjectId, name: &EnvName) -> Result<bool, EnvStoreError> {
+        let mut values = lock(&self.values);
+        let before = values.len();
+        values.retain(|(p, n, _), _| !(p == project && n == name));
+        Ok(values.len() != before)
+    }
+
+    async fn list(&self, project: &ProjectId) -> Result<Vec<StoredEnv>, EnvStoreError> {
+        Ok(lock(&self.values).iter().filter(|((p, _, _), _)| p == project).map(|(_, v)| v.clone()).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    weft_testkit::env_store_contract!((MemoryEnv::default(), ()));
+}

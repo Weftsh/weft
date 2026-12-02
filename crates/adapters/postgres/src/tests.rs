@@ -35,6 +35,7 @@ weft_testkit::project_store_contract!(async fresh(), run);
 weft_testkit::deployment_store_contract!(async fresh(), run);
 weft_testkit::job_queue_contract!(async fresh(), run);
 weft_testkit::server_store_contract!(async fresh(), run);
+weft_testkit::env_store_contract!(async fresh(), run);
 
 /// Connects again to the database `stores` uses, as a restarted control plane would.
 async fn reconnect(stores: &PgStores) -> PgStores {
@@ -51,7 +52,7 @@ fn migrates_once_however_often_it_connects() {
         reconnect(&stores).await;
         let (applied,): (i64,) =
             sqlx::query_as("SELECT count(*) FROM weft_migrations").fetch_one(&stores.pool).await.unwrap();
-        assert_eq!(applied, 1);
+        assert_eq!(usize::try_from(applied).unwrap(), migrate::COUNT);
     });
 }
 

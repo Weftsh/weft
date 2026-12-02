@@ -8,6 +8,7 @@ members = [
   "crates/ports",
   "crates/adapters/config-procfile",
   "crates/adapters/config-vercel",
+    "crates/adapters/crypto",
   "crates/adapters/fakes",
   "crates/adapters/fs",
   "crates/adapters/git",
@@ -50,6 +51,7 @@ weft-testkit = { path = "crates/testkit" }
 
 # External crates. Versions live here so every crate builds against the same ones.
 anyhow = "1"
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc", "getrandom"] }
 clap = { version = "4", features = ["derive"] }
 ctrlc = { version = "3", features = ["termination"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }

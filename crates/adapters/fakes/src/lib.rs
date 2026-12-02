@@ -6,23 +6,27 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 mod build_tools;
 mod clock;
 mod deployments;
+mod env;
 mod ids;
 mod jobs;
 mod object_store;
 mod projects;
 mod repo_files;
 mod runtime;
+mod sealer;
 mod servers;
 
 pub use build_tools::{FixtureSource, ScriptedRunner};
 pub use clock::ManualClock;
 pub use deployments::MemoryDeployments;
+pub use env::MemoryEnv;
 pub use ids::SequentialIds;
 pub use jobs::MemoryJobs;
 pub use object_store::MemoryStore;
 pub use projects::MemoryProjects;
 pub use repo_files::MemoryFiles;
 pub use runtime::MemoryRuntime;
+pub use sealer::TestSealer;
 pub use servers::MemoryServers;
 
 /// A poisoned lock means another test thread panicked; the data is still usable for a fake.

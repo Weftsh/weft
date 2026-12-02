@@ -4,11 +4,13 @@
 
 pub mod config_source;
 pub mod deployment_store;
+pub mod env_store;
 pub mod job_queue;
 pub mod object_store;
 pub mod project_store;
 mod run;
 pub mod runtime;
+pub mod sealer;
 pub mod server_store;
 
 pub use run::{TempDir, block_on};

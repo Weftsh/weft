@@ -1,0 +1,22 @@
+[package]
+name = "weft-adapter-crypto"
+description = "Sealer over XChaCha20-Poly1305 (RustCrypto): secrets encrypted and bound to what they belong to, under a key from the environment"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+chacha20poly1305.workspace = true
+thiserror.workspace = true
+weft-ports.workspace = true
+
+[dev-dependencies]
+weft-testkit.workspace = true
+
+[lints]
+workspace = true
