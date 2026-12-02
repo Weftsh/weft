@@ -133,3 +133,55 @@ async fn picks_up_a_new_routing_table_without_a_restart() {
     std::fs::write(dir.path().join("routes.json"), routes.to_string()).unwrap();
     assert_eq!(state.route_for("blog.weft.test").map(|r| r.revision), Some("rev_9".to_owned()));
 }
+
+/// A build with no output directory is served from its checkout, which also holds the clone's `.git` and
+/// whatever else the repository has: none of what Vercel never uploads may be served.
+#[tokio::test]
+async fn never_serves_version_control_or_secrets_from_a_checkout() {
+    let dir = data();
+    let routes = json!({"routes": [
+        {"host": "plain.weft.test", "project": "prj_2", "revision": "rev_2", "environment": "production"}
+    ]});
+    std::fs::write(dir.path().join("routes.json"), routes.to_string()).unwrap();
+    let checkout = dir.path().join("builds/prj_2/rev_2");
+    for (path, text) in [
+        ("index.html", "home"),
+        (".git/config", "[remote] url = secret"),
+        (".git/HEAD", "ref: refs/heads/main"),
+        (".env", "API_KEY=secret"),
+        (".env.production", "API_KEY=secret"),
+        (".env.local", "API_KEY=secret"),
+        ("node_modules/x/index.js", "secret"),
+        ("docs/.gitignore", "secret"),
+        (".well-known/security.txt", "contact"),
+    ] {
+        std::fs::create_dir_all(checkout.join(path).parent().unwrap()).unwrap();
+        std::fs::write(checkout.join(path), text).unwrap();
+    }
+    let spec = json!({
+        "source": "Detected", "build": {"output_directory": null, "env": {}}, "services": [],
+        "redirects": [], "rewrites": [], "headers": [],
+        "url_style": {"clean_urls": false, "trailing_slash": null},
+        "crons": [], "functions": [], "images": null,
+        "branches": {"ignore_command": null, "deployments_enabled": true, "per_branch": {}},
+        "warnings": []
+    });
+    std::fs::write(dir.path().join("builds/prj_2/rev_2.deploy.json"), spec.to_string()).unwrap();
+    for path in [
+        "/.git/config",
+        "/.git/HEAD",
+        "/.git/",
+        "/.env",
+        "/.env.production",
+        "/.env.local",
+        "/%2egit/config",
+        "/node_modules/x/index.js",
+        "/docs/.gitignore",
+    ] {
+        let (status, _, body) = get(&dir, "GET", "plain.weft.test", path).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
+        assert!(!body.contains("secret"), "{path}: {body}");
+    }
+    assert_eq!(get(&dir, "GET", "plain.weft.test", "/").await.2, "home");
+    assert_eq!(get(&dir, "GET", "plain.weft.test", "/.well-known/security.txt").await.2, "contact");
+}

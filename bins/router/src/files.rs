@@ -2,14 +2,35 @@
 
 use std::path::{Path, PathBuf};
 
-/// The file `url_path` names under `root`: a directory serves its `index.html`, and with clean URLs `/about`
-/// (or `/about/`, the form `trailingSlash: true` redirects to) serves `about.html`. `None` for anything
-/// missing, or any path that tries to leave `root`.
-pub(crate) fn resolve(root: &Path, url_path: &str, clean_urls: bool) -> Option<PathBuf> {
+use weft_domain::never_served;
+
+/// The files one build serves.
+#[derive(Debug, Clone)]
+pub(crate) struct Site {
+    pub(crate) root: PathBuf,
+    pub(crate) clean_urls: bool,
+    /// Served from the checkout itself (no output directory): `.git`, `.env` and the rest of what Vercel
+    /// never uploads are refused.
+    pub(crate) checkout: bool,
+}
+
+impl Site {
+    /// The file `url_path` names: a directory serves its `index.html`, and with clean URLs `/about` (or
+    /// `/about/`, the form `trailingSlash: true` redirects to) serves `about.html`. `None` for anything
+    /// missing, refused, or outside the root.
+    pub(crate) fn resolve(&self, url_path: &str) -> Option<PathBuf> {
+        resolve(&self.root, url_path, self.clean_urls, self.checkout)
+    }
+}
+
+fn resolve(root: &Path, url_path: &str, clean_urls: bool, checkout: bool) -> Option<PathBuf> {
     let mut path = root.to_path_buf();
     for segment in url_path.split('/').filter(|s| !s.is_empty()) {
         let segment = decode(segment)?;
         if segment == "." || segment == ".." || segment.contains(['/', '\\', '\0']) {
+            return None;
+        }
+        if checkout && never_served(&segment) {
             return None;
         }
         path.push(segment);
@@ -95,13 +116,13 @@ mod tests {
     fn serves_files_directories_and_clean_urls() {
         let dir = site();
         let root = dir.path();
-        assert_eq!(resolve(root, "/", false), Some(root.join("index.html")));
-        assert_eq!(resolve(root, "/docs/", false), Some(root.join("docs/index.html")));
-        assert_eq!(resolve(root, "/about", true), Some(root.join("about.html")));
-        assert_eq!(resolve(root, "/about/", true), Some(root.join("about.html")));
-        assert_eq!(resolve(root, "/about", false), None);
-        assert_eq!(resolve(root, "/v1.2", true), Some(root.join("v1.2.html")));
-        assert_eq!(resolve(root, "/a%20b.txt", false), Some(root.join("a b.txt")));
+        assert_eq!(resolve(root, "/", false, false), Some(root.join("index.html")));
+        assert_eq!(resolve(root, "/docs/", false, false), Some(root.join("docs/index.html")));
+        assert_eq!(resolve(root, "/about", true, false), Some(root.join("about.html")));
+        assert_eq!(resolve(root, "/about/", true, false), Some(root.join("about.html")));
+        assert_eq!(resolve(root, "/about", false, false), None);
+        assert_eq!(resolve(root, "/v1.2", true, false), Some(root.join("v1.2.html")));
+        assert_eq!(resolve(root, "/a%20b.txt", false, false), Some(root.join("a b.txt")));
     }
 
     #[test]
@@ -115,7 +136,7 @@ mod tests {
             "/%zz",
             "/a\\b",
         ] {
-            assert_eq!(resolve(dir.path(), path, true), None, "{path}");
+            assert_eq!(resolve(dir.path(), path, true, false), None, "{path}");
         }
     }
 

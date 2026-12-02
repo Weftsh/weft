@@ -9,6 +9,8 @@ use std::time::SystemTime;
 use weft_contracts::{HostRoute, RoutingTable};
 use weft_domain::{DeploySpec, RouteTable};
 
+use crate::files::Site;
+
 /// A build's routes, compiled once.
 #[derive(Debug)]
 pub(crate) struct Compiled {
@@ -66,16 +68,17 @@ impl RouterState {
         Ok(compiled)
     }
 
-    /// The directory a build serves: its output directory, or the checkout itself.
-    pub(crate) fn served_root(&self, route: &HostRoute, spec: &DeploySpec) -> PathBuf {
+    /// The files a build serves: its output directory, or the checkout itself.
+    pub(crate) fn site(&self, route: &HostRoute, spec: &DeploySpec) -> Site {
         let checkout = self.builds(route).join(&route.revision);
+        let clean_urls = spec.url_style.clean_urls;
         match &spec.build.output_directory {
             Some(dir)
                 if Path::new(dir).components().all(|c| matches!(c, std::path::Component::Normal(_))) =>
             {
-                checkout.join(dir)
+                Site { root: checkout.join(dir), clean_urls, checkout: false }
             }
-            _ => checkout,
+            _ => Site { root: checkout, clean_urls, checkout: true },
         }
     }
 

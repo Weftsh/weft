@@ -1,7 +1,6 @@
 //! One request: which build, then the build's own routes (redirects, the filesystem, rewrites, headers),
 //! then the file.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -11,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use weft_contracts::RouteEnvironment;
 use weft_domain::{RouteOutcome, RouteRequest};
 
-use crate::files;
+use crate::files::{self, Site};
 use crate::state::RouterState;
 
 pub(crate) async fn handle(
@@ -47,8 +46,7 @@ pub(crate) async fn handle(
             );
         }
     };
-    let root = state.served_root(&route, &compiled.spec);
-    let clean = compiled.spec.url_style.clean_urls;
+    let site = state.site(&route, &compiled.spec);
     let request_headers: Vec<(String, String)> = headers
         .iter()
         .filter_map(|(k, v)| v.to_str().ok().map(|v| (k.as_str().to_owned(), v.to_owned())))
@@ -62,7 +60,7 @@ pub(crate) async fn handle(
         cookies: &cookies,
         query: &query,
     };
-    let resolution = compiled.table.resolve(&request, |path| files::resolve(&root, path, clean).is_some());
+    let resolution = compiled.table.resolve(&request, |path| site.resolve(path).is_some());
     let mut response = match resolution.outcome {
         RouteOutcome::Redirect { location, status } => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::PERMANENT_REDIRECT);
@@ -74,9 +72,9 @@ pub(crate) async fn handle(
             text(StatusCode::BAD_GATEWAY, "Rewrites to other hosts are not supported on Weft yet.")
         }
         RouteOutcome::Rewrite { destination } => {
-            file(&root, destination.split('?').next().unwrap_or("/"), clean).await
+            file(&site, destination.split('?').next().unwrap_or("/")).await
         }
-        RouteOutcome::Serve => file(&root, uri.path(), clean).await,
+        RouteOutcome::Serve => file(&site, uri.path()).await,
     };
     for (name, value) in resolution.headers {
         if let (Ok(name), Ok(value)) = (HeaderName::try_from(name), HeaderValue::try_from(value)) {
@@ -90,13 +88,13 @@ pub(crate) async fn handle(
 }
 
 /// The file at `path`, or the build's own `404.html` (with status 404), or a plain 404.
-async fn file(root: &Path, path: &str, clean: bool) -> Response {
-    if let Some(found) = files::resolve(root, path, clean)
+async fn file(site: &Site, path: &str) -> Response {
+    if let Some(found) = site.resolve(path)
         && let Ok(bytes) = tokio::fs::read(&found).await
     {
         return ([(header::CONTENT_TYPE, files::content_type(&found))], bytes).into_response();
     }
-    match tokio::fs::read(root.join("404.html")).await {
+    match tokio::fs::read(site.root.join("404.html")).await {
         Ok(page) => (StatusCode::NOT_FOUND, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], page)
             .into_response(),
         Err(_) => text(StatusCode::NOT_FOUND, "Not found."),
