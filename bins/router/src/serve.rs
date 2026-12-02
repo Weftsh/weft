@@ -13,6 +13,7 @@ use weft_contracts::{HostRoute, Upstreams};
 use weft_domain::{RouteOutcome, RouteRequest};
 
 use crate::files::{self, Site};
+use crate::https::Secure;
 use crate::lifecycle::Admission;
 use crate::preview;
 use crate::proxy::{self, plain as text};
@@ -26,6 +27,9 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
         .and_then(|h| h.to_str().ok())
         .map(|h| h.split(':').next().unwrap_or(h).to_ascii_lowercase())
         .unwrap_or_default();
+    if let Some(answered) = tls_first(&state, &request, &host) {
+        return answered;
+    }
     let Some(route) = state.route_for(&host) else {
         return text(StatusCode::NOT_FOUND, &format!("No app is deployed at {host}."));
     };
@@ -63,7 +67,8 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
     let resolution = compiled
         .table
         .resolve(&route_request, |path| site.as_ref().is_some_and(|site| site.resolve(path).is_some()));
-    let target = Target { state: &state, route: &route, site: site.as_ref(), app, host: &host };
+    let secure = request.extensions().get::<Secure>().is_some();
+    let target = Target { state: &state, route: &route, site: site.as_ref(), app, host: &host, secure };
     let mut response = match resolution.outcome {
         RouteOutcome::Redirect { location, status } => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::PERMANENT_REDIRECT);
@@ -83,7 +88,16 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
         }
         RouteOutcome::Serve => target.respond(uri.path(), uri.query(), request).await,
     };
-    for (name, value) in resolution.headers {
+    finish(&mut response, resolution.headers, set_cookies);
+    if method == Method::HEAD {
+        *response.body_mut() = Body::empty();
+    }
+    response
+}
+
+/// The deploy's headers for this path, and the cookies the router sets, on whatever answered.
+fn finish(response: &mut Response, headers: Vec<(String, String)>, set_cookies: Vec<String>) {
+    for (name, value) in headers {
         if let (Ok(name), Ok(value)) = (HeaderName::try_from(name), HeaderValue::try_from(value)) {
             response.headers_mut().insert(name, value);
         }
@@ -93,10 +107,6 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
             response.headers_mut().append(header::SET_COOKIE, cookie);
         }
     }
-    if method == Method::HEAD {
-        *response.body_mut() = Body::empty();
-    }
-    response
 }
 
 /// What answers a request once the routes have had their say.
@@ -107,6 +117,8 @@ struct Target<'a> {
     site: Option<&'a Site>,
     app: bool,
     host: &'a str,
+    /// Whether the visitor came over HTTPS.
+    secure: bool,
 }
 
 impl Target<'_> {
@@ -148,8 +160,15 @@ impl Target<'_> {
         };
         let visitor = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0);
         let path_and_query = query.map_or_else(|| path.to_owned(), |query| format!("{path}?{query}"));
-        let answer =
-            proxy::forward(&self.state.client, &upstream, &path_and_query, self.host, visitor, request).await;
+        let answer = proxy::forward(
+            &self.state.client,
+            &upstream,
+            &path_and_query,
+            (self.host, self.secure),
+            visitor,
+            request,
+        )
+        .await;
         match in_flight {
             None => answer,
             Some(guard) => answer.map(|body| {
@@ -161,6 +180,27 @@ impl Target<'_> {
         }
     }
 }
+
+/// With TLS on: the authority's HTTP-01 challenges are answered for any host, and a host with a certificate
+/// is sent from plain HTTP to HTTPS.
+fn tls_first(state: &RouterState, request: &Request, host: &str) -> Option<Response> {
+    let certificates = state.certificates.as_ref()?;
+    if let Some(token) = request.uri().path().strip_prefix(ACME_CHALLENGES) {
+        return Some(match weft_ports::Http01::answer(certificates.as_ref(), token) {
+            Some(key_authorization) => key_authorization.into_response(),
+            None => text(StatusCode::NOT_FOUND, "No such challenge."),
+        });
+    }
+    if request.extensions().get::<Secure>().is_some() || !certificates.has(host) {
+        return None;
+    }
+    let path = request.uri().path_and_query().map_or("/", |p| p.as_str());
+    let to = format!("https://{host}{path}");
+    Some((StatusCode::PERMANENT_REDIRECT, [(header::LOCATION, to)]).into_response())
+}
+
+/// Where an ACME authority asks for its HTTP-01 answers.
+const ACME_CHALLENGES: &str = "/.well-known/acme-challenge/";
 
 /// A browser asking for a page, which can be shown one while it waits.
 fn wants_a_page(request: &Request) -> bool {
@@ -216,3 +256,7 @@ mod session_tests;
 #[cfg(test)]
 #[path = "serve_wake_tests.rs"]
 mod wake_tests;
+
+#[cfg(test)]
+#[path = "serve_tls_tests.rs"]
+mod tls_tests;

@@ -1,0 +1,182 @@
+//! `CertificateAuthority` over ACME (decision 0018): Let's Encrypt by default, or any ACME authority. The
+//! account is made once and kept on the server (its key in a file readable by the router alone); each host
+//! is proved with an HTTP-01 challenge that the router answers on port 80.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use instant_acme::{
+    Account, AccountCredentials, AuthorizationStatus, ChallengeType, Identifier, NewAccount, NewOrder, Order,
+    OrderStatus, RetryPolicy,
+};
+use tokio::sync::Mutex;
+use weft_domain::Timestamp;
+use weft_ports::{CertError, CertificateAuthority, Http01, IssuedCertificate};
+
+/// Let's Encrypt's directory.
+pub const LETS_ENCRYPT: &str = "https://acme-v02.api.letsencrypt.org/directory";
+
+/// How long the authority has to check a challenge, and then to issue.
+const PATIENCE: RetryPolicy =
+    RetryPolicy::new().initial_delay(Duration::from_millis(500)).timeout(Duration::from_secs(90));
+
+pub struct AcmeAuthority {
+    directory: String,
+    account_file: PathBuf,
+    /// A test authority's root (Pebble's), trusted besides the system's.
+    root: Option<PathBuf>,
+    contact: Option<String>,
+    account: Mutex<Option<Account>>,
+}
+
+impl std::fmt::Debug for AcmeAuthority {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AcmeAuthority").field("directory", &self.directory).finish_non_exhaustive()
+    }
+}
+
+fn unavailable(error: impl std::fmt::Display) -> CertError {
+    CertError::Unavailable(error.to_string())
+}
+
+impl AcmeAuthority {
+    /// The authority at `directory`, with the account kept in `account_file` (made on first use).
+    pub fn new(directory: &str, account_file: impl Into<PathBuf>) -> Self {
+        Self {
+            directory: directory.to_owned(),
+            account_file: account_file.into(),
+            root: None,
+            contact: None,
+            account: Mutex::new(None),
+        }
+    }
+
+    /// Trusts the root in `pem_file` for the authority's own address: for a test authority.
+    #[must_use]
+    pub fn trusting(mut self, pem_file: impl Into<PathBuf>) -> Self {
+        self.root = Some(pem_file.into());
+        self
+    }
+
+    /// Gives the authority an address to write to about the account (expiry notices).
+    #[must_use]
+    pub fn with_contact(mut self, email: &str) -> Self {
+        self.contact = Some(format!("mailto:{email}"));
+        self
+    }
+
+    async fn account(&self) -> Result<Account, CertError> {
+        let mut cached = self.account.lock().await;
+        if let Some(account) = cached.as_ref() {
+            return Ok(account.clone());
+        }
+        let builder = match &self.root {
+            Some(root) => Account::builder_with_root(root),
+            None => Account::builder(),
+        }
+        .map_err(unavailable)?;
+        let account = match std::fs::read(&self.account_file) {
+            Ok(bytes) => {
+                let credentials: AccountCredentials = serde_json::from_slice(&bytes)
+                    .map_err(|e| unavailable(format!("{}: {e}", self.account_file.display())))?;
+                builder.from_credentials(credentials).await.map_err(unavailable)?
+            }
+            Err(_) => {
+                let contact: Vec<&str> = self.contact.iter().map(String::as_str).collect();
+                let new = NewAccount {
+                    contact: &contact,
+                    terms_of_service_agreed: true,
+                    only_return_existing: false,
+                };
+                let (account, credentials) =
+                    builder.create(&new, self.directory.clone(), None).await.map_err(unavailable)?;
+                keep(&self.account_file, &credentials)?;
+                account
+            }
+        };
+        *cached = Some(account.clone());
+        Ok(account)
+    }
+}
+
+/// Writes the account's credentials, readable by this user alone, atomically.
+fn keep(path: &Path, credentials: &AccountCredentials) -> Result<(), CertError> {
+    let json = serde_json::to_vec(credentials).map_err(unavailable)?;
+    let temp = path.with_extension("tmp");
+    let written = (|| {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        std::io::Write::write_all(&mut options.open(&temp)?, &json)?;
+        std::fs::rename(&temp, path)
+    })();
+    written.map_err(|e| unavailable(format!("cannot keep the ACME account in {}: {e}", path.display())))
+}
+
+/// When the first certificate in `chain_pem` stops being valid.
+fn not_after(chain_pem: &str) -> Result<Timestamp, CertError> {
+    let (_, pem) = x509_parser::pem::parse_x509_pem(chain_pem.as_bytes()).map_err(unavailable)?;
+    let certificate = pem.parse_x509().map_err(unavailable)?;
+    let seconds = certificate.validity().not_after.timestamp();
+    Ok(Timestamp::from_millis(u64::try_from(seconds).unwrap_or(0).saturating_mul(1000)))
+}
+
+/// Answers every pending authorization of `order` through `http01`, noting each token it puts.
+async fn prove(order: &mut Order, http01: &dyn Http01, tokens: &mut Vec<String>) -> Result<(), CertError> {
+    let mut authorizations = order.authorizations();
+    while let Some(authorization) = authorizations.next().await {
+        let mut authorization = authorization.map_err(unavailable)?;
+        if authorization.status == AuthorizationStatus::Valid {
+            continue;
+        }
+        let host = format!("{:?}", authorization.identifier());
+        let mut challenge = authorization.challenge(ChallengeType::Http01).ok_or_else(|| {
+            CertError::Refused { host, detail: "the authority offers no HTTP-01 challenge for it".to_owned() }
+        })?;
+        http01.put(&challenge.token, challenge.key_authorization().as_str());
+        tokens.push(challenge.token.clone());
+        challenge.set_ready().await.map_err(unavailable)?;
+    }
+    Ok(())
+}
+
+impl CertificateAuthority for AcmeAuthority {
+    async fn issue(&self, host: &str, http01: &dyn Http01) -> Result<IssuedCertificate, CertError> {
+        let account = self.account().await?;
+        let identifiers = [Identifier::Dns(host.to_owned())];
+        let mut order = account.new_order(&NewOrder::new(&identifiers)).await.map_err(unavailable)?;
+        let mut tokens = Vec::new();
+        let proved = prove(&mut order, http01, &mut tokens).await;
+        let ready = match proved {
+            Ok(()) => order.poll_ready(&PATIENCE).await.map_err(unavailable),
+            Err(error) => Err(error),
+        };
+        for token in &tokens {
+            http01.remove(token);
+        }
+        match ready? {
+            OrderStatus::Ready => {}
+            status => {
+                return Err(CertError::Refused {
+                    host: host.to_owned(),
+                    detail: format!(
+                        "the order is {status:?}: the authority could not fetch \
+                         http://{host}/.well-known/acme-challenge/ from this server (is its DNS pointed here, and \
+                         port 80 open?)"
+                    ),
+                });
+            }
+        }
+        let key_pem = order.finalize().await.map_err(unavailable)?;
+        let chain_pem = order.poll_certificate(&PATIENCE).await.map_err(unavailable)?;
+        Ok(IssuedCertificate { not_after: not_after(&chain_pem)?, chain_pem, key_pem })
+    }
+}
+
+#[cfg(all(test, feature = "pebble"))]
+#[path = "pebble_tests.rs"]
+mod pebble_tests;

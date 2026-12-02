@@ -44,6 +44,18 @@ fn the_repository_has_this_vercel_json(world: &mut Weft, step: &cucumber::gherki
 
 #[given("a server is connected")]
 async fn a_server_is_connected(world: &mut Weft) {
+    connect_a_server(world, None).await;
+}
+
+/// A server whose router serves HTTPS too, with certificates from a test authority (decision 0018).
+#[given("a server that serves HTTPS is connected")]
+async fn a_server_that_serves_https(world: &mut Weft) {
+    let authority = Arc::new(weft_adapter_fakes::TestCa::new().unwrap());
+    world.authority = Some(Arc::clone(&authority));
+    connect_a_server(world, Some(authority)).await;
+}
+
+async fn connect_a_server(world: &mut Weft, authority: Option<Arc<weft_adapter_fakes::TestCa>>) {
     let data = TempDir::new("features-agent");
     // The router beside the agent, listening for real: cron calls go through it.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -57,8 +69,18 @@ async fn a_server_is_connected(world: &mut Weft) {
     if let Some(clock) = &world.clock {
         router_state = router_state.with_clock(Arc::clone(clock));
     }
+    let certificates = authority
+        .map(|authority| Arc::new(weft_router::Certificates::load(data.path().join("certs"), authority)));
+    if let Some(certificates) = &certificates {
+        router_state = router_state.with_tls(Arc::clone(certificates));
+    }
     let router_state = Arc::new(router_state);
     world.router_state = Some(Arc::clone(&router_state));
+    if let Some(certificates) = certificates {
+        let https = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        world.https = Some(https.local_addr().unwrap());
+        tokio::spawn(weft_router::https::serve(https, Arc::clone(&router_state), certificates));
+    }
     let router = weft_router::router(Arc::clone(&router_state));
     tokio::spawn(async move { axum::serve(listener, router).await });
     let config = Config {

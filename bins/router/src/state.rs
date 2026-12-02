@@ -17,6 +17,7 @@ use weft_ports::{Clock, Tokens};
 use crate::files::Site;
 use crate::lifecycle::{AgentLink, Lifecycle};
 use crate::proxy::{AppClient, client};
+use crate::tls::Certificates;
 
 /// The wall clock.
 #[derive(Debug, Clone, Copy)]
@@ -72,6 +73,8 @@ pub struct RouterState {
     pub(crate) lifecycle: Option<Arc<Lifecycle>>,
     /// How long a browser waits on a waking app before the waking page, and how long anything else waits.
     pub(crate) wake_waits: (Duration, Duration),
+    /// HTTPS: the certificates it serves and issues; without them, plain HTTP only.
+    pub(crate) certificates: Option<Arc<Certificates>>,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -95,6 +98,35 @@ impl RouterState {
             clock: Arc::new(WallClock),
             lifecycle: None,
             wake_waits: (crate::waking::PAGE_AFTER, crate::waking::HARD_LIMIT),
+            certificates: None,
+        }
+    }
+
+    /// Serves HTTPS with `certificates` (on the listener `https::serve` runs), and sends plain HTTP to it for
+    /// every host that has one. Visitors reach it over HTTPS, so sign-in cookies are `Secure`.
+    #[must_use]
+    pub fn with_tls(mut self, certificates: Arc<Certificates>) -> Self {
+        self.certificates = Some(certificates);
+        "https".clone_into(&mut self.scheme);
+        self
+    }
+
+    /// Asks for the certificates the hosts whose builds are on this server lack (decision 0018).
+    pub async fn issue_certificates(&self) {
+        let Some(certificates) = &self.certificates else { return };
+        let routes = {
+            let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
+            routes.current(&self.data_dir.join("routes.json")).routes.clone()
+        };
+        let mut hosts: Vec<String> = routes
+            .iter()
+            .filter(|route| self.compiled(route).is_ok())
+            .map(|route| route.host.to_ascii_lowercase())
+            .collect();
+        hosts.sort();
+        hosts.dedup();
+        for problem in certificates.issue_for(&hosts, self.clock.now()).await {
+            eprintln!("certificate for {problem}");
         }
     }
 

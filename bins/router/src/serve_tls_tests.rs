@@ -1,0 +1,178 @@
+//! HTTPS with certificates issued on the server (decision 0018), against the test authority, with a real
+//! TLS handshake by a client that trusts only that authority's root.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::extract::Request;
+use axum::http::StatusCode;
+use http_body_util::BodyExt;
+use serde_json::json;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tower::ServiceExt;
+use weft_adapter_fakes::{ManualClock, TestCa};
+use weft_domain::Timestamp;
+use weft_ports::{CertError, CertificateAuthority, Http01, IssuedCertificate};
+use weft_testkit::TempDir;
+
+use crate::{Certificates, RouterState, router};
+
+const DAY: Duration = Duration::from_secs(24 * 3600);
+
+/// A static site for `shop.example.com`, and a host no public authority would issue for.
+fn site() -> TempDir {
+    let dir = TempDir::new("router-tls");
+    let routes = json!({"routes": [
+        {"host": "shop.example.com", "project": "prj_1", "revision": "rev_1", "environment": "production"},
+        {"host": "shop.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production"}
+    ]});
+    std::fs::write(dir.path().join("routes.json"), routes.to_string()).unwrap();
+    std::fs::create_dir_all(dir.path().join("builds/prj_1/rev_1")).unwrap();
+    std::fs::write(dir.path().join("builds/prj_1/rev_1/index.html"), "<h1>Shop</h1>").unwrap();
+    let spec = json!({
+        "source": "Procfile", "build": {"output_directory": null, "env": {}}, "services": [],
+        "redirects": [], "rewrites": [], "headers": [],
+        "url_style": {"clean_urls": false, "trailing_slash": null},
+        "crons": [], "functions": [], "images": null,
+        "branches": {"ignore_command": null, "deployments_enabled": true, "per_branch": {}},
+        "warnings": []
+    });
+    std::fs::write(dir.path().join("builds/prj_1/rev_1.deploy.json"), spec.to_string()).unwrap();
+    dir
+}
+
+fn state(
+    dir: &TempDir,
+    authority: impl CertificateAuthority + 'static,
+    clock: &Arc<ManualClock>,
+) -> Arc<RouterState> {
+    let certificates = Arc::new(Certificates::load(dir.path().join("certs"), authority));
+    Arc::new(RouterState::new(dir.path()).with_clock(Arc::clone(clock)).with_tls(certificates))
+}
+
+/// `GET /` for `host` over HTTPS, trusting only `root`.
+async fn https_get(address: std::net::SocketAddr, host: &str, root: &str) -> Result<String, String> {
+    let mut roots = rustls::RootCertStore::empty();
+    for cert in rustls::pki_types::pem::PemObject::pem_slice_iter(root.as_bytes()) {
+        roots.add(cert.unwrap()).unwrap();
+    }
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
+    let stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    let name = rustls::pki_types::ServerName::try_from(host.to_owned()).unwrap();
+    let mut stream = connector.connect(name, stream).await.map_err(|e| e.to_string())?;
+    let request = format!("GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.map_err(|e| e.to_string())?;
+    Ok(answer)
+}
+
+async fn plain(state: &Arc<RouterState>, uri: &str, host: &str) -> (StatusCode, String, String) {
+    let request = Request::builder().uri(uri).header("host", host).body(Body::empty()).unwrap();
+    let response = router(Arc::clone(state)).oneshot(request).await.unwrap();
+    let status = response.status();
+    let location =
+        response.headers().get("location").map(|l| l.to_str().unwrap().to_owned()).unwrap_or_default();
+    let body =
+        String::from_utf8_lossy(&response.into_body().collect().await.unwrap().to_bytes()).into_owned();
+    (status, location, body)
+}
+
+#[tokio::test]
+async fn serves_a_host_over_https_with_the_certificate_issued_for_it() {
+    let dir = site();
+    let authority = Arc::new(TestCa::new().unwrap());
+    let state = state(&dir, Arc::clone(&authority), &Arc::new(ManualClock::at(0)));
+    state.issue_certificates().await;
+    assert_eq!(authority.issued(), ["shop.example.com"], "only hosts a public authority would issue for");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(crate::https::serve(
+        listener,
+        Arc::clone(&state),
+        Arc::clone(state.certificates.as_ref().unwrap()),
+    ));
+    let answer = https_get(address, "shop.example.com", &authority.root_pem()).await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with("<h1>Shop</h1>"), "{answer}");
+    // A name it has no certificate for gets no handshake.
+    assert!(https_get(address, "shop.weft.test", &authority.root_pem()).await.is_err());
+}
+
+#[tokio::test]
+async fn answers_the_challenge_then_sends_plain_http_to_https() {
+    let dir = site();
+    let state = state(&dir, TestCa::new().unwrap(), &Arc::new(ManualClock::at(0)));
+    assert_eq!(
+        plain(&state, "/", "shop.example.com").await.0,
+        StatusCode::OK,
+        "served while it has no certificate"
+    );
+    let certificates = state.certificates.as_ref().unwrap();
+    certificates.put("abc", "abc.thumbprint");
+    let (status, _, body) = plain(&state, "/.well-known/acme-challenge/abc", "shop.example.com").await;
+    assert_eq!((status, body.as_str()), (StatusCode::OK, "abc.thumbprint"));
+    state.issue_certificates().await;
+    let (status, location, _) = plain(&state, "/cart?item=7", "shop.example.com").await;
+    assert_eq!(
+        (status, location.as_str()),
+        (StatusCode::PERMANENT_REDIRECT, "https://shop.example.com/cart?item=7")
+    );
+    assert_eq!(
+        plain(&state, "/", "shop.weft.test").await.0,
+        StatusCode::OK,
+        "a host without one stays on HTTP"
+    );
+}
+
+/// An authority that refuses everything, counting what it was asked.
+#[derive(Default)]
+struct Refusing(AtomicUsize);
+
+impl CertificateAuthority for Refusing {
+    async fn issue(&self, host: &str, _http01: &dyn Http01) -> Result<IssuedCertificate, CertError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Err(CertError::Refused { host: host.to_owned(), detail: "its DNS points elsewhere".to_owned() })
+    }
+}
+
+#[tokio::test]
+async fn asks_again_for_a_refused_host_only_an_hour_later() {
+    let dir = site();
+    let authority = Arc::new(Refusing::default());
+    let clock = Arc::new(ManualClock::at(0));
+    let state = state(&dir, Arc::clone(&authority), &clock);
+    state.issue_certificates().await;
+    state.issue_certificates().await;
+    assert_eq!(authority.0.load(Ordering::SeqCst), 1);
+    clock.advance(Duration::from_secs(3600));
+    state.issue_certificates().await;
+    assert_eq!(authority.0.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn renews_thirty_days_before_a_certificate_runs_out_and_keeps_it_across_restarts() {
+    let dir = site();
+    let authority = Arc::new(TestCa::new().unwrap());
+    let clock = Arc::new(ManualClock::at(0));
+    authority.valid_until(Timestamp::from_millis(0).plus(DAY * 31));
+    let state = state(&dir, Arc::clone(&authority), &clock);
+    state.issue_certificates().await;
+    state.issue_certificates().await;
+    assert_eq!(authority.issued().len(), 1);
+    // A router started again serves what it kept, and asks for nothing new.
+    let restarted = Arc::new(TestCa::new().unwrap());
+    let again = self::state(&dir, Arc::clone(&restarted), &clock);
+    again.issue_certificates().await;
+    assert!(restarted.issued().is_empty() && again.certificates.as_ref().unwrap().has("shop.example.com"));
+    clock.advance(DAY * 2);
+    again.issue_certificates().await;
+    assert_eq!(restarted.issued(), ["shop.example.com"], "not renewed with 29 days left");
+}

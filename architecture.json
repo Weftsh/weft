@@ -39,7 +39,7 @@
     "fake": {
       "description": "In-memory fakes of every port: for tests anywhere, and for local runs of the bins",
       "mayUse": ["domain", "ports"],
-      "external": [],
+      "external": ["rcgen"],
       "devMayUse": ["testkit"]
     },
     "testkit": {
@@ -83,6 +83,7 @@
     "aws-sdk-s3",
     "object_store",
     "russh",
+    "instant-acme",
     "sqlx",
     "octocrab",
     "async-stripe",
@@ -117,6 +118,7 @@
     "weft-adapter-git": "adapter",
     "weft-adapter-postgres": "adapter",
     "weft-adapter-process": "adapter",
+    "weft-adapter-acme": "adapter",
     "weft-adapter-ssh": "adapter",
     "weft-adapter-system": "adapter",
     "weft-adapter-vercel": "adapter",

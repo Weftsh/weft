@@ -13,6 +13,7 @@ mod domains;
 mod env;
 mod frameworks;
 mod freeze;
+mod https;
 mod import;
 mod install;
 mod logs;

@@ -84,7 +84,7 @@ Wants=network-online.target
 
 [Service]
 User=weft
-Environment=WEFT_DATA_DIR=/var/lib/weft WEFT_ROUTER_LISTEN=0.0.0.0:80
+Environment=WEFT_DATA_DIR=/var/lib/weft WEFT_ROUTER_LISTEN=0.0.0.0:80 WEFT_ROUTER_TLS_LISTEN=0.0.0.0:443
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 ExecStart=/usr/local/bin/weft-router
 Restart=always
@@ -147,6 +147,10 @@ mod tests {
         assert!(script.contains("WEFT_SERVER_ID=srv_abc\n"));
         assert!(script.contains("chmod 0640 /etc/weft/agent.env"));
         assert!(script.contains("AmbientCapabilities=CAP_NET_BIND_SERVICE"));
+        assert!(
+            script.contains("WEFT_ROUTER_TLS_LISTEN=0.0.0.0:443"),
+            "HTTPS, with certificates issued here"
+        );
         assert!(script.contains("systemctl enable --now weft-agent weft-router"));
         for placeholder in ["{releases}", "{version}", "{control_plane}", "{server}", "{agent_token}"] {
             assert!(!script.contains(placeholder), "{placeholder} is left in");

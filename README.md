@@ -76,7 +76,13 @@ cargo run -p weft-cli -- env pull hello --environment preview > .env
 
 Production also answers on custom domains: `cargo run -p weft-cli -- domains add hello www.example.com`, then
 point the domain's DNS at the server. A domain belongs to one project, and the platform's own domains are
-never a project's to claim. Certificates for them (ACME HTTP-01 at the router) come with TLS.
+never a project's to claim.
+
+An installed server's router serves HTTPS on port 443 (`WEFT_ROUTER_TLS_LISTEN`) with certificates it gets
+itself from Let's Encrypt, answering the HTTP-01 challenge on port 80, for every host whose build it has; it
+renews them 30 days before they run out, and sends plain HTTP to HTTPS once a host has one (decision 0018).
+`WEFT_ACME_DIRECTORY` points it at another ACME authority. Names reserved for tests and local networks
+(`.localhost`, `.test` and the like) stay on plain HTTP.
 
 Previews are closed to anyone the router cannot identify. With GitHub sign-in on, a browser opening a preview
 is sent to sign in, and the router lets in the team's members (decision 0014): it checks each request itself,

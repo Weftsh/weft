@@ -103,6 +103,9 @@ down gets paid for again.
 - The marketing site's gate failed on CI with Lighthouse performance 89 on a page that scores 100 everywhere
   else: one run's score swings by ten points on a shared runner. The gate judges the median of up to three
   runs per page (`web/site/tests/lighthouse.mjs`), as Lighthouse advises; the bars did not move.
+- In the cloud sandbox, `curl --resolve some.host:443:127.0.0.1 https://some.host/` fails with "Connection
+  reset by peer" before any TLS: curl sends a name outside `no_proxy` through the sandbox's HTTPS proxy, which
+  ignores `--resolve`. Add `--noproxy '*'` to reach a local server by a made-up name.
 - Postgres will not run as root, and the `postgres` user cannot reach the session's scratchpad. The xtask
   launcher runs `initdb` and `pg_ctl` through `runuser -u postgres` when it is root, in a directory under the
   system temp dir that it hands to `postgres`.
@@ -115,7 +118,8 @@ down gets paid for again.
 | `bins/agent` (`weft-agent`) | bin | The agent on each customer server: dials out to the control plane, claims build jobs under leases and runs them, keeps the routed apps' processes running, and freezes and wakes them as the router asks | `weft-adapter-config-procfile`, `weft-adapter-config-vercel`, `weft-adapter-frameworks`, `weft-adapter-fs`, `weft-adapter-git`, `weft-adapter-process`, `weft-adapter-system`, `weft-application`, `weft-contracts`, `weft-domain`, `weft-ports` |
 | `bins/cli` (`weft-cli`) | bin | The `weft` command: every API operation as a command, `--json` on all of them, exit codes a script can branch on | `weft-contracts` |
 | `bins/control-plane` (`weft-control-plane`) | bin | The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents). Never runs customer code | `weft-adapter-crypto`, `weft-adapter-fakes`, `weft-adapter-github`, `weft-adapter-postgres`, `weft-adapter-ssh`, `weft-adapter-system`, `weft-adapter-vercel`, `weft-application`, `weft-contracts`, `weft-domain`, `weft-ports` |
-| `bins/router` (`weft-router`) | bin | The edge on each customer server: maps hostnames to builds and serves their files, or passes requests to the app, with the deploy's own redirects, rewrites and headers; freezes idle apps and holds requests while they wake | `weft-adapter-crypto`, `weft-contracts`, `weft-domain`, `weft-ports` |
+| `bins/router` (`weft-router`) | bin | The edge on each customer server: maps hostnames to builds and serves their files, or passes requests to the app, with the deploy's own redirects, rewrites and headers; serves HTTPS with certificates it gets over ACME, and freezes idle apps and holds requests while they wake | `weft-adapter-acme`, `weft-adapter-crypto`, `weft-contracts`, `weft-domain`, `weft-ports` |
+| `crates/adapters/acme` (`weft-adapter-acme`) | adapter | CertificateAuthority over ACME (instant-acme): certificates from Let's Encrypt, or any ACME authority, by HTTP-01 challenges the router answers, with the account kept on the server | `weft-domain`, `weft-ports` |
 | `crates/adapters/config-procfile` (`weft-adapter-config-procfile`) | adapter | ConfigSource for a Procfile: web and worker processes, and the release phase | `weft-domain`, `weft-ports` |
 | `crates/adapters/config-vercel` (`weft-adapter-config-vercel`) | adapter | ConfigSource for vercel.json: honoured key by key, every key it does not apply listed as a warning | `weft-domain`, `weft-ports` |
 | `crates/adapters/crypto` (`weft-adapter-crypto`) | adapter | Sealer over XChaCha20-Poly1305, MessageAuth over HMAC-SHA256 and Signer over Ed25519 (RustCrypto): secrets encrypted and bound to what they belong to, webhook signatures checked in constant time, preview grants signed | `weft-ports` |
@@ -133,7 +137,7 @@ down gets paid for again.
 | `crates/contracts` (`weft-contracts`) | contracts | The one contract: every operation the platform offers and the types on the wire, which the API, CLI and MCP are checked against | `weft-domain` |
 | `crates/domain` (`weft-domain`) | domain | Entities and rules with no I/O: names and hostnames, ids, the app lifecycle table, the production alias, placement, preview access and routing, bucket keys | nothing |
 | `crates/features` (`weft-features`) | features | Runs the user promises in specs/features (Cucumber, as one test) against the real control plane, CLI and use cases, with fakes for the outside world | nothing |
-| `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, ConfigSource, DeploymentStore, FrameworkDetector, GitHubSignIn, Ids, Importer, JobQueue, ObjectStore, ProjectStore, RemoteShell, RepoFiles, Runtime, ServerStore, Source, CommandRunner, and one per capability as it arrives | `weft-domain` |
+| `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: CertificateAuthority, Clock, ConfigSource, DeploymentStore, FrameworkDetector, GitHubSignIn, Ids, Importer, JobQueue, ObjectStore, ProjectStore, RemoteShell, RepoFiles, Runtime, ServerStore, Source, CommandRunner, and one per capability as it arrives | `weft-domain` |
 | `crates/testkit` (`weft-testkit`) | testkit | Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on and temporary directories | `weft-domain`, `weft-ports` |
 | `xtask` (`xtask`) | tool | The gate runner: formatting, lints, architecture, file sizes, the crate map, tests, licences and TLA+ specs, the same locally and in CI | nothing |
 

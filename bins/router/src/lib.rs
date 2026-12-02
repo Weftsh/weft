@@ -9,16 +9,21 @@
 //! Previews open only for someone the router has identified (`preview`): a GitHub sign-in the control plane
 //! signed for this host and this browser, that the project's policy still allows, or a bypass token.
 //!
+//! With TLS on, it serves HTTPS with certificates issued on the server (`tls`, decision 0018), answers the
+//! authority's challenges on port 80, and sends plain HTTP to HTTPS for every host that has a certificate.
+//!
 //! Idle previews are frozen and woken through the agent beside it (`lifecycle`, decision 0017): a request for
 //! a frozen app is held while it starts, and a browser is shown a waking page after two seconds.
 
 pub mod config;
 mod files;
+pub mod https;
 pub mod lifecycle;
 mod preview;
 mod proxy;
 mod serve;
 mod state;
+pub mod tls;
 mod waking;
 
 use std::sync::Arc;
@@ -26,6 +31,7 @@ use std::sync::Arc;
 pub use config::Config;
 pub use lifecycle::{AgentLink, Lifecycle, UnixAgent};
 pub use state::RouterState;
+pub use tls::Certificates;
 
 pub fn router(state: Arc<RouterState>) -> axum::Router {
     axum::Router::new().fallback(serve::handle).with_state(state)

@@ -1,0 +1,22 @@
+Feature: HTTPS, with certificates issued on the server
+  The router on each server serves HTTPS for the hosts whose builds it has, with certificates it gets itself
+  from an ACME authority (Let's Encrypt) by answering its HTTP-01 challenges on port 80, and sends plain HTTP
+  to HTTPS once a host has one (decision 0018). No certificate, key or DNS credential leaves the server.
+
+  Background:
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop builds with "mkdir -p dist && echo '<h1>Shop</h1>' > dist/index.html" into "dist"
+    And a server that serves HTTPS is connected
+    And I ran `weft domains add shop shop.example.com`
+    And I ran `weft deploy shop`
+    And the server took its next job
+
+  Scenario: A custom domain is served over HTTPS once the server has its certificate
+    When the server's router asks for the certificates it needs
+    Then "shop.example.com" answers over HTTPS with "<h1>Shop</h1>"
+    And plain HTTP to "shop.example.com/cart?item=7" is sent to "https://shop.example.com/cart?item=7"
+
+  Scenario: Only names a public authority would issue for are asked for
+    When the server's router asks for the certificates it needs
+    Then the authority was asked for "shop.example.com" and nothing else

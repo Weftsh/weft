@@ -6,6 +6,7 @@
 
 pub mod accounts;
 pub mod bypass;
+pub mod certificates;
 pub mod clock;
 pub mod commands;
 pub mod config;
@@ -28,6 +29,7 @@ pub mod source;
 
 pub use accounts::{AccountStore, AccountStoreError};
 pub use bypass::{BypassStore, BypassStoreError};
+pub use certificates::{CertError, CertificateAuthority, Http01, IssuedCertificate};
 pub use clock::Clock;
 pub use commands::{CommandError, CommandOutcome, CommandRunner, CommandSpec};
 pub use config::{ConfigError, ConfigSource, FrameworkDetector, RepoFiles};

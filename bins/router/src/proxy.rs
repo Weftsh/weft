@@ -31,12 +31,12 @@ const HOP_BY_HOP: [&str; 8] = [
 ];
 
 /// Sends `request` to the app at `upstream` (`127.0.0.1:<port>`) for `path_and_query`, keeping the
-/// visitor's `Host` and saying who asked in the `X-Forwarded-*` headers.
+/// visitor's `Host` and saying who asked, and whether over HTTPS, in the `X-Forwarded-*` headers.
 pub(crate) async fn forward(
     client: &AppClient,
     upstream: &str,
     path_and_query: &str,
-    host: &str,
+    (host, secure): (&str, bool),
     visitor: Option<SocketAddr>,
     request: Request,
 ) -> Response {
@@ -52,7 +52,7 @@ pub(crate) async fn forward(
     crate::preview::strip_credentials(&mut parts.headers);
     let forwarded = [
         ("x-forwarded-host", Some(host.to_owned())),
-        ("x-forwarded-proto", Some("http".to_owned())),
+        ("x-forwarded-proto", Some(if secure { "https" } else { "http" }.to_owned())),
         ("x-forwarded-for", visitor.map(|address| address.ip().to_string())),
     ];
     for (name, value) in forwarded {
