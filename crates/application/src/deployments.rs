@@ -65,6 +65,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             branch: branch.to_owned(),
             commit,
             status: RevisionStatus::Building,
+            failure: None,
             created_at: self.clock.now(),
         };
         self.store.add_revision(revision.clone()).await?;
@@ -79,16 +80,17 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         &self,
         project: &ProjectId,
         revision: &RevisionId,
-        succeeded: bool,
+        outcome: Result<(), String>,
         production_branch: &str,
     ) -> Result<Revision, DeployError> {
         let mut found = self.find(project, revision).await?;
-        let to = if succeeded { RevisionStatus::Ready } else { RevisionStatus::Failed };
+        let to = if outcome.is_ok() { RevisionStatus::Ready } else { RevisionStatus::Failed };
         if found.status == to {
             return Ok(found);
         }
         found.status = found.status.finish(to)?;
-        self.store.set_status(project, revision, found.status).await?;
+        found.failure = outcome.err();
+        self.store.set_status(project, revision, found.status, found.failure.clone()).await?;
         if found.status == RevisionStatus::Ready && found.branch == production_branch {
             self.promote(project, revision).await?;
         }

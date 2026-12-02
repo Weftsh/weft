@@ -63,7 +63,12 @@ fn deployments(list: &[DeploymentView]) -> String {
             DeploymentStatus::Failed => "failed",
         };
         let live = if d.production { "*" } else { " " };
-        format!("{live} {:<id_width$}  {:<branch_width$}  {status:<8}  {}", d.id, d.branch, d.url)
+        let row = format!("{live} {:<id_width$}  {:<branch_width$}  {status:<8}  {}", d.id, d.branch, d.url);
+        // The last line of a failed build's output is usually the error itself.
+        match d.error.as_deref().and_then(|e| e.lines().rev().find(|l| !l.trim().is_empty())) {
+            Some(reason) => format!("{row}\n    {}", reason.trim()),
+            None => row,
+        }
     }));
     if list.iter().any(|d| d.production) {
         lines.push("* production".to_owned());
@@ -113,6 +118,7 @@ mod tests {
             branch: branch.to_owned(),
             commit: None,
             status,
+            error: None,
             production,
             url: format!("https://{id}.test"),
             created_at: 1,
@@ -128,6 +134,18 @@ mod tests {
         assert_eq!(
             printed,
             "  ID     BRANCH     STATUS    URL\n  rev_2  feature/x  building  https://rev_2.test\n* rev_1  main       ready     https://rev_1.test\n* production"
+        );
+    }
+
+    #[test]
+    fn says_why_a_deployment_failed_under_it() {
+        let mut failed = deployment("rev_3", "main", DeploymentStatus::Failed, false);
+        failed.error =
+            Some("`npm run build` exited with 1:\n> next build\nError: Cannot find module 'react'\n".into());
+        let printed = text(&Done::Deployments(vec![failed]));
+        assert!(
+            printed.ends_with("failed    https://rev_3.test\n    Error: Cannot find module 'react'"),
+            "{printed}"
         );
     }
 

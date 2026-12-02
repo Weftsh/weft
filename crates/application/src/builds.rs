@@ -113,8 +113,12 @@ impl<Q: JobQueue, D: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Builds
 
     async fn apply(&self, job: &Job) -> Result<Revision, BuildError> {
         let JobKind::Build { project, revision, .. } = &job.kind;
-        let succeeded = job.lease.state == JobState::Succeeded;
-        Ok(self.deployments().finish(project, revision, succeeded, self.production_branch).await?)
+        let outcome = match &job.lease.state {
+            JobState::Succeeded => Ok(()),
+            JobState::Failed { reason } => Err(reason.clone()),
+            other => Err(format!("the build ended in an unexpected state: {other:?}")),
+        };
+        Ok(self.deployments().finish(project, revision, outcome, self.production_branch).await?)
     }
 }
 

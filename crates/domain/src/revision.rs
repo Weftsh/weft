@@ -14,6 +14,8 @@ pub struct Revision {
     /// The commit, when known (a deploy from a folder has none).
     pub commit: Option<String>,
     pub status: RevisionStatus,
+    /// Why the build failed, in the words a person needs to fix it (the end of its output).
+    pub failure: Option<String>,
     pub created_at: Timestamp,
 }
 

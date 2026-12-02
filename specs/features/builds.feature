@@ -30,6 +30,7 @@ Feature: Builds on your servers
     And the server takes its next job
     Then the server reported "Error: DATABASE_URL is not set"
     And `weft deployments list shop` shows the latest deployment as "failed"
+    And `weft deployments list shop` says "Error: DATABASE_URL is not set"
     And nothing is in production
 
   Scenario: With nothing to build, a server waits

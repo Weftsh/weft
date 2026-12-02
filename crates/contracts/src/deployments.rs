@@ -37,6 +37,9 @@ pub struct DeploymentView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
     pub status: DeploymentStatus,
+    /// Why the build failed, when it did: the command, how it ended, the end of its output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     /// Whether production serves this deployment now.
     pub production: bool,
     /// The branch's preview URL; production's URL when `production` is true.
@@ -63,6 +66,7 @@ impl DeploymentView {
             branch: revision.branch.clone(),
             commit: revision.commit.clone(),
             status: revision.status.into(),
+            error: revision.failure.clone(),
             production,
             url: format!("https://{host}"),
             created_at: revision.created_at.as_millis(),

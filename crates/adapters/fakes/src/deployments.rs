@@ -28,12 +28,14 @@ impl DeploymentStore for MemoryDeployments {
         project: &ProjectId,
         revision: &RevisionId,
         status: RevisionStatus,
+        failure: Option<String>,
     ) -> Result<(), DeploymentStoreError> {
         let mut data = lock(&self.0);
         let found =
             data.revisions.get_mut(project).and_then(|all| all.iter_mut().find(|r| &r.id == revision));
         let found = found.ok_or_else(|| DeploymentStoreError::UnknownRevision(revision.clone()))?;
         found.status = status;
+        found.failure = failure;
         Ok(())
     }
 

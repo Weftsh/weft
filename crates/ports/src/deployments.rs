@@ -26,11 +26,13 @@ pub trait DeploymentStore: Send + Sync {
         revision: Revision,
     ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
 
+    /// Records how a build ended, with why it failed when it did.
     fn set_status(
         &self,
         project: &ProjectId,
         revision: &RevisionId,
         status: RevisionStatus,
+        failure: Option<String>,
     ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
 
     fn revision(

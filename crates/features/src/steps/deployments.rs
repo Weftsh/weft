@@ -22,7 +22,8 @@ async fn deployments(world: &Weft) -> (Vec<RevisionId>, Option<RevisionId>) {
 async fn report_latest(world: &Weft, succeeded: bool) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let latest = deployments(world).await.0.into_iter().next().expect("nothing was deployed");
-    state.deployments().finish(&shop(world).await, &latest, succeeded, PRODUCTION_BRANCH).await.unwrap();
+    let outcome = if succeeded { Ok(()) } else { Err("the build failed".to_owned()) };
+    state.deployments().finish(&shop(world).await, &latest, outcome, PRODUCTION_BRANCH).await.unwrap();
 }
 
 #[when("a server reports the latest build succeeded")]

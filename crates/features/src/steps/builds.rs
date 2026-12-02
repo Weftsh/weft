@@ -125,3 +125,9 @@ async fn the_router_answers(world: &mut Weft, url: String, body: String) {
 async fn the_router_asks_for_sign_in(world: &mut Weft, url: String) {
     assert_eq!(through_the_router(world, &url).await.0, 401);
 }
+
+#[then(expr = "`weft deployments list shop` says {string}")]
+async fn the_list_says(world: &mut Weft, text: String) {
+    let outcome = weft(world, "weft deployments list shop", TOKEN).await;
+    assert!(outcome.stdout.contains(&text), "{}", outcome.stdout);
+}
