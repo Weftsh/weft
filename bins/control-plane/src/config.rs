@@ -37,6 +37,16 @@ pub struct Config {
     /// How long a preview may go without a request before its server freezes it, in seconds
     /// (`WEFT_FREEZE_PREVIEWS_AFTER`, in minutes: 15 by default, `never` to keep previews on) (decision 0017).
     pub freeze_previews_after: Option<u64>,
+    /// Where product analytics go (`WEFT_POSTHOG_KEY`, and `WEFT_POSTHOG_HOST`, PostHog's US instance by
+    /// default) (decision 0028): the hosted control plane's; without a key nothing is sent anywhere.
+    pub posthog: Option<PostHogSettings>,
+}
+
+/// A PostHog project: where, and its key (public by design: it can send events, not read them).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostHogSettings {
+    pub host: String,
+    pub key: String,
 }
 
 /// A GitHub OAuth app's credentials.
@@ -166,6 +176,10 @@ impl Config {
                 .filter(|v| !v.is_empty())
                 .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
             freeze_previews_after: freeze_previews_after(get("WEFT_FREEZE_PREVIEWS_AFTER"))?,
+            posthog: get("WEFT_POSTHOG_KEY").filter(|key| !key.is_empty()).map(|key| PostHogSettings {
+                host: get("WEFT_POSTHOG_HOST").unwrap_or_else(|| "https://us.i.posthog.com".to_owned()),
+                key,
+            }),
         })
     }
 }

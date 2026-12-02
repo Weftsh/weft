@@ -123,6 +123,7 @@
     "weft-adapter-cloud": "adapter",
     "weft-adapter-fetch": "adapter",
     "weft-adapter-images": "adapter",
+    "weft-adapter-posthog": "adapter",
     "weft-adapter-ssh": "adapter",
     "weft-adapter-system": "adapter",
     "weft-adapter-vercel": "adapter",

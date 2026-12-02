@@ -38,6 +38,7 @@ async fn start_control_plane(world: &mut Weft, sign_in: bool) {
         releases_url: "https://releases.weft.test".to_owned(),
         release_version: "0.1.0".to_owned(),
         freeze_previews_after: Some(900),
+        posthog: None,
     };
     let stores = (
         MemoryProjects::default(),

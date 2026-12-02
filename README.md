@@ -176,6 +176,10 @@ adds its custom domains (decision 0015). What cannot carry over is listed with w
 Vercel keeps sensitive, development-only variables, `*.vercel.app` addresses, and build settings made on
 Vercel's dashboard rather than in `vercel.json`. The token is used for that import and never kept.
 
+A hosted control plane given `WEFT_POSTHOG_KEY` sends product analytics to PostHog (decision 0028): every
+operation by its contract id, and the funnel's sign-in (with the site's UTM and referrer), first server and
+live URL, by team and never by person. Without the key nothing is sent anywhere.
+
 Coding agents get the same operations as MCP tools: add `weft mcp` as a stdio MCP server (with
 `WEFT_API_URL` and `WEFT_TOKEN` in its environment) to Claude Code or any MCP client.
 

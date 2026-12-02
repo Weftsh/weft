@@ -1,6 +1,7 @@
 //! The control plane: accounts, projects and deployments, served over one HTTP API that the dashboard,
 //! the CLI, the MCP server and agents all use. It holds config and state only; it never runs customer code.
 
+mod analytics;
 pub mod autoscaler;
 mod cloud;
 pub mod config;
@@ -9,6 +10,7 @@ mod http;
 mod importer;
 mod shell;
 pub mod state;
+mod stores;
 
 pub use config::Config;
 pub use http::router;

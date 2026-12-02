@@ -1,0 +1,90 @@
+//! Which store implements each port: Postgres when the control plane is given one, memory otherwise.
+
+use weft_adapter_fakes::{
+    MemoryAccounts, MemoryBypass, MemoryClouds, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs,
+    MemoryLogs, MemoryProjects, MemoryServers,
+};
+use weft_adapter_postgres::PgStores;
+use weft_application::Autoscaling;
+use weft_ports::{
+    AccountStore, ActivityStore, BypassStore, Clock, CloudStore, DeploymentStore, DomainStore, EnvStore, Ids,
+    JobQueue, LogStore, ProjectStore, Sealer, ServerStore,
+};
+
+pub trait Stores: Send + Sync + 'static {
+    type Projects: ProjectStore + 'static;
+    type Deployments: DeploymentStore + 'static;
+    type Jobs: JobQueue + 'static;
+    type Servers: ServerStore + 'static;
+    type Env: EnvStore + 'static;
+    type Logs: LogStore + 'static;
+    type Domains: DomainStore + 'static;
+    type Bypass: BypassStore + 'static;
+    type Accounts: AccountStore + 'static;
+    type Clouds: CloudStore + 'static;
+    type Activity: ActivityStore + 'static;
+}
+
+/// Everything in memory: tests, and a control plane started without a database (lost when it stops).
+#[derive(Debug)]
+pub struct InMemory;
+
+impl Stores for InMemory {
+    type Projects = MemoryProjects;
+    type Deployments = MemoryDeployments;
+    type Jobs = MemoryJobs;
+    type Servers = MemoryServers;
+    type Env = MemoryEnv;
+    type Logs = MemoryLogs;
+    type Domains = MemoryDomains;
+    type Bypass = MemoryBypass;
+    type Accounts = MemoryAccounts;
+    type Clouds = MemoryClouds;
+    type Activity = weft_adapter_fakes::MemoryActivity;
+}
+
+/// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
+/// instances can share.
+#[derive(Debug)]
+pub struct Postgres;
+
+impl Stores for Postgres {
+    type Projects = PgStores;
+    type Deployments = PgStores;
+    type Jobs = PgStores;
+    type Servers = PgStores;
+    type Env = PgStores;
+    type Logs = PgStores;
+    type Domains = PgStores;
+    type Bypass = PgStores;
+    type Accounts = PgStores;
+    type Clouds = PgStores;
+    type Activity = PgStores;
+}
+
+/// The autoscaler over this control plane's stores.
+pub type AutoscalingOf<'a, S> = Autoscaling<
+    'a,
+    <S as Stores>::Servers,
+    <S as Stores>::Clouds,
+    <S as Stores>::Jobs,
+    <S as Stores>::Activity,
+    dyn Sealer,
+    dyn Ids,
+    dyn Clock,
+>;
+
+/// One of each store, as `AppState::new` takes them.
+pub type StoreSet<S> = (
+    <S as Stores>::Projects,
+    <S as Stores>::Deployments,
+    <S as Stores>::Jobs,
+    <S as Stores>::Servers,
+    <S as Stores>::Env,
+    <S as Stores>::Logs,
+    <S as Stores>::Domains,
+    <S as Stores>::Bypass,
+    <S as Stores>::Accounts,
+    <S as Stores>::Clouds,
+    <S as Stores>::Activity,
+);

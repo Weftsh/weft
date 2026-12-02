@@ -20,6 +20,7 @@ members = [
   "crates/adapters/cloud",
   "crates/adapters/fetch",
   "crates/adapters/images",
+  "crates/adapters/posthog",
   "crates/adapters/ssh",
   "crates/adapters/system",
   "crates/adapters/vercel",
@@ -43,6 +44,7 @@ weft-adapter-acme = { path = "crates/adapters/acme" }
 weft-adapter-cloud = { path = "crates/adapters/cloud" }
 weft-adapter-fetch = { path = "crates/adapters/fetch" }
 weft-adapter-images = { path = "crates/adapters/images" }
+weft-adapter-posthog = { path = "crates/adapters/posthog" }
 weft-adapter-config-procfile = { path = "crates/adapters/config-procfile" }
 weft-adapter-config-vercel = { path = "crates/adapters/config-vercel" }
 weft-adapter-frameworks = { path = "crates/adapters/frameworks" }

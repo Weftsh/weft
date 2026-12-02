@@ -67,6 +67,8 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/import/vercel", post(import::vercel::<S>))
         .route("/v1/members", post(members::add::<S>).get(members::list::<S>))
         .route("/v1/members/{login}", axum::routing::delete(members::remove::<S>))
+        // Inside the token check (layers added later run first), so it sees who called.
+        .route_layer(middleware::from_fn_with_state(state.clone(), crate::analytics::capture_operations::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token::<S>));
     let agents = Router::new()
         .route("/v1/agent/routes", get(agent::routes::<S>))
@@ -153,6 +155,10 @@ pub(super) fn same(a: &[u8], b: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "analytics_tests.rs"]
+mod analytics_tests;
 
 #[cfg(test)]
 mod sign_in_tests;

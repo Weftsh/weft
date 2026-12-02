@@ -19,9 +19,24 @@ const CALLBACK: &str = "/v1/auth/github/callback";
 /// How long GitHub may keep the browser before the sign-in has to start again.
 const OAUTH_SECONDS: u64 = 600;
 
-#[derive(Deserialize)]
-pub(super) struct Start {
-    next: Option<String>,
+/// What a sign-in link carries: where to go after, and the site's attribution (decision 0028), each value
+/// cut to a length a cookie can hold.
+fn attribution(query: &std::collections::BTreeMap<String, String>) -> String {
+    weft_domain::ATTRIBUTION
+        .iter()
+        .filter_map(|key| query.get(*key).map(|value| (key, value)))
+        .map(|(key, value)| format!("{key}={}", hex(&value.chars().take(200).collect::<String>())))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+/// The attribution a sign-in started with, from its cookie.
+fn attribution_of(kept: &str) -> std::collections::BTreeMap<String, String> {
+    kept.split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .filter(|(key, _)| weft_domain::ATTRIBUTION.contains(key))
+        .filter_map(|(key, value)| Some((key.to_owned(), unhex(value)?)))
+        .collect()
 }
 
 /// Only a path on this control plane: never another host, whatever `next` says.
@@ -72,13 +87,13 @@ fn not_set_up() -> Response {
 /// `GET /v1/auth/github?next=`: off to GitHub, with a `state` the browser also keeps in a cookie.
 pub(super) async fn start<S: Stores>(
     State(state): State<AppState<S>>,
-    Query(start): Query<Start>,
+    Query(start): Query<std::collections::BTreeMap<String, String>>,
 ) -> Response {
     let Some(github) = &state.github else { return not_set_up() };
     let nonce = state.tokens.issue();
-    let next = local(start.next.as_deref());
-    let cookie =
-        cookies::set(OAUTH, &format!("{nonce}.{}", hex(&next)), "/v1/auth", OAUTH_SECONDS, &state.public_url);
+    let next = local(start.get("next").map(String::as_str));
+    let kept = format!("{nonce}.{}.{}", hex(&next), hex(&attribution(&start)));
+    let cookie = cookies::set(OAUTH, &kept, "/v1/auth", OAUTH_SECONDS, &state.public_url);
     let url = github.authorize_url(&nonce, &format!("{}{CALLBACK}", state.public_url));
     redirect(&url, &[cookie])
 }
@@ -98,9 +113,10 @@ pub(super) async fn callback<S: Stores>(
 ) -> Response {
     let Some(github) = &state.github else { return not_set_up() };
     let started = cookies::read(&headers, OAUTH).and_then(|value| value.split_once('.'));
-    let next = match (started, back.state.as_deref()) {
-        (Some((nonce, next)), Some(returned)) if super::same(nonce.as_bytes(), returned.as_bytes()) => {
-            local(unhex(next).as_deref())
+    let (next, from) = match (started, back.state.as_deref()) {
+        (Some((nonce, rest)), Some(returned)) if super::same(nonce.as_bytes(), returned.as_bytes()) => {
+            let (next, kept) = rest.split_once('.').unwrap_or((rest, ""));
+            (local(unhex(next).as_deref()), attribution_of(&unhex(kept).unwrap_or_default()))
         }
         _ => {
             return refused(
@@ -128,9 +144,22 @@ pub(super) async fn callback<S: Stores>(
         Ok(token) => token,
         Err(error) => return refused(StatusCode::SERVICE_UNAVAILABLE, "Sign-in failed", &error.to_string()),
     };
+    signed_in_event(&state, from);
     let session = cookies::set(SESSION, &token, "/", SESSION_LENGTH.as_secs(), &state.public_url);
     let cleared = cookies::set(OAUTH, "", "/v1/auth", 0, &state.public_url);
     redirect(&next, &[session, cleared])
+}
+
+/// The funnel's sign-in step, with where the person came from; their anonymous visits to the site join the
+/// team's events when the link carried the site's visitor id.
+fn signed_in_event<S: Stores>(state: &AppState<S>, mut from: std::collections::BTreeMap<String, String>) {
+    if let Some(visitor) = from.remove("visitor") {
+        state.capture(
+            "$identify",
+            std::collections::BTreeMap::from([("$anon_distinct_id".to_owned(), visitor)]),
+        );
+    }
+    state.capture(weft_domain::funnel::SIGNED_IN, from);
 }
 
 /// `GET /v1/auth/signed-in`: who this browser is signed in as, and whether they are on the team.

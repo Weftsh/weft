@@ -1,6 +1,6 @@
 [package]
 name = "weft-control-plane"
-description = "The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents), and the autoscaler looking at the pool every half minute. Never runs customer code"
+description = "The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents), the autoscaler looking at the pool every half minute, and product analytics when given a PostHog key. Never runs customer code"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,7 @@ doctest = false
 
 [dependencies]
 anyhow.workspace = true
-axum.workspace = true
+axum = { workspace = true, features = ["matched-path"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -21,6 +21,7 @@ weft-adapter-cloud.workspace = true
 weft-adapter-crypto.workspace = true
 weft-adapter-fakes.workspace = true
 weft-adapter-github.workspace = true
+weft-adapter-posthog.workspace = true
 weft-adapter-postgres.workspace = true
 weft-adapter-ssh.workspace = true
 weft-adapter-system.workspace = true

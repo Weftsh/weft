@@ -22,12 +22,7 @@ pub(super) async fn claim<S: Stores>(
 ) -> Result<Json<Claimed>, Failure> {
     let Json(hello) = body?;
     let server = server(&hello.server)?;
-    // Every claim is a heartbeat: it is how the control plane knows the server is there.
-    state
-        .servers()
-        .heartbeat(&server, hello.version.as_deref().unwrap_or("unknown"), hello.memory_mb)
-        .await
-        .map_err(unavailable)?;
+    heartbeat(&state, &server, &hello).await?;
     let Some(job) = state.builds().claim(&server).await? else { return Ok(Json(Claimed { job: None })) };
     let JobKind::Build { project, branch, .. } = &job.kind;
     let target = EnvTarget::for_branch(branch, PRODUCTION_BRANCH);
@@ -41,6 +36,26 @@ pub(super) async fn claim<S: Stores>(
     };
     let lease_seconds = state.build_policy.lease.as_secs();
     Ok(Json(Claimed { job: Some(AssignedJob::of(&job, lease_seconds, env)) }))
+}
+
+/// Every claim is a heartbeat: it is how the control plane knows the server is there. A server's first one is
+/// the funnel's `server_connected` (decision 0028), looked for only when analytics are on.
+async fn heartbeat<S: Stores>(
+    state: &AppState<S>,
+    server: &ServerId,
+    hello: &AgentHello,
+) -> Result<(), Failure> {
+    let new = match state.analytics {
+        Some(_) => !state.servers.list().await.map_err(unavailable)?.iter().any(|r| &r.id == server),
+        None => false,
+    };
+    let version = hello.version.as_deref().unwrap_or("unknown");
+    state.servers().heartbeat(server, version, hello.memory_mb).await.map_err(unavailable)?;
+    if new {
+        let properties = std::collections::BTreeMap::from([("server".to_owned(), server.to_string())]);
+        state.capture(weft_domain::funnel::SERVER_CONNECTED, properties);
+    }
+    Ok(())
 }
 
 pub(super) async fn renew<S: Stores>(
@@ -68,7 +83,26 @@ pub(super) async fn report<S: Stores>(
     let warnings: Vec<String> =
         report.warnings.into_iter().take(MAX_WARNINGS).map(|w| w.chars().take(500).collect()).collect();
     let revision = state.builds().report(&job(&id)?, &server(&report.server)?, outcome, warnings).await?;
+    if revision.status == RevisionStatus::Ready && revision.branch == PRODUCTION_BRANCH {
+        live_url_event(&state, &revision).await;
+    }
     Ok(Json(serde_json::json!({ "revision": revision.id.to_string() })))
+}
+
+/// The funnel's last step (decision 0028): production went live, the project's first time or again.
+async fn live_url_event<S: Stores>(state: &AppState<S>, revision: &weft_domain::Revision) {
+    if state.analytics.is_none() {
+        return;
+    }
+    let Ok(list) = state.deployments().list(&revision.project).await else { return };
+    let live =
+        |r: &&weft_domain::Revision| r.branch == PRODUCTION_BRANCH && r.status == RevisionStatus::Ready;
+    let first = list.revisions.iter().filter(live).count() == 1;
+    let properties = std::collections::BTreeMap::from([
+        ("project".to_owned(), revision.project.to_string()),
+        ("first".to_owned(), first.to_string()),
+    ]);
+    state.capture(weft_domain::funnel::LIVE_URL, properties);
 }
 
 /// Production for every project, on its own host and every custom domain, and the newest ready build of

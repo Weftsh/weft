@@ -7,6 +7,7 @@ pub mod access;
 pub mod account;
 pub mod activity;
 pub mod alias;
+pub mod analytics;
 pub mod autoscale;
 pub mod build_output;
 pub mod cloud;
@@ -52,6 +53,7 @@ pub use access::{
 pub use account::{ApiToken, Caller, Member, SignedIn};
 pub use activity::Activity;
 pub use alias::{AliasError, ProductionAlias, RevisionStatus};
+pub use analytics::{ATTRIBUTION, Captured, funnel};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, explain, still_valid};
 pub use build_output::{
     BuildOutput, FileOverride, OutputOutcome, OutputResolution, OutputRoute, OutputRoutes, RouteEntry,

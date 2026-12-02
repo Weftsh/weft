@@ -13,12 +13,12 @@ use super::*;
 use crate::config::Config;
 use crate::state::InMemory;
 
-const TOKEN: &str = "test-token-test-token-test-token-0";
+pub(super) const TOKEN: &str = "test-token-test-token-test-token-0";
 const AGENT_TOKEN: &str = "agent-token-agent-token-agent-token";
 
 type State = AppState<InMemory>;
 
-fn state() -> State {
+pub(super) fn state() -> State {
     let config = Config {
         listen: "127.0.0.1:0".parse().unwrap(),
         platform_domain: "weft.test".to_owned(),
@@ -33,6 +33,7 @@ fn state() -> State {
         releases_url: "https://releases.weft.test".to_owned(),
         release_version: "0.1.0".to_owned(),
         freeze_previews_after: Some(900),
+        posthog: None,
     };
     let stores = (
         MemoryProjects::default(),
@@ -54,7 +55,7 @@ fn app() -> Router {
     router(state())
 }
 
-async fn call(
+pub(super) async fn call(
     app: &Router,
     method: Method,
     path: &str,
@@ -242,7 +243,7 @@ async fn explains_what_cannot_be_promoted_or_rolled_back() {
     );
 }
 
-async fn agent(app: &Router, path: &str, body: Value) -> (StatusCode, Value) {
+pub(super) async fn agent(app: &Router, path: &str, body: Value) -> (StatusCode, Value) {
     call(app, Method::POST, path, Some(body), Some(AGENT_TOKEN)).await
 }
 

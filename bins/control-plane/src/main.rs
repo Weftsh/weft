@@ -70,6 +70,13 @@ async fn main() -> anyhow::Result<()> {
 fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
     // Importing needs nothing set up: each import brings its own Vercel token.
     let state = state.with_importer(VercelApi::default());
+    let state = match &config.posthog {
+        Some(posthog) => {
+            eprintln!("product analytics go to PostHog at {}", posthog.host);
+            state.with_analytics(weft_adapter_posthog::PostHog::new(&posthog.host, &posthog.key))
+        }
+        None => state,
+    };
     let state = match config.secret_key.as_deref().map(Ed25519Signer::derived_from) {
         Some(Ok(signer)) => state.with_signer(signer),
         _ => state,

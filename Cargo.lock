@@ -4339,6 +4339,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-adapter-posthog"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "tokio",
+ "ureq",
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-adapter-process"
 version = "0.0.0"
 dependencies = [
@@ -4457,6 +4469,7 @@ dependencies = [
  "weft-adapter-fakes",
  "weft-adapter-github",
  "weft-adapter-postgres",
+ "weft-adapter-posthog",
  "weft-adapter-ssh",
  "weft-adapter-system",
  "weft-adapter-vercel",

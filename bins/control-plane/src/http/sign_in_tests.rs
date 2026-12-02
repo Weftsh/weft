@@ -30,6 +30,7 @@ fn state() -> AppState<InMemory> {
         releases_url: "https://releases.weft.test".to_owned(),
         release_version: "0.1.0".to_owned(),
         freeze_previews_after: Some(900),
+        posthog: None,
     };
     let stores = (
         MemoryProjects::default(),
@@ -145,4 +146,32 @@ async fn signs_in_only_to_this_teams_own_hosts() {
     let (status, location, _, _) = send(&state, preview_sign_in("shop.weft.test")).await;
     assert_eq!(status, StatusCode::SEE_OTHER, "sent to sign in with GitHub");
     assert!(location.unwrap().starts_with("/v1/auth/github?next="));
+}
+
+/// Where someone came from rides from the site's link through GitHub and back (decision 0028), and only
+/// what the funnel keeps: anything else on the link is dropped.
+#[tokio::test]
+async fn keeps_where_someone_came_from_through_sign_in() {
+    let github = Arc::new(FakeGitHub::default());
+    let analytics = weft_adapter_fakes::RecordingAnalytics::default();
+    let state = state().with_github(Arc::clone(&github)).with_analytics(analytics.clone());
+    let start = "/v1/auth/github?utm_source=x&utm_campaign=launch&ref=https%3A%2F%2Fnews.example&visitor=anon-1&evil=1";
+    let (_, location, cookies, _) = send(&state, get(start)).await;
+    let nonce = location.unwrap().split("state=").nth(1).unwrap().split('&').next().unwrap().to_owned();
+    let code = github.sign_in_as(1, "octocat", &[], &[]).unwrap();
+    let mut back = get(&format!("/v1/auth/github/callback?code={code}&state={nonce}"));
+    let cookie = cookies.first().unwrap().split(';').next().unwrap().to_owned();
+    back.headers_mut().insert(header::COOKIE, cookie.parse().unwrap());
+    assert_eq!(send(&state, back).await.0, StatusCode::SEE_OTHER);
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+    let events = analytics.captured();
+    let signed = events.iter().find(|e| e.event == "signed_in").expect("signed_in");
+    let keys: Vec<&str> = signed.properties.keys().map(String::as_str).collect();
+    assert_eq!(keys, ["ref", "utm_campaign", "utm_source"]);
+    assert_eq!(signed.properties["ref"], "https://news.example");
+    let identify = events.iter().find(|e| e.event == "$identify").expect("$identify");
+    assert_eq!(identify.properties["$anon_distinct_id"], "anon-1");
+    assert_eq!(identify.distinct_id, signed.distinct_id);
 }

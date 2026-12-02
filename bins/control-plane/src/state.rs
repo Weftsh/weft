@@ -3,11 +3,6 @@
 use std::sync::Arc;
 
 use weft_adapter_crypto::{Ed25519Signer, Ed25519SshKeys, RandomTokens};
-use weft_adapter_fakes::{
-    MemoryAccounts, MemoryBypass, MemoryClouds, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs,
-    MemoryLogs, MemoryProjects, MemoryServers,
-};
-use weft_adapter_postgres::PgStores;
 use weft_adapter_ssh::SshShell;
 use weft_application::{
     Accounts, Autoscaling, BuildPolicy, Builds, Bypass, Clouds, Connect, Deployments,
@@ -16,9 +11,8 @@ use weft_application::{
 use weft_contracts::Domains;
 use weft_domain::{CloudKind, TeamId};
 use weft_ports::{
-    AccountStore, ActivityStore, BypassStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
-    DomainStore, EnvStore, GitHubSignIn, Ids, Importer, JobQueue, LogStore, MessageAuth, ProjectStore,
-    RemoteShell, Sealer, ServerStore, Signer, SshKeys, Tokens,
+    Clock, ComputeProvider, GitHubSignIn, Ids, Importer, MessageAuth, RemoteShell, Sealer, Signer, SshKeys,
+    Tokens,
 };
 
 use crate::cloud::Cloud;
@@ -26,88 +20,10 @@ use crate::config::Config;
 use crate::github::SignInWithGitHub;
 use crate::importer::ImportFrom;
 use crate::shell::Shell;
+pub use crate::stores::{AutoscalingOf, InMemory, Postgres, StoreSet, Stores};
 
 /// The branch whose ready builds go live. One per project, configurable once projects carry settings.
 pub const PRODUCTION_BRANCH: &str = "main";
-
-/// Which store implements each port: Postgres when the control plane is given one, memory otherwise.
-pub trait Stores: Send + Sync + 'static {
-    type Projects: ProjectStore + 'static;
-    type Deployments: DeploymentStore + 'static;
-    type Jobs: JobQueue + 'static;
-    type Servers: ServerStore + 'static;
-    type Env: EnvStore + 'static;
-    type Logs: LogStore + 'static;
-    type Domains: DomainStore + 'static;
-    type Bypass: BypassStore + 'static;
-    type Accounts: AccountStore + 'static;
-    type Clouds: CloudStore + 'static;
-    type Activity: ActivityStore + 'static;
-}
-
-/// Everything in memory: tests, and a control plane started without a database (lost when it stops).
-#[derive(Debug)]
-pub struct InMemory;
-
-impl Stores for InMemory {
-    type Projects = MemoryProjects;
-    type Deployments = MemoryDeployments;
-    type Jobs = MemoryJobs;
-    type Servers = MemoryServers;
-    type Env = MemoryEnv;
-    type Logs = MemoryLogs;
-    type Domains = MemoryDomains;
-    type Bypass = MemoryBypass;
-    type Accounts = MemoryAccounts;
-    type Clouds = MemoryClouds;
-    type Activity = weft_adapter_fakes::MemoryActivity;
-}
-
-/// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
-/// instances can share.
-#[derive(Debug)]
-pub struct Postgres;
-
-impl Stores for Postgres {
-    type Projects = PgStores;
-    type Deployments = PgStores;
-    type Jobs = PgStores;
-    type Servers = PgStores;
-    type Env = PgStores;
-    type Logs = PgStores;
-    type Domains = PgStores;
-    type Bypass = PgStores;
-    type Accounts = PgStores;
-    type Clouds = PgStores;
-    type Activity = PgStores;
-}
-
-/// The autoscaler over this control plane's stores.
-pub type AutoscalingOf<'a, S> = Autoscaling<
-    'a,
-    <S as Stores>::Servers,
-    <S as Stores>::Clouds,
-    <S as Stores>::Jobs,
-    <S as Stores>::Activity,
-    dyn Sealer,
-    dyn Ids,
-    dyn Clock,
->;
-
-/// One of each store, as `AppState::new` takes them.
-pub type StoreSet<S> = (
-    <S as Stores>::Projects,
-    <S as Stores>::Deployments,
-    <S as Stores>::Jobs,
-    <S as Stores>::Servers,
-    <S as Stores>::Env,
-    <S as Stores>::Logs,
-    <S as Stores>::Domains,
-    <S as Stores>::Bypass,
-    <S as Stores>::Accounts,
-    <S as Stores>::Clouds,
-    <S as Stores>::Activity,
-);
 
 pub struct AppState<S: Stores> {
     pub projects: Arc<S::Projects>,
@@ -137,6 +53,8 @@ pub struct AppState<S: Stores> {
     pub signer: Arc<dyn Signer>,
     /// Reads projects from Vercel to move them here (decision 0015); `None` turns importing off.
     pub importer: Option<Arc<dyn ImportFrom>>,
+    /// Where product analytics go (decision 0028); `None` sends nothing anywhere.
+    pub(crate) analytics: Option<Arc<dyn crate::analytics::Capture>>,
     /// Makes each connected server a key of its own (decision 0016).
     pub ssh_keys: Arc<dyn SshKeys>,
     /// Runs commands on connected servers over SSH, to install Weft on them.
@@ -199,6 +117,7 @@ impl<S: Stores> AppState<S> {
             github: None,
             signer: Arc::new(Ed25519Signer::ephemeral()),
             importer: None,
+            analytics: None,
             ssh_keys: Arc::new(Ed25519SshKeys),
             shell: Shell(Arc::new(SshShell)),
             releases_url: config.releases_url.clone(),
@@ -243,6 +162,13 @@ impl<S: Stores> AppState<S> {
     #[must_use]
     pub fn with_importer(mut self, importer: impl Importer + 'static) -> Self {
         self.importer = Some(Arc::new(importer));
+        self
+    }
+
+    /// Sends product analytics to `analytics` (decision 0028).
+    #[must_use]
+    pub fn with_analytics(mut self, analytics: impl weft_ports::Analytics + 'static) -> Self {
+        self.analytics = Some(Arc::new(analytics));
         self
     }
 
@@ -370,6 +296,7 @@ impl<S: Stores> Clone for AppState<S> {
             github: self.github.clone(),
             signer: Arc::clone(&self.signer),
             importer: self.importer.clone(),
+            analytics: self.analytics.clone(),
             ssh_keys: Arc::clone(&self.ssh_keys),
             shell: self.shell.clone(),
             releases_url: self.releases_url.clone(),

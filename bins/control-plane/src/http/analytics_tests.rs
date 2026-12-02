@@ -1,0 +1,84 @@
+//! Product analytics (decision 0028): every operation is an event by its contract id, and the funnel's steps.
+
+use axum::http::{Method, StatusCode};
+use serde_json::json;
+use weft_adapter_fakes::RecordingAnalytics;
+use weft_contracts::{OPERATIONS, operation_at};
+use weft_domain::Captured;
+
+use super::super::router;
+use super::tests::{TOKEN, agent, call, state};
+
+/// What was captured once the spawned sends have run.
+async fn captured(analytics: &RecordingAnalytics) -> Vec<Captured> {
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+    analytics.captured()
+}
+
+fn named<'a>(events: &'a [Captured], event: &str) -> Vec<&'a Captured> {
+    events.iter().filter(|e| e.event == event).collect()
+}
+
+/// The gate (PRD: "PostHog event for every new user action"): an operation is its own event, so one added
+/// to the contract is counted without anyone remembering to.
+#[test]
+fn names_every_operation_in_the_contract_by_one_event_of_its_own() {
+    for op in OPERATIONS {
+        assert_eq!(operation_at(op.method.as_str(), op.path).map(|o| o.id), Some(op.id), "{}", op.id);
+    }
+}
+
+#[tokio::test]
+async fn counts_an_operation_that_succeeds_for_the_team_and_one_that_fails_not_at_all() {
+    let analytics = RecordingAnalytics::default();
+    let state = state().with_analytics(analytics.clone());
+    let team = state.team.to_string();
+    let app = router(state);
+    let shop = json!({"name": "shop", "repo": "acme/shop"});
+    assert_eq!(
+        call(&app, Method::POST, "/v1/projects", Some(shop.clone()), Some(TOKEN)).await.0,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        call(&app, Method::POST, "/v1/projects", Some(shop), Some(TOKEN)).await.0,
+        StatusCode::CONFLICT
+    );
+    call(&app, Method::GET, "/v1/projects/shop", None, Some(TOKEN)).await;
+    let events = captured(&analytics).await;
+    let created = named(&events, "projects.create");
+    assert_eq!(created.len(), 1, "the refused create is not counted: {events:?}");
+    assert_eq!(
+        (created[0].distinct_id.as_str(), created[0].properties["by"].as_str()),
+        (team.as_str(), "operator")
+    );
+    assert_eq!(named(&events, "projects.get").len(), 1);
+}
+
+#[tokio::test]
+async fn sends_the_funnel_steps_a_server_and_a_first_live_url_make() {
+    let analytics = RecordingAnalytics::default();
+    let app = router(state().with_analytics(analytics.clone()));
+    let shop = json!({"name": "shop", "repo": "acme/shop"});
+    call(&app, Method::POST, "/v1/projects", Some(shop), Some(TOKEN)).await;
+    for _ in 0..2 {
+        call(&app, Method::POST, "/v1/projects/shop/deployments", None, Some(TOKEN)).await;
+        let (_, claimed) = agent(&app, "/v1/agent/claim", json!({"server": "srv_1"})).await;
+        let id = claimed["job"]["id"].as_str().unwrap().to_owned();
+        let report = json!({"server": "srv_1", "succeeded": true});
+        agent(&app, &format!("/v1/agent/jobs/{id}/report"), report).await;
+    }
+    let events = captured(&analytics).await;
+    let connected = named(&events, "server_connected");
+    assert_eq!(connected.len(), 1, "its first call only");
+    assert_eq!(connected[0].properties["server"], "srv_1");
+    let live: Vec<&str> = named(&events, "live_url").iter().map(|e| e.properties["first"].as_str()).collect();
+    assert_eq!(live, ["true", "false"]);
+}
+
+#[tokio::test]
+async fn sends_nothing_anywhere_without_analytics_set_up() {
+    let state = state();
+    assert!(state.analytics.is_none(), "a self-hosted control plane sends nothing unless told where");
+}

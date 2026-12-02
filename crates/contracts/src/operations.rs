@@ -9,6 +9,23 @@ pub enum Method {
     Delete,
 }
 
+impl Method {
+    /// As HTTP writes it: `GET`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Get => "GET",
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Delete => "DELETE",
+        }
+    }
+}
+
+/// The operation served at `method` and `path` (a route as the contract writes it, `/v1/projects/{name}`).
+pub fn operation_at(method: &str, path: &str) -> Option<&'static Operation> {
+    crate::OPERATIONS.iter().find(|op| op.method.as_str() == method && op.path == path)
+}
+
 /// One input an operation takes: a `{placeholder}` in its path, or else a field of its JSON body (`POST`,
 /// `PUT`) or a query parameter (`GET`, `DELETE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -45,7 +45,7 @@ pub use errors::{ApiError, ErrorCode};
 pub use import::{ImportReport, ImportVercel};
 pub use logs::{AgentLogLine, LogBatch, LogLineView, LogView};
 pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
-pub use operations::{Input, Method, Operation};
+pub use operations::{Input, Method, Operation, operation_at};
 pub use preview::{
     PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,
 };
