@@ -56,6 +56,19 @@ fn lets_only_one_of_two_racing_promotes_win() {
     assert_eq!(alias.current(), Some(&rev(2)));
 }
 
+#[test]
+fn keeps_only_as_much_history_as_it_was_told() {
+    let mut alias = ProductionAlias::with_history(2);
+    for n in 1..=4 {
+        alias.promote(&rev(n), RevisionStatus::Ready, alias.version()).unwrap();
+    }
+    assert!(alias.retains(&rev(4)) && alias.retains(&rev(3)) && alias.retains(&rev(2)));
+    assert!(!alias.retains(&rev(1)), "the oldest revision falls out of the history, so its image may go");
+    assert_eq!(alias.rollback(alias.version()), Ok(rev(3)));
+    assert_eq!(alias.rollback(alias.version()), Ok(rev(2)));
+    assert_eq!(alias.rollback(alias.version()), Err(AliasError::NothingToRollBackTo));
+}
+
 #[derive(Debug, Clone)]
 enum Op {
     Promote(u32, bool),

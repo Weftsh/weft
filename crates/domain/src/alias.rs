@@ -3,6 +3,10 @@
 //! Promote moves the alias to a ready revision and remembers the one it replaced; rollback moves it back.
 //! Neither rebuilds anything. Every change carries the version it was read at, so two promotes racing (two
 //! merges a second apart) cannot both win: the second sees a conflict and re-reads.
+//!
+//! The alias keeps a bounded history for rollback. Image garbage collection must keep every revision the
+//! alias `retains`, checked as each image is deleted, in the same transaction: `specs/tla/AliasSwap.tla`
+//! shows a collector working from an earlier read deleting the image production serves.
 
 use crate::ids::RevisionId;
 
@@ -26,16 +30,36 @@ pub enum AliasError {
     Conflict { read: u64, now: u64 },
 }
 
+/// How many earlier revisions the alias keeps for rollback, unless told otherwise.
+pub const DEFAULT_ROLLBACK_HISTORY: usize = 10;
+
 /// A project's production alias. Starts empty; points at exactly one ready revision after the first promote.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProductionAlias {
     current: Option<RevisionId>,
-    /// Revisions production served before, oldest first.
+    /// Revisions production served before, oldest first, at most `keep` of them.
     previous: Vec<RevisionId>,
+    keep: usize,
     version: u64,
 }
 
+impl Default for ProductionAlias {
+    fn default() -> Self {
+        Self::with_history(DEFAULT_ROLLBACK_HISTORY)
+    }
+}
+
 impl ProductionAlias {
+    /// An empty alias that keeps `keep` earlier revisions for rollback.
+    pub const fn with_history(keep: usize) -> Self {
+        Self { current: None, previous: Vec::new(), keep, version: 0 }
+    }
+
+    /// Whether `revision`'s image must be kept: production serves it, or a rollback could return to it.
+    pub fn retains(&self, revision: &RevisionId) -> bool {
+        self.current.as_ref() == Some(revision) || self.previous.contains(revision)
+    }
+
     pub fn current(&self) -> Option<&RevisionId> {
         self.current.as_ref()
     }
@@ -65,6 +89,8 @@ impl ProductionAlias {
         }
         if let Some(replaced) = self.current.replace(revision.clone()) {
             self.previous.push(replaced);
+            let excess = self.previous.len().saturating_sub(self.keep);
+            self.previous.drain(..excess);
         }
         self.version += 1;
         Ok(())

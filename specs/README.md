@@ -13,6 +13,7 @@ Two kinds of specification live here, and both are executable.
 | --- | --- | --- |
 | `Lifecycle.tla` | One app across two servers (`crates/domain/src/lifecycle.rs`): build, serve, idle, checkpoint and upload, freeze, a wake that may land on the other server, the local restore when a request beats the upload, the cold-start fallback, crashes, redeploys, a lapsed subscription; requests arriving in every state and the router's hold timeout | **Yes**, every CI run: every state of `LifecycleMC` (689 of them, three requests, two servers), with held requests always answered. Marking Frozen before the upload is confirmed must break |
 | `Autoscaler.tla` | The server pool (`crates/domain/src/autoscale.rs`): two control-plane instances each deciding (scale out, drain, undrain, destroy) from what they read and applying later, while the scheduler places waiting apps and moves apps off draining servers, and new servers boot. Thresholds are abstracted: any proposal the policy's guards allow | **Yes**, every CI run: every state of `AutoscalerMC` (5,091 of them: three server ids against a limit of two, two apps, two instances), with every waiting app placed. Applying decisions without the re-check must break |
+| `AliasSwap.tla` | A project's production alias (`crates/domain/src/alias.rs`): builds finishing ready or failed, two actors each reading the alias and promoting or rolling back with a compare-and-set, a bounded rollback history, and image garbage collection alongside | **Yes**, every CI run that touches a spec: every state of `AliasSwapMC` (74,144 of them: three revisions, two actors, one revision kept for rollback), deadlock checking on. A collector deleting from what it read earlier must break |
 
 ## What `Lifecycle` claims
 
@@ -29,6 +30,17 @@ Every state change in the model goes through `Go(event, to)`, which only takes s
 assumptions are at the top of the file: the agent reports a process stopped only once it is, an upload is
 confirmed only once the object is durable, and the control plane never re-places a live app.
 
+## What `AliasSwap` claims
+
+- `ProductionIsReady`: production always points at a ready revision whose image exists.
+- `RollbackAlwaysPossible`: every revision kept for rollback still has its image.
+- `NeverDark`: once production points somewhere, it never points nowhere again.
+
+The collector must decide each deletion against the alias as it is (`ProductionAlias::retains`, in the same
+transaction as the delete). Deleting from the set it read earlier breaks both safety claims: a promote in
+between makes it delete the image production now serves, or the one a rollback would return to.
+`AliasSwapMC.must-fail.cfg` keeps that version.
+
 ## What `Autoscaler` claims
 
 - `NeverOverMax`: never more servers than the account's max, booting and draining ones included.
@@ -44,5 +56,5 @@ lands after it was put back to work. `AutoscalerMC.must-fail.cfg` keeps that ver
 compare-and-set in the store (one transaction that reads the pool, checks, and writes), not a read followed
 by a separate write.
 
-The PRD lists the models still to write: alias swap, auth session and agent update rollout. Each gets a row
+The PRD lists the models still to write: auth session and agent update rollout. Each gets a row
 here in the commit that adds it.
