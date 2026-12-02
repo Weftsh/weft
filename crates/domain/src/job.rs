@@ -36,6 +36,20 @@ pub struct Rebuild {
     pub server: ServerId,
     /// The data folder the server asked from, so a server that loses its folder again is answered again.
     pub folder: String,
+    /// The round it was asked in (`Rebuild::round_at`), so one that gave up is asked for again in the next
+    /// (decision 0039, `specs/tla/Rebuild.tla`).
+    pub round: u64,
+}
+
+/// How long a rebuild that gave up waits before it is asked for again: a round of the clock.
+pub const REBUILD_ROUND: Duration = Duration::from_secs(600);
+
+impl Rebuild {
+    /// The round of the clock `now` falls in.
+    pub fn round_at(now: Timestamp) -> u64 {
+        let round = u64::try_from(REBUILD_ROUND.as_millis()).unwrap_or(u64::MAX);
+        now.as_millis() / round.max(1)
+    }
 }
 
 impl JobKind {
@@ -44,7 +58,19 @@ impl JobKind {
         match self {
             Self::Build { revision, again: None, .. } => format!("build:{revision}"),
             Self::Build { revision, again: Some(again), .. } => {
-                format!("rebuild:{revision}:{}:{}", again.server, again.folder)
+                format!("rebuild:{revision}:{}:{}:{}", again.server, again.folder, again.round)
+            }
+        }
+    }
+
+    /// Work of which at most one job is queued or running at once, whatever its round: a rebuild's revision,
+    /// server and folder, so a slow rebuild is not queued again beside itself. None for a deploy's build,
+    /// which its idempotency key already makes one.
+    pub fn pending_key(&self) -> Option<String> {
+        match self {
+            Self::Build { again: None, .. } => None,
+            Self::Build { revision, again: Some(again), .. } => {
+                Some(format!("rebuild:{revision}:{}:{}", again.server, again.folder))
             }
         }
     }

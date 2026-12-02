@@ -21,7 +21,8 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
     /// A build of `revision` again, for `server` alone, which lacks it in the data folder `folder`. None when
     /// it is not a ready revision of an app placed on `server`, its commit is not known (a deploy from before
     /// commits were kept: deploy again), or `folder` is not a plain name. Asking again from the same folder
-    /// yields the same job.
+    /// yields the same job while it is queued or running, and in the round it gave up in; a rebuild that gave
+    /// up is queued again in the next round (decision 0039).
     pub async fn rebuild(
         &self,
         project: &Project,
@@ -54,7 +55,11 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
             branch: found.branch,
             commit: Some(commit),
             root: project.root.clone(),
-            again: Some(Rebuild { server: server.clone(), folder: folder.to_owned() }),
+            again: Some(Rebuild {
+                server: server.clone(),
+                folder: folder.to_owned(),
+                round: Rebuild::round_at(self.clock.now()),
+            }),
         };
         let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
         Ok(Some(self.jobs.enqueue(Job { id, kind, lease, created_at: self.clock.now() }).await?))

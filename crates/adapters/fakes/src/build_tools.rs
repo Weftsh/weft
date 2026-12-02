@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use weft_domain::RepoRef;
@@ -13,6 +14,8 @@ pub struct FixtureSource {
     repo: String,
     /// Every commit, oldest first.
     commits: Arc<Mutex<Vec<Commit>>>,
+    /// While set, every fetch fails as a network that cannot reach the repository's host would.
+    unreachable: Arc<AtomicBool>,
 }
 
 /// A commit's id, and the repository's files in it (path and text).
@@ -20,7 +23,7 @@ type Commit = (String, Vec<(String, String)>);
 
 impl FixtureSource {
     pub fn new(repo: &str, files: &[(&str, &str)]) -> Self {
-        let source = Self { repo: repo.to_owned(), commits: Arc::default() };
+        let source = Self { repo: repo.to_owned(), commits: Arc::default(), unreachable: Arc::default() };
         source.commit(files);
         source
     }
@@ -32,6 +35,11 @@ impl FixtureSource {
         let files = files.iter().map(|(p, t)| ((*p).to_owned(), (*t).to_owned())).collect();
         commits.push((id.clone(), files));
         id
+    }
+
+    /// Whether a fetch can reach the repository: a scenario's outage, and its end.
+    pub fn reachable(&self, reachable: bool) {
+        self.unreachable.store(!reachable, Ordering::SeqCst);
     }
 
     /// The newest files again, as a commit with `id`: the commit a scenario's push names.
@@ -51,6 +59,9 @@ impl Source for FixtureSource {
         into: &Path,
     ) -> Result<String, SourceError> {
         let missing = || SourceError::NotFound(format!("{repo} at {}", commit.unwrap_or(branch)));
+        if self.unreachable.load(Ordering::SeqCst) {
+            return Err(SourceError::Failed(format!("could not reach the host of {repo}")));
+        }
         if repo.to_string() != self.repo {
             return Err(missing());
         }

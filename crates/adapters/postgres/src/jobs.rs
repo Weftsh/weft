@@ -18,18 +18,22 @@ use crate::{PgStores, corrupt, millis, timestamp};
 macro_rules! columns {
     () => {
         "id, kind, project, revision, repo, branch, commit_sha, root_directory, state, holder, lease_until, \
-         reason, attempts, max_attempts, renewals, max_renewals, created_at, rebuild_server, rebuild_folder"
+         reason, attempts, max_attempts, renewals, max_renewals, created_at, rebuild_server, rebuild_folder, \
+         rebuild_round"
     };
 }
 
-/// The rebuild a row is, if it is one: the server it is for and the data folder that asked.
+/// The rebuild a row is, if it is one: the server it is for, the data folder that asked and the round it
+/// asked in (0 for one queued before rounds).
 fn again(row: &PgRow) -> Result<Option<Rebuild>, JobQueueError> {
     let server: Option<String> = row.try_get("rebuild_server").map_err(unavailable)?;
     let folder: Option<String> = row.try_get("rebuild_folder").map_err(unavailable)?;
+    let round: Option<i64> = row.try_get("rebuild_round").map_err(unavailable)?;
     match (server, folder) {
         (Some(server), Some(folder)) => {
             let server = ServerId::parse(&server).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
-            Ok(Some(Rebuild { server, folder }))
+            let round = u64::try_from(round.unwrap_or(0)).map_err(|e| unavailable(corrupt("jobs", e)))?;
+            Ok(Some(Rebuild { server, folder, round }))
         }
         _ => Ok(None),
     }
@@ -145,18 +149,20 @@ impl PgStores {
     }
 }
 
-impl JobQueue for PgStores {
-    async fn enqueue(&self, job: Job) -> Result<Job, JobQueueError> {
-        let key = job.kind.idempotency_key();
+impl PgStores {
+    /// Adds the job unless its work is there already, or a rebuild of the same folder is still queued or
+    /// running (`jobs_one_pending`, a partial unique index): either conflict leaves the table as it was.
+    async fn insert_job(&self, job: &Job, key: &str, pending: Option<&str>) -> Result<(), JobQueueError> {
         let JobKind::Build { project, revision, repo, branch, commit, root, again } = &job.kind;
         sqlx::query(
             "INSERT INTO jobs (id, work_key, kind, project, revision, repo, branch, commit_sha, state, attempts, \
-             max_attempts, renewals, max_renewals, created_at, root_directory, rebuild_server, rebuild_folder) \
-             VALUES ($1, $2, 'build', $3, $4, $5, $6, $7, 'queued', 0, $8, 0, $9, $10, $11, $12, $13) \
-             ON CONFLICT (work_key) DO NOTHING",
+             max_attempts, renewals, max_renewals, created_at, root_directory, rebuild_server, rebuild_folder, \
+             rebuild_round, pending_key) \
+             VALUES ($1, $2, 'build', $3, $4, $5, $6, $7, 'queued', 0, $8, 0, $9, $10, $11, $12, $13, $14, $15) \
+             ON CONFLICT DO NOTHING",
         )
         .bind(job.id.as_str())
-        .bind(&key)
+        .bind(key)
         .bind(project.as_str())
         .bind(revision.as_str())
         .bind(repo.to_string())
@@ -168,15 +174,39 @@ impl JobQueue for PgStores {
         .bind(root.as_ref().map(RootDirectory::as_str))
         .bind(again.as_ref().map(|again| again.server.as_str()))
         .bind(again.as_ref().map(|again| again.folder.as_str()))
+        .bind(again.as_ref().map(|again| i64::try_from(again.round).unwrap_or(i64::MAX)))
+        .bind(pending)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
-        let row = sqlx::query(concat!("SELECT ", columns!(), " FROM jobs WHERE work_key = $1"))
+        Ok(())
+    }
+}
+
+impl JobQueue for PgStores {
+    /// Inserts, then reads back the job that stands for the work: the same key first, else the rebuild of the
+    /// same folder still pending. One that finished between the two leaves neither, so the insert is tried
+    /// again; three changes in a row under one rebuild is a queue in trouble.
+    async fn enqueue(&self, job: Job) -> Result<Job, JobQueueError> {
+        let (key, pending) = (job.kind.idempotency_key(), job.kind.pending_key());
+        for _ in 0..3 {
+            self.insert_job(&job, &key, pending.as_deref()).await?;
+            let row = sqlx::query(concat!(
+                "SELECT ",
+                columns!(),
+                " FROM jobs WHERE work_key = $1 OR (pending_key = $2 AND state IN ('queued', 'leased')) \
+                 ORDER BY work_key = $1 DESC LIMIT 1"
+            ))
             .bind(&key)
-            .fetch_one(&self.pool)
+            .bind(pending.as_deref())
+            .fetch_optional(&self.pool)
             .await
             .map_err(unavailable)?;
-        read_job(&row)
+            if let Some(row) = row {
+                return read_job(&row);
+            }
+        }
+        Err(JobQueueError::Unavailable(format!("{key} kept changing while it was queued")))
     }
 
     /// Reads what waits without locking it, then locks one job the caller accepts and checks again that it is

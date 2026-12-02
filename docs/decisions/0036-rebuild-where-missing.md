@@ -1,6 +1,6 @@
 # 0036: A server builds again what it lacks
 
-Date: 2026-12-02. Status: accepted.
+Date: 2026-12-02. Status: accepted; its job key amended by decision 0039.
 
 ## Question
 

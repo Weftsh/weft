@@ -18,7 +18,8 @@ pub enum JobQueueError {
 /// Jobs under leases (`weft_domain::Lease`), each call atomic.
 ///
 /// - `enqueue` is idempotent: a job whose work (`JobKind::idempotency_key`) is already queued, running or
-///   done is not added again; the existing job is returned.
+///   done is not added again, nor one whose `JobKind::pending_key` a queued or running job has; the
+///   existing job is returned.
 /// - `claim` leases to `server` the oldest claimable job that `eligible` accepts, or returns `None`.
 /// - `waiting` lists the claimable jobs, oldest first, without claiming any.
 /// - `renew` and `finish` succeed only for the server holding a live lease.

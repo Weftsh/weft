@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use weft_domain::{Job, JobId, ServerId, Timestamp};
+use weft_domain::{Job, JobId, JobState, ServerId, Timestamp};
 use weft_ports::{JobQueue, JobQueueError};
 
 use crate::lock;
@@ -15,6 +15,15 @@ impl JobQueue for MemoryJobs {
         let mut jobs = lock(&self.0);
         let key = job.kind.idempotency_key();
         if let Some(existing) = jobs.iter().find(|j| j.kind.idempotency_key() == key) {
+            return Ok(existing.clone());
+        }
+        let pending = |j: &&Job| matches!(j.lease.state, JobState::Queued | JobState::Leased { .. });
+        let one_at_a_time = job.kind.pending_key();
+        let busy = jobs
+            .iter()
+            .filter(pending)
+            .find(|j| one_at_a_time.is_some() && j.kind.pending_key() == one_at_a_time);
+        if let Some(existing) = busy {
             return Ok(existing.clone());
         }
         jobs.push(job.clone());

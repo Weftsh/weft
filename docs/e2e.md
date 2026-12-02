@@ -36,7 +36,7 @@ a minute. Postgres runs as the `postgres` user in `/tmp/weft-e2e-pg` (CLAUDE.md,
 | 11 | Connect a server over SSH; the install's preflight says what to change | 2026-12-02 | Pass (the install itself needs systemd) |
 | 12 | The agent restarts (an upgrade) and every app keeps serving | 2026-12-02 | Pass, after a fix (decision 0034) |
 | 13 | `weft link` and `weft dev` in a checkout | 2026-12-02 | Pass |
-| 14 | A server that lost its builds (a new data folder) builds its apps again, from the commits they were deployed at | 2026-12-02 | Pass, after a fix (decision 0036) |
+| 14 | A server that lost its builds (a new data folder) builds its apps again, from the commits they were deployed at, and one that failed in the next round | 2026-12-02 | Pass, after two fixes (decisions 0036 and 0039) |
 | 15 | Replicas: a spike adds them on the same server, light traffic spreads over them, a deploy under load drops nothing, calm removes them one a minute | 2026-12-02 | Pass, after a fix (decision 0035) |
 
 ### 1. A static site
@@ -137,6 +137,12 @@ and each project still has its one deployment. The jobs table shows `rebuild:<re
 
 The first run failed: the apps answered 503 until someone deployed again, with nothing rebuilding them, and
 the router's answer showed the build's path on disk to visitors (now only in the router's log).
+
+Then a rebuild that fails: before `up.sh`, move `$WEFT_E2E/git/acme/shop.git` aside. `site` is rebuilt; `shop`
+answers 503 and its rebuild job is `failed` ("does not appear to be a git repository"). Put the repository back:
+`shop` still answers 503 for the rest of that ten-minute round, and is rebuilt and answering within seconds of
+the next (`rebuild:<revision>:srv_a:<folder id>:<round>`, one job a round, still one deployment). Before decision
+0039 it answered 503 for good: `specs/tla/Rebuild.tla` found that, and this run is the fix seen working.
 
 ### 15. Replicas
 

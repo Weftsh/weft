@@ -56,15 +56,18 @@ pub async fn enqueues_the_same_work_once(queue: &impl JobQueue) {
     assert_eq!(queue.get(&JobId::parse("job_2").unwrap()).await.unwrap(), None);
 }
 
+/// A rebuild of rev_1 for server s2, asked from `folder` in `round`.
+fn rebuild_job(id: &str, folder: &str, round: u64) -> Job {
+    let mut job = build_job(id, "rev_1", 2);
+    let JobKind::Build { commit, again, .. } = &mut job.kind;
+    *commit = Some("a".repeat(40));
+    *again = Some(Rebuild { server: server("s2"), folder: folder.to_owned(), round });
+    job
+}
+
 pub async fn keeps_a_rebuild_apart_from_the_deploys_build(queue: &impl JobQueue) {
     queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
-    let rebuild = |id: &str, folder: &str| {
-        let mut job = build_job(id, "rev_1", 2);
-        let JobKind::Build { commit, again, .. } = &mut job.kind;
-        *commit = Some("a".repeat(40));
-        *again = Some(Rebuild { server: server("s2"), folder: folder.to_owned() });
-        job
-    };
+    let rebuild = |id: &str, folder: &str| rebuild_job(id, folder, 1);
     let first = queue.enqueue(rebuild("job_2", "f1")).await.unwrap();
     assert_eq!(first.id.as_str(), "job_2", "a rebuild is work of its own");
     assert_eq!(queue.get(&first.id).await.unwrap().map(|j| j.kind), Some(rebuild("job_2", "f1").kind));
@@ -72,6 +75,26 @@ pub async fn keeps_a_rebuild_apart_from_the_deploys_build(queue: &impl JobQueue)
     assert_eq!(asked_again.id.as_str(), "job_2", "asked again from the same folder: the same job");
     let new_folder = queue.enqueue(rebuild("job_4", "f2")).await.unwrap();
     assert_eq!(new_folder.id.as_str(), "job_4", "a folder lost again is answered again");
+}
+
+pub async fn queues_a_rebuild_again_once_the_last_gave_up_and_never_two_at_once(queue: &impl JobQueue) {
+    let first = queue.enqueue(rebuild_job("job_1", "f1", 1)).await.unwrap();
+    let next_round = queue.enqueue(rebuild_job("job_2", "f1", 2)).await.unwrap();
+    assert_eq!(next_round.id, first.id, "still queued from the last round: not queued again beside itself");
+    let held = queue.claim(&server("s2"), at(0), LEASE, &any).await.unwrap().unwrap();
+    queue.finish(&held.id, &server("s2"), at(1), Err("unreachable".to_owned())).await.unwrap();
+    let gave_up = queue.get(&first.id).await.unwrap().unwrap().lease.state;
+    assert!(matches!(gave_up, JobState::Failed { .. }), "{gave_up:?}");
+    let same_round = queue.enqueue(rebuild_job("job_3", "f1", 1)).await.unwrap();
+    assert_eq!(same_round.id, first.id, "in the round it gave up in, it stays given up");
+    let again = queue.enqueue(rebuild_job("job_4", "f1", 2)).await.unwrap();
+    assert_eq!(
+        (again.id.as_str(), again.lease.state),
+        ("job_4", JobState::Queued),
+        "the next round asks again"
+    );
+    let beside = queue.enqueue(rebuild_job("job_5", "f1", 3)).await.unwrap();
+    assert_eq!(beside.id.as_str(), "job_4");
 }
 
 pub async fn hands_out_the_oldest_job_and_each_job_to_one_server(queue: &impl JobQueue) {
@@ -141,6 +164,7 @@ macro_rules! job_queue_contract {
             $crate::__contract_cases!(job_queue; async $make, $run; keeps_everything_a_job_asks_for,
                 enqueues_the_same_work_once,
                 keeps_a_rebuild_apart_from_the_deploys_build,
+                queues_a_rebuild_again_once_the_last_gave_up_and_never_two_at_once,
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
                 renews_only_for_the_holder,
@@ -155,6 +179,7 @@ macro_rules! job_queue_contract {
             $crate::__contract_cases!(job_queue; sync $make; keeps_everything_a_job_asks_for,
                 enqueues_the_same_work_once,
                 keeps_a_rebuild_apart_from_the_deploys_build,
+                queues_a_rebuild_again_once_the_last_gave_up_and_never_two_at_once,
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
                 renews_only_for_the_holder,

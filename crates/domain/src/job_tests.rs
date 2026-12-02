@@ -139,9 +139,28 @@ fn keys_a_rebuild_by_its_server_and_data_folder_apart_from_the_deploys_build() {
         root: None,
         again,
     };
-    let again = |folder: &str| Some(Rebuild { server: server("s2"), folder: folder.to_owned() });
+    let again = |folder: &str| Some(Rebuild { server: server("s2"), folder: folder.to_owned(), round: 7 });
     assert_eq!(build(None).idempotency_key(), "build:rev_1");
-    assert_eq!(build(again("f1")).idempotency_key(), "rebuild:rev_1:s2:f1");
+    assert_eq!(build(again("f1")).idempotency_key(), "rebuild:rev_1:s2:f1:7");
     assert_ne!(build(again("f1")).idempotency_key(), build(again("f2")).idempotency_key());
     assert_eq!((build(None).only_for(), build(again("f1")).only_for()), (None, Some(&server("s2"))));
+}
+
+#[test]
+fn asks_for_a_rebuild_that_gave_up_again_in_the_next_round_but_never_two_at_once() {
+    let build = |round: u64| JobKind::Build {
+        project: crate::ProjectId::parse("prj_1").unwrap(),
+        revision: crate::RevisionId::parse("rev_1").unwrap(),
+        repo: crate::RepoRef::parse("acme/shop").unwrap(),
+        branch: "main".to_owned(),
+        commit: Some("a".repeat(40)),
+        root: None,
+        again: Some(Rebuild { server: server("s2"), folder: "f1".to_owned(), round }),
+    };
+    assert_ne!(build(1).idempotency_key(), build(2).idempotency_key(), "a new round is work of its own");
+    assert_eq!(build(1).pending_key(), build(2).pending_key(), "but one at a time");
+    assert_eq!(build(1).pending_key().as_deref(), Some("rebuild:rev_1:s2:f1"));
+    let minutes = |m: u64| Timestamp::from_millis(m * 60_000);
+    assert_eq!(Rebuild::round_at(minutes(9)), Rebuild::round_at(minutes(0)));
+    assert_eq!(Rebuild::round_at(minutes(10)), Rebuild::round_at(minutes(0)) + 1);
 }

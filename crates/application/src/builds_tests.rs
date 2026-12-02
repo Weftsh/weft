@@ -282,6 +282,27 @@ fn builds_a_live_revision_again_from_its_commit_for_the_server_that_lacks_it_alo
 }
 
 #[test]
+fn asks_for_a_rebuild_that_gave_up_again_in_the_next_round_and_never_two_at_once() {
+    let world = World::new();
+    let revision = live_on_s1(&world, &"c".repeat(40));
+    let rebuild =
+        || block_on(world.builds().rebuild(&project(), &revision, &server("s1"), "f2")).unwrap().unwrap();
+    let first = rebuild();
+    block_on(world.builds().claim(&server("s1"))).unwrap().unwrap();
+    block_on(world.builds().report(&first.id, &server("s1"), Err("unreachable".into()), Vec::new(), None))
+        .unwrap();
+    let gave_up = rebuild();
+    assert_eq!(gave_up.id, first.id, "given up, for the rest of the round it was asked in");
+    assert!(matches!(gave_up.lease.state, JobState::Failed { .. }), "{:?}", gave_up.lease.state);
+    world.wait(600);
+    let again = rebuild();
+    assert_ne!(again.id, first.id, "the next round asks again, so the app is not down there for good");
+    assert_eq!(again.lease.state, JobState::Queued);
+    world.wait(600);
+    assert_eq!(rebuild().id, again.id, "still waiting a round later: never queued beside itself");
+}
+
+#[test]
 fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {
     let world = World::new();
     let revision = live_on_s1(&world, &"c".repeat(40));

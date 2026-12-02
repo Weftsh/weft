@@ -24,3 +24,19 @@ async fn one_deployment_in_production(world: &mut Weft) {
     assert_eq!(list.revisions.len(), 1, "{:?}", list.revisions);
     assert_eq!(list.production.as_ref(), list.revisions.first().map(|r| &r.id));
 }
+
+#[when(regex = r"^the repository \S+ cannot be reached$")]
+fn cannot_be_reached(world: &mut Weft) {
+    world.source.as_ref().expect("no server is connected").reachable(false);
+}
+
+#[when(regex = r"^the repository \S+ can be reached again$")]
+fn reached_again(world: &mut Weft) {
+    world.source.as_ref().expect("no server is connected").reachable(true);
+}
+
+#[then("the server's build failed")]
+fn the_build_failed(world: &mut Weft) {
+    let done = world.done.clone().flatten().expect("the server had no job");
+    assert!(done.outcome.is_err(), "{:?}", done.outcome);
+}
