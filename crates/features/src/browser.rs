@@ -19,6 +19,8 @@ pub(crate) struct Browser {
     http: ureq::Agent,
     /// Per host, each cookie's value.
     cookies: BTreeMap<String, BTreeMap<String, String>>,
+    /// Hosts that are not in DNS, and the address that answers for them (as `curl --resolve`).
+    resolve: BTreeMap<String, String>,
 }
 
 /// Who signs in when the browser reaches GitHub.
@@ -67,7 +69,29 @@ fn encode(text: &str) -> String {
 impl Browser {
     pub(crate) fn new() -> Self {
         let http = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).build().into();
-        Self { http, cookies: BTreeMap::new() }
+        Self { http, cookies: BTreeMap::new(), resolve: BTreeMap::new() }
+    }
+
+    /// Reaches every host ending in `suffix` at `address`, keeping the host in the `Host` header.
+    pub(crate) fn resolving(mut self, suffix: &str, address: &str) -> Self {
+        self.resolve.insert(suffix.to_owned(), address.to_owned());
+        self
+    }
+
+    /// Takes `other`'s cookie `name` for host `from`, and sends it to `to`: a stolen cookie, used elsewhere.
+    pub(crate) fn take_cookie(&mut self, other: &Self, from: &str, to: &str, name: &str) {
+        let value = other.cookies.get(from).and_then(|jar| jar.get(name)).cloned().unwrap_or_default();
+        self.cookies.entry(to.to_owned()).or_default().insert(name.to_owned(), value);
+    }
+
+    /// The address to connect to for `url`, and the `Host` to send, for hosts this browser resolves itself.
+    fn target(&self, url: &str) -> (String, Option<String>) {
+        let host = host(url);
+        let name = host.split(':').next().unwrap_or_default();
+        match self.resolve.iter().find(|(suffix, _)| name.ends_with(suffix.as_str())) {
+            Some((_, address)) => (url.replacen(&host, address, 1), Some(host)),
+            None => (url.to_owned(), None),
+        }
     }
 
     fn cookie_header(&self, url: &str) -> Option<String> {
@@ -91,16 +115,24 @@ impl Browser {
     /// One request, without following a redirect: the status, the `Location`, the body.
     fn send(&mut self, method: &str, url: &str, form: Option<&str>) -> (u16, Option<String>, String) {
         let cookie = self.cookie_header(url);
+        let (address, host) = self.target(url);
         let mut response = if method == "POST" {
-            let mut request = self.http.post(url).header("content-type", "application/x-www-form-urlencoded");
+            let mut request =
+                self.http.post(&address).header("content-type", "application/x-www-form-urlencoded");
             if let Some(cookie) = &cookie {
                 request = request.header("cookie", cookie);
             }
+            if let Some(host) = &host {
+                request = request.header("host", host);
+            }
             request.send(form.unwrap_or_default()).unwrap()
         } else {
-            let mut request = self.http.get(url);
+            let mut request = self.http.get(&address).header("accept", "text/html,application/xhtml+xml");
             if let Some(cookie) = &cookie {
                 request = request.header("cookie", cookie);
+            }
+            if let Some(host) = &host {
+                request = request.header("host", host);
             }
             request.call().unwrap()
         };
@@ -113,8 +145,21 @@ impl Browser {
     /// Opens `url` and follows where it leads, signing in at GitHub as `person` and confirming the CLI's
     /// sign-in when asked, until a page that is not a redirect.
     pub(crate) fn visit(&mut self, url: &str, person: Option<&AtGitHub<'_>>) -> Page {
+        self.visit_until(url, person, |_| false)
+    }
+
+    /// The same, stopping before it opens an address `stop` picks out: that address is the page's.
+    pub(crate) fn visit_until(
+        &mut self,
+        url: &str,
+        person: Option<&AtGitHub<'_>>,
+        stop: impl Fn(&str) -> bool,
+    ) -> Page {
         let (mut method, mut url, mut form) = ("GET", url.to_owned(), None::<String>);
         for _ in 0..20 {
+            if stop(&url) {
+                return Page { url, status: 0, body: String::new() };
+            }
             let (status, location, body) = self.send(method, &url, form.as_deref());
             if let Some(location) = location.filter(|_| (300..400).contains(&status)) {
                 let next = if location.starts_with('/') {
@@ -131,6 +176,10 @@ impl Browser {
                         let code = person.github.sign_in_as(person.id, person.login, &[], &[]).unwrap();
                         let back = query(&next, "redirect_uri").unwrap();
                         format!("{back}?code={code}&state={}", encode(&query(&next, "state").unwrap()))
+                    }
+                    // Nobody is there to sign in: the browser waits on GitHub's page.
+                    ("github.test", None) => {
+                        return Page { url: next, status: 200, body: "GitHub sign-in".to_owned() };
                     }
                     _ => next,
                 };

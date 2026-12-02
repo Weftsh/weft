@@ -12,6 +12,7 @@ mod domains;
 mod env;
 mod frameworks;
 mod logs;
+mod preview_sign_in;
 pub(crate) mod projects;
 mod push;
 mod routing;

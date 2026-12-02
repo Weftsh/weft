@@ -8,7 +8,7 @@ use weft_router::{Config, RouterState, router};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let config = Config::from_env(|key| std::env::var(key).ok())?;
-    let state = Arc::new(RouterState::new(&config.data_dir));
+    let state = Arc::new(RouterState::new(&config.data_dir).with_scheme(&config.scheme));
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     eprintln!("weft router on http://{} serving {}", listener.local_addr()?, config.data_dir.display());
     // The visitor's address, for the X-Forwarded-For an app is told.

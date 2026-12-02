@@ -1,6 +1,6 @@
 //! `weft-control-plane`: serve the API until interrupted.
 
-use weft_adapter_crypto::{HmacSha256, XChaChaSealer};
+use weft_adapter_crypto::{Ed25519Signer, HmacSha256, XChaChaSealer};
 use weft_adapter_fakes::{
     MemoryAccounts, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs,
     MemoryProjects, MemoryServers,
@@ -51,8 +51,13 @@ async fn main() -> anyhow::Result<()> {
     }
 }
 
-/// GitHub's webhook and sign-in, each when it is configured.
+/// GitHub's webhook and sign-in, each when it is configured, and preview grants signed with the key derived
+/// from the secret key (decision 0014).
 fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
+    let state = match config.secret_key.as_deref().map(Ed25519Signer::derived_from) {
+        Some(Ok(signer)) => state.with_signer(signer),
+        _ => state,
+    };
     let state = match &config.github_webhook_secret {
         Some(secret) => state.with_github_webhook(HmacSha256::new(secret)),
         None => state,

@@ -8,6 +8,9 @@ pub struct Config {
     pub listen: SocketAddr,
     /// The agent's data directory, where `routes.json` and the builds are.
     pub data_dir: PathBuf,
+    /// The scheme visitors reach this router with (`WEFT_ROUTER_SCHEME`): `http` until the router speaks TLS,
+    /// or `https` behind something that does. It is the scheme sign-in sends people back on.
+    pub scheme: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -20,6 +23,10 @@ impl Config {
         Ok(Self {
             listen: listen.parse().map_err(|_| ConfigError(listen))?,
             data_dir: get("WEFT_DATA_DIR").map_or_else(|| PathBuf::from("/var/lib/weft"), PathBuf::from),
+            scheme: match get("WEFT_ROUTER_SCHEME").as_deref() {
+                Some("https") => "https".to_owned(),
+                _ => "http".to_owned(),
+            },
         })
     }
 }

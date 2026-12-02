@@ -47,8 +47,15 @@ async fn a_server_is_connected(world: &mut Weft) {
     let data = TempDir::new("features-agent");
     // The router beside the agent, listening for real: cron calls go through it.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let router_url = format!("http://{}", listener.local_addr().unwrap());
-    let router = weft_router::router(Arc::new(weft_router::RouterState::new(data.path())));
+    let router_address = listener.local_addr().unwrap().to_string();
+    let router_url = format!("http://{router_address}");
+    world.router = Some(router_address);
+    // The router tells time by the control plane's clock, so what it signed is current here too.
+    let mut router_state = weft_router::RouterState::new(data.path());
+    if let Some(clock) = &world.clock {
+        router_state = router_state.with_clock(Arc::clone(clock));
+    }
+    let router = weft_router::router(Arc::new(router_state));
     tokio::spawn(async move { axum::serve(listener, router).await });
     let config = Config {
         control_plane: world.api.clone().expect("the control plane is not running"),

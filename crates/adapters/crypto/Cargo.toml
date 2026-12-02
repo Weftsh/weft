@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-crypto"
-description = "Sealer over XChaCha20-Poly1305 and MessageAuth over HMAC-SHA256 (RustCrypto): secrets encrypted and bound to what they belong to, and webhook signatures checked in constant time"
+description = "Sealer over XChaCha20-Poly1305, MessageAuth over HMAC-SHA256 and Signer over Ed25519 (RustCrypto): secrets encrypted and bound to what they belong to, webhook signatures checked in constant time, preview grants signed"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,7 @@ doctest = false
 
 [dependencies]
 chacha20poly1305.workspace = true
+ed25519-dalek.workspace = true
 hmac.workspace = true
 sha2.workspace = true
 thiserror.workspace = true

@@ -25,6 +25,7 @@ weft-ports.workspace = true
 
 [dev-dependencies]
 http-body-util.workspace = true
+weft-adapter-fakes.workspace = true
 tower.workspace = true
 weft-testkit.workspace = true
 

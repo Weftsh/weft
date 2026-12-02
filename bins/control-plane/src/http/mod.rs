@@ -13,6 +13,7 @@ mod github;
 mod logs;
 mod members;
 mod pages;
+mod preview_sign_in;
 mod projects;
 mod servers;
 mod sign_in;
@@ -63,7 +64,8 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/auth/github", get(sign_in::start::<S>))
         .route("/v1/auth/github/callback", get(sign_in::callback::<S>))
         .route(sign_in::SIGNED_IN, get(sign_in::signed_in::<S>))
-        .route("/v1/auth/cli", get(cli_login::confirm::<S>).post(cli_login::grant::<S>));
+        .route("/v1/auth/cli", get(cli_login::confirm::<S>).post(cli_login::grant::<S>))
+        .route(weft_contracts::SIGN_IN_PATH, get(preview_sign_in::sign_in::<S>));
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .merge(api)

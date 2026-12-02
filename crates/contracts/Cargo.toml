@@ -12,10 +12,8 @@ doctest = false
 
 [dependencies]
 serde.workspace = true
-weft-domain.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+weft-domain.workspace = true
 
 [lints]
 workspace = true

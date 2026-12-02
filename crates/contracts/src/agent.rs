@@ -109,12 +109,15 @@ pub struct HostRoute {
 }
 
 /// What every router should serve: production for each project, and the latest ready build of each branch;
-/// and the digests of the bypass tokens that open each project's previews.
+/// the digests of the bypass tokens that open each project's previews; and how people sign in to them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoutingTable {
     pub routes: Vec<HostRoute>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bypass: Vec<crate::BypassDigest>,
+    /// How people sign in to previews; absent while the control plane offers no GitHub sign-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<crate::PreviewSignIn>,
 }
 
 /// Where each running app listens on this server, from the agent to the router beside it

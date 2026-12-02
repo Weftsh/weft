@@ -4,8 +4,8 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use weft_contracts::{
-    AgentHello, AssignedJob, BypassDigest, Claimed, ErrorCode, HostRoute, Report, RouteEnvironment,
-    RoutingTable,
+    AgentHello, AssignedJob, BypassDigest, Claimed, ErrorCode, HostRoute, PreviewSignIn, Report,
+    RouteEnvironment, RoutingTable,
 };
 use weft_domain::{
     BranchLabel, EnvTarget, JobId, JobKind, RevisionStatus, ServerId, preview_host, production_host,
@@ -126,7 +126,21 @@ pub(super) async fn routes<S: Stores>(
             scope: token.scope.as_str().to_owned(),
         })
         .collect();
-    Ok(Json(RoutingTable { routes, bypass }))
+    let sign_in = match state.github {
+        Some(_) => Some(PreviewSignIn {
+            url: state.public_url.clone(),
+            key: state.signer.public_key(),
+            members: state
+                .accounts()
+                .members(&state.team)
+                .await?
+                .into_iter()
+                .map(|m| m.login.to_string())
+                .collect(),
+        }),
+        None => None,
+    };
+    Ok(Json(RoutingTable { routes, bypass, sign_in }))
 }
 
 /// The most warnings one build records.

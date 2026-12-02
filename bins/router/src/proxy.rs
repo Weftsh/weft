@@ -49,6 +49,7 @@ pub(crate) async fn forward(
     parts.version = Version::HTTP_11;
     parts.uri = uri;
     strip_hop_by_hop(&mut parts.headers);
+    crate::preview::strip_credentials(&mut parts.headers);
     let forwarded = [
         ("x-forwarded-host", Some(host.to_owned())),
         ("x-forwarded-proto", Some("http".to_owned())),

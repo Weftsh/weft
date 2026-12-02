@@ -57,6 +57,7 @@ weft-testkit = { path = "crates/testkit" }
 # External crates. Versions live here so every crate builds against the same ones.
 anyhow = "1"
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc", "getrandom"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
 clap = { version = "4", features = ["derive"] }
 ctrlc = { version = "3", features = ["termination"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }

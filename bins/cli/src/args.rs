@@ -98,7 +98,7 @@ pub enum Command {
 
 #[derive(Debug, Subcommand)]
 pub enum MembersCommand {
-    /// Add someone to the team: they can sign in with GitHub and use the API
+    /// Add someone to the team: they can sign in with GitHub, use the API and open previews
     Add {
         /// Their GitHub login
         login: String,

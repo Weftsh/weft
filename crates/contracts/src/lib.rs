@@ -11,6 +11,7 @@ pub mod errors;
 pub mod logs;
 pub mod members;
 pub mod operations;
+pub mod preview;
 pub mod projects;
 
 pub use agent::{
@@ -28,4 +29,7 @@ pub use errors::{ApiError, ErrorCode};
 pub use logs::{AgentLogLine, LogBatch, LogLineView, LogView};
 pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
 pub use operations::{Input, Method, OPERATIONS, Operation};
+pub use preview::{
+    PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,
+};
 pub use projects::{CreateProject, ProjectView, ServerView, UpdateProject};

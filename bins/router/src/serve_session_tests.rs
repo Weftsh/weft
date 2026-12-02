@@ -1,0 +1,162 @@
+//! Preview sessions from GitHub sign-in (decision 0014), tried the way an attacker would.
+
+use axum::extract::Request;
+use axum::http::{HeaderMap, StatusCode};
+use http_body_util::BodyExt;
+use serde_json::json;
+use tower::ServiceExt;
+use weft_adapter_crypto::{Ed25519Signer, RandomTokens};
+use weft_adapter_fakes::ManualClock;
+use weft_contracts::PreviewGrant;
+use weft_ports::{Signer, Tokens};
+use weft_testkit::TempDir;
+
+use crate::{RouterState, router};
+
+const HOST: &str = "x--shop.preview.test";
+const NOW: u64 = 1_000_000;
+
+/// A preview of `prj_shop` that sign-in protects, with `members` on the team.
+fn data(signer: &Ed25519Signer, members: &[&str]) -> TempDir {
+    let dir = TempDir::new("router-session");
+    let routes = json!({
+        "routes": [
+            {"host": HOST, "project": "prj_shop", "revision": "rev_1", "environment": "preview"},
+            {"host": "y--shop.preview.test", "project": "prj_shop", "revision": "rev_1", "environment": "preview"}
+        ],
+        "sign_in": {"url": "http://cp.test", "key": signer.public_key(), "members": members}
+    });
+    std::fs::write(dir.path().join("routes.json"), routes.to_string()).unwrap();
+    let build = dir.path().join("builds/prj_shop/rev_1/dist");
+    std::fs::create_dir_all(&build).unwrap();
+    std::fs::write(build.join("index.html"), "<h1>Preview</h1>").unwrap();
+    let spec = json!({
+        "source": "Vercel", "build": {"output_directory": "dist", "env": {}}, "services": [],
+        "redirects": [], "rewrites": [], "headers": [],
+        "url_style": {"clean_urls": false, "trailing_slash": null},
+        "crons": [], "functions": [], "images": null,
+        "branches": {"ignore_command": null, "deployments_enabled": true, "per_branch": {}},
+        "warnings": []
+    });
+    std::fs::write(dir.path().join("builds/prj_shop/rev_1.deploy.json"), spec.to_string()).unwrap();
+    dir
+}
+
+/// A session cookie for `host`, made the way the control plane makes one, with its verifier.
+fn session(signer: &impl Signer, host: &str, login: &str, expires_at: u64, verifier: &str) -> String {
+    let grant = PreviewGrant {
+        host: host.to_owned(),
+        project: "prj_shop".to_owned(),
+        login: login.to_owned(),
+        orgs: Vec::new(),
+        teams: Vec::new(),
+        issued_at: NOW,
+        expires_at,
+        challenge: RandomTokens.digest(verifier),
+    };
+    format!("weft_preview={}~{verifier}", grant.encode(|json| signer.sign(json)))
+}
+
+async fn open(dir: &TempDir, path: &str, headers: &[(&str, &str)]) -> (StatusCode, HeaderMap, String) {
+    let mut request = Request::builder().uri(path).header("host", HOST);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let state = RouterState::new(dir.path()).with_clock(ManualClock::at(NOW + 1));
+    let response = router(std::sync::Arc::new(state))
+        .oneshot(request.body(axum::body::Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let (status, headers) = (response.status(), response.headers().clone());
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, String::from_utf8_lossy(&body).into_owned())
+}
+
+#[tokio::test]
+async fn opens_for_a_member_with_a_session_bound_to_this_browser() {
+    let signer = Ed25519Signer::ephemeral();
+    let dir = data(&signer, &["octocat"]);
+    let cookie = session(&signer, HOST, "octocat", NOW + 60_000, "wbt_verifier");
+    let (status, _, body) = open(&dir, "/", &[("cookie", &cookie)]).await;
+    assert_eq!((status, body.as_str()), (StatusCode::OK, "<h1>Preview</h1>"));
+}
+
+#[tokio::test]
+async fn refuses_a_grant_with_another_browsers_verifier() {
+    let signer = Ed25519Signer::ephemeral();
+    let dir = data(&signer, &["octocat"]);
+    let cookie = session(&signer, HOST, "octocat", NOW + 60_000, "wbt_verifier");
+    let stolen = cookie.replace("~wbt_verifier", "~wbt_someone-elses");
+    assert_eq!(open(&dir, "/", &[("cookie", &stolen)]).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn refuses_a_grant_another_key_signed() {
+    let dir = data(&Ed25519Signer::ephemeral(), &["octocat"]);
+    let forged = session(&Ed25519Signer::ephemeral(), HOST, "octocat", NOW + 60_000, "wbt_v");
+    assert_eq!(open(&dir, "/", &[("cookie", &forged)]).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn refuses_a_grant_for_another_host_or_one_that_ran_out() {
+    let signer = Ed25519Signer::ephemeral();
+    let dir = data(&signer, &["octocat"]);
+    let elsewhere = session(&signer, "y--shop.preview.test", "octocat", NOW + 60_000, "wbt_v");
+    assert_eq!(open(&dir, "/", &[("cookie", &elsewhere)]).await.0, StatusCode::UNAUTHORIZED);
+    let expired = session(&signer, HOST, "octocat", NOW, "wbt_v");
+    assert_eq!(open(&dir, "/", &[("cookie", &expired)]).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn refuses_someone_no_longer_on_the_team() {
+    let signer = Ed25519Signer::ephemeral();
+    let dir = data(&signer, &["hubot"]);
+    let cookie = session(&signer, HOST, "octocat", NOW + 60_000, "wbt_v");
+    let (status, _, body) = open(&dir, "/", &[("cookie", &cookie)]).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(body.contains("octocat is not allowed"), "{body}");
+}
+
+#[tokio::test]
+async fn sends_a_browser_to_sign_in_keeping_a_verifier_for_it() {
+    let signer = Ed25519Signer::ephemeral();
+    let dir = data(&signer, &["octocat"]);
+    let (status, headers, _) = open(&dir, "/docs?x=1", &[("accept", "text/html")]).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let location = headers["location"].to_str().unwrap();
+    assert!(
+        location.starts_with("http://cp.test/v1/auth/preview?host=x--shop.preview.test&path=%2Fdocs%3Fx%3D1")
+    );
+    assert!(location.contains("&origin=http%3A%2F%2Fx--shop.preview.test"), "{location}");
+    let cookie = headers["set-cookie"].to_str().unwrap();
+    assert!(cookie.starts_with("weft_pending=wbt_") && cookie.contains("HttpOnly"), "{cookie}");
+}
+
+#[tokio::test]
+async fn keeps_a_grant_only_for_the_browser_that_asked() {
+    let signer = Ed25519Signer::ephemeral();
+    let dir = data(&signer, &["octocat"]);
+    let cookie = session(&signer, HOST, "octocat", NOW + 60_000, "wbt_mine");
+    let grant = cookie.trim_start_matches("weft_preview=").split('~').next().unwrap().to_owned();
+    let link = format!("/.weft/auth?grant={grant}&path=%2Fdocs");
+    let (status, headers, _) = open(&dir, &link, &[("cookie", "weft_pending=wbt_mine")]).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers["location"], "/docs");
+    assert!(headers["set-cookie"].to_str().unwrap().starts_with("weft_preview="));
+    let (status, _, body) = open(&dir, &link, &[("accept", "text/html")]).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "another browser is told, never sent round again");
+    assert!(body.contains("made for another browser"), "{body}");
+}
+
+#[test]
+fn keeps_weft_cookies_and_the_bypass_header_from_the_app() {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "cookie",
+        "theme=dark; weft_preview=g~v; weft_pending=v; weft_bypass=t; id=1".parse().unwrap(),
+    );
+    headers.insert("x-weft-protection-bypass", "wbt_x".parse().unwrap());
+    crate::preview::strip_credentials(&mut headers);
+    assert_eq!(headers["cookie"], "theme=dark; id=1");
+    assert!(headers.get("x-weft-protection-bypass").is_none());
+}

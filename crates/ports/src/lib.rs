@@ -21,6 +21,7 @@ pub mod projects;
 pub mod runtime;
 pub mod secrets;
 pub mod servers;
+pub mod signatures;
 pub mod source;
 
 pub use accounts::{AccountStore, AccountStoreError};
@@ -40,4 +41,5 @@ pub use projects::{ProjectStore, ProjectStoreError};
 pub use runtime::{ProcessSpec, ProcessStatus, Runtime, RuntimeError};
 pub use secrets::{MessageAuth, OpenError, Sealer, Tokens};
 pub use servers::{ServerStore, ServerStoreError};
+pub use signatures::{SignatureCheck, Signer};
 pub use source::{Source, SourceError};

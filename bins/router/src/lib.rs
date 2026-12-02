@@ -6,11 +6,12 @@
 //!
 //! It reads only local files the agent writes (`routes.json`, `upstreams.json`, each build and its
 //! `.deploy.json`), so it holds no credentials and keeps serving when the control plane is unreachable.
-//! Previews are refused until GitHub sign-in lands: nothing protected is ever served to an unidentified
-//! visitor.
+//! Previews open only for someone the router has identified (`preview`): a GitHub sign-in the control plane
+//! signed for this host and this browser, that the project's policy still allows, or a bypass token.
 
 pub mod config;
 mod files;
+mod preview;
 mod proxy;
 mod serve;
 mod state;

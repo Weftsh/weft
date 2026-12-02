@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use weft_adapter_crypto::RandomTokens;
+use weft_adapter_crypto::{Ed25519Signer, RandomTokens};
 use weft_adapter_fakes::{
     MemoryAccounts, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs,
     MemoryProjects, MemoryServers,
@@ -16,7 +16,7 @@ use weft_contracts::Domains;
 use weft_domain::TeamId;
 use weft_ports::{
     AccountStore, BypassStore, Clock, DeploymentStore, DomainStore, EnvStore, GitHubSignIn, Ids, JobQueue,
-    LogStore, MessageAuth, ProjectStore, Sealer, ServerStore, Tokens,
+    LogStore, MessageAuth, ProjectStore, Sealer, ServerStore, Signer, Tokens,
 };
 
 use crate::config::Config;
@@ -102,6 +102,8 @@ pub struct AppState<S: Stores> {
     pub github_webhook: Option<Arc<dyn MessageAuth>>,
     /// Signs people in with GitHub; `None` turns sign-in off.
     pub github: Option<Arc<dyn SignInWithGitHub>>,
+    /// Signs the grants that open previews; routers get its public key (decision 0014).
+    pub signer: Arc<dyn Signer>,
     /// Where browsers reach this control plane, without a trailing slash.
     pub public_url: String,
     pub ids: Arc<dyn Ids>,
@@ -139,6 +141,7 @@ impl<S: Stores> AppState<S> {
             sealer: Arc::new(sealer),
             github_webhook: None,
             github: None,
+            signer: Arc::new(Ed25519Signer::ephemeral()),
             public_url: config.public_url.clone(),
             ids: Arc::new(ids),
             clock: Arc::new(clock),
@@ -164,6 +167,13 @@ impl<S: Stores> AppState<S> {
     #[must_use]
     pub fn with_github(mut self, github: impl GitHubSignIn + 'static) -> Self {
         self.github = Some(Arc::new(github));
+        self
+    }
+
+    /// Signs preview grants with `signer` instead of a key that lives as long as this process.
+    #[must_use]
+    pub fn with_signer(mut self, signer: impl Signer + 'static) -> Self {
+        self.signer = Arc::new(signer);
         self
     }
 
@@ -233,6 +243,7 @@ impl<S: Stores> Clone for AppState<S> {
             sealer: Arc::clone(&self.sealer),
             github_webhook: self.github_webhook.clone(),
             github: self.github.clone(),
+            signer: Arc::clone(&self.signer),
             public_url: self.public_url.clone(),
             ids: Arc::clone(&self.ids),
             clock: Arc::clone(&self.clock),

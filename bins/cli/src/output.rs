@@ -39,7 +39,7 @@ pub(crate) fn text(done: &Done) -> String {
             None => "the operator's token (WEFT_TOKEN)".to_owned(),
         },
         Done::MemberAdded(added) if added.added => {
-            format!("Added {}: they can sign in with GitHub and use the API.", added.login)
+            format!("Added {}: they can sign in with GitHub, use the API and open previews.", added.login)
         }
         Done::MemberAdded(added) => format!("{} is a member already.", added.login),
         Done::Members(list) => members(list),

@@ -6,12 +6,13 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::{ConnectInfo, Request, State};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use weft_contracts::{BYPASS_COOKIE, BYPASS_HEADER, HostRoute, RouteEnvironment, SET_BYPASS_COOKIE_HEADER};
+use weft_contracts::HostRoute;
 use weft_domain::{RouteOutcome, RouteRequest};
 
 use crate::files::{self, Site};
+use crate::preview;
 use crate::proxy::{self, plain as text};
 use crate::state::RouterState;
 
@@ -25,9 +26,9 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
     let Some(route) = state.route_for(&host) else {
         return text(StatusCode::NOT_FOUND, &format!("No app is deployed at {host}."));
     };
-    let keep_token = match open_preview(&state, &route, &headers) {
-        Ok(keep) => keep,
-        Err(refused) => return refused,
+    let set_cookies = match preview::gate(&state, &route, &method, &uri, &headers) {
+        Ok(cookies) => cookies,
+        Err(answered) => return answered,
     };
     let compiled = match state.compiled(&route) {
         Ok(compiled) => compiled,
@@ -84,45 +85,15 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
             response.headers_mut().insert(name, value);
         }
     }
-    if let Some(token) = keep_token
-        && let Ok(cookie) =
-            HeaderValue::try_from(format!("{BYPASS_COOKIE}={token}; Path=/; HttpOnly; Secure; SameSite=Lax"))
-    {
-        response.headers_mut().append(header::SET_COOKIE, cookie);
+    for cookie in set_cookies {
+        if let Ok(cookie) = HeaderValue::try_from(cookie) {
+            response.headers_mut().append(header::SET_COOKIE, cookie);
+        }
     }
     if method == Method::HEAD {
         *response.body_mut() = Body::empty();
     }
     response
-}
-
-/// Zero trust: a preview is never served to someone the router has not identified. A bypass token (for CI,
-/// Playwright, agents), sent in a header or kept in the cookie it set, is the one way in until GitHub
-/// sign-in lands. `Ok` carries a token to keep in a cookie, when the request asked for one.
-fn open_preview(
-    state: &RouterState,
-    route: &HostRoute,
-    headers: &HeaderMap,
-) -> Result<Option<String>, Response> {
-    if route.environment != RouteEnvironment::Preview {
-        return Ok(None);
-    }
-    let sent = headers.get(BYPASS_HEADER).and_then(|v| v.to_str().ok()).map(str::to_owned);
-    let cookie = parse_pairs(headers.get(header::COOKIE).and_then(|c| c.to_str().ok()).unwrap_or(""), ';')
-        .into_iter()
-        .find(|(name, _)| name == BYPASS_COOKIE)
-        .map(|(_, value)| value);
-    if !sent.clone().or(cookie).is_some_and(|token| state.bypass_allows(&route.project, &token)) {
-        return Err(text(
-            StatusCode::UNAUTHORIZED,
-            &format!(
-                "This preview needs GitHub sign-in, which this server does not offer yet. Automation can send a \
-                 bypass token (`weft bypass create`) in the {BYPASS_HEADER} header."
-            ),
-        ));
-    }
-    let wants_cookie = headers.get(SET_BYPASS_COOKIE_HEADER).and_then(|v| v.to_str().ok()) == Some("true");
-    Ok(sent.filter(|_| wants_cookie))
 }
 
 /// What answers a request once the routes have had their say.
@@ -195,3 +166,7 @@ mod app_tests;
 #[cfg(test)]
 #[path = "serve_bypass_tests.rs"]
 mod bypass_tests;
+
+#[cfg(test)]
+#[path = "serve_session_tests.rs"]
+mod session_tests;

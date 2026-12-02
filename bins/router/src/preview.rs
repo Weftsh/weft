@@ -1,0 +1,252 @@
+//! Who may open a preview (decisions 0009 and 0014), decided here on every request with no call out: a
+//! session from GitHub sign-in, signed by the control plane for this host and bound to this browser, that the
+//! project's policy still allows; or a bypass token. A browser with neither is sent to sign in.
+
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
+use weft_adapter_crypto::{Ed25519Check, RandomTokens};
+use weft_contracts::{
+    BYPASS_COOKIE, BYPASS_HEADER, HostRoute, PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant,
+    PreviewSignIn, RouteEnvironment, SET_BYPASS_COOKIE_HEADER, SIGN_IN_PATH,
+};
+use weft_domain::{AccessPolicy, Decision, Environment, GitHubIdentity, ProjectId, Visitor, decide};
+use weft_ports::{SignatureCheck, Tokens};
+
+use crate::proxy::plain as text;
+use crate::state::RouterState;
+
+/// How long a browser has to sign in before its verifier is gone.
+const PENDING_SECONDS: u64 = 600;
+
+/// The cookies a request carries, by name.
+fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .find_map(|pair| pair.trim().strip_prefix(name)?.strip_prefix('='))
+}
+
+fn query(uri: &Uri, name: &str) -> Option<String> {
+    let raw = uri.query()?.split('&').find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))?;
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while let Some(&byte) = bytes.get(i) {
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (byte, hex) {
+            (b'%', Some(value)) => {
+                out.push(value);
+                i += 3;
+            }
+            _ => {
+                out.push(if byte == b'+' { b' ' } else { byte });
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => char::from(b).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn set_cookie(state: &RouterState, name: &str, value: &str, path: &str, max_age: u64) -> String {
+    let secure = if state.scheme == "https" { "; Secure" } else { "" };
+    format!("{name}={value}; Path={path}; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}")
+}
+
+fn redirect(to: &str, cookies: &[String]) -> Response {
+    let mut response = (StatusCode::SEE_OTHER, [(header::LOCATION, to.to_owned())]).into_response();
+    for cookie in cookies {
+        if let Ok(value) = HeaderValue::try_from(cookie.as_str()) {
+            response.headers_mut().append(header::SET_COOKIE, value);
+        }
+    }
+    response
+}
+
+/// The grant in `text`, if the control plane signed it for this host and project, it is current, and
+/// `verifier` is the one its challenge was made from.
+fn valid(
+    state: &RouterState,
+    sign_in: &PreviewSignIn,
+    route: &HostRoute,
+    text: &str,
+    verifier: &str,
+) -> Option<PreviewGrant> {
+    let grant =
+        PreviewGrant::decode(text, |json, signature| Ed25519Check.verify(&sign_in.key, json, signature))?;
+    let current = state.clock.now().as_millis() < grant.expires_at;
+    let ours = grant.host.eq_ignore_ascii_case(&route.host) && grant.project == route.project;
+    (current && ours && RandomTokens.digest(verifier) == grant.challenge).then_some(grant)
+}
+
+/// What the project's policy says of the person a grant names, with the members as of the newest routes.
+fn decision(
+    state: &RouterState,
+    sign_in: &PreviewSignIn,
+    route: &HostRoute,
+    grant: &PreviewGrant,
+) -> Decision {
+    let Ok(project) = ProjectId::parse(&route.project) else {
+        return Decision::Deny(weft_domain::Denied::NotAllowed);
+    };
+    let identity = GitHubIdentity {
+        login: grant.login.clone(),
+        orgs: grant.orgs.iter().cloned().collect(),
+        teams: grant.teams.iter().cloned().collect(),
+        team_member: sign_in.members.iter().any(|m| m.eq_ignore_ascii_case(&grant.login)),
+    };
+    decide(
+        &AccessPolicy::default(),
+        &project,
+        Environment::Preview,
+        &Visitor::GitHub(identity),
+        state.clock.now(),
+    )
+}
+
+/// Lets the request through (with any cookies to set on the answer), or answers it here.
+pub(crate) fn gate(
+    state: &RouterState,
+    route: &HostRoute,
+    method: &Method,
+    uri: &Uri,
+    headers: &HeaderMap,
+) -> Result<Vec<String>, Response> {
+    if route.environment != RouteEnvironment::Preview {
+        return Ok(Vec::new());
+    }
+    let sign_in = state.sign_in();
+    if let Some(sign_in) = &sign_in {
+        if uri.path() == PREVIEW_AUTH_PATH {
+            // A grant that does not hold here is never answered with another trip to sign in, which could
+            // loop: the person is told, and starts again from the preview.
+            return Err(take_grant(state, sign_in, route, uri, headers).unwrap_or_else(|| {
+                text(
+                    StatusCode::UNAUTHORIZED,
+                    "This sign-in link does not work here: it was made for another browser, or it ran out. Open \
+                     the preview's address again to sign in.",
+                )
+            }));
+        }
+        let session = cookie(headers, PREVIEW_COOKIE)
+            .and_then(|value| value.rsplit_once('~'))
+            .and_then(|(grant, verifier)| valid(state, sign_in, route, grant, verifier));
+        if let Some(grant) = session {
+            return match decision(state, sign_in, route, &grant) {
+                Decision::Allow(_) => Ok(Vec::new()),
+                Decision::Deny(_) | Decision::SignIn => Err(text(
+                    StatusCode::FORBIDDEN,
+                    &format!(
+                        "{} is not allowed to open this preview. Someone just added to the team is let in as \
+                         soon as this server hears of it, within seconds: reload in a moment.",
+                        grant.login
+                    ),
+                )),
+            };
+        }
+    }
+    if let Some(cookies) = bypass(state, route, headers) {
+        return Ok(cookies);
+    }
+    let browser = matches!(*method, Method::GET | Method::HEAD)
+        && headers.get(header::ACCEPT).and_then(|a| a.to_str().ok()).is_some_and(|a| a.contains("text/html"));
+    match sign_in {
+        Some(sign_in) if browser => {
+            let path = uri.path_and_query().map_or("/", |p| p.as_str());
+            Err(send_to_sign_in(state, &sign_in, route, path))
+        }
+        _ => Err(text(
+            StatusCode::UNAUTHORIZED,
+            &format!(
+                "This preview is open to people who sign in with GitHub: open it in a browser. Automation can \
+                 send a bypass token (`weft bypass create`) in the {BYPASS_HEADER} header."
+            ),
+        )),
+    }
+}
+
+/// A bypass token from the header or the cookie it set: the cookies to set if it opens this preview.
+fn bypass(state: &RouterState, route: &HostRoute, headers: &HeaderMap) -> Option<Vec<String>> {
+    let sent = headers.get(BYPASS_HEADER).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let kept = cookie(headers, BYPASS_COOKIE).map(str::to_owned);
+    let token = sent.clone().or(kept)?;
+    if !state.bypass_allows(&route.project, &token) {
+        return None;
+    }
+    let wants_cookie = headers.get(SET_BYPASS_COOKIE_HEADER).and_then(|v| v.to_str().ok()) == Some("true");
+    Some(match sent.filter(|_| wants_cookie) {
+        Some(token) => vec![format!("{BYPASS_COOKIE}={token}; Path=/; HttpOnly; Secure; SameSite=Lax")],
+        None => Vec::new(),
+    })
+}
+
+/// Off to the control plane to sign in, keeping a fresh verifier in this browser.
+fn send_to_sign_in(state: &RouterState, sign_in: &PreviewSignIn, route: &HostRoute, path: &str) -> Response {
+    let verifier = RandomTokens.issue();
+    let to = format!(
+        "{}{SIGN_IN_PATH}?host={}&path={}&challenge={}&origin={}",
+        sign_in.url,
+        encode(&route.host),
+        encode(path),
+        encode(&RandomTokens.digest(&verifier)),
+        encode(&format!("{}://{}", state.scheme, route.host))
+    );
+    redirect(&to, &[set_cookie(state, PENDING_COOKIE, &verifier, "/.weft", PENDING_SECONDS)])
+}
+
+/// `/.weft/auth`: keeps the grant for this browser and goes on to the path, if it is good.
+fn take_grant(
+    state: &RouterState,
+    sign_in: &PreviewSignIn,
+    route: &HostRoute,
+    uri: &Uri,
+    headers: &HeaderMap,
+) -> Option<Response> {
+    let verifier = cookie(headers, PENDING_COOKIE)?;
+    let grant_text = query(uri, "grant")?;
+    let grant = valid(state, sign_in, route, &grant_text, verifier)?;
+    let path = query(uri, "path")
+        .filter(|p| p.starts_with('/') && !p.starts_with("//"))
+        .unwrap_or_else(|| "/".to_owned());
+    let seconds = grant.expires_at.saturating_sub(state.clock.now().as_millis()) / 1_000;
+    let session = set_cookie(state, PREVIEW_COOKIE, &format!("{grant_text}~{verifier}"), "/", seconds);
+    let cleared = set_cookie(state, PENDING_COOKIE, "", "/.weft", 0);
+    Some(redirect(&path, &[session, cleared]))
+}
+
+/// The request's `Cookie` header without Weft's own cookies, which are no business of the app's.
+pub(crate) fn strip_credentials(headers: &mut HeaderMap) {
+    let kept: Vec<String> = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .map(str::trim)
+        .filter(|pair| {
+            let name = pair.split('=').next().unwrap_or_default();
+            !pair.is_empty() && ![PREVIEW_COOKIE, PENDING_COOKIE, BYPASS_COOKIE].contains(&name)
+        })
+        .map(str::to_owned)
+        .collect();
+    headers.remove(header::COOKIE);
+    headers.remove(BYPASS_HEADER);
+    if let Ok(value) = HeaderValue::try_from(kept.join("; "))
+        .map_err(|_| ())
+        .and_then(|v| if kept.is_empty() { Err(()) } else { Ok(v) })
+    {
+        headers.insert(header::COOKIE, value);
+    }
+}

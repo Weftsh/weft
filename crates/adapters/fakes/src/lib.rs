@@ -21,6 +21,7 @@ mod repo_files;
 mod runtime;
 mod sealer;
 mod servers;
+mod signatures;
 mod tokens;
 
 pub use accounts::MemoryAccounts;
@@ -41,6 +42,7 @@ pub use repo_files::MemoryFiles;
 pub use runtime::MemoryRuntime;
 pub use sealer::TestSealer;
 pub use servers::MemoryServers;
+pub use signatures::{TestSignatureCheck, TestSigner};
 pub use tokens::TestTokens;
 
 /// A poisoned lock means another test thread panicked; the data is still usable for a fake.

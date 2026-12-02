@@ -19,6 +19,7 @@ mod run;
 pub mod runtime;
 pub mod sealer;
 pub mod server_store;
+pub mod signatures;
 pub mod tokens;
 
 pub use run::{TempDir, block_on};

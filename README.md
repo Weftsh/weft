@@ -8,8 +8,7 @@ Every branch gets a preview protected by GitHub sign-in. Idle apps freeze to sto
 request, so one small server holds many projects.
 
 > **Status: pre-alpha.** A deploy is built on your server and served by its router over plain HTTP. Not yet:
-> TLS, DNS, previews behind GitHub sign-in (members sign in to the control plane and CLI today), freeze and
-> wake.
+> TLS, DNS, freeze and wake.
 
 ## How it fits together
 
@@ -69,9 +68,12 @@ Production also answers on custom domains: `cargo run -p weft-cli -- domains add
 point the domain's DNS at the server. A domain belongs to one project, and the platform's own domains are
 never a project's to claim. Certificates for them (ACME HTTP-01 at the router) come with TLS.
 
-Previews are closed to anyone the router cannot identify. Until GitHub sign-in lands, CI and coding agents
-open them with a bypass token (decision 0009): `cargo run -p weft-cli -- bypass create hello` prints one,
-once; send it in the `x-weft-protection-bypass` header.
+Previews are closed to anyone the router cannot identify. With GitHub sign-in on, a browser opening a preview
+is sent to sign in, and the router lets in the team's members (decision 0014): it checks each request itself,
+from a grant the control plane signed for that preview and that browser, and the members in its latest routing
+table, so removing a member closes their previews within seconds. CI and coding agents open previews with a
+bypass token (decision 0009): `cargo run -p weft-cli -- bypass create hello` prints one, once; send it in the
+`x-weft-protection-bypass` header. Set `WEFT_ROUTER_SCHEME=https` on a router behind TLS.
 
 What every process prints is in one stream, with variables' values redacted (decision 0008):
 `cargo run -p weft-cli -- logs hello --follow`, or the `get_logs` MCP tool.

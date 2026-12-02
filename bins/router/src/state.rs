@@ -9,12 +9,24 @@ use std::time::SystemTime;
 
 use serde::de::DeserializeOwned;
 use weft_adapter_crypto::RandomTokens;
-use weft_contracts::{HostRoute, RoutingTable, Upstreams};
+use weft_contracts::{HostRoute, PreviewSignIn, RoutingTable, Upstreams};
+use weft_domain::Timestamp;
 use weft_domain::{DeploySpec, RouteTable};
-use weft_ports::Tokens;
+use weft_ports::{Clock, Tokens};
 
 use crate::files::Site;
 use crate::proxy::{AppClient, client};
+
+/// The wall clock.
+#[derive(Debug, Clone, Copy)]
+struct WallClock;
+
+impl Clock for WallClock {
+    fn now(&self) -> Timestamp {
+        let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+        Timestamp::from_millis(u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
+    }
+}
 
 /// A build's routes, compiled once.
 #[derive(Debug)]
@@ -46,13 +58,24 @@ impl<T: DeserializeOwned> Watched<T> {
     }
 }
 
-#[derive(Debug)]
 pub struct RouterState {
     data_dir: PathBuf,
     routes: Mutex<Watched<RoutingTable>>,
     upstreams: Mutex<Watched<Upstreams>>,
     compiled: Mutex<HashMap<String, Arc<Compiled>>>,
     pub(crate) client: AppClient,
+    /// `http` or `https`: how visitors reach this router.
+    pub(crate) scheme: String,
+    pub(crate) clock: Arc<dyn Clock>,
+}
+
+impl std::fmt::Debug for RouterState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RouterState")
+            .field("data_dir", &self.data_dir)
+            .field("scheme", &self.scheme)
+            .finish_non_exhaustive()
+    }
 }
 
 impl RouterState {
@@ -63,7 +86,29 @@ impl RouterState {
             upstreams: Mutex::default(),
             compiled: Mutex::default(),
             client: client(),
+            scheme: "http".to_owned(),
+            clock: Arc::new(WallClock),
         }
+    }
+
+    /// The scheme visitors reach this router with, which sign-in sends them back on.
+    #[must_use]
+    pub fn with_scheme(mut self, scheme: &str) -> Self {
+        scheme.clone_into(&mut self.scheme);
+        self
+    }
+
+    /// The same router, telling time by `clock` (tests move time instead of waiting).
+    #[must_use]
+    pub fn with_clock(mut self, clock: impl Clock + 'static) -> Self {
+        self.clock = Arc::new(clock);
+        self
+    }
+
+    /// How people sign in to previews, from the newest routes.json.
+    pub(crate) fn sign_in(&self) -> Option<PreviewSignIn> {
+        let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
+        routes.current(&self.data_dir.join("routes.json")).sign_in.clone()
     }
 
     /// The route for `host`, from the newest routes.json.

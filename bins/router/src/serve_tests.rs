@@ -108,10 +108,10 @@ async fn never_serves_files_outside_the_output_directory() {
 }
 
 #[tokio::test]
-async fn refuses_previews_until_sign_in_exists() {
+async fn refuses_a_preview_to_whoever_has_no_session_or_token() {
     let (status, _, body) = get(&data(), "GET", "main--shop.preview.test", "/").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert!(body.contains("GitHub sign-in"));
+    assert!(body.contains("sign in with GitHub") && body.contains("x-weft-protection-bypass"), "{body}");
 }
 
 #[tokio::test]
