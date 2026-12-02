@@ -45,6 +45,7 @@ async fn state() -> AppState<InMemory> {
         MemoryBypass::default(),
         MemoryAccounts::default(),
         weft_adapter_fakes::MemoryClouds::default(),
+        weft_adapter_fakes::MemoryActivity::default(),
     );
     let state =
         AppState::new(stores, SequentialIds::default(), ManualClock::at(1), TestSealer::default(), &config)

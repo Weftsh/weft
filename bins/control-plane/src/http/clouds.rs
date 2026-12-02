@@ -1,14 +1,17 @@
 //! `clouds.connect`, `clouds.list`, `clouds.disconnect`, `servers.create` and `servers.destroy`
-//! (decision 0021): cloud accounts, and the servers Weft creates in them.
+//! (decision 0021): cloud accounts, and the servers Weft creates in them; `clouds.scaling` and
+//! `activity.list` (decision 0025): how the autoscaler treats each account, and what it did.
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use weft_contracts::{
-    CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud, ErrorCode,
+    ActivityView, CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud,
+    ErrorCode, SetScaling,
 };
-use weft_domain::{CloudAccount, CloudKind, CloudServer};
+use weft_domain::{CloudAccount, CloudKind, CloudServer, ScalingMode};
+use weft_ports::ActivityStore;
 
 use super::failure::Failure;
 use super::servers::release;
@@ -35,7 +38,45 @@ fn view(account: &CloudAccount, servers: &[CloudServer]) -> CloudView {
         region: account.region.clone(),
         max_servers: account.max_servers,
         servers: servers.iter().map(|s| s.id.to_string()).collect(),
+        scaling: account.scaling.as_str().to_owned(),
     }
+}
+
+pub(super) async fn scaling<S: Stores>(
+    State(state): State<AppState<S>>,
+    Path(provider): Path<String>,
+    body: Result<Json<SetScaling>, JsonRejection>,
+) -> Result<Json<CloudView>, Failure> {
+    let Json(input) = body?;
+    let (kind, _) = kind_and_provider(&state, &provider)?;
+    let mode = ScalingMode::parse(&input.mode).ok_or_else(|| {
+        Failure::new(
+            ErrorCode::InvalidInput,
+            format!("`{}` is not a scaling mode: on, dry-run or off", input.mode),
+        )
+    })?;
+    let clouds = state.clouds();
+    clouds.set_scaling(kind, mode).await?;
+    let accounts = clouds.accounts().await?;
+    let (account, servers) = accounts
+        .iter()
+        .find(|(a, _)| a.kind == kind)
+        .ok_or_else(|| Failure::new(ErrorCode::NotFound, format!("{} is not connected", kind.as_str())))?;
+    Ok(Json(view(account, servers)))
+}
+
+/// The newest 50 entries of the activity log.
+pub(super) async fn activity<S: Stores>(
+    State(state): State<AppState<S>>,
+) -> Result<Json<Vec<ActivityView>>, Failure> {
+    let entries =
+        state.activity.recent(50).await.map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
+    Ok(Json(
+        entries
+            .into_iter()
+            .map(|e| ActivityView { at: e.at.as_millis(), by: e.by, what: e.what, why: e.why, done: e.done })
+            .collect(),
+    ))
 }
 
 pub(super) async fn connect<S: Stores>(

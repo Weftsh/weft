@@ -41,6 +41,7 @@ weft_testkit::log_store_contract!(async fresh(), run);
 weft_testkit::domain_store_contract!(async fresh(), run);
 weft_testkit::bypass_store_contract!(async fresh(), run);
 weft_testkit::cloud_store_contract!(async fresh(), run);
+weft_testkit::activity_store_contract!(async fresh(), run);
 
 /// Connects again to the database `stores` uses, as a restarted control plane would.
 async fn reconnect(stores: &PgStores) -> PgStores {
@@ -114,5 +115,33 @@ fn hands_each_job_to_one_of_many_servers_claiming_at_once() {
         }
         claimed.sort();
         assert_eq!(claimed, ["job_0", "job_1", "job_2", "job_3", "job_4"]);
+    });
+}
+
+/// Real concurrency again: ten creates reserving at once against a limit of three keep exactly three, which is
+/// what stops a person and the autoscaler (or two control planes) passing the limit together.
+#[test]
+fn keeps_no_more_servers_than_the_limit_when_many_reserve_at_once() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        let reservations = (0..10).map(|n| {
+            let stores = stores.clone();
+            tokio::spawn(async move {
+                let server = weft_domain::CloudServer {
+                    id: ServerId::parse(&format!("srv_{n}")).unwrap(),
+                    kind: weft_domain::CloudKind::Hetzner,
+                    machine: String::new(),
+                    region: "fsn1".to_owned(),
+                    created_at: Timestamp::from_millis(0),
+                };
+                weft_ports::CloudStore::reserve(&stores, server, 3).await.unwrap()
+            })
+        });
+        let mut kept = 0;
+        for reservation in reservations {
+            kept += usize::from(reservation.await.unwrap());
+        }
+        assert_eq!(kept, 3);
+        assert_eq!(weft_ports::CloudStore::servers(&stores).await.unwrap().len(), 3);
     });
 }

@@ -93,3 +93,26 @@ fn creates_nothing_without_a_connected_account() {
     let refused = block_on(world.clouds().create_server(&world.cloud, CloudKind::Vultr, &RELEASE));
     assert_eq!(refused.unwrap_err(), CloudError::NotConnected("vultr"));
 }
+
+#[test]
+fn gives_back_its_place_under_the_limit_when_the_provider_refuses() {
+    let world = world();
+    world.connect("1").unwrap();
+    // A provider that no longer takes the account's token: the create fails after the server was reserved.
+    let revoked = FakeCloud::for_token("another-token");
+    let refused = block_on(world.clouds().create_server(&revoked, CloudKind::Hetzner, &RELEASE));
+    assert!(matches!(refused, Err(CloudError::Provider(ProviderError::Refused(_)))), "{refused:?}");
+    assert!(block_on(world.store.servers()).unwrap().is_empty(), "nothing is kept of it");
+    block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &RELEASE)).unwrap();
+}
+
+#[test]
+fn keeps_how_an_account_is_scaled_when_it_is_connected_again() {
+    let world = world();
+    world.connect("2").unwrap();
+    block_on(world.clouds().set_scaling(CloudKind::Hetzner, ScalingMode::DryRun)).unwrap();
+    let again = world.connect("4").unwrap();
+    assert_eq!((again.max_servers, again.scaling), (4, ScalingMode::DryRun));
+    let missing = block_on(world.clouds().set_scaling(CloudKind::Vultr, ScalingMode::Off));
+    assert_eq!(missing, Err(CloudError::NotConnected("vultr")));
+}

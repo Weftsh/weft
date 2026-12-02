@@ -89,6 +89,8 @@ pub(crate) struct Weft {
     pub(crate) other_servers: Vec<(String, u64)>,
     /// What the last of them was given when it asked for work.
     pub(crate) claimed: Option<weft_contracts::Claimed>,
+    /// The server the autoscaler added, by id.
+    pub(crate) made_by_autoscaler: Option<String>,
     /// What the server's last turn did: `Some(None)` when there was nothing to do.
     pub(crate) done: Option<Option<Done>>,
     pub(crate) bucket: Option<MemoryStore>,

@@ -4,6 +4,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 mod accounts;
+mod activity;
 mod build_tools;
 mod bypass;
 mod certificates;
@@ -32,6 +33,7 @@ mod ssh_keys;
 mod tokens;
 
 pub use accounts::MemoryAccounts;
+pub use activity::MemoryActivity;
 pub use build_tools::{FixtureSource, ScriptedRunner};
 pub use bypass::MemoryBypass;
 pub use certificates::TestCa;

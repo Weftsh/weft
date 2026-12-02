@@ -6,6 +6,7 @@ fn server(id: &str, state: PoolState, total: u64, reserved: u64, apps: u32) -> P
     PoolServer {
         id: ServerId::parse(id).unwrap(),
         state,
+        removable: true,
         memory_total_mb: total,
         memory_reserved_mb: reserved,
         apps,
@@ -132,4 +133,46 @@ proptest! {
         let decision = decide(&ScalingPolicy::default(), &pool, last, NOW);
         prop_assert!(still_valid(&decision, &pool), "{decision:?} on {pool:?}");
     }
+}
+
+#[test]
+fn never_drains_a_server_the_team_connected_itself() {
+    let mut theirs = server("s1", Active, 4096, 0, 0);
+    theirs.removable = false;
+    let ours = server("s2", Active, 4096, 0, 0);
+    assert_eq!(decide_now(&pool(vec![theirs.clone(), ours], 0, 3)), Scaling::Drain(id("s2")));
+    let mut also_theirs = server("s2", Active, 4096, 0, 0);
+    also_theirs.removable = false;
+    assert_eq!(decide_now(&pool(vec![theirs, also_theirs], 0, 3)), Scaling::Hold(HoldReason::Steady));
+}
+
+#[test]
+fn says_why_with_the_figures_that_decided_it() {
+    let busy = pool(vec![server("s1", Active, 1000, 850, 5)], 256, 1);
+    let why = explain(&Scaling::Hold(HoldReason::AtMaxServers), &ScalingPolicy::default(), &busy);
+    assert_eq!(
+        why,
+        "apps waiting for a server need 256 MB; apps set aside 850 of 1000 MB on active servers (85%), above 80%; \
+         at the limit of 1 servers"
+    );
+    let quiet = pool(vec![server("s1", Active, 4096, 0, 0), server("s2", Active, 4096, 0, 0)], 0, 3);
+    let why = explain(&Scaling::Drain(id("s2")), &ScalingPolicy::default(), &quiet);
+    assert_eq!(why, "apps set aside 0 of 8192 MB on active servers (0%), below 30%");
+}
+
+#[test]
+fn adds_up_servers_that_cannot_tell_their_memory_without_overflowing() {
+    let huge = |name: &str| server(name, Active, u64::MAX / 4, 512, 1);
+    let many = pool(["s1", "s2", "s3", "s4", "s5", "s6"].map(huge).to_vec(), 0, 9);
+    assert_eq!(decide_now(&many), Scaling::Drain(id("s1")), "a quiet pool, summed without a panic");
+}
+
+#[test]
+fn says_above_the_watermark_only_when_it_is() {
+    let waiting = pool(vec![server("s1", Active, 200, 0, 0)], 512, 3);
+    let why = explain(&Scaling::ScaleOut, &ScalingPolicy::default(), &waiting);
+    assert_eq!(
+        why,
+        "apps waiting for a server need 512 MB; apps set aside 0 of 200 MB on active servers (0%)"
+    );
 }

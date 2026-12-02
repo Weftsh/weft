@@ -24,6 +24,9 @@ pub enum PoolState {
 pub struct PoolServer {
     pub id: ServerId,
     pub state: PoolState,
+    /// Made by Weft in a cloud account, so it may be drained and destroyed; a server connected over SSH is
+    /// the team's, and only ever adds capacity.
+    pub removable: bool,
     pub memory_total_mb: u64,
     pub memory_reserved_mb: u64,
     pub apps: u32,
@@ -138,11 +141,42 @@ fn active_count(pool: &Pool) -> usize {
     pool.servers.iter().filter(|s| s.state == PoolState::Active).count()
 }
 
+/// What active servers' apps set aside, and what they have; saturating, since a server whose agent cannot
+/// tell its memory counts as very large.
 fn active_memory(pool: &Pool, without: Option<&ServerId>) -> (u64, u64) {
     pool.servers.iter().filter(|s| s.state == PoolState::Active).fold((0, 0), |(reserved, total), s| {
         let counted = if Some(&s.id) == without { 0 } else { s.memory_total_mb };
-        (reserved + s.memory_reserved_mb, total + counted)
+        (reserved.saturating_add(s.memory_reserved_mb), total.saturating_add(counted))
     })
+}
+
+/// Why `decision` was made, with the figures that decided it, for the activity log.
+pub fn explain(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> String {
+    let (reserved, total) = active_memory(pool, None);
+    let share = if total == 0 { 100 } else { u128::from(reserved) * 100 / u128::from(total) };
+    let load = format!("apps set aside {reserved} of {total} MB on active servers ({share}%)");
+    let waiting = if pool.waiting_mb > 0 {
+        format!("apps waiting for a server need {} MB; ", pool.waiting_mb)
+    } else {
+        String::new()
+    };
+    match decision {
+        Scaling::ScaleOut | Scaling::Undrain(_) | Scaling::Hold(HoldReason::AtMaxServers) => {
+            let pressure = if above(reserved, total, policy.high_watermark) {
+                format!("{load}, above {}%", policy.high_watermark)
+            } else {
+                load
+            };
+            let limit = match decision {
+                Scaling::Hold(_) => format!("; at the limit of {} servers", pool.max_servers),
+                _ => String::new(),
+            };
+            format!("{waiting}{pressure}{limit}")
+        }
+        Scaling::Drain(_) => format!("{load}, below {}%", policy.low_watermark),
+        Scaling::Destroy(id) => format!("{id} is draining and runs no apps"),
+        Scaling::Hold(reason) => format!("{reason:?}: {load}"),
+    }
 }
 
 /// `part` is more than `percent` of `whole`. An empty whole is full: nothing fits in it.
@@ -154,10 +188,11 @@ fn lowest_id(pool: &Pool, state: PoolState) -> Option<&PoolServer> {
     pool.servers.iter().filter(|s| s.state == state).min_by(|a, b| a.id.cmp(&b.id))
 }
 
+/// The active server Weft may remove that has the least set aside on it.
 fn lightest_active(pool: &Pool) -> Option<&PoolServer> {
     pool.servers
         .iter()
-        .filter(|s| s.state == PoolState::Active)
+        .filter(|s| s.state == PoolState::Active && s.removable)
         .min_by(|a, b| a.memory_reserved_mb.cmp(&b.memory_reserved_mb).then_with(|| a.id.cmp(&b.id)))
 }
 

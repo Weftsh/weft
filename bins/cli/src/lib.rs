@@ -6,6 +6,7 @@ mod args;
 mod client;
 mod clouds;
 mod credentials;
+mod done;
 mod login;
 mod mcp;
 mod output;
@@ -15,10 +16,8 @@ use std::io::{BufRead, Write};
 
 use clap::Parser;
 use weft_contracts::{
-    AddDomain, AddMember, ApiError, BypassCreated, BypassList, BypassRevoked, ConnectServer, CreateBypass,
-    CreateProject, DeploymentView, DomainList, DomainRemoved, DomainView, EnvChanged, EnvList, EnvValues,
-    ErrorCode, ImportReport, ImportVercel, InstallScript, LogView, MemberAdded, MemberList, MemberRemoved,
-    ProjectView, ServerConnected, ServerInstalled, ServerView, SetEnv, StartDeploy, UpdateProject, WhoAmI,
+    AddDomain, AddMember, ApiError, ConnectServer, CreateBypass, CreateProject, ErrorCode, ImportVercel,
+    LogView, SetEnv, StartDeploy, UpdateProject,
 };
 
 pub use args::{
@@ -26,6 +25,7 @@ pub use args::{
     EnvCommand, ImportCommand, MembersCommand, ProjectsCommand, ServersCommand,
 };
 use client::{Client, segment};
+pub(crate) use done::Done;
 
 pub const DEFAULT_API: &str = "http://127.0.0.1:4700";
 
@@ -89,49 +89,6 @@ fn finish(json: bool, done: Result<Done, ApiError>, out: &mut dyn Write, err: &m
             error.code.exit_code()
         }
     }
-}
-
-/// What a command produced, for `output` to print.
-#[derive(Debug)]
-pub(crate) enum Done {
-    Created(ProjectView),
-    Project(ProjectView),
-    Projects(Vec<ProjectView>),
-    Updated(ProjectView),
-    Deploying(String, DeploymentView),
-    Deployments(Vec<DeploymentView>),
-    Live(String, DeploymentView),
-    /// The servers, and the time now (milliseconds since the epoch) for "last seen".
-    Servers(Vec<ServerView>, u64),
-    EnvList(String, EnvList),
-    EnvChanged(String, EnvChanged),
-    EnvValues(String, EnvValues),
-    Logs(String, LogView),
-    DomainAdded(String, DomainView),
-    Domains(String, DomainList),
-    DomainRemoved(String, DomainRemoved),
-    BypassCreated(String, BypassCreated),
-    BypassList(String, BypassList),
-    BypassRevoked(String, BypassRevoked),
-    /// The login, and where the token is kept.
-    LoggedIn(String, String),
-    /// Whether there was a token to forget.
-    LoggedOut(bool),
-    WhoAmI(WhoAmI),
-    MemberAdded(MemberAdded),
-    Members(MemberList),
-    MemberRemoved(MemberRemoved),
-    Imported(ImportReport),
-    ServerConnected(ServerConnected),
-    InstallScript(InstallScript),
-    Installed(ServerInstalled),
-    Access(weft_contracts::AccessView),
-    Shared(weft_contracts::ShareLinkView),
-    CloudConnected(weft_contracts::CloudView),
-    Clouds(Vec<weft_contracts::CloudView>),
-    CloudDisconnected(weft_contracts::CloudDisconnected),
-    CloudServerCreated(weft_contracts::CloudServerCreated),
-    CloudServerDestroyed(weft_contracts::CloudServerDestroyed),
 }
 
 /// `weft import vercel`: the Vercel token from `VERCEL_TOKEN`, or read from the input, never from the
@@ -209,6 +166,7 @@ fn execute(
         Command::Import(command) => execute_import(&client, command, env, input),
         Command::Access(command) => access::execute(&client, command),
         Command::Clouds(command) => clouds::execute(&client, command, env, input),
+        Command::Activity => client.get("/v1/activity").map(Done::Activity),
         Command::Servers(ServersCommand::Create { provider }) => clouds::create(&client, &provider),
         Command::Servers(ServersCommand::Destroy { id }) => clouds::destroy(&client, &id),
         Command::Share { project, branch, days } => access::share(&client, &project, branch, days),

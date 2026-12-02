@@ -3,6 +3,7 @@
 //! UI-only or CLI-only feature cannot land.
 
 pub mod access;
+pub mod activity;
 pub mod agent;
 pub mod bypass;
 pub mod catalog;
@@ -23,6 +24,7 @@ pub mod share;
 pub mod wake;
 
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction};
+pub use activity::ActivityView;
 pub use agent::{
     AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, Report, RouteEnvironment, RoutesFor,
     RoutingTable, Upstreams, WEBHOOK_ROUTES, Work,
@@ -33,7 +35,8 @@ pub use bypass::{
 };
 pub use catalog::OPERATIONS;
 pub use clouds::{
-    CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud, token_variable,
+    CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud, SetScaling,
+    token_variable,
 };
 pub use deployments::{DeploymentStatus, DeploymentView, Domains, StartDeploy};
 pub use domains::{AddDomain, DomainList, DomainRemoved, DomainView};

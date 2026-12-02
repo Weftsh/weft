@@ -72,6 +72,12 @@ To let Weft create servers in your own cloud account instead (decision 0021):
 `provisioning` until its agent calls; `weft servers destroy <id>` removes it. Weft never runs more than the
 account's limit, and lists and removes only servers it made.
 
+A connected account is autoscaled (decision 0025): every half minute the control plane looks at the pool, and
+when apps set aside more than 80% of the memory on active servers, or a build waits for an app no server has
+room for, it adds a server there, within the limit. `weft activity` says what it did and why, with the
+figures. `weft clouds scaling hetzner dry-run` makes it only say what it would do (`off` leaves the account to
+you). Servers you connected yourself are never removed. Scaling in comes next.
+
 To deploy on every push, set `WEFT_GITHUB_WEBHOOK_SECRET` on the control plane and add a webhook to the
 repository on GitHub: payload URL `https://<control plane>/v1/webhooks/github`, content type
 `application/json`, the same secret, the push event. Each pushed branch deploys at its commit: main goes

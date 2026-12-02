@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::{CloudAccount, CloudKind, CloudServer, ServerId};
+use weft_domain::{CloudAccount, CloudKind, CloudServer, ScalingMode, ServerId};
 use weft_ports::{CloudStore, CloudStoreError};
 
 use crate::lock;
@@ -28,9 +28,26 @@ impl CloudStore for MemoryClouds {
         Ok(lock(&self.accounts).remove(&kind).is_some())
     }
 
+    async fn reserve(&self, server: CloudServer, max: u32) -> Result<bool, CloudStoreError> {
+        let mut servers = lock(&self.servers);
+        let kept = servers.values().filter(|s| s.kind == server.kind).count();
+        if u32::try_from(kept).unwrap_or(u32::MAX) >= max {
+            return Ok(false);
+        }
+        servers.insert(server.id.clone(), server);
+        Ok(true)
+    }
+
     async fn created(&self, server: CloudServer) -> Result<(), CloudStoreError> {
         lock(&self.servers).insert(server.id.clone(), server);
         Ok(())
+    }
+
+    async fn set_scaling(&self, kind: CloudKind, mode: ScalingMode) -> Result<bool, CloudStoreError> {
+        let mut accounts = lock(&self.accounts);
+        let Some(account) = accounts.get_mut(&kind) else { return Ok(false) };
+        account.scaling = mode;
+        Ok(true)
     }
 
     async fn servers(&self) -> Result<Vec<CloudServer>, CloudStoreError> {

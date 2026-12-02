@@ -3,6 +3,7 @@
 //! compare-and-set, one lease per job) are Postgres's own.
 
 mod accounts;
+mod activity;
 mod bypass;
 mod clouds;
 mod deployments;

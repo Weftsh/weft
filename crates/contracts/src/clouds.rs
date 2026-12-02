@@ -26,6 +26,20 @@ pub struct CloudView {
     pub max_servers: u32,
     /// The servers Weft made there, by id.
     pub servers: Vec<String>,
+    /// How the autoscaler treats the account: `on`, `dry-run` or `off` (decision 0025).
+    #[serde(default = "scaling_on")]
+    pub scaling: String,
+}
+
+fn scaling_on() -> String {
+    "on".to_owned()
+}
+
+/// `clouds.scaling`'s input.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetScaling {
+    /// `on`, `dry-run` or `off`.
+    pub mode: String,
 }
 
 /// A server created in a connected account; it installs Weft on its first boot.

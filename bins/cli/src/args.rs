@@ -111,6 +111,8 @@ pub enum Command {
     /// Connect DigitalOcean, Hetzner or Vultr accounts so Weft can create servers in them
     #[command(subcommand)]
     Clouds(CloudsCommand),
+    /// What the platform did on its own, or would have done, and why: every autoscaling action
+    Activity,
     /// Move a project here from another host
     #[command(subcommand)]
     Import(ImportCommand),
@@ -168,6 +170,13 @@ pub enum CloudsCommand {
     Disconnect {
         /// digitalocean, hetzner or vultr
         provider: String,
+    },
+    /// Set how the autoscaler treats an account: on, dry-run (only says what it would do) or off
+    Scaling {
+        /// digitalocean, hetzner or vultr
+        provider: String,
+        /// on, dry-run or off
+        mode: String,
     },
 }
 

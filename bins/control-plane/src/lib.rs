@@ -1,6 +1,7 @@
 //! The control plane: accounts, projects and deployments, served over one HTTP API that the dashboard,
 //! the CLI, the MCP server and agents all use. It holds config and state only; it never runs customer code.
 
+pub mod autoscaler;
 mod cloud;
 pub mod config;
 mod github;

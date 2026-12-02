@@ -5,6 +5,7 @@
 
 pub mod access;
 pub mod account;
+pub mod activity;
 pub mod alias;
 pub mod autoscale;
 pub mod build_output;
@@ -48,12 +49,13 @@ pub use access::{
     decide,
 };
 pub use account::{ApiToken, Caller, Member, SignedIn};
+pub use activity::Activity;
 pub use alias::{AliasError, ProductionAlias, RevisionStatus};
-pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, still_valid};
+pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, explain, still_valid};
 pub use build_output::{
     BuildOutput, FileOverride, OutputOutcome, OutputResolution, OutputRoute, OutputRoutes, RouteEntry,
 };
-pub use cloud::{CloudAccount, CloudKind, CloudKindError, CloudServer};
+pub use cloud::{CloudAccount, CloudKind, CloudKindError, CloudServer, ScalingMode};
 pub use connect::{
     Arch, RootAccess, ServerCheck, ServerConnection, ServerFacts, SshTarget, TargetError, check_server,
 };

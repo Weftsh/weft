@@ -61,8 +61,39 @@ pub struct CloudAccount {
     pub region: String,
     /// The one admin setting (PRD): the most servers Weft may run in the account.
     pub max_servers: u32,
+    /// Whether the autoscaler acts in the account, only says what it would do, or leaves it alone.
+    pub scaling: ScalingMode,
     pub sealed_token: Vec<u8>,
     pub created_at: Timestamp,
+}
+
+/// What the autoscaler does in an account (decision 0025).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ScalingMode {
+    /// Adds and removes servers as load changes: what connecting an account means.
+    #[default]
+    On,
+    /// Writes what it would do in the activity log, and does nothing.
+    DryRun,
+    /// Leaves the account to people: servers are made and removed only by `weft servers create` and
+    /// `destroy`.
+    Off,
+}
+
+impl ScalingMode {
+    pub const ALL: [Self; 3] = [Self::On, Self::DryRun, Self::Off];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::DryRun => "dry-run",
+            Self::Off => "off",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.as_str() == text.trim())
+    }
 }
 
 /// A server Weft created in a connected account.

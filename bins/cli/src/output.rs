@@ -40,6 +40,8 @@ fn access_and_clouds(done: &Done) -> String {
         Done::CloudDisconnected(gone) => format!("Disconnected {}: its token is forgotten.", gone.provider),
         Done::CloudServerCreated(server) => crate::clouds::created(server),
         Done::CloudServerDestroyed(gone) => format!("Destroyed {} in {}.", gone.id, gone.provider),
+        Done::CloudScaling(view) => crate::clouds::scaling(view),
+        Done::Activity(entries) => crate::clouds::activity(entries, crate::now_millis()),
         _ => String::new(),
     }
 }
@@ -85,7 +87,9 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::Clouds(_)
         | Done::CloudDisconnected(_)
         | Done::CloudServerCreated(_)
-        | Done::CloudServerDestroyed(_) => access_and_clouds(done),
+        | Done::CloudServerDestroyed(_)
+        | Done::CloudScaling(_)
+        | Done::Activity(_) => access_and_clouds(done),
         Done::EnvList(project, list) if list.variables.is_empty() => {
             format!("{project} has no variables yet. Set one with `weft env set {project} <NAME> <value>`.")
         }
@@ -154,11 +158,12 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Installed(installed) => serde_json::to_string_pretty(installed),
         Done::Access(view) => serde_json::to_string_pretty(view),
         Done::Shared(link) => serde_json::to_string_pretty(link),
-        Done::CloudConnected(view) => serde_json::to_string_pretty(view),
+        Done::CloudConnected(view) | Done::CloudScaling(view) => serde_json::to_string_pretty(view),
         Done::Clouds(views) => serde_json::to_string_pretty(views),
         Done::CloudDisconnected(gone) => serde_json::to_string_pretty(gone),
         Done::CloudServerCreated(server) => serde_json::to_string_pretty(server),
         Done::CloudServerDestroyed(gone) => serde_json::to_string_pretty(gone),
+        Done::Activity(entries) => serde_json::to_string_pretty(entries),
         Done::MemberRemoved(removed) => serde_json::to_string_pretty(removed),
         Done::EnvList(_, list) => serde_json::to_string_pretty(list),
         Done::EnvChanged(_, changed) => serde_json::to_string_pretty(changed),

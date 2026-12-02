@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 pub mod account_store;
+pub mod activity_store;
 pub mod bypass_store;
 pub mod certificate_authority;
 pub mod cloud_store;

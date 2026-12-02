@@ -3,7 +3,10 @@
 
 use std::io::BufRead;
 
-use weft_contracts::{ApiError, CloudServerCreated, CloudView, ConnectCloud, ErrorCode, token_variable};
+use weft_contracts::{
+    ActivityView, ApiError, CloudServerCreated, CloudView, ConnectCloud, ErrorCode, SetScaling,
+    token_variable,
+};
 
 use crate::Done;
 use crate::args::CloudsCommand;
@@ -33,7 +36,46 @@ pub(crate) fn execute(
         CloudsCommand::Disconnect { provider } => {
             client.delete(&format!("/v1/clouds/{}", segment(&provider))).map(Done::CloudDisconnected)
         }
+        CloudsCommand::Scaling { provider, mode } => client
+            .put(&format!("/v1/clouds/{}/scaling", segment(&provider)), &SetScaling { mode })
+            .map(Done::CloudScaling),
     }
+}
+
+/// How the autoscaler now treats an account.
+pub(crate) fn scaling(view: &CloudView) -> String {
+    match view.scaling.as_str() {
+        "on" => format!(
+            "Autoscaling is on in {}: Weft adds and removes servers there as load changes.",
+            view.provider
+        ),
+        "dry-run" => format!(
+            "Autoscaling in {} is a dry run: `weft activity` says what it would do, and nothing is done.",
+            view.provider
+        ),
+        _ => format!("Autoscaling is off in {}: servers are made and removed only by hand.", view.provider),
+    }
+}
+
+/// The activity log, newest first: when, what (or `would …`), and why.
+pub(crate) fn activity(entries: &[ActivityView], now: u64) -> String {
+    if entries.is_empty() {
+        return "Nothing yet: the autoscaler writes here when it adds or removes a server, or would."
+            .to_owned();
+    }
+    let mut lines = Vec::new();
+    for entry in entries {
+        let ago = now.saturating_sub(entry.at) / 1000;
+        let when = match ago {
+            0..=59 => format!("{ago}s ago"),
+            60..=3599 => format!("{}m ago", ago / 60),
+            3600..=86_399 => format!("{}h ago", ago / 3600),
+            _ => format!("{}d ago", ago / 86_400),
+        };
+        lines.push(format!("{when:<8} {}: {}", entry.by, entry.what));
+        lines.push(format!("         {}", entry.why));
+    }
+    lines.join("\n")
 }
 
 pub(crate) fn create(client: &Client, provider: &str) -> Result<Done, ApiError> {
@@ -58,10 +100,14 @@ pub(crate) fn listed(views: &[CloudView]) -> String {
                 <region> --max-servers <n>`."
             .to_owned();
     }
-    let mut lines = vec![format!("{:<14} {:<8} {:<6} SERVERS", "PROVIDER", "REGION", "MAX")];
+    let mut lines =
+        vec![format!("{:<14} {:<8} {:<6} {:<10} SERVERS", "PROVIDER", "REGION", "MAX", "SCALING")];
     for view in views {
         let servers = if view.servers.is_empty() { "-".to_owned() } else { view.servers.join(", ") };
-        lines.push(format!("{:<14} {:<8} {:<6} {servers}", view.provider, view.region, view.max_servers));
+        lines.push(format!(
+            "{:<14} {:<8} {:<6} {:<10} {servers}",
+            view.provider, view.region, view.max_servers, view.scaling
+        ));
     }
     lines.join("\n")
 }

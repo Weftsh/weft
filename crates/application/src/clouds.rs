@@ -2,7 +2,7 @@
 //! script as its cloud-init, so it installs Weft on its first boot with no SSH, and its agent dials out as an
 //! SSH-installed one does. The account's token is checked when it is connected and kept sealed.
 
-use weft_domain::{CloudAccount, CloudKind, CloudServer, ServerId};
+use weft_domain::{CloudAccount, CloudKind, CloudServer, ScalingMode, ServerId};
 use weft_ports::{
     Clock, CloudStore, CloudStoreError, ComputeProvider, Ids, Machine, NewMachine, ProviderError, Sealer,
 };
@@ -84,10 +84,13 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         let limit = max_servers.trim().parse::<u32>().ok().filter(|n| (1..=LARGEST_LIMIT).contains(n));
         let max_servers = limit.ok_or_else(|| CloudError::InvalidLimit(max_servers.trim().to_owned()))?;
         provider.list(token.trim(), CLOUD_TAG).await?;
+        // Connecting again (a new token, a new limit) keeps how the account is scaled.
+        let scaling = self.store.accounts().await?.into_iter().find(|a| a.kind == kind).map(|a| a.scaling);
         let account = CloudAccount {
             kind,
             region,
             max_servers,
+            scaling: scaling.unwrap_or_default(),
             sealed_token: self.sealer.seal(token.trim(), &token_context(kind)),
             created_at: self.clock.now(),
         };
@@ -119,6 +122,15 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         Ok(())
     }
 
+    /// Sets how the autoscaler treats `kind`'s account (decision 0025).
+    pub async fn set_scaling(&self, kind: CloudKind, mode: ScalingMode) -> Result<(), CloudError> {
+        if self.store.set_scaling(kind, mode).await? {
+            Ok(())
+        } else {
+            Err(CloudError::NotConnected(kind.as_str()))
+        }
+    }
+
     /// Whether `kind` is connected: what to say first, before anything else a server would need.
     pub async fn connected(&self, kind: CloudKind) -> Result<(), CloudError> {
         let accounts = self.store.accounts().await?;
@@ -147,10 +159,6 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         release: &Release<'_>,
     ) -> Result<(CloudServer, Machine), CloudError> {
         let (account, token) = self.account(kind).await?;
-        let running = self.store.servers().await?.iter().filter(|s| s.kind == kind).count();
-        if u32::try_from(running).unwrap_or(u32::MAX) >= account.max_servers {
-            return Err(CloudError::AtLimit { kind: kind.as_str(), limit: account.max_servers });
-        }
         let id =
             ServerId::parse(&self.ids.next("srv")).map_err(|e| CloudError::Unavailable(e.to_string()))?;
         let script = install_script(&InstallSettings {
@@ -169,14 +177,26 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             user_data: &script,
             tag: CLOUD_TAG,
         };
-        let machine = provider.create(&token, &new).await?;
-        let server = CloudServer {
+        // Reserved before the provider is asked, with a compare-and-set against the limit, so a person and the
+        // autoscaler (or two control planes) creating at once never pass it together (`Autoscaler.tla`).
+        let reserved = CloudServer {
             id,
             kind,
-            machine: machine.id.clone(),
-            region: account.region,
+            machine: String::new(),
+            region: account.region.clone(),
             created_at: self.clock.now(),
         };
+        if !self.store.reserve(reserved.clone(), account.max_servers).await? {
+            return Err(CloudError::AtLimit { kind: kind.as_str(), limit: account.max_servers });
+        }
+        let machine = match provider.create(&token, &new).await {
+            Ok(machine) => machine,
+            Err(error) => {
+                self.store.forget(&reserved.id).await?;
+                return Err(error.into());
+            }
+        };
+        let server = CloudServer { machine: machine.id.clone(), ..reserved };
         self.store.created(server.clone()).await?;
         Ok((server, machine))
     }

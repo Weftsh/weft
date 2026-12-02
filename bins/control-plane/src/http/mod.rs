@@ -59,6 +59,8 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/servers/{id}", delete(clouds::destroy_server::<S>))
         .route("/v1/clouds", get(clouds::list::<S>).post(clouds::connect::<S>))
         .route("/v1/clouds/{provider}", delete(clouds::disconnect::<S>))
+        .route("/v1/clouds/{provider}/scaling", put(clouds::scaling::<S>))
+        .route("/v1/activity", get(clouds::activity::<S>))
         .route("/v1/clouds/{provider}/servers", post(clouds::create_server::<S>))
         .route("/v1/me", get(members::whoami))
         .route("/v1/import/vercel", post(import::vercel::<S>))

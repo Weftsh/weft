@@ -29,6 +29,8 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_clouds::CONNECT,
     catalog_clouds::LIST,
     catalog_clouds::DISCONNECT,
+    catalog_clouds::SCALING,
+    catalog_clouds::ACTIVITY,
     catalog_clouds::CREATE_SERVER,
     catalog_clouds::DESTROY_SERVER,
     Operation {

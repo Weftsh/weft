@@ -5,6 +5,7 @@
 //! driven from any executor and the application never names one.
 
 pub mod accounts;
+pub mod activity;
 pub mod bypass;
 pub mod certificates;
 pub mod clock;
@@ -31,6 +32,7 @@ pub mod signatures;
 pub mod source;
 
 pub use accounts::{AccountStore, AccountStoreError};
+pub use activity::{ActivityStore, ActivityStoreError};
 pub use bypass::{BypassStore, BypassStoreError};
 pub use certificates::{CertError, CertificateAuthority, Http01, IssuedCertificate};
 pub use clock::Clock;

@@ -10,15 +10,15 @@ use weft_adapter_fakes::{
 use weft_adapter_postgres::PgStores;
 use weft_adapter_ssh::SshShell;
 use weft_application::{
-    Accounts, BuildPolicy, Builds, Bypass, Clouds, Connect, Deployments, Domains as CustomDomains, EnvVars,
-    Install, Logs, Projects, Servers,
+    Accounts, Autoscaling, BuildPolicy, Builds, Bypass, Clouds, Connect, Deployments,
+    Domains as CustomDomains, EnvVars, Install, Logs, Projects, Servers,
 };
 use weft_contracts::Domains;
 use weft_domain::{CloudKind, TeamId};
 use weft_ports::{
-    AccountStore, BypassStore, Clock, CloudStore, ComputeProvider, DeploymentStore, DomainStore, EnvStore,
-    GitHubSignIn, Ids, Importer, JobQueue, LogStore, MessageAuth, ProjectStore, RemoteShell, Sealer,
-    ServerStore, Signer, SshKeys, Tokens,
+    AccountStore, ActivityStore, BypassStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
+    DomainStore, EnvStore, GitHubSignIn, Ids, Importer, JobQueue, LogStore, MessageAuth, ProjectStore,
+    RemoteShell, Sealer, ServerStore, Signer, SshKeys, Tokens,
 };
 
 use crate::cloud::Cloud;
@@ -42,6 +42,7 @@ pub trait Stores: Send + Sync + 'static {
     type Bypass: BypassStore + 'static;
     type Accounts: AccountStore + 'static;
     type Clouds: CloudStore + 'static;
+    type Activity: ActivityStore + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -59,6 +60,7 @@ impl Stores for InMemory {
     type Bypass = MemoryBypass;
     type Accounts = MemoryAccounts;
     type Clouds = MemoryClouds;
+    type Activity = weft_adapter_fakes::MemoryActivity;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -77,7 +79,20 @@ impl Stores for Postgres {
     type Bypass = PgStores;
     type Accounts = PgStores;
     type Clouds = PgStores;
+    type Activity = PgStores;
 }
+
+/// The autoscaler over this control plane's stores.
+pub type AutoscalingOf<'a, S> = Autoscaling<
+    'a,
+    <S as Stores>::Servers,
+    <S as Stores>::Clouds,
+    <S as Stores>::Jobs,
+    <S as Stores>::Activity,
+    dyn Sealer,
+    dyn Ids,
+    dyn Clock,
+>;
 
 /// One of each store, as `AppState::new` takes them.
 pub type StoreSet<S> = (
@@ -91,6 +106,7 @@ pub type StoreSet<S> = (
     <S as Stores>::Bypass,
     <S as Stores>::Accounts,
     <S as Stores>::Clouds,
+    <S as Stores>::Activity,
 );
 
 pub struct AppState<S: Stores> {
@@ -105,6 +121,8 @@ pub struct AppState<S: Stores> {
     pub accounts: Arc<S::Accounts>,
     /// Cloud accounts and the servers made in them (decision 0021).
     pub clouds: Arc<S::Clouds>,
+    /// What the platform did on its own, and why (decision 0025).
+    pub activity: Arc<S::Activity>,
     /// The providers servers are created with, one per kind.
     pub providers: Vec<(CloudKind, Cloud)>,
     /// Issues bypass tokens and digests them: SHA-256 everywhere, since routers check the same digests.
@@ -160,6 +178,7 @@ impl<S: Stores> AppState<S> {
             bypass_tokens,
             accounts,
             clouds,
+            activity,
         ) = stores;
         Self {
             projects: Arc::new(projects),
@@ -172,6 +191,7 @@ impl<S: Stores> AppState<S> {
             bypass_tokens: Arc::new(bypass_tokens),
             accounts: Arc::new(accounts),
             clouds: Arc::new(clouds),
+            activity: Arc::new(activity),
             providers: crate::cloud::real(),
             tokens: Arc::new(RandomTokens),
             sealer: Arc::new(sealer),
@@ -302,6 +322,20 @@ impl<S: Stores> AppState<S> {
         Servers { store: &self.servers, clock: &*self.clock }
     }
 
+    pub fn autoscaling(&self) -> AutoscalingOf<'_, S> {
+        Autoscaling {
+            servers: &self.servers,
+            clouds: &self.clouds,
+            jobs: &self.jobs,
+            activity: &self.activity,
+            sealer: &*self.sealer,
+            ids: &*self.ids,
+            clock: &*self.clock,
+            policy: weft_domain::ScalingPolicy::default(),
+            production_branch: PRODUCTION_BRANCH,
+        }
+    }
+
     pub fn builds(&self) -> Builds<'_, S::Jobs, S::Deployments, S::Servers, dyn Ids, dyn Clock> {
         Builds {
             jobs: &self.jobs,
@@ -328,6 +362,7 @@ impl<S: Stores> Clone for AppState<S> {
             bypass_tokens: Arc::clone(&self.bypass_tokens),
             accounts: Arc::clone(&self.accounts),
             clouds: Arc::clone(&self.clouds),
+            activity: Arc::clone(&self.activity),
             providers: self.providers.clone(),
             tokens: Arc::clone(&self.tokens),
             sealer: Arc::clone(&self.sealer),

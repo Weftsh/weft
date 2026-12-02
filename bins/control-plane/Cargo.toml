@@ -1,6 +1,6 @@
 [package]
 name = "weft-control-plane"
-description = "The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents). Never runs customer code"
+description = "The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents), and the autoscaler looking at the pool every half minute. Never runs customer code"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

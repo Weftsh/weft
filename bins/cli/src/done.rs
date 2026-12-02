@@ -1,0 +1,52 @@
+//! What a command produced, for `output` to print.
+
+use weft_contracts::{
+    BypassCreated, BypassList, BypassRevoked, DeploymentView, DomainList, DomainRemoved, DomainView,
+    EnvChanged, EnvList, EnvValues, ImportReport, InstallScript, LogView, MemberAdded, MemberList,
+    MemberRemoved, ProjectView, ServerConnected, ServerInstalled, ServerView, WhoAmI,
+};
+
+/// What a command produced, for `output` to print.
+#[derive(Debug)]
+pub(crate) enum Done {
+    Created(ProjectView),
+    Project(ProjectView),
+    Projects(Vec<ProjectView>),
+    Updated(ProjectView),
+    Deploying(String, DeploymentView),
+    Deployments(Vec<DeploymentView>),
+    Live(String, DeploymentView),
+    /// The servers, and the time now (milliseconds since the epoch) for "last seen".
+    Servers(Vec<ServerView>, u64),
+    EnvList(String, EnvList),
+    EnvChanged(String, EnvChanged),
+    EnvValues(String, EnvValues),
+    Logs(String, LogView),
+    DomainAdded(String, DomainView),
+    Domains(String, DomainList),
+    DomainRemoved(String, DomainRemoved),
+    BypassCreated(String, BypassCreated),
+    BypassList(String, BypassList),
+    BypassRevoked(String, BypassRevoked),
+    /// The login, and where the token is kept.
+    LoggedIn(String, String),
+    /// Whether there was a token to forget.
+    LoggedOut(bool),
+    WhoAmI(WhoAmI),
+    MemberAdded(MemberAdded),
+    Members(MemberList),
+    MemberRemoved(MemberRemoved),
+    Imported(ImportReport),
+    ServerConnected(ServerConnected),
+    InstallScript(InstallScript),
+    Installed(ServerInstalled),
+    Access(weft_contracts::AccessView),
+    Shared(weft_contracts::ShareLinkView),
+    CloudConnected(weft_contracts::CloudView),
+    Clouds(Vec<weft_contracts::CloudView>),
+    CloudDisconnected(weft_contracts::CloudDisconnected),
+    CloudServerCreated(weft_contracts::CloudServerCreated),
+    CloudServerDestroyed(weft_contracts::CloudServerDestroyed),
+    CloudScaling(weft_contracts::CloudView),
+    Activity(Vec<weft_contracts::ActivityView>),
+}

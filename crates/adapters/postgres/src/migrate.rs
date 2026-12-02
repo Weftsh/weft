@@ -18,6 +18,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (11, "project_access", include_str!("../migrations/0011_project_access.sql")),
     (12, "clouds", include_str!("../migrations/0012_clouds.sql")),
     (13, "placements", include_str!("../migrations/0013_placements.sql")),
+    (14, "activity_and_scaling", include_str!("../migrations/0014_activity_and_scaling.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.

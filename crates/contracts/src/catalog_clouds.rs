@@ -1,4 +1,5 @@
-//! Cloud accounts' operations (decision 0021), listed in `OPERATIONS`.
+//! Cloud accounts' operations (decision 0021), how the autoscaler treats each, and the activity log it writes
+//! (decision 0025), listed in `OPERATIONS`.
 
 use crate::operations::{Input, Method, Operation};
 
@@ -49,6 +50,26 @@ pub(crate) const DISCONNECT: Operation = Operation {
     mcp_tool: "disconnect_cloud",
     summary: "Forget a cloud account's token, once Weft runs no servers in it",
     inputs: &[PROVIDER],
+};
+
+pub(crate) const SCALING: Operation = Operation {
+    id: "clouds.scaling",
+    method: Method::Put,
+    path: "/v1/clouds/{provider}/scaling",
+    cli: &["clouds", "scaling"],
+    mcp_tool: "set_cloud_scaling",
+    summary: "Set how the autoscaler treats a cloud account: on, dry-run (only says what it would do) or off",
+    inputs: &[PROVIDER, Input { name: "mode", summary: "on, dry-run or off", required: true }],
+};
+
+pub(crate) const ACTIVITY: Operation = Operation {
+    id: "activity.list",
+    method: Method::Get,
+    path: "/v1/activity",
+    cli: &["activity"],
+    mcp_tool: "list_activity",
+    summary: "What the platform did on its own, or would have done, and why: every autoscaling action",
+    inputs: &[],
 };
 
 pub(crate) const CREATE_SERVER: Operation = Operation {
