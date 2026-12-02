@@ -12,7 +12,7 @@ use weft_adapter_crypto::RandomTokens;
 use weft_contracts::{HostRoute, PreviewSignIn, RoutingTable, Upstreams};
 use weft_domain::Timestamp;
 use weft_domain::{AccessPolicy, DeploySpec, Grantee, RouteTable, TokenScope};
-use weft_ports::{Clock, Tokens};
+use weft_ports::{Clock, ImageOptimizer, Tokens};
 
 use crate::files::Site;
 use crate::lifecycle::{AgentLink, Lifecycle};
@@ -75,6 +75,8 @@ pub struct RouterState {
     pub(crate) wake_waits: (Duration, Duration),
     /// HTTPS: the certificates it serves and issues; without them, plain HTTP only.
     pub(crate) certificates: Option<Arc<Certificates>>,
+    /// Resizes images for `/_vercel/image`.
+    pub(crate) images: Arc<dyn ImageOptimizer>,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -99,7 +101,20 @@ impl RouterState {
             lifecycle: None,
             wake_waits: (crate::waking::PAGE_AFTER, crate::waking::HARD_LIMIT),
             certificates: None,
+            images: Arc::new(weft_adapter_images::RasterImages),
         }
+    }
+
+    /// Resizes images with `images` instead of the image crate.
+    #[must_use]
+    pub fn with_images(mut self, images: impl ImageOptimizer + 'static) -> Self {
+        self.images = Arc::new(images);
+        self
+    }
+
+    /// Where the agent keeps the builds, and the router its caches.
+    pub(crate) fn data_dir(&self) -> &Path {
+        &self.data_dir
     }
 
     /// Serves HTTPS with `certificates` (on the listener `https::serve` runs), and sends plain HTTP to it for

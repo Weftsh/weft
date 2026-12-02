@@ -18,6 +18,7 @@ members = [
   "crates/adapters/process",
   "crates/adapters/acme",
   "crates/adapters/cloud",
+  "crates/adapters/images",
   "crates/adapters/ssh",
   "crates/adapters/system",
   "crates/adapters/vercel",
@@ -39,6 +40,7 @@ license-file = "LICENSE.md"
 # Internal crates. Every dependency between them must also be allowed by architecture.json.
 weft-adapter-acme = { path = "crates/adapters/acme" }
 weft-adapter-cloud = { path = "crates/adapters/cloud" }
+weft-adapter-images = { path = "crates/adapters/images" }
 weft-adapter-config-procfile = { path = "crates/adapters/config-procfile" }
 weft-adapter-config-vercel = { path = "crates/adapters/config-vercel" }
 weft-adapter-frameworks = { path = "crates/adapters/frameworks" }
@@ -72,6 +74,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 hmac = "0.13"
 instant-acme = { version = "0.8", default-features = false, features = ["ring", "hyper-rustls", "rcgen"] }
 http-body-util = "0.1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 hyper = { version = "1", default-features = false, features = ["server", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "http1", "tokio"] }
 tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "signal"] }

@@ -77,6 +77,8 @@ pub(crate) struct Weft {
     pub(crate) vercel: Option<Arc<weft_adapter_fakes::FakeHost>>,
     /// The token and name of the Vercel project a scenario set up.
     pub(crate) vercel_project: Option<(String, String)>,
+    /// What the router answered a request for an image: status, content type and bytes.
+    pub(crate) image: Option<(u16, String, Vec<u8>)>,
     /// The cloud account servers are created in, in memory.
     pub(crate) cloud: Option<Arc<weft_adapter_fakes::FakeCloud>>,
     /// The servers Weft reaches over SSH, in memory.

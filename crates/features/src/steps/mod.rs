@@ -16,6 +16,7 @@ mod env;
 mod frameworks;
 mod freeze;
 mod https;
+mod images;
 mod import;
 mod install;
 mod logs;

@@ -17,6 +17,7 @@ pub mod github;
 pub mod grantee;
 pub mod hostname;
 pub mod ids;
+pub mod images;
 pub mod job;
 pub mod lifecycle;
 pub mod names;
@@ -63,6 +64,10 @@ pub use github::{GitHubLogin, GitHubUser, LoginError};
 pub use grantee::{Grantee, GranteeError};
 pub use hostname::{PreviewLabel, preview_host, production_host};
 pub use ids::{InvalidId, JobId, ProjectId, RevisionId, ServerId, TeamId};
+pub use images::{
+    DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, answer_format,
+    image_request,
+};
 pub use job::{Job, JobKind, JobState, Lease, LeaseError};
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use names::{BranchLabel, NameError, ProjectSlug};

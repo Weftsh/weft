@@ -18,6 +18,7 @@
 pub mod config;
 mod files;
 pub mod https;
+mod images;
 pub mod lifecycle;
 mod preview;
 mod proxy;

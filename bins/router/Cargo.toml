@@ -25,6 +25,7 @@ tokio-rustls.workspace = true
 tower.workspace = true
 weft-adapter-acme.workspace = true
 weft-adapter-crypto.workspace = true
+weft-adapter-images.workspace = true
 weft-contracts.workspace = true
 weft-domain.workspace = true
 weft-ports.workspace = true

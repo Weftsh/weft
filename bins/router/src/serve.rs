@@ -14,6 +14,7 @@ use weft_domain::{RouteOutcome, RouteRequest};
 
 use crate::files::{self, Site};
 use crate::https::Secure;
+use crate::images;
 use crate::lifecycle::Admission;
 use crate::preview;
 use crate::proxy::{self, plain as text};
@@ -51,6 +52,9 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
         return text(StatusCode::METHOD_NOT_ALLOWED, "static deployments answer GET and HEAD only");
     }
     let site = state.site(&route, &compiled.spec);
+    if let Some(settings) = compiled.spec.images.as_ref().filter(|_| uri.path() == images::IMAGE_PATH) {
+        return images::answer(&state, &route, settings, site.as_ref(), &uri, &headers).await;
+    }
     let request_headers: Vec<(String, String)> = headers
         .iter()
         .filter_map(|(k, v)| v.to_str().ok().map(|v| (k.as_str().to_owned(), v.to_owned())))

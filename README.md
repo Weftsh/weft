@@ -117,6 +117,10 @@ Vercel's Root Directory does: `weft projects create site --repo acme/monorepo --
 (`weft projects update` changes it for the next deploy). Its config is read, its commands run and what it
 serves is found there.
 
+A `vercel.json` with `images` gets Vercel's image optimisation from the router (decision 0022):
+`/_vercel/image?url=/photo.png&w=640&q=75` answers the deployment's own image resized to one of its `sizes`, in
+WebP for browsers that take it, kept so each is made once.
+
 A `vercel.json`'s crons run as Vercel's do: at each time the schedule names (UTC), the agent on the server
 running production calls the cron's path with a GET through its router, as `vercel-cron/1.0`, with
 `Authorization: Bearer <CRON_SECRET>` when the project sets `CRON_SECRET`. Previews never run crons. A
