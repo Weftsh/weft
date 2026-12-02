@@ -69,9 +69,9 @@ down gets paid for again.
 | --- | --- | --- | --- |
 | `crates/adapters/fakes` (`weft-adapter-fakes`) | adapter | In-memory fakes for every port: what tests and local runs use in place of the outside world | `weft-domain`, `weft-ports` |
 | `crates/adapters/fs` (`weft-adapter-fs`) | adapter | ObjectStore on local disk: what a server uses when no bucket is connected. Atomic, fsynced writes | `weft-domain`, `weft-ports` |
-| `crates/application` (`weft-application`) | application | Use cases over the domain and ports: checking storage credentials, placing apps, scaling the server pool | `weft-domain`, `weft-ports` |
+| `crates/application` (`weft-application`) | application | Use cases over the domain and ports: creating and reading projects, checking storage credentials | `weft-domain`, `weft-ports` |
 | `crates/domain` (`weft-domain`) | domain | Entities and rules with no I/O: names and hostnames, ids, the app lifecycle table, the production alias, placement, preview access and routing, bucket keys | nothing |
-| `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, ObjectStore, and one per capability as it arrives | `weft-domain` |
+| `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, Ids, ObjectStore, ProjectStore, and one per capability as it arrives | `weft-domain` |
 | `crates/testkit` (`weft-testkit`) | testkit | Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on and temporary directories | `weft-domain`, `weft-ports` |
 | `xtask` (`xtask`) | tool | The gate runner: formatting, lints, architecture, file sizes, the crate map, tests, licences and TLA+ specs, the same locally and in CI | nothing |
 

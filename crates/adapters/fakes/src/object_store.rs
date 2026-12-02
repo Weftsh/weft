@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::Mutex;
 
 use weft_domain::ObjectKey;
 use weft_ports::{ObjectStore, StoreError, StoreOperation};
+
+use crate::lock;
 
 /// An object store in memory. `deny` makes it refuse an operation, as a bucket policy missing a
 /// permission would.
@@ -68,11 +70,6 @@ impl ObjectStore for MemoryStore {
         self.check(StoreOperation::List)?;
         Ok(lock(&self.objects).keys().filter(|k| k.as_str().starts_with(prefix)).cloned().collect())
     }
-}
-
-/// A poisoned lock means another test thread panicked; the data is still usable for a fake.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]

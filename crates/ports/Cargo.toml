@@ -1,6 +1,6 @@
 [package]
 name = "weft-ports"
-description = "The traits the application needs from the outside world: Clock, ObjectStore, and one per capability as it arrives"
+description = "The traits the application needs from the outside world: Clock, Ids, ObjectStore, ProjectStore, and one per capability as it arrives"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

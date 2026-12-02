@@ -1,8 +1,19 @@
 //! In-memory fakes, one per port. Each passes its port's contract suite from `weft-testkit`, so a test that
 //! passes against a fake says something about the real adapter too.
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 mod clock;
+mod ids;
 mod object_store;
+mod projects;
 
 pub use clock::ManualClock;
+pub use ids::SequentialIds;
 pub use object_store::MemoryStore;
+pub use projects::MemoryProjects;
+
+/// A poisoned lock means another test thread panicked; the data is still usable for a fake.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

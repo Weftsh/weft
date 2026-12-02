@@ -1,0 +1,30 @@
+//! Where projects are kept: Postgres in production, memory in tests.
+
+use std::future::Future;
+
+use weft_domain::{Project, ProjectSlug, TeamId};
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ProjectStoreError {
+    #[error("the team already has a project called {0}")]
+    NameTaken(ProjectSlug),
+    #[error("the project store is unavailable: {0}")]
+    Unavailable(String),
+}
+
+/// Projects, unique by name within a team.
+///
+/// - `create` refuses a second project with the same name in the same team, atomically: two creates racing
+///   for one name leave exactly one project.
+/// - `list` returns a team's projects sorted by name.
+pub trait ProjectStore: Send + Sync {
+    fn create(&self, project: Project) -> impl Future<Output = Result<(), ProjectStoreError>> + Send;
+
+    fn find(
+        &self,
+        team: &TeamId,
+        name: &ProjectSlug,
+    ) -> impl Future<Output = Result<Option<Project>, ProjectStoreError>> + Send;
+
+    fn list(&self, team: &TeamId) -> impl Future<Output = Result<Vec<Project>, ProjectStoreError>> + Send;
+}

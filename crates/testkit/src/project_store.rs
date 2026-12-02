@@ -1,0 +1,79 @@
+//! The `ProjectStore` contract: `weft_testkit::project_store_contract!((store, guard))`.
+
+use weft_domain::{Project, ProjectId, ProjectSlug, RepoRef, TeamId, Timestamp};
+use weft_ports::{ProjectStore, ProjectStoreError};
+
+pub fn project(id: &str, team: &str, name: &str) -> Project {
+    Project {
+        id: ProjectId::parse(id).unwrap(),
+        team: TeamId::parse(team).unwrap(),
+        name: ProjectSlug::parse(name).unwrap(),
+        repo: RepoRef::parse(&format!("acme/{name}")).unwrap(),
+        created_at: Timestamp::from_millis(1),
+    }
+}
+
+fn team(id: &str) -> TeamId {
+    TeamId::parse(id).unwrap()
+}
+
+fn slug(name: &str) -> ProjectSlug {
+    ProjectSlug::parse(name).unwrap()
+}
+
+pub async fn finds_a_project_it_created(store: &impl ProjectStore) {
+    let shop = project("prj_1", "team_a", "shop");
+    store.create(shop.clone()).await.unwrap();
+    assert_eq!(store.find(&team("team_a"), &slug("shop")).await.unwrap(), Some(shop));
+    assert_eq!(store.find(&team("team_a"), &slug("blog")).await.unwrap(), None);
+}
+
+pub async fn refuses_a_second_project_with_the_same_name_in_a_team(store: &impl ProjectStore) {
+    store.create(project("prj_1", "team_a", "shop")).await.unwrap();
+    let again = store.create(project("prj_2", "team_a", "shop")).await;
+    assert_eq!(again, Err(ProjectStoreError::NameTaken(slug("shop"))));
+    let kept = store.find(&team("team_a"), &slug("shop")).await.unwrap().unwrap();
+    assert_eq!(kept.id.as_str(), "prj_1");
+}
+
+pub async fn lets_two_teams_use_the_same_name(store: &impl ProjectStore) {
+    store.create(project("prj_1", "team_a", "shop")).await.unwrap();
+    store.create(project("prj_2", "team_b", "shop")).await.unwrap();
+    assert_eq!(store.list(&team("team_b")).await.unwrap().len(), 1);
+}
+
+pub async fn lists_only_the_teams_projects_sorted_by_name(store: &impl ProjectStore) {
+    for (id, team_id, name) in
+        [("prj_1", "team_a", "web"), ("prj_2", "team_b", "api"), ("prj_3", "team_a", "blog")]
+    {
+        store.create(project(id, team_id, name)).await.unwrap();
+    }
+    let names: Vec<String> =
+        store.list(&team("team_a")).await.unwrap().into_iter().map(|p| p.name.to_string()).collect();
+    assert_eq!(names, ["blog", "web"]);
+}
+
+#[macro_export]
+macro_rules! project_store_contract {
+    ($make:expr) => {
+        mod project_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::project_store_contract!(@cases $make;
+                finds_a_project_it_created,
+                refuses_a_second_project_with_the_same_name_in_a_team,
+                lets_two_teams_use_the_same_name,
+                lists_only_the_teams_projects_sorted_by_name
+            );
+        }
+    };
+    (@cases $make:expr; $($case:ident),+) => {
+        $(
+            #[test]
+            fn $case() {
+                let (store, _guard) = $make;
+                $crate::block_on($crate::project_store::$case(&store));
+            }
+        )+
+    };
+}

@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 pub mod object_store;
+pub mod project_store;
 mod run;
 
 pub use run::{TempDir, block_on};

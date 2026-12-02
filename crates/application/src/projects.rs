@@ -1,0 +1,139 @@
+//! Creating and reading projects.
+
+use weft_domain::{NameError, Project, ProjectId, ProjectSlug, RepoError, RepoRef, TeamId};
+use weft_ports::{Clock, Ids, ProjectStore, ProjectStoreError};
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ProjectError {
+    #[error("{0}")]
+    InvalidName(#[from] NameError),
+    #[error("{0}")]
+    InvalidRepo(#[from] RepoError),
+    #[error("the team already has a project called {0}: pick another name")]
+    NameTaken(ProjectSlug),
+    #[error("no project called {0}")]
+    NotFound(String),
+    #[error("projects are unavailable right now: {0}")]
+    Unavailable(String),
+}
+
+impl From<ProjectStoreError> for ProjectError {
+    fn from(error: ProjectStoreError) -> Self {
+        match error {
+            ProjectStoreError::NameTaken(name) => Self::NameTaken(name),
+            ProjectStoreError::Unavailable(detail) => Self::Unavailable(detail),
+        }
+    }
+}
+
+/// What it takes to start a project: a name and the repository it deploys.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewProject {
+    pub name: String,
+    pub repo: String,
+}
+
+/// The ports project use cases need.
+#[derive(Debug)]
+pub struct Projects<'a, S, I, C> {
+    pub store: &'a S,
+    pub ids: &'a I,
+    pub clock: &'a C,
+}
+
+impl<S: ProjectStore, I: Ids, C: Clock> Projects<'_, S, I, C> {
+    pub async fn create(&self, team: &TeamId, new: &NewProject) -> Result<Project, ProjectError> {
+        let name = ProjectSlug::parse(new.name.trim())?;
+        let repo = RepoRef::parse(&new.repo)?;
+        let id =
+            ProjectId::parse(&self.ids.next("prj")).map_err(|e| ProjectError::Unavailable(e.to_string()))?;
+        let project = Project { id, team: team.clone(), name, repo, created_at: self.clock.now() };
+        self.store.create(project.clone()).await?;
+        Ok(project)
+    }
+
+    pub async fn get(&self, team: &TeamId, name: &str) -> Result<Project, ProjectError> {
+        let slug = ProjectSlug::parse(name).map_err(|_| ProjectError::NotFound(name.to_owned()))?;
+        self.store.find(team, &slug).await?.ok_or_else(|| ProjectError::NotFound(name.to_owned()))
+    }
+
+    pub async fn list(&self, team: &TeamId) -> Result<Vec<Project>, ProjectError> {
+        Ok(self.store.list(team).await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use weft_adapter_fakes::{ManualClock, MemoryProjects, SequentialIds};
+    use weft_testkit::block_on;
+
+    use super::*;
+
+    struct World {
+        store: MemoryProjects,
+        ids: SequentialIds,
+        clock: ManualClock,
+    }
+
+    impl World {
+        fn new() -> Self {
+            Self {
+                store: MemoryProjects::default(),
+                ids: SequentialIds::default(),
+                clock: ManualClock::at(7),
+            }
+        }
+
+        fn projects(&self) -> Projects<'_, MemoryProjects, SequentialIds, ManualClock> {
+            Projects { store: &self.store, ids: &self.ids, clock: &self.clock }
+        }
+    }
+
+    fn team() -> TeamId {
+        TeamId::parse("team_a").unwrap()
+    }
+
+    fn new(name: &str, repo: &str) -> NewProject {
+        NewProject { name: name.to_owned(), repo: repo.to_owned() }
+    }
+
+    #[test]
+    fn creates_a_project_from_a_name_and_a_repository() {
+        let world = World::new();
+        let project = block_on(world.projects().create(&team(), &new("shop", "Acme/Shop"))).unwrap();
+        assert_eq!(project.id.as_str(), "prj_1");
+        assert_eq!(project.repo.to_string(), "acme/shop");
+        assert_eq!(project.created_at.as_millis(), 7);
+        assert_eq!(block_on(world.projects().get(&team(), "shop")), Ok(project));
+    }
+
+    #[test]
+    fn refuses_a_name_the_team_already_uses() {
+        let world = World::new();
+        block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();
+        let again = block_on(world.projects().create(&team(), &new("shop", "acme/other")));
+        assert_eq!(again, Err(ProjectError::NameTaken(ProjectSlug::parse("shop").unwrap())));
+    }
+
+    #[test]
+    fn explains_a_bad_name_or_repository() {
+        let world = World::new();
+        let bad_name = block_on(world.projects().create(&team(), &new("My Shop", "acme/shop")));
+        assert_eq!(bad_name, Err(ProjectError::InvalidName(NameError::InvalidCharacter)));
+        let bad_repo = block_on(world.projects().create(&team(), &new("shop", "shop")));
+        assert_eq!(bad_repo, Err(ProjectError::InvalidRepo(RepoError::Shape)));
+    }
+
+    #[test]
+    fn says_when_a_project_does_not_exist() {
+        let world = World::new();
+        assert_eq!(
+            block_on(world.projects().get(&team(), "nope")),
+            Err(ProjectError::NotFound("nope".to_owned()))
+        );
+        assert_eq!(
+            block_on(world.projects().get(&team(), "Not A Slug")),
+            Err(ProjectError::NotFound("Not A Slug".to_owned()))
+        );
+    }
+}
