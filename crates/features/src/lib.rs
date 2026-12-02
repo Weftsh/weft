@@ -1,0 +1,50 @@
+//! Runs every scenario in `specs/features` that is not tagged `@pending`, as one test that nextest runs with
+//! the rest (`cargo nextest run -p weft-features`; add `--no-capture` to watch the steps). A step with no
+//! definition fails the run, so a scenario cannot pass by being skipped.
+//!
+//! Everything here is test code, so it compiles only under `cfg(test)`.
+// A broken promise must fail loudly, like a failing assertion. Cucumber hands each step its captures as
+// owned Strings, so `needless_pass_by_value` cannot apply to step functions.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing,
+        clippy::needless_pass_by_value
+    )
+)]
+
+#[cfg(test)]
+mod steps;
+#[cfg(test)]
+mod world;
+
+#[cfg(test)]
+mod run {
+    use cucumber::World as _;
+    use cucumber::writer::Stats as _;
+
+    use crate::world::Weft;
+
+    #[test]
+    fn every_user_promise_in_specs_features_holds() {
+        let features = concat!(env!("CARGO_MANIFEST_DIR"), "/../../specs/features");
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let summary =
+            runtime.block_on(Weft::cucumber().with_default_cli().fail_on_skipped().filter_run(
+                features,
+                |feature, _rule, scenario| {
+                    !feature.tags.iter().chain(&scenario.tags).any(|tag| tag == "pending")
+                },
+            ));
+        assert!(
+            !summary.execution_has_failed(),
+            "{} step(s) failed, {} parsing error(s), {} hook error(s): see the steps marked ✘ above",
+            summary.failed_steps(),
+            summary.parsing_errors(),
+            summary.hook_errors()
+        );
+    }
+}

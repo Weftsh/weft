@@ -103,8 +103,7 @@ fn runs_the_features_when_a_scenario_changes() {
     packages.push(package("weft-features", "crates/features", &[("weft-application", DepKind::Normal)]));
     let plan = plan_for(&files(&["specs/features/projects.feature"]), &packages);
     assert_eq!(plan.rust, crates(&["weft-features"]));
-    assert!(plan.features());
-    let plan = plan_for(&files(&["crates/domain/src/lib.rs"]), &packages);
-    assert!(plan.features(), "a domain change reaches the features through their dependencies");
-    assert!(!plan_for(&files(&["docs/x.md"]), &packages).features());
+    let plan = plan_for(&files(&["crates/ports/src/lib.rs"]), &packages);
+    let Scope::Packages(names) = plan.rust else { panic!("not a scoped plan") };
+    assert!(names.contains("weft-features"), "a change reaches the features through their dependencies");
 }

@@ -18,7 +18,7 @@ cargo xtask pre-commit     # formatting, static checks, clippy: what the git hoo
 cargo xtask map --write    # rewrite the crate map below from Cargo.toml descriptions and architecture.json
 cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11+)
 cargo nextest run -p weft-domain    # one crate's tests
-cargo run -p weft-features          # the Cucumber features in specs/features
+cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
 git config core.hooksPath .githooks # once per clone: runs `cargo xtask pre-commit` before each commit
 WEFT_TOKEN=$(openssl rand -hex 32) cargo run -p weft-control-plane   # the API on 127.0.0.1:4700
 cargo run -p weft-cli -- projects list         # the CLI against it (needs the same WEFT_TOKEN)
@@ -71,6 +71,10 @@ down gets paid for again.
 - `serde_json::Map` iterates keys in sorted order (the `preserve_order` feature is off), so never rely on the
   order of keys in a JSON object. In `vercel.json`, order only matters inside arrays, and redirects and
   rewrites are separate lists in `DeploySpec` for that reason.
+- nextest cannot run a `harness = false` test binary (it lists tests through libtest's protocol), and a
+  separate `cargo run` of a Cucumber binary rebuilds in another profile. Run Cucumber inside one ordinary
+  `#[test]` with `.with_default_cli()` (so it ignores the test harness's arguments) and assert on
+  `writer::Stats::execution_has_failed()`: see `crates/features/src/lib.rs`.
 - The cloud sandbox's GitHub proxy refuses repository settings (default branch, Actions settings). Ask the
   maintainer to change them.
 
@@ -89,7 +93,7 @@ down gets paid for again.
 | `crates/application` (`weft-application`) | application | Use cases over the domain and ports: projects, which deploy configuration wins, checking storage credentials | `weft-domain`, `weft-ports` |
 | `crates/contracts` (`weft-contracts`) | contracts | The one contract: every operation the platform offers and the types on the wire, which the API, CLI and MCP are checked against | `weft-domain` |
 | `crates/domain` (`weft-domain`) | domain | Entities and rules with no I/O: names and hostnames, ids, the app lifecycle table, the production alias, placement, preview access and routing, bucket keys | nothing |
-| `crates/features` (`weft-features`) | features | Runs the user promises in specs/features (Cucumber) against the real control plane, CLI and use cases, with fakes for the outside world | `weft-adapter-config-procfile`, `weft-adapter-config-vercel`, `weft-adapter-fakes`, `weft-application`, `weft-cli`, `weft-contracts`, `weft-control-plane`, `weft-domain`, `weft-ports` |
+| `crates/features` (`weft-features`) | features | Runs the user promises in specs/features (Cucumber, as one test) against the real control plane, CLI and use cases, with fakes for the outside world | nothing |
 | `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, ConfigSource, Ids, ObjectStore, ProjectStore, RepoFiles, and one per capability as it arrives | `weft-domain` |
 | `crates/testkit` (`weft-testkit`) | testkit | Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on and temporary directories | `weft-domain`, `weft-ports` |
 | `xtask` (`xtask`) | tool | The gate runner: formatting, lints, architecture, file sizes, the crate map, tests, licences and TLA+ specs, the same locally and in CI | nothing |
@@ -214,7 +218,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Architecture, file sizes, crate map, secret scan (`cargo xtask check`) | Yes | Yes |
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |
 | Unit, property, contract (fakes), conformance tests (nextest) | | Affected crates |
-| Cucumber features in `specs/features` (`cargo run -p weft-features`) | | When a scenario or anything the runner uses changed |
+| Cucumber features in `specs/features` (one nextest test in `weft-features`) | | When a scenario or anything the runner uses changed |
 | cargo-deny: licences, advisories, bans, sources | | When a manifest changed |
 | TLA+ model check, including every `must-fail` config breaking | | When a spec changed |
 

@@ -43,11 +43,6 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     step("static checks", || static_checks(root))?;
     step("clippy", || clippy(root, &plan.rust))?;
     step("tests", || tests(root, &plan.rust, mode))?;
-    if plan.features() {
-        step("features (Cucumber)", || {
-            run(root, &cargo(), &["run", "--locked", "-q", "-p", affected::FEATURES])
-        })?;
-    }
     if plan.deny {
         step("licences, advisories, bans", || deny(root, mode))?;
     }
@@ -68,12 +63,7 @@ fn describe(changed: Option<&[String]>, plan: &Plan) {
                 Scope::Packages(names) => names.iter().cloned().collect::<Vec<_>>().join(", "),
             };
             println!("plan: {} changed file(s); clippy and tests on {rust}", files.len());
-            println!(
-                "      features: {}; cargo-deny: {}; TLA+: {}",
-                ran(plan.features()),
-                ran(plan.deny),
-                ran(plan.specs)
-            );
+            println!("      cargo-deny: {}; TLA+: {}", ran(plan.deny), ran(plan.specs));
         }
     }
 }

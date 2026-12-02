@@ -34,18 +34,7 @@ pub(crate) struct Plan {
 
 impl Plan {
     pub(crate) const EVERYTHING: Self = Self { rust: Scope::Everything, specs: true, deny: true };
-
-    /// Whether the Cucumber features run: whenever their runner, or anything it depends on, is affected.
-    pub(crate) fn features(&self) -> bool {
-        match &self.rust {
-            Scope::Everything => true,
-            Scope::Packages(names) => names.contains(FEATURES),
-        }
-    }
 }
-
-/// The crate that runs `specs/features`.
-pub(crate) const FEATURES: &str = "weft-features";
 
 /// The files that differ between `base` and the working tree (committed or not, new files included), or
 /// `None` if `base` is not a commit this clone has.

@@ -1,19 +1,16 @@
 [package]
 name = "weft-features"
-description = "Runs the user promises in specs/features (Cucumber) against the real control plane, CLI and use cases, with fakes for the outside world"
+description = "Runs the user promises in specs/features (Cucumber, as one test) against the real control plane, CLI and use cases, with fakes for the outside world"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true
 publish = false
 
-[[bin]]
-name = "weft-features"
-path = "src/main.rs"
-test = false
+[lib]
 doctest = false
 
-[dependencies]
+[dev-dependencies]
 axum.workspace = true
 clap.workspace = true
 cucumber = "0.23"
