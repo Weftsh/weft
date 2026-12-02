@@ -16,6 +16,7 @@ pub mod lifecycle;
 pub mod names;
 pub mod never_served;
 pub mod placement;
+pub mod preset;
 pub mod project;
 pub mod revision;
 pub mod rollout;
@@ -50,6 +51,7 @@ pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling
 pub use names::{BranchLabel, NameError, ProjectSlug};
 pub use never_served::never_served;
 pub use placement::{Need, NoPlacement, ServerCapacity, ServerLabel, place};
+pub use preset::Preset;
 pub use project::{Project, RepoError, RepoRef};
 pub use revision::{Revision, StatusChangeRefused};
 pub use rollout::{Health, Rollout, RolloutError, Stage, cohort};

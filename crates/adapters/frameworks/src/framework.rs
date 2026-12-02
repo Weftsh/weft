@@ -1,0 +1,214 @@
+//! The frameworks Weft has presets for: how each is recognised, built and served, as Vercel's presets do.
+
+use weft_ports::RepoFiles;
+
+use crate::manager::Manager;
+use crate::package::Package;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Framework {
+    NextJs,
+    Nuxt,
+    Remix,
+    ReactRouter,
+    SvelteKit,
+    Astro,
+    Gatsby,
+    CreateReactApp,
+    Vite,
+    /// A Node or Bun HTTP server with a `start` script (Express, Hono, Fastify).
+    Node,
+    /// No framework: the build script, if any, and the files.
+    Other,
+}
+
+/// How a build is served.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Serve {
+    /// Files from this directory of the build.
+    Files(String),
+    /// An app started with this command.
+    App(String),
+    /// The checkout as it is.
+    Checkout,
+}
+
+/// Something detection found that will not work on Weft, with what to change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Problem {
+    pub(crate) file: &'static str,
+    pub(crate) key: &'static str,
+    pub(crate) message: &'static str,
+}
+
+/// What it takes to build and serve one framework.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Plan {
+    /// The framework's own build command, for a `package.json` with no `build` script.
+    pub(crate) build: Option<String>,
+    pub(crate) serve: Serve,
+    pub(crate) problems: Vec<Problem>,
+}
+
+impl Framework {
+    /// The id `vercel.json`'s `framework` key uses.
+    pub(crate) const fn id(self) -> &'static str {
+        match self {
+            Self::NextJs => "nextjs",
+            Self::Nuxt => "nuxtjs",
+            Self::Remix => "remix",
+            Self::ReactRouter => "react-router",
+            Self::SvelteKit => "sveltekit",
+            Self::Astro => "astro",
+            Self::Gatsby => "gatsby",
+            Self::CreateReactApp => "create-react-app",
+            Self::Vite => "vite",
+            Self::Node => "node",
+            Self::Other => "other",
+        }
+    }
+
+    /// The framework `vercel.json` names, by Vercel's ids (`sveltekit-1` is SvelteKit's).
+    pub(crate) fn from_id(id: &str) -> Option<Self> {
+        const ALL: [Framework; 11] = [
+            Framework::NextJs,
+            Framework::Nuxt,
+            Framework::Remix,
+            Framework::ReactRouter,
+            Framework::SvelteKit,
+            Framework::Astro,
+            Framework::Gatsby,
+            Framework::CreateReactApp,
+            Framework::Vite,
+            Framework::Node,
+            Framework::Other,
+        ];
+        if id == "sveltekit-1" {
+            return Some(Self::SvelteKit);
+        }
+        ALL.into_iter().find(|framework| framework.id() == id)
+    }
+
+    /// What `package.json` says, most specific first: Remix and React Router run on Vite, and an app with
+    /// a framework often has a `start` script too.
+    pub(crate) fn detect(package: &Package) -> Self {
+        let by_dependency = [
+            ("next", Self::NextJs),
+            ("nuxt", Self::Nuxt),
+            ("@remix-run/dev", Self::Remix),
+            ("@react-router/dev", Self::ReactRouter),
+            ("@sveltejs/kit", Self::SvelteKit),
+            ("astro", Self::Astro),
+            ("gatsby", Self::Gatsby),
+            ("react-scripts", Self::CreateReactApp),
+        ];
+        if let Some((_, framework)) = by_dependency.iter().find(|(name, _)| package.depends_on(name)) {
+            return *framework;
+        }
+        if package.depends_on_any("@sveltejs/adapter-") {
+            Self::SvelteKit
+        } else if package.depends_on("vite") {
+            Self::Vite
+        } else if package.has_script("start") {
+            Self::Node
+        } else {
+            Self::Other
+        }
+    }
+
+    /// How to build and serve this framework in this repository.
+    pub(crate) fn plan(self, package: &Package, manager: Manager, files: &dyn RepoFiles) -> Plan {
+        let start = |fallback: &str| {
+            Serve::App(if package.has_script("start") {
+                manager.run("start")
+            } else {
+                manager.exec(fallback)
+            })
+        };
+        let files_in = |dir: &str| Serve::Files(dir.to_owned());
+        let mut problems = Vec::new();
+        let (build, serve) = match self {
+            Self::NextJs => {
+                let exported = config_says(files, "next.config", &["output: 'export'", "output: \"export\""]);
+                ("next build", if exported { files_in("out") } else { start("next start") })
+            }
+            Self::Nuxt => ("nuxt build", Serve::App("node .output/server/index.mjs".to_owned())),
+            Self::Remix => ("remix vite:build", start("remix-serve ./build/server/index.js")),
+            Self::ReactRouter => {
+                let spa = config_says(files, "react-router.config", &["ssr: false"]);
+                let serve = if spa {
+                    files_in("build/client")
+                } else {
+                    start("react-router-serve ./build/server/index.js")
+                };
+                ("react-router build", serve)
+            }
+            Self::SvelteKit => ("vite build", sveltekit(package, files, &mut problems)),
+            Self::Astro => {
+                if package.depends_on("@astrojs/vercel") {
+                    problems.push(Problem {
+                        file: "package.json",
+                        key: "@astrojs/vercel",
+                        message: "builds for Vercel's Build Output API, which Weft does not deploy from yet: \
+                                  use @astrojs/node for pages rendered on request, or no adapter for a static site",
+                    });
+                }
+                let serve = if package.depends_on("@astrojs/node") {
+                    Serve::App("node ./dist/server/entry.mjs".to_owned())
+                } else {
+                    files_in("dist")
+                };
+                ("astro build", serve)
+            }
+            Self::Gatsby => ("gatsby build", files_in("public")),
+            Self::CreateReactApp => ("react-scripts build", files_in("build")),
+            Self::Vite => ("vite build", files_in("dist")),
+            Self::Node => return Plan { build: None, serve: Serve::App(manager.run("start")), problems },
+            Self::Other => {
+                let serve = if files.exists("public") { files_in("public") } else { Serve::Checkout };
+                return Plan { build: None, serve, problems };
+            }
+        };
+        Plan { build: Some(manager.exec(build)), serve, problems }
+    }
+}
+
+/// SvelteKit is served the way its adapter builds it: `adapter-node` as an app (`node build`),
+/// `adapter-static` as files in `build`. Any other adapter is named, with what to use instead.
+fn sveltekit(package: &Package, files: &dyn RepoFiles, problems: &mut Vec<Problem>) -> Serve {
+    let uses = |adapter: &str| {
+        config_says(files, "svelte.config", &[adapter])
+            || (!files.exists("svelte.config.js") && package.depends_on(adapter))
+    };
+    if uses("@sveltejs/adapter-static") {
+        return Serve::Files("build".to_owned());
+    }
+    if !uses("@sveltejs/adapter-node") {
+        let (key, message) = if uses("@sveltejs/adapter-vercel") {
+            (
+                "@sveltejs/adapter-vercel",
+                "builds for Vercel's Build Output API, which Weft does not deploy from yet: use \
+                 @sveltejs/adapter-node for an app, or @sveltejs/adapter-static for files",
+            )
+        } else {
+            (
+                "@sveltejs/adapter-auto",
+                "picks an adapter only on hosts it knows, and Weft is not one yet: use \
+                 @sveltejs/adapter-node for an app, or @sveltejs/adapter-static for files",
+            )
+        };
+        problems.push(Problem { file: "svelte.config.js", key, message });
+    }
+    Serve::App("node build".to_owned())
+}
+
+/// Whether the framework's config file (`next.config.js`, `.mjs`, `.ts` or `.cjs`) contains any of
+/// `needles`. Read as text: the file is code, and is never run to find out.
+fn config_says(files: &dyn RepoFiles, stem: &str, needles: &[&str]) -> bool {
+    ["js", "mjs", "ts", "cjs", "mts"].iter().any(|extension| {
+        files
+            .read(&format!("{stem}.{extension}"))
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .is_some_and(|text| needles.iter().any(|needle| text.contains(needle)))
+    })
+}

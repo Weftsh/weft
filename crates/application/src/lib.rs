@@ -16,7 +16,7 @@ pub mod storage_check;
 
 pub use builds::{BuildError, BuildPolicy, Builds};
 pub use bypass::{Bypass, BypassError};
-pub use deploy_config::resolve_config;
+pub use deploy_config::{resolve_config, resolve_deploy};
 pub use deployments::{DeployError, DeploymentList, Deployments};
 pub use domains::{Domains, DomainsError};
 pub use env_vars::{EnvListing, EnvVarError, EnvVars};

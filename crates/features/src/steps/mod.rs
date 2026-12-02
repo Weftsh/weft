@@ -9,6 +9,7 @@ mod config;
 mod deployments;
 mod domains;
 mod env;
+mod frameworks;
 mod logs;
 pub(crate) mod projects;
 mod push;

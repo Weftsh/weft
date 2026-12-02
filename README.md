@@ -45,7 +45,7 @@ cargo run -p weft-control-plane &                                  # the API on 
 WEFT_DATA_DIR=/tmp/weft cargo run -p weft-router &                 # serves builds on 127.0.0.1:8080
 WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_laptop WEFT_DATA_DIR=/tmp/weft \
   cargo run -p weft-agent &                                        # claims builds, clones, runs them
-cargo run -p weft-cli -- projects create hello --repo <owner>/<a public repo with a vercel.json>
+cargo run -p weft-cli -- projects create hello --repo <owner>/<a public repo>
 cargo run -p weft-cli -- deploy hello
 curl -H "Host: hello.weft.localhost" http://127.0.0.1:8080/        # the build, with its own redirects and headers
 ```
@@ -74,6 +74,12 @@ once; send it in the `x-weft-protection-bypass` header.
 
 What every process prints is in one stream, with variables' values redacted (decision 0008):
 `cargo run -p weft-cli -- logs hello --follow`, or the `get_logs` MCP tool.
+
+A repository needs no deploy config. Weft reads `package.json` and the lockfile, picks the package manager
+(npm, pnpm, Yarn or Bun) and the framework (Next.js, Astro, SvelteKit, React Router, Nuxt, Remix, Vite, Gatsby,
+Create React App, or a Node server with a `start` script), then installs, builds and serves it with that
+framework's preset, as Vercel does. A `vercel.json` or Procfile that leaves build settings out gets them from
+the same preset; what it sets always wins (decision 0011).
 
 A repository whose Procfile has a `web:` line is an app: the agent starts it with a `PORT` once it is built,
 the deploy goes live only when it listens there, and the router passes it every request its files do not

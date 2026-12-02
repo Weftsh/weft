@@ -1,0 +1,98 @@
+//! `frameworks.feature`: framework detection, read through the real detector, and repositories with no
+//! deploy config built by the real agent. These run `npm` and `node`, which every machine the gates run on
+//! has (the marketing site's gate needs them too).
+
+use cucumber::gherkin::Step;
+use cucumber::{given, then};
+use weft_domain::ConfigKind;
+
+use crate::world::Weft;
+
+fn docstring(step: &Step) -> String {
+    step.docstring.clone().expect("this step needs a \"\"\" block").trim().to_owned()
+}
+
+#[given(regex = r"^(?:a repository whose|its) package\.json is$")]
+fn its_package_json_is(world: &mut Weft, step: &Step) {
+    world.files.push(("package.json".to_owned(), docstring(step)));
+}
+
+#[given("a repository whose Procfile is")]
+fn a_repository_whose_procfile_is(world: &mut Weft, step: &Step) {
+    world.files.push(("Procfile".to_owned(), docstring(step)));
+}
+
+#[given(expr = "it has the file {string}")]
+fn it_has_the_file(world: &mut Weft, path: String) {
+    world.files.push((path, String::new()));
+}
+
+#[then("the configuration comes from framework detection")]
+fn it_comes_from_detection(world: &mut Weft) {
+    assert_eq!(world.spec().source, ConfigKind::Detected);
+}
+
+#[then("the configuration comes from the Procfile")]
+fn it_comes_from_the_procfile(world: &mut Weft) {
+    assert_eq!(world.spec().source, ConfigKind::Procfile);
+}
+
+#[then(expr = "the framework is {string}")]
+fn the_framework_is(world: &mut Weft, framework: String) {
+    assert_eq!(world.spec().build.framework.as_deref(), Some(framework.as_str()));
+}
+
+#[then(expr = "the install command is {string}")]
+fn the_install_command_is(world: &mut Weft, command: String) {
+    assert_eq!(world.spec().build.install_command.as_deref(), Some(command.as_str()));
+}
+
+#[then(expr = "the app starts with {string}")]
+fn the_app_starts_with(world: &mut Weft, command: String) {
+    assert_eq!(world.spec().web().map(|s| s.command.as_str()), Some(command.as_str()), "{:?}", world.spec());
+    assert_eq!(world.spec().build.output_directory, None);
+}
+
+#[then(expr = "the files are served from {string}")]
+fn the_files_are_served_from(world: &mut Weft, directory: String) {
+    assert_eq!(world.spec().build.output_directory.as_deref(), Some(directory.as_str()));
+    assert_eq!(world.spec().web(), None);
+}
+
+/// A Node HTTP server on `$PORT` that answers every GET with `<greeting> at <path>`.
+fn node_server(greeting: &str) -> String {
+    format!(
+        r#"require("http")
+  .createServer((req, res) => res.end("{greeting} at " + req.url))
+  .listen(Number(process.env.PORT), "127.0.0.1");
+"#
+    )
+}
+
+#[given(regex = r#"^the repository (\S+) is a Node server with no deploy config that answers "([^"]+)"$"#)]
+fn a_node_server(world: &mut Weft, repo: String, greeting: String) {
+    let package = r#"{ "name": "shop", "private": true, "scripts": { "start": "node server.js" } }"#;
+    let files = vec![
+        ("package.json".to_owned(), package.to_owned()),
+        ("server.js".to_owned(), node_server(&greeting)),
+    ];
+    world.repository = Some((repo, files));
+}
+
+#[given(regex = r"^the repository (\S+) is an Astro site whose vercel\.json sets only its install command$")]
+fn an_astro_site(world: &mut Weft, repo: String) {
+    // Installing Astro would need the network, so the install is a no-op and the build script stands in for
+    // `astro build`: what is under test is that the preset runs the script and serves `dist`.
+    let build = "mkdir -p dist && echo '<h1>Built by the Astro preset</h1>' > dist/index.html";
+    let package = serde_json::json!({
+        "name": "shop",
+        "private": true,
+        "scripts": { "build": build },
+        "devDependencies": { "astro": "5.0.0" }
+    });
+    let files = vec![
+        ("vercel.json".to_owned(), r#"{ "installCommand": "true" }"#.to_owned()),
+        ("package.json".to_owned(), package.to_string()),
+    ];
+    world.repository = Some((repo, files));
+}

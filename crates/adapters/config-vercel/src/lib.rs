@@ -45,7 +45,8 @@ fn apply(spec: &mut DeploySpec, key: &str, value: &Value) -> Result<(), ConfigEr
         "installCommand" => build.install_command = string(key, value)?,
         "outputDirectory" => build.output_directory = string(key, value)?,
         "devCommand" => build.dev_command = string(key, value)?,
-        "framework" => build.framework = string(key, value)?,
+        // `null` is Vercel's "Other": no framework preset.
+        "framework" => build.framework = Some(string(key, value)?.unwrap_or_else(|| "other".to_owned())),
         "rewrites" => spec.rewrites = routes::rewrites(value)?,
         "redirects" => spec.redirects = routes::redirects(value)?,
         "headers" => spec.headers = routes::headers(value)?,

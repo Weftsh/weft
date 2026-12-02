@@ -2717,6 +2717,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-adapter-frameworks"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "weft-adapter-fakes",
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-adapter-fs"
 version = "0.0.0"
 dependencies = [
@@ -2775,6 +2786,7 @@ dependencies = [
  "weft-adapter-config-procfile",
  "weft-adapter-config-vercel",
  "weft-adapter-fakes",
+ "weft-adapter-frameworks",
  "weft-adapter-fs",
  "weft-adapter-git",
  "weft-adapter-process",
@@ -2795,6 +2807,7 @@ dependencies = [
  "weft-adapter-config-procfile",
  "weft-adapter-config-vercel",
  "weft-adapter-fakes",
+ "weft-adapter-frameworks",
  "weft-domain",
  "weft-ports",
  "weft-testkit",
@@ -2869,6 +2882,7 @@ dependencies = [
  "weft-adapter-config-vercel",
  "weft-adapter-crypto",
  "weft-adapter-fakes",
+ "weft-adapter-frameworks",
  "weft-adapter-process",
  "weft-agent",
  "weft-application",

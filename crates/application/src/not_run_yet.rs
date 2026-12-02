@@ -16,12 +16,6 @@ pub fn note_what_is_not_run_yet(spec: &mut DeploySpec) {
     if spec.images.is_some() {
         notes.push(("images", "read, but not offered yet: images are served as they are"));
     }
-    if spec.build.framework.is_some() {
-        notes.push((
-            "framework",
-            "read, but its presets are not applied yet: buildCommand and outputDirectory are",
-        ));
-    }
     if spec.branches.ignore_command.is_some() {
         notes.push(("ignoreCommand", "read, but not run yet: every deploy builds"));
     }
@@ -43,19 +37,11 @@ mod tests {
     fn warns_for_each_part_read_but_not_run() {
         let mut spec = DeploySpec::empty(ConfigKind::Vercel);
         spec.crons.push(Cron { path: "/api/nightly".to_owned(), schedule: "0 3 * * *".to_owned() });
-        spec.build.framework = Some("nextjs".to_owned());
         spec.branches.deployments_enabled = false;
         note_what_is_not_run_yet(&mut spec);
         let keys: Vec<(&str, &str)> =
             spec.warnings.iter().map(|w| (w.file.as_str(), w.key.as_str())).collect();
-        assert_eq!(
-            keys,
-            [
-                ("vercel.json", "crons"),
-                ("vercel.json", "framework"),
-                ("vercel.json", "git.deploymentEnabled")
-            ]
-        );
+        assert_eq!(keys, [("vercel.json", "crons"), ("vercel.json", "git.deploymentEnabled")]);
     }
 
     #[test]

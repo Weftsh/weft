@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use weft_adapter_config_procfile::Procfile;
 use weft_adapter_config_vercel::VercelJson;
+use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
 use weft_adapter_git::GitSource;
 use weft_adapter_process::{ProcessRuntime, ShellRunner};
@@ -190,8 +191,13 @@ impl Agent {
         let workdir = builds.join(revision);
         fresh(&workdir).map_err(|e| format!("cannot prepare {}: {e}", workdir.display()))?;
         let open = |dir: &Path| -> Box<dyn RepoFiles> { Box::new(FsRepo::new(dir)) };
-        let tools =
-            BuildTools { source: &*self.source, runner: &*self.runner, open: &open, configs: &CONFIGS };
+        let tools = BuildTools {
+            source: &*self.source,
+            runner: &*self.runner,
+            open: &open,
+            configs: &CONFIGS,
+            detector: &PackageJson,
+        };
         let request = BuildRequest {
             repo: &repo,
             branch,

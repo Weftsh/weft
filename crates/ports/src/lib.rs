@@ -24,7 +24,7 @@ pub mod source;
 pub use bypass::{BypassStore, BypassStoreError};
 pub use clock::Clock;
 pub use commands::{CommandError, CommandOutcome, CommandRunner, CommandSpec};
-pub use config::{ConfigError, ConfigSource, RepoFiles};
+pub use config::{ConfigError, ConfigSource, FrameworkDetector, RepoFiles};
 pub use deployments::{DeploymentStore, DeploymentStoreError};
 pub use domains::{DomainStore, DomainStoreError};
 pub use env::{EnvStore, EnvStoreError, StoredEnv};

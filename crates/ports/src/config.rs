@@ -1,6 +1,6 @@
 //! Reading a repository's deploy configuration, whatever host it was written for.
 
-use weft_domain::{ConfigKind, DeploySpec};
+use weft_domain::{ConfigKind, DeploySpec, Preset};
 
 /// Files of one checked-out commit. Paths are relative to the repository root, with `/`.
 pub trait RepoFiles {
@@ -27,4 +27,16 @@ pub trait ConfigSource {
     fn kind(&self) -> ConfigKind;
 
     fn load(&self, files: &dyn RepoFiles) -> Result<Option<DeploySpec>, ConfigError>;
+}
+
+/// Framework detection: what a repository's `package.json`, lockfile and framework config say about how
+/// to install, build and serve it (the last step of the config precedence).
+///
+/// - `detect` returns `Ok(None)` when the repository has no `package.json`: nothing to detect.
+/// - `named` is the framework the deploy's own configuration names (`vercel.json`'s `framework`, `other`
+///   for none): its preset is used, whatever the dependencies suggest.
+/// - What will not work here (a framework set up for another host) is a warning that says what to change.
+/// - A `package.json` that is not JSON is an error that names it.
+pub trait FrameworkDetector {
+    fn detect(&self, files: &dyn RepoFiles, named: Option<&str>) -> Result<Option<Preset>, ConfigError>;
 }

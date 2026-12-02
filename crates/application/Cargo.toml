@@ -18,6 +18,7 @@ weft-ports.workspace = true
 [dev-dependencies]
 weft-adapter-config-procfile.workspace = true
 weft-adapter-config-vercel.workspace = true
+weft-adapter-frameworks.workspace = true
 weft-adapter-fakes.workspace = true
 weft-testkit.workspace = true
 proptest.workspace = true

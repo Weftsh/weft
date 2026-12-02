@@ -1,0 +1,71 @@
+//! Framework detection over `package.json` and the lockfile, the last step of the config precedence
+//! (PRD, "Vercel config compatibility"): the package manager from Corepack's `packageManager` or the
+//! lockfile, the framework from the dependencies (or the one the deploy's configuration names), and that
+//! framework's preset, as Vercel's are: install with the package manager, build with the `build` script or
+//! the framework's own command, then serve its output directory or start its server.
+//!
+//! Framework config files are read as text, never run.
+
+mod framework;
+mod manager;
+mod package;
+
+use weft_domain::{BuildSettings, ConfigKind, ConfigWarning, Preset, Service, ServiceKind};
+use weft_ports::{ConfigError, FrameworkDetector, RepoFiles};
+
+use crate::framework::{Framework, Serve};
+use crate::manager::Manager;
+use crate::package::Package;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PackageJson;
+
+impl FrameworkDetector for PackageJson {
+    fn detect(&self, files: &dyn RepoFiles, named: Option<&str>) -> Result<Option<Preset>, ConfigError> {
+        let Some(bytes) = files.read(package::FILE) else { return Ok(None) };
+        let package = Package::parse(&bytes)?;
+        let manager = Manager::detect(package.manager.as_deref(), files);
+        let mut warnings = Vec::new();
+        let detected = Framework::detect(&package);
+        let framework = match named {
+            None => detected,
+            Some(id) => Framework::from_id(id).unwrap_or_else(|| {
+                warnings.push(warning(
+                    ConfigKind::Detected.file(),
+                    "framework",
+                    &format!(
+                        "`{id}` is not a framework Weft has a preset for, so package.json decides: {}",
+                        detected.id()
+                    ),
+                ));
+                detected
+            }),
+        };
+        let plan = framework.plan(&package, manager, files);
+        warnings.extend(plan.problems.iter().map(|p| warning(p.file, p.key, p.message)));
+        let build_command = if package.has_script("build") { Some(manager.run("build")) } else { plan.build };
+        let mut build = BuildSettings {
+            install_command: Some(manager.install()),
+            build_command,
+            dev_command: package.has_script("dev").then(|| manager.run("dev")),
+            framework: Some(framework.id().to_owned()),
+            ..BuildSettings::default()
+        };
+        let mut services = Vec::new();
+        match plan.serve {
+            Serve::Files(dir) => build.output_directory = Some(dir),
+            Serve::App(command) => {
+                services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
+            }
+            Serve::Checkout => {}
+        }
+        Ok(Some(Preset { build, services, warnings }))
+    }
+}
+
+fn warning(file: &str, key: &str, message: &str) -> ConfigWarning {
+    ConfigWarning { file: file.to_owned(), key: key.to_owned(), message: message.to_owned() }
+}
+
+#[cfg(test)]
+mod tests;

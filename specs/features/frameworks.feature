@@ -1,0 +1,99 @@
+Feature: Framework detection
+  A repository deploys with no deploy config at all: Weft reads package.json and the lockfile, picks the
+  package manager and the framework, and builds and serves it with the framework's preset, as Vercel does.
+  A vercel.json or Procfile that leaves build settings out gets them from the same preset; what it does
+  set always wins.
+
+  Scenario Outline: The framework and package manager come from package.json and the lockfile
+    Given a repository whose package.json is
+      """
+      { "scripts": { "build": "build-it", "start": "start-it" }, "dependencies": { "<dependency>": "1.0.0" } }
+      """
+    And it has the file "<lockfile>"
+    When Weft reads its deploy configuration
+    Then the configuration comes from framework detection
+    And the framework is "<framework>"
+    And the install command is "<install>"
+    And the build command is "<build>"
+    And <served>
+
+    Examples:
+      | dependency             | lockfile          | framework  | install      | build          | served                                    |
+      | next                   | pnpm-lock.yaml    | nextjs     | pnpm install | pnpm run build | the app starts with "pnpm run start"      |
+      | astro                  | package-lock.json | astro      | npm install  | npm run build  | the files are served from "dist"          |
+      | @sveltejs/adapter-node | yarn.lock         | sveltekit  | yarn install | yarn run build | the app starts with "node build"          |
+      | vite                   | bun.lock          | vite       | bun install  | bun run build  | the files are served from "dist"          |
+      | express                | package-lock.json | node       | npm install  | npm run build  | the app starts with "npm run start"       |
+
+  Scenario: What vercel.json sets wins, and the framework fills in the rest
+    Given a repository whose vercel.json is
+      """
+      { "outputDirectory": "public", "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }
+      """
+    And its package.json is
+      """
+      { "scripts": { "build": "astro build" }, "devDependencies": { "astro": "5.0.0" } }
+      """
+    When Weft reads its deploy configuration
+    Then the configuration comes from vercel.json
+    And the framework is "astro"
+    And the build command is "npm run build"
+    And the files are served from "public"
+
+  Scenario: vercel.json's framework picks the preset, whatever package.json suggests
+    Given a repository whose vercel.json is
+      """
+      { "framework": "create-react-app" }
+      """
+    And its package.json is
+      """
+      { "dependencies": { "vite": "6.0.0" } }
+      """
+    When Weft reads its deploy configuration
+    Then the framework is "create-react-app"
+    And the build command is "npx react-scripts build"
+    And the files are served from "build"
+
+  Scenario: A Procfile keeps its processes, and package.json gives the install and build
+    Given a repository whose Procfile is
+      """
+      web: node server.js
+      """
+    And its package.json is
+      """
+      { "scripts": { "build": "tsc" }, "packageManager": "pnpm@10.28.0" }
+      """
+    When Weft reads its deploy configuration
+    Then the configuration comes from the Procfile
+    And the install command is "pnpm install"
+    And the build command is "pnpm run build"
+    And the app starts with "node server.js"
+
+  Scenario: A framework set up for Vercel alone is named, with what to change
+    Given a repository whose package.json is
+      """
+      { "devDependencies": { "@sveltejs/kit": "2.0.0", "@sveltejs/adapter-auto": "3.0.0" } }
+      """
+    When Weft reads its deploy configuration
+    Then the framework is "sveltekit"
+    And there is a warning about "@sveltejs/adapter-auto" saying "@sveltejs/adapter-node"
+
+  Scenario: A Node server with no deploy config is built and runs with its start script
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop is a Node server with no deploy config that answers "Hello from Node"
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/hi" with "Hello from Node at /hi"
+
+  Scenario: A static site's build is served from its framework's output directory
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop is an Astro site whose vercel.json sets only its install command
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/" with "<h1>Built by the Astro preset</h1>"

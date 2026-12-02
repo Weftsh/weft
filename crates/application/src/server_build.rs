@@ -7,9 +7,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use weft_domain::{DeploySpec, RepoRef};
-use weft_ports::{CommandRunner, CommandSpec, ConfigSource, RepoFiles, Source};
+use weft_ports::{CommandRunner, CommandSpec, ConfigSource, FrameworkDetector, RepoFiles, Source};
 
-use crate::deploy_config::resolve_config;
+use crate::deploy_config::resolve_deploy;
 use crate::not_run_yet::note_what_is_not_run_yet;
 
 /// The lines of a failing command's output kept in the report.
@@ -42,6 +42,7 @@ pub struct BuildTools<'a> {
     pub runner: &'a dyn CommandRunner,
     pub open: &'a dyn Fn(&Path) -> Box<dyn RepoFiles>,
     pub configs: &'a [&'a dyn ConfigSource],
+    pub detector: &'a dyn FrameworkDetector,
 }
 
 impl std::fmt::Debug for BuildTools<'_> {
@@ -56,12 +57,12 @@ pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOut
         return failed(error.to_string(), None);
     }
     let files = (tools.open)(request.workdir);
-    let spec = match resolve_config(tools.configs, &*files) {
+    let spec = match resolve_deploy(tools.configs, tools.detector, &*files) {
         Ok(spec) => spec,
         Err(error) => return failed(error.to_string(), None),
     };
     let Some(mut spec) = spec else {
-        // Framework detection decides what to run once it lands; until then, nothing to build.
+        // No config file and no package.json: the checkout is served as it is.
         return BuildOutcome { result: Ok(()), spec: None };
     };
     note_what_is_not_run_yet(&mut spec);

@@ -1,11 +1,13 @@
-//! `vercel-config.feature`: deploy configuration read through the real adapters and precedence rules.
+//! `vercel-config.feature`: deploy configuration read through the real adapters, precedence rules and
+//! framework detection.
 
 use cucumber::gherkin::Step;
 use cucumber::{given, then, when};
 use weft_adapter_config_procfile::Procfile;
 use weft_adapter_config_vercel::VercelJson;
 use weft_adapter_fakes::MemoryFiles;
-use weft_application::resolve_config;
+use weft_adapter_frameworks::PackageJson;
+use weft_application::resolve_deploy;
 use weft_domain::ConfigKind;
 use weft_ports::ConfigSource;
 
@@ -29,7 +31,7 @@ fn its_procfile_is(world: &mut Weft, step: &Step) {
 fn weft_reads_its_configuration(world: &mut Weft) {
     let files: Vec<(&str, &str)> = world.files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
     let sources: [&dyn ConfigSource; 2] = [&VercelJson, &Procfile];
-    world.config = Some(resolve_config(&sources, &MemoryFiles::new(&files)));
+    world.config = Some(resolve_deploy(&sources, &PackageJson, &MemoryFiles::new(&files)));
 }
 
 #[then(expr = "there is a permanent redirect from {string} to {string}")]

@@ -109,7 +109,7 @@ down gets paid for again.
 <!-- weft:crates:start -->
 | Crate | Layer | What it is | Depends on |
 | --- | --- | --- | --- |
-| `bins/agent` (`weft-agent`) | bin | The agent on each customer server: dials out to the control plane, claims build jobs under leases and runs them, and keeps the routed apps' processes running | `weft-adapter-config-procfile`, `weft-adapter-config-vercel`, `weft-adapter-fs`, `weft-adapter-git`, `weft-adapter-process`, `weft-adapter-system`, `weft-application`, `weft-contracts`, `weft-domain`, `weft-ports` |
+| `bins/agent` (`weft-agent`) | bin | The agent on each customer server: dials out to the control plane, claims build jobs under leases and runs them, and keeps the routed apps' processes running | `weft-adapter-config-procfile`, `weft-adapter-config-vercel`, `weft-adapter-frameworks`, `weft-adapter-fs`, `weft-adapter-git`, `weft-adapter-process`, `weft-adapter-system`, `weft-application`, `weft-contracts`, `weft-domain`, `weft-ports` |
 | `bins/cli` (`weft-cli`) | bin | The `weft` command: every API operation as a command, `--json` on all of them, exit codes a script can branch on | `weft-contracts` |
 | `bins/control-plane` (`weft-control-plane`) | bin | The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents). Never runs customer code | `weft-adapter-crypto`, `weft-adapter-fakes`, `weft-adapter-postgres`, `weft-adapter-system`, `weft-application`, `weft-contracts`, `weft-domain`, `weft-ports` |
 | `bins/router` (`weft-router`) | bin | The edge on each customer server: maps hostnames to builds and serves their files, or passes requests to the app, with the deploy's own redirects, rewrites and headers | `weft-adapter-crypto`, `weft-contracts`, `weft-domain`, `weft-ports` |
@@ -117,6 +117,7 @@ down gets paid for again.
 | `crates/adapters/config-vercel` (`weft-adapter-config-vercel`) | adapter | ConfigSource for vercel.json: honoured key by key, every key it does not apply listed as a warning | `weft-domain`, `weft-ports` |
 | `crates/adapters/crypto` (`weft-adapter-crypto`) | adapter | Sealer over XChaCha20-Poly1305 and MessageAuth over HMAC-SHA256 (RustCrypto): secrets encrypted and bound to what they belong to, and webhook signatures checked in constant time | `weft-ports` |
 | `crates/adapters/fakes` (`weft-adapter-fakes`) | fake | In-memory fakes for every port: what tests and local runs use in place of the outside world | `weft-domain`, `weft-ports` |
+| `crates/adapters/frameworks` (`weft-adapter-frameworks`) | adapter | FrameworkDetector over package.json and the lockfile: the package manager, and Vercel's presets for Next.js, Astro, SvelteKit, React Router, Nuxt, Remix, Vite and Node servers | `weft-domain`, `weft-ports` |
 | `crates/adapters/fs` (`weft-adapter-fs`) | adapter | Local disk: ObjectStore for servers with no bucket (atomic, fsynced writes), and RepoFiles over a checkout | `weft-domain`, `weft-ports` |
 | `crates/adapters/git` (`weft-adapter-git`) | adapter | Source over the git command line: a shallow clone of a branch, or exactly one commit | `weft-domain`, `weft-ports` |
 | `crates/adapters/postgres` (`weft-adapter-postgres`) | adapter | The control plane's stores on Postgres: projects, deployments and aliases (compare-and-set), the job queue (row locks), servers, sealed environment variables, logs, custom domains, bypass token digests; with its migrations | `weft-domain`, `weft-ports` |
@@ -126,7 +127,7 @@ down gets paid for again.
 | `crates/contracts` (`weft-contracts`) | contracts | The one contract: every operation the platform offers and the types on the wire, which the API, CLI and MCP are checked against | `weft-domain` |
 | `crates/domain` (`weft-domain`) | domain | Entities and rules with no I/O: names and hostnames, ids, the app lifecycle table, the production alias, placement, preview access and routing, bucket keys | nothing |
 | `crates/features` (`weft-features`) | features | Runs the user promises in specs/features (Cucumber, as one test) against the real control plane, CLI and use cases, with fakes for the outside world | nothing |
-| `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, ConfigSource, DeploymentStore, Ids, JobQueue, ObjectStore, ProjectStore, RepoFiles, Runtime, ServerStore, Source, CommandRunner, and one per capability as it arrives | `weft-domain` |
+| `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, ConfigSource, DeploymentStore, FrameworkDetector, Ids, JobQueue, ObjectStore, ProjectStore, RepoFiles, Runtime, ServerStore, Source, CommandRunner, and one per capability as it arrives | `weft-domain` |
 | `crates/testkit` (`weft-testkit`) | testkit | Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on and temporary directories | `weft-domain`, `weft-ports` |
 | `xtask` (`xtask`) | tool | The gate runner: formatting, lints, architecture, file sizes, the crate map, tests, licences and TLA+ specs, the same locally and in CI | nothing |
 

@@ -19,6 +19,7 @@ thiserror.workspace = true
 ureq.workspace = true
 weft-adapter-config-procfile.workspace = true
 weft-adapter-config-vercel.workspace = true
+weft-adapter-frameworks.workspace = true
 weft-adapter-fs.workspace = true
 weft-adapter-git.workspace = true
 weft-adapter-process.workspace = true

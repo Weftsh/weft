@@ -1,6 +1,7 @@
 use weft_adapter_config_procfile::Procfile;
 use weft_adapter_config_vercel::VercelJson;
 use weft_adapter_fakes::{FixtureSource, MemoryFiles, ScriptedRunner};
+use weft_adapter_frameworks::PackageJson;
 use weft_domain::ConfigKind;
 use weft_testkit::TempDir;
 
@@ -11,7 +12,7 @@ const CONFIGS: [&dyn ConfigSource; 2] = [&VercelJson, &Procfile];
 /// Reads the checkout from disk, as the agent does, through the fake's files written there.
 fn open(dir: &Path) -> Box<dyn RepoFiles> {
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
-    let files: Vec<(String, String)> = ["vercel.json", "Procfile"]
+    let files: Vec<(String, String)> = ["vercel.json", "Procfile", "package.json"]
         .iter()
         .filter_map(|name| read(name).map(|t| ((*name).to_owned(), t)))
         .collect();
@@ -38,7 +39,10 @@ fn build_with(
         timeout: Duration::from_secs(60),
         env,
     };
-    run_build(&request, &BuildTools { source, runner, open: &open, configs: &CONFIGS })
+    run_build(
+        &request,
+        &BuildTools { source, runner, open: &open, configs: &CONFIGS, detector: &PackageJson },
+    )
 }
 
 #[test]
@@ -123,7 +127,19 @@ fn stops_on_a_broken_config_and_names_the_file() {
 }
 
 #[test]
-fn builds_nothing_for_a_repository_without_config_yet() {
+fn installs_and_builds_a_repository_with_only_a_package_json() {
+    let package = r#"{"scripts": {"build": "astro build"}, "devDependencies": {"astro": "5"}}"#;
+    let source = FixtureSource::new("acme/shop", &[("package.json", package)]);
+    let runner = ScriptedRunner::default();
+    let outcome = build(&source, &runner);
+    assert_eq!(outcome.result, Ok(()));
+    assert_eq!(runner.ran(), ["npm install", "npm run build"]);
+    let spec = outcome.spec.unwrap();
+    assert_eq!((spec.source, spec.build.output_directory.as_deref()), (ConfigKind::Detected, Some("dist")));
+}
+
+#[test]
+fn builds_nothing_for_a_repository_with_nothing_to_detect() {
     let source = FixtureSource::new("acme/shop", &[("index.html", "<h1>hi</h1>")]);
     let runner = ScriptedRunner::default();
     assert_eq!(build(&source, &runner), BuildOutcome { result: Ok(()), spec: None });

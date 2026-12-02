@@ -1,10 +1,35 @@
 //! Which configuration a deploy follows (PRD, "Config precedence"): `platform.json` → `vercel.json` →
 //! Procfile → Dockerfile → framework detection. After a build, `.vercel/output` comes first.
+//!
+//! Framework detection is also what fills in the build settings a config file leaves out, as Vercel's
+//! framework presets do: a `vercel.json` with only rewrites still installs, builds and serves its framework.
 
 use weft_domain::DeploySpec;
-use weft_ports::{ConfigError, ConfigSource, RepoFiles};
+use weft_ports::{ConfigError, ConfigSource, FrameworkDetector, RepoFiles};
 
-/// The spec from the highest-precedence source that finds its config, or `None` when none does (framework
+/// The configuration a deploy follows: the highest-precedence config file found, with whatever it leaves
+/// unset filled in by its framework's preset (the one it names, or the one detected). With no config file,
+/// the preset alone; `None` when there is neither, and the checkout is served as it is.
+pub fn resolve_deploy(
+    sources: &[&dyn ConfigSource],
+    detector: &dyn FrameworkDetector,
+    files: &dyn RepoFiles,
+) -> Result<Option<DeploySpec>, ConfigError> {
+    let chosen = resolve_config(sources, files)?;
+    let named = chosen.as_ref().and_then(|spec| spec.build.framework.clone());
+    let preset = detector.detect(files, named.as_deref())?;
+    Ok(match (chosen, preset) {
+        (Some(mut spec), Some(preset)) => {
+            spec.fill_from(preset);
+            Some(spec)
+        }
+        (Some(spec), None) => Some(spec),
+        (None, Some(preset)) => Some(DeploySpec::from_preset(preset)),
+        (None, None) => None,
+    })
+}
+
+/// The spec from the highest-precedence config file found, or `None` when there is none (framework
 /// detection then decides). Every lower-precedence config that is also present is named in a warning, so
 /// nothing is skipped silently.
 pub fn resolve_config(
@@ -33,6 +58,7 @@ mod tests {
     use weft_adapter_config_procfile::Procfile;
     use weft_adapter_config_vercel::VercelJson;
     use weft_adapter_fakes::MemoryFiles;
+    use weft_adapter_frameworks::PackageJson;
     use weft_domain::ConfigKind;
 
     use super::*;
@@ -69,5 +95,44 @@ mod tests {
         assert!(
             matches!(resolve_config(&SOURCES, &files), Err(ConfigError::Invalid { file, .. }) if file == "vercel.json")
         );
+    }
+
+    #[test]
+    fn fills_what_vercel_json_leaves_out_from_the_framework() {
+        let files = MemoryFiles::new(&[
+            ("vercel.json", r#"{"cleanUrls": true}"#),
+            ("package.json", r#"{"devDependencies": {"astro": "5"}}"#),
+            ("pnpm-lock.yaml", ""),
+        ]);
+        let spec = resolve_deploy(&SOURCES, &PackageJson, &files).unwrap().unwrap();
+        assert_eq!(spec.source, ConfigKind::Vercel);
+        assert!(spec.url_style.clean_urls);
+        assert_eq!(spec.build.build_command.as_deref(), Some("pnpm exec astro build"));
+        assert_eq!(spec.build.output_directory.as_deref(), Some("dist"));
+    }
+
+    #[test]
+    fn gives_the_framework_vercel_json_names_to_detection() {
+        let files = MemoryFiles::new(&[
+            ("vercel.json", r#"{"framework": null}"#),
+            ("package.json", r#"{"devDependencies": {"vite": "6"}}"#),
+        ]);
+        let spec = resolve_deploy(&SOURCES, &PackageJson, &files).unwrap().unwrap();
+        assert_eq!(spec.build.framework.as_deref(), Some("other"));
+        assert_eq!(spec.build.output_directory, None);
+    }
+
+    #[test]
+    fn deploys_a_repository_with_only_a_package_json() {
+        let files = MemoryFiles::new(&[("package.json", r#"{"scripts": {"start": "node server.js"}}"#)]);
+        let spec = resolve_deploy(&SOURCES, &PackageJson, &files).unwrap().unwrap();
+        assert_eq!(spec.source, ConfigKind::Detected);
+        assert_eq!(spec.web().map(|s| s.command.as_str()), Some("npm run start"));
+    }
+
+    #[test]
+    fn serves_a_repository_with_nothing_to_detect_as_it_is() {
+        let files = MemoryFiles::new(&[("index.html", "<h1>hi</h1>")]);
+        assert_eq!(resolve_deploy(&SOURCES, &PackageJson, &files), Ok(None));
     }
 }

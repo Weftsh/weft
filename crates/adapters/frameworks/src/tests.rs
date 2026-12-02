@@ -1,0 +1,173 @@
+use weft_adapter_fakes::MemoryFiles;
+use weft_domain::Preset;
+
+use super::*;
+
+weft_testkit::framework_detector_contract!(PackageJson);
+
+fn detect(files: &[(&str, &str)]) -> Preset {
+    PackageJson.detect(&MemoryFiles::new(files), None).unwrap().expect("package.json is there")
+}
+
+fn named(files: &[(&str, &str)], framework: &str) -> Preset {
+    PackageJson.detect(&MemoryFiles::new(files), Some(framework)).unwrap().unwrap()
+}
+
+fn web(preset: &Preset) -> Option<&str> {
+    preset.services.iter().find(|s| s.kind == ServiceKind::Web).map(|s| s.command.as_str())
+}
+
+fn output(preset: &Preset) -> Option<&str> {
+    preset.build.output_directory.as_deref()
+}
+
+#[test]
+fn picks_the_package_manager_from_corepack_then_the_lockfile() {
+    let bare = r#"{"name":"x"}"#;
+    let corepack = r#"{"packageManager":"pnpm@10.28.0"}"#;
+    let install = |files: &[(&str, &str)]| detect(files).build.install_command.unwrap();
+    assert_eq!(install(&[("package.json", bare)]), "npm install");
+    assert_eq!(install(&[("package.json", bare), ("yarn.lock", "")]), "yarn install");
+    assert_eq!(install(&[("package.json", bare), ("bun.lockb", "")]), "bun install");
+    assert_eq!(install(&[("package.json", corepack), ("package-lock.json", "{}")]), "pnpm install");
+}
+
+#[test]
+fn builds_with_the_build_script_or_the_frameworks_own_command() {
+    let scripted = r#"{"scripts":{"build":"astro check && astro build"},"devDependencies":{"astro":"5"}}"#;
+    assert_eq!(detect(&[("package.json", scripted)]).build.build_command.as_deref(), Some("npm run build"));
+    let bare = r#"{"devDependencies":{"astro":"5"}}"#;
+    let preset = detect(&[("package.json", bare), ("pnpm-lock.yaml", "")]);
+    assert_eq!(preset.build.build_command.as_deref(), Some("pnpm exec astro build"));
+}
+
+#[test]
+fn runs_nextjs_as_a_server_unless_it_exports_files() {
+    let next = r#"{"dependencies":{"next":"15"},"scripts":{"start":"next start"}}"#;
+    let server = detect(&[("package.json", next)]);
+    assert_eq!((web(&server), output(&server)), (Some("npm run start"), None));
+    let config = "export default { output: 'export' };";
+    let exported = detect(&[("package.json", next), ("next.config.mjs", config)]);
+    assert_eq!((web(&exported), output(&exported)), (None, Some("out")));
+    let unscripted = detect(&[("package.json", r#"{"dependencies":{"next":"15"}}"#)]);
+    assert_eq!(web(&unscripted), Some("npx next start"));
+}
+
+#[test]
+fn serves_static_frameworks_from_their_output_directory() {
+    for (dependency, directory) in
+        [("astro", "dist"), ("vite", "dist"), ("gatsby", "public"), ("react-scripts", "build")]
+    {
+        let package = format!(r#"{{"devDependencies":{{"{dependency}":"1"}}}}"#);
+        let preset = detect(&[("package.json", &package)]);
+        assert_eq!((output(&preset), web(&preset)), (Some(directory), None), "{dependency}");
+    }
+}
+
+#[test]
+fn runs_server_rendered_astro_with_its_node_adapter() {
+    let package = r#"{"dependencies":{"astro":"5","@astrojs/node":"9"}}"#;
+    let preset = detect(&[("package.json", package)]);
+    assert_eq!(web(&preset), Some("node ./dist/server/entry.mjs"));
+    assert_eq!(output(&preset), None);
+}
+
+#[test]
+fn serves_sveltekit_the_way_its_adapter_builds_it() {
+    let static_kit = r#"{"devDependencies":{"@sveltejs/kit":"2","@sveltejs/adapter-static":"3"}}"#;
+    assert_eq!(output(&detect(&[("package.json", static_kit)])), Some("build"));
+    let config =
+        "import adapter from '@sveltejs/adapter-node';\nexport default { kit: { adapter: adapter() } };";
+    let both = r#"{"devDependencies":{"@sveltejs/kit":"2","@sveltejs/adapter-node":"5","@sveltejs/adapter-static":"3"}}"#;
+    let preset = detect(&[("package.json", both), ("svelte.config.js", config)]);
+    assert_eq!(web(&preset), Some("node build"));
+    assert!(preset.warnings.is_empty(), "{:?}", preset.warnings);
+}
+
+#[test]
+fn names_a_sveltekit_adapter_built_for_vercel_alone() {
+    let package = r#"{"devDependencies":{"@sveltejs/kit":"2","@sveltejs/adapter-vercel":"5"}}"#;
+    let preset = detect(&[("package.json", package)]);
+    let keys: Vec<&str> = preset.warnings.iter().map(|w| w.key.as_str()).collect();
+    assert_eq!(keys, ["@sveltejs/adapter-vercel"]);
+    assert!(preset.warnings[0].message.contains("@sveltejs/adapter-node"));
+}
+
+#[test]
+fn names_astros_vercel_adapter_and_still_serves_its_files() {
+    let package = r#"{"dependencies":{"astro":"5","@astrojs/vercel":"8"}}"#;
+    let preset = detect(&[("package.json", package)]);
+    assert_eq!(output(&preset), Some("dist"));
+    assert_eq!(preset.warnings[0].key, "@astrojs/vercel");
+}
+
+#[test]
+fn serves_a_react_router_spa_as_files_and_its_server_build_as_an_app() {
+    let package = r#"{"devDependencies":{"@react-router/dev":"7"}}"#;
+    let spa =
+        detect(&[("package.json", package), ("react-router.config.ts", "export default { ssr: false };")]);
+    assert_eq!(output(&spa), Some("build/client"));
+    let server = detect(&[("package.json", package)]);
+    assert_eq!(web(&server), Some("npx react-router-serve ./build/server/index.js"));
+}
+
+#[test]
+fn runs_nuxt_and_remix_as_servers() {
+    let nuxt = detect(&[("package.json", r#"{"dependencies":{"nuxt":"3"}}"#)]);
+    assert_eq!(web(&nuxt), Some("node .output/server/index.mjs"));
+    let remix = r#"{"devDependencies":{"@remix-run/dev":"2"},"scripts":{"start":"remix-serve ./build/server/index.js"}}"#;
+    assert_eq!(web(&detect(&[("package.json", remix)])), Some("npm run start"));
+}
+
+#[test]
+fn runs_a_plain_node_server_with_its_start_script() {
+    let preset = detect(&[("package.json", r#"{"scripts":{"start":"node server.js"}}"#), ("bun.lock", "")]);
+    assert_eq!(preset.build.framework.as_deref(), Some("node"));
+    assert_eq!(web(&preset), Some("bun run start"));
+    assert_eq!(preset.build.build_command, None);
+}
+
+#[test]
+fn serves_public_or_the_checkout_when_there_is_no_framework() {
+    let package = r#"{"scripts":{"build":"node make-site.js"}}"#;
+    let with_public = detect(&[("package.json", package), ("public/index.html", "hi")]);
+    assert_eq!(output(&with_public), Some("public"));
+    let bare = detect(&[("package.json", package)]);
+    assert_eq!((output(&bare), web(&bare)), (None, None));
+    assert_eq!(bare.build.framework.as_deref(), Some("other"));
+}
+
+#[test]
+fn uses_the_framework_vercel_json_names() {
+    let vite = r#"{"dependencies":{"vite":"6"}}"#;
+    let preset = named(&[("package.json", vite)], "create-react-app");
+    assert_eq!(preset.build.build_command.as_deref(), Some("npx react-scripts build"));
+    assert_eq!(output(&preset), Some("build"));
+    assert_eq!(named(&[("package.json", vite)], "sveltekit-1").build.framework.as_deref(), Some("sveltekit"));
+}
+
+#[test]
+fn falls_back_to_detection_for_a_framework_it_has_no_preset_for() {
+    let preset = named(&[("package.json", r#"{"dependencies":{"vite":"6"}}"#)], "blitzjs");
+    assert_eq!(preset.build.framework.as_deref(), Some("vite"));
+    assert_eq!(preset.warnings[0].key, "framework");
+    assert!(preset.warnings[0].message.contains("`blitzjs`"));
+}
+
+#[test]
+fn refuses_a_package_json_with_the_wrong_shapes() {
+    for bad in ["[]", r#"{"scripts":"build"}"#, r#"{"packageManager":3}"#] {
+        let error = PackageJson.detect(&MemoryFiles::new(&[("package.json", bad)]), None).unwrap_err();
+        assert!(
+            matches!(&error, ConfigError::Invalid { file, .. } if file == "package.json"),
+            "{bad}: {error}"
+        );
+    }
+}
+
+#[test]
+fn reads_dev_dependencies_and_the_dev_script() {
+    let preset = detect(&[("package.json", r#"{"devDependencies":{"vite":"6"},"scripts":{"dev":"vite"}}"#)]);
+    assert_eq!(preset.build.framework.as_deref(), Some("vite"));
+    assert_eq!(preset.build.dev_command.as_deref(), Some("npm run dev"));
+}

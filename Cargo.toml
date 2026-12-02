@@ -8,6 +8,7 @@ members = [
   "crates/ports",
   "crates/adapters/config-procfile",
   "crates/adapters/config-vercel",
+  "crates/adapters/frameworks",
     "crates/adapters/crypto",
   "crates/adapters/fakes",
   "crates/adapters/fs",
@@ -33,6 +34,7 @@ license-file = "LICENSE.md"
 # Internal crates. Every dependency between them must also be allowed by architecture.json.
 weft-adapter-config-procfile = { path = "crates/adapters/config-procfile" }
 weft-adapter-config-vercel = { path = "crates/adapters/config-vercel" }
+weft-adapter-frameworks = { path = "crates/adapters/frameworks" }
 weft-adapter-crypto = { path = "crates/adapters/crypto" }
 weft-adapter-fakes = { path = "crates/adapters/fakes" }
 weft-adapter-fs = { path = "crates/adapters/fs" }
