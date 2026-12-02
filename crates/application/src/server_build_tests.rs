@@ -157,7 +157,14 @@ fn builds_nothing_for_a_repository_with_nothing_to_detect() {
     let source = FixtureSource::new("acme/shop", &[("index.html", "<h1>hi</h1>")]);
     let runner = ScriptedRunner::default();
     let outcome = build(&source, &runner);
-    assert_eq!(outcome, BuildOutcome { result: Ok(()), spec: Some(DeploySpec::empty(ConfigKind::Detected)) });
+    assert_eq!(
+        outcome,
+        BuildOutcome {
+            result: Ok(()),
+            spec: Some(DeploySpec::empty(ConfigKind::Detected)),
+            commit: Some(format!("{:040x}", 1)),
+        }
+    );
     assert!(runner.ran().is_empty());
 }
 

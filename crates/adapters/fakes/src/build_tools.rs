@@ -11,19 +11,34 @@ use crate::lock;
 #[derive(Debug, Clone)]
 pub struct FixtureSource {
     repo: String,
-    files: Arc<Mutex<Vec<(String, String)>>>,
+    /// Every commit, oldest first.
+    commits: Arc<Mutex<Vec<Commit>>>,
 }
+
+/// A commit's id, and the repository's files in it (path and text).
+type Commit = (String, Vec<(String, String)>);
 
 impl FixtureSource {
     pub fn new(repo: &str, files: &[(&str, &str)]) -> Self {
-        let source = Self { repo: repo.to_owned(), files: Arc::default() };
+        let source = Self { repo: repo.to_owned(), commits: Arc::default() };
         source.commit(files);
         source
     }
 
-    /// Replaces the repository's files, as a new commit would.
-    pub fn commit(&self, files: &[(&str, &str)]) {
-        *lock(&self.files) = files.iter().map(|(p, t)| ((*p).to_owned(), (*t).to_owned())).collect();
+    /// Replaces the repository's files, as a new commit on its one branch would, and returns the commit's id.
+    pub fn commit(&self, files: &[(&str, &str)]) -> String {
+        let mut commits = lock(&self.commits);
+        let id = format!("{:040x}", commits.len() + 1);
+        let files = files.iter().map(|(p, t)| ((*p).to_owned(), (*t).to_owned())).collect();
+        commits.push((id.clone(), files));
+        id
+    }
+
+    /// The newest files again, as a commit with `id`: the commit a scenario's push names.
+    pub fn commit_as(&self, id: &str) {
+        let mut commits = lock(&self.commits);
+        let files = commits.last().map(|(_, files)| files.clone()).unwrap_or_default();
+        commits.push((id.to_owned(), files));
     }
 }
 
@@ -32,13 +47,20 @@ impl Source for FixtureSource {
         &self,
         repo: &RepoRef,
         branch: &str,
-        _commit: Option<&str>,
+        commit: Option<&str>,
         into: &Path,
-    ) -> Result<(), SourceError> {
+    ) -> Result<String, SourceError> {
+        let missing = || SourceError::NotFound(format!("{repo} at {}", commit.unwrap_or(branch)));
         if repo.to_string() != self.repo {
-            return Err(SourceError::NotFound(format!("{repo} at {branch}")));
+            return Err(missing());
         }
-        for (path, text) in lock(&self.files).iter() {
+        let commits = lock(&self.commits);
+        let found = match commit {
+            Some(wanted) => commits.iter().find(|(id, _)| id == wanted),
+            None => commits.last(),
+        };
+        let (id, files) = found.ok_or_else(missing)?;
+        for (path, text) in files {
             let target = into.join(path);
             let written = target
                 .parent()
@@ -46,7 +68,7 @@ impl Source for FixtureSource {
                 .and_then(|()| std::fs::write(&target, text));
             written.map_err(|e| SourceError::Failed(e.to_string()))?;
         }
-        Ok(())
+        Ok(id.clone())
     }
 }
 

@@ -25,7 +25,7 @@ async fn report_latest(world: &Weft, succeeded: bool) {
     let outcome = if succeeded { Ok(()) } else { Err("the build failed".to_owned()) };
     state
         .deployments()
-        .finish(&shop(world).await, &latest, outcome, Vec::new(), PRODUCTION_BRANCH)
+        .finish(&shop(world).await, &latest, outcome, Vec::new(), PRODUCTION_BRANCH, None)
         .await
         .unwrap();
 }

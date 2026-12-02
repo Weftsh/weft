@@ -26,8 +26,9 @@ pub trait DeploymentStore: Send + Sync {
         revision: Revision,
     ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
 
-    /// Records how a build ended: why it failed when it did, and what its configuration asked for that Weft
-    /// did not do.
+    /// Records how a build ended: why it failed when it did, what its configuration asked for that Weft did not
+    /// do, and the commit it was built from. A revision's commit, once known, never changes: `commit` is kept
+    /// only when the revision has none.
     fn set_status(
         &self,
         project: &ProjectId,
@@ -35,6 +36,7 @@ pub trait DeploymentStore: Send + Sync {
         status: RevisionStatus,
         failure: Option<String>,
         warnings: Vec<String>,
+        commit: Option<String>,
     ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
 
     fn revision(

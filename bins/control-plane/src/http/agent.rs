@@ -30,7 +30,7 @@ pub(super) async fn claim<S: Stores>(
         Ok(env) => env,
         Err(error) => {
             // A build without its variables would go live misconfigured: it fails, saying which one.
-            state.builds().report(&job.id, &server, Err(error.to_string()), Vec::new()).await?;
+            state.builds().report(&job.id, &server, Err(error.to_string()), Vec::new(), None).await?;
             return Ok(Json(Claimed { job: None }));
         }
     };
@@ -82,7 +82,8 @@ pub(super) async fn report<S: Stores>(
     // A report is small: a misbehaving agent cannot fill the store with warnings.
     let warnings: Vec<String> =
         report.warnings.into_iter().take(MAX_WARNINGS).map(|w| w.chars().take(500).collect()).collect();
-    let revision = state.builds().report(&job(&id)?, &server(&report.server)?, outcome, warnings).await?;
+    let (job, server) = (job(&id)?, server(&report.server)?);
+    let revision = state.builds().report(&job, &server, outcome, warnings, report.commit).await?;
     state.tell_pull_requests(&revision.project, &revision.branch);
     if revision.status == RevisionStatus::Ready && revision.branch == PRODUCTION_BRANCH {
         live_url_event(&state, &revision).await;

@@ -114,17 +114,17 @@ impl Agent {
         let Some(job) = self.client.claim()? else { return Ok(None) };
         let lost = AtomicBool::new(false);
         let finished = AtomicBool::new(false);
-        let (outcome, warnings) = std::thread::scope(|scope| {
+        let (outcome, warnings, built) = std::thread::scope(|scope| {
             scope.spawn(|| self.keep_renewing(&job, &finished, &lost));
-            let mut warnings = Vec::new();
-            let outcome = self.work(&job, &mut warnings);
+            let (mut warnings, mut built) = (Vec::new(), None);
+            let outcome = self.work(&job, &mut warnings, &mut built);
             finished.store(true, Ordering::SeqCst);
-            (outcome, warnings)
+            (outcome, warnings, built)
         });
         if lost.load(Ordering::SeqCst) {
             return Ok(Some(Done { job: job.id, outcome, reported: false }));
         }
-        match self.client.report(&job.id, &outcome, warnings) {
+        match self.client.report(&job.id, &outcome, warnings, built) {
             Ok(()) => {
                 // A ready build may have gone live: tell the router now rather than on the next turn, and
                 // stop what it replaced.
@@ -261,8 +261,13 @@ impl Agent {
     }
 
     /// Builds and launches the job's revision. `warnings` gets what its configuration asked for that Weft
-    /// did not do, whether or not the build then succeeds.
-    fn work(&self, job: &AssignedJob, warnings: &mut Vec<String>) -> Result<(), String> {
+    /// did not do, and `built` the commit it built, whether or not the build then succeeds.
+    fn work(
+        &self,
+        job: &AssignedJob,
+        warnings: &mut Vec<String>,
+        built: &mut Option<String>,
+    ) -> Result<(), String> {
         let Work::Build { project, revision, repo, branch, commit, env, root, production } = &job.work;
         let repo = RepoRef::parse(repo).map_err(|e| e.to_string())?;
         let root = RootDirectory::parse(root.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
@@ -287,6 +292,7 @@ impl Agent {
             env,
         };
         let outcome = run_build(&request, &tools);
+        built.clone_from(&outcome.commit);
         if let Some(spec) = &outcome.spec {
             warnings.extend(spec.warnings.iter().map(|w| format!("{}: {}: {}", w.file, w.key, w.message)));
         }

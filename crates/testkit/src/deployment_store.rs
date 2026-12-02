@@ -35,24 +35,46 @@ pub async fn lists_a_projects_revisions_newest_first(store: &impl DeploymentStor
 }
 
 pub async fn records_how_a_build_finished(store: &impl DeploymentStore) {
-    store.add_revision(revision("rev_1", "prj_a", RevisionStatus::Building, 1)).await.unwrap();
+    // A deploy of a branch: which commit it is, the build says.
+    let branch_tip = Revision { commit: None, ..revision("rev_1", "prj_a", RevisionStatus::Building, 1) };
+    store.add_revision(branch_tip).await.unwrap();
     store.add_revision(revision("rev_2", "prj_a", RevisionStatus::Building, 2)).await.unwrap();
     let warnings = vec!["vercel.json: regions: ignored".to_owned(), "vercel.json: crons: not run".to_owned()];
+    let built = Some("a".repeat(40));
     store
-        .set_status(&project("prj_a"), &rev("rev_1"), RevisionStatus::Ready, None, warnings.clone())
+        .set_status(
+            &project("prj_a"),
+            &rev("rev_1"),
+            RevisionStatus::Ready,
+            None,
+            warnings.clone(),
+            built.clone(),
+        )
         .await
         .unwrap();
     let why = Some("`npm run build` exited with 1".to_owned());
     store
-        .set_status(&project("prj_a"), &rev("rev_2"), RevisionStatus::Failed, why.clone(), Vec::new())
+        .set_status(&project("prj_a"), &rev("rev_2"), RevisionStatus::Failed, why.clone(), Vec::new(), None)
         .await
         .unwrap();
     let found = store.revision(&project("prj_a"), &rev("rev_1")).await.unwrap().unwrap();
-    assert_eq!((found.status, found.failure, found.warnings), (RevisionStatus::Ready, None, warnings));
+    assert_eq!(
+        (found.status, found.failure, found.warnings),
+        (RevisionStatus::Ready, None, warnings.clone())
+    );
+    assert_eq!(found.commit, built, "the commit the build reports is kept");
+    let other = Some("b".repeat(40));
+    store
+        .set_status(&project("prj_a"), &rev("rev_1"), RevisionStatus::Ready, None, warnings, other)
+        .await
+        .unwrap();
+    let again = store.revision(&project("prj_a"), &rev("rev_1")).await.unwrap().unwrap();
+    assert_eq!(again.commit, built, "and never replaced");
     let failed = store.revision(&project("prj_a"), &rev("rev_2")).await.unwrap().unwrap();
     assert_eq!((failed.status, failed.failure, failed.warnings), (RevisionStatus::Failed, why, Vec::new()));
-    let missing =
-        store.set_status(&project("prj_a"), &rev("rev_9"), RevisionStatus::Ready, None, Vec::new()).await;
+    let missing = store
+        .set_status(&project("prj_a"), &rev("rev_9"), RevisionStatus::Ready, None, Vec::new(), None)
+        .await;
     assert_eq!(missing, Err(DeploymentStoreError::UnknownRevision(rev("rev_9"))));
 }
 

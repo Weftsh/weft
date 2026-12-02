@@ -31,11 +31,13 @@ pub struct BuildRequest<'a> {
     pub env: &'a BTreeMap<String, String>,
 }
 
-/// How a build went: the outcome to report, and the configuration it followed (with its warnings).
+/// How a build went: the outcome to report, the configuration it followed (with its warnings), and the commit
+/// it built, once the code was fetched.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuildOutcome {
     pub result: Result<(), String>,
     pub spec: Option<DeploySpec>,
+    pub commit: Option<String>,
 }
 
 /// The ports a build needs. `open` reads the checkout once the code is there.
@@ -54,10 +56,16 @@ impl std::fmt::Debug for BuildTools<'_> {
 }
 
 pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOutcome {
-    let failed = |reason: String, spec: Option<DeploySpec>| BuildOutcome { result: Err(reason), spec };
-    if let Err(error) = tools.source.fetch(request.repo, request.branch, request.commit, request.workdir) {
-        return failed(error.to_string(), None);
+    match tools.source.fetch(request.repo, request.branch, request.commit, request.workdir) {
+        Ok(commit) => BuildOutcome { commit: Some(commit), ..build_fetched(request, tools) },
+        Err(error) => BuildOutcome { result: Err(error.to_string()), spec: None, commit: None },
     }
+}
+
+/// The build, once its code is in the work directory.
+fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOutcome {
+    let failed =
+        |reason: String, spec: Option<DeploySpec>| BuildOutcome { result: Err(reason), spec, commit: None };
     let dir = request
         .root
         .map_or_else(|| request.workdir.to_path_buf(), |root| request.workdir.join(root.as_str()));
@@ -79,7 +87,7 @@ pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOut
         // No config file and no package.json: the project's directory is served as it is.
         let mut spec = DeploySpec::empty(ConfigKind::Detected);
         spec.build.root_directory = root;
-        return BuildOutcome { result: Ok(()), spec: Some(spec) };
+        return BuildOutcome { result: Ok(()), spec: Some(spec), commit: None };
     };
     spec.build.root_directory = root;
     note_what_is_not_run_yet(&mut spec);
@@ -112,8 +120,8 @@ pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOut
     }
     // Read again: what the build wrote is there now.
     match built_output(tools, &*(tools.open)(&dir), &spec) {
-        Ok(Some(output)) => BuildOutcome { result: Ok(()), spec: Some(output) },
-        Ok(None) => BuildOutcome { result: Ok(()), spec: Some(spec) },
+        Ok(Some(output)) => BuildOutcome { result: Ok(()), spec: Some(output), commit: None },
+        Ok(None) => BuildOutcome { result: Ok(()), spec: Some(spec), commit: None },
         Err(error) => failed(error.to_string(), Some(spec)),
     }
 }

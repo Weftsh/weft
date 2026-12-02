@@ -55,12 +55,14 @@ impl Client {
         job: &str,
         outcome: &Result<(), String>,
         warnings: Vec<String>,
+        commit: Option<String>,
     ) -> Result<(), ApiError> {
         let report = Report {
             server: self.server.clone(),
             succeeded: outcome.is_ok(),
             detail: outcome.clone().err(),
             warnings,
+            commit,
         };
         let _: serde_json::Value = self.post(&format!("/v1/agent/jobs/{job}/report"), &report)?;
         Ok(())

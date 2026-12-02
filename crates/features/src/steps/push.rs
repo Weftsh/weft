@@ -45,11 +45,18 @@ fn push(reference: &str, commit: &str, repo: &str) -> serde_json::Value {
 
 #[when(regex = r#"^GitHub delivers a push of "([^"]+)" at commit "([^"]+)" to (\S+)$"#)]
 async fn github_pushes(world: &mut Weft, branch: String, commit: String, repo: String) {
+    // The pushed commit is in the repository the server fetches from, as it is on GitHub.
+    if let Some(source) = &world.source {
+        source.commit_as(&commit);
+    }
     deliver(world, push(&format!("refs/heads/{branch}"), &commit, &repo), WEBHOOK_SECRET).await;
 }
 
 #[when(regex = r#"^GitHub delivers a push of tag "([^"]+)" at commit "([^"]+)" to (\S+)$"#)]
 async fn github_pushes_a_tag(world: &mut Weft, tag: String, commit: String, repo: String) {
+    if let Some(source) = &world.source {
+        source.commit_as(&commit);
+    }
     deliver(world, push(&format!("refs/tags/{tag}"), &commit, &repo), WEBHOOK_SECRET).await;
 }
 

@@ -12,7 +12,9 @@ pub enum SourceError {
     Failed(String),
 }
 
-/// Fetches `repo` at `branch` (or exactly `commit`) into the empty directory `into`.
+/// Fetches `repo` at `branch` (or exactly `commit`) into the empty directory `into`, and says which commit that
+/// was: a deploy of a branch is built from whatever its newest commit is, and the revision keeps it, so the same
+/// code can be built again on another server.
 pub trait Source {
     fn fetch(
         &self,
@@ -20,5 +22,5 @@ pub trait Source {
         branch: &str,
         commit: Option<&str>,
         into: &Path,
-    ) -> Result<(), SourceError>;
+    ) -> Result<String, SourceError>;
 }

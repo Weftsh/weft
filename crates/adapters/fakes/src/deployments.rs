@@ -30,6 +30,7 @@ impl DeploymentStore for MemoryDeployments {
         status: RevisionStatus,
         failure: Option<String>,
         warnings: Vec<String>,
+        commit: Option<String>,
     ) -> Result<(), DeploymentStoreError> {
         let mut data = lock(&self.0);
         let found =
@@ -38,6 +39,7 @@ impl DeploymentStore for MemoryDeployments {
         found.status = status;
         found.failure = failure;
         found.warnings = warnings;
+        found.commit = found.commit.take().or(commit);
         Ok(())
     }
 

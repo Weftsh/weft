@@ -187,7 +187,7 @@ async fn project_with_builds(builds: &[(&str, bool)]) -> (Router, Vec<String>) {
         let outcome = if *ok { Ok(()) } else { Err("`npm run build` exited with 1".to_owned()) };
         state
             .deployments()
-            .finish(&project.id, &id, outcome, Vec::new(), crate::state::PRODUCTION_BRANCH)
+            .finish(&project.id, &id, outcome, Vec::new(), crate::state::PRODUCTION_BRANCH, None)
             .await
             .unwrap();
         ids.push(id.to_string());

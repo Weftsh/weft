@@ -94,6 +94,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         outcome: Result<(), String>,
         warnings: Vec<String>,
         production_branch: &str,
+        built: Option<String>,
     ) -> Result<Revision, DeployError> {
         let mut found = self.find(project, revision).await?;
         let to = if outcome.is_ok() { RevisionStatus::Ready } else { RevisionStatus::Failed };
@@ -103,8 +104,19 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         found.status = found.status.finish(to)?;
         found.failure = outcome.err();
         found.warnings = warnings;
+        // The commit a deploy of a branch was built from, which the server says once it has the code; never one
+        // git could take for an option, and never in place of the commit the deploy named.
+        let built = built.filter(|commit| check_commit(commit).is_ok());
+        found.commit = found.commit.take().or(built);
         self.store
-            .set_status(project, revision, found.status, found.failure.clone(), found.warnings.clone())
+            .set_status(
+                project,
+                revision,
+                found.status,
+                found.failure.clone(),
+                found.warnings.clone(),
+                found.commit.clone(),
+            )
             .await?;
         if found.status == RevisionStatus::Ready && found.branch == production_branch {
             self.promote(project, revision).await?;

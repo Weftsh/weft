@@ -29,7 +29,7 @@ impl Source for GitSource {
         branch: &str,
         commit: Option<&str>,
         into: &Path,
-    ) -> Result<(), SourceError> {
+    ) -> Result<String, SourceError> {
         let url = format!("{}/{}/{}.git", self.base, repo.owner(), repo.name());
         // `--` before the repository and the commit: whatever they say, git never reads them as options.
         let into_text = into.to_string_lossy().into_owned();
@@ -58,11 +58,18 @@ impl Source for GitSource {
                 SourceError::NotFound(format!("{repo} at {}", commit.unwrap_or(branch)))
             }
             other => other,
-        })
+        })?;
+        let head = git_output(&["-C", &into_text, "rev-parse", "HEAD"])?;
+        Ok(head.trim().to_owned())
     }
 }
 
 fn git(args: &[&str]) -> Result<(), SourceError> {
+    git_output(args).map(|_| ())
+}
+
+/// Runs git, and returns what it printed.
+fn git_output(args: &[&str]) -> Result<String, SourceError> {
     // Never wait for a password prompt: a private repository without credentials fails at once.
     let output = Command::new("git")
         .args(args)
@@ -70,7 +77,7 @@ fn git(args: &[&str]) -> Result<(), SourceError> {
         .output()
         .map_err(|e| SourceError::Failed(format!("git could not start: {e}")))?;
     if output.status.success() {
-        return Ok(());
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
     let missing = [
@@ -124,11 +131,11 @@ mod tests {
     }
 
     #[test]
-    fn clones_the_tip_of_a_branch() {
+    fn clones_the_tip_of_a_branch_and_says_which_commit_it_was() {
         let dir = TempDir::new("git-branch");
-        upstream(dir.path());
+        let sha = upstream(dir.path());
         let into = dir.path().join("checkout");
-        source(&dir).fetch(&shop(), "main", None, &into).unwrap();
+        assert_eq!(source(&dir).fetch(&shop(), "main", None, &into).unwrap(), sha);
         assert!(into.join("vercel.json").is_file());
     }
 
@@ -137,7 +144,7 @@ mod tests {
         let dir = TempDir::new("git-commit");
         let sha = upstream(dir.path());
         let into = dir.path().join("checkout");
-        source(&dir).fetch(&shop(), "main", Some(&sha), &into).unwrap();
+        assert_eq!(source(&dir).fetch(&shop(), "main", Some(&sha), &into).unwrap(), sha);
         assert!(into.join("vercel.json").is_file());
     }
 

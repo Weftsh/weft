@@ -72,15 +72,18 @@ impl DeploymentStore for PgStores {
         status: RevisionStatus,
         failure: Option<String>,
         warnings: Vec<String>,
+        commit: Option<String>,
     ) -> Result<(), DeploymentStoreError> {
         let done = sqlx::query(
-            "UPDATE revisions SET status = $3, failure = $4, warnings = $5 WHERE project = $1 AND id = $2",
+            "UPDATE revisions SET status = $3, failure = $4, warnings = $5, \
+             commit_sha = COALESCE(commit_sha, $6) WHERE project = $1 AND id = $2",
         )
         .bind(project.as_str())
         .bind(revision.as_str())
         .bind(status_text(status))
         .bind(failure)
         .bind(warnings)
+        .bind(commit)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;

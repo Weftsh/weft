@@ -49,6 +49,9 @@ pub struct Report {
     /// What the build's configuration asked for that Weft did not do, one line each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// The commit it built, once it had the code: a deploy of a branch learns which commit that was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
