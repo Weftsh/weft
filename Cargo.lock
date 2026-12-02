@@ -2774,6 +2774,7 @@ dependencies = [
  "ureq",
  "weft-adapter-config-procfile",
  "weft-adapter-config-vercel",
+ "weft-adapter-fakes",
  "weft-adapter-fs",
  "weft-adapter-git",
  "weft-adapter-process",

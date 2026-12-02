@@ -28,6 +28,7 @@ weft-domain.workspace = true
 weft-ports.workspace = true
 
 [dev-dependencies]
+weft-adapter-fakes.workspace = true
 weft-testkit.workspace = true
 
 [lints]

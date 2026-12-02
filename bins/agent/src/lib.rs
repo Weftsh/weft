@@ -121,12 +121,24 @@ impl Agent {
     }
 
     /// Fetches the routing table, hands it to the router, and runs the apps it points at.
+    /// If the control plane is out of reach, the apps of the last table keep running (and crashed ones are
+    /// restarted) all the same, as the router keeps serving it.
     fn sync(&self) -> Result<(), ApiError> {
-        let table = self.refresh_routes()?;
-        for problem in self.apps.reconcile(&table) {
+        let fetched = self.refresh_routes();
+        let table = match &fetched {
+            Ok(table) => Some(table.clone()),
+            Err(_) => self.last_routes(),
+        };
+        for problem in table.map(|table| self.apps.reconcile(&table)).unwrap_or_default() {
             eprintln!("{problem}");
         }
-        Ok(())
+        fetched.map(|_| ())
+    }
+
+    /// The routing table last written, if there is one.
+    fn last_routes(&self) -> Option<RoutingTable> {
+        let bytes = std::fs::read(self.config.data_dir.join("routes.json")).ok()?;
+        serde_json::from_slice(&bytes).ok()
     }
 
     /// Writes the control plane's routing table to `<data>/routes.json` for the router, atomically, so the
@@ -200,6 +212,10 @@ impl Agent {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod tests;
 
 /// Waits `length`, or less if `stop` is set meanwhile.
 fn pause(length: Duration, stop: &AtomicBool) {

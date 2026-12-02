@@ -5,6 +5,7 @@
 //! processes serves laptops and tests.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// One process to run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,4 +50,23 @@ pub trait Runtime {
 
     /// The end of a process's output so far, running or exited; empty for an unknown id.
     fn output_tail(&self, id: &str) -> String;
+}
+
+/// A shared runtime is a runtime, so a test can keep a handle on what it hands over.
+impl<R: Runtime + ?Sized> Runtime for Arc<R> {
+    fn start(&self, spec: &ProcessSpec) -> Result<(), RuntimeError> {
+        (**self).start(spec)
+    }
+
+    fn stop(&self, id: &str) -> Result<(), RuntimeError> {
+        (**self).stop(id)
+    }
+
+    fn processes(&self) -> Vec<(String, ProcessStatus)> {
+        (**self).processes()
+    }
+
+    fn output_tail(&self, id: &str) -> String {
+        (**self).output_tail(id)
+    }
 }
