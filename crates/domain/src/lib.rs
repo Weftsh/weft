@@ -19,6 +19,7 @@ pub mod rollout;
 pub mod route_pattern;
 pub mod route_table;
 pub mod routing;
+pub mod session;
 pub mod storage;
 pub mod time;
 
@@ -46,5 +47,6 @@ pub use rollout::{Health, Rollout, RolloutError, Stage, cohort};
 pub use route_pattern::{Captures, PathPattern, PatternError, fill};
 pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};
 pub use routing::{RouterAction, route};
+pub use session::{Revocations, SESSION_LENGTH, Session, SessionCheck, check_session};
 pub use storage::{BucketArea, KeyError, ObjectKey};
 pub use time::Timestamp;

@@ -181,8 +181,8 @@ in this order, every time. None is optional because a change feels small or urge
 2. **Model what can happen at once, before building it.** When two processes, servers, people or programs can
    act on the same thing at the same time (lifecycle and wake, alias swap, auth sessions, agent rollout, the
    autoscaler, the job queue), write it in TLA+ in `specs/tla` first: what must never happen as invariants,
-   what must eventually happen as properties. Keep a `must-fail` config of the naive or previous version so the
-   check has teeth. A race TLC finds becomes a test that fails for its reason before it is fixed. List the
+   what must eventually happen as properties. Keep a `must-fail` config of each naive or previous version
+   (`<Name>MC.must-fail.cfg`, `<Name>MC.must-fail-<what>.cfg`) so the check has teeth. A race TLC finds becomes a test that fails for its reason before it is fixed. List the
    spec and its claims in `specs/README.md`.
 3. **Find its home in `architecture.json`, first.** The crate that owns the domain. A new crate is declared
    (layer, `description` in its `Cargo.toml`) before its code exists. A new vendor gets a port, an adapter

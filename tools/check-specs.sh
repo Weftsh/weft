@@ -61,15 +61,17 @@ for cfg in "$work"/*MC.cfg; do
   fi
 done
 
-for cfg in "$work"/*MC.must-fail.cfg; do
-  name=$(basename "$cfg" .must-fail.cfg)
-  tlc -config "$name.must-fail.cfg" "$name.tla" >"$work/$name.must-fail.out" 2>&1 || true
-  broken=$(grep -oE "Invariant [A-Za-z0-9_]+ is violated|Temporal properties were violated|Action property [A-Za-z0-9_]+ .* is violated" "$work/$name.must-fail.out" | head -1 || true)
+# A model may keep several naive versions: <Name>MC.must-fail.cfg, <Name>MC.must-fail-<what>.cfg, ...
+for cfg in "$work"/*MC.must-fail*.cfg; do
+  config=$(basename "$cfg" .cfg)
+  name=${config%%.must-fail*}
+  tlc -config "$config.cfg" "$name.tla" >"$work/$config.out" 2>&1 || true
+  broken=$(grep -oE "Invariant [A-Za-z0-9_]+ is violated|Temporal properties were violated|Action property [A-Za-z0-9_]+ .* is violated" "$work/$config.out" | head -1 || true)
   if [ -n "$broken" ]; then
-    echo "$name, naive version: breaks, as it must ($broken)"
+    echo "$config: breaks, as it must ($broken)"
   else
-    echo "$name, naive version: holds, but it must break: the check has lost its teeth" >&2
-    tail -30 "$work/$name.must-fail.out" >&2
+    echo "$config: holds, but it must break: the check has lost its teeth" >&2
+    tail -30 "$work/$config.out" >&2
     failed=1
   fi
 done

@@ -3,9 +3,9 @@
 Two kinds of specification live here, and both are executable.
 
 - `tla/`: formal models of the parts where two things happening at once can lose an app, a request or a
-  server. Checked by TLC (`cargo xtask specs`, or `tools/check-specs.sh`) on every CI run. Each model has a
-  `<Name>MC.cfg` that must hold and, where there is a naive version worth keeping, a `<Name>MC.must-fail.cfg`
-  that must break, so the check keeps its teeth.
+  server. Checked by TLC (`cargo xtask specs`, or `tools/check-specs.sh`) whenever a spec changes. Each model
+  has a `<Name>MC.cfg` that must hold and, for each naive version worth keeping, a `<Name>MC.must-fail.cfg`
+  (or `<Name>MC.must-fail-<what>.cfg`) that must break, so the check keeps its teeth.
 - `features/`: user promises as Cucumber features, in the user's words. Run by cucumber-rs against the fakes
   (and Playwright for the dashboard). A scenario whose surface does not exist yet is tagged `@pending`.
 
@@ -16,6 +16,7 @@ Two kinds of specification live here, and both are executable.
 | `AliasSwap.tla` | A project's production alias (`crates/domain/src/alias.rs`): builds finishing ready or failed, two actors each reading the alias and promoting or rolling back with a compare-and-set, a bounded rollback history, and image garbage collection alongside | **Yes**, every CI run that touches a spec: every state of `AliasSwapMC` (74,144 of them: three revisions, two actors, one revision kept for rollback), deadlock checking on. A collector deleting from what it read earlier must break |
 | `JobLease.tla` | One job handed to agents under leases (`crates/domain/src/job.rs`): agents claiming, renewing, finishing, crashing, and losing the network and coming back after their lease ran out; leases ticking down; the last attempt expiring | **Yes**, every CI run that touches a spec: every state of `JobLeaseMC` (601 of them: two agents, three attempts, two renewals per attempt), with every job settling. Accepting a report from any agent that was working on the job must break |
 | `AgentUpdate.tla` | A staged agent update (`crates/domain/src/rollout.rs`): a release reaching the canary, early and full stages, servers taking it and reporting health, an unhealthy report or the kill switch halting it, halted servers rolling back. A good and a bad release are both explored | **Yes**, every CI run that touches a spec: every state of `AgentUpdateMC` (351 of them: four servers across three stages), with halted rollouts rolling back and good releases reaching everyone. Advancing without waiting for health reports must break |
+| `AuthSession.tla` | Preview sessions at a router (`crates/domain/src/session.rs`): people signing in through the control plane, being removed from the org, revocations reaching the router while the control plane goes up and down, requests decided by the router alone | **Yes**, every CI run that touches a spec: every state of `AuthSessionMC` (72 of them, two people), with every revocation arriving. Two naive routers must break: one that caches whom it let in, one that fails open during an outage |
 
 ## What `Lifecycle` claims
 
@@ -69,6 +70,19 @@ strong fairness: an agent whose network keeps flapping makes a job claimable onl
 health reports: a bad release gets past the canary. `Rollout::advance` waits for every updated server to
 report healthy.
 
+## What `AuthSession` claims
+
+- `RevokedDenied`: a revoked person is denied on their next request once the revocation reaches the router.
+- `NoBreach`: no request reaches an app without a policy decision, including while the control plane is
+  unreachable: nobody gets in without a session the router has no revocation for.
+- `RevocationsArrive`: every revocation reaches the router (the control plane sends it whenever it is up).
+
+`AuthSessionMC.must-fail.cfg` keeps a router that remembers whom it let in and stops checking them (a
+revoked person keeps getting in). `AuthSessionMC.must-fail-open.cfg` keeps one that lets requests through
+while the control plane is unreachable. The first draft of `RevokedDenied` looked at whether someone had
+been let in at any time, and failed for a request allowed before the revocation arrived: the claim is about
+the next request, so the model counts at the moment of each decision.
+
 ## What `Autoscaler` claims
 
 - `NeverOverMax`: never more servers than the account's max, booting and draining ones included.
@@ -84,5 +98,6 @@ lands after it was put back to work. `AutoscalerMC.must-fail.cfg` keeps that ver
 compare-and-set in the store (one transaction that reads the pool, checks, and writes), not a read followed
 by a separate write.
 
-The PRD lists one model still to write: auth session. Each gets a row
+Every model the PRD lists is written: lifecycle, alias swap, auth session, agent update and autoscaler, plus
+the job lease the agent protocol needed. Each gets a row
 here in the commit that adds it.
