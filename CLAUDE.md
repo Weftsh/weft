@@ -100,6 +100,9 @@ down gets paid for again.
 - sqlx 0.9 refuses a query built at run time ("dynamic SQL strings should be audited", `SqlSafeStr` not
   implemented for `&String`). Keep queries literal: shared column lists are a `columns!()` macro joined with
   `concat!`. Wrap a string in `sqlx::AssertSqlSafe` only when nothing from outside can reach it, and say so.
+- The marketing site's gate failed on CI with Lighthouse performance 89 on a page that scores 100 everywhere
+  else: one run's score swings by ten points on a shared runner. The gate judges the median of up to three
+  runs per page (`web/site/tests/lighthouse.mjs`), as Lighthouse advises; the bars did not move.
 - Postgres will not run as root, and the `postgres` user cannot reach the session's scratchpad. The xtask
   launcher runs `initdb` and `pg_ctl` through `runuser -u postgres` when it is root, in a directory under the
   system temp dir that it hands to `postgres`.
