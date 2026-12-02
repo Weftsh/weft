@@ -1,0 +1,75 @@
+//! The `weft` command. `run` takes everything from outside as arguments (argv, environment, output
+//! streams), so tests drive it exactly as a shell would.
+
+mod args;
+mod client;
+mod output;
+
+use std::io::Write;
+
+use clap::Parser;
+use weft_contracts::{ApiError, CreateProject, ErrorCode, ProjectView};
+
+pub use args::{Cli, Command, ProjectsCommand};
+use client::{Client, segment};
+
+pub const DEFAULT_API: &str = "http://127.0.0.1:4700";
+
+/// Runs one command and returns the process exit code.
+pub fn run(
+    argv: impl IntoIterator<Item = String>,
+    env: impl Fn(&str) -> Option<String>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    let cli = match Cli::try_parse_from(argv) {
+        Ok(cli) => cli,
+        Err(error) => {
+            let rendered = error.render().to_string();
+            let stream: &mut dyn Write = if error.use_stderr() { err } else { out };
+            let _ = write!(stream, "{rendered}");
+            return error.exit_code();
+        }
+    };
+    let json = cli.json;
+    let result = execute(cli, &env).and_then(|done| {
+        let text = if json { output::json(&done) } else { output::text(&done) };
+        writeln!(out, "{text}")
+            .map_err(|e| ApiError::new(ErrorCode::Internal, format!("cannot write output: {e}")))
+    });
+    match result {
+        Ok(()) => 0,
+        Err(error) => {
+            if json {
+                let _ = writeln!(out, "{}", output::json_error(&error));
+            }
+            let _ = writeln!(err, "error: {}", error.message);
+            error.code.exit_code()
+        }
+    }
+}
+
+/// What a command produced, for `output` to print.
+#[derive(Debug)]
+pub(crate) enum Done {
+    Created(ProjectView),
+    Project(ProjectView),
+    Projects(Vec<ProjectView>),
+}
+
+fn execute(cli: Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Done, ApiError> {
+    let api = cli.api.or_else(|| env("WEFT_API_URL")).unwrap_or_else(|| DEFAULT_API.to_owned());
+    let token = cli.token.or_else(|| env("WEFT_TOKEN")).ok_or_else(|| {
+        ApiError::new(ErrorCode::Unauthorized, "no API token: pass --token or set WEFT_TOKEN")
+    })?;
+    let client = Client::new(&api, &token);
+    match cli.command {
+        Command::Projects(ProjectsCommand::Create { name, repo }) => {
+            client.post("/v1/projects", &CreateProject { name, repo }).map(Done::Created)
+        }
+        Command::Projects(ProjectsCommand::List) => client.get("/v1/projects").map(Done::Projects),
+        Command::Projects(ProjectsCommand::Get { name }) => {
+            client.get(&format!("/v1/projects/{}", segment(&name))).map(Done::Project)
+        }
+    }
+}

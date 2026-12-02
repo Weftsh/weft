@@ -1,0 +1,21 @@
+[package]
+name = "weft-contracts"
+description = "The one contract: every operation the platform offers and the types on the wire, which the API, CLI and MCP are checked against"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+serde.workspace = true
+weft-domain.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

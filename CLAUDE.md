@@ -19,6 +19,8 @@ cargo xtask map --write    # rewrite the crate map below from Cargo.toml descrip
 cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11+)
 cargo nextest run -p weft-domain    # one crate's tests
 git config core.hooksPath .githooks # once per clone: runs `cargo xtask pre-commit` before each commit
+WEFT_TOKEN=$(openssl rand -hex 32) cargo run -p weft-control-plane   # the API on 127.0.0.1:4700
+cargo run -p weft-cli -- projects list         # the CLI against it (needs the same WEFT_TOKEN)
 ```
 
 Tools: Rust stable (rustup reads `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, Java 11+ for TLC. A
@@ -76,11 +78,15 @@ down gets paid for again.
 <!-- weft:crates:start -->
 | Crate | Layer | What it is | Depends on |
 | --- | --- | --- | --- |
+| `bins/cli` (`weft-cli`) | bin | The `weft` command: every API operation as a command, `--json` on all of them, exit codes a script can branch on | `weft-contracts` |
+| `bins/control-plane` (`weft-control-plane`) | bin | The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents). Never runs customer code | `weft-adapter-fakes`, `weft-adapter-system`, `weft-application`, `weft-contracts`, `weft-domain`, `weft-ports` |
 | `crates/adapters/config-procfile` (`weft-adapter-config-procfile`) | adapter | ConfigSource for a Procfile: web and worker processes, and the release phase | `weft-domain`, `weft-ports` |
 | `crates/adapters/config-vercel` (`weft-adapter-config-vercel`) | adapter | ConfigSource for vercel.json: honoured key by key, every key it does not apply listed as a warning | `weft-domain`, `weft-ports` |
 | `crates/adapters/fakes` (`weft-adapter-fakes`) | fake | In-memory fakes for every port: what tests and local runs use in place of the outside world | `weft-domain`, `weft-ports` |
 | `crates/adapters/fs` (`weft-adapter-fs`) | adapter | ObjectStore on local disk: what a server uses when no bucket is connected. Atomic, fsynced writes | `weft-domain`, `weft-ports` |
+| `crates/adapters/system` (`weft-adapter-system`) | adapter | Clock and Ids from the operating system: the wall clock, and ids from OS randomness | `weft-domain`, `weft-ports` |
 | `crates/application` (`weft-application`) | application | Use cases over the domain and ports: projects, which deploy configuration wins, checking storage credentials | `weft-domain`, `weft-ports` |
+| `crates/contracts` (`weft-contracts`) | contracts | The one contract: every operation the platform offers and the types on the wire, which the API, CLI and MCP are checked against | `weft-domain` |
 | `crates/domain` (`weft-domain`) | domain | Entities and rules with no I/O: names and hostnames, ids, the app lifecycle table, the production alias, placement, preview access and routing, bucket keys | nothing |
 | `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: Clock, ConfigSource, Ids, ObjectStore, ProjectStore, RepoFiles, and one per capability as it arrives | `weft-domain` |
 | `crates/testkit` (`weft-testkit`) | testkit | Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on and temporary directories | `weft-domain`, `weft-ports` |
@@ -118,8 +124,10 @@ checking the code.
   list in `architecture.json`) may be imported only by adapters.
 - **State machines are data.** Transition tables live in `domain`, mirrored 1:1 by the TLA+ specs, and a
   conformance test fails if the two differ. Enums and typestate make illegal states unrepresentable.
-- **One contract, many surfaces.** API, TS SDK, CLI and MCP are generated from `crates/contracts`; a parity
-  check fails a UI-only or CLI-only action.
+- **One contract, many surfaces.** Every operation is listed once in `weft_contracts::OPERATIONS` (id,
+  route, CLI words, MCP tool). The control plane's and the CLI's parity tests fail if they lack one, so a
+  UI-only or CLI-only action cannot land; the MCP server and TS SDK join when they exist. A new operation
+  starts as a line there.
 - **Errors.** `thiserror` in libraries, `anyhow` only in bins. No `unwrap`, `expect`, `panic!`, `todo!`, or
   unchecked indexing outside tests: clippy denies them (`Cargo.toml` `[workspace.lints]`, `.unslop/clippy.toml`).
   `weft-testkit` alone lifts them, because it is test code and a broken contract must fail loudly.

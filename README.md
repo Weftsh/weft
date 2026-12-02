@@ -31,6 +31,21 @@ SSH is used once to install the agent, then only for OS upgrades and break-glass
 | 3. Hosted beta | Per-server billing, managed DNS, signed staged agent updates, autoscaling on DigitalOcean, Hetzner and Vultr | 30 days on staging with chaos runs passing |
 | 4. GA | External pentest, upgrade tests, docs | GA gates met |
 
+## Try it
+
+There is no deploy yet, but the control plane and the `weft` CLI already talk to each other:
+
+```sh
+export WEFT_TOKEN=$(openssl rand -hex 32)
+cargo run -p weft-control-plane &           # serves the API on http://127.0.0.1:4700
+cargo run -p weft-cli -- projects create shop --repo acme/shop
+cargo run -p weft-cli -- projects list
+cargo run -p weft-cli -- --json projects get shop
+```
+
+Every command takes `--json`, and exit codes say what happened: 0 success, 2 usage, 3 invalid input,
+4 unauthorized, 5 not found, 6 conflict, 7 control plane unreachable.
+
 ## Building
 
 ```sh

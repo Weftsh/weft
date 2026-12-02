@@ -47,6 +47,13 @@ id!(
     RevisionId
 );
 
+impl TeamId {
+    /// The team a fresh install starts with, before GitHub sign-in creates teams of their own.
+    pub fn first() -> Self {
+        Self("team_default".to_owned())
+    }
+}
+
 fn is_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64

@@ -1,0 +1,19 @@
+[package]
+name = "weft-adapter-system"
+description = "Clock and Ids from the operating system: the wall clock, and ids from OS randomness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+getrandom = "0.3"
+weft-domain.workspace = true
+weft-ports.workspace = true
+
+[lints]
+workspace = true

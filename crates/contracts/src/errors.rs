@@ -1,0 +1,82 @@
+//! Errors on the wire: one code, which the API maps to an HTTP status and the CLI to an exit code.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    InvalidInput,
+    Unauthorized,
+    NotFound,
+    Conflict,
+    Unavailable,
+    Internal,
+}
+
+impl ErrorCode {
+    pub const fn http_status(self) -> u16 {
+        match self {
+            Self::InvalidInput => 400,
+            Self::Unauthorized => 401,
+            Self::NotFound => 404,
+            Self::Conflict => 409,
+            Self::Unavailable => 503,
+            Self::Internal => 500,
+        }
+    }
+
+    /// Meaningful exit codes for scripts and agents: 0 is success, 2 is a usage error (clap's own).
+    pub const fn exit_code(self) -> i32 {
+        match self {
+            Self::Internal => 1,
+            Self::InvalidInput => 3,
+            Self::Unauthorized => 4,
+            Self::NotFound => 5,
+            Self::Conflict => 6,
+            Self::Unavailable => 7,
+        }
+    }
+}
+
+/// The body of every error response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApiError {
+    pub code: ErrorCode,
+    pub message: String,
+}
+
+impl ApiError {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self { code, message: message.into() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_codes_in_snake_case() {
+        let error = ApiError::new(ErrorCode::NotFound, "no project called shop");
+        let json = serde_json::to_string(&error).unwrap();
+        assert_eq!(json, r#"{"code":"not_found","message":"no project called shop"}"#);
+        assert_eq!(serde_json::from_str::<ApiError>(&json).unwrap(), error);
+    }
+
+    #[test]
+    fn gives_every_code_its_own_exit_code() {
+        let codes = [
+            ErrorCode::InvalidInput,
+            ErrorCode::Unauthorized,
+            ErrorCode::NotFound,
+            ErrorCode::Conflict,
+            ErrorCode::Unavailable,
+            ErrorCode::Internal,
+        ];
+        let mut exits: Vec<i32> = codes.iter().map(|c| c.exit_code()).collect();
+        exits.sort_unstable();
+        exits.dedup();
+        assert_eq!(exits.len(), codes.len());
+        assert!(!exits.contains(&0) && !exits.contains(&2));
+    }
+}

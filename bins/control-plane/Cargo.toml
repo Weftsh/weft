@@ -1,0 +1,31 @@
+[package]
+name = "weft-control-plane"
+description = "The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents). Never runs customer code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+weft-adapter-fakes.workspace = true
+weft-adapter-system.workspace = true
+weft-application.workspace = true
+weft-contracts.workspace = true
+weft-domain.workspace = true
+weft-ports.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true

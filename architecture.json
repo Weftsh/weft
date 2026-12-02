@@ -81,6 +81,7 @@
     "weft-domain": "domain",
     "weft-ports": "ports",
     "weft-application": "application",
+    "weft-contracts": "contracts",
     "weft-adapter-config-procfile": {
       "layer": "adapter",
       "importableBy": ["weft-application", "weft-agent", "weft-control-plane", "weft-features"],
@@ -93,7 +94,10 @@
     },
     "weft-adapter-fakes": "fake",
     "weft-adapter-fs": "adapter",
+    "weft-adapter-system": "adapter",
     "weft-testkit": "testkit",
+    "weft-cli": "bin",
+    "weft-control-plane": "bin",
     "xtask": "tool"
   }
 }

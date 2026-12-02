@@ -1,0 +1,11 @@
+//! The one contract (PRD, "Agent-first surface"): every action has an API endpoint, a CLI command and an
+//! MCP tool, all listed in `OPERATIONS`. Each surface has a parity test that fails if it lacks one, so a
+//! UI-only or CLI-only feature cannot land.
+
+pub mod errors;
+pub mod operations;
+pub mod projects;
+
+pub use errors::{ApiError, ErrorCode};
+pub use operations::{Method, OPERATIONS, Operation};
+pub use projects::{CreateProject, ProjectView};

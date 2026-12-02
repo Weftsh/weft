@@ -35,13 +35,13 @@ pub struct NewProject {
 
 /// The ports project use cases need.
 #[derive(Debug)]
-pub struct Projects<'a, S, I, C> {
+pub struct Projects<'a, S, I: ?Sized, C: ?Sized> {
     pub store: &'a S,
     pub ids: &'a I,
     pub clock: &'a C,
 }
 
-impl<S: ProjectStore, I: Ids, C: Clock> Projects<'_, S, I, C> {
+impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> {
     pub async fn create(&self, team: &TeamId, new: &NewProject) -> Result<Project, ProjectError> {
         let name = ProjectSlug::parse(new.name.trim())?;
         let repo = RepoRef::parse(&new.repo)?;

@@ -1,0 +1,25 @@
+[package]
+name = "weft-cli"
+description = "The `weft` command: every API operation as a command, `--json` on all of them, exit codes a script can branch on"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[[bin]]
+name = "weft"
+path = "src/main.rs"
+
+[lib]
+doctest = false
+
+[dependencies]
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+weft-contracts.workspace = true
+
+[lints]
+workspace = true
