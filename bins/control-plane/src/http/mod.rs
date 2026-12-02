@@ -77,6 +77,8 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
             crate::scopes::hold_agents_to_their_scope::<S>,
         ))
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::analytics::capture_operations::<S>))
+        // Outside the counting, so an answer given again is neither run nor counted twice (decision 0031).
+        .route_layer(middleware::from_fn_with_state(state.clone(), crate::idempotency::once_per_key::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token::<S>));
     let agents = Router::new()
         .route("/v1/agent/routes", get(agent::routes::<S>))

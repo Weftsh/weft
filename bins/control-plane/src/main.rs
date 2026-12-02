@@ -36,6 +36,7 @@ async fn main() -> anyhow::Result<()> {
                 s.clone(),
                 s.clone(),
                 s.clone(),
+                s.clone(),
                 s,
             );
             let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config);
@@ -58,6 +59,7 @@ async fn main() -> anyhow::Result<()> {
                 MemoryAccounts::default(),
                 weft_adapter_fakes::MemoryClouds::default(),
                 weft_adapter_fakes::MemoryActivity::default(),
+                weft_adapter_fakes::MemoryIdempotency::default(),
             );
             let state = AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config);
             serve(with_github(state, &config), &config).await

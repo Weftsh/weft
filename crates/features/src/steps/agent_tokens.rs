@@ -45,3 +45,18 @@ async fn i_revoke_the_agents_token(world: &mut Weft) {
 fn agent_token(world: &Weft) -> String {
     world.agent_token.as_ref().map(|(_, token)| token.clone()).expect("no agent token was made")
 }
+
+#[then("it prints what the command before it printed")]
+fn it_prints_what_the_command_before_printed(world: &mut Weft) {
+    let [.., (before, earlier), (_, last)] = world.history.as_slice() else {
+        panic!("fewer than two commands ran")
+    };
+    assert_eq!(last.stdout, earlier.stdout, "`{before}` answered differently the second time");
+}
+
+#[then(regex = r"^`weft tokens list` lists (\d+) tokens?$")]
+async fn the_token_list_has(world: &mut Weft, count: usize) {
+    let outcome = weft(world, "weft tokens list --json", TOKEN).await;
+    let tokens: Vec<serde_json::Value> = serde_json::from_str(&outcome.stdout).unwrap();
+    assert_eq!(tokens.len(), count, "{tokens:?}");
+}

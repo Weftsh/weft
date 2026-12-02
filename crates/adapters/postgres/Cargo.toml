@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-postgres"
-description = "The control plane's stores on Postgres: projects, deployments and aliases (compare-and-set), the job queue (row locks), servers, where each stands and the apps placed on them (compare-and-sets under one advisory lock), sealed environment variables, logs, custom domains, bypass token digests, members and session and token digests, cloud accounts with servers reserved under their limit (advisory lock), and the activity log; with its migrations"
+description = "The control plane's stores on Postgres: projects, deployments and aliases (compare-and-set), the job queue (row locks), servers, where each stands and the apps placed on them (compare-and-sets under one advisory lock), sealed environment variables, logs, custom domains, bypass token digests, members and session and token digests, cloud accounts with servers reserved under their limit (advisory lock), the activity log, and idempotency keys with their sealed answers (insert-if-absent); with its migrations"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

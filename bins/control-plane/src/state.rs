@@ -6,7 +6,7 @@ use weft_adapter_crypto::{Ed25519Signer, Ed25519SshKeys, RandomTokens};
 use weft_adapter_ssh::SshShell;
 use weft_application::{
     Accounts, Autoscaling, BuildPolicy, Builds, Bypass, Clouds, Connect, Deployments,
-    Domains as CustomDomains, EnvVars, Install, Logs, Projects, Servers,
+    Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, Projects, Servers,
 };
 use weft_contracts::Domains;
 use weft_domain::{CloudKind, TeamId};
@@ -39,6 +39,8 @@ pub struct AppState<S: Stores> {
     pub clouds: Arc<S::Clouds>,
     /// What the platform did on its own, and why (decision 0025).
     pub activity: Arc<S::Activity>,
+    /// Idempotency keys and the answers given under them (decision 0031).
+    pub idempotency: Arc<S::Idempotency>,
     /// The providers servers are created with, one per kind.
     pub providers: Vec<(CloudKind, Cloud)>,
     /// Issues bypass tokens and digests them: SHA-256 everywhere, since routers check the same digests.
@@ -97,6 +99,7 @@ impl<S: Stores> AppState<S> {
             accounts,
             clouds,
             activity,
+            idempotency,
         ) = stores;
         Self {
             projects: Arc::new(projects),
@@ -110,6 +113,7 @@ impl<S: Stores> AppState<S> {
             accounts: Arc::new(accounts),
             clouds: Arc::new(clouds),
             activity: Arc::new(activity),
+            idempotency: Arc::new(idempotency),
             providers: crate::cloud::real(),
             tokens: Arc::new(RandomTokens),
             sealer: Arc::new(sealer),
@@ -244,6 +248,10 @@ impl<S: Stores> AppState<S> {
         Install { store: &self.servers, sealer: &*self.sealer, shell: &self.shell }
     }
 
+    pub fn idempotency(&self) -> Idempotency<'_, S::Idempotency, dyn Sealer, dyn Clock> {
+        Idempotency { store: &self.idempotency, sealer: &*self.sealer, clock: &*self.clock }
+    }
+
     pub fn servers(&self) -> Servers<'_, S::Servers, dyn Clock> {
         Servers { store: &self.servers, clock: &*self.clock }
     }
@@ -289,6 +297,7 @@ impl<S: Stores> Clone for AppState<S> {
             accounts: Arc::clone(&self.accounts),
             clouds: Arc::clone(&self.clouds),
             activity: Arc::clone(&self.activity),
+            idempotency: Arc::clone(&self.idempotency),
             providers: self.providers.clone(),
             tokens: Arc::clone(&self.tokens),
             sealer: Arc::clone(&self.sealer),

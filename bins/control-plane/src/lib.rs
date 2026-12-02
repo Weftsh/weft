@@ -7,6 +7,7 @@ mod cloud;
 pub mod config;
 mod github;
 mod http;
+mod idempotency;
 mod importer;
 mod scopes;
 mod shell;

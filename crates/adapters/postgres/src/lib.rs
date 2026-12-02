@@ -10,6 +10,7 @@ mod clouds;
 mod deployments;
 mod domains;
 mod env;
+mod idempotency;
 mod jobs;
 mod logs;
 mod migrate;

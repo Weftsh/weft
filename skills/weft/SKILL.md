@@ -44,6 +44,9 @@ unreachable: try again.
 - **Variables**: `weft env list shop` names them (MCP `list_env`); `weft env set shop API_URL <value>`
   sets one for both environments, or add `--environment production` or `preview` (MCP `set_env`). Read
   the value from the user or a secret store, never invent one. A change applies from the next deploy.
+- **A write that may not have gone through** (a timeout, a dropped connection): send it again with the same
+  key, as in `weft deploy shop --branch fix/login --idempotency-key deploy-fix-login-1` (MCP: `idempotency_key`
+  on any write). It happens once and answers as it did the first time; use a new key for a new request.
 - **Before a change you are unsure of**: add `--dry-run`, as in `weft deploy shop --branch fix/login --dry-run`
   or `weft env unset shop API_URL --dry-run` (MCP: `"dry_run": true` on `deploy`, `set_env`, `unset_env`). It runs the same checks and says what would
   happen (the URL, the server it would build on or why it would wait, what it would replace, which

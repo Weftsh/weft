@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use weft_contracts::ErrorCode;
+use weft_contracts::{ErrorCode, IDEMPOTENCY_KEY_ARGUMENT, Method};
 
 use super::*;
 
@@ -129,4 +129,27 @@ fn serves_messages_line_by_line_until_input_ends() {
     serve(&mut input, &mut output, &echo(&log)).unwrap();
     let lines: Vec<&str> = std::str::from_utf8(&output).unwrap().lines().collect();
     assert_eq!(lines, [r#"{"id":1,"jsonrpc":"2.0","result":{}}"#, r#"{"id":2,"jsonrpc":"2.0","result":{}}"#]);
+}
+
+#[test]
+fn every_write_takes_an_idempotency_key_and_no_read_does() {
+    let log = RefCell::new(Vec::new());
+    let reply = ask(&json!({"jsonrpc": "2.0", "id": 8, "method": "tools/list"}), &echo(&log));
+    let tools = reply["result"]["tools"].as_array().unwrap();
+    for op in OPERATIONS {
+        assert!(
+            op.inputs.iter().all(|i| i.name != IDEMPOTENCY_KEY_ARGUMENT),
+            "{} has an input of that name",
+            op.id
+        );
+        let tool = tools.iter().find(|t| t["name"] == op.mcp_tool).unwrap();
+        let key = &tool["inputSchema"]["properties"][IDEMPOTENCY_KEY_ARGUMENT];
+        assert_eq!(key.is_object(), op.method != Method::Get, "{}", op.id);
+    }
+    let call = json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+        "params": {"name": "deploy", "arguments": {"name": "shop", "idempotency_key": "deploy-42"}}});
+    assert_eq!(ask(&call, &echo(&log))["result"]["isError"], false);
+    let read = json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call",
+        "params": {"name": "list_projects", "arguments": {"idempotency_key": "k"}}});
+    assert_eq!(ask(&read, &echo(&log))["result"]["isError"], true, "a read takes no key");
 }

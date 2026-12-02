@@ -1,0 +1,89 @@
+//! `IdempotencyStore` on Postgres (decision 0031). Taking a key is `INSERT … ON CONFLICT DO NOTHING`: of any
+//! number of requests racing for a free key, the one whose row went in has it (`specs/tla/Idempotency.tla`).
+
+use weft_domain::Timestamp;
+use weft_ports::{IdempotencyStore, IdempotencyStoreError, Taken};
+
+use crate::{PgStores, millis};
+
+fn unavailable(error: impl std::fmt::Display) -> IdempotencyStoreError {
+    IdempotencyStoreError::Unavailable(error.to_string())
+}
+
+impl IdempotencyStore for PgStores {
+    async fn take(
+        &self,
+        scope: &str,
+        key: &str,
+        fingerprint: &str,
+        now: Timestamp,
+        expired_before: Timestamp,
+    ) -> Result<Taken, IdempotencyStoreError> {
+        // This caller's expired records go first, the key's own among them, so an old key is free again.
+        sqlx::query("DELETE FROM idempotency_keys WHERE scope = $1 AND taken_at < $2")
+            .bind(scope)
+            .bind(millis(expired_before))
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        let inserted = sqlx::query(
+            "INSERT INTO idempotency_keys (scope, key, fingerprint, taken_at) VALUES ($1, $2, $3, $4) \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(scope)
+        .bind(key)
+        .bind(fingerprint)
+        .bind(millis(now))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        if inserted.rows_affected() == 1 {
+            return Ok(Taken::Fresh);
+        }
+        let row: Option<(String, Option<i32>, Option<Vec<u8>>)> = sqlx::query_as(
+            "SELECT fingerprint, status, body FROM idempotency_keys WHERE scope = $1 AND key = $2",
+        )
+        .bind(scope)
+        .bind(key)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        // Gone since the insert lost (its holder gave it back): still someone else's moment, so in flight.
+        Ok(match row {
+            Some((fingerprint, Some(status), Some(sealed_body))) => Taken::Answered {
+                fingerprint,
+                status: u16::try_from(status).map_err(unavailable)?,
+                sealed_body,
+            },
+            _ => Taken::InFlight,
+        })
+    }
+
+    async fn answer(
+        &self,
+        scope: &str,
+        key: &str,
+        status: u16,
+        sealed_body: Vec<u8>,
+    ) -> Result<(), IdempotencyStoreError> {
+        sqlx::query("UPDATE idempotency_keys SET status = $3, body = $4 WHERE scope = $1 AND key = $2")
+            .bind(scope)
+            .bind(key)
+            .bind(i32::from(status))
+            .bind(sealed_body)
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn give_back(&self, scope: &str, key: &str) -> Result<(), IdempotencyStoreError> {
+        sqlx::query("DELETE FROM idempotency_keys WHERE scope = $1 AND key = $2 AND status IS NULL")
+            .bind(scope)
+            .bind(key)
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+}

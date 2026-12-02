@@ -3,12 +3,16 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
-use weft_contracts::{ApiError, ErrorCode, Method, Operation};
+use weft_contracts::{
+    ApiError, ErrorCode, IDEMPOTENCY_KEY_ARGUMENT, IDEMPOTENCY_KEY_HEADER, Method, Operation,
+};
 
 pub(crate) struct Client {
     base: String,
     token: String,
     agent: ureq::Agent,
+    /// Sent with every write, so the same command run again with the same key happens once (decision 0031).
+    idempotency_key: Option<String>,
 }
 
 impl std::fmt::Debug for Client {
@@ -20,7 +24,18 @@ impl std::fmt::Debug for Client {
 impl Client {
     pub(crate) fn new(base: &str, token: &str) -> Self {
         let agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
-        Self { base: base.trim_end_matches('/').to_owned(), token: token.to_owned(), agent }
+        Self {
+            base: base.trim_end_matches('/').to_owned(),
+            token: token.to_owned(),
+            agent,
+            idempotency_key: None,
+        }
+    }
+
+    /// The same client, sending `key` with every write.
+    pub(crate) fn with_idempotency_key(mut self, key: Option<String>) -> Self {
+        self.idempotency_key = key;
+        self
     }
 
     pub(crate) fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, ApiError> {
@@ -33,19 +48,42 @@ impl Client {
         path: &str,
         body: &B,
     ) -> Result<T, ApiError> {
-        let response =
-            self.agent.post(&self.url(path)).header("Authorization", &self.bearer()).send_json(body);
-        self.read(response)
+        self.send(Method::Post, path, body, self.idempotency_key.as_deref())
     }
 
     pub(crate) fn put<B: Serialize, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, ApiError> {
-        let response =
-            self.agent.put(&self.url(path)).header("Authorization", &self.bearer()).send_json(body);
-        self.read(response)
+        self.send(Method::Put, path, body, self.idempotency_key.as_deref())
     }
 
     pub(crate) fn delete<T: DeserializeOwned>(&self, path: &str) -> Result<T, ApiError> {
-        let response = self.agent.delete(&self.url(path)).header("Authorization", &self.bearer()).call();
+        self.remove(path, self.idempotency_key.as_deref())
+    }
+
+    /// A `POST` or `PUT` with a JSON body, and the idempotency key when there is one.
+    fn send<B: Serialize, T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: &B,
+        key: Option<&str>,
+    ) -> Result<T, ApiError> {
+        let url = self.url(path);
+        let request = if method == Method::Put { self.agent.put(&url) } else { self.agent.post(&url) };
+        let request = request.header("Authorization", &self.bearer());
+        let response = match key {
+            Some(key) => request.header(IDEMPOTENCY_KEY_HEADER, key).send_json(body),
+            None => request.send_json(body),
+        };
+        self.read(response)
+    }
+
+    /// A `DELETE`, and the idempotency key when there is one.
+    fn remove<T: DeserializeOwned>(&self, path: &str, key: Option<&str>) -> Result<T, ApiError> {
+        let request = self.agent.delete(&self.url(path)).header("Authorization", &self.bearer());
+        let response = match key {
+            Some(key) => request.header(IDEMPOTENCY_KEY_HEADER, key).call(),
+            None => request.call(),
+        };
         self.read(response)
     }
 
@@ -54,7 +92,10 @@ impl Client {
         let mut path = op.path.to_owned();
         let mut body = Map::new();
         let mut query = Vec::new();
-        for (name, value) in inputs {
+        // The key travels as a header, never in the path or the body.
+        let key =
+            inputs.get(IDEMPOTENCY_KEY_ARGUMENT).and_then(Value::as_str).or(self.idempotency_key.as_deref());
+        for (name, value) in inputs.iter().filter(|(name, _)| *name != IDEMPOTENCY_KEY_ARGUMENT) {
             let text = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
             if op.in_path(name) {
                 path = path.replace(&format!("{{{name}}}"), &segment(&text));
@@ -69,9 +110,8 @@ impl Client {
         }
         match op.method {
             Method::Get => self.get(&path),
-            Method::Post => self.post(&path, &Value::Object(body)),
-            Method::Put => self.put(&path, &Value::Object(body)),
-            Method::Delete => self.delete(&path),
+            Method::Delete => self.remove(&path, key),
+            method => self.send(method, &path, &Value::Object(body), key),
         }
     }
 

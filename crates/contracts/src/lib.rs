@@ -17,6 +17,7 @@ pub mod deployments;
 pub mod domains;
 pub mod env;
 pub mod errors;
+pub mod idempotency;
 pub mod import;
 pub mod logs;
 pub mod members;
@@ -46,6 +47,7 @@ pub use deployments::{DeployPlan, DeploymentStatus, DeploymentView, Domains, Sta
 pub use domains::{AddDomain, DomainList, DomainRemoved, DomainView};
 pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv, UnsetEnv};
 pub use errors::{ApiError, ErrorCode};
+pub use idempotency::{IDEMPOTENCY_KEY_ARGUMENT, IDEMPOTENCY_KEY_HEADER, REPLAYED_HEADER};
 pub use import::{ImportReport, ImportVercel};
 pub use logs::{AgentLogLine, LogBatch, LogLineView, LogView};
 pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};

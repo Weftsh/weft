@@ -42,6 +42,7 @@ weft_testkit::domain_store_contract!(async fresh(), run);
 weft_testkit::bypass_store_contract!(async fresh(), run);
 weft_testkit::cloud_store_contract!(async fresh(), run);
 weft_testkit::activity_store_contract!(async fresh(), run);
+weft_testkit::idempotency_store_contract!(async fresh(), run);
 
 /// Connects again to the database `stores` uses, as a restarted control plane would.
 async fn reconnect(stores: &PgStores) -> PgStores {

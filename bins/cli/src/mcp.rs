@@ -1,13 +1,13 @@
 //! `weft mcp`: every operation in the contract as an MCP tool, over stdin and stdout (JSON-RPC 2.0, one
 //! message per line), for coding agents. Tools come from `weft_contracts::OPERATIONS` with no code per
 //! operation: the method and path come from the contract, the inputs named in the path fill it, and the
-//! rest form the JSON body. A flag (`dry_run`) is a boolean; every other input is text. So the MCP surface
-//! cannot drift from the API.
+//! rest form the JSON body. A flag (`dry_run`) is a boolean; every other input is text. A write's tool also
+//! takes an `idempotency_key`, sent as the header. So the MCP surface cannot drift from the API.
 
 use std::io::{BufRead, Write};
 
 use serde_json::{Map, Value, json};
-use weft_contracts::{ApiError, OPERATIONS, Operation};
+use weft_contracts::{ApiError, IDEMPOTENCY_KEY_ARGUMENT, Method, OPERATIONS, Operation};
 
 pub(crate) const PROTOCOL_VERSION: &str = "2025-06-18";
 
@@ -64,6 +64,9 @@ fn tool(op: &Operation) -> Value {
             let kind = if input.flag { "boolean" } else { "string" };
             (input.name.to_owned(), json!({ "type": kind, "description": input.summary }))
         })
+        .chain(writes(op).then(|| {
+            (IDEMPOTENCY_KEY_ARGUMENT.to_owned(), json!({ "type": "string", "description": KEY_SUMMARY }))
+        }))
         .collect();
     let required: Vec<&str> = op.inputs.iter().filter(|i| i.required).map(|i| i.name).collect();
     json!({
@@ -71,6 +74,15 @@ fn tool(op: &Operation) -> Value {
         "description": op.summary,
         "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false }
     })
+}
+
+/// What a write's tool says of its idempotency key.
+const KEY_SUMMARY: &str =
+    "Send the same key when you retry this call: it then happens once, and the first answer comes back";
+
+/// Whether `op` changes something, and so takes an idempotency key.
+fn writes(op: &Operation) -> bool {
+    op.method != Method::Get
 }
 
 fn call_tool(params: Option<&Value>, call: &Caller<'_>) -> Value {
@@ -85,7 +97,9 @@ fn call_tool(params: Option<&Value>, call: &Caller<'_>) -> Value {
     {
         return tool_error(&format!("`{}` is required: {}", missing.name, missing.summary));
     }
-    if let Some(unknown) = arguments.keys().find(|k| !op.inputs.iter().any(|i| i.name == k.as_str())) {
+    let known =
+        |k: &str| op.inputs.iter().any(|i| i.name == k) || (writes(op) && k == IDEMPOTENCY_KEY_ARGUMENT);
+    if let Some(unknown) = arguments.keys().find(|k| !known(k)) {
         return tool_error(&format!("`{name}` takes no `{unknown}`"));
     }
     if let Some(flag) =

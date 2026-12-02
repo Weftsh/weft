@@ -21,6 +21,7 @@ pub mod git_ref;
 pub mod github;
 pub mod grantee;
 pub mod hostname;
+pub mod idempotency;
 pub mod ids;
 pub mod images;
 pub mod job;
@@ -79,6 +80,7 @@ pub use git_ref::{RefError, check_branch, check_commit};
 pub use github::{GitHubLogin, GitHubUser, LoginError};
 pub use grantee::{Grantee, GranteeError};
 pub use hostname::{PreviewLabel, preview_host, production_host};
+pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{InvalidId, JobId, ProjectId, RevisionId, ServerId, TeamId};
 pub use images::{
     DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource, answer_format,

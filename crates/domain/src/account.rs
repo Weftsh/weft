@@ -58,6 +58,15 @@ pub enum Caller {
 }
 
 impl Caller {
+    /// Whose idempotency keys a request's are: the operator's, a member's, or one agent token's.
+    pub fn identity(&self) -> String {
+        match self {
+            Self::Operator => "operator".to_owned(),
+            Self::Member(login) => format!("member:{login}"),
+            Self::Agent { id, .. } => format!("agent:{id}"),
+        }
+    }
+
     /// How the activity log names who made a change: a login, the operator's token, or an agent token and
     /// whose it is.
     pub fn named(&self) -> String {

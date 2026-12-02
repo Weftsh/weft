@@ -179,6 +179,10 @@ variables and make preview bypass tokens; deploying the production branch, rolli
 project is refused with exit code 4. `weft tokens list` shows what each token reaches and until when, `weft
 tokens revoke <id>` stops one at once, and `weft activity` names the agent token behind every change.
 
+Any write can be sent again safely with an idempotency key (decision 0031): `weft deploy shop --idempotency-key
+deploy-42` run twice deploys once and answers the same both times; MCP tools take `idempotency_key`, and the API
+reads the `Idempotency-Key` header. A different request under a used key is refused, and keys last a day.
+
 Moving from Vercel: `VERCEL_TOKEN=... cargo run -p weft-cli -- import vercel <project>` makes a Weft project
 with the Vercel project's repository and root directory, sets its variables for production and previews, and
 adds its custom domains (decision 0015). What cannot carry over is listed with what to do instead: values

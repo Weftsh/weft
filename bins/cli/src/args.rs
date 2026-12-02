@@ -21,6 +21,11 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub token: Option<String>,
 
+    /// Send a write with this idempotency key: the same command run again with the same key happens once,
+    /// and answers as it did the first time
+    #[arg(long, global = true)]
+    pub idempotency_key: Option<String>,
+
     #[command(subcommand)]
     pub command: Command,
 }

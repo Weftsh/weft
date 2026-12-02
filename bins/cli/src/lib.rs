@@ -126,7 +126,7 @@ fn connect(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Client, A
                 "no API token: run `weft login`, pass --token or set WEFT_TOKEN",
             )
         })?;
-    Ok(Client::new(&api, &token))
+    Ok(Client::new(&api, &token).with_idempotency_key(cli.idempotency_key.clone()))
 }
 
 fn serve_mcp(

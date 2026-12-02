@@ -21,6 +21,12 @@ impl Timestamp {
         Self(self.0.saturating_add(millis))
     }
 
+    /// `self - duration`, saturating at the epoch rather than wrapping.
+    pub fn minus(self, duration: Duration) -> Self {
+        let millis = u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
+        Self(self.0.saturating_sub(millis))
+    }
+
     /// How long after `earlier` this is; zero if `earlier` is later.
     pub fn since(self, earlier: Self) -> Duration {
         Duration::from_millis(self.0.saturating_sub(earlier.0))
@@ -38,5 +44,7 @@ mod tests {
         assert_eq!(Timestamp::from_millis(u64::MAX).plus(Duration::from_secs(1)).as_millis(), u64::MAX);
         assert_eq!(t.since(Timestamp::from_millis(400)), Duration::from_millis(600));
         assert_eq!(t.since(Timestamp::from_millis(4_000)), Duration::ZERO);
+        assert_eq!(t.minus(Duration::from_millis(400)).as_millis(), 600);
+        assert_eq!(t.minus(Duration::from_secs(2)).as_millis(), 0);
     }
 }
