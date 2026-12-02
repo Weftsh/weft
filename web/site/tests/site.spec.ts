@@ -21,6 +21,22 @@ test("every page has its own title and description, short enough to show whole i
   }
 });
 
+test("llms.txt says what Weft is, and every doc it links is served as Markdown", async ({ request }) => {
+  const llms = await request.get("/llms.txt");
+  expect(llms.ok()).toBe(true);
+  const text = await llms.text();
+  expect(text.startsWith("# Weft Deploy\n\n> ")).toBe(true);
+  const links = [...text.matchAll(/\]\((https:\/\/weft\.sh[^)]*)\)/g)].map((m) => m[1].replace(SITE.url, ""));
+  expect(links).toEqual(expect.arrayContaining(["/docs/agents.md", "/docs/reference.md"]));
+  for (const path of links) {
+    const doc = await request.get(path);
+    expect(doc.ok(), path).toBe(true);
+  }
+  const reference = await (await request.get("/docs/reference.md")).text();
+  expect(reference).toContain("## `weft deploy`");
+  expect(reference).toContain("- MCP tool: `deploy`");
+});
+
 test("the share picture is there, at the size its tags say", () => {
   const png = readFileSync(new URL(`../dist${SHARE_IMAGE.path}`, import.meta.url));
   expect(png.subarray(1, 4).toString()).toBe("PNG");

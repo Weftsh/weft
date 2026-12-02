@@ -103,6 +103,8 @@ pub enum Command {
     Servers(ServersCommand),
     /// Serve every operation as an MCP tool over stdin and stdout, for coding agents
     Mcp,
+    /// Print every command and MCP tool as Markdown: what each does, its route, inputs and the token it needs
+    Reference,
     /// Sign in with GitHub in the browser, and keep a token of your own for this control plane
     Login {
         /// Print the sign-in address without opening a browser

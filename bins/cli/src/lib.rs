@@ -12,6 +12,7 @@ mod done;
 mod login;
 mod mcp;
 mod output;
+mod reference;
 mod secret;
 mod tokens;
 
@@ -52,6 +53,13 @@ pub fn run(
     };
     if matches!(cli.command, Command::Mcp) {
         return serve_mcp(&cli, &env, input, out, err);
+    }
+    // Needs no control plane: it is the contract this binary was built with.
+    if matches!(cli.command, Command::Reference) {
+        return match write!(out, "{}", reference::markdown()) {
+            Ok(()) => 0,
+            Err(_) => 1,
+        };
     }
     if matches!(cli.command, Command::Logs { follow: true, .. }) {
         return follow_logs(&cli, &env, out, err);
@@ -224,7 +232,9 @@ fn execute(
                 format!("/v1/projects/{}/deployments/{}/promote", segment(&project), segment(&deployment));
             client.post(&path, &serde_json::json!({})).map(|d| Done::Live(project, d))
         }
-        Command::Mcp => Err(ApiError::new(ErrorCode::Internal, "`weft mcp` is served by run")),
+        Command::Mcp | Command::Reference => {
+            Err(ApiError::new(ErrorCode::Internal, "`weft mcp` and `weft reference` are answered by run"))
+        }
         Command::Rollback { project } => client
             .post(&format!("/v1/projects/{}/rollback", segment(&project)), &serde_json::json!({}))
             .map(|d| Done::Live(project, d)),

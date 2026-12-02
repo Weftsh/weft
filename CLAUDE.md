@@ -16,6 +16,7 @@ cargo xtask affected       # the gates on what changed since origin/main, as CI 
 cargo xtask check          # static checks only, no compiling (seconds): architecture, file sizes, crate map, secrets
 cargo xtask pre-commit     # formatting, static checks, clippy: what the git hook runs
 cargo xtask map --write    # rewrite the crate map below from Cargo.toml descriptions and architecture.json
+cargo run -p weft-cli -- reference > skills/weft/reference.md   # after changing an operation: a test holds it
 cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11+)
 cargo nextest run -p weft-domain    # one crate's tests
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step

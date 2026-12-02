@@ -1,0 +1,541 @@
+# Weft reference: every command and MCP tool
+
+Generated from the contract by `weft reference`; do not edit. Every operation is one HTTP route, one `weft` command and one MCP tool (`weft mcp`), so what one can do, the others can. Add `--json` to any command for machine-readable output. Exit codes: 0 done, 2 the command was mistyped, 3 an input was refused, 4 the token was refused or does not reach this, 5 no such thing, 6 it conflicts with what is there, 7 the control plane is unreachable. A write may carry an idempotency key (`--idempotency-key`, MCP `idempotency_key`, header `Idempotency-Key`): sent again, it happens once.
+
+## `weft access show`
+
+Who may open a project's previews, and whether production asks for sign-in too.
+
+- HTTP: `GET /v1/projects/{name}/access`
+- MCP tool: `get_access`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
+## `weft access allow`
+
+Let someone into a project's previews: its team members, a GitHub org, team or user.
+
+- HTTP: `POST /v1/projects/{name}/access/allow`
+- MCP tool: `allow_access`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `who` | required | team-members, org:<org>, team:<org>/<team>, user:<login> (as GitHub names them) or share-links |
+
+## `weft access deny`
+
+Stop letting someone into a project's previews; whoever is signed in is checked on their next request.
+
+- HTTP: `POST /v1/projects/{name}/access/deny`
+- MCP tool: `deny_access`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `who` | required | team-members, org:<org>, team:<org>/<team>, user:<login> (as GitHub names them) or share-links |
+
+## `weft access protect-production`
+
+Ask for sign-in on production too (on), or leave production public (off).
+
+- HTTP: `PUT /v1/projects/{name}/access/production`
+- MCP tool: `protect_production`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `protect` | required | on or off |
+
+## `weft share`
+
+A link that opens a branch's preview for someone without GitHub, until it runs out.
+
+- HTTP: `POST /v1/projects/{name}/share`
+- MCP tool: `create_share_link`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `branch` | optional | The branch whose preview it opens [default: main] |
+| `days` | optional | How many days it lasts, up to 30 [default: 7] |
+
+## `weft clouds connect`
+
+Connect a DigitalOcean, Hetzner or Vultr account so Weft can create servers in it.
+
+- HTTP: `POST /v1/clouds`
+- MCP tool: `connect_cloud`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `provider` | required | digitalocean, hetzner or vultr |
+| `region` | required | Where to create servers, as the provider names it (fra1, nbg1, ams) |
+| `max_servers` | required | The most servers Weft may run in the account |
+| `token` | required | An API token for the account, allowed to create and delete servers |
+
+## `weft clouds list`
+
+List the connected cloud accounts and the servers Weft made in each.
+
+- HTTP: `GET /v1/clouds`
+- MCP tool: `list_clouds`
+- Token: a person's or the operator's; never an agent token
+
+## `weft clouds disconnect`
+
+Forget a cloud account's token, once Weft runs no servers in it.
+
+- HTTP: `DELETE /v1/clouds/{provider}`
+- MCP tool: `disconnect_cloud`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `provider` | required | digitalocean, hetzner or vultr |
+
+## `weft clouds scaling`
+
+Set how the autoscaler treats a cloud account: on, dry-run (only says what it would do) or off.
+
+- HTTP: `PUT /v1/clouds/{provider}/scaling`
+- MCP tool: `set_cloud_scaling`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `provider` | required | digitalocean, hetzner or vultr |
+| `mode` | required | on, dry-run or off |
+
+## `weft activity`
+
+Who changed what, newest first: every change people made, and every autoscaling action and why.
+
+- HTTP: `GET /v1/activity`
+- MCP tool: `list_activity`
+- Token: a person's or the operator's; never an agent token
+
+## `weft servers label`
+
+Set what a server takes: prod, preview and build apps, or some of them.
+
+- HTTP: `PUT /v1/servers/{id}/labels`
+- MCP tool: `label_server`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The server's id, from `weft servers list` |
+| `labels` | required | prod, preview or build, comma separated |
+
+## `weft servers create`
+
+Create a server in a connected cloud account; it installs Weft on its first boot.
+
+- HTTP: `POST /v1/clouds/{provider}/servers`
+- MCP tool: `create_server`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `provider` | required | digitalocean, hetzner or vultr |
+
+## `weft servers destroy`
+
+Destroy a server Weft created in a cloud account.
+
+- HTTP: `DELETE /v1/servers/{id}`
+- MCP tool: `destroy_server`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The server's id, from `weft servers list` |
+
+## `weft projects create`
+
+Create a project that deploys a GitHub repository.
+
+- HTTP: `POST /v1/projects`
+- MCP tool: `create_project`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name: lowercase letters, digits, single hyphens |
+| `repo` | required | The GitHub repository, as owner/name |
+| `root_directory` | optional | Where in the repository the project lives, such as web/site; empty for the repository's root |
+
+## `weft import vercel`
+
+Move a project from Vercel: its repository, root directory, variables and domains; what cannot carry over is named.
+
+- HTTP: `POST /v1/import/vercel`
+- MCP tool: `import_from_vercel`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `vercel_project` | required | The Vercel project's name or id |
+| `vercel_token` | required | A Vercel token that can read the project, used for this import and never kept |
+| `vercel_team` | optional | The Vercel team the project is under, if any |
+| `name` | optional | The Weft project to make or add to [default: Vercel's name] |
+
+## `weft projects list`
+
+List the team's projects.
+
+- HTTP: `GET /v1/projects`
+- MCP tool: `list_projects`
+- Token: a person's or the operator's; never an agent token
+
+## `weft projects get`
+
+Show one project and its URL.
+
+- HTTP: `GET /v1/projects/{name}`
+- MCP tool: `get_project`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
+## `weft projects update`
+
+Change a project's settings; they apply from its next deploy.
+
+- HTTP: `PUT /v1/projects/{name}`
+- MCP tool: `update_project`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `root_directory` | optional | Where in the repository the project lives, such as web/site; empty for the repository's root |
+
+## `weft deploy`
+
+Deploy a branch of a project; production's branch goes live when its build is ready.
+
+- HTTP: `POST /v1/projects/{name}/deployments`
+- MCP tool: `deploy`
+- Token: one that reaches the project; production's for the production branch
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `branch` | optional | The branch to deploy (default: the production branch) |
+| `commit` | optional | The commit to deploy, by its full id (default: the branch's latest) |
+| `dry_run` | flag | Say what would happen, and change nothing |
+
+## `weft deployments list`
+
+List a project's deployments, newest first, with the one production serves.
+
+- HTTP: `GET /v1/projects/{name}/deployments`
+- MCP tool: `list_deployments`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
+## `weft promote`
+
+Point production at a ready deployment, without rebuilding.
+
+- HTTP: `POST /v1/projects/{name}/deployments/{id}/promote`
+- MCP tool: `promote_deployment`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `id` | required | The deployment's id |
+
+## `weft rollback`
+
+Move production back to the deployment it served before, without rebuilding.
+
+- HTTP: `POST /v1/projects/{name}/rollback`
+- MCP tool: `rollback`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
+## `weft env list`
+
+List a project's environment variables and the environments each is set for, never their values.
+
+- HTTP: `GET /v1/projects/{name}/env`
+- MCP tool: `list_env`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
+## `weft env set`
+
+Set an environment variable for production, previews or both; it applies from the next deploy.
+
+- HTTP: `PUT /v1/projects/{name}/env/{key}`
+- MCP tool: `set_env`
+- Token: one that reaches the project; production's when it sets production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `key` | required | The variable's name: letters, digits and `_`, such as DATABASE_URL |
+| `value` | required | The value, kept encrypted |
+| `environments` | optional | production, preview, or both comma-separated (default: both) |
+| `dry_run` | flag | Say what would happen, and change nothing |
+
+## `weft env unset`
+
+Remove an environment variable from every environment; it applies from the next deploy.
+
+- HTTP: `DELETE /v1/projects/{name}/env/{key}`
+- MCP tool: `unset_env`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `key` | required | The variable's name: letters, digits and `_`, such as DATABASE_URL |
+| `dry_run` | flag | Say what would happen, and change nothing |
+
+## `weft env pull`
+
+Show every environment variable's value in one environment, as a .env file.
+
+- HTTP: `GET /v1/projects/{name}/env/values/{environment}`
+- MCP tool: `pull_env`
+- Token: one that reaches the project; production's for production's values
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `environment` | required | production or preview |
+
+## `weft domains add`
+
+Add a custom domain to a project: production answers on it once its DNS points at the server.
+
+- HTTP: `POST /v1/projects/{name}/domains`
+- MCP tool: `add_domain`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `domain` | required | The domain, such as www.example.com |
+
+## `weft domains list`
+
+List a project's custom domains.
+
+- HTTP: `GET /v1/projects/{name}/domains`
+- MCP tool: `list_domains`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
+## `weft domains remove`
+
+Remove a custom domain from a project; it stops answering.
+
+- HTTP: `DELETE /v1/projects/{name}/domains/{domain}`
+- MCP tool: `remove_domain`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `domain` | required | The domain to remove |
+
+## `weft bypass create`
+
+Make a token that opens a project's protected previews from CI, Playwright or an agent; shown once.
+
+- HTTP: `POST /v1/projects/{name}/bypass-tokens`
+- MCP tool: `create_bypass_token`
+- Token: one that reaches the project; production's for a token that opens production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `scope` | optional | previews (the default), or previews-and-production |
+
+## `weft bypass list`
+
+List a project's bypass tokens (their ids and scopes; tokens are never shown again).
+
+- HTTP: `GET /v1/projects/{name}/bypass-tokens`
+- MCP tool: `list_bypass_tokens`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
+## `weft bypass revoke`
+
+Revoke a bypass token; routers refuse it from their next refresh.
+
+- HTTP: `DELETE /v1/projects/{name}/bypass-tokens/{id}`
+- MCP tool: `revoke_bypass_token`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `id` | required | The token's id, from `weft bypass list` |
+
+## `weft logs`
+
+Read what a project's processes printed, every process in one stream, with secrets redacted.
+
+- HTTP: `GET /v1/projects/{name}/logs`
+- MCP tool: `get_logs`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `after` | optional | Only lines after this one (a `seq`, or `next` from the last read), to follow the stream |
+| `lines` | optional | How many lines at most (default 100, at most 1000) |
+
+## `weft whoami`
+
+Say who the API takes you to be: a member's GitHub login, or the operator's token.
+
+- HTTP: `GET /v1/me`
+- MCP tool: `whoami`
+- Token: any
+
+## `weft members add`
+
+Add someone to the team by GitHub login: they can sign in, use the API and open previews.
+
+- HTTP: `POST /v1/members`
+- MCP tool: `add_member`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `login` | required | A GitHub login, such as octocat |
+
+## `weft members list`
+
+List the team's members.
+
+- HTTP: `GET /v1/members`
+- MCP tool: `list_members`
+- Token: a person's or the operator's; never an agent token
+
+## `weft members remove`
+
+Remove someone from the team: their tokens and sessions stop on their next request.
+
+- HTTP: `DELETE /v1/members/{login}`
+- MCP tool: `remove_member`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `login` | required | A GitHub login, such as octocat |
+
+## `weft servers connect`
+
+Connect a server over SSH: Weft makes it a key of its own and says how to add it.
+
+- HTTP: `POST /v1/servers`
+- MCP tool: `connect_server`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `host` | required | The server's host name or IP address |
+| `user` | optional | The user to connect as [default: root] |
+| `port` | optional | The SSH port [default: 22] |
+
+## `weft servers install-script`
+
+The script that installs Weft on a connected server, to run there as root.
+
+- HTTP: `GET /v1/servers/{id}/install-script`
+- MCP tool: `get_install_script`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The server's id, from `weft servers connect` |
+
+## `weft servers install`
+
+Install Weft on a connected server over SSH: check it first, then install the agent and router.
+
+- HTTP: `POST /v1/servers/{id}/install`
+- MCP tool: `install_server`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The server's id, from `weft servers connect` |
+
+## `weft servers list`
+
+List the servers whose agents have connected, and whether each is online.
+
+- HTTP: `GET /v1/servers`
+- MCP tool: `list_servers`
+- Token: a person's or the operator's; never an agent token
+
+## `weft tokens create`
+
+Make a token for an agent that reaches one project's previews, or its production too, for some days; shown once.
+
+- HTTP: `POST /v1/tokens`
+- MCP tool: `create_token`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | What the agent is called, such as claude |
+| `project` | required | The one project it reaches |
+| `reach` | optional | previews (the default) or production |
+| `days` | optional | How many days it works for (default 30, at most 365) |
+
+## `weft tokens list`
+
+List the team's tokens: whose each is, what it reaches and when it stops, never the token.
+
+- HTTP: `GET /v1/tokens`
+- MCP tool: `list_tokens`
+- Token: a person's or the operator's; never an agent token
+
+## `weft tokens revoke`
+
+Stop a token on its next request.
+
+- HTTP: `DELETE /v1/tokens/{id}`
+- MCP tool: `revoke_token`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The token's id, from `weft tokens list` |
