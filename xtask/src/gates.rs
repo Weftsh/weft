@@ -9,7 +9,7 @@ use crate::affected::{self, Plan, Scope};
 use crate::architecture::Architecture;
 use crate::metadata::{self, cargo};
 use crate::postgres::{self, Throwaway};
-use crate::{Result, map, scan, site};
+use crate::{Result, dashboard, map, scan, site};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -53,6 +53,9 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     if plan.site {
         step("marketing site", || site::gate(root, mode))?;
     }
+    if plan.dashboard {
+        step("dashboard", || dashboard::gate(root, mode))?;
+    }
     println!("\nall gates green in {:.1}s", started.elapsed().as_secs_f64());
     Ok(())
 }
@@ -68,10 +71,11 @@ fn describe(changed: Option<&[String]>, plan: &Plan) {
             };
             println!("plan: {} changed file(s); clippy and tests on {rust}", files.len());
             println!(
-                "      cargo-deny: {}; TLA+: {}; marketing site: {}",
+                "      cargo-deny: {}; TLA+: {}; marketing site: {}; dashboard: {}",
                 ran(plan.deny),
                 ran(plan.specs),
-                ran(plan.site)
+                ran(plan.site),
+                ran(plan.dashboard)
             );
         }
     }

@@ -22,17 +22,19 @@ pub(crate) fn gate(root: &Path, mode: Mode) -> Result {
     let Some(chrome) = chrome else { return missing("Chrome (set CHROME_PATH)", mode) };
     let web = root.join("web");
     let site = web.join("site");
-    pnpm(&web, &["install", "--frozen-lockfile", "--prefer-offline"], &chrome)?;
-    pnpm(&site, &["run", "build"], &chrome)?;
-    pnpm(&site, &["run", "test"], &chrome)?;
-    pnpm(&site, &["run", "lighthouse"], &chrome)
+    let env = [("CHROME_PATH", chrome.as_str())];
+    pnpm(&web, &["install", "--frozen-lockfile", "--prefer-offline"], &env)?;
+    pnpm(&site, &["run", "build"], &env)?;
+    pnpm(&site, &["run", "test"], &env)?;
+    pnpm(&site, &["run", "lighthouse"], &env)
 }
 
-fn pnpm(dir: &Path, args: &[&str], chrome: &str) -> Result {
+/// `pnpm <args>` in `dir`, with `env` set, never stopping to ask whether corepack may download pnpm.
+pub(crate) fn pnpm(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result {
     let status = Command::new("pnpm")
         .args(args)
         .current_dir(dir)
-        .env("CHROME_PATH", chrome)
+        .envs(env.iter().copied())
         .env("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0")
         .status()?;
     if status.success() {

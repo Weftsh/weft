@@ -64,7 +64,7 @@ fn tells_nested_crates_apart() {
 fn runs_nothing_rust_for_a_docs_or_architecture_change() {
     let plan =
         plan_for(&files(&["docs/decisions/0003-x.md", "architecture.json", "CLAUDE.md"]), &workspace());
-    assert_eq!(plan, Plan { rust: crates(&[]), specs: false, deny: false, site: false });
+    assert_eq!(plan, Plan { rust: crates(&[]), specs: false, deny: false, site: false, dashboard: false });
 }
 
 #[test]
@@ -91,14 +91,33 @@ fn runs_everything_when_a_global_input_changes() {
     // A Rust-wide input runs every Rust gate, but not the site's, which builds with Node.
     for rust_wide in ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".unslop/clippy.toml"] {
         let plan = plan_for(&files(&[rust_wide]), &workspace());
-        assert_eq!(plan, Plan { site: false, ..Plan::EVERYTHING }, "{rust_wide}");
+        assert_eq!(plan, Plan { site: false, dashboard: false, ..Plan::EVERYTHING }, "{rust_wide}");
     }
 }
 
 #[test]
 fn runs_only_the_site_gate_when_only_the_site_changes() {
-    let plan = plan_for(&files(&["web/site/src/pages/index.astro", "web/pnpm-lock.yaml"]), &workspace());
-    assert_eq!(plan, Plan { rust: crates(&[]), specs: false, deny: false, site: true });
+    let plan = plan_for(&files(&["web/site/src/pages/index.astro"]), &workspace());
+    assert_eq!(plan, Plan { rust: crates(&[]), specs: false, deny: false, site: true, dashboard: false });
+}
+
+#[test]
+fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
+    for changed in ["web/sdk/src/client.ts", "web/dashboard/app/page.tsx", "web/ui/src/button.tsx"] {
+        let plan = plan_for(&files(&[changed]), &workspace());
+        let only_dashboard =
+            Plan { rust: crates(&[]), specs: false, deny: false, site: false, dashboard: true };
+        assert_eq!(plan, only_dashboard, "{changed}");
+    }
+    // A dashboard scenario is read by the Rust runner too, which leaves it to Playwright.
+    let plan = plan_for(&files(&["specs/features/dashboard/projects.feature"]), &workspace());
+    assert!(plan.dashboard && !plan.site);
+}
+
+#[test]
+fn runs_both_web_gates_when_what_they_share_changes() {
+    let plan = plan_for(&files(&["web/pnpm-lock.yaml"]), &workspace());
+    assert!(plan.site && plan.dashboard);
 }
 
 #[test]

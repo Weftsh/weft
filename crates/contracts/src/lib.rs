@@ -26,6 +26,7 @@ pub mod preview;
 pub mod projects;
 pub mod share;
 pub mod tokens;
+pub mod typescript;
 pub mod wake;
 
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction};

@@ -1,0 +1,116 @@
+// Generated from weft_contracts::OPERATIONS: do not edit. After changing an operation, run
+// `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).
+
+export type Method = "GET" | "POST" | "PUT" | "DELETE";
+
+export interface InputSpec {
+  readonly name: string;
+  readonly summary: string;
+  readonly required: boolean;
+  readonly flag: boolean;
+}
+
+export interface OperationSpec {
+  readonly id: OperationId;
+  readonly method: Method;
+  readonly path: string;
+  readonly summary: string;
+  readonly inputs: readonly InputSpec[];
+}
+
+/** What each operation takes: a path placeholder, a body field, or a query parameter. */
+export interface Inputs {
+  "access.show": { name: string };
+  "access.allow": { name: string; who: string };
+  "access.deny": { name: string; who: string };
+  "access.protect_production": { name: string; protect: string };
+  "share.create": { name: string; branch?: string; days?: string };
+  "clouds.connect": { provider: string; region: string; max_servers: string; token: string };
+  "clouds.list": Record<string, never>;
+  "clouds.disconnect": { provider: string };
+  "clouds.scaling": { provider: string; mode: string };
+  "activity.list": Record<string, never>;
+  "servers.label": { id: string; labels: string };
+  "servers.create": { provider: string };
+  "servers.destroy": { id: string };
+  "projects.create": { name: string; repo: string; root_directory?: string };
+  "import.vercel": { vercel_project: string; vercel_token: string; vercel_team?: string; name?: string };
+  "projects.list": Record<string, never>;
+  "projects.get": { name: string };
+  "projects.update": { name: string; root_directory?: string };
+  "deployments.create": { name: string; branch?: string; commit?: string; dry_run?: boolean };
+  "deployments.list": { name: string };
+  "deployments.promote": { name: string; id: string };
+  "projects.rollback": { name: string };
+  "env.list": { name: string };
+  "env.set": { name: string; key: string; value: string; environments?: string; dry_run?: boolean };
+  "env.unset": { name: string; key: string; dry_run?: boolean };
+  "env.pull": { name: string; environment: string };
+  "domains.add": { name: string; domain: string };
+  "domains.list": { name: string };
+  "domains.remove": { name: string; domain: string };
+  "bypass.create": { name: string; scope?: string };
+  "bypass.list": { name: string };
+  "bypass.revoke": { name: string; id: string };
+  "logs.get": { name: string; after?: string; lines?: string };
+  "auth.whoami": Record<string, never>;
+  "members.add": { login: string };
+  "members.list": Record<string, never>;
+  "members.remove": { login: string };
+  "servers.connect": { host: string; user?: string; port?: string };
+  "servers.install_script": { id: string };
+  "servers.install": { id: string };
+  "servers.list": Record<string, never>;
+  "tokens.create": { name: string; project: string; reach?: string; days?: string };
+  "tokens.list": Record<string, never>;
+  "tokens.revoke": { id: string };
+}
+
+export type OperationId = keyof Inputs;
+
+export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
+  "access.show": { id: "access.show", method: "GET", path: "/v1/projects/{name}/access", summary: "Who may open a project's previews, and whether production asks for sign-in too", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
+  "access.allow": { id: "access.allow", method: "POST", path: "/v1/projects/{name}/access/allow", summary: "Let someone into a project's previews: its team members, a GitHub org, team or user", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "who", summary: "team-members, org:<org>, team:<org>/<team>, user:<login> (as GitHub names them) or share-links", required: true, flag: false }] },
+  "access.deny": { id: "access.deny", method: "POST", path: "/v1/projects/{name}/access/deny", summary: "Stop letting someone into a project's previews; whoever is signed in is checked on their next request", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "who", summary: "team-members, org:<org>, team:<org>/<team>, user:<login> (as GitHub names them) or share-links", required: true, flag: false }] },
+  "access.protect_production": { id: "access.protect_production", method: "PUT", path: "/v1/projects/{name}/access/production", summary: "Ask for sign-in on production too (on), or leave production public (off)", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "protect", summary: "on or off", required: true, flag: false }] },
+  "share.create": { id: "share.create", method: "POST", path: "/v1/projects/{name}/share", summary: "A link that opens a branch's preview for someone without GitHub, until it runs out", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "branch", summary: "The branch whose preview it opens [default: main]", required: false, flag: false }, { name: "days", summary: "How many days it lasts, up to 30 [default: 7]", required: false, flag: false }] },
+  "clouds.connect": { id: "clouds.connect", method: "POST", path: "/v1/clouds", summary: "Connect a DigitalOcean, Hetzner or Vultr account so Weft can create servers in it", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }, { name: "region", summary: "Where to create servers, as the provider names it (fra1, nbg1, ams)", required: true, flag: false }, { name: "max_servers", summary: "The most servers Weft may run in the account", required: true, flag: false }, { name: "token", summary: "An API token for the account, allowed to create and delete servers", required: true, flag: false }] },
+  "clouds.list": { id: "clouds.list", method: "GET", path: "/v1/clouds", summary: "List the connected cloud accounts and the servers Weft made in each", inputs: [] },
+  "clouds.disconnect": { id: "clouds.disconnect", method: "DELETE", path: "/v1/clouds/{provider}", summary: "Forget a cloud account's token, once Weft runs no servers in it", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }] },
+  "clouds.scaling": { id: "clouds.scaling", method: "PUT", path: "/v1/clouds/{provider}/scaling", summary: "Set how the autoscaler treats a cloud account: on, dry-run (only says what it would do) or off", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }, { name: "mode", summary: "on, dry-run or off", required: true, flag: false }] },
+  "activity.list": { id: "activity.list", method: "GET", path: "/v1/activity", summary: "Who changed what, newest first: every change people made, and every autoscaling action and why", inputs: [] },
+  "servers.label": { id: "servers.label", method: "PUT", path: "/v1/servers/{id}/labels", summary: "Set what a server takes: prod, preview and build apps, or some of them", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }, { name: "labels", summary: "prod, preview or build, comma separated", required: true, flag: false }] },
+  "servers.create": { id: "servers.create", method: "POST", path: "/v1/clouds/{provider}/servers", summary: "Create a server in a connected cloud account; it installs Weft on its first boot", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }] },
+  "servers.destroy": { id: "servers.destroy", method: "DELETE", path: "/v1/servers/{id}", summary: "Destroy a server Weft created in a cloud account", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
+  "projects.create": { id: "projects.create", method: "POST", path: "/v1/projects", summary: "Create a project that deploys a GitHub repository", inputs: [{ name: "name", summary: "The project's name: lowercase letters, digits, single hyphens", required: true, flag: false }, { name: "repo", summary: "The GitHub repository, as owner/name", required: true, flag: false }, { name: "root_directory", summary: "Where in the repository the project lives, such as web/site; empty for the repository's root", required: false, flag: false }] },
+  "import.vercel": { id: "import.vercel", method: "POST", path: "/v1/import/vercel", summary: "Move a project from Vercel: its repository, root directory, variables and domains; what cannot carry over is named", inputs: [{ name: "vercel_project", summary: "The Vercel project's name or id", required: true, flag: false }, { name: "vercel_token", summary: "A Vercel token that can read the project, used for this import and never kept", required: true, flag: false }, { name: "vercel_team", summary: "The Vercel team the project is under, if any", required: false, flag: false }, { name: "name", summary: "The Weft project to make or add to [default: Vercel's name]", required: false, flag: false }] },
+  "projects.list": { id: "projects.list", method: "GET", path: "/v1/projects", summary: "List the team's projects", inputs: [] },
+  "projects.get": { id: "projects.get", method: "GET", path: "/v1/projects/{name}", summary: "Show one project and its URL", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
+  "projects.update": { id: "projects.update", method: "PUT", path: "/v1/projects/{name}", summary: "Change a project's settings; they apply from its next deploy", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "root_directory", summary: "Where in the repository the project lives, such as web/site; empty for the repository's root", required: false, flag: false }] },
+  "deployments.create": { id: "deployments.create", method: "POST", path: "/v1/projects/{name}/deployments", summary: "Deploy a branch of a project; production's branch goes live when its build is ready, unless a newer deploy is live or production was rolled back", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "branch", summary: "The branch to deploy (default: the production branch)", required: false, flag: false }, { name: "commit", summary: "The commit to deploy, by its full id (default: the branch's latest)", required: false, flag: false }, { name: "dry_run", summary: "Say what would happen, and change nothing", required: false, flag: true }] },
+  "deployments.list": { id: "deployments.list", method: "GET", path: "/v1/projects/{name}/deployments", summary: "List a project's deployments, newest first, with the one production serves", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
+  "deployments.promote": { id: "deployments.promote", method: "POST", path: "/v1/projects/{name}/deployments/{id}/promote", summary: "Point production at a ready deployment, without rebuilding", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "id", summary: "The deployment's id", required: true, flag: false }] },
+  "projects.rollback": { id: "projects.rollback", method: "POST", path: "/v1/projects/{name}/rollback", summary: "Move production back to the deployment it served before, without rebuilding; it stays there until a deployment is promoted", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
+  "env.list": { id: "env.list", method: "GET", path: "/v1/projects/{name}/env", summary: "List a project's environment variables and the environments each is set for, never their values", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
+  "env.set": { id: "env.set", method: "PUT", path: "/v1/projects/{name}/env/{key}", summary: "Set an environment variable for production, previews or both; it applies from the next deploy", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "key", summary: "The variable's name: letters, digits and `_`, such as DATABASE_URL", required: true, flag: false }, { name: "value", summary: "The value, kept encrypted", required: true, flag: false }, { name: "environments", summary: "production, preview, or both comma-separated (default: both)", required: false, flag: false }, { name: "dry_run", summary: "Say what would happen, and change nothing", required: false, flag: true }] },
+  "env.unset": { id: "env.unset", method: "DELETE", path: "/v1/projects/{name}/env/{key}", summary: "Remove an environment variable from every environment; it applies from the next deploy", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "key", summary: "The variable's name: letters, digits and `_`, such as DATABASE_URL", required: true, flag: false }, { name: "dry_run", summary: "Say what would happen, and change nothing", required: false, flag: true }] },
+  "env.pull": { id: "env.pull", method: "GET", path: "/v1/projects/{name}/env/values/{environment}", summary: "Show every environment variable's value in one environment, as a .env file", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "environment", summary: "production or preview", required: true, flag: false }] },
+  "domains.add": { id: "domains.add", method: "POST", path: "/v1/projects/{name}/domains", summary: "Add a custom domain to a project: production answers on it once its DNS points at the server", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "domain", summary: "The domain, such as www.example.com", required: true, flag: false }] },
+  "domains.list": { id: "domains.list", method: "GET", path: "/v1/projects/{name}/domains", summary: "List a project's custom domains", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
+  "domains.remove": { id: "domains.remove", method: "DELETE", path: "/v1/projects/{name}/domains/{domain}", summary: "Remove a custom domain from a project; it stops answering", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "domain", summary: "The domain to remove", required: true, flag: false }] },
+  "bypass.create": { id: "bypass.create", method: "POST", path: "/v1/projects/{name}/bypass-tokens", summary: "Make a token that opens a project's protected previews from CI, Playwright or an agent; shown once", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "scope", summary: "previews (the default), or previews-and-production", required: false, flag: false }] },
+  "bypass.list": { id: "bypass.list", method: "GET", path: "/v1/projects/{name}/bypass-tokens", summary: "List a project's bypass tokens (their ids and scopes; tokens are never shown again)", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
+  "bypass.revoke": { id: "bypass.revoke", method: "DELETE", path: "/v1/projects/{name}/bypass-tokens/{id}", summary: "Revoke a bypass token; routers refuse it from their next refresh", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "id", summary: "The token's id, from `weft bypass list`", required: true, flag: false }] },
+  "logs.get": { id: "logs.get", method: "GET", path: "/v1/projects/{name}/logs", summary: "Read what a project's processes printed, every process in one stream, with secrets redacted", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "after", summary: "Only lines after this one (a `seq`, or `next` from the last read), to follow the stream", required: false, flag: false }, { name: "lines", summary: "How many lines at most (default 100, at most 1000)", required: false, flag: false }] },
+  "auth.whoami": { id: "auth.whoami", method: "GET", path: "/v1/me", summary: "Say who the API takes you to be: a member's GitHub login, or the operator's token", inputs: [] },
+  "members.add": { id: "members.add", method: "POST", path: "/v1/members", summary: "Add someone to the team by GitHub login: they can sign in, use the API and open previews", inputs: [{ name: "login", summary: "A GitHub login, such as octocat", required: true, flag: false }] },
+  "members.list": { id: "members.list", method: "GET", path: "/v1/members", summary: "List the team's members", inputs: [] },
+  "members.remove": { id: "members.remove", method: "DELETE", path: "/v1/members/{login}", summary: "Remove someone from the team: their tokens and sessions stop on their next request", inputs: [{ name: "login", summary: "A GitHub login, such as octocat", required: true, flag: false }] },
+  "servers.connect": { id: "servers.connect", method: "POST", path: "/v1/servers", summary: "Connect a server over SSH: Weft makes it a key of its own and says how to add it", inputs: [{ name: "host", summary: "The server's host name or IP address", required: true, flag: false }, { name: "user", summary: "The user to connect as [default: root]", required: false, flag: false }, { name: "port", summary: "The SSH port [default: 22]", required: false, flag: false }] },
+  "servers.install_script": { id: "servers.install_script", method: "GET", path: "/v1/servers/{id}/install-script", summary: "The script that installs Weft on a connected server, to run there as root", inputs: [{ name: "id", summary: "The server's id, from `weft servers connect`", required: true, flag: false }] },
+  "servers.install": { id: "servers.install", method: "POST", path: "/v1/servers/{id}/install", summary: "Install Weft on a connected server over SSH: check it first, then install the agent and router", inputs: [{ name: "id", summary: "The server's id, from `weft servers connect`", required: true, flag: false }] },
+  "servers.list": { id: "servers.list", method: "GET", path: "/v1/servers", summary: "List the servers whose agents have connected, and whether each is online", inputs: [] },
+  "tokens.create": { id: "tokens.create", method: "POST", path: "/v1/tokens", summary: "Make a token for an agent that reaches one project's previews, or its production too, for some days; shown once", inputs: [{ name: "name", summary: "What the agent is called, such as claude", required: true, flag: false }, { name: "project", summary: "The one project it reaches", required: true, flag: false }, { name: "reach", summary: "previews (the default) or production", required: false, flag: false }, { name: "days", summary: "How many days it works for (default 30, at most 365)", required: false, flag: false }] },
+  "tokens.list": { id: "tokens.list", method: "GET", path: "/v1/tokens", summary: "List the team's tokens: whose each is, what it reaches and when it stops, never the token", inputs: [] },
+  "tokens.revoke": { id: "tokens.revoke", method: "DELETE", path: "/v1/tokens/{id}", summary: "Stop a token on its next request", inputs: [{ name: "id", summary: "The token's id, from `weft tokens list`", required: true, flag: false }] },
+};

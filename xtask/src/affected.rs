@@ -12,12 +12,27 @@ use crate::metadata::Package;
 const GLOBAL_FILES: [&str; 4] = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml"];
 const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", ".github/", "xtask/"];
 
-/// Inputs of the marketing site's gate beyond `web/` itself: how the gates run.
-const SITE_INPUTS: [&str; 3] = ["web/", ".github/", "xtask/"];
+/// What every web package shares, and how the gates run: inputs of both web gates.
+const WEB_SHARED: [&str; 6] = [
+    "web/package.json",
+    "web/pnpm-lock.yaml",
+    "web/pnpm-workspace.yaml",
+    "web/.node-version",
+    ".github/",
+    "xtask/",
+];
+/// Inputs of the marketing site's gate beyond what every web package shares.
+const SITE_INPUTS: [&str; 1] = ["web/site/"];
+/// Inputs of the dashboard's gate (decision 0042) beyond what every web package shares.
+const DASHBOARD_INPUTS: [&str; 4] = ["web/sdk/", "web/ui/", "web/dashboard/", "specs/features/dashboard/"];
 
 /// Directories some crate reads (at compile time or when it runs) without them being inside the crate.
-const READ_BY: [(&str, &str); 3] =
-    [("specs/tla/", "weft-domain"), ("specs/features/", "weft-features"), ("skills/", "weft-cli")];
+const READ_BY: [(&str, &str); 4] = [
+    ("specs/tla/", "weft-domain"),
+    ("specs/features/", "weft-features"),
+    ("skills/", "weft-cli"),
+    ("web/sdk/src/operations.ts", "weft-contracts"),
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Scope {
@@ -48,10 +63,13 @@ pub(crate) struct Plan {
     pub(crate) deny: bool,
     /// Whether the marketing site's gate runs (build, browser tests, Lighthouse).
     pub(crate) site: bool,
+    /// Whether the dashboard's gate runs (the SDK's tests and types; decision 0042).
+    pub(crate) dashboard: bool,
 }
 
 impl Plan {
-    pub(crate) const EVERYTHING: Self = Self { rust: Scope::Everything, specs: true, deny: true, site: true };
+    pub(crate) const EVERYTHING: Self =
+        Self { rust: Scope::Everything, specs: true, deny: true, site: true, dashboard: true };
 }
 
 /// The files that differ between `base` and the working tree (committed or not, new files included), or
@@ -85,10 +103,13 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     let global = changed.iter().any(|file| {
         GLOBAL_FILES.contains(&file.as_str()) || GLOBAL_DIRS.iter().any(|dir| file.starts_with(dir))
     });
-    // The site builds with Node, not Cargo: a Rust-wide input leaves it alone.
-    let site = changed.iter().any(|file| SITE_INPUTS.iter().any(|dir| file.starts_with(dir)));
+    // The web gates build with Node, not Cargo: a Rust-wide input leaves them alone.
+    let reaches = |inputs: &[&str]| {
+        changed.iter().any(|file| inputs.iter().chain(&WEB_SHARED).any(|dir| file.starts_with(dir)))
+    };
+    let (site, dashboard) = (reaches(&SITE_INPUTS), reaches(&DASHBOARD_INPUTS));
     if global {
-        return Plan { site, ..Plan::EVERYTHING };
+        return Plan { site, dashboard, ..Plan::EVERYTHING };
     }
     let mut touched = BTreeSet::new();
     for file in changed {
@@ -106,6 +127,7 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
         specs: changed.iter().any(|f| f.starts_with("specs/tla/") || f == "tools/check-specs.sh"),
         deny: changed.iter().any(|f| f.ends_with("Cargo.toml") || f.ends_with("deny.toml")),
         site,
+        dashboard,
     }
 }
 

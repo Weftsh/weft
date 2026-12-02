@@ -1,0 +1,17 @@
+{
+  "name": "@weft/sdk",
+  "private": true,
+  "description": "The API as TypeScript: every operation of the contract (generated from weft_contracts::OPERATIONS) and a client that calls it with the browser's session. The dashboard's only way to the API",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test src/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3"
+  }
+}
