@@ -69,6 +69,15 @@ fn runs_in_its_directory_with_only_its_own_environment() {
 }
 
 #[test]
+fn shows_the_output_of_a_process_that_is_still_running() {
+    let (runtime, dir) = runtime();
+    runtime.start(&spec("p.r.web", "echo 'listening soon'; sleep 60", &dir)).unwrap();
+    eventually(|| runtime.output_tail("p.r.web") == "listening soon");
+    runtime.stop("p.r.web").unwrap();
+    assert_eq!(runtime.output_tail("p.r.web"), "");
+}
+
+#[test]
 fn starts_again_a_process_that_exited() {
     let (runtime, dir) = runtime();
     runtime.start(&spec("p.r.web", "exit 1", &dir)).unwrap();

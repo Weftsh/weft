@@ -16,6 +16,8 @@ pub struct Config {
     pub poll: Duration,
     /// The time limit for each build command.
     pub build_timeout: Duration,
+    /// How long an app's web process gets to listen on its `PORT` once started.
+    pub start_timeout: Duration,
     /// Where repositories are cloned from.
     pub git_base: String,
 }
@@ -47,6 +49,7 @@ impl Config {
             data_dir: get("WEFT_DATA_DIR").map_or_else(|| PathBuf::from("/var/lib/weft"), PathBuf::from),
             poll: seconds("WEFT_POLL_SECONDS", 5)?,
             build_timeout: seconds("WEFT_BUILD_TIMEOUT_SECONDS", 900)?,
+            start_timeout: seconds("WEFT_START_TIMEOUT_SECONDS", 60)?,
             git_base: get("WEFT_GIT_BASE").unwrap_or_else(|| "https://github.com".to_owned()),
         })
     }

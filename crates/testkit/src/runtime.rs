@@ -56,6 +56,10 @@ pub fn keeps_processes_apart_and_lists_them_by_id(runtime: &impl Runtime) {
     }
 }
 
+pub fn has_no_output_for_a_process_it_does_not_know(runtime: &impl Runtime) {
+    assert_eq!(runtime.output_tail("prj_9.rev_9.web"), "");
+}
+
 #[macro_export]
 macro_rules! runtime_contract {
     ($make:expr) => {
@@ -79,6 +83,12 @@ macro_rules! runtime_contract {
             fn stops_a_process_and_forgets_it() {
                 let (runtime, _guard) = $make;
                 $crate::runtime::stops_a_process_and_forgets_it(&runtime);
+            }
+
+            #[test]
+            fn has_no_output_for_a_process_it_does_not_know() {
+                let (runtime, _guard) = $make;
+                $crate::runtime::has_no_output_for_a_process_it_does_not_know(&runtime);
             }
 
             #[test]

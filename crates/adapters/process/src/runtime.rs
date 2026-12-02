@@ -113,6 +113,16 @@ impl Runtime for ProcessRuntime {
             })
             .collect()
     }
+
+    fn output_tail(&self, id: &str) -> String {
+        if self.known(id) { tail(&self.log(id)) } else { String::new() }
+    }
+}
+
+impl ProcessRuntime {
+    fn known(&self, id: &str) -> bool {
+        self.table().contains_key(id)
+    }
 }
 
 impl Drop for ProcessRuntime {

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use cucumber::{given, then, when};
 use weft_adapter_fakes::FixtureSource;
-use weft_adapter_process::ShellRunner;
+use weft_adapter_process::{ProcessRuntime, ShellRunner};
 use weft_agent::{Agent, Config};
 use weft_domain::ServerId;
 use weft_testkit::TempDir;
@@ -36,12 +36,15 @@ fn a_server_is_connected(world: &mut Weft) {
         data_dir: data.path().to_path_buf(),
         poll: Duration::from_millis(10),
         build_timeout: Duration::from_secs(30),
+        start_timeout: Duration::from_secs(10),
         git_base: "unused".to_owned(),
     };
     let (repo, files) = world.repository.clone().unwrap_or_else(|| ("acme/shop".to_owned(), Vec::new()));
     let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
     let source = FixtureSource::new(&repo, &files);
-    world.agent = Some(Arc::new(Agent::new(config, Box::new(source), Box::new(ShellRunner))));
+    let runtime = ProcessRuntime::new(data.path().join("run")).unwrap();
+    world.agent =
+        Some(Arc::new(Agent::new(config, Box::new(source), Box::new(ShellRunner), Box::new(runtime))));
     world.agent_data = Some(data);
 }
 

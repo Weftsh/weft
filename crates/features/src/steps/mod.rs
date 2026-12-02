@@ -2,6 +2,7 @@
 
 mod access;
 mod agents;
+mod apps;
 mod builds;
 mod config;
 mod deployments;

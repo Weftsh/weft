@@ -194,6 +194,11 @@ impl DeploySpec {
         }
     }
 
+    /// The service that receives HTTP traffic, if the deploy is an app rather than files.
+    pub fn web(&self) -> Option<&Service> {
+        self.services.iter().find(|s| s.kind == ServiceKind::Web)
+    }
+
     pub fn warn(&mut self, file: &str, key: &str, message: &str) {
         self.warnings.push(ConfigWarning {
             file: file.to_owned(),

@@ -17,7 +17,6 @@ Feature: Apps run on your servers
     And the router on that server answers "shop.weft.test/anything" with "Hello from the app at /anything"
     And the router on that server answers "shop.weft.test/server.py" with "Hello from the app at /server.py"
 
-  @pending
   Scenario: An app that never listens fails its deploy and says why
     Given the repository acme/shop is an app whose web process says "Error: DATABASE_URL is not set" and exits
     And a server is connected

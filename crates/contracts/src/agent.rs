@@ -96,3 +96,16 @@ pub struct HostRoute {
 pub struct RoutingTable {
     pub routes: Vec<HostRoute>,
 }
+
+/// Where each running app listens on this server, from the agent to the router beside it
+/// (`<data>/upstreams.json`): `<project>/<revision>` to `127.0.0.1:<port>`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Upstreams {
+    pub upstreams: std::collections::BTreeMap<String, String>,
+}
+
+impl Upstreams {
+    pub fn key(project: &str, revision: &str) -> String {
+        format!("{project}/{revision}")
+    }
+}

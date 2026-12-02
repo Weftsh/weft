@@ -2,10 +2,12 @@
 //!
 //! One job at a time. A successful build leaves its checkout in `<data>/builds/<project>/<revision>/` and the
 //! host-neutral `DeploySpec` it followed in `<revision>.deploy.json` beside it (outside what is served), which
-//! is all the router reads. While a build runs, a side thread renews its lease well before it runs out; if the
-//! control plane says the lease is gone (another server took the job over), the result is not reported,
-//! since the control plane would refuse it (`specs/tla/JobLease.tla`).
+//! is all the router reads. A build with a web process is done only once that process listens (`apps`).
+//! While a build runs, a side thread renews its lease well before it runs out; if the control plane says the
+//! lease is gone (another server took the job over), the result is not reported, since the control plane
+//! would refuse it (`specs/tla/JobLease.tla`).
 
+mod apps;
 mod client;
 pub mod config;
 
@@ -17,12 +19,13 @@ use weft_adapter_config_procfile::Procfile;
 use weft_adapter_config_vercel::VercelJson;
 use weft_adapter_fs::FsRepo;
 use weft_adapter_git::GitSource;
-use weft_adapter_process::ShellRunner;
+use weft_adapter_process::{ProcessRuntime, ShellRunner};
 use weft_application::{BuildRequest, BuildTools, run_build};
-use weft_contracts::{ApiError, AssignedJob, ErrorCode, Work};
+use weft_contracts::{ApiError, AssignedJob, ErrorCode, RoutingTable, Work};
 use weft_domain::{ConfigKind, DeploySpec, RepoRef};
-use weft_ports::{CommandRunner, ConfigSource, RepoFiles, Source};
+use weft_ports::{CommandRunner, ConfigSource, RepoFiles, Runtime, Source};
 
+use crate::apps::Apps;
 use crate::client::Client;
 pub use crate::config::Config;
 
@@ -40,6 +43,7 @@ pub struct Agent {
     client: Client,
     source: Box<dyn Source + Send + Sync>,
     runner: Box<dyn CommandRunner + Send + Sync>,
+    apps: Apps,
 }
 
 impl std::fmt::Debug for Agent {
@@ -55,20 +59,25 @@ impl Agent {
         config: Config,
         source: Box<dyn Source + Send + Sync>,
         runner: Box<dyn CommandRunner + Send + Sync>,
+        runtime: Box<dyn Runtime + Send + Sync>,
     ) -> Self {
         let client = Client::new(&config.control_plane, &config.token, config.server.as_str());
-        Self { config, client, source, runner }
+        let apps = Apps::new(config.data_dir.clone(), runtime, config.start_timeout);
+        Self { config, client, source, runner, apps }
     }
 
-    /// The agent as it runs on a server: code from git, commands through `sh`.
-    pub fn standard(config: Config) -> Self {
+    /// The agent as it runs on a server: code from git, commands through `sh`, apps as processes (until
+    /// the containerd runtime lands: decision 0005).
+    pub fn standard(config: Config) -> std::io::Result<Self> {
         let source = Box::new(GitSource::new(config.git_base.clone()));
-        Self::new(config, source, Box::new(ShellRunner))
+        let runtime = Box::new(ProcessRuntime::new(config.data_dir.join("run"))?);
+        Ok(Self::new(config, source, Box::new(ShellRunner), runtime))
     }
 
-    /// Refreshes the routes, then claims one job and runs it. `None` when there was nothing to do.
+    /// Refreshes the routes and the apps, then claims one job and runs it. `None` when there was nothing
+    /// to do.
     pub fn run_once(&self) -> Result<Option<Done>, ApiError> {
-        self.refresh_routes()?;
+        self.sync()?;
         let Some(job) = self.client.claim()? else { return Ok(None) };
         let lost = AtomicBool::new(false);
         let finished = AtomicBool::new(false);
@@ -83,8 +92,9 @@ impl Agent {
         }
         match self.client.report(&job.id, &outcome) {
             Ok(()) => {
-                // A ready build may have gone live: tell the router now rather than on the next turn.
-                self.refresh_routes()?;
+                // A ready build may have gone live: tell the router now rather than on the next turn, and
+                // stop what it replaced.
+                self.sync()?;
                 Ok(Some(Done { job: job.id, outcome, reported: true }))
             }
             Err(error) if error.code == ErrorCode::Conflict => {
@@ -108,10 +118,19 @@ impl Agent {
         }
     }
 
+    /// Fetches the routing table, hands it to the router, and runs the apps it points at.
+    fn sync(&self) -> Result<(), ApiError> {
+        let table = self.refresh_routes()?;
+        for problem in self.apps.reconcile(&table) {
+            eprintln!("{problem}");
+        }
+        Ok(())
+    }
+
     /// Writes the control plane's routing table to `<data>/routes.json` for the router, atomically, so the
     /// router never reads half a file. If the control plane cannot be reached, the last table stays, and the
     /// router keeps serving it.
-    pub fn refresh_routes(&self) -> Result<(), ApiError> {
+    fn refresh_routes(&self) -> Result<RoutingTable, ApiError> {
         let table = self.client.routes()?;
         let written = std::fs::create_dir_all(&self.config.data_dir).and_then(|()| {
             let json = serde_json::to_vec_pretty(&table).map_err(std::io::Error::other)?;
@@ -119,7 +138,8 @@ impl Agent {
             std::fs::write(&temp, json)?;
             std::fs::rename(&temp, self.config.data_dir.join("routes.json"))
         });
-        written.map_err(|e| ApiError::new(ErrorCode::Internal, format!("cannot write routes.json: {e}")))
+        written.map_err(|e| ApiError::new(ErrorCode::Internal, format!("cannot write routes.json: {e}")))?;
+        Ok(table)
     }
 
     fn work(&self, job: &AssignedJob) -> Result<(), String> {
@@ -144,7 +164,8 @@ impl Agent {
         let saved = serde_json::to_vec_pretty(&spec).map_err(|e| e.to_string()).and_then(|json| {
             std::fs::write(builds.join(format!("{revision}.deploy.json")), json).map_err(|e| e.to_string())
         });
-        saved.map_err(|e| format!("built, but could not save its deploy spec: {e}"))
+        saved.map_err(|e| format!("built, but could not save its deploy spec: {e}"))?;
+        self.apps.launch(project, revision, &spec)
     }
 
     /// Renews the lease every third of its length until the work is done, or the lease is lost.

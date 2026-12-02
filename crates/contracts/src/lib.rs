@@ -9,7 +9,8 @@ pub mod operations;
 pub mod projects;
 
 pub use agent::{
-    AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, Report, RouteEnvironment, RoutingTable, Work,
+    AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, Report, RouteEnvironment, RoutingTable,
+    Upstreams, Work,
 };
 pub use deployments::{DeploymentStatus, DeploymentView, Domains, StartDeploy};
 pub use errors::{ApiError, ErrorCode};

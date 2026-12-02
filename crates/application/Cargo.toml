@@ -20,6 +20,7 @@ weft-adapter-config-procfile.workspace = true
 weft-adapter-config-vercel.workspace = true
 weft-adapter-fakes.workspace = true
 weft-testkit.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

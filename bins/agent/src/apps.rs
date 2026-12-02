@@ -1,0 +1,168 @@
+//! The apps on this server: the web and worker processes of every revision the routing table points at.
+//!
+//! A fresh build's processes start before the build counts as done, and its web process must listen on
+//! its `PORT` in time, or the build fails with what the process printed. After that the agent keeps the
+//! routed revisions' processes running (restarting any that exited) and stops the rest
+//! (`weft_application::plan_processes`), so a new production revision is listening before the old one
+//! stops. The router learns where each app listens from `<data>/upstreams.json`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use weft_application::{WantedProcess, plan_processes, wanted_processes};
+use weft_contracts::{RoutingTable, Upstreams};
+use weft_domain::DeploySpec;
+use weft_ports::{ProcessSpec, ProcessStatus, Runtime};
+
+pub(crate) struct Apps {
+    data_dir: PathBuf,
+    runtime: Box<dyn Runtime + Send + Sync>,
+    start_timeout: Duration,
+    /// Each running web process: its `<project>/<revision>` and its port.
+    listening: Mutex<BTreeMap<String, (String, u16)>>,
+}
+
+impl Apps {
+    pub(crate) fn new(
+        data_dir: PathBuf,
+        runtime: Box<dyn Runtime + Send + Sync>,
+        start_timeout: Duration,
+    ) -> Self {
+        Self { data_dir, runtime, start_timeout, listening: Mutex::default() }
+    }
+
+    fn listening(&self) -> MutexGuard<'_, BTreeMap<String, (String, u16)>> {
+        self.listening.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Starts a fresh build's processes. If one cannot start, or the web process does not listen in time,
+    /// all of them are stopped and the reason is the build's failure.
+    pub(crate) fn launch(&self, project: &str, revision: &str, spec: &DeploySpec) -> Result<(), String> {
+        let wanted = wanted_processes([(project, revision, spec)]);
+        for process in &wanted {
+            if let Err(reason) = self.start(process) {
+                for started in &wanted {
+                    self.stop(&started.id);
+                }
+                return Err(reason);
+            }
+        }
+        self.write_upstreams()
+    }
+
+    /// Runs what the routing table points at and nothing else. Returns what went wrong, for the log; a
+    /// process that cannot start is tried again next time.
+    pub(crate) fn reconcile(&self, table: &RoutingTable) -> Vec<String> {
+        let routed: BTreeSet<(&str, &str)> =
+            table.routes.iter().map(|r| (r.project.as_str(), r.revision.as_str())).collect();
+        // A revision built on another server has no deploy spec here, and nothing to run here.
+        let specs: Vec<(&str, &str, DeploySpec)> = routed
+            .into_iter()
+            .filter_map(|(project, revision)| Some((project, revision, self.spec(project, revision)?)))
+            .collect();
+        let wanted = wanted_processes(specs.iter().map(|(p, r, spec)| (*p, *r, spec)));
+        let plan = plan_processes(&wanted, &self.runtime.processes());
+        let mut problems = Vec::new();
+        for id in &plan.stop {
+            self.stop(id);
+        }
+        for process in wanted.iter().filter(|w| plan.start.contains(&w.id)) {
+            if let Err(reason) = self.start(process) {
+                problems.push(format!("{}: {reason}", process.id));
+            }
+        }
+        if let Err(reason) = self.write_upstreams() {
+            problems.push(reason);
+        }
+        problems
+    }
+
+    fn spec(&self, project: &str, revision: &str) -> Option<DeploySpec> {
+        let path = self.data_dir.join("builds").join(project).join(format!("{revision}.deploy.json"));
+        serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    }
+
+    fn start(&self, process: &WantedProcess) -> Result<(), String> {
+        let port = if process.is_web() { Some(free_port()?) } else { None };
+        let spec = ProcessSpec {
+            id: process.id.clone(),
+            command: process.service.command.clone(),
+            dir: self.data_dir.join("builds").join(&process.project).join(&process.revision),
+            env: port.iter().map(|port| ("PORT".to_owned(), port.to_string())).collect(),
+        };
+        self.runtime.start(&spec).map_err(|e| e.to_string())?;
+        let Some(port) = port else { return Ok(()) };
+        if let Err(reason) = self.wait_until_listening(&process.id, port) {
+            self.stop(&process.id);
+            return Err(reason);
+        }
+        let key = Upstreams::key(&process.project, &process.revision);
+        self.listening().insert(process.id.clone(), (key, port));
+        Ok(())
+    }
+
+    fn stop(&self, id: &str) {
+        self.listening().remove(id);
+        if let Err(error) = self.runtime.stop(id) {
+            eprintln!("{error}");
+        }
+    }
+
+    /// Waits for a web process to accept connections on its port; fails, with its output, if it exits
+    /// first or takes longer than the start timeout.
+    fn wait_until_listening(&self, id: &str, port: u16) -> Result<(), String> {
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let started = Instant::now();
+        loop {
+            if TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_ok() {
+                return Ok(());
+            }
+            let exited = self.runtime.processes().into_iter().find_map(|(found, status)| match status {
+                ProcessStatus::Exited { code, output_tail } if found == id => Some((code, output_tail)),
+                _ => None,
+            });
+            if let Some((code, output)) = exited {
+                let code = code.map_or_else(String::new, |code| format!(" with code {code}"));
+                return Err(format!("the web process exited{code} before listening on its PORT:\n{output}"));
+            }
+            if started.elapsed() >= self.start_timeout {
+                let output = self.runtime.output_tail(id);
+                return Err(format!(
+                    "the web process did not listen on its PORT ({port}) within {}s:\n{output}",
+                    self.start_timeout.as_secs()
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Tells the router where each app listens, atomically, so it never reads half a file.
+    fn write_upstreams(&self) -> Result<(), String> {
+        let upstreams = Upstreams {
+            upstreams: self
+                .listening()
+                .values()
+                .map(|(key, port)| (key.clone(), format!("127.0.0.1:{port}")))
+                .collect(),
+        };
+        let written = serde_json::to_vec_pretty(&upstreams).map_err(std::io::Error::other).and_then(|json| {
+            std::fs::create_dir_all(&self.data_dir)?;
+            let temp = self.data_dir.join(".upstreams.json.tmp");
+            std::fs::write(&temp, json)?;
+            std::fs::rename(&temp, self.data_dir.join("upstreams.json"))
+        });
+        written.map_err(|e| format!("cannot write upstreams.json: {e}"))
+    }
+}
+
+/// A port nothing listens on now. Another process could take it first; then the app fails to listen and
+/// says so, and the next attempt gets another port.
+fn free_port() -> Result<u16, String> {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .and_then(|listener| listener.local_addr())
+        .map(|address| address.port())
+        .map_err(|e| format!("no free port: {e}"))
+}

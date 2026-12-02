@@ -10,6 +10,7 @@ use crate::lock;
 #[derive(Debug, Default)]
 pub struct MemoryRuntime {
     processes: Mutex<BTreeMap<String, (ProcessSpec, ProcessStatus)>>,
+    output: Mutex<BTreeMap<String, String>>,
 }
 
 impl MemoryRuntime {
@@ -17,7 +18,13 @@ impl MemoryRuntime {
     pub fn exit(&self, id: &str, code: Option<i32>, output_tail: &str) {
         if let Some((_, status)) = lock(&self.processes).get_mut(id) {
             *status = ProcessStatus::Exited { code, output_tail: output_tail.to_owned() };
+            lock(&self.output).insert(id.to_owned(), output_tail.to_owned());
         }
+    }
+
+    /// Makes a running process print something.
+    pub fn print(&self, id: &str, text: &str) {
+        lock(&self.output).entry(id.to_owned()).or_default().push_str(text);
     }
 
     /// How a process was started, while the runtime knows it.
@@ -37,11 +44,16 @@ impl Runtime for MemoryRuntime {
 
     fn stop(&self, id: &str) -> Result<(), RuntimeError> {
         lock(&self.processes).remove(id);
+        lock(&self.output).remove(id);
         Ok(())
     }
 
     fn processes(&self) -> Vec<(String, ProcessStatus)> {
         lock(&self.processes).iter().map(|(id, (_, status))| (id.clone(), status.clone())).collect()
+    }
+
+    fn output_tail(&self, id: &str) -> String {
+        lock(&self.output).get(id).cloned().unwrap_or_default()
     }
 }
 

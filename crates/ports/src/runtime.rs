@@ -46,4 +46,7 @@ pub trait Runtime {
 
     /// Every process it has started and not stopped, running or exited, sorted by id.
     fn processes(&self) -> Vec<(String, ProcessStatus)>;
+
+    /// The end of a process's output so far, running or exited; empty for an unknown id.
+    fn output_tail(&self, id: &str) -> String;
 }

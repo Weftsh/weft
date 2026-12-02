@@ -2561,6 +2561,7 @@ dependencies = [
 name = "weft-application"
 version = "0.0.0"
 dependencies = [
+ "proptest",
  "thiserror",
  "weft-adapter-config-procfile",
  "weft-adapter-config-vercel",
