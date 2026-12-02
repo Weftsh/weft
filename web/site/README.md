@@ -11,6 +11,7 @@ pnpm --dir web/site dev           # http://localhost:4321
 pnpm --dir web/site build         # dist/: static files
 pnpm --dir web/site test          # the browser tests, against dist/ (build first)
 pnpm --dir web/site lighthouse    # the Lighthouse gate, against dist/
+pnpm --dir web/site share-image   # redraw public/og.png from src/content.ts after changing the headline
 cargo xtask affected              # all of it, as CI runs it, when web/ changed
 ```
 
@@ -38,6 +39,8 @@ GitHub's runners and in this repo's sandbox).
 | axe clean, at desktop and phone widths; no sideways scrolling on a phone | `tests/site.spec.ts` |
 | Lighthouse performance and accessibility ≥ 95, LCP under 1.5 s on mobile | `tests/lighthouse.mjs` |
 | Nothing fetched from another host without an analytics key | `tests/site.spec.ts` |
+| Every page its own title (65 characters at most) and description (70 to 160), as search results show them | `tests/site.spec.ts` |
+| A shared link shows the share picture (`public/og.png`, drawn from the copy, never edited by hand) | `tests/site.spec.ts` |
 
 ## Before launch
 

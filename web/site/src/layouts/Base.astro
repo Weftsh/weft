@@ -7,7 +7,7 @@ import interSemibold from "@fontsource/inter/files/inter-latin-600-normal.woff2?
 import groteskBold from "@fontsource/space-grotesk/files/space-grotesk-latin-700-normal.woff2?url";
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";
-import { SITE, type Page } from "../content";
+import { HOME, SHARE_IMAGE, SITE, type Page } from "../content";
 import "../styles/site.css";
 
 interface Props {
@@ -16,6 +16,8 @@ interface Props {
 
 const { page } = Astro.props;
 const canonical = new URL(page.path, SITE.url).toString();
+const image = new URL(SHARE_IMAGE.path, SITE.url).toString();
+const imageAlt = `${SITE.name}: ${HOME.headline.join(" ")}`;
 // `optional`: a font that is not there for the first paint is not swapped in later, so nothing moves.
 const face = (family: string, weight: number, url: string) =>
   `@font-face{font-family:"${family}";font-style:normal;font-weight:${weight};font-display:optional;src:url(${url}) format("woff2")}`;
@@ -40,7 +42,12 @@ const fonts = [
     <meta property="og:title" content={page.title} />
     <meta property="og:description" content={page.description} />
     <meta property="og:url" content={canonical} />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content={String(SHARE_IMAGE.width)} />
+    <meta property="og:image:height" content={String(SHARE_IMAGE.height)} />
+    <meta property="og:image:alt" content={imageAlt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content={image} />
     <meta name="theme-color" content="#f7f7f5" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preload" href={groteskBold} as="font" type="font/woff2" crossorigin />

@@ -1,7 +1,8 @@
 // The marketing site's promises (PRD, "Marketing site"), in a real browser against the built pages.
+import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { CTA_EVENT, CTA_LABEL, EXPERIMENTS, NO_CARD, PAGES } from "../src/content";
+import { CTA_EVENT, CTA_LABEL, EXPERIMENTS, NO_CARD, PAGES, SHARE_IMAGE, SITE } from "../src/content";
 
 const PATHS = Object.values(PAGES).map((page) => page.path);
 const PHONE = { width: 390, height: 844 };
@@ -9,8 +10,35 @@ const PHONE = { width: 390, height: 844 };
 type Recorded = { event: string; properties: Record<string, string> };
 const recorded = (page: Page) => page.evaluate(() => (window.weftEvents ?? []) as Recorded[]);
 
+test("every page has its own title and description, short enough to show whole in a search", () => {
+  const pages = Object.values(PAGES);
+  expect(new Set(pages.map((p) => p.title)).size).toBe(pages.length);
+  expect(new Set(pages.map((p) => p.description)).size).toBe(pages.length);
+  for (const { path, title, description } of pages) {
+    expect(title.length, `${path}: title`).toBeLessThanOrEqual(65);
+    expect(description.length, `${path}: description`).toBeGreaterThanOrEqual(70);
+    expect(description.length, `${path}: description`).toBeLessThanOrEqual(160);
+  }
+});
+
+test("the share picture is there, at the size its tags say", () => {
+  const png = readFileSync(new URL(`../dist${SHARE_IMAGE.path}`, import.meta.url));
+  expect(png.subarray(1, 4).toString()).toBe("PNG");
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([SHARE_IMAGE.width, SHARE_IMAGE.height]);
+});
+
 for (const path of PATHS) {
   test.describe(`${path}`, () => {
+    test("says what it is to search engines and to the places it is shared", async ({ page }) => {
+      await page.goto(path);
+      const own = Object.values(PAGES).find((p) => p.path === path);
+      await expect(page).toHaveTitle(own?.title ?? "");
+      const meta = (selector: string) => page.locator(selector).getAttribute("content");
+      expect(await meta('meta[name="description"]')).toBe(own?.description);
+      expect(await meta('meta[property="og:image"]')).toBe(`${SITE.url}${SHARE_IMAGE.path}`);
+      expect(await meta('meta[name="twitter:card"]')).toBe("summary_large_image");
+    });
+
     test("every call to action sends its event", async ({ page }) => {
       await page.goto(path);
       // The site's own click handler records the event; this one then keeps the browser on the page.

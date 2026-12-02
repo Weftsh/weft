@@ -14,6 +14,9 @@ export const SITE = {
   footer: "Weft · FSL licensed · weft.sh",
 } as const;
 
+/** The picture a shared link shows, drawn from these words by `pnpm share-image` (scripts/share-image.mjs). */
+export const SHARE_IMAGE = { path: "/og.png", width: 1200, height: 630 } as const;
+
 /** Where links point; each can be set at build time (see `config.ts`). */
 export const LINKS = {
   repo: "https://github.com/weftsh/weft",
