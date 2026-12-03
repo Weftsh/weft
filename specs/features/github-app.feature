@@ -1,0 +1,60 @@
+@pending
+Feature: Private repositories through Weft's GitHub App
+  A team installs Weft's GitHub App on the repositories it chooses, from the dashboard or GitHub. Weft then clones
+  them, private or public, with a token GitHub gives for one repository at a time, read-only, for an hour, from
+  that team's own installation; and a push the App delivers deploys only that team's projects (decision 0045).
+  Someone can link an installation only if it is their own account's, or an organisation's they are an admin of,
+  and an installation belongs to one team.
+
+  Background:
+    Given the control plane is running with Weft's GitHub App
+    And the App is installed on the GitHub account "acme" with the repositories "acme/shop" and "acme/secret"
+
+  Scenario: An admin of the organisation links the App to their team, and its repositories are listed
+    Given octocat is an admin of the GitHub organisation "acme"
+    When octocat finishes installing the App on "acme" in the browser
+    Then the browser lands on the dashboard
+    And `weft github repos` lists "acme/shop" and "acme/secret"
+
+  Scenario: A member of the organisation who is not an admin cannot link it
+    Given hubot is a member of the GitHub organisation "acme", not an admin
+    When hubot finishes installing the App on "acme" in the browser
+    Then the page says "Only an admin of acme can connect its installation"
+    And hubot's team has no repositories from the App
+
+  Scenario: An installation another team linked stays with that team
+    Given octocat is an admin of the GitHub organisation "acme"
+    And octocat linked the App on "acme" to their team
+    And monalisa is an admin of the GitHub organisation "acme"
+    When monalisa finishes installing the App on "acme" in the browser
+    Then the page says "already connected to another team"
+    And monalisa's team has no repositories from the App
+
+  Scenario: A server building a private repository gets a token for that repository alone
+    Given octocat is an admin of the GitHub organisation "acme"
+    And octocat linked the App on "acme" to their team
+    And octocat's team has a project "secret" from "acme/secret" and a connected server
+    When the server claims the build of "secret"
+    Then the build carries a token GitHub gave for "acme/secret" alone, to read its contents
+
+  Scenario: Another team's project from the same repository gets no token
+    Given octocat is an admin of the GitHub organisation "acme"
+    And octocat linked the App on "acme" to their team
+    And monalisa's team has a project "copy" from "acme/secret" and a connected server
+    When the server claims the build of "copy"
+    Then the build carries no token
+
+  Scenario: A push the App delivers deploys only the projects of the team that installed it
+    Given octocat is an admin of the GitHub organisation "acme"
+    And octocat linked the App on "acme" to their team
+    And octocat's team has a project "shop" from "acme/shop"
+    And monalisa's team has a project "copy" from "acme/shop"
+    When the App delivers a push of "main" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    Then shop has 1 deployment
+    And copy has 0 deployments
+
+  Scenario: Uninstalling the App on GitHub unlinks it
+    Given octocat is an admin of the GitHub organisation "acme"
+    And octocat linked the App on "acme" to their team
+    When the App delivers that it was uninstalled from "acme"
+    Then octocat's team has no repositories from the App

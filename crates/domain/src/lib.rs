@@ -19,6 +19,7 @@ pub mod deploy_spec;
 pub mod env;
 pub mod git_ref;
 pub mod github;
+pub mod github_app;
 pub mod grantee;
 pub mod hostname;
 pub mod idempotency;
@@ -82,6 +83,7 @@ pub use deploy_spec::{
 pub use env::{EnvError, EnvName, EnvTarget, MAX_ENV_VALUE_LEN, check_env_value};
 pub use git_ref::{RefError, check_branch, check_commit};
 pub use github::{GitHubLogin, GitHubUser, LoginError};
+pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused, RepoToken, may_link};
 pub use grantee::{Grantee, GranteeError};
 pub use hostname::{PreviewLabel, preview_host, production_host};
 pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};

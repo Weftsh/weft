@@ -1,0 +1,135 @@
+//! Weft's GitHub App in memory (decision 0045): installations a test sets up, the repositories each covers, and
+//! every token handed out, so a scenario can say which repository a build was given a token for. Installations'
+//! links to teams are kept in `MemoryInstallations`.
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use weft_domain::{AccountKind, Installation, InstallationAccount, RepoRef, RepoToken, TeamId, Timestamp};
+use weft_ports::{GitHubApp, GitHubError, InstallationStore, InstallationStoreError, InstalledRepo, Linked};
+
+use crate::lock;
+
+/// When every fake token runs out: an hour after the epoch's first day, which no test's clock reaches.
+const EXPIRES: Timestamp = Timestamp::from_millis(90_000_000);
+
+#[derive(Debug, Default)]
+pub struct FakeGitHubApp {
+    installations: Mutex<BTreeMap<u64, (InstallationAccount, Vec<InstalledRepo>)>>,
+    /// Every token given: the installation and the repository it reads.
+    given: Mutex<Vec<(u64, RepoRef)>>,
+}
+
+impl FakeGitHubApp {
+    /// Installs the App as installation `id` on `account`, covering `repos` (`(full name, private)`).
+    pub fn install(&self, id: u64, account: &str, kind: AccountKind, repos: &[(&str, bool)]) {
+        let account = InstallationAccount { login: account.to_ascii_lowercase(), kind };
+        let repos = repos
+            .iter()
+            .filter_map(|(name, private)| {
+                Some(InstalledRepo { repo: RepoRef::parse(name).ok()?, private: *private })
+            })
+            .collect();
+        lock(&self.installations).insert(id, (account, repos));
+    }
+
+    pub fn uninstall(&self, id: u64) {
+        lock(&self.installations).remove(&id);
+    }
+
+    /// Every token handed out, oldest first: the installation and the repository.
+    pub fn tokens_given(&self) -> Vec<(u64, RepoRef)> {
+        lock(&self.given).clone()
+    }
+
+    /// The token the fake gives for `repo`, which a test compares with what a build carried.
+    pub fn token_for(repo: &RepoRef) -> String {
+        format!("ghs_fake_{}_{}", repo.owner(), repo.name())
+    }
+}
+
+fn unknown(id: u64) -> GitHubError {
+    GitHubError::Refused(format!("GitHub has no installation {id} of the App"))
+}
+
+impl GitHubApp for FakeGitHubApp {
+    fn install_url(&self) -> String {
+        "https://github.test/apps/weft-test/installations/new".to_owned()
+    }
+
+    async fn account(&self, installation: u64) -> Result<InstallationAccount, GitHubError> {
+        lock(&self.installations)
+            .get(&installation)
+            .map(|(account, _)| account.clone())
+            .ok_or_else(|| unknown(installation))
+    }
+
+    async fn repositories(&self, installation: u64) -> Result<Vec<InstalledRepo>, GitHubError> {
+        lock(&self.installations)
+            .get(&installation)
+            .map(|(_, repos)| repos.clone())
+            .ok_or_else(|| unknown(installation))
+    }
+
+    async fn repo_token(&self, installation: u64, repo: &RepoRef) -> Result<RepoToken, GitHubError> {
+        let covered = lock(&self.installations)
+            .get(&installation)
+            .ok_or_else(|| unknown(installation))?
+            .1
+            .iter()
+            .any(|r| r.repo == *repo);
+        if !covered {
+            return Err(GitHubError::Refused(format!("installation {installation} does not cover {repo}")));
+        }
+        lock(&self.given).push((installation, repo.clone()));
+        Ok(RepoToken::new(Self::token_for(repo), EXPIRES))
+    }
+}
+
+/// Which team each installation is linked to, in memory.
+#[derive(Debug, Default)]
+pub struct MemoryInstallations {
+    linked: Mutex<BTreeMap<u64, Installation>>,
+}
+
+impl InstallationStore for MemoryInstallations {
+    async fn link(&self, installation: &Installation) -> Result<Linked, InstallationStoreError> {
+        let mut linked = lock(&self.linked);
+        match linked.get(&installation.id) {
+            Some(held) if held.team == installation.team => Ok(Linked::Already),
+            Some(held) => Ok(Linked::ToAnotherTeam(held.team.clone())),
+            None => {
+                linked.insert(installation.id, installation.clone());
+                Ok(Linked::Now)
+            }
+        }
+    }
+
+    async fn get(&self, id: u64) -> Result<Option<Installation>, InstallationStoreError> {
+        Ok(lock(&self.linked).get(&id).cloned())
+    }
+
+    async fn of_team(&self, team: &TeamId) -> Result<Vec<Installation>, InstallationStoreError> {
+        Ok(lock(&self.linked).values().filter(|i| i.team == *team).cloned().collect())
+    }
+
+    async fn unlink(&self, id: u64) -> Result<bool, InstallationStoreError> {
+        Ok(lock(&self.linked).remove(&id).is_some())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use weft_testkit::github_app::AppHost;
+
+    use super::*;
+
+    impl AppHost for FakeGitHubApp {
+        fn install(&self, id: u64, account: &str, kind: AccountKind, repos: &[(&str, bool)]) {
+            FakeGitHubApp::install(self, id, account, kind, repos);
+        }
+    }
+
+    weft_testkit::github_app_contract!((FakeGitHubApp::default(), ()));
+    weft_testkit::installation_store_contract!((MemoryInstallations::default(), ()));
+}

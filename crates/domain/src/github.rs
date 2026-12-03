@@ -44,6 +44,9 @@ pub struct GitHubUser {
     pub name: Option<String>,
     pub orgs: BTreeSet<String>,
     pub teams: BTreeSet<String>,
+    /// The organisations they are an admin of, which decides whether they may link Weft's GitHub App installed
+    /// on one (decision 0045). Only the sign-in in hand says it: a session does not keep it.
+    pub admin_of: BTreeSet<String>,
 }
 
 impl GitHubUser {

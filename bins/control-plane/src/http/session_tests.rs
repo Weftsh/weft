@@ -23,6 +23,7 @@ async fn signed_in(state: &AppState<InMemory>, login: &str) -> String {
         name: None,
         orgs: std::collections::BTreeSet::new(),
         teams: std::collections::BTreeSet::new(),
+        admin_of: std::collections::BTreeSet::new(),
     };
     state.accounts().sign_in(user).await.unwrap()
 }

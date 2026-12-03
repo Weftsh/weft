@@ -1,6 +1,6 @@
 //! Signing in with GitHub through an OAuth app (decision 0013): GitHub's web flow, then its REST API for who
-//! signed in, their organisations and their teams (`read:org`). Calls run on tokio's blocking pool, since
-//! `ureq` blocks.
+//! signed in, their organisations, the ones they are an admin of, and their teams (`read:org`). Calls run on
+//! tokio's blocking pool, since `ureq` blocks.
 //!
 //! Organisations and teams are read from the first page of 100: a person in more than 100 is matched on the
 //! first 100, which a preview policy naming one of the others would miss.
@@ -65,6 +65,10 @@ impl GitHubOAuth {
         let user: User = self.get(&token, "/user")?;
         let orgs: Vec<Org> = self.get(&token, "/user/orgs?per_page=100")?;
         let teams: Vec<Team> = self.get(&token, "/user/teams?per_page=100")?;
+        // Only linking the App needs the admin role (decision 0045): a GitHub that will not say leaves it empty
+        // rather than refuse the sign-in.
+        let memberships: Vec<Membership> =
+            self.get(&token, "/user/memberships/orgs?state=active&per_page=100").unwrap_or_default();
         let login = GitHubLogin::parse(&user.login)
             .map_err(|e| GitHubError::Unavailable(format!("GitHub sent an odd login: {e}")))?;
         Ok(GitHubUser {
@@ -72,6 +76,11 @@ impl GitHubOAuth {
             login,
             name: user.name.filter(|n| !n.is_empty()),
             orgs: orgs.into_iter().map(|o| o.login.to_ascii_lowercase()).collect::<BTreeSet<_>>(),
+            admin_of: memberships
+                .into_iter()
+                .filter(|m| m.role == "admin")
+                .map(|m| m.organization.login.to_ascii_lowercase())
+                .collect::<BTreeSet<_>>(),
             teams: teams
                 .into_iter()
                 .map(|t| format!("{}/{}", t.organization.login, t.slug).to_ascii_lowercase())
@@ -139,6 +148,12 @@ struct Org {
 }
 
 #[derive(Deserialize)]
+struct Membership {
+    role: String,
+    organization: Org,
+}
+
+#[derive(Deserialize)]
 struct Team {
     slug: String,
     organization: Org,
@@ -174,8 +189,11 @@ impl GitHubSignIn for GitHubOAuth {
     }
 }
 
+mod app;
 mod pull_requests;
+mod rfc3339;
 
+pub use app::{AppKeyError, GitHubAppClient};
 pub use pull_requests::GitHubPullRequests;
 
 #[cfg(test)]

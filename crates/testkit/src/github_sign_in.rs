@@ -1,6 +1,6 @@
 //! The `GitHubSignIn` contract: `weft_testkit::github_sign_in_contract!(async make(), run)`, where `make`
-//! gives `((adapter, code), guard)`: a code GitHub issued for `Octocat` (id 583231, in the organisation
-//! `Acme` and its team `design`), usable once, and whatever must live as long as the test.
+//! gives `((adapter, code), guard)`: a code GitHub issued for `Octocat` (id 583231, an admin of the organisation
+//! `Acme` and in its team `design`), usable once, and whatever must live as long as the test.
 
 use weft_ports::{GitHubError, GitHubSignIn};
 
@@ -41,6 +41,7 @@ pub async fn identifies_who_signed_in(github: &(impl GitHubSignIn, String)) {
     assert_eq!((user.id, user.login.as_str()), (583_231, "octocat"));
     assert_eq!(user.orgs.into_iter().collect::<Vec<_>>(), ["acme"]);
     assert_eq!(user.teams.into_iter().collect::<Vec<_>>(), ["acme/design"]);
+    assert_eq!(user.admin_of.into_iter().collect::<Vec<_>>(), ["acme"]);
 }
 
 pub async fn takes_a_code_once(github: &(impl GitHubSignIn, String)) {

@@ -70,6 +70,7 @@ weft-testkit = { path = "crates/testkit" }
 
 # External crates. Versions live here so every crate builds against the same ones.
 anyhow = "1"
+base64 = "0.22"
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc", "getrandom"] }
 ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
 clap = { version = "4", features = ["derive"] }
@@ -90,6 +91,7 @@ tower = { version = "0.5", default-features = false, features = ["util"] }
 x509-parser = { version = "0.18", default-features = false }
 ureq = { version = "3", default-features = false, features = ["json", "rustls"] }
 regex-lite = "0.1"
+ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 russh = { version = "0.65", default-features = false, features = ["ring"] }

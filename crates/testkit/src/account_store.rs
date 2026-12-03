@@ -51,6 +51,7 @@ pub async fn finds_a_session_by_its_digest(store: &impl AccountStore) {
         name: Some("The Octocat".to_owned()),
         orgs: BTreeSet::from(["acme".to_owned()]),
         teams: BTreeSet::from(["acme/design".to_owned(), "acme/web".to_owned()]),
+        admin_of: BTreeSet::new(),
     };
     let signed_in = SignedIn { user, until: Timestamp::from_millis(43_200_000) };
     store.start_session("digest-1", signed_in.clone()).await.unwrap();
@@ -66,6 +67,7 @@ pub async fn ends_one_session_and_keeps_the_others(store: &impl AccountStore) {
             name: None,
             orgs: BTreeSet::new(),
             teams: BTreeSet::new(),
+            admin_of: BTreeSet::new(),
         },
         until: Timestamp::from_millis(43_200_000),
     };

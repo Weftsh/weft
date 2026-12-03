@@ -206,6 +206,7 @@ mod tests {
             name: None,
             orgs: BTreeSet::new(),
             teams: BTreeSet::new(),
+            admin_of: BTreeSet::new(),
         }
     }
 

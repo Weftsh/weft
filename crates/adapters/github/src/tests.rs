@@ -73,6 +73,17 @@ async fn teams(headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
         .ok_or(StatusCode::UNAUTHORIZED)
 }
 
+/// Every organisation they are in, with their role: GitHub lists pending invitations too unless asked not to.
+async fn memberships(headers: HeaderMap, query: axum::extract::RawQuery) -> Result<Json<Value>, StatusCode> {
+    if !signed_in(&headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let invited = json!({ "role": "admin", "state": "pending", "organization": { "login": "Initech" } });
+    let active = json!({ "role": "admin", "state": "active", "organization": { "login": "Acme" } });
+    let active_only = query.0.is_some_and(|q| q.contains("state=active"));
+    Ok(Json(if active_only { json!([active]) } else { json!([active, invited]) }))
+}
+
 /// A stand-in GitHub on a port of its own, and the adapter pointed at it.
 async fn make() -> ((GitHubOAuth, String), ()) {
     let codes: Codes = Arc::new(Mutex::new(BTreeSet::from(["code-for-octocat".to_owned()])));
@@ -81,6 +92,7 @@ async fn make() -> ((GitHubOAuth, String), ()) {
         .route("/user", get(user))
         .route("/user/orgs", get(orgs))
         .route("/user/teams", get(teams))
+        .route("/user/memberships/orgs", get(memberships))
         .with_state(codes);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());

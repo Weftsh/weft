@@ -1,6 +1,6 @@
 [package]
 name = "weft-ports"
-description = "The traits the application needs from the outside world: ActivityStore, Analytics, CertificateAuthority, ChangeFeed, Clock, CloudStore, ComputeProvider, ConfigSource, DeploymentStore, FrameworkDetector, GitHubSignIn, IdempotencyStore, Ids, ImageFetcher, ImageOptimizer, Importer, JobQueue, ObjectStore, ProjectStore, RemoteShell, RepoFiles, Runtime, ServerStore, Source, CommandRunner, and one per capability as it arrives"
+description = "The traits the application needs from the outside world: ActivityStore, Analytics, CertificateAuthority, ChangeFeed, Clock, CloudStore, ComputeProvider, ConfigSource, DeploymentStore, FrameworkDetector, GitHubApp, GitHubSignIn, IdempotencyStore, Ids, InstallationStore, ImageFetcher, ImageOptimizer, Importer, JobQueue, ObjectStore, ProjectStore, RemoteShell, RepoFiles, Runtime, ServerStore, Source, CommandRunner, and one per capability as it arrives"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

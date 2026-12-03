@@ -4308,8 +4308,11 @@ name = "weft-adapter-github"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
+ "ring",
  "serde",
  "serde_json",
+ "thiserror",
  "tokio",
  "ureq",
  "weft-domain",

@@ -1,0 +1,78 @@
+//! The `GitHubApp` contract: `weft_testkit::github_app_contract!((app, guard))`, where `app` can also install
+//! itself on an account (`AppHost`), as a test sets up GitHub. A token reads one repository the installation
+//! covers, and nothing it does not (decision 0045).
+
+use weft_domain::{AccountKind, InstallationAccount, RepoRef};
+use weft_ports::{GitHubApp, GitHubError, InstalledRepo};
+
+/// GitHub as a test sets it up: the App installed on an account, on some of its repositories.
+pub trait AppHost: GitHubApp {
+    /// Installs the App as installation `id` on `account`, covering `repos` (`(full name, private)`).
+    fn install(&self, id: u64, account: &str, kind: AccountKind, repos: &[(&str, bool)]);
+}
+
+fn repo(name: &str) -> RepoRef {
+    RepoRef::parse(name).unwrap()
+}
+
+pub async fn says_which_account_an_installation_is_on(app: &impl AppHost) {
+    app.install(7, "Acme", AccountKind::Organization, &[("acme/shop", false)]);
+    app.install(9, "octocat", AccountKind::User, &[]);
+    let acme = InstallationAccount { login: "acme".to_owned(), kind: AccountKind::Organization };
+    assert_eq!(app.account(7).await.unwrap(), acme);
+    assert_eq!(app.account(9).await.unwrap().kind, AccountKind::User);
+    assert!(
+        matches!(app.account(404).await, Err(GitHubError::Refused(_))),
+        "an installation GitHub does not know"
+    );
+}
+
+pub async fn lists_the_repositories_an_installation_covers(app: &impl AppHost) {
+    app.install(7, "acme", AccountKind::Organization, &[("acme/shop", false), ("acme/secret", true)]);
+    let mut repos = app.repositories(7).await.unwrap();
+    repos.sort_by_key(|a| a.repo.to_string());
+    assert_eq!(
+        repos,
+        [
+            InstalledRepo { repo: repo("acme/secret"), private: true },
+            InstalledRepo { repo: repo("acme/shop"), private: false }
+        ]
+    );
+}
+
+pub async fn gives_a_token_for_a_covered_repository(app: &impl AppHost) {
+    app.install(7, "acme", AccountKind::Organization, &[("acme/secret", true)]);
+    let token = app.repo_token(7, &repo("acme/secret")).await.unwrap();
+    assert!(!token.reveal().is_empty());
+    assert!(token.expires_at.as_millis() > 0);
+}
+
+pub async fn refuses_a_token_for_a_repository_it_does_not_cover(app: &impl AppHost) {
+    app.install(7, "acme", AccountKind::Organization, &[("acme/shop", false)]);
+    app.install(8, "globex", AccountKind::Organization, &[("globex/secret", true)]);
+    assert!(matches!(app.repo_token(7, &repo("acme/secret")).await, Err(GitHubError::Refused(_))));
+    assert!(matches!(app.repo_token(7, &repo("globex/secret")).await, Err(GitHubError::Refused(_))));
+    assert!(matches!(app.repo_token(404, &repo("acme/shop")).await, Err(GitHubError::Refused(_))));
+}
+
+#[macro_export]
+macro_rules! github_app_contract {
+    (async $make:expr, $run:path) => {
+        mod github_app_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(github_app; async $make, $run;
+                says_which_account_an_installation_is_on, lists_the_repositories_an_installation_covers,
+                gives_a_token_for_a_covered_repository, refuses_a_token_for_a_repository_it_does_not_cover);
+        }
+    };
+    ($make:expr) => {
+        mod github_app_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(github_app; sync $make;
+                says_which_account_an_installation_is_on, lists_the_repositories_an_installation_covers,
+                gives_a_token_for_a_covered_repository, refuses_a_token_for_a_repository_it_does_not_cover);
+        }
+    };
+}

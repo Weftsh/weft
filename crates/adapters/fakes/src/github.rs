@@ -12,10 +12,17 @@ use crate::lock;
 #[derive(Debug, Default)]
 pub struct FakeGitHub {
     codes: Mutex<BTreeMap<String, GitHubUser>>,
+    /// The organisations each login is an admin of, by lowercased login.
+    admins: Mutex<BTreeMap<String, BTreeSet<String>>>,
     next: AtomicU64,
 }
 
 impl FakeGitHub {
+    /// `login` is an admin of `org` from their next sign-in on, and so a member of it.
+    pub fn make_admin(&self, login: &str, org: &str) {
+        lock(&self.admins).entry(login.to_ascii_lowercase()).or_default().insert(org.to_ascii_lowercase());
+    }
+
     /// The code GitHub would send back once `login` signs in, as a member of `orgs` and `teams` (`org/team`).
     pub fn sign_in_as(
         &self,
@@ -26,7 +33,9 @@ impl FakeGitHub {
     ) -> Result<String, LoginError> {
         let lower = |names: &[&str]| names.iter().map(|n| n.to_ascii_lowercase()).collect::<BTreeSet<_>>();
         let login = GitHubLogin::parse(login)?;
-        let user = GitHubUser { id, login, name: None, orgs: lower(orgs), teams: lower(teams) };
+        let admin_of = lock(&self.admins).get(login.as_str()).cloned().unwrap_or_default();
+        let orgs = lower(orgs).into_iter().chain(admin_of.iter().cloned()).collect();
+        let user = GitHubUser { id, login, name: None, orgs, teams: lower(teams), admin_of };
         let code = format!("code-{}", self.next.fetch_add(1, Ordering::Relaxed));
         lock(&self.codes).insert(code.clone(), user);
         Ok(code)
@@ -64,6 +73,7 @@ mod tests {
 
     async fn make() -> ((FakeGitHub, String), ()) {
         let github = FakeGitHub::default();
+        github.make_admin("octocat", "Acme");
         let code = github.sign_in_as(583_231, "Octocat", &["Acme"], &["Acme/design"]).unwrap();
         ((github, code), ())
     }
