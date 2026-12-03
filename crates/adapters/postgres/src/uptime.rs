@@ -1,0 +1,228 @@
+//! Uptime checks on Postgres (decision 0055): a minute is claimed by inserting its row, and a check moves the
+//! project's standing in a transaction that holds an advisory lock on the project, so two control planes
+//! recording at once take turns (`specs/tla/Uptime.tla`'s compare-and-set).
+
+use sqlx::{Postgres, Transaction};
+use weft_domain::{
+    Check, Found, KEPT_OUTAGES, KEPT_UPTIME_CHECKS, Outage, ProjectId, Timestamp, UptimeChange,
+    UptimeStanding, UptimeStatus,
+};
+use weft_ports::{UptimeRecord, UptimeStore, UptimeStoreError};
+
+use crate::PgStores;
+
+fn unavailable(error: impl std::fmt::Display) -> UptimeStoreError {
+    UptimeStoreError::Unavailable(error.to_string())
+}
+
+fn signed(value: u64) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+fn unsigned(value: i64) -> u64 {
+    u64::try_from(value).unwrap_or(0)
+}
+
+fn time(value: i64) -> Timestamp {
+    Timestamp::from_millis(unsigned(value))
+}
+
+type CheckRow = (i64, i64, Option<i32>, Option<String>, i64);
+
+fn check((minute, at, status, why, took_ms): CheckRow) -> Check {
+    let took_ms = unsigned(took_ms);
+    let found = match status {
+        Some(status) => Found::Answered { status: u16::try_from(status).unwrap_or(u16::MAX), took_ms },
+        None => Found::Failed { why: why.unwrap_or_default(), took_ms },
+    };
+    Check { minute: unsigned(minute), at: time(at), found }
+}
+
+type StandingRow = (bool, i64, i32, Option<i64>, i64);
+
+fn standing((down, since, fails, failing_since, last_minute): StandingRow) -> UptimeStanding {
+    UptimeStanding {
+        status: if down { UptimeStatus::Down } else { UptimeStatus::Up },
+        since: time(since),
+        fails: u32::try_from(fails).unwrap_or(0),
+        failing_since: failing_since.map(time),
+        last_minute: unsigned(last_minute),
+    }
+}
+
+async fn keep(
+    tx: &mut Transaction<'_, Postgres>,
+    project: &ProjectId,
+    check: &Check,
+) -> Result<(), UptimeStoreError> {
+    let (status, why) = match &check.found {
+        Found::Answered { status, .. } => (Some(i32::from(*status)), None),
+        Found::Failed { why, .. } => (None, Some(why.as_str())),
+    };
+    sqlx::query(
+        "INSERT INTO uptime_checks (project, minute, at, status, why, took_ms) VALUES ($1, $2, $3, $4, $5, $6) \
+         ON CONFLICT (project, minute) DO UPDATE SET at = EXCLUDED.at, status = EXCLUDED.status, \
+         why = EXCLUDED.why, took_ms = EXCLUDED.took_ms WHERE uptime_checks.at IS NULL",
+    )
+    .bind(project.as_str())
+    .bind(signed(check.minute))
+    .bind(signed(check.at.as_millis()))
+    .bind(status)
+    .bind(why)
+    .bind(signed(check.found.took_ms()))
+    .execute(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
+async fn stand(
+    tx: &mut Transaction<'_, Postgres>,
+    project: &ProjectId,
+    next: &UptimeStanding,
+) -> Result<(), UptimeStoreError> {
+    sqlx::query(
+        "INSERT INTO uptime_standing (project, down, since, fails, failing_since, last_minute) \
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (project) DO UPDATE SET down = EXCLUDED.down, \
+         since = EXCLUDED.since, fails = EXCLUDED.fails, failing_since = EXCLUDED.failing_since, \
+         last_minute = EXCLUDED.last_minute",
+    )
+    .bind(project.as_str())
+    .bind(next.status == UptimeStatus::Down)
+    .bind(signed(next.since.as_millis()))
+    .bind(i32::try_from(next.fails).unwrap_or(i32::MAX))
+    .bind(next.failing_since.map(|at| signed(at.as_millis())))
+    .bind(signed(next.last_minute))
+    .execute(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
+/// Opens an outage as production goes down, or closes the open one as it comes back.
+async fn mark(
+    tx: &mut Transaction<'_, Postgres>,
+    project: &ProjectId,
+    change: &UptimeChange,
+) -> Result<(), UptimeStoreError> {
+    let query = match change {
+        UptimeChange::Down { since, reason, .. } => {
+            sqlx::query("INSERT INTO uptime_outages (project, started, reason) VALUES ($1, $2, $3)")
+                .bind(project.as_str())
+                .bind(signed(since.as_millis()))
+                .bind(reason.as_str())
+        }
+        UptimeChange::Up { at, .. } => {
+            sqlx::query("UPDATE uptime_outages SET ended = $2 WHERE project = $1 AND ended IS NULL")
+                .bind(project.as_str())
+                .bind(signed(at.as_millis()))
+        }
+    };
+    query.execute(&mut **tx).await.map_err(unavailable)?;
+    Ok(())
+}
+
+async fn forget(
+    tx: &mut Transaction<'_, Postgres>,
+    project: &ProjectId,
+    now: Timestamp,
+) -> Result<(), UptimeStoreError> {
+    sqlx::query("DELETE FROM uptime_checks WHERE project = $1 AND minute < $2")
+        .bind(project.as_str())
+        .bind(signed(now.minus(KEPT_UPTIME_CHECKS).as_millis()))
+        .execute(&mut **tx)
+        .await
+        .map_err(unavailable)?;
+    sqlx::query("DELETE FROM uptime_outages WHERE project = $1 AND ended < $2")
+        .bind(project.as_str())
+        .bind(signed(now.minus(KEPT_OUTAGES).as_millis()))
+        .execute(&mut **tx)
+        .await
+        .map_err(unavailable)?;
+    Ok(())
+}
+
+async fn standing_of<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    project: &ProjectId,
+) -> Result<Option<UptimeStanding>, UptimeStoreError> {
+    let row: Option<StandingRow> = sqlx::query_as(
+        "SELECT down, since, fails, failing_since, last_minute FROM uptime_standing WHERE project = $1",
+    )
+    .bind(project.as_str())
+    .fetch_optional(executor)
+    .await
+    .map_err(unavailable)?;
+    Ok(row.map(standing))
+}
+
+impl UptimeStore for PgStores {
+    async fn claim(&self, project: &ProjectId, minute: u64) -> Result<bool, UptimeStoreError> {
+        let claimed = sqlx::query(
+            "INSERT INTO uptime_checks (project, minute) VALUES ($1, $2) ON CONFLICT (project, minute) DO NOTHING",
+        )
+        .bind(project.as_str())
+        .bind(signed(minute))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(claimed.rows_affected() == 1)
+    }
+
+    async fn record(
+        &self,
+        project: &ProjectId,
+        check: Check,
+    ) -> Result<Option<UptimeChange>, UptimeStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('uptime:' || $1, 0))")
+            .bind(project.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        keep(&mut tx, project, &check).await?;
+        let prior = standing_of(&mut *tx, project).await?;
+        let mut change = None;
+        if let Some(applied) = UptimeStanding::apply(prior.as_ref(), &check) {
+            stand(&mut tx, project, &applied.standing).await?;
+            if let Some(told) = &applied.change {
+                mark(&mut tx, project, told).await?;
+            }
+            change = applied.change;
+        }
+        forget(&mut tx, project, check.at).await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(change)
+    }
+
+    async fn read(&self, project: &ProjectId, since: u64) -> Result<UptimeRecord, UptimeStoreError> {
+        let checks: Vec<CheckRow> = sqlx::query_as(
+            "SELECT minute, at, status, why, took_ms FROM uptime_checks \
+             WHERE project = $1 AND minute >= $2 AND at IS NOT NULL ORDER BY minute",
+        )
+        .bind(project.as_str())
+        .bind(signed(since))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let outages: Vec<(i64, Option<i64>, String)> = sqlx::query_as(
+            "SELECT started, ended, reason FROM uptime_outages WHERE project = $1 ORDER BY started",
+        )
+        .bind(project.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(UptimeRecord {
+            standing: standing_of(&self.pool, project).await?,
+            checks: checks.into_iter().map(check).collect(),
+            outages: outages
+                .into_iter()
+                .map(|(started, ended, reason)| Outage {
+                    started: time(started),
+                    ended: ended.map(time),
+                    reason,
+                })
+                .collect(),
+        })
+    }
+}

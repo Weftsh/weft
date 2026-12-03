@@ -21,6 +21,7 @@ mod pool;
 mod projects;
 mod servers;
 mod storage;
+mod uptime;
 
 pub use changes::PgChangeFeed;
 use sqlx::PgPool;

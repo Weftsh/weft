@@ -38,6 +38,7 @@ pub mod servers;
 pub mod signatures;
 pub mod source;
 pub mod storage;
+pub mod uptime;
 
 pub use accounts::{AccountStore, AccountStoreError};
 pub use activity::{ActivityStore, ActivityStoreError};
@@ -76,3 +77,4 @@ pub use servers::{ServerStore, ServerStoreError};
 pub use signatures::{SignatureCheck, Signer};
 pub use source::{Source, SourceError};
 pub use storage::{Buckets, StorageStore, StorageStoreError};
+pub use uptime::{UptimeProbe, UptimeRecord, UptimeStore, UptimeStoreError};
