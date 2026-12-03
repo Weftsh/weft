@@ -1,7 +1,8 @@
 //! The OCI configuration (`config.json`) of one app process's container. Its root is an empty folder, read-only:
 //! what the container sees is only what is put there.
 //!
-//! - The system's programs and libraries (`host::SYSTEM`) and a few files of `/etc` (`host::ETC`), read-only.
+//! - The system's programs and libraries (`host::SYSTEM`), a few files of `/etc` (`host::ETC`), and the folder
+//!   of a language runtime installed elsewhere (`/opt/node22`), read-only.
 //! - Its own build, read-write, at the path it has on the server, so a revision runs where it was built.
 //! - A fresh `/tmp` (its `HOME` too), `/proc` of its own processes, and `/sys` read-only.
 //!
@@ -95,7 +96,7 @@ pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
     process.insert("terminal".to_owned(), json!(false));
     process.insert("user".to_owned(), json!({"uid": launch.user.0, "gid": launch.user.1}));
     process.insert("args".to_owned(), json!(["sh", "-c", WRAPPER, "weft-app", spec.command]));
-    process.insert("env".to_owned(), json!(env(spec, launch.passed)));
+    process.insert("env".to_owned(), json!(env(spec, host, launch.passed)));
     process.insert("cwd".to_owned(), json!(spec.dir));
     let none: [&str; 0] = [];
     process.insert(
@@ -146,9 +147,10 @@ fn quota(limits: AppLimits) -> u64 {
     u64::from(limits.cpu_millis) * PERIOD / 1000
 }
 
-fn env(spec: &ProcessSpec, passed: &[(String, String)]) -> Vec<String> {
-    let own = [("PATH", PATH), ("HOME", "/tmp"), ("TMPDIR", "/tmp")];
-    let own = own.iter().map(|(k, v)| format!("{k}={v}"));
+fn env(spec: &ProcessSpec, host: &Host, passed: &[(String, String)]) -> Vec<String> {
+    let tools = host.tools.iter().map(|tool| format!("{}:", tool.join("bin").display()));
+    let path = format!("PATH={}{PATH}", tools.collect::<String>());
+    let own = [path, "HOME=/tmp".to_owned(), "TMPDIR=/tmp".to_owned()].into_iter();
     let passed = passed.iter().map(|(k, v)| format!("{k}={v}"));
     let given = spec.env.iter().map(|(k, v)| format!("{k}={v}"));
     own.chain(passed).chain(given).chain([format!("{MARK}={}", spec.id)]).collect()
@@ -172,6 +174,7 @@ fn mounts(launch: &Launch<'_>) -> Vec<Value> {
         }
     }
     all.extend(launch.host.etc.iter().map(|path| read_only(path)));
+    all.extend(launch.host.tools.iter().map(|path| read_only(path)));
     all.extend(launch.certificates.iter().map(|path| read_only(path)));
     // Last, so it sits over a `/tmp` it may be in.
     let build = &launch.spec.build;

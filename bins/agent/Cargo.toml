@@ -25,6 +25,7 @@ weft-adapter-frameworks.workspace = true
 weft-adapter-fs.workspace = true
 weft-adapter-git.workspace = true
 weft-adapter-process.workspace = true
+weft-adapter-runc.workspace = true
 weft-adapter-s3.workspace = true
 weft-adapter-system.workspace = true
 weft-application.workspace = true

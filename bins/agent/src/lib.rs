@@ -15,6 +15,7 @@ pub mod config;
 mod crons;
 mod held;
 mod missing;
+mod runtimes;
 mod shelf;
 mod socket;
 mod work;
@@ -24,7 +25,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use weft_adapter_git::GitSource;
-use weft_adapter_process::{ProcessRuntime, ShellRunner};
+use weft_adapter_process::ShellRunner;
 use weft_adapter_system::SystemClock;
 use weft_contracts::{AgentLogLine, ApiError, AssignedJob, ErrorCode, RoutingTable};
 use weft_ports::{CommandRunner, Runtime, Source};
@@ -126,11 +127,11 @@ impl Agent {
         socket::listen(&self.apps, &self.config.data_dir.join(weft_contracts::AGENT_SOCKET))
     }
 
-    /// The agent as it runs on a server: code from git, commands through `sh`, apps as processes (until
-    /// the containerd runtime lands: decision 0005).
+    /// The agent as it runs on a server: code from git, commands through `sh`, apps in containers where runc
+    /// can make them (decision 0047).
     pub fn standard(config: Config) -> std::io::Result<Self> {
         let source = Box::new(GitSource::new(config.git_base.clone()));
-        let runtime = Box::new(ProcessRuntime::new(config.data_dir.join("run"))?);
+        let runtime = runtimes::chosen(&config)?;
         Ok(Self::new(config, source, Box::new(ShellRunner), runtime))
     }
 

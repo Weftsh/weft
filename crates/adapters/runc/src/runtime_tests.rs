@@ -1,6 +1,7 @@
 //! These make real containers, so they run as root: `cargo xtask` runs them under `sudo` when it is not root,
 //! and CI always does. Each test's containers are under a cgroup of their own, removed when it ends.
 
+use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::AtomicU32;
 
 use weft_domain::EnvTarget;
@@ -36,7 +37,7 @@ impl Drop for Fixture {
 fn fixture() -> Fixture {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     assert!(
-        Host::probe().root,
+        Host::probe(Path::new("/var/lib/weft")).root,
         "these tests make containers and run as root: `cargo xtask gates` runs them under sudo"
     );
     let cgroups = format!("/weft-tests/{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst));
@@ -94,6 +95,42 @@ fn runs_the_app_in_its_build_with_its_variables_as_an_unprivileged_user() {
     let fixture = fixture();
     let said = output_of(&fixture, "echo \"$GREETING from $(id -u)\"; cat index.html");
     assert_eq!(said, "hello from 65534\n<h1>rev_1</h1>\n", "a build that is root's runs as nobody");
+}
+
+/// An agent that keeps its data private (a umask of 077, as `tools/e2e` runs it) still makes containers whose
+/// app can reach its own build: the test runs itself again under that umask, and the run there is the test.
+#[test]
+fn an_app_reaches_its_build_when_the_agent_keeps_its_data_private() {
+    const AGAIN: &str = "WEFT_TEST_UNDER_UMASK_077";
+    if std::env::var_os(AGAIN).is_none() {
+        let test = "runtime::tests::an_app_reaches_its_build_when_the_agent_keeps_its_data_private";
+        let ran = Command::new("sh")
+            .args(["-c", "umask 077 && exec \"$0\" --exact \"$1\" --nocapture"])
+            .arg(std::env::current_exe().unwrap())
+            .arg(test)
+            .env(AGAIN, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&ran.stdout);
+        assert!(
+            ran.status.success() && said.contains("1 passed"),
+            "{said}{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        return;
+    }
+    let fixture = fixture();
+    let private = fixture.dir.path().join("builds");
+    std::fs::create_dir_all(&private).unwrap();
+    assert_eq!(
+        std::fs::metadata(&private).unwrap().permissions().mode() & 0o777,
+        0o700,
+        "not under umask 077"
+    );
+    let build = build(&fixture, "rev_1");
+    std::fs::set_permissions(&build, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(build.join("index.html"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(output_of(&fixture, "cat index.html"), "<h1>rev_1</h1>\n");
 }
 
 #[test]

@@ -26,6 +26,19 @@ pub struct Config {
     /// The memory placement may count on (`WEFT_MEMORY_MB`), when apps should not have the whole server;
     /// `None` offers what `/proc/meminfo` says the server has.
     pub memory_mb: Option<u64>,
+    /// What apps run in (`WEFT_RUNTIME`, decision 0047).
+    pub runtime: RuntimeChoice,
+}
+
+/// What apps run in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeChoice {
+    /// Containers where runc can make them, plain processes where it cannot (unset).
+    Either,
+    /// Containers, or the agent does not start (`containers`).
+    Containers,
+    /// Plain processes of the agent's user, isolated from nothing (`processes`).
+    Processes,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -38,6 +51,8 @@ pub enum ConfigError {
     BadSeconds(&'static str),
     #[error("WEFT_MEMORY_MB must be a whole number of megabytes")]
     BadMemory,
+    #[error("WEFT_RUNTIME is `containers` or `processes`, not `{0}`")]
+    BadRuntime(String),
 }
 
 impl Config {
@@ -64,6 +79,12 @@ impl Config {
                 .filter(|v| !v.is_empty())
                 .map(|text| text.parse().map_err(|_| ConfigError::BadMemory))
                 .transpose()?,
+            runtime: match get("WEFT_RUNTIME").filter(|v| !v.is_empty()).as_deref() {
+                None => RuntimeChoice::Either,
+                Some("containers") => RuntimeChoice::Containers,
+                Some("processes") => RuntimeChoice::Processes,
+                Some(other) => return Err(ConfigError::BadRuntime(other.to_owned())),
+            },
         })
     }
 }
@@ -107,5 +128,23 @@ mod tests {
         };
         assert_eq!(with("3072").map(|c| c.memory_mb), Ok(Some(3072)));
         assert_eq!(with("3 GB"), Err(ConfigError::BadMemory));
+    }
+
+    #[test]
+    fn runs_apps_in_containers_where_it_can_unless_told() {
+        let base = [
+            ("WEFT_CONTROL_PLANE", "https://cp.example"),
+            ("WEFT_AGENT_TOKEN", "t"),
+            ("WEFT_SERVER_ID", "srv_1"),
+        ];
+        let with = |runtime: &'static str| {
+            let mut pairs = base.to_vec();
+            pairs.push(("WEFT_RUNTIME", runtime));
+            Config::from_env(env(&pairs)).map(|c| c.runtime)
+        };
+        assert_eq!(Config::from_env(env(&base)).map(|c| c.runtime), Ok(RuntimeChoice::Either));
+        assert_eq!(with("containers"), Ok(RuntimeChoice::Containers));
+        assert_eq!(with("processes"), Ok(RuntimeChoice::Processes));
+        assert_eq!(with("docker"), Err(ConfigError::BadRuntime("docker".to_owned())));
     }
 }

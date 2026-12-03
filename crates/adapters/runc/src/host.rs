@@ -32,6 +32,11 @@ pub(crate) const ETC: [&str; 18] = [
     "/etc/pki/ca-trust",
 ];
 
+/// The language runtimes an app runs on, looked for as the agent finds them (its `PATH`): one installed outside
+/// the system's folders (`/opt/node22`, nvm's, Bun's) is shown to the container read-only, its `bin` first on
+/// the app's `PATH`, so an app runs on the runtime its build used.
+const RUNTIMES: [&str; 3] = ["node", "bun", "deno"];
+
 /// One of `SYSTEM` as this server has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Layout {
@@ -56,10 +61,13 @@ pub(crate) struct Host {
     /// How many files the agent may have open at most (its hard limit): a container is given as many, up to a
     /// cap, since not even root may raise its own.
     pub(crate) open_files: Option<u64>,
+    /// Where the `RUNTIMES` outside the system's folders are installed.
+    pub(crate) tools: Vec<PathBuf>,
 }
 
 impl Host {
-    pub(crate) fn probe() -> Self {
+    /// What this server offers; `private` is the agent's own data, which no runtime's folder may hold.
+    pub(crate) fn probe(private: &Path) -> Self {
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
         let uid = effective(&status, "Uid:");
         let gid = effective(&status, "Gid:");
@@ -82,8 +90,35 @@ impl Host {
             layout,
             etc,
             open_files: open_files(&limits),
+            tools: tools(&std::env::var("PATH").unwrap_or_default(), private),
         }
     }
+}
+
+/// Where each of `RUNTIMES` that `path` finds first is installed, when that is outside the system's folders.
+fn tools(path: &str, private: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for program in RUNTIMES {
+        let first =
+            path.split(':').map(|dir| Path::new(dir).join(program)).find(|candidate| candidate.is_file());
+        let prefix = first.and_then(|p| p.canonicalize().ok()).and_then(|p| prefix(&p, private));
+        if let Some(prefix) = prefix.filter(|p| !found.contains(p)) {
+            found.push(prefix);
+        }
+    }
+    found
+}
+
+/// The folder a runtime's program is installed in (`/opt/node22` for `/opt/node22/bin/node`), unless it is one
+/// the container must not see: a system folder (shown already), the root, a home folder itself, or one holding
+/// the agent's data or `/etc/weft`.
+fn prefix(program: &Path, private: &Path) -> Option<PathBuf> {
+    let dir = program.parent()?;
+    let prefix = if dir.file_name().is_some_and(|name| name == "bin") { dir.parent()? } else { dir };
+    let system = SYSTEM.iter().any(|folder| prefix.starts_with(folder)) || prefix.starts_with("/etc");
+    let home = prefix == Path::new("/root") || prefix.parent() == Some(Path::new("/home"));
+    let holds = private.starts_with(prefix) || Path::new("/etc/weft").starts_with(prefix);
+    (prefix.components().count() > 1 && !system && !home && !holds).then(|| prefix.to_path_buf())
 }
 
 /// The effective id on a `Uid:` or `Gid:` line of `/proc/self/status` (real, effective, saved, filesystem).
@@ -135,6 +170,24 @@ mod tests {
             Some(u64::MAX)
         );
         assert_eq!(open_files(""), None);
+    }
+
+    #[test]
+    fn shows_a_runtime_installed_outside_the_system_by_its_install_folder() {
+        let data = Path::new("/var/lib/weft/containers");
+        let found = |program: &str| prefix(Path::new(program), data);
+        assert_eq!(found("/opt/node22/bin/node"), Some(PathBuf::from("/opt/node22")));
+        let nvm = "/home/deploy/.nvm/versions/node/v22.11.0/bin/node";
+        assert_eq!(found(nvm), Some(PathBuf::from("/home/deploy/.nvm/versions/node/v22.11.0")));
+        assert_eq!(found("/root/.bun/bin/bun"), Some(PathBuf::from("/root/.bun")));
+        assert_eq!(found("/usr/bin/node"), None, "the system's own is shown already");
+        assert_eq!(found("/usr/local/bin/node"), None);
+        assert_eq!(found("/root/bin/node"), None, "never a home folder itself");
+        assert_eq!(found("/home/deploy/node"), None);
+        assert_eq!(found("/bin/node"), None);
+        assert_eq!(found("/node"), None, "never the root");
+        assert_eq!(found("/var/lib/node"), None, "never a folder holding the agent's data");
+        assert_eq!(found("/etc/node/bin/node"), None);
     }
 
     #[test]

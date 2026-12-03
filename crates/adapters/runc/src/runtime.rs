@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,15 +66,16 @@ impl RuncRuntime {
         }
         std::fs::create_dir_all(dir.join("state"))?;
         std::fs::create_dir_all(dir.join("bundles"))?;
-        let host = Host::probe();
+        let host = Host::probe(&dir);
         let passed: Vec<(String, String)> =
             PASSED.iter().filter_map(|key| Some(((*key).to_owned(), std::env::var(key).ok()?))).collect();
-        let certificates = passed
+        let certificates: BTreeSet<PathBuf> = passed
             .iter()
             .filter(|(key, _)| CERTIFICATE_FILES.contains(&key.as_str()))
             .map(|(_, value)| PathBuf::from(value))
             .filter(|path| path.is_absolute() && path.is_file())
             .collect();
+        let certificates = certificates.into_iter().collect();
         let runtime = Self {
             cgroups: host.root.then(|| cgroups.trim_end_matches('/').to_owned()),
             host,
@@ -158,6 +159,8 @@ impl RuncRuntime {
         let made = std::fs::remove_dir_all(&bundle)
             .or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
             .and_then(|()| std::fs::create_dir_all(&rootfs))
+            // The container's `/`: one anyone may pass through, whatever the agent's umask made it.
+            .and_then(|()| std::fs::set_permissions(&rootfs, std::fs::Permissions::from_mode(0o755)))
             .and_then(|()| self.links(&rootfs))
             .and_then(|()| {
                 let user = if self.host.root { owner(&spec.build) } else { (0, 0) };
@@ -175,11 +178,15 @@ impl RuncRuntime {
             .and_then(|()| File::create(self.log(&spec.id)));
         let log = made.map_err(|e| format!("cannot prepare its container: {e}"))?;
         let errors = log.try_clone().map_err(|e| e.to_string())?;
-        let ran = self
-            .runc()
+        // Under a umask of 022, whatever the agent's: the folders runc makes for mount points (`/etc`, the
+        // build's parents) must be ones the app's user can pass through.
+        let ran = Command::new("sh")
+            .args(["-c", "umask 022 && exec runc \"$@\"", "runc", "--root"])
+            .arg(self.dir.join("state"))
             .args(["run", "--detach", "--bundle"])
             .arg(&bundle)
             .arg(&spec.id)
+            .stdin(Stdio::null())
             .stdout(log)
             .stderr(errors)
             .status()

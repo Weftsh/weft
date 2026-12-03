@@ -28,6 +28,7 @@ fn host(root: bool) -> Host {
         ],
         etc: vec![PathBuf::from("/etc/resolv.conf"), PathBuf::from("/etc/ssl/certs")],
         open_files: Some(if root { 1_048_576 } else { 20_000 }),
+        tools: vec![PathBuf::from("/opt/node22")],
     }
 }
 
@@ -91,7 +92,7 @@ fn may_write_only_to_its_build_and_its_own_scratch_space() {
 #[test]
 fn sees_the_systems_programs_and_the_certificates_it_is_pointed_at_read_only() {
     let shown = mounts(&made(true, None));
-    for path in ["/usr", "/etc/resolv.conf", "/etc/ssl/certs", "/opt/corp/ca.pem"] {
+    for path in ["/usr", "/etc/resolv.conf", "/etc/ssl/certs", "/opt/corp/ca.pem", "/opt/node22"] {
         let (_, _, options) = shown.iter().find(|(d, _, _)| d == path).unwrap();
         assert!(options.contains(&"ro".to_owned()), "{path} is writable");
     }
@@ -106,7 +107,7 @@ fn runs_its_command_with_its_own_variables_and_none_of_the_agents() {
     assert_eq!(
         env,
         [
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "PATH=/opt/node22/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "HOME=/tmp",
             "TMPDIR=/tmp",
             "LANG=C.UTF-8",

@@ -4546,6 +4546,7 @@ dependencies = [
  "weft-adapter-fs",
  "weft-adapter-git",
  "weft-adapter-process",
+ "weft-adapter-runc",
  "weft-adapter-s3",
  "weft-adapter-system",
  "weft-application",

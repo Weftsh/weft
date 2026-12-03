@@ -58,6 +58,7 @@ weft-adapter-fs = { path = "crates/adapters/fs" }
 weft-adapter-git = { path = "crates/adapters/git" }
 weft-adapter-postgres = { path = "crates/adapters/postgres" }
 weft-adapter-process = { path = "crates/adapters/process" }
+weft-adapter-runc = { path = "crates/adapters/runc" }
 weft-adapter-ssh = { path = "crates/adapters/ssh" }
 weft-agent = { path = "bins/agent" }
 weft-application = { path = "crates/application" }

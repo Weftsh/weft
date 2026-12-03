@@ -210,7 +210,12 @@ A repository whose Procfile has a `web:` line is an app: the agent starts it wit
 the deploy goes live only when it listens there, and the router passes it every request its files do not
 answer. A `release:` line (migrations, say) runs after the build; if it fails, the deploy does not go live. A
 process that crashes is started again at once, then after 10s, 20s, 40s and up to five minutes while it keeps
-crashing; a minute up and it is forgiven. Until the containerd runtime lands, apps run as plain processes of the agent's user (decision 0005).
+crashing; a minute up and it is forgiven. Each process runs in a container of its own (runc, decision 0047): it sees the system's
+programs, its language runtime and its own build, read-only but for the build, and nothing else of the server (not
+the agent's token, not another app), as `nobody` or the build's owner, and when the agent is root it is held to its
+memory (512 MB in production, 256 MB for a preview), a core (half for a preview) and 1024 processes (256). A preview
+promoted to production is raised to production's limits without a restart. `WEFT_RUNTIME=processes` runs plain
+processes of the agent's user instead, as an agent with no runc does, and says so as it starts.
 
 A preview nobody has opened for 15 minutes is frozen, so one small server holds many; production stays on
 (decision 0017). The next request for it, once its sign-in or bypass check has passed, is held while the agent

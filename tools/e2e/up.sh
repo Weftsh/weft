@@ -45,8 +45,12 @@ export WEFT_VERCEL_API_URL=http://127.0.0.1:4703
 nohup $BIN/weft-control-plane > cp.log 2>&1 &
 for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz && break; sleep 0.2; done
 mkdir -p data-a
-WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_a WEFT_DATA_DIR=$E/data-a WEFT_GIT_BASE=http://127.0.0.1:4701 \
-  WEFT_MEMORY_MB=2048 WEFT_ROUTER_URL=http://127.0.0.1:8080 nohup $BIN/weft-agent > agent-a.log 2>&1 &
+# The agent runs with systemd's umask, 022: its builds are for apps in containers to read, which run as another
+# user (decision 0047). What it keeps that is secret, it writes for itself alone whatever the umask.
+: > agent-a.log
+(umask 022 && WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_a WEFT_DATA_DIR=$E/data-a \
+  WEFT_GIT_BASE=http://127.0.0.1:4701 WEFT_MEMORY_MB=2048 WEFT_ROUTER_URL=http://127.0.0.1:8080 \
+  exec nohup $BIN/weft-agent) >> agent-a.log 2>&1 &
 WEFT_DATA_DIR=$E/data-a WEFT_ROUTER_LISTEN=127.0.0.1:8080 nohup $BIN/weft-router > router-a.log 2>&1 &
 sleep 1
 echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080, GitHub :4701, Hetzner :4702, Vercel :4703"

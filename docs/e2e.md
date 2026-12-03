@@ -16,6 +16,11 @@ tools/e2e/down.sh             # afterwards: stops Weft and the apps its agents r
 tools/e2e/down.sh --wipe      # the same, and stops Postgres and removes its data and $WEFT_E2E: the next up.sh starts from nothing
 ```
 
+The agent runs its apps in containers when it is root and runc is installed, as here, and says so as it starts:
+"apps run in containers, each held to its limits" (decision 0047). `runc --root $WEFT_E2E/data-a/containers/state
+list` shows them, and `down.sh` removes them. As anyone else it runs them in containers held to no limits, and
+without runc as plain processes (`pgrep -f '^node server.js'` finds those).
+
 `WEFT_E2E_PROFILE=release` on all of them runs release builds (`cargo build --release -p ...` first), which is how
 anything timed is run (flow 22).
 
@@ -31,9 +36,9 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | # | Flow | Last run | Result |
 | --- | --- | --- | --- |
 | 1 | A static site: deploy, clean URLs, redirects, headers, image optimisation | 2026-12-02 | Pass |
-| 2 | A Node server: variables, logs, a cron, a WebSocket | 2026-12-03 | Pass |
+| 2 | A Node server: variables, logs, a cron, a WebSocket | 2026-12-03 | Pass, in containers |
 | 3 | A protected preview: refused without sign-in, opened by a bypass token (header and cookie) and a share link | 2026-12-02 | Pass, after two fixes |
-| 4 | A second production deploy, rollback and promote, no rebuild; a rollback holds while a build finishes | 2026-12-02 | Pass (decision 0040) |
+| 4 | A second production deploy, rollback and promote, no rebuild; a rollback holds while a build finishes | 2026-12-03 | Pass (decision 0040); rollback and promote again in containers |
 | 5 | A custom domain serves production | 2026-12-02 | Pass |
 | 6 | A push GitHub signs deploys once; a redelivery deploys nothing; a forged one is refused | 2026-12-02 | Pass |
 | 7 | With the control plane down, apps serve and previews stay protected | 2026-12-02 | Pass |
@@ -41,7 +46,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 9 | A second server: a new app placed by free memory, routed only where it runs | 2026-12-02 | Pass |
 | 10 | An agent over MCP with a previews-only token: deploy, retry with the same key, read, refused production | 2026-12-02 | Pass |
 | 11 | Connect a server over SSH; the install's preflight says what to change | 2026-12-02 | Pass (the install itself needs systemd) |
-| 12 | The agent restarts (an upgrade) and every app keeps serving | 2026-12-02 | Pass, after a fix (decision 0034) |
+| 12 | The agent restarts (an upgrade) and every app keeps serving | 2026-12-03 | Pass, in containers (decision 0034) |
 | 13 | `weft link` and `weft dev` in a checkout | 2026-12-02 | Pass |
 | 14 | A server that lost its builds (a new data folder) builds its apps again, from the commits they were deployed at, and one that failed in the next round | 2026-12-02 | Pass, after two fixes (decisions 0036 and 0039) |
 | 15 | Replicas: a spike adds them on the same server, light traffic spreads over them, a deploy under load drops nothing, calm removes them one a minute | 2026-12-02 | Pass, after a fix (decision 0035) |
@@ -55,6 +60,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 23 | A private repository, through Weft's GitHub App: installed by an admin of the account through sign-in, linked to their team alone, refused for a member who is not an admin; builds clone with a token for that one repository that no log keeps; a push from an installation no team linked deploys nothing; uninstalled, a deploy says what to do; the dashboard offers the App's repositories as you type | 2026-12-03 | Pass, after two fixes (a refusal page that led nowhere, a failure that did not say what to do) |
 | 24 | Your own bucket, against moto: connect, show without the secret, a bucket that is not there, a bad endpoint, no secret, a piped secret with a prefix, disconnect twice, the probe gone after each check; without `WEFT_STORAGE_PRIVATE_ENDPOINTS`, private addresses refused; the key's policy; the same from the dashboard's Servers page | 2026-12-03 | Pass |
 | 25 | Builds kept in the team's bucket: a deploy leaves the build in a moto bucket; the server loses its data folder and the repository is gone, and it serves the app again from the bucket, with its variables, building nothing | 2026-12-03 | Pass |
+| 26 | Apps in containers: the shop app as `nobody`, seeing only its own build, held to production's memory, CPU and processes; a preview held to less, raised in place when promoted | 2026-12-03 | Pass, after two fixes (a root folder the app could not read under the agent's umask, Node installed outside `/usr` not found) |
 
 ### 1. A static site
 
@@ -621,6 +627,27 @@ it. Within seconds `r shop.weft.localhost /` answers `shop v1 greeting=hello pat
 shop` still shows the one deployment in production, and `$W logs shop` adds "took the build from the team's bucket:
 nothing was cloned or built". Move the repository back afterwards. The first restart left out the agent's token,
 which `up.sh` exports itself: the agent said so and stopped. Last run 3 December 2026.
+
+### 26. Apps in containers
+
+On the stack as `up.sh` starts it (root, runc installed), after flow 2: `runc --root $E/data-a/containers/state list`
+shows one container per web process, named `<project>.<revision>.web`. Its limits are in the cgroup
+(`/sys/fs/cgroup/memory/weft/<id>/memory.limit_in_bytes`, `pids/weft/<id>/pids.max`, `cpu/weft/<id>/cpu.cfs_quota_us`
+on cgroup v1): 536870912, 1024 and 100000 for production. Inside (`runc ... exec <id> sh -c '...'`): `id` is
+`nobody`, `find $E -maxdepth 4` shows only the path to its own build, `$E/agent-token` is not there, `touch /usr/x`
+is refused as a read-only file system, every capability set is zero, and `node` is `/opt/node22/bin/node` (Node
+here is installed outside `/usr`).
+
+Push a branch `feature/login` to `$E/git/acme/shop.git` and `$W deploy shop --branch feature/login`: its container
+is held to 268435456, 256 and 50000. `$W promote shop <its id>`: within a second the same container (the same pid in
+`runc list`) is held to production's 536870912, 1024 and 100000, and `r shop.weft.localhost /cart` answers from it.
+Flows 2, 4 (rollback and promote) and 12 then run as written, with `runc list`'s pids in place of `pgrep`'s.
+
+The first run failed twice. The agent made its data folder under the session's `umask 077`, so a container's root
+folder could not be read by the app's user ("exec: sh: executable file not found"): runc and the root folder are now
+made readable whatever the agent's umask, and `up.sh` starts the agent under 022, as systemd does. Then Node,
+installed in `/opt/node22` here, was not in the container ("npm: not found"): the folder a runtime the agent's
+`PATH` finds is installed in is now shown read-only. Last run 3 December 2026.
 
 ## Not run here, and why
 
