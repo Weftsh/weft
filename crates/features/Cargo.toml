@@ -23,6 +23,7 @@ weft-adapter-config-procfile.workspace = true
 weft-adapter-config-vercel.workspace = true
 weft-adapter-crypto.workspace = true
 weft-adapter-fakes.workspace = true
+weft-adapter-fetch.workspace = true
 weft-adapter-frameworks.workspace = true
 weft-adapter-nameserver.workspace = true
 weft-adapter-process.workspace = true

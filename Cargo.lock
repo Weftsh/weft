@@ -4756,6 +4756,7 @@ dependencies = [
  "weft-adapter-config-vercel",
  "weft-adapter-crypto",
  "weft-adapter-fakes",
+ "weft-adapter-fetch",
  "weft-adapter-frameworks",
  "weft-adapter-nameserver",
  "weft-adapter-process",

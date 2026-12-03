@@ -12,13 +12,11 @@ Feature: Uptime checks
     And I ran `weft deploy shop`
     And the server took its next job
 
-  @pending
   Scenario: Production that answers is up
     When Weft checks production
     Then `weft uptime shop` shows "shop's production is up"
     And `weft uptime shop` shows "answered 1 of 1 checks in the last 24 hours"
 
-  @pending
   Scenario: Production that stops answering is down after two checks in a row, and the team is told once
     Given Weft checked production
     When the app's process on that server dies
@@ -34,13 +32,11 @@ Feature: Uptime checks
     Then `weft uptime shop` shows "shop's production is up"
     And `weft activity` says once "shop's production is back up after 3 minutes"
 
-  @pending
   Scenario: Production is checked once a minute, however often the check runs
     When Weft checks production
     And Weft checks production
     Then `weft uptime shop` shows "answered 1 of 1 checks in the last 24 hours"
 
-  @pending
   Scenario: A frozen production is checked without being woken
     Given I ran `weft projects update shop --freeze-production 30`
     And the server refreshes its routes
@@ -49,7 +45,6 @@ Feature: Uptime checks
     Then the server runs no process for shop
     And `weft uptime shop` shows "shop's production is up"
 
-  @pending
   Scenario: A project with no production is not checked
     When I run `weft projects create blog --repo acme/blog`
     And Weft checks production
