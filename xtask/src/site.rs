@@ -15,11 +15,7 @@ pub(crate) fn gate(root: &Path, mode: Mode) -> Result {
     if !has_tool("pnpm", &["--version"]) {
         return missing("pnpm (Node 22 and `corepack enable`)", mode);
     }
-    let chrome = std::env::var("CHROME_PATH")
-        .ok()
-        .filter(|p| Path::new(p).exists())
-        .or_else(|| Path::new(CHROME).exists().then(|| CHROME.to_owned()));
-    let Some(chrome) = chrome else { return missing("Chrome (set CHROME_PATH)", mode) };
+    let Some(chrome) = chrome() else { return missing("Chrome (set CHROME_PATH)", mode) };
     let web = root.join("web");
     let site = web.join("site");
     let env = [("CHROME_PATH", chrome.as_str())];
@@ -27,6 +23,14 @@ pub(crate) fn gate(root: &Path, mode: Mode) -> Result {
     pnpm(&site, &["run", "build"], &env)?;
     pnpm(&site, &["run", "test"], &env)?;
     pnpm(&site, &["run", "lighthouse"], &env)
+}
+
+/// The Chrome the browser tests use: `CHROME_PATH`, else Google Chrome where GitHub's runners keep it.
+pub(crate) fn chrome() -> Option<String> {
+    std::env::var("CHROME_PATH")
+        .ok()
+        .filter(|p| Path::new(p).exists())
+        .or_else(|| Path::new(CHROME).exists().then(|| CHROME.to_owned()))
 }
 
 /// `pnpm <args>` in `dir`, with `env` set, never stopping to ask whether corepack may download pnpm.

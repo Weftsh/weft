@@ -1,0 +1,7 @@
+out/
+.next/
+.features-gen/
+test-results/
+playwright-report/
+next-env.d.ts
+*.tsbuildinfo

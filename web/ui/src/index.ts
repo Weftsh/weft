@@ -1,0 +1,8 @@
+// The dashboard's controls (decision 0042). The UI SDK is imported here and nowhere else in web/, so its
+// behaviour (focus, keyboard, ARIA, the agent bridge) is one version, pinned, behind one look.
+
+export { Badge, type Tone } from "./badge.tsx";
+export { Button, buttonClass, type ButtonProps, type ButtonVariant } from "./button.tsx";
+export { Card, Notice } from "./card.tsx";
+export { cx } from "./cx.ts";
+export { inputClass, TextField, type TextFieldProps } from "./field.tsx";

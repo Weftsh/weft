@@ -9,7 +9,7 @@ use crate::affected::{self, Plan, Scope};
 use crate::architecture::Architecture;
 use crate::metadata::{self, cargo};
 use crate::postgres::{self, Throwaway};
-use crate::{Result, dashboard, map, scan, site};
+use crate::{Result, dashboard, map, scan, site, web_rules};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -109,6 +109,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(scan::forbidden_code(root, &files, &architecture.forbidden_code(&packages)));
     problems.extend(scan::oversized_files(root, &files));
     problems.extend(scan::secrets(root, &files));
+    problems.extend(web_rules::violations(root, &files));
     problems.extend(packages.iter().filter(|p| p.description.is_none()).map(|p| {
         format!("{} has no `description` in its Cargo.toml: say in one line what it is for", p.name)
     }));
@@ -216,7 +217,7 @@ fn step(name: &str, gate: impl FnOnce() -> Result) -> Result {
     Ok(())
 }
 
-fn run(root: &Path, program: &str, args: &[&str]) -> Result {
+pub(crate) fn run(root: &Path, program: &str, args: &[&str]) -> Result {
     run_with(root, program, args, &[])
 }
 

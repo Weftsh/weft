@@ -203,7 +203,10 @@ member stops their token on its next use.
 A browser signed in with GitHub uses the API with its session, as the dashboard does (decision 0042): a member's
 session acts for their team, a change it asks for must come from the control plane's own pages (another site's
 is refused with 403), and `POST /v1/auth/sign-out` ends it everywhere. Point `WEFT_DASHBOARD_DIR` at the
-dashboard's built files and the control plane serves them at every path the API does not answer.
+dashboard's built files (`pnpm --dir web/dashboard build` makes `web/dashboard/out`) and the control plane serves
+them at every path the API does not answer: a member signs in with GitHub and sees and makes their team's
+projects, through the same operations as the CLI and MCP. Someone signed in but on no team is told who can add
+them.
 
 A coding agent gets a token of its own, which reaches one project, its previews only unless you say production
 too, for 30 days unless you say otherwise (decision 0030): `weft tokens create --name claude --project shop`

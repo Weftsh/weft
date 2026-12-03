@@ -1,0 +1,23 @@
+// What a first visit to each page downloads in JavaScript, gzipped, held to a budget (decision 0042, "Fast by
+// construction"). Lower the budget when a change makes the dashboard smaller; raising it is a decision, said why
+// in the commit that does it. Run after `pnpm build`.
+
+import { readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
+
+const BUDGET_KB = 210;
+const PAGES = ["out/index.html"];
+
+let failed = false;
+for (const page of PAGES) {
+  const html = readFileSync(page, "utf8");
+  const scripts = new Set([...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map((m) => m[1]));
+  const bytes = [...scripts].reduce((sum, src) => sum + gzipSync(readFileSync(`out${src}`)).length, 0);
+  const kb = Math.round(bytes / 1024);
+  console.log(`${page}: ${kb} KB of JavaScript, gzipped, in ${scripts.size} files (budget ${BUDGET_KB} KB)`);
+  if (kb > BUDGET_KB) failed = true;
+}
+if (failed) {
+  console.error("over the budget: find what grew (`pnpm build` lists each route's size) before raising it");
+  process.exit(1);
+}

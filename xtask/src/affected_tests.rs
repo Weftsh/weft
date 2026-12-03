@@ -109,6 +109,15 @@ fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
             Plan { rust: crates(&[]), specs: false, deny: false, site: false, dashboard: true };
         assert_eq!(plan, only_dashboard, "{changed}");
     }
+    // What its browser features run against: the control plane's wire, the contract, the GitHub stand-in.
+    for changed in
+        ["bins/control-plane/src/http/auth.rs", "crates/contracts/src/lib.rs", "tools/e2e/github.mjs"]
+    {
+        let plan = plan_for(&files(&[changed]), &workspace());
+        assert!(plan.dashboard && !plan.site, "{changed}");
+    }
+    let plan = plan_for(&files(&["bins/control-plane/src/autoscale.rs"]), &workspace());
+    assert!(!plan.dashboard, "the rest of the control plane is the Rust gates' to check");
     // A dashboard scenario is read by the Rust runner too, which leaves it to Playwright.
     let plan = plan_for(&files(&["specs/features/dashboard/projects.feature"]), &workspace());
     assert!(plan.dashboard && !plan.site);

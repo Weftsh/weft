@@ -30,12 +30,14 @@ WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_dev WEFT_AGENT_TOKEN
   cargo run -p weft-agent                      # an agent that claims and runs builds (WEFT_GIT_BASE=file://... for local repos)
 WEFT_DATA_DIR=/tmp/weft cargo run -p weft-router   # serves the agent's builds on 127.0.0.1:8080 (send a Host header)
 pnpm --dir web install && pnpm --dir web/site dev    # weft.sh, the marketing site, on localhost:4321 (web/site/README.md)
+pnpm --dir web/dashboard build && WEFT_DASHBOARD_DIR=web/dashboard/out WEFT_TOKEN=... cargo run -p weft-control-plane   # the dashboard at 127.0.0.1:4700
+pnpm --dir web/dashboard test   # its features in Chrome against the real control plane (after the build and `cargo build -p weft-control-plane`)
 ```
 
 Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, Java 11+ for TLC,
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
 for them on its own (decision 0004). `weft-features` runs a build output's function host under Node 18 or
-later (every CI runner has it). The marketing site (`web/site`) needs Node (pinned in `web/.node-version`),
+later (every CI runner has it). The web packages (`web/site`, `web/dashboard`) need Node (pinned in `web/.node-version`),
 pnpm (`corepack enable`; the version is pinned in `web/package.json`) and Google Chrome (`CHROME_PATH`). A local
 `gates` run skips a gate or crate whose tool is missing and says so; CI never skips.
 
@@ -182,7 +184,7 @@ Generated from `cargo metadata` and `architecture.json` by `cargo xtask map --wr
 
 Planned layout (PRD, "Repo layout"): `crates/` holds domain, application, ports, contracts, adapters (one crate
 per vendor, plus `fakes`), frameworks, telemetry and testkit; `bins/` holds control-plane, agent, router and
-cli; `web/` the pnpm workspace (the marketing site `web/site` and the SDK `web/sdk` now; the dashboard and ui as they land); `ee/` hosted-only crates; `specs/tla` and
+cli; `web/` the pnpm workspace (the marketing site `web/site`, the dashboard `web/dashboard`, its controls `web/ui` and the API's TypeScript `web/sdk`); `ee/` hosted-only crates; `specs/tla` and
 `specs/features`; `install/`, `skills/`, `docs/`. A crate is added to the workspace when it gets its first code,
 never as an empty shell.
 
@@ -307,7 +309,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Cucumber features in `specs/features` (one nextest test in `weft-features`) | | When a scenario or anything the runner uses changed |
 | cargo-deny: licences, advisories, bans, sources | | When a manifest changed |
 | TLA+ model check, including every `must-fail` config breaking | | When a spec changed |
-| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's tests and types; the build and browser features as they land | | When those, `specs/features/dashboard/`, what the web packages share, `.github/` or `xtask/` changed |
+| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub stand-in, what the web packages share, `.github/` or `xtask/` changed |
 | Marketing site (`web/site`): build, Playwright (every call to action sends its event, copy rules, attribution, axe at desktop and phone widths, no sideways scroll), Lighthouse on every page as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) | | When `web/`, `.github/` or `xtask/` changed |
 
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.
@@ -317,8 +319,8 @@ input leaves alone. `xtask/src/affected.rs` holds those lists; a
 crate that reads files outside its own directory at compile time is listed there too (`READ_BY`), so a change
 to `specs/tla` reruns the domain's conformance test.
 
-Planned as the code arrives (PRD, "Quality gates"): Playwright features for the dashboard, coverage (domain and application ≥ 90%,
-adapters ≥ 75%), API/CLI/MCP parity, migration lint, accessibility for the dashboard. Mutation testing, fuzzing,
+Planned as the code arrives (PRD, "Quality gates"): coverage (domain and application ≥ 90%,
+adapters ≥ 75%), API/CLI/MCP parity, migration lint. Mutation testing, fuzzing,
 the VM matrix, benchmarks and real-vendor contracts run in an on-demand workflow, not on every push, until the
 maintainer agrees to a schedule.
 

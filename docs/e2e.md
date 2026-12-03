@@ -43,6 +43,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 15 | Replicas: a spike adds them on the same server, light traffic spreads over them, a deploy under load drops nothing, calm removes them one a minute | 2026-12-02 | Pass, after a fix (decision 0035) |
 | 16 | A server's own key: the agent it installs builds and serves as that server, and no other; a changed key is refused; keys outlive a restart | 2026-12-02 | Pass (decision 0041) |
 | 17 | Two teams on one control plane: each sees and changes only its own projects, tokens, members, servers, cloud accounts and activity log, and its apps go only to its own servers; a name one has is taken for the other; a push deploys both teams' projects of its repository | 2026-12-02 | Pass (decision 0041) |
+| 18 | The dashboard: sign in with GitHub, see and make projects (the CLI sees them too), a taken name refused in words, sign out, someone on no team told how to join | 2026-12-03 | Pass, after a fix (an icon the page asked for) |
 
 ### 1. A static site
 
@@ -213,6 +214,20 @@ Then clouds and the activity log, after migration 0024 (every entry before it is
 `servers.connect` among them). The other team's `activity` is empty until it sets a variable on `blog`, and
 then shows that alone; the operator's shows its own `env set` on `site` and not octocat's. The other team's
 `clouds list` is empty and `servers create hetzner` is 5, "hetzner is not connected".
+
+### 18. The dashboard
+
+Build it once (`pnpm --dir web/dashboard build`) before `tools/e2e/up.sh`, which then serves it on :4700. In
+Chrome, open `http://127.0.0.1:4700/`: it asks you to sign in with GitHub, which goes to the stand-in on :4701;
+sign in as a member (`hubot`). The header names hubot, and the list shows the team's projects (`shop`, `site`).
+Make `notes` from `acme/site`: it joins the list, "Made notes." is said, `$W projects list` shows it, and
+`$W activity` says hubot made it. Making `blog` (the other team's, flow 17) says, under the form, "blog is
+taken: a project's name is its address on the platform, so pick another". Sign out: the page asks you to sign
+in again, and the old cookie is 401 on `/v1/projects`. Sign in as `monalisa` (on no team): the page says
+"signed in with GitHub as monalisa, who is not a member of a team yet: ask a member to add you with `weft
+members add monalisa`". The only failed responses the page saw were `/v1/me`'s 401 while signed out and the
+409; the first run found a 404 for an icon the page asks for, now `app/icon.svg`. Look at it at desktop and
+phone widths, light and dark.
 
 ## Not run here, and why
 

@@ -23,8 +23,18 @@ const WEB_SHARED: [&str; 6] = [
 ];
 /// Inputs of the marketing site's gate beyond what every web package shares.
 const SITE_INPUTS: [&str; 1] = ["web/site/"];
-/// Inputs of the dashboard's gate (decision 0042) beyond what every web package shares.
-const DASHBOARD_INPUTS: [&str; 4] = ["web/sdk/", "web/ui/", "web/dashboard/", "specs/features/dashboard/"];
+/// Inputs of the dashboard's gate (decision 0042) beyond what every web package shares: its packages and
+/// scenarios, and what its browser features run against (the control plane's HTTP layer, where sessions and the
+/// dashboard's files are served; the contract; the GitHub stand-in they sign in through).
+const DASHBOARD_INPUTS: [&str; 7] = [
+    "web/sdk/",
+    "web/ui/",
+    "web/dashboard/",
+    "specs/features/dashboard/",
+    "bins/control-plane/src/http/",
+    "crates/contracts/",
+    "tools/e2e/github.mjs",
+];
 
 /// Directories some crate reads (at compile time or when it runs) without them being inside the crate.
 const READ_BY: [(&str, &str); 4] = [
@@ -97,6 +107,18 @@ fn git_lines(root: &Path, args: &[&str]) -> Result<Vec<String>> {
         );
     }
     Ok(String::from_utf8(output.stdout)?.lines().map(str::to_owned).collect())
+}
+
+/// Whether the plan for what changed since `base` runs a web gate, so CI sets up Node only then.
+pub(crate) fn needs_node(root: &Path, base: Option<&str>) -> Result<bool> {
+    let changed = match base {
+        Some(base) => changed_files(root, base)?,
+        None => None,
+    };
+    Ok(changed.is_none_or(|files| {
+        let plan = plan_for(&files, &[]);
+        plan.site || plan.dashboard
+    }))
 }
 
 pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {

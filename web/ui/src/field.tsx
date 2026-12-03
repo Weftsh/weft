@@ -1,0 +1,58 @@
+"use client";
+
+// A labelled text field: the UI SDK's Field and Input, so the label names the control, the description and any
+// error describe it, and the browser's own validation shows in words. `error` is what the API said about the
+// value (shown at once, cleared as the person types). `secret` marks a value a browser agent must not read back
+// (`data-agent-secret`, decision 0042).
+
+import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
+import { Input } from "@ui-sdk/react/input";
+import type { ReactNode } from "react";
+
+import { cx } from "./cx.ts";
+
+export interface TextFieldProps {
+  name: string;
+  label: string;
+  description?: ReactNode;
+  error?: string | undefined;
+  onEdit?: () => void;
+  required?: boolean;
+  defaultValue?: string;
+  placeholder?: string;
+  autoComplete?: string;
+  pattern?: string;
+  /** What the browser says when `pattern` or `required` is not met, in this field's words. */
+  hint?: string;
+  secret?: boolean;
+  className?: string;
+}
+
+export const inputClass = cx(
+  "h-10 w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm text-foreground",
+  "placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+  "data-invalid:border-danger disabled:opacity-50",
+);
+
+export function TextField(props: TextFieldProps) {
+  const { name, label, description, error, onEdit, secret, hint, className, ...input } = props;
+  return (
+    <Field name={name} invalid={error ? true : undefined} className={cx("grid min-w-0 content-start gap-1.5", className)}>
+      <FieldLabel className="text-sm font-medium text-foreground">{label}</FieldLabel>
+      <Input
+        {...input}
+        {...(secret ? { "data-agent-secret": "", type: "password" } : {})}
+        className={inputClass}
+        onValueChange={() => onEdit?.()}
+      />
+      {description ? <FieldDescription className="text-xs text-muted-foreground">{description}</FieldDescription> : null}
+      {error ? (
+        <FieldError match className="text-sm text-danger">
+          {error}
+        </FieldError>
+      ) : (
+        <FieldError className="text-sm text-danger">{hint}</FieldError>
+      )}
+    </Field>
+  );
+}

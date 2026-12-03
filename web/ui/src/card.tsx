@@ -1,0 +1,44 @@
+import type { ReactNode } from "react";
+
+import { cx } from "./cx.ts";
+
+/** A panel on the page: a bordered card with an optional heading and actions on the right. */
+export function Card({
+  title,
+  actions,
+  children,
+  className,
+}: {
+  title?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={cx("min-w-0 rounded-lg border border-border bg-card p-4 sm:p-6", className)}>
+      {title || actions ? (
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          {title ? <h2 className="text-base font-semibold text-foreground">{title}</h2> : <span />}
+          {actions}
+        </header>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+/** Something the person should read: an error from the API, or a note. Errors are announced as they appear. */
+export function Notice({ tone = "note", children }: { tone?: "note" | "error"; children: ReactNode }) {
+  const error = tone === "error";
+  return (
+    <div
+      role={error ? "alert" : "status"}
+      className={cx(
+        "rounded-md border px-3 py-2 text-sm",
+        error ? "border-danger/40 bg-danger/10 text-danger" : "border-border bg-muted text-foreground",
+      )}
+    >
+      {children}
+    </div>
+  );
+}

@@ -1,4 +1,5 @@
-//! Runs every scenario in `specs/features` that is not tagged `@pending`, as one test that nextest runs with
+//! Runs every scenario in `specs/features` that is not tagged `@pending` (or `@browser`: the dashboard's, which
+//! Playwright runs, decision 0042), as one test that nextest runs with
 //! the rest (`cargo nextest run -p weft-features`; add `--no-capture` to watch the steps). A step with no
 //! definition fails the run, so a scenario cannot pass by being skipped.
 //!
@@ -41,7 +42,11 @@ mod run {
             move |feature, _rule, scenario| {
                 let named = feature.path.as_ref().and_then(|path| path.file_name()).and_then(|n| n.to_str());
                 named.is_some_and(|name| name.contains(only.as_str()))
-                    && !feature.tags.iter().chain(&scenario.tags).any(|tag| tag == "pending")
+                    && !feature
+                        .tags
+                        .iter()
+                        .chain(&scenario.tags)
+                        .any(|tag| tag == "pending" || tag == "browser")
             },
         ));
         assert!(

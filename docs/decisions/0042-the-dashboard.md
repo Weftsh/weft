@@ -27,7 +27,9 @@ and what makes it safe and easy for an agent in a browser to drive?
   must carry an `Origin` equal to the control plane's public URL (`WEFT_PUBLIC_URL`), or it is refused with
   `403`, so no other site can make a signed-in browser act (on top of `SameSite=Lax`, and because a browser
   always sends `Origin` on such a request). A bearer token, when sent, wins over the cookie and needs no
-  `Origin`: scripts and the CLI are unchanged. Signing out (`POST /v1/auth/sign-out`) ends the session in the
+  `Origin`: scripts and the CLI are unchanged. A session that is over is refused with `401` (sign in again);
+  one whose person is on no team with `403`, naming them and the `weft members add` that would let them in, so
+  the dashboard can tell the two apart. Signing out (`POST /v1/auth/sign-out`) ends the session in the
   store and clears the cookie; like signing in, it is a browser page, not an API operation.
 - **One more client of the contract.** The dashboard calls the API only through `web/sdk`, whose list of
   operations (id, method, path, inputs) is generated from `weft_contracts::OPERATIONS` and held to it by a test.
@@ -58,8 +60,9 @@ and what makes it safe and easy for an agent in a browser to drive?
 
 ## Consequences
 
-- The dashboard's gate builds the control plane, so it runs when the dashboard, `web/ui`, `web/sdk`, the
-  contract or the control plane changes, and not otherwise.
+- The dashboard's gate builds the control plane, so it runs when the dashboard, `web/ui`, `web/sdk`, its
+  scenarios, the contract, the control plane's HTTP layer or the GitHub stand-in changes, and not otherwise
+  (`xtask/src/affected.rs`). The rest of the control plane is the Rust gates' to check.
 - A self-hosted control plane ships the dashboard's files beside its binary (the release's `dashboard/`
   folder) and points `WEFT_DASHBOARD_DIR` at them.
 - Responses are typed in `web/sdk` by hand for what the dashboard reads; the features, which run against the

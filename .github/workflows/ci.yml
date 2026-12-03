@@ -9,8 +9,8 @@ name: CI
 #   everything;
 # - the pinned toolchain, dependencies, tools and the TLC jar come from caches saved by main;
 # - the Postgres adapter's tests get a throwaway Postgres from the runner's own binaries (decision 0004);
-# - the marketing site's gate (web/) sets up Node and pnpm only when a change can reach it, and uses the
-#   runner's Google Chrome for its browser tests and Lighthouse.
+# - the web gates (the marketing site, the dashboard) set up Node and pnpm only when a change can reach them,
+#   and use the runner's Google Chrome for their browser tests and Lighthouse.
 
 on:
   push:
@@ -82,16 +82,12 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest,cargo-deny
-      # The site's gate needs Node (web/.node-version) and pnpm (the version web/package.json pins, from
-      # corepack): set up only when the change touches web/ or how the gates run, or the base is unknown.
-      - name: Does this change reach the marketing site?
+      # The web gates (the marketing site, the dashboard) need Node (web/.node-version) and pnpm (the version
+      # web/package.json pins, from corepack): set up only when the plan runs one of them, as xtask decides
+      # from the same lists it plans with, or the base is unknown.
+      - name: Does this change reach a web gate?
         id: site
-        run: |
-          if git cat-file -e "$BASE^{commit}" 2>/dev/null && git diff --quiet "$BASE" HEAD -- web .github xtask; then
-            echo "runs=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "runs=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: echo "runs=$(cargo xtask needs-node --base "$BASE")" >> "$GITHUB_OUTPUT"
       - if: steps.site.outputs.runs == 'true'
         uses: actions/setup-node@v4
         with:

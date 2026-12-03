@@ -10,6 +10,7 @@ mod metadata;
 mod postgres;
 mod scan;
 mod site;
+mod web_rules;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -24,6 +25,7 @@ cargo xtask <command>
   pre-commit   formatting, the static checks and clippy: what the git hook runs
   map          print the crate map; `map --write` rewrites it in CLAUDE.md
   specs        model-check every TLA+ spec in specs/tla (needs Java)
+  needs-node   prints whether `ci --base` would run a web gate (true or false): CI sets up Node only then
 ";
 
 pub(crate) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -44,6 +46,8 @@ fn main() -> ExitCode {
         Some("pre-commit") => gates::pre_commit(&root),
         Some("map") => map::run(&root, args.get(1).is_some_and(|flag| flag == "--write")),
         Some("specs") => gates::specs(&root, gates::Mode::Ci),
+        Some("needs-node") => affected::needs_node(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
+            .map(|yes| println!("{yes}")),
         _ => {
             print!("{HELP}");
             return ExitCode::SUCCESS;

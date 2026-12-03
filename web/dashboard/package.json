@@ -1,0 +1,29 @@
+{
+  "name": "@weft/dashboard",
+  "private": true,
+  "description": "The dashboard: a member drives their team's projects from a browser, through the same contract as the CLI and MCP. A static export the control plane serves (decision 0042)",
+  "type": "module",
+  "scripts": {
+    "build": "next build",
+    "typecheck": "tsc --noEmit",
+    "test": "bddgen && playwright test && node tests/budget.mjs"
+  },
+  "dependencies": {
+    "@weft/sdk": "workspace:*",
+    "@weft/ui": "workspace:*",
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.63.0",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "playwright-bdd": "9.2.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3"
+  }
+}

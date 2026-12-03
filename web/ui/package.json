@@ -1,0 +1,27 @@
+{
+  "name": "@weft/ui",
+  "private": true,
+  "description": "The dashboard's controls: Vercel Labs' UI SDK for behaviour (focus, keyboard, ARIA, the agent bridge), pinned and wrapped here alone, with shadcn/ui's look in Tailwind (decision 0042)",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ui-sdk/core": "0.1.0-beta.23",
+    "@ui-sdk/react": "0.1.0-beta.23"
+  },
+  "peerDependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3"
+  }
+}

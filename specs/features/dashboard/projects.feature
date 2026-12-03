@@ -1,0 +1,53 @@
+@browser
+Feature: The dashboard: signing in and projects
+  A member drives their team's projects from a browser (decision 0042). The control plane serves the dashboard
+  and it signs in with GitHub; everything it does, the CLI and MCP do too. These run in Chromium through
+  Playwright against the real control plane; the Rust runner leaves them alone.
+
+  Scenario: Someone not signed in is asked to sign in with GitHub
+    When I open the dashboard
+    Then I see "Sign in with GitHub"
+
+  Scenario: A member signs in and sees their team's projects
+    Given octocat is a member of the team
+    And the team has a project "shop" from "acme/shop"
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then I see the project "shop"
+    And I see "octocat"
+
+  Scenario: Someone on no team is told how to join one
+    When I open the dashboard
+    And I sign in with GitHub as "monalisa"
+    Then I see "weft members add"
+
+  Scenario: A member makes a project, and the API has it too
+    Given octocat is a member of the team
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    And I make a project "blog" from "acme/blog"
+    Then I see the project "blog"
+    And the API lists the project "blog"
+
+  Scenario: A project name that cannot be an address is refused, and says why
+    Given octocat is a member of the team
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    And I make a project "Not A Name" from "acme/blog"
+    Then I see "lowercase letters, digits and single hyphens only"
+    And the API does not list the project "Not A Name"
+
+  Scenario: Signing out ends the session
+    Given octocat is a member of the team
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    And I sign out
+    Then I see "Sign in with GitHub"
+
+  Scenario: The projects page reads well for everyone, on a desktop and on a phone
+    Given octocat is a member of the team
+    And the team has a project "shop" from "acme/shop"
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
