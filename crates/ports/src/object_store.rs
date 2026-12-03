@@ -14,6 +14,10 @@ pub enum StoreOperation {
     List,
 }
 
+impl StoreOperation {
+    pub const ALL: [Self; 4] = [Self::Put, Self::Get, Self::Delete, Self::List];
+}
+
 impl fmt::Display for StoreOperation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -46,4 +50,23 @@ pub trait ObjectStore: Send + Sync {
     fn delete(&self, key: &ObjectKey) -> impl Future<Output = Result<(), StoreError>> + Send;
 
     fn list(&self, prefix: &str) -> impl Future<Output = Result<Vec<ObjectKey>, StoreError>> + Send;
+}
+
+/// A shared store: what a fake bucket hands to everyone who opens it.
+impl<T: ObjectStore + ?Sized> ObjectStore for std::sync::Arc<T> {
+    fn put(&self, key: &ObjectKey, bytes: Vec<u8>) -> impl Future<Output = Result<(), StoreError>> + Send {
+        (**self).put(key, bytes)
+    }
+
+    fn get(&self, key: &ObjectKey) -> impl Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send {
+        (**self).get(key)
+    }
+
+    fn delete(&self, key: &ObjectKey) -> impl Future<Output = Result<(), StoreError>> + Send {
+        (**self).delete(key)
+    }
+
+    fn list(&self, prefix: &str) -> impl Future<Output = Result<Vec<ObjectKey>, StoreError>> + Send {
+        (**self).list(prefix)
+    }
 }

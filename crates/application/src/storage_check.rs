@@ -26,7 +26,10 @@ impl From<StoreError> for StorageCheckError {
 }
 
 /// Writes a probe object, reads it back and deletes it. Leaves nothing behind on success.
-pub async fn check_storage(store: &impl ObjectStore, clock: &impl Clock) -> Result<(), StorageCheckError> {
+pub async fn check_storage(
+    store: &impl ObjectStore,
+    clock: &(impl Clock + ?Sized),
+) -> Result<(), StorageCheckError> {
     let probe = probe_key(clock)?;
     let body = format!("weft storage check {}", clock.now().as_millis()).into_bytes();
     store.put(&probe, body.clone()).await?;
@@ -41,7 +44,7 @@ pub async fn check_storage(store: &impl ObjectStore, clock: &impl Clock) -> Resu
     Ok(())
 }
 
-fn probe_key(clock: &impl Clock) -> Result<ObjectKey, StorageCheckError> {
+fn probe_key(clock: &(impl Clock + ?Sized)) -> Result<ObjectKey, StorageCheckError> {
     ObjectKey::new(BucketArea::Cache, &format!("weft-probe-{}", clock.now().as_millis()))
         .map_err(|error| StorageCheckError::Unreachable(error.to_string()))
 }

@@ -28,6 +28,7 @@ pub mod server_install;
 pub mod server_keys;
 mod server_upkeep;
 pub mod servers;
+pub mod storage;
 pub mod storage_check;
 
 pub use accounts::{AccountError, Accounts, SessionCaller};
@@ -59,4 +60,5 @@ pub use server_build::{BuildOutcome, BuildRequest, BuildTools, run_build};
 pub use server_install::{FACTS_COMMAND, Install, InstallError, Installed, Release, read_facts};
 pub use server_keys::ServerKeys;
 pub use servers::{LabelServerError, Servers};
+pub use storage::{BucketAccess, Storage, StorageError};
 pub use storage_check::{StorageCheckError, check_storage};

@@ -1,0 +1,100 @@
+//! A team's bucket connection kept in memory (`MemoryStorage`), and buckets that live in memory too
+//! (`FakeBuckets`): a test makes one, says what its policy refuses, and the control plane opens it by name.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use weft_domain::{BucketPlace, StorageConnection, TeamId};
+use weft_ports::{Buckets, StorageStore, StorageStoreError};
+
+use crate::{MemoryStore, lock};
+
+#[derive(Debug, Default)]
+pub struct MemoryStorage {
+    connections: Mutex<BTreeMap<TeamId, StorageConnection>>,
+}
+
+impl StorageStore for MemoryStorage {
+    async fn connect(&self, connection: StorageConnection) -> Result<(), StorageStoreError> {
+        lock(&self.connections).insert(connection.team.clone(), connection);
+        Ok(())
+    }
+
+    async fn connection(&self, team: &TeamId) -> Result<Option<StorageConnection>, StorageStoreError> {
+        Ok(lock(&self.connections).get(team).cloned())
+    }
+
+    async fn disconnect(&self, team: &TeamId) -> Result<bool, StorageStoreError> {
+        Ok(lock(&self.connections).remove(team).is_some())
+    }
+}
+
+/// Buckets by name, each with the one access key and secret that open it. Opening a bucket it does not have,
+/// or with another key, gives a store that refuses everything, as S3 does a key it does not know.
+#[derive(Debug, Default)]
+pub struct FakeBuckets {
+    buckets: Mutex<BTreeMap<String, FakeBucket>>,
+    /// Opened with something that did not match: the store every such opening shares.
+    nowhere: Arc<MemoryStore>,
+}
+
+/// A bucket, with the one key and secret that open it.
+#[derive(Debug)]
+struct FakeBucket {
+    key: String,
+    secret: String,
+    store: Arc<MemoryStore>,
+}
+
+impl FakeBuckets {
+    /// A bucket named `name` that `key` and `secret` open; the store is returned so a test can set what its
+    /// policy refuses and read what was left in it.
+    pub fn make(&self, name: &str, key: &str, secret: &str) -> Arc<MemoryStore> {
+        let store = Arc::new(MemoryStore::default());
+        let bucket = FakeBucket { key: key.to_owned(), secret: secret.to_owned(), store: Arc::clone(&store) };
+        lock(&self.buckets).insert(name.to_owned(), bucket);
+        store
+    }
+}
+
+impl Buckets for FakeBuckets {
+    type Store = Arc<MemoryStore>;
+
+    fn open(&self, place: &BucketPlace, access_key: &str, secret: &str) -> Result<Self::Store, String> {
+        let buckets = lock(&self.buckets);
+        Ok(match buckets.get(&place.bucket) {
+            Some(bucket) if bucket.key == access_key && bucket.secret == secret => Arc::clone(&bucket.store),
+            _ => {
+                for operation in weft_ports::StoreOperation::ALL {
+                    self.nowhere.deny(operation);
+                }
+                Arc::clone(&self.nowhere)
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use weft_ports::{ObjectStore, StoreError, StoreOperation};
+    use weft_testkit::block_on;
+
+    use super::*;
+
+    weft_testkit::storage_store_contract!((MemoryStorage::default(), ()));
+
+    #[test]
+    fn opens_a_bucket_only_with_its_own_key() {
+        let buckets = FakeBuckets::default();
+        let store = buckets.make("acme-weft", "AKIA", "s3cr3t");
+        let place = BucketPlace::parse("https://s3.example", "auto", "acme-weft", None).unwrap();
+        let key = weft_domain::ObjectKey::new(weft_domain::BucketArea::Cache, "x").unwrap();
+        block_on(buckets.open(&place, "AKIA", "s3cr3t").unwrap().put(&key, vec![1])).unwrap();
+        assert_eq!(block_on(store.get(&key)), Ok(Some(vec![1])));
+        let wrong = buckets.open(&place, "AKIA", "guess").unwrap();
+        assert_eq!(
+            block_on(wrong.get(&key)),
+            Err(StoreError::PermissionDenied { operation: StoreOperation::Get })
+        );
+    }
+}

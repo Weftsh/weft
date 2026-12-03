@@ -19,6 +19,7 @@ mod migrate;
 mod pool;
 mod projects;
 mod servers;
+mod storage;
 
 pub use changes::PgChangeFeed;
 use sqlx::PgPool;

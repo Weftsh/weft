@@ -1,0 +1,41 @@
+//! A team's own bucket (decision 0046): where the control plane keeps its connection (`StorageStore`), and how
+//! a bucket is opened to be checked and used (`Buckets`).
+
+use std::future::Future;
+
+use weft_domain::{BucketPlace, StorageConnection, TeamId};
+
+use crate::ObjectStore;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum StorageStoreError {
+    #[error("storage connections are unavailable: {0}")]
+    Unavailable(String),
+}
+
+/// One bucket connection per team (decision 0041): another team's is never read, replaced or removed.
+///
+/// - `connect` keeps a team's connection, replacing its earlier one.
+/// - `connection` reads a team's, if it has one; `disconnect` forgets it and says whether there was one.
+pub trait StorageStore: Send + Sync {
+    fn connect(
+        &self,
+        connection: StorageConnection,
+    ) -> impl Future<Output = Result<(), StorageStoreError>> + Send;
+
+    fn connection(
+        &self,
+        team: &TeamId,
+    ) -> impl Future<Output = Result<Option<StorageConnection>, StorageStoreError>> + Send;
+
+    fn disconnect(&self, team: &TeamId) -> impl Future<Output = Result<bool, StorageStoreError>> + Send;
+}
+
+/// Opens a bucket with an access key and its secret, keeping every object under the place's prefix. Opening
+/// sends nothing: a bucket that does not exist, or a key it refuses, shows on the first request.
+pub trait Buckets: Send + Sync {
+    type Store: ObjectStore + Send + Sync + 'static;
+
+    /// `Err` says why the place cannot be addressed at all.
+    fn open(&self, place: &BucketPlace, access_key: &str, secret: &str) -> Result<Self::Store, String>;
+}

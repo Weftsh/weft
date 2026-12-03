@@ -35,6 +35,7 @@ mod sealer;
 mod servers;
 mod signatures;
 mod ssh_keys;
+mod storage;
 mod tokens;
 
 pub use accounts::MemoryAccounts;
@@ -69,6 +70,7 @@ pub use sealer::TestSealer;
 pub use servers::MemoryServers;
 pub use signatures::{TestSignatureCheck, TestSigner};
 pub use ssh_keys::TestSshKeys;
+pub use storage::{FakeBuckets, MemoryStorage};
 pub use tokens::TestTokens;
 
 /// A poisoned lock means another test thread panicked; the data is still usable for a fake.

@@ -35,6 +35,7 @@ pub mod secrets;
 pub mod servers;
 pub mod signatures;
 pub mod source;
+pub mod storage;
 
 pub use accounts::{AccountStore, AccountStoreError};
 pub use activity::{ActivityStore, ActivityStoreError};
@@ -67,3 +68,4 @@ pub use secrets::{MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, Tokens};
 pub use servers::{ServerStore, ServerStoreError};
 pub use signatures::{SignatureCheck, Signer};
 pub use source::{Source, SourceError};
+pub use storage::{Buckets, StorageStore, StorageStoreError};
