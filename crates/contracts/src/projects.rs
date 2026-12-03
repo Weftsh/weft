@@ -73,6 +73,10 @@ pub struct ServerView {
     /// What it takes: `prod`, `preview`, `build`. Absent for a server whose agent has not called in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<String>,
+    /// For a server connected over SSH and not installed yet: the command that adds Weft's key to it, as
+    /// `servers.connect` said, so it can be found again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_key: Option<String>,
 }
 
 /// `servers.label`'s input.

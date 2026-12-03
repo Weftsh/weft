@@ -84,6 +84,7 @@ fn shows_each_server_with_how_long_ago_it_called() {
         reserved_mb: 0,
         apps: Vec::new(),
         labels: Vec::new(),
+        add_key: None,
     };
     let printed =
         text(&Done::Servers(vec![server("srv_1", "online", 95_000), server("srv_2", "offline", 0)], 100_000));

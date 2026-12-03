@@ -25,6 +25,18 @@ Feature: Connecting a server
     Then it prints "203.0.113.10"
     And it prints "not installed"
 
+  Scenario: A server waiting for its key still says how to add it
+    Given I ran `weft servers connect 203.0.113.10 --user deploy`
+    When I run `weft servers list`
+    Then it prints ">> ~/.ssh/authorized_keys"
+    And it prints "deploy@203.0.113.10"
+
+  Scenario: A server must take something
+    Given I ran `weft servers connect 203.0.113.10`
+    When I run `weft servers label srv_1 ""`
+    Then the command fails with exit code 3
+    And it says "say what the server takes: prod, preview and build apps, or some of them"
+
   Scenario: An address that is not a host is refused
     When I run `weft servers connect "evil.example; rm -rf /"`
     Then the command fails with exit code 3

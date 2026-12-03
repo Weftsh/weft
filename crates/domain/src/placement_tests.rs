@@ -166,7 +166,8 @@ fn reads_a_teams_labels_and_places_by_them() {
     let previews_only = ServerLabel::parse_set("preview").unwrap();
     assert_eq!(ServerLabel::parse_set("prod, preview").unwrap().len(), 2);
     assert_eq!(ServerLabel::parse_set("prod staging"), Err(LabelError("staging".to_owned())));
-    assert!(ServerLabel::parse_set(" , ").is_err());
+    let none = ServerLabel::parse_set(" , ").unwrap_err().to_string();
+    assert_eq!(none, "say what the server takes: prod, preview and build apps, or some of them");
     let mut big = record("s1", 0, Some(65_536));
     big.labels = previews_only;
     let small = record("s2", 0, Some(1024));

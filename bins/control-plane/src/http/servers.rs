@@ -10,7 +10,7 @@ use weft_application::{LabelServerError, Release};
 use weft_contracts::{
     ConnectServer, ErrorCode, InstallScript, LabelServer, ServerConnected, ServerInstalled, ServerView,
 };
-use weft_domain::{Connection, EnvTarget, ServerId, Standing, TeamId};
+use weft_domain::{Connection, EnvTarget, ServerConnection, ServerId, Standing, TeamId};
 use weft_ports::{ProjectStore, ServerStore};
 
 use super::Team;
@@ -68,6 +68,7 @@ pub(super) async fn list<S: Stores>(
             reserved_mb: placed.get(&record.id).map_or(0, |(_, mb)| *mb),
             apps: placed.get(&record.id).map(|(apps, _)| apps.clone()).unwrap_or_default(),
             labels: record.labels.iter().map(|l| l.as_str().to_owned()).collect(),
+            add_key: None,
         })
         .collect();
     views.extend(connections.iter().filter(|c| servers.iter().all(|(r, _)| r.id != c.id)).map(|c| {
@@ -82,6 +83,7 @@ pub(super) async fn list<S: Stores>(
             reserved_mb: 0,
             apps: Vec::new(),
             labels: Vec::new(),
+            add_key: Some(add_key(c)),
         }
     }));
     // Servers made in a cloud account are installing themselves until their agent calls.
@@ -102,6 +104,7 @@ pub(super) async fn list<S: Stores>(
         reserved_mb: 0,
         apps: Vec::new(),
         labels: Vec::new(),
+        add_key: None,
     }));
     views.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(Json(views))
@@ -116,25 +119,27 @@ pub(super) async fn connect<S: Stores>(
     let connection =
         state.connect().connect(&team, &input.host, input.user.as_deref(), input.port.as_deref()).await?;
     let target = &connection.target;
-    let ssh = if target.port == 22 {
-        format!("ssh {}@{}", target.user, target.host)
-    } else {
-        format!("ssh -p {} {}@{}", target.port, target.user, target.host)
-    };
-
     Ok((
         StatusCode::CREATED,
         Json(ServerConnected {
             id: connection.id.to_string(),
             ssh: format!("{}@{}:{}", target.user, target.host, target.port),
-            add_key: format!(
-                "{ssh} \"mkdir -p ~/.ssh && echo '{}' >> ~/.ssh/authorized_keys\"",
-                connection.public_key
-            ),
+            add_key: add_key(&connection),
             public_key: connection.public_key.clone(),
             install: format!("weft servers install {}", connection.id),
         }),
     ))
+}
+
+/// The command that adds the server's own public key to the user Weft connects as.
+fn add_key(connection: &ServerConnection) -> String {
+    let target = &connection.target;
+    let ssh = if target.port == 22 {
+        format!("ssh {}@{}", target.user, target.host)
+    } else {
+        format!("ssh -p {} {}@{}", target.port, target.user, target.host)
+    };
+    format!("{ssh} \"mkdir -p ~/.ssh && echo '{}' >> ~/.ssh/authorized_keys\"", connection.public_key)
 }
 
 /// What every server's install is given: where its agent calls, the server's own key, and what to download.

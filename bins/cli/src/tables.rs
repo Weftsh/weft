@@ -53,8 +53,9 @@ pub(crate) fn servers(list: &[ServerView], now: u64) -> String {
         // A server takes prod, preview and build apps until it is labelled: only a narrower one says so.
         let takes =
             (!s.labels.is_empty() && s.labels.len() < 3).then(|| format!("takes {}", s.labels.join(", ")));
+        let key = s.add_key.as_ref().map(|command| format!("add its key: {command}"));
         let under: Vec<String> =
-            [(!s.apps.is_empty()).then(|| s.apps.join(", ")), takes].into_iter().flatten().collect();
+            [(!s.apps.is_empty()).then(|| s.apps.join(", ")), takes, key].into_iter().flatten().collect();
         if under.is_empty() { row } else { format!("{row}\n    {}", under.join("; ")) }
     }));
     lines.join("\n")

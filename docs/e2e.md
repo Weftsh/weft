@@ -124,7 +124,8 @@ until ready, `get_logs`; `deploy` of production, `rollback` and another project'
 
 Run an `sshd` on :2222 with a `deploy` user, then `weft servers connect 127.0.0.1 --user deploy --port 2222`, add
 the printed key, and `weft servers install <id>`: in a container without systemd it installs nothing and says
-what to change (systemd, root or passwordless sudo).
+what to change (systemd, root or passwordless sudo). Until it is installed, `weft servers list` shows the server as not installed
+with the command that adds its key under it, so the key can be found again (last checked 3 December 2026).
 
 ### 12. The agent restarts
 

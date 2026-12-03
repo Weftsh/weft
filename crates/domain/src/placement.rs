@@ -47,7 +47,7 @@ impl ServerLabel {
     pub fn parse_set(text: &str) -> Result<BTreeSet<Self>, LabelError> {
         let names: Vec<&str> = text.split([',', ' ']).map(str::trim).filter(|s| !s.is_empty()).collect();
         if names.is_empty() {
-            return Err(LabelError(text.to_owned()));
+            return Err(LabelError(String::new()));
         }
         names
             .into_iter()
@@ -59,10 +59,19 @@ impl ServerLabel {
     }
 }
 
-/// A label placement does not read.
+/// A label placement does not read, or none at all (an empty string).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("`{0}` is not a server label: a server takes prod, preview and build apps, or some of them")]
+#[error("{}", describe(&self.0))]
 pub struct LabelError(pub String);
+
+fn describe(label: &str) -> String {
+    const TAKES: &str = "prod, preview and build apps, or some of them";
+    if label.is_empty() {
+        format!("say what the server takes: {TAKES}")
+    } else {
+        format!("`{label}` is not a server label: a server takes {TAKES}")
+    }
+}
 
 /// What the scheduler knows about a server when it places an app.
 #[derive(Debug, Clone, PartialEq, Eq)]
