@@ -1,34 +1,62 @@
 "use client";
 
-// A project's deployments, newest first: what each is, where it serves, how its build went; promote a ready one
-// to production, or roll production back, without rebuilding. Moving production carries `data-agent-confirm`,
-// so a browser agent leaves it to a person (decision 0042). The list is read again every two seconds while a
-// build is running.
+// A project's deployments, newest first: how each build went, which one production serves, and the address of each
+// one an address serves; promote a ready one to production, or roll production back, without rebuilding. Moving
+// production carries `data-agent-confirm`, so a browser agent leaves it to a person (decision 0042). "Deploy a
+// branch" opens its form above the list (most deploys come from a push or `weft deploy`). The list is read again
+// every two seconds while a build is running.
 
 import { call, type Deployment, type Project } from "@weft/sdk";
-import { Badge, Button, Card, Notice, type Tone, Words } from "@weft/ui";
+import { Badge, Button, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState } from "react";
 
 import { DeployForm } from "./deploy-form.tsx";
+import { Reveal } from "./reveal.tsx";
+import { servesAt } from "./serves-at.ts";
 import { asApiError, useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
-
-const STATUS: Record<Deployment["status"], [string, Tone]> = {
-  building: ["Building", "busy"],
-  ready: ["Ready", "good"],
-  failed: ["Failed", "bad"],
-};
 
 const MOVES_PRODUCTION = "Moves production to this deployment, without rebuilding";
 const ROLLS_BACK = "Moves production back to the deployment it served before, and holds it there";
 
-function Row({ deployment, onPromote }: { deployment: Deployment; onPromote: () => Promise<void> }) {
-  const [label, tone] = STATUS[deployment.status];
+const STATUS: Record<Deployment["status"], { word: string; dot: string; text: string }> = {
+  ready: { word: "Ready", dot: "bg-good", text: "text-muted-foreground" },
+  building: { word: "Building", dot: "bg-busy animate-pulse motion-reduce:animate-none", text: "text-busy" },
+  failed: { word: "Failed", dot: "bg-danger", text: "text-danger" },
+};
+
+const WAITING = { word: "Waiting for a server", dot: "bg-busy", text: "text-busy" };
+
+/** How the build went, as a dot and a word: quiet when it is ready, loud when it is not. */
+function Status({ deployment }: { deployment: Deployment }) {
+  const waiting = deployment.status === "building" && deployment.waits;
+  const { word, dot, text } = waiting ? WAITING : STATUS[deployment.status];
+  return (
+    <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${text}`}>
+      <span aria-hidden="true" className={`size-2 rounded-full ${dot}`} />
+      {word}
+    </span>
+  );
+}
+
+interface RowProps {
+  readonly deployment: Deployment;
+  /** The address that serves it, if one does. */
+  readonly address?: string;
+  /** What moves production from this row: promoting it, or rolling back from it. */
+  readonly move?: {
+    readonly label: "Promote" | "Roll back";
+    readonly confirm: string;
+    readonly act: () => Promise<void>;
+  };
+}
+
+function Row({ deployment, address, move }: RowProps) {
   return (
     <li className="grid gap-2 px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center sm:gap-4">
       <div className="grid min-w-0 gap-1">
-        <p className="flex flex-wrap items-center gap-2">
-          <Badge tone={tone}>{label}</Badge>
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Status deployment={deployment} />
           {deployment.production ? <Badge tone="accent">Production</Badge> : null}
           {deployment.rolled_back ? <Badge>Rolled back</Badge> : null}
           <span className="font-mono text-sm font-medium">{deployment.branch}</span>
@@ -39,11 +67,15 @@ function Row({ deployment, onPromote }: { deployment: Deployment; onPromote: () 
             {ago(deployment.created_at)}
           </time>
         </p>
-        <a href={deployment.url} className="truncate text-sm text-accent underline-offset-4 hover:underline">
-          {deployment.url.replace(/^https?:\/\//, "")}
-        </a>
+        {address ? (
+          <a href={address} className="truncate text-sm text-accent underline-offset-4 hover:underline">
+            {address.replace(/^https?:\/\//, "")} ↗
+          </a>
+        ) : null}
         {deployment.status === "building" && deployment.waits ? (
-          <p className="text-sm text-muted-foreground">{deployment.waits}</p>
+          <p className="text-sm text-muted-foreground">
+            <Words text={deployment.waits} />
+          </p>
         ) : null}
         {deployment.error ? (
           <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 font-mono text-xs">
@@ -63,10 +95,10 @@ function Row({ deployment, onPromote }: { deployment: Deployment; onPromote: () 
           </details>
         ) : null}
       </div>
-      {deployment.status === "ready" && !deployment.production ? (
+      {move ? (
         <div>
-          <Button size="sm" onClick={onPromote} data-agent-confirm={MOVES_PRODUCTION}>
-            Promote
+          <Button size="sm" onClick={move.act} data-agent-confirm={move.confirm}>
+            {move.label}
           </Button>
         </div>
       ) : null}
@@ -74,16 +106,23 @@ function Row({ deployment, onPromote }: { deployment: Deployment; onPromote: () 
   );
 }
 
-export function Deployments({ project }: { project: Project }) {
-  const list = useOperation("deployments.list", { name: project.name });
+export function Deployments({ project, onProductionMoved }: { project: Project; onProductionMoved: () => void }) {
+  const name = project.name;
+  const list = useOperation("deployments.list", { name });
   const [error, setError] = useState<string>();
-  const { reload } = list;
-  const building = list.data?.some((d) => d.status === "building") ?? false;
+  const { data, reload } = list;
+  const building = data?.some((d) => d.status === "building") ?? false;
   useEffect(() => {
     if (!building) return;
     const next = setTimeout(reload, 2000);
     return () => clearTimeout(next);
-  }, [building, list.data, reload]);
+  }, [building, data, reload]);
+  // The page's header says what production serves: it is read again when production moves here.
+  const live = data?.find((d) => d.production)?.id;
+  const shown = project.production?.id;
+  useEffect(() => {
+    if (data && live !== shown) onProductionMoved();
+  }, [data, live, shown, onProductionMoved]);
 
   const act = (work: () => Promise<unknown>) => async () => {
     setError(undefined);
@@ -94,51 +133,59 @@ export function Deployments({ project }: { project: Project }) {
     }
     reload();
   };
-  const name = project.name;
-  const serving = list.data?.some((d) => d.production) ?? false;
+  const addresses = servesAt(data ?? []);
+  const another = (data?.filter((d) => d.status === "ready").length ?? 0) > 1;
+  const moveFrom = (deployment: Deployment): RowProps["move"] => {
+    if (deployment.production) {
+      if (!another) return undefined;
+      return { label: "Roll back", confirm: ROLLS_BACK, act: act(() => call("projects.rollback", { name })) };
+    }
+    if (deployment.status !== "ready") return undefined;
+    const promote = () => call("deployments.promote", { name, id: deployment.id });
+    return { label: "Promote", confirm: MOVES_PRODUCTION, act: act(promote) };
+  };
 
   return (
-    <div className="grid gap-6">
-      <Card title="Deploy">
-        <DeployForm name={name} onDeployed={reload} />
-      </Card>
-      <section aria-labelledby="deployments-heading" className="grid gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+    <section aria-labelledby="deployments-heading" className="grid gap-3">
+      <Reveal
+        heading={
           <h2 id="deployments-heading" className="text-base font-semibold">
             Deployments
           </h2>
-          {serving ? (
-            <Button size="sm" onClick={act(() => call("projects.rollback", { name }))} data-agent-confirm={ROLLS_BACK}>
-              Roll back
-            </Button>
-          ) : null}
-        </div>
-        {error ? <Notice tone="error">{error}</Notice> : null}
-        {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
-        {!list.data && !list.error ? (
-          <p aria-busy="true" className="text-sm text-muted-foreground">
-            Loading deployments…
+        }
+        action="Deploy a branch"
+        openAtFirst={data?.length === 0}
+      >
+        <Card>
+          <DeployForm name={name} onDeployed={reload} />
+        </Card>
+      </Reveal>
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
+      {!data && !list.error ? (
+        <p aria-busy="true" className="text-sm text-muted-foreground">
+          Loading deployments…
+        </p>
+      ) : null}
+      {data?.length === 0 ? (
+        <Card>
+          <p className="text-sm">
+            <Words text={`No deployments yet. Deploy main above, or run \`weft deploy ${name}\`.`} />
           </p>
-        ) : null}
-        {list.data?.length === 0 ? (
-          <Card>
-            <p className="text-sm">
-              <Words text={`No deployments yet. Deploy main above, or run \`weft deploy ${name}\`.`} />
-            </p>
-          </Card>
-        ) : null}
-        {list.data?.length ? (
-          <ul aria-label="Deployments" className="divide-y divide-border rounded-lg border border-border bg-card">
-            {list.data.map((deployment) => (
-              <Row
-                key={deployment.id}
-                deployment={deployment}
-                onPromote={act(() => call("deployments.promote", { name, id: deployment.id }))}
-              />
-            ))}
-          </ul>
-        ) : null}
-      </section>
-    </div>
+        </Card>
+      ) : null}
+      {data?.length ? (
+        <ul aria-label="Deployments" className="divide-y divide-border rounded-lg border border-border bg-card">
+          {data.map((deployment) => (
+            <Row
+              key={deployment.id}
+              deployment={deployment}
+              address={addresses.get(deployment.id)}
+              move={moveFrom(deployment)}
+            />
+          ))}
+        </ul>
+      ) : null}
+    </section>
   );
 }

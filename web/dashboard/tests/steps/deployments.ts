@@ -4,7 +4,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { asOperator, buildEverything, test } from "./fixtures.ts";
+import { asOperator, buildEverything, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -33,6 +33,7 @@ When("I open the project {string}", async ({ page }, name: string) => {
 });
 
 When("I deploy the branch {string}", async ({ page }, branch: string) => {
+  await reveal(page, "Deploy a branch");
   await page.getByLabel("Branch").fill(branch);
   await page.getByRole("button", { name: "Deploy", exact: true }).click();
 });
@@ -84,4 +85,14 @@ Then("every control that moves production is marked for a person to confirm", as
   for (const control of await moves.all()) {
     await expect(control).toHaveAttribute("data-agent-confirm", /production/);
   }
+});
+
+// An address on a row opens that deployment: production's on the one it serves, a branch's preview on the newest
+// ready deployment of that branch, and none on an older one, whose branch's address now shows something newer.
+Then("the newest deployment shows production's address", async ({ page }) => {
+  await expect(newest(page).getByRole("link")).toHaveCount(1);
+});
+
+Then("the deployment before the newest shows no address", async ({ page }) => {
+  await expect(beforeNewest(page).getByRole("link")).toHaveCount(0);
 });

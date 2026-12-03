@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { Deployment } from "@weft/sdk";
+
+import { servesAt } from "./serves-at.ts";
+
+function deployment(id: string, branch: string, status: Deployment["status"], production = false): Deployment {
+  const url = production ? "https://shop.weft.sh" : `https://${branch}--shop.preview.weft.sh`;
+  return { id, branch, status, production, url, created_at: 0 };
+}
+
+test("production's deployment shows production's address, and older builds of its branch show none", () => {
+  const list = [deployment("rev_3", "main", "ready", true), deployment("rev_2", "main", "ready"), deployment("rev_1", "main", "ready")];
+  assert.deepEqual([...servesAt(list)], [["rev_3", "https://shop.weft.sh"]]);
+});
+
+test("each branch's newest ready deployment shows its preview address, past a build that is not ready", () => {
+  const list = [
+    deployment("rev_4", "login", "building"),
+    deployment("rev_3", "login", "ready"),
+    deployment("rev_2", "login", "ready"),
+    deployment("rev_1", "main", "failed"),
+  ];
+  assert.deepEqual([...servesAt(list)], [["rev_3", "https://login--shop.preview.weft.sh"]]);
+});
+
+test("after a roll back, production keeps its address and its branch's newest build shows the preview's", () => {
+  const list = [deployment("rev_2", "main", "ready"), deployment("rev_1", "main", "ready", true)];
+  assert.deepEqual([...servesAt(list)], [
+    ["rev_2", "https://main--shop.preview.weft.sh"],
+    ["rev_1", "https://shop.weft.sh"],
+  ]);
+});

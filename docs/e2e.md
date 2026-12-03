@@ -272,6 +272,18 @@ with "acme/site at feature-x was not found, or this server may not read it". Pro
 `data-agent-confirm`, so a browser agent leaves them to a person. The first run showed every deployment as made
 "in 57,692 years": the API's times are milliseconds and the page read them as seconds (`src/when.test.ts` now).
 
+The tab as redesigned, on `shop` with srv_a full. The deploy form is folded behind "Deploy a branch" while the list
+has rows (open at first on a project with none) and opens in place; the header shows production's address only while
+production serves something, else "Not in production yet". Deploy `main`: the commit is the one production serves, so
+its build is reused, the new row is "Ready" and "Production" within two seconds, and only it shows
+`shop.weft.localhost`. Roll back: production moves to the row before ("Production", "Rolled back", the address), and
+the newest row now shows `main--shop.preview.weft.localhost`, the branch's preview address, which serves it; the
+four older rows show no address, because none opens them. Promote on the newest: back to production, and
+`r shop.weft.localhost /` answers from it. `feature-chat` reads "Waiting for a server" with a still amber dot and
+"no server labelled `preview` has 256 MB free (the most free is 0 MB)". At 390 px the tab row ends in a fade at
+"Access" while tabs wait beyond it; the first try of that fade let the row widen the page, which then scrolled
+sideways (its wrapper is `min-w-0` now). Last run 3 December 2026.
+
 Then the Variables tab (`/project/?name=shop&tab=variables`), on `shop`, whose server prints `GREETING`. Set
 `GREETING` to `from-the-dashboard`, unticking Previews: "Set GREETING for production. It applies from the next
 deploy." The row says "GREETING", "Production", "set just now"; the value field is empty again and the value is

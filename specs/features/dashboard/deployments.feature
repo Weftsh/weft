@@ -36,6 +36,14 @@ Feature: The dashboard: a project's deployments
     When I promote the newest deployment
     Then the newest deployment serves production
 
+  Scenario: An address is shown only on the deployment it opens
+    Given the team has a project "stand" from "acme/stand"
+    And "stand" has two ready deployments of "main"
+    When I open the project "stand" signed in as "octocat"
+    Then the newest deployment serves production
+    And the newest deployment shows production's address
+    And the deployment before the newest shows no address
+
   Scenario: Moving production waits for a person when a browser agent asks
     Given the team has a project "kiosk" from "acme/kiosk"
     And "kiosk" has two ready deployments of "main"

@@ -15,8 +15,8 @@ import { Shell } from "./session.tsx";
 import { Access, Domains, Logs, Settings, Variables } from "./tab-code.ts";
 import { useOperation } from "./use-operation.ts";
 
-
 function Header({ project }: { project: Project }) {
+  // Which code it is, and where production serves it: an address only once one does.
   return (
     <div className="grid gap-1">
       <a href="/" className="text-sm text-muted-foreground hover:text-foreground">
@@ -28,9 +28,13 @@ function Header({ project }: { project: Project }) {
           {project.repo}
           {project.root_directory ? ` · ${project.root_directory}` : ""}
         </span>
-        <a href={project.url} className="break-all text-accent underline-offset-4 hover:underline">
-          {project.url.replace(/^https?:\/\//, "")}
-        </a>
+        {project.production ? (
+          <a href={project.url} className="break-all text-accent underline-offset-4 hover:underline">
+            {project.url.replace(/^https?:\/\//, "")} ↗
+          </a>
+        ) : (
+          <span>Not in production yet</span>
+        )}
       </p>
     </div>
   );
@@ -51,7 +55,7 @@ function Opened({ name, tab }: { name: string; tab: Tab }) {
     <div className="grid gap-6">
       <Header project={project.data} />
       <TabLinks label={`${name}'s pages`} tabs={tabs} current={tab} />
-      {tab === "deployments" ? <Deployments project={project.data} /> : null}
+      {tab === "deployments" ? <Deployments project={project.data} onProductionMoved={project.reload} /> : null}
       {tab === "variables" ? <Variables project={project.data} /> : null}
       {tab === "domains" ? <Domains project={project.data} /> : null}
       {tab === "logs" ? <Logs project={project.data} /> : null}
