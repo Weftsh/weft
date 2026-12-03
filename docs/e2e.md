@@ -10,7 +10,7 @@ core flows, what each should show, and when each last ran. A change to a flow ru
 ```sh
 cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli
 tools/e2e/repos.sh            # two git repositories: acme/site (static) and acme/shop (a Node server with a cron)
-tools/e2e/up.sh               # Postgres on :55432, a GitHub stand-in on :4701, control plane on :4700, agent srv_a, router on :8080
+tools/e2e/up.sh               # Postgres on :55432, a GitHub stand-in (sign-in, the App, git) on :4701, control plane on :4700, agent srv_a, router on :8080
 source tools/e2e/env.sh       # $W is the CLI with the operator's token; r HOST PATH asks srv_a's router; ready PROJECT waits
 tools/e2e/down.sh             # afterwards: stops Weft and the apps its agents ran (they outlive the agent, decision 0034)
 tools/e2e/down.sh --wipe      # the same, and stops Postgres and removes its data and $WEFT_E2E: the next up.sh starts from nothing
@@ -268,7 +268,7 @@ agent has built it and the page, which reads the list again every two seconds wh
 "Ready" and "Production". Roll back: production moves to the row before, marked "Rolled back"; Promote on the
 newest moves it back. `$W deployments list site` agrees at each step, and `$W activity` credits hubot with the
 deploy, the rollback and the promote. Deploy branch `feature-x`, which `acme/site` lacks: its row ends "Failed"
-with "acme/site at feature-x was not found, or this server may not read it". Promote and Roll back carry
+with "acme/site at feature-x was not found: check the branch, and that Weft's GitHub App reads it if it is private (`weft github repos`)". Promote and Roll back carry
 `data-agent-confirm`, so a browser agent leaves them to a person. The first run showed every deployment as made
 "in 57,692 years": the API's times are milliseconds and the page read them as seconds (`src/when.test.ts` now).
 
@@ -541,12 +541,40 @@ member waits for, each step to its data on screen: the projects page 200–210 m
 120–140 ms (320–520 ms before pages were opened without loading the page again), its variables tab 95–100 ms (580–630),
 back to the projects 48 ms (240); on the slow link 390, 230, 180–210 and 48 ms. Last run 3 December 2026.
 
+### 23. A private repository, through Weft's GitHub App
+
+On a fresh stack (`tools/e2e/down.sh --wipe`, `repos.sh`, `up.sh`), whose GitHub stand-in plays the App
+(`tools/e2e/github-app.mjs`, with a key `up.sh` made) and serves `$WEFT_E2E/git` over HTTP as GitHub does, which
+is where srv_a clones from. `$W members add octocat`; `$W github repos` says the App reads none of the team's
+repositories yet, with the stand-in's install address. `git clone http://127.0.0.1:4701/acme/shop.git` works:
+nothing has made it private yet.
+
+In a browser (or `curl` with a cookie jar, following each redirect), open
+`http://127.0.0.1:4701/apps/weft-e2e/installations/create?account=acme&repositories=shop` and sign in at the
+stand-in as `octocat`, an admin of acme there: the install page sends the browser to the Setup URL, which sends it
+through sign-in with `installation=1`, and it lands on the dashboard. `$W github repos` lists `acme/shop  private`;
+an anonymous clone now answers "repository not found", and `select * from github_installations` has `1|acme|
+organization|team_default`. `monalisa`, a member but no admin of acme, doing the same lands on "The App was not
+connected": "Only an admin of acme can connect its installation of the App", with a link on to Weft.
+
+`$W projects create shop --repo acme/shop`, `site` from `acme/site`, deploy both: both go "Ready" and `r
+shop.weft.localhost /` answers "shop v1". The stand-in serves a private repository only with a token the App was
+given for it, so shop's clone carried one; `grep -r ghs_` over `$WEFT_E2E` (the agent's builds, every log)
+finds nothing. Commit v2 to shop and deliver a signed push naming `installation: 99`, which no team linked:
+`{"deployments":[]}`; the same push from installation 1 deploys, and shop answers "shop v2". An `installation`
+event `deleted` answers `{"unlinked":true}`, `$W github repos` says it reads none again, and a deploy of shop
+fails with "acme/shop at main was not found: check the branch, and that Weft's GitHub App reads it if it is
+private (`weft github repos`)". The first run's refusal page led nowhere and the failure only said "this server may
+not read it"; both now say what to do. Last run 3 December 2026.
+
 ## Not run here, and why
 
 The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against
 stand-ins and wait for a run on a real machine:
 
 - Signing in with GitHub, and preview sign-in through it: needs a GitHub OAuth app.
+- Weft's GitHub App on GitHub itself: needs a registered App. Weft's side of the calls runs against a stand-in
+  (flow 23).
 - Pull request comments on GitHub itself: needs a token and a repository to comment on.
 - Servers made in a real cloud booting and calling in, and the autoscaler acting on them: needs a DigitalOcean,
   Hetzner or Vultr account. Weft's side of the calls runs against a stand-in (flow 19).

@@ -6,7 +6,9 @@ use weft_domain::{RepoRef, RepoToken};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SourceError {
-    #[error("{0} was not found, or this server may not read it")]
+    #[error(
+        "{0} was not found: check the branch, and that Weft's GitHub App reads it if it is private (`weft github repos`)"
+    )]
     NotFound(String),
     #[error("fetching the code failed: {0}")]
     Failed(String),

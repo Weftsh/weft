@@ -161,7 +161,10 @@ pub(super) async fn callback<S: Stores>(
         Ok(()) => redirect(&next, &[session, cleared]),
         // Signed in all the same: the page says why the installation is not the team's, and leads on.
         Err(why) => {
-            let mut response = refused(StatusCode::FORBIDDEN, "The App was not connected", &why);
+            let body =
+                format!("<p>{}</p><p><a href=\"{}\">Carry on to Weft</a></p>", escape(&why), escape(&next));
+            let mut response =
+                (StatusCode::FORBIDDEN, Html(page("The App was not connected", &body))).into_response();
             for cookie in [session, cleared] {
                 if let Ok(value) = cookie.parse() {
                     response.headers_mut().append(header::SET_COOKIE, value);

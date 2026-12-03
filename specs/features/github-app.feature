@@ -19,6 +19,7 @@ Feature: Private repositories through Weft's GitHub App
     Given hubot is a member of the GitHub organisation "acme", not an admin
     When hubot finishes installing the App on "acme" in the browser
     Then the page says "Only an admin of acme can connect its installation"
+    And the page says "Carry on to Weft"
     And hubot's team has no repositories from the App
 
   Scenario: An installation another team linked stays with that team

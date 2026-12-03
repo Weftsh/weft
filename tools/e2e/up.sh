@@ -25,8 +25,14 @@ export WEFT_TOKEN=$(cat token) WEFT_AGENT_TOKEN=$(cat agent-token) WEFT_SECRET_K
   WEFT_GITHUB_WEBHOOK_SECRET=$(cat webhook-secret)
 export WEFT_DATABASE_URL=postgres://weft@127.0.0.1:55432/postgres WEFT_LISTEN=127.0.0.1:4700 \
   WEFT_FREEZE_PREVIEWS_AFTER=${FREEZE_MINUTES:-15}
-# Signing in with GitHub goes to the stand-in (tools/e2e/github.mjs), which takes any login typed in.
-nohup node $ROOT/tools/e2e/github.mjs 4701 > github.log 2>&1 &
+# Signing in with GitHub goes to the stand-in (tools/e2e/github.mjs), which takes any login typed in. It plays
+# Weft's GitHub App too (tools/e2e/github-app.mjs), with a key made here, and serves the repositories in $E/git over
+# HTTP, as GitHub does: one the App was installed on is private, read only with the App's token. octocat is an
+# admin of acme there.
+[ -f app-key.pem ] || openssl genrsa -out app-key.pem 2048 2>/dev/null
+export WEFT_GITHUB_APP_ID=1 WEFT_GITHUB_APP_SLUG=weft-e2e WEFT_GITHUB_APP_KEY=$E/app-key.pem
+WEFT_E2E_GIT_ROOT=$E/git WEFT_E2E_ADMINS=octocat:acme WEFT_E2E_SETUP_URL=http://127.0.0.1:4700/v1/github/installed \
+  nohup node $ROOT/tools/e2e/github.mjs 4701 > github.log 2>&1 &
 export WEFT_GITHUB_URL=http://127.0.0.1:4701 WEFT_GITHUB_API_URL=http://127.0.0.1:4701 \
   WEFT_GITHUB_CLIENT_ID=stand-in WEFT_GITHUB_CLIENT_SECRET=stand-in
 # Servers made in Hetzner go to its stand-in (tools/e2e/cloud.mjs): they never boot, so they stay provisioning.
@@ -39,7 +45,7 @@ export WEFT_VERCEL_API_URL=http://127.0.0.1:4703
 nohup $BIN/weft-control-plane > cp.log 2>&1 &
 for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz && break; sleep 0.2; done
 mkdir -p data-a
-WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_a WEFT_DATA_DIR=$E/data-a WEFT_GIT_BASE=file://$E/git \
+WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_a WEFT_DATA_DIR=$E/data-a WEFT_GIT_BASE=http://127.0.0.1:4701 \
   WEFT_MEMORY_MB=2048 WEFT_ROUTER_URL=http://127.0.0.1:8080 nohup $BIN/weft-agent > agent-a.log 2>&1 &
 WEFT_DATA_DIR=$E/data-a WEFT_ROUTER_LISTEN=127.0.0.1:8080 nohup $BIN/weft-router > router-a.log 2>&1 &
 sleep 1

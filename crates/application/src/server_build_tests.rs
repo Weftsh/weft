@@ -129,7 +129,7 @@ fn says_when_the_code_cannot_be_fetched() {
     let outcome = build(&FixtureSource::new("acme/elsewhere", &[]), &runner);
     assert_eq!(
         outcome.result,
-        Err("acme/shop at main was not found, or this server may not read it".to_owned())
+        Err("acme/shop at main was not found: check the branch, and that Weft's GitHub App reads it if it is private (`weft github repos`)".to_owned())
     );
     assert!(runner.ran().is_empty());
 }
