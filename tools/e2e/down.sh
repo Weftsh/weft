@@ -11,6 +11,7 @@ BIN=$ROOT/target/debug
 pkill -f "$BIN/weft-" 2>/dev/null
 pkill -f "$ROOT/tools/e2e/github.mjs" 2>/dev/null
 pkill -f "$ROOT/tools/e2e/cloud.mjs" 2>/dev/null
+pkill -f "$ROOT/tools/e2e/vercel.mjs" 2>/dev/null
 for pid in $(pgrep -u "$(id -u)" . 2>/dev/null); do
   case "$(readlink "/proc/$pid/cwd" 2>/dev/null)" in "$E"/data-*) kill "$pid" 2>/dev/null ;; esac
 done

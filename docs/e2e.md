@@ -46,6 +46,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 17 | Two teams on one control plane: each sees and changes only its own projects, tokens, members, servers, cloud accounts and activity log, and its apps go only to its own servers; a name one has is taken for the other; a push deploys both teams' projects of its repository | 2026-12-02 | Pass (decision 0041) |
 | 18 | The dashboard: sign in with GitHub, see and make projects (the CLI sees them too), a taken name refused in words; a project's page: deploy, watch the real agent build it, roll back, promote, a branch that does not exist fails in words; sign out; someone on no team told how to join; variables: set one for production only from the browser, the app gets it on the next deploy, the page and the CLI never show its value, removed after typing its name; domains: one added from the browser is served by the router, and refused once removed; logs: a request's line arrives while the page is open, Pause holds it back, Resume catches up; a browser's agent (WebMCP) sets a variable in one call without seeing its value, and is told to ask a person when it tries to remove one | 2026-12-03 | Pass, after six fixes (an icon, fields misaligned, times read as seconds, "set now", backticks shown as written, a button 2 px off its input) |
 | 19 | A cloud account, through a Hetzner stand-in: a refused token, connect, dry-run, servers made up to the limit and no further, disconnecting refused while they run, destroyed, disconnected | 2026-12-03 | Pass |
+| 20 | Importing from Vercel, through a Vercel stand-in: a refused token, a project that is not there, one linked to no repository, then a project made with its repository, variables and custom domain, each thing left behind named; deployed, the app reads the imported variable on its URL and on the domain | 2026-12-03 | Pass |
 
 ### 1. A static site
 
@@ -369,6 +370,30 @@ The refused token said "the provider refused the token: unable to authenticate" 
 with scaling `dry-run`; the activity log listed connect, scaling and both creates as the operator's. Last run 3
 December 2026.
 
+### 20. Importing from Vercel, through a Vercel stand-in
+
+`tools/e2e/up.sh` starts `tools/e2e/vercel.mjs` on :4703, which answers the three calls an import makes to
+Vercel's API (the project, its variables decrypted, its domains) and points the control plane at it with
+`WEFT_VERCEL_API_URL`. Every token but one starting `bad` sees two projects: `storefront`, linked to `acme/shop`,
+and `loose`, linked to nothing.
+
+```sh
+umask 077; [ -f $E/vercel-token ] || openssl rand -hex 16 > $E/vercel-token
+VERCEL_TOKEN=bad-token $W import vercel storefront                 # 4: Vercel did not accept the token
+VERCEL_TOKEN=$(cat $E/vercel-token) $W import vercel nothing-here  # 5: no project called nothing-here
+VERCEL_TOKEN=$(cat $E/vercel-token) $W import vercel loose         # 3: not linked to a GitHub repository
+VERCEL_TOKEN=$(cat $E/vercel-token) $W import vercel storefront
+$W env list storefront && $W domains list storefront && $W deploy storefront
+r storefront.weft.localhost /cart && r www.storefront.example /cart
+```
+
+The import made `storefront` from `acme/shop` with `GREETING` for production and previews and the domain
+`www.storefront.example`, and named the five things it left behind, each with what to do instead: the build command
+set on Vercel's dashboard (add it to `vercel.json`), `API_SECRET` (sensitive: `weft env set storefront
+API_SECRET`), `DEBUG` (development only), `storefront.vercel.app` and the branch domain `staging.storefront.example`.
+A second import said "into the project it already had". Deployed, both addresses answered `shop v1
+greeting=from-vercel path=/cart`, and the activity log listed both imports and the deploy. Last run 3 December 2026.
+
 ## Not run here, and why
 
 The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against
@@ -378,6 +403,6 @@ stand-ins and wait for a run on a real machine:
 - Pull request comments on GitHub itself: needs a token and a repository to comment on.
 - Servers made in a real cloud booting and calling in, and the autoscaler acting on them: needs a DigitalOcean,
   Hetzner or Vultr account. Weft's side of the calls runs against a stand-in (flow 19).
-- Importing from Vercel: needs a Vercel token.
+- Importing from Vercel's own API: needs a Vercel token. Weft's side of the calls runs against a stand-in (flow 20).
 - Certificates over ACME: needs an ACME server the sandbox may reach.
 - The install over SSH to the end: needs a server with systemd.

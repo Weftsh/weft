@@ -53,6 +53,9 @@ pub struct Config {
     /// Where each cloud provider's API is: its own, unless `WEFT_DIGITALOCEAN_API_URL`, `WEFT_HETZNER_API_URL`
     /// or `WEFT_VULTR_API_URL` names another (a proxy, or a stand-in for the browser tests and docs/e2e.md).
     pub cloud_apis: CloudApis,
+    /// Where Vercel's API is for imports: its own, unless `WEFT_VERCEL_API_URL` names another (a stand-in for the
+    /// browser tests and docs/e2e.md).
+    pub vercel_api: Option<String>,
 }
 
 /// A PostHog project: where, and its key (public by design: it can send events, not read them).
@@ -105,18 +108,23 @@ pub enum ConfigError {
     #[error("{0} must be an http:// or https:// URL, such as https://github.example.com")]
     BadGitHubUrl(&'static str),
     #[error("{0} must be an http:// or https:// URL, such as https://api.hetzner.cloud")]
-    BadCloudUrl(&'static str),
+    BadApiUrl(&'static str),
 }
 
-/// `WEFT_<PROVIDER>_API_URL`, each when set.
-fn cloud_apis(get: &impl Fn(&str) -> Option<String>) -> Result<CloudApis, ConfigError> {
-    let url = |name: &'static str| match get(name).filter(|u| !u.is_empty()) {
+/// A vendor's API at another address, when `name` is set.
+fn api_url(get: &impl Fn(&str) -> Option<String>, name: &'static str) -> Result<Option<String>, ConfigError> {
+    match get(name).filter(|u| !u.is_empty()) {
         None => Ok(None),
         Some(u) if u.starts_with("http://") || u.starts_with("https://") => {
             Ok(Some(u.trim_end_matches('/').to_owned()))
         }
-        Some(_) => Err(ConfigError::BadCloudUrl(name)),
-    };
+        Some(_) => Err(ConfigError::BadApiUrl(name)),
+    }
+}
+
+/// `WEFT_<PROVIDER>_API_URL`, each when set.
+fn cloud_apis(get: &impl Fn(&str) -> Option<String>) -> Result<CloudApis, ConfigError> {
+    let url = |name: &'static str| api_url(get, name);
     Ok(CloudApis {
         digitalocean: url("WEFT_DIGITALOCEAN_API_URL")?,
         hetzner: url("WEFT_HETZNER_API_URL")?,
@@ -246,6 +254,7 @@ impl Config {
             github_urls: GitHubUrls::from_env(&get)?,
             dashboard_dir: get("WEFT_DASHBOARD_DIR").filter(|dir| !dir.is_empty()).map(Into::into),
             cloud_apis: cloud_apis(&get)?,
+            vercel_api: api_url(&get, "WEFT_VERCEL_API_URL")?,
             posthog: get("WEFT_POSTHOG_KEY").filter(|key| !key.is_empty()).map(|key| PostHogSettings {
                 host: get("WEFT_POSTHOG_HOST").unwrap_or_else(|| "https://us.i.posthog.com".to_owned()),
                 key,
@@ -340,7 +349,18 @@ mod tests {
         assert_eq!(apis.hetzner.as_deref(), Some("http://127.0.0.1:4702"));
         assert_eq!((apis.digitalocean, apis.vultr), (None, None));
         let bad = [("WEFT_TOKEN", token.as_str()), ("WEFT_VULTR_API_URL", "api.vultr.com")];
-        assert_eq!(Config::from_env(env(&bad)), Err(ConfigError::BadCloudUrl("WEFT_VULTR_API_URL")));
+        assert_eq!(Config::from_env(env(&bad)), Err(ConfigError::BadApiUrl("WEFT_VULTR_API_URL")));
+    }
+
+    #[test]
+    fn imports_through_vercels_own_api_unless_told_of_another() {
+        let token = "t".repeat(32);
+        assert_eq!(Config::from_env(env(&[("WEFT_TOKEN", &token)])).unwrap().vercel_api, None);
+        let stand_in = [("WEFT_TOKEN", token.as_str()), ("WEFT_VERCEL_API_URL", "http://127.0.0.1:4703/")];
+        let config = Config::from_env(env(&stand_in)).unwrap();
+        assert_eq!(config.vercel_api.as_deref(), Some("http://127.0.0.1:4703"));
+        let bad = [("WEFT_TOKEN", token.as_str()), ("WEFT_VERCEL_API_URL", "api.vercel.com")];
+        assert_eq!(Config::from_env(env(&bad)), Err(ConfigError::BadApiUrl("WEFT_VERCEL_API_URL")));
     }
 
     #[test]

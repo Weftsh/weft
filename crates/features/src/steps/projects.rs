@@ -42,6 +42,7 @@ async fn start_control_plane(world: &mut Weft, sign_in: bool) {
         github_token: None,
         dashboard_dir: None,
         cloud_apis: weft_control_plane::CloudApis::default(),
+        vercel_api: None,
         github_urls: weft_control_plane::config::GitHubUrls::github_com(),
     };
     let stores = (

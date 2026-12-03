@@ -37,6 +37,7 @@ pub(super) fn state() -> State {
         github_token: None,
         dashboard_dir: None,
         cloud_apis: crate::config::CloudApis::default(),
+        vercel_api: None,
         github_urls: crate::config::GitHubUrls::github_com(),
     };
     let stores = (

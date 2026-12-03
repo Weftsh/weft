@@ -225,7 +225,8 @@ Moving from Vercel: `VERCEL_TOKEN=... cargo run -p weft-cli -- import vercel <pr
 with the Vercel project's repository and root directory, sets its variables for production and previews, and
 adds its custom domains (decision 0015). What cannot carry over is listed with what to do instead: values
 Vercel keeps sensitive, development-only variables, `*.vercel.app` addresses, and build settings made on
-Vercel's dashboard rather than in `vercel.json`. The token is used for that import and never kept.
+Vercel's dashboard rather than in `vercel.json`. The token is used for that import and never kept. To reach
+Vercel's API elsewhere, set `WEFT_VERCEL_API_URL`; the e2e stack points it at a stand-in (`tools/e2e/vercel.mjs`).
 
 A hosted control plane given `WEFT_POSTHOG_KEY` sends product analytics to PostHog (decision 0028): every
 operation by its contract id, and the funnel's sign-in (with the site's UTM and referrer), first server and
