@@ -51,7 +51,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 19 | A cloud account, through a Hetzner stand-in: a refused token, connect, dry-run, servers made up to the limit and no further, disconnecting refused while they run, destroyed, disconnected | 2026-12-03 | Pass |
 | 20 | Importing from Vercel, through a Vercel stand-in: a refused token, a project that is not there, one linked to no repository, then a project made with its repository, variables and custom domain, each thing left behind named; deployed, the app reads the imported variable on its URL and on the domain | 2026-12-03 | Pass |
 | 21 | Open sign-up: someone new signs in on a control plane open to sign-up, gets a team of their own, makes a project, connects a server of their own, and deploys to a live URL served by that server alone; the first team and theirs never see each other's projects, servers or activity; two tabs signing in at once make one team | 2026-12-03 | Pass |
-| 22 | Held claims, timed on release builds: from `weft deploy` to served (static, Node), a promote and a rollback at the router, made on this control plane and on a second one sharing its Postgres (also once every Postgres connection was cut), a request's line in `weft logs` | 2026-12-03 | Pass (decision 0043): 0.08 s, 0.5 s, 0.02 s, 0.02 s, 0.8 s |
+| 22 | Held claims, timed on release builds: from `weft deploy` to served (static, Node), a promote and a rollback at the router, made on this control plane and on a second one sharing its Postgres (also once every Postgres connection was cut), a request's line in `weft logs`; the dashboard's first and later visits on a throttled link | 2026-12-03 | Pass (decisions 0042, 0043): 0.08 s, 0.5 s, 0.02 s, 0.02 s, 0.8 s; 336 ms, then 1 KB |
 
 ### 1. A static site
 
@@ -445,7 +445,10 @@ through Postgres as fast. Cut every connection (`select pg_terminate_backend(pid
 slower. A deploy made after a rollback goes "Ready" and is not served until promoted (decision 0040).
 `node tools/bench/http.mjs` times the API and the router themselves: on the same stack `GET /v1/projects` was p50
 0.5 ms (8,600 a second at 32 at once) and a static page through the router p50 0.2 ms (12,000 a second). An idle
-agent used 0.2% of a CPU. Last run 3 December 2026.
+agent used 0.2% of a CPU. `node web/dashboard/scripts/visit-timing.mjs` (add `slow` for 1.6 Mbps and 150 ms) times
+the dashboard's first visit and two after it: 157 KB, 336 ms to the load event (1.2 s on the slow link), then about
+1 KB each, a `304`; with the build's compressed copies removed it was 573 KB and 714 ms (3.3 s). Last run 3
+December 2026.
 
 ## Not run here, and why
 

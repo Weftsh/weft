@@ -27,10 +27,10 @@ async fn signed_in(state: &AppState<InMemory>, login: &str) -> String {
     state.accounts().sign_in(user).await.unwrap()
 }
 
-struct Sent {
-    status: StatusCode,
-    headers: axum::http::HeaderMap,
-    body: Vec<u8>,
+pub(super) struct Sent {
+    pub(super) status: StatusCode,
+    pub(super) headers: axum::http::HeaderMap,
+    pub(super) body: Vec<u8>,
 }
 
 impl Sent {
@@ -38,12 +38,12 @@ impl Sent {
         serde_json::from_slice(&self.body).unwrap_or(Value::Null)
     }
 
-    fn header(&self, name: header::HeaderName) -> String {
+    pub(super) fn header(&self, name: header::HeaderName) -> String {
         self.headers.get(name).map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default()
     }
 }
 
-async fn send(
+pub(super) async fn send(
     app: &Router,
     method: Method,
     path: &str,

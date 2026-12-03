@@ -70,6 +70,12 @@ and what makes it safe and easy for an agent in a browser to drive?
   `sideEffects: false`, without which every page took every control from its barrel. The SDK's client reads
   `ROUTES` (each operation's method, path and input names), generated beside `OPERATIONS` (every summary
   too), so a page carries what a request needs and no operation's description.
+  The build writes a Brotli and a gzip copy beside each text file (`scripts/compress.mjs`, at the strongest
+  settings), and the control plane sends the copy a browser takes, saying so in `Content-Encoding` and `Vary`:
+  compressing once at build time costs no CPU as pages are served. Every file carries an `ETag` (its size and
+  when it was written, per copy), so a page revalidated on a visit is a `304` of no body. Measured on the e2e
+  stack, a first visit went from 573 KB on the wire to 157 KB: 714 ms to 336 ms to its load event on a 9 Mbps
+  link with 60 ms round trips, 3.3 s to 1.2 s on 1.6 Mbps with 150 ms; a visit after that is about 1 KB.
 - **Logs follow by asking again.** The Logs tab reads the newest lines (`logs.get` with no `after`), then, while
   following, what came after the last line it has (`after=next`), every two seconds: the API's paging, no stream
   or socket of its own. Pausing stops asking; resuming asks from where it stopped, so nothing is skipped.

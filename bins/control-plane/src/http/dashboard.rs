@@ -1,11 +1,13 @@
 //! The dashboard's files (decision 0042): a static export of `web/dashboard`, served from `WEFT_DASHBOARD_DIR`
 //! at every path the API does not answer. Hashed assets are cached for a year; pages are revalidated on every
-//! visit, so a new release is seen at once. No page may be framed by another site.
+//! visit, so a new release is seen at once, and answered with 304 when unchanged. The Brotli or gzip copy its
+//! build writes beside each file is sent to a browser that takes it. No page may be framed by another site.
 
 use std::path::Path;
 
+use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Response};
 use weft_contracts::ErrorCode;
 
@@ -17,7 +19,12 @@ use crate::state::{AppState, Stores};
 const IMMUTABLE: &str = "_next/static/";
 
 /// Every request the API's routes do not take: a file of the dashboard's, or the API's own "no such route".
-pub(super) async fn serve<S: Stores>(State(state): State<AppState<S>>, method: Method, uri: Uri) -> Response {
+pub(super) async fn serve<S: Stores>(
+    State(state): State<AppState<S>>,
+    method: Method,
+    uri: Uri,
+    asked: HeaderMap,
+) -> Response {
     let path = uri.path();
     if path == "/v1" || path.starts_with("/v1/") {
         return Failure::new(
@@ -31,7 +38,7 @@ pub(super) async fn serve<S: Stores>(State(state): State<AppState<S>>, method: M
     }
     let Some(root) = &state.dashboard else { return not_installed(path) };
     let Some(relative) = relative(path) else { return not_found(root, &method).await };
-    let response = match file(root, &relative).await {
+    let response = match file(root, &relative, &asked).await {
         Some(found) => found,
         // `/project` is the folder `project/`, as the export writes it: there, keeping the query.
         None if !path.ends_with('/')
@@ -44,40 +51,108 @@ pub(super) async fn serve<S: Stores>(State(state): State<AppState<S>>, method: M
         None => return not_found(root, &method).await,
     };
     if method == Method::HEAD {
-        (response.0, response.1, ()).into_response()
+        let (parts, _) = response.into_parts();
+        Response::from_parts(parts, Body::empty())
     } else {
-        response.into_response()
+        response
     }
 }
 
-type Found = (StatusCode, [(header::HeaderName, HeaderValue); 5], Vec<u8>);
+/// The copies the dashboard's build writes beside each file, best first, with the `Content-Encoding` each is.
+const COPIES: [(&str, &str); 2] = [("br", "br"), ("gz", "gzip")];
 
-/// The file at `relative` under `root`, with its type and how long it may be kept; a folder's `index.html`.
-async fn file(root: &Path, relative: &str) -> Option<Found> {
+/// The file at `relative` under `root` (a folder's `index.html`), as the browser asked: a compressed copy when
+/// it takes one, and `304` when its `If-None-Match` names the copy it would be sent.
+async fn file(root: &Path, relative: &str, asked: &HeaderMap) -> Option<Response> {
     let mut on_disk = root.join(relative);
     if relative.is_empty() || relative.ends_with('/') {
         on_disk.push("index.html");
     }
-    let bytes = tokio::fs::read(&on_disk).await.ok()?;
-    Some((StatusCode::OK, headers(&on_disk, relative.starts_with(IMMUTABLE)), bytes))
+    // A copy is sent in place of its file, never by its own name.
+    if COPIES.iter().any(|(extension, _)| on_disk.extension().is_some_and(|e| e == *extension)) {
+        return None;
+    }
+    let mut sent = None;
+    for (extension, encoding) in COPIES.iter().filter(|(_, encoding)| takes(asked, encoding)) {
+        let copy = on_disk.with_file_name(format!("{}.{extension}", on_disk.file_name()?.to_str()?));
+        if let Some(found) = metadata(&copy).await {
+            sent = Some((copy, found, Some(*encoding)));
+            break;
+        }
+    }
+    let (path, found, encoding) = match sent {
+        Some(sent) => sent,
+        None => {
+            let found = metadata(&on_disk).await?;
+            (on_disk.clone(), found, None)
+        }
+    };
+    let mut headers = headers(&on_disk, relative.starts_with(IMMUTABLE));
+    headers.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+    if let Some(encoding) = encoding {
+        headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static(encoding));
+    }
+    let tag = tag(&found, encoding);
+    let unchanged = asked.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()).is_some_and(|names| {
+        names
+            .split(',')
+            .map(|name| name.trim().trim_start_matches("W/"))
+            .any(|name| name == tag || name == "*")
+    });
+    if let Ok(value) = HeaderValue::from_str(&tag) {
+        headers.insert(header::ETAG, value);
+    }
+    if unchanged {
+        return Some((StatusCode::NOT_MODIFIED, headers).into_response());
+    }
+    let bytes = tokio::fs::read(&path).await.ok()?;
+    Some((StatusCode::OK, headers, bytes).into_response())
 }
 
-fn headers(file: &Path, immutable: bool) -> [(header::HeaderName, HeaderValue); 5] {
+async fn metadata(path: &Path) -> Option<std::fs::Metadata> {
+    tokio::fs::metadata(path).await.ok().filter(std::fs::Metadata::is_file)
+}
+
+/// Whether the browser's `Accept-Encoding` takes `encoding` (named, and not with `q=0`).
+fn takes(asked: &HeaderMap, encoding: &str) -> bool {
+    let items = asked.get_all(header::ACCEPT_ENCODING).iter().filter_map(|v| v.to_str().ok());
+    items.flat_map(|value| value.split(',')).any(|item| {
+        let mut parts = item.split(';').map(str::trim);
+        let named = parts.next().is_some_and(|name| name.eq_ignore_ascii_case(encoding));
+        named
+            && parts
+                .all(|part| part.strip_prefix("q=").is_none_or(|q| q.parse::<f32>().is_ok_and(|q| q > 0.0)))
+    })
+}
+
+/// A tag for the bytes a file holds now, from its size and when it was written, and for the copy it is: cheap
+/// to make (no read), and new with every release, which writes every file again.
+fn tag(found: &std::fs::Metadata, encoding: Option<&str>) -> String {
+    let written = found
+        .modified()
+        .ok()
+        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |since| since.as_nanos());
+    format!("\"{:x}-{written:x}{}\"", found.len(), encoding.map(|e| format!("-{e}")).unwrap_or_default())
+}
+
+fn headers(file: &Path, immutable: bool) -> HeaderMap {
     let kept = if immutable { "public, max-age=31536000, immutable" } else { "no-cache" };
-    [
+    HeaderMap::from_iter([
         (header::CONTENT_TYPE, HeaderValue::from_static(content_type(file))),
         (header::CACHE_CONTROL, HeaderValue::from_static(kept)),
         (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
         (header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("frame-ancestors 'none'")),
         (header::REFERRER_POLICY, HeaderValue::from_static("same-origin")),
-    ]
+    ])
 }
 
 /// The dashboard's own "not found" page, or a plain one.
 async fn not_found(root: &Path, method: &Method) -> Response {
-    match file(root, "404.html").await {
-        Some((_, headers, bytes)) if *method == Method::GET => {
-            (StatusCode::NOT_FOUND, headers, bytes).into_response()
+    let page = root.join("404.html");
+    match tokio::fs::read(&page).await {
+        Ok(bytes) if *method == Method::GET => {
+            (StatusCode::NOT_FOUND, headers(&page, false), bytes).into_response()
         }
         _ => StatusCode::NOT_FOUND.into_response(),
     }

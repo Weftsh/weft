@@ -4,7 +4,7 @@
   "description": "The dashboard: a member drives their team's projects from a browser, through the same contract as the CLI and MCP. A static export the control plane serves (decision 0042)",
   "type": "module",
   "scripts": {
-    "build": "next build",
+    "build": "next build && node scripts/compress.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test src/*.test.ts && bddgen && playwright test && node tests/budget.mjs"
   },
