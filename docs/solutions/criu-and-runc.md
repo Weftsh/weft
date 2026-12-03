@@ -14,6 +14,9 @@ Checkpointing an app's runc container (`runc checkpoint --image-path <dir> <id>`
    permitted`.
 5. On GitHub's runner, every checkpoint failed with `Mount 492 ./sys/fs/cgroup (master_id: 8 shared_id: 0) has
    unreachable sharing. Try --enable-external-masters.`, where the sandbox had passed.
+6. Then, there: `FS mnt ./sys/kernel/config dev 0x15 root / unsupported`.
+7. A Node app, frozen through the whole stack: `Unknown shit 600 (anon_inode:[io_uring])`, then `Can't open
+   <pid>'s mapfile link`.
 
 ## Why
 
@@ -30,6 +33,11 @@ Checkpointing an app's runc container (`runc checkpoint --image-path <dir> <id>`
 5. systemd makes every mount on a host shared, and runc's default (`rslave`) makes each of the container's mounts a
    replica of one outside it. CRIU cannot save a mount whose master it cannot see. The sandbox's mounts are
    private (no systemd), so nothing there had a master.
+6. The container bound the server's `/sys` with everything mounted under it (`rbind`): on a runner that is
+   configfs, debugfs, tracefs, securityfs and more, and CRIU cannot save configfs. runc tells CRIU that a bind mount
+   is outside the container, but not the mounts an `rbind` brings along.
+7. Node's libuv opens an io_uring to batch `epoll_ctl`, whatever `UV_USE_IO_URING` says (libuv 1.51), and CRIU
+   cannot save one.
 
 ## What fixed it
 
@@ -44,8 +52,16 @@ Checkpointing an app's runc container (`runc checkpoint --image-path <dir> <id>`
 5. The container's mounts are private (`"rootfsPropagation": "rprivate"` in its config). To see the failure in the
    sandbox, share its mounts as systemd would (`mount --make-rshared /`), run the snapshot tests with the patch in
    4, and put them back afterwards (`mount --make-rprivate /`).
+6. As root, `/sys` is bound alone (`bind`); its cgroups are mounted by runc as before. A container in a user
+   namespace keeps `rbind`, since the kernel will not bind a folder without the mounts that cover it there, and it
+   is never snapshotted. configfs is not in the sandbox's kernel; debugfs, tracefs and securityfs mounted under its
+   `/sys` show the `rbind` carrying them in (`shows_the_servers_sys_without_what_is_mounted_under_it`).
+7. The container's seccomp profile answers the io_uring calls with `ENOSYS`, as a kernel without io_uring would,
+   and libuv goes on with plain epoll. Docker's default profile denies io_uring as well.
 
 ## How to check
 
 `cargo nextest run -p weft-adapter-runc snapshot` on a machine whose root has `CAP_SYS_RESOURCE` (CI's runners):
-`snapshot::with_criu::takes_an_app_up_again_where_it_was` keeps a counter's memory across a snapshot.
+`snapshot::with_criu::takes_an_app_up_again_where_it_was` keeps a counter's memory across a snapshot, and
+`takes_a_node_app_up_again_where_it_was` a Node one's. `runs_node_without_an_io_uring_which_the_kernel_refuses_it`
+runs anywhere the container tests do.

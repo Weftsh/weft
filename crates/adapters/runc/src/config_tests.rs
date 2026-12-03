@@ -199,6 +199,33 @@ fn shares_no_mount_with_the_server_so_criu_can_save_them_all() {
 }
 
 #[test]
+fn shows_sys_without_what_the_server_mounts_under_it_where_it_can() {
+    let sys = |root: bool| {
+        let config = made(root, None);
+        let mounts = config["mounts"].as_array().unwrap().clone();
+        mounts.into_iter().find(|m| m["destination"] == "/sys").unwrap()["options"][0].clone()
+    };
+    assert_eq!(sys(true), "bind", "configfs and the like under the server's /sys, which CRIU cannot save");
+    assert_eq!(sys(false), "rbind", "a user namespace may not bind a folder without what covers it");
+}
+
+#[test]
+fn denies_io_uring_which_criu_cannot_save() {
+    for root in [true, false] {
+        let seccomp = &made(root, None)["linux"]["seccomp"];
+        assert_eq!(seccomp["defaultAction"], "SCMP_ACT_ALLOW");
+        assert_eq!(
+            seccomp["syscalls"][0]["names"],
+            json!(["io_uring_setup", "io_uring_enter", "io_uring_register"])
+        );
+        assert_eq!(
+            (&seccomp["syscalls"][0]["action"], &seccomp["syscalls"][0]["errnoRet"]),
+            (&json!("SCMP_ACT_ERRNO"), &json!(38))
+        );
+    }
+}
+
+#[test]
 fn names_the_file_criu_reads_its_options_from_in_its_bundle() {
     assert_eq!(
         made(true, None)["annotations"]["org.criu.config"],

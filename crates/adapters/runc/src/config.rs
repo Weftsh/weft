@@ -99,6 +99,7 @@ pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
     // Its mounts share nothing with the server's: on a host whose mounts are shared (systemd's), runc's default
     // leaves each a replica of one outside the container, which CRIU cannot save.
     linux.insert("rootfsPropagation".to_owned(), json!("rprivate"));
+    linux.insert("seccomp".to_owned(), seccomp());
     if let Some(cgroup) = &launch.cgroup {
         linux.insert("cgroupsPath".to_owned(), json!(cgroup));
         linux.insert("resources".to_owned(), resources(spec.limits, host.swap));
@@ -178,6 +179,21 @@ fn quota(limits: AppLimits) -> u64 {
     u64::from(limits.cpu_millis) * PERIOD / 1000
 }
 
+/// What the app may not ask the kernel for: io_uring, a large part of the kernel's attack surface that Docker's
+/// default profile denies too, and which CRIU cannot save. Node's libuv opens a ring whatever `UV_USE_IO_URING`
+/// says, and goes on without one when the kernel answers that it has none (`ENOSYS`), as this does.
+fn seccomp() -> Value {
+    const ENOSYS: u32 = 38;
+    json!({
+        "defaultAction": "SCMP_ACT_ALLOW",
+        "syscalls": [{
+            "names": ["io_uring_setup", "io_uring_enter", "io_uring_register"],
+            "action": "SCMP_ACT_ERRNO",
+            "errnoRet": ENOSYS
+        }]
+    })
+}
+
 fn env(spec: &ProcessSpec, host: &Host, passed: &[(String, String)]) -> Vec<String> {
     let tools = host.tools.iter().map(|tool| format!("{}:", tool.join("bin").display()));
     let path = format!("PATH={}{PATH}", tools.collect::<String>());
@@ -188,6 +204,9 @@ fn env(spec: &ProcessSpec, host: &Host, passed: &[(String, String)]) -> Vec<Stri
 }
 
 fn mounts(launch: &Launch<'_>) -> Vec<Value> {
+    // Without what the server mounts under it (configfs, debugfs, ...), which CRIU cannot all save; a container
+    // in a user namespace must take them too, since the kernel will not show a folder without what covers it.
+    let sys = if launch.host.root { "bind" } else { "rbind" };
     let read_only = |path: &Path| json!({"destination": path, "type": "bind", "source": path, "options": ["rbind", "ro", "nosuid", "nodev"]});
     let mut all = vec![
         json!({"destination": "/proc", "type": "proc", "source": "proc"}),
@@ -195,7 +214,7 @@ fn mounts(launch: &Launch<'_>) -> Vec<Value> {
         json!({"destination": "/dev/pts", "type": "devpts", "source": "devpts", "options": ["nosuid", "noexec", "newinstance", "ptmxmode=0666", "mode=0620"]}),
         json!({"destination": "/dev/shm", "type": "tmpfs", "source": "shm", "options": ["nosuid", "noexec", "nodev", "mode=1777", "size=65536k"]}),
         json!({"destination": "/dev/mqueue", "type": "mqueue", "source": "mqueue", "options": ["nosuid", "noexec", "nodev"]}),
-        json!({"destination": "/sys", "type": "bind", "source": "/sys", "options": ["rbind", "nosuid", "noexec", "nodev", "ro"]}),
+        json!({"destination": "/sys", "type": "bind", "source": "/sys", "options": [sys, "nosuid", "noexec", "nodev", "ro"]}),
         json!({"destination": "/sys/fs/cgroup", "type": "cgroup", "source": "cgroup", "options": ["nosuid", "noexec", "nodev", "relatime", "ro"]}),
         json!({"destination": "/tmp", "type": "tmpfs", "source": "tmpfs", "options": ["nosuid", "nodev", "mode=1777"]}),
     ];

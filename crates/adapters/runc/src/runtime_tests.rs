@@ -308,3 +308,31 @@ fn says_why_a_container_could_not_start() {
     assert!(error.contains("missing"), "{error}");
     assert!(fixture.runtime().processes().is_empty());
 }
+
+/// Says whether it has an io_uring open, after reading a file and listening, as a server does.
+const URING: &str = r#"
+const fs = require("fs");
+fs.readFile(__filename, () => require("http").createServer().listen(0, "127.0.0.1", () => {
+  const links = fs.readdirSync("/proc/self/fd").map((fd) => { try { return fs.readlinkSync(`/proc/self/fd/${fd}`); } catch { return ""; } });
+  console.log(links.some((link) => link.includes("io_uring")) ? "io_uring open" : "no io_uring");
+  process.exit(0);
+}));
+"#;
+
+#[test]
+fn runs_node_without_an_io_uring_which_the_kernel_refuses_it() {
+    let fixture = fixture();
+    std::fs::write(build(&fixture, "rev_1").join("uring.js"), URING).unwrap();
+    // Node's libuv opens one whatever `UV_USE_IO_URING` says, and goes on without one when it is refused.
+    let said = output_of(&fixture, "exec node uring.js");
+    assert_eq!(said.trim(), "no io_uring", "{said}");
+}
+
+#[test]
+fn shows_the_servers_sys_without_what_is_mounted_under_it() {
+    let fixture = fixture();
+    // Every mount under /sys in the container: its own cgroups, and nothing of the server's (configfs, debugfs).
+    let said =
+        output_of(&fixture, "cut -d' ' -f5 /proc/self/mountinfo | grep '^/sys/' | grep -v '^/sys/fs/cgroup'");
+    assert_eq!(said.trim(), "/sys/firmware", "the server's own mounts came along: {said}");
+}

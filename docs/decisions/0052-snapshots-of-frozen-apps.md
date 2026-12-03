@@ -24,9 +24,12 @@ restored, and what happens where CRIU cannot work?
   app's resource limits), and `criu check` passes. Ubuntu has CRIU in its own archive again from 26.04; 24.04 only from CRIU's PPA. Everywhere else
   the agent stops frozen apps, as before, and says why as it starts. On the servers Weft installs the agent is the
   `weft` user (decision 0047), so there, snapshots wait for what limits wait for.
-- **Mounts shared with nothing.** Each container's mounts are private (`rootfsPropagation: rprivate`): runc's
-  default leaves each a replica of the server's, and where the server's mounts are shared, as systemd makes them,
-  CRIU refuses to save one whose master is outside the container.
+- **A container CRIU can save whole.** Its mounts are private (`rootfsPropagation: rprivate`): runc's default
+  leaves each a replica of the server's, and where the server's mounts are shared, as systemd makes them, CRIU
+  refuses to save one whose master is outside the container. As root it is shown the server's `/sys` without what
+  is mounted under it (configfs, debugfs and the like, which CRIU cannot all save). And it may not use io_uring
+  (seccomp answers `ENOSYS`), which CRIU cannot save and Node's libuv opens unasked; Docker's default profile denies
+  it too, as a large part of the kernel's attack surface.
 - **What CRIU is told** (a file in the container's bundle that its config names, `org.criu.config`): established
   connections are saved and, restored, closed, since the router opens new ones; a restore uses CRIU's first mount
   engine (`mntns-compat-mode`), which takes the bind mounts of a container with no image as they are where the

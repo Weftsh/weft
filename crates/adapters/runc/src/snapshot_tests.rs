@@ -29,16 +29,26 @@ class Count(http.server.BaseHTTPRequestHandler):
 http.server.HTTPServer(('127.0.0.1', int(os.environ['PORT'])), Count).serve_forever()
 ";
 
+/// The same in Node, whose libuv asks the kernel for an io_uring, which CRIU cannot save.
+const NODE_COUNTER: &str = "\
+let count = 0;
+require('http').createServer((req, res) => res.end(String(++count))).listen(process.env.PORT, '127.0.0.1');
+";
+
 /// The counter, on a port nothing listens on, below the kernel's ephemeral range so no test's `bind(0)` takes it.
 fn counter(fixture: &Fixture) -> (ProcessSpec, u16) {
+    app(fixture, "count.py", COUNTER, "exec python3 count.py")
+}
+
+fn app(fixture: &Fixture, file: &str, source: &str, command: &str) -> (ProcessSpec, u16) {
     let build = build(fixture, "rev_1");
-    std::fs::write(build.join("count.py"), COUNTER).unwrap();
+    std::fs::write(build.join(file), source).unwrap();
     let random = RandomState::new();
     let port = (0..100)
         .map(|n| 20_000 + u16::try_from(random.hash_one(n) % 10_000).unwrap())
         .find(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, *port)).is_ok())
         .unwrap();
-    let mut spec = spec("prj_1.rev_1.web", "exec python3 count.py", &build);
+    let mut spec = spec("prj_1.rev_1.web", command, &build);
     spec.env.push(("PORT".to_owned(), port.to_string()));
     (spec, port)
 }
@@ -82,6 +92,19 @@ fn takes_an_app_up_again_where_it_was() {
     assert!(took < Duration::from_secs(2), "restored in {took:?}, past the PRD's two seconds");
     let said = runtime.read_output(&spec.id, 0).0;
     assert_eq!(said.matches("\"GET / HTTP/1.0\" 200").count(), 3, "its output goes on in one file: {said}");
+}
+
+#[test]
+fn takes_a_node_app_up_again_where_it_was() {
+    let fixture = fixture();
+    let runtime = fixture.runtime();
+    let (spec, port) = app(&fixture, "count.js", NODE_COUNTER, "exec node count.js");
+    runtime.start(&spec).unwrap();
+    eventually(|| listening(port));
+    assert_eq!((ask(port), ask(port)), ("1".to_owned(), "2".to_owned()));
+    runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
+    runtime.restore(&spec, &image(&fixture)).unwrap();
+    assert_eq!(ask(port), "3", "it lost what it had in memory");
 }
 
 #[test]
