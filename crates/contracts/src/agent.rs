@@ -35,7 +35,18 @@ pub struct AgentHello {
     /// Revisions routed to this server that it has no build for, to be built again here (decision 0036).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<MissingBuild>,
+    /// On a claim: how long the control plane may hold it while there is nothing to do (decision 0043), at most
+    /// `MAX_HOLD_SECONDS`; absent, it is answered at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_seconds: Option<u64>,
+    /// On a held claim: the `ETag` of the routing table the agent has, so a table that has moved since is
+    /// answered at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routes: Option<String>,
 }
+
+/// The longest a claim is held (decision 0043): a server counts as offline after a minute without one.
+pub const MAX_HOLD_SECONDS: u64 = 20;
 
 /// A revision a server is routed to and has no build for.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -121,6 +132,9 @@ impl AssignedJob {
 pub struct Claimed {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub job: Option<AssignedJob>,
+    /// A held claim answered early because the agent's routing table has moved: read it again, and claim again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub changed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -33,8 +33,14 @@ pub(super) async fn require_token<S: Stores>(
         Err(refused) => return refused,
     };
     request.extensions_mut().insert(caller);
-    request.extensions_mut().insert(Team(team));
-    next.run(request).await
+    request.extensions_mut().insert(Team(team.clone()));
+    let writes = !matches!(*request.method(), Method::GET | Method::HEAD);
+    let response = next.run(request).await;
+    // A change is made known once it is in the store, never before (decision 0043, `specs/tla/HeldClaim.tla`).
+    if writes && response.status().is_success() {
+        state.changes.announce(Some(&team)).await;
+    }
+    response
 }
 
 async fn by_token<S: Stores>(state: &AppState<S>, token: &str) -> Result<(TeamId, Caller), Response> {

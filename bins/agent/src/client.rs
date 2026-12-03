@@ -48,6 +48,8 @@ impl Client {
             memory_mb: self.memory_mb,
             folder: self.folder.clone(),
             missing: Vec::new(),
+            wait_seconds: None,
+            routes: None,
         }
     }
 

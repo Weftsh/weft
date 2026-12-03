@@ -22,6 +22,7 @@ mod members;
 mod pages;
 mod preview_sign_in;
 mod projects;
+mod routing_table;
 mod servers;
 mod sign_in;
 mod team;
@@ -82,7 +83,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::idempotency::once_per_key::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require_token::<S>));
     let agents = Router::new()
-        .route("/v1/agent/routes", get(agent::routes::<S>))
+        .route("/v1/agent/routes", get(routing_table::routes::<S>))
         .route("/v1/agent/claim", post(agent::claim::<S>))
         .route("/v1/agent/jobs/{id}/renew", post(agent::renew::<S>))
         .route("/v1/agent/jobs/{id}/report", post(agent::report::<S>))
@@ -129,3 +130,6 @@ mod team_tests;
 
 #[cfg(test)]
 mod session_tests;
+
+#[cfg(test)]
+mod held_claim_tests;

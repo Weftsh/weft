@@ -2,21 +2,21 @@
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Extension, Path, Query, State};
-use weft_contracts::{
-    AgentHello, AssignedJob, BypassDigest, Claimed, ErrorCode, HostRoute, PreviewSignIn, ProjectAccess,
-    Report, RouteEnvironment, RoutesFor, RoutingTable,
-};
-use weft_domain::{
-    BranchLabel, EnvTarget, JobId, JobKind, RevisionStatus, ServerId, TeamId, preview_host, production_host,
-};
+use axum::extract::{Extension, Path, State};
+use std::time::Duration;
 
-use weft_ports::{BypassStore, DomainStore, ServerStore};
+use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, MAX_HOLD_SECONDS, Report};
+use weft_domain::{EnvTarget, JobId, JobKind, RevisionStatus, ServerId, TeamId};
+use weft_ports::ServerStore;
 
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
+use super::routing_table;
 use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
 
+/// The next job for the agent's server. A claim that may be held (`wait_seconds`, decision 0043) and finds
+/// nothing to do, with the agent's routing table still current, waits for a change of its team and looks again,
+/// until the hold runs out. It subscribes before it reads anything (`specs/tla/HeldClaim.tla`).
 pub(super) async fn claim<S: Stores>(
     State(state): State<AppState<S>>,
     Extension(agent): Extension<AgentCaller>,
@@ -24,24 +24,54 @@ pub(super) async fn claim<S: Stores>(
 ) -> Result<Json<Claimed>, Failure> {
     let Json(hello) = body?;
     let server = agent.as_server(&hello.server)?;
+    let mut changes = state.changes.subscribe(&agent.team);
     heartbeat(&state, &agent.team, &server, &hello).await?;
-    let ours: std::collections::BTreeSet<_> =
-        state.projects().list(&agent.team).await?.into_iter().map(|p| p.id).collect();
     rebuild_missing(&state, &agent.team, &server, &hello).await?;
-    let claimed = state.builds().claim(&server, &agent.team, |project| ours.contains(project)).await?;
-    let Some(job) = claimed else { return Ok(Json(Claimed { job: None })) };
+    let hold = hello.wait_seconds.map(|seconds| Duration::from_secs(seconds.min(MAX_HOLD_SECONDS)));
+    let until = tokio::time::Instant::now() + hold.unwrap_or_default();
+    let answer = |job, changed| Ok(Json(Claimed { job, changed }));
+    loop {
+        if let Some(job) = claim_one(&state, &agent.team, &server).await? {
+            return answer(Some(job), false);
+        }
+        if hold.is_none() || state.changes.closing() {
+            return answer(None, false);
+        }
+        let current = routing_table::table_for(&state, &agent.team, Some(&server)).await?;
+        if hello.routes.as_deref() != Some(routing_table::tagged(&state, &current).1.as_str()) {
+            return answer(None, true);
+        }
+        match tokio::time::timeout_at(until, changes.changed()).await {
+            // Something of the team changed: look again (it may be another server's, which leaves this one waiting).
+            Ok(Ok(())) => {}
+            Ok(Err(_)) | Err(_) => return answer(None, false),
+        }
+    }
+}
+
+/// One of the team's builds for `server`, with its variables, if there is one to hand it.
+async fn claim_one<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    server: &ServerId,
+) -> Result<Option<AssignedJob>, Failure> {
+    let ours: std::collections::BTreeSet<_> =
+        state.projects().list(team).await?.into_iter().map(|p| p.id).collect();
+    let Some(job) = state.builds().claim(server, team, |project| ours.contains(project)).await? else {
+        return Ok(None);
+    };
     let JobKind::Build { project, branch, .. } = &job.kind;
     let target = EnvTarget::for_branch(branch, PRODUCTION_BRANCH);
     let env = match state.env_vars().values(project, target).await {
         Ok(env) => env,
         Err(error) => {
             // A build without its variables would go live misconfigured: it fails, saying which one.
-            state.builds().report(&job.id, &server, Err(error.to_string()), Vec::new(), None).await?;
-            return Ok(Json(Claimed { job: None }));
+            state.builds().report(&job.id, server, Err(error.to_string()), Vec::new(), None).await?;
+            return Ok(None);
         }
     };
     let lease_seconds = state.build_policy.lease.as_secs();
-    Ok(Json(Claimed { job: Some(AssignedJob::of(&job, lease_seconds, env, PRODUCTION_BRANCH)) }))
+    Ok(Some(AssignedJob::of(&job, lease_seconds, env, PRODUCTION_BRANCH)))
 }
 
 /// Queues a build, for this server alone, of each routed revision it says it has no build for (decision 0036):
@@ -117,6 +147,8 @@ pub(super) async fn report<S: Stores>(
         report.warnings.into_iter().take(MAX_WARNINGS).map(|w| w.chars().take(500).collect()).collect();
     let (job, server) = (job(&id)?, agent.as_server(&report.server)?);
     let revision = state.builds().report(&job, &server, outcome, warnings, report.commit).await?;
+    // A build that went live moves routing tables: the team's held claims look again (decision 0043).
+    state.changes.announce(Some(&agent.team)).await;
     state.tell_pull_requests(&revision.project, &revision.branch);
     if revision.status == RevisionStatus::Ready && revision.branch == PRODUCTION_BRANCH {
         live_url_event(&state, &agent.team, &revision).await;
@@ -138,106 +170,6 @@ async fn live_url_event<S: Stores>(state: &AppState<S>, team: &TeamId, revision:
         ("first".to_owned(), first.to_string()),
     ]);
     state.capture(team, weft_domain::funnel::LIVE_URL, properties);
-}
-
-/// Production for every project, on its own host and every custom domain, and the newest ready build of
-/// each branch as its preview. A server asking gets only the apps placed on it, and those placed nowhere
-/// yet (deployed before placement, decision 0024).
-pub(super) async fn routes<S: Stores>(
-    State(state): State<AppState<S>>,
-    Extension(agent): Extension<AgentCaller>,
-    Query(asking): Query<RoutesFor>,
-) -> Result<Json<RoutingTable>, Failure> {
-    let asking = agent.asking_as(asking.server.as_deref())?;
-    let placements = state.servers.placements().await.map_err(unavailable)?;
-    let serves = |project: &weft_domain::ProjectId, environment: EnvTarget| {
-        let Some(asking) = &asking else { return true };
-        placements
-            .iter()
-            .find(|p| &p.project == project && p.environment == environment)
-            .is_none_or(|p| &p.server == asking)
-    };
-    let mut routes = Vec::new();
-    let mut live_of = std::collections::BTreeMap::new();
-    let mut access = Vec::new();
-    for project in state.projects().list(&agent.team).await? {
-        if project.access != weft_domain::AccessPolicy::default() {
-            access.push(ProjectAccess {
-                project: project.id.to_string(),
-                allowed: project.access.grantees().iter().map(ToString::to_string).collect(),
-                protect_production: project.access.protect_production,
-            });
-        }
-        let list = state.deployments().list(&project.id).await?;
-        if let Some(live) = list.production.as_ref().filter(|_| serves(&project.id, EnvTarget::Production)) {
-            routes.push(HostRoute {
-                host: production_host(&project.name, &state.domains.platform),
-                project: project.id.to_string(),
-                revision: live.to_string(),
-                environment: RouteEnvironment::Production,
-                freeze_after_seconds: None,
-            });
-            live_of.insert(project.id.clone(), live.clone());
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        let previews = serves(&project.id, EnvTarget::Preview);
-        for revision in list.revisions.iter().filter(|r| previews && r.status == RevisionStatus::Ready) {
-            let label = BranchLabel::from_branch(&revision.branch);
-            if seen.insert(label.clone()) {
-                routes.push(HostRoute {
-                    host: preview_host(&label, &project.name, &state.domains.previews),
-                    project: project.id.to_string(),
-                    revision: revision.id.to_string(),
-                    environment: RouteEnvironment::Preview,
-                    freeze_after_seconds: state.freeze_previews_after,
-                });
-            }
-        }
-    }
-    let domains = state.custom_domains.all().await.map_err(unavailable)?;
-    for (domain, project) in domains {
-        // A project with nothing in production yet answers nowhere, on its domains as on its own host.
-        if let Some(live) = live_of.get(&project) {
-            routes.push(HostRoute {
-                host: domain.to_string(),
-                project: project.to_string(),
-                revision: live.to_string(),
-                environment: RouteEnvironment::Production,
-                freeze_after_seconds: None,
-            });
-        }
-    }
-    let (bypass, sign_in) = openers(&state, &agent.team).await?;
-    let key = Some(state.signer.public_key());
-    Ok(Json(RoutingTable { routes, bypass, sign_in, access, key }))
-}
-
-/// Who may open a preview besides the project's policy: bypass tokens, and GitHub sign-in when it is set up.
-async fn openers<S: Stores>(
-    state: &AppState<S>,
-    team: &TeamId,
-) -> Result<(Vec<BypassDigest>, Option<PreviewSignIn>), Failure> {
-    let bypass = state
-        .bypass_tokens
-        .all()
-        .await
-        .map_err(unavailable)?
-        .into_iter()
-        .map(|(project, token)| BypassDigest {
-            project: project.to_string(),
-            digest: token.digest,
-            scope: token.scope.as_str().to_owned(),
-        })
-        .collect();
-    let sign_in = match state.github {
-        Some(_) => Some(PreviewSignIn {
-            url: state.public_url.clone(),
-            key: state.signer.public_key(),
-            members: state.accounts().members(team).await?.into_iter().map(|m| m.login.to_string()).collect(),
-        }),
-        None => None,
-    };
-    Ok((bypass, sign_in))
 }
 
 /// The most warnings one build records.

@@ -83,6 +83,8 @@ pub struct AppState<S: Stores> {
     /// Signs and checks each server's own key (decision 0041).
     pub server_keys: Arc<dyn MessageAuth>,
     pub build_policy: BuildPolicy,
+    /// What held claims wait on, and how a change is made known (decision 0043).
+    pub changes: crate::changes::Changes,
 }
 
 impl<S: Stores> AppState<S> {
@@ -147,7 +149,15 @@ impl<S: Stores> AppState<S> {
             agent_token: config.agent_token.clone(),
             server_keys: Arc::new(HmacSha256::ephemeral()),
             build_policy: BuildPolicy::default(),
+            changes: crate::changes::Changes::default(),
         }
+    }
+
+    /// Shares changes with the other control planes on the store through `changes` (decision 0043).
+    #[must_use]
+    pub fn with_changes(mut self, changes: crate::changes::Changes) -> Self {
+        self.changes = changes;
+        self
     }
 
     /// Signs servers' keys with `keys` instead of a key that lives as long as this process.
@@ -354,6 +364,7 @@ impl<S: Stores> Clone for AppState<S> {
             agent_token: self.agent_token.clone(),
             server_keys: Arc::clone(&self.server_keys),
             build_policy: self.build_policy,
+            changes: self.changes.clone(),
         }
     }
 }

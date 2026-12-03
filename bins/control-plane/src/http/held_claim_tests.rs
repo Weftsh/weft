@@ -1,0 +1,200 @@
+//! Held claims (decision 0043, `specs/tla/HeldClaim.tla`): a claim with nothing to do waits for a change of its
+//! team, answers as soon as one gives it work or moves its routing table, and keeps waiting through changes
+//! that do neither.
+
+use std::time::{Duration, Instant};
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use weft_application::ServerKeys;
+use weft_domain::{ServerId, TeamId};
+
+use super::router;
+use super::tests::{TOKEN, call, state};
+use crate::state::{AppState, InMemory};
+
+type State = AppState<InMemory>;
+
+fn team(id: &str) -> TeamId {
+    TeamId::parse(id).unwrap()
+}
+
+fn key_for(state: &State, team_id: &str) -> String {
+    let keys = ServerKeys { auth: state.server_keys.as_ref() };
+    keys.issue(&team(team_id), &ServerId::parse("srv_1").unwrap())
+}
+
+/// The `ETag` and body of the routing table srv_1 is sent.
+async fn routes(app: &axum::Router, key: &str) -> (String, Value) {
+    let request = Request::builder()
+        .uri("/v1/agent/routes?server=srv_1")
+        .header(header::AUTHORIZATION, format!("Bearer {key}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let etag = response.headers()[header::ETAG].to_str().unwrap().to_owned();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (etag, serde_json::from_slice(&body).unwrap())
+}
+
+/// A claim from srv_1 that may be held for `seconds`, with the routing table `etag` names; its answer, and
+/// how long it took.
+fn claim(
+    app: &axum::Router,
+    key: &str,
+    seconds: u64,
+    etag: &str,
+) -> tokio::task::JoinHandle<(Value, Duration)> {
+    let (app, key) = (app.clone(), key.to_owned());
+    let hello = json!({"server": "srv_1", "wait_seconds": seconds, "routes": etag});
+    tokio::spawn(async move {
+        let started = Instant::now();
+        let (status, answer) = call(&app, Method::POST, "/v1/agent/claim", Some(hello), Some(&key)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        (answer, started.elapsed())
+    })
+}
+
+/// Until the claim has subscribed to its team's changes.
+async fn subscribed(state: &State, team_id: &str) {
+    while state.changes.subscribed(&team(team_id)) == 0 {
+        tokio::task::yield_now().await;
+    }
+}
+
+/// `shop`, with a build of main live in production.
+async fn live_shop(app: &axum::Router, key: &str) {
+    let shop = json!({"name": "shop", "repo": "acme/shop"});
+    call(app, Method::POST, "/v1/projects", Some(shop), Some(TOKEN)).await;
+    call(app, Method::POST, "/v1/projects/shop/deployments", None, Some(TOKEN)).await;
+    let hello = json!({"server": "srv_1"});
+    let (_, claimed) = call(app, Method::POST, "/v1/agent/claim", Some(hello), Some(key)).await;
+    let report = format!("/v1/agent/jobs/{}/report", claimed["job"]["id"].as_str().unwrap());
+    let done = json!({"server": "srv_1", "succeeded": true});
+    assert_eq!(call(app, Method::POST, &report, Some(done), Some(key)).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_held_claim_gets_the_build_a_deploy_queues_while_it_waits() {
+    let state = state();
+    let (app, key) = (router(state.clone()), key_for(&state, "team_default"));
+    let shop = json!({"name": "shop", "repo": "acme/shop"});
+    call(&app, Method::POST, "/v1/projects", Some(shop), Some(TOKEN)).await;
+    let (etag, _) = routes(&app, &key).await;
+    let held = claim(&app, &key, 20, &etag);
+    subscribed(&state, "team_default").await;
+    call(&app, Method::POST, "/v1/projects/shop/deployments", None, Some(TOKEN)).await;
+    let (answer, took) = held.await.unwrap();
+    assert!(answer["job"]["id"].is_string(), "{answer}");
+    assert!(took < Duration::from_secs(5), "answered by the deploy, not the hold running out: {took:?}");
+}
+
+#[tokio::test]
+async fn a_held_claim_says_its_routing_table_moved_when_a_domain_is_added() {
+    let state = state();
+    let (app, key) = (router(state.clone()), key_for(&state, "team_default"));
+    live_shop(&app, &key).await;
+    let (etag, _) = routes(&app, &key).await;
+    let held = claim(&app, &key, 20, &etag);
+    subscribed(&state, "team_default").await;
+    let domain = json!({"domain": "www.shop.example"});
+    assert_eq!(
+        call(&app, Method::POST, "/v1/projects/shop/domains", Some(domain), Some(TOKEN)).await.0,
+        StatusCode::CREATED
+    );
+    let (answer, took) = held.await.unwrap();
+    assert_eq!(answer, json!({"changed": true}));
+    assert!(took < Duration::from_secs(5), "{took:?}");
+    let (moved, table) = routes(&app, &key).await;
+    assert_ne!(moved, etag);
+    assert!(table.to_string().contains("www.shop.example"), "{table}");
+}
+
+#[tokio::test]
+async fn a_claim_whose_routing_table_has_moved_is_answered_at_once() {
+    let state = state();
+    let (app, key) = (router(state.clone()), key_for(&state, "team_default"));
+    let (answer, took) = claim(&app, &key, 20, "\"an older table\"").await.unwrap();
+    assert_eq!(answer, json!({"changed": true}));
+    assert!(took < Duration::from_secs(5), "{took:?}");
+}
+
+#[tokio::test]
+async fn a_held_claim_runs_out_when_nothing_changes() {
+    let state = state();
+    let (app, key) = (router(state.clone()), key_for(&state, "team_default"));
+    let (etag, _) = routes(&app, &key).await;
+    let (answer, took) = claim(&app, &key, 1, &etag).await.unwrap();
+    assert_eq!(answer, json!({}));
+    assert!(took >= Duration::from_secs(1), "{took:?}");
+}
+
+#[tokio::test]
+async fn keeps_waiting_through_changes_that_give_it_no_work_and_leave_its_table_alone() {
+    let state = state();
+    let (app, key) = (router(state.clone()), key_for(&state, "team_default"));
+    live_shop(&app, &key).await;
+    let (etag, _) = routes(&app, &key).await;
+    let held = claim(&app, &key, 1, &etag);
+    subscribed(&state, "team_default").await;
+    // A variable is for the next build: the table is as it was, and there is nothing to build.
+    let variable = json!({"value": "hello"});
+    call(&app, Method::PUT, "/v1/projects/shop/env/GREETING", Some(variable), Some(TOKEN)).await;
+    // Another team's change is not this claim's to hear.
+    let theirs = {
+        let (login, _) = state.accounts().add_member(&team("team_other"), "octocat").await.unwrap();
+        state.accounts().issue_token(&team("team_other"), &login).await.unwrap()
+    };
+    let blog = json!({"name": "blog", "repo": "other/blog"});
+    call(&app, Method::POST, "/v1/projects", Some(blog), Some(&theirs)).await;
+    call(&app, Method::POST, "/v1/projects/blog/deployments", None, Some(&theirs)).await;
+    let (answer, took) = held.await.unwrap();
+    assert_eq!(answer, json!({}));
+    assert!(took >= Duration::from_secs(1), "{took:?}");
+}
+
+#[tokio::test]
+async fn stopping_the_control_plane_answers_every_held_claim() {
+    let state = state();
+    let (app, key) = (router(state.clone()), key_for(&state, "team_default"));
+    let (etag, _) = routes(&app, &key).await;
+    let held = claim(&app, &key, 20, &etag);
+    subscribed(&state, "team_default").await;
+    state.changes.close();
+    let (answer, took) = held.await.unwrap();
+    assert_eq!(answer, json!({}));
+    assert!(took < Duration::from_secs(5), "{took:?}");
+}
+
+#[tokio::test]
+async fn a_routing_table_carries_only_its_own_teams_bypass_tokens() {
+    let state = state();
+    let (app, key) = (router(state.clone()), key_for(&state, "team_default"));
+    live_shop(&app, &key).await;
+    let ours = json!({"name": "ci"});
+    call(&app, Method::POST, "/v1/projects/shop/bypass-tokens", Some(ours), Some(TOKEN)).await;
+    let theirs = {
+        let (login, _) = state.accounts().add_member(&team("team_other"), "octocat").await.unwrap();
+        state.accounts().issue_token(&team("team_other"), &login).await.unwrap()
+    };
+    let blog = json!({"name": "blog", "repo": "other/blog"});
+    call(&app, Method::POST, "/v1/projects", Some(blog), Some(&theirs)).await;
+    let (status, made) = call(
+        &app,
+        Method::POST,
+        "/v1/projects/blog/bypass-tokens",
+        Some(json!({"name": "ci"})),
+        Some(&theirs),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let (_, table) = routes(&app, &key).await;
+    let projects: Vec<&str> =
+        table["bypass"].as_array().unwrap().iter().map(|b| b["project"].as_str().unwrap()).collect();
+    assert_eq!(projects.len(), 1, "{table}");
+    assert!(!table.to_string().contains("blog"), "another team's token reached this team's routers: {table}");
+}

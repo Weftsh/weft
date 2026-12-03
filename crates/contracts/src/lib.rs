@@ -32,8 +32,8 @@ pub mod wake;
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction};
 pub use activity::ActivityView;
 pub use agent::{
-    AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, MissingBuild, Report, RouteEnvironment,
-    RouterLoad, RoutesFor, RoutingTable, Upstreams, WEBHOOK_ROUTES, Work,
+    AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, MAX_HOLD_SECONDS, MissingBuild, Report,
+    RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, Upstreams, WEBHOOK_ROUTES, Work,
 };
 pub use bypass::{
     BYPASS_COOKIE, BYPASS_HEADER, BypassCreated, BypassDigest, BypassList, BypassRevoked, BypassView,

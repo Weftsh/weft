@@ -9,6 +9,7 @@ use weft_adapter_github::GitHubOAuth;
 use weft_adapter_postgres::PgStores;
 use weft_adapter_system::{RandomIds, SystemClock};
 use weft_adapter_vercel::VercelApi;
+use weft_control_plane::changes::Changes;
 use weft_control_plane::{AppState, Config, InMemory, Postgres, Stores, router};
 
 /// What servers' keys are signed for, so their key is derived apart from every other (decision 0041).
@@ -42,7 +43,12 @@ async fn main() -> anyhow::Result<()> {
                 s.clone(),
                 s,
             );
-            let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config);
+            // Claims held here hear of changes made on the other control planes on this database (decision 0043).
+            let changes = Changes::shared(stores.0.change_feed())
+                .await
+                .map_err(|e| anyhow::anyhow!("listening for changes on WEFT_DATABASE_URL: {e}"))?;
+            let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config)
+                .with_changes(changes);
             serve(with_github(state, &config), &config).await
         }
         None => {
@@ -127,7 +133,12 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
         eprintln!("servers' agents call in with their own keys; set WEFT_AGENT_TOKEN to start one by hand");
     }
     tokio::spawn(weft_control_plane::autoscaler::run(state.clone()));
-    axum::serve(listener, router(state)).with_graceful_shutdown(shutdown()).await?;
+    let changes = state.changes.clone();
+    let stopping = async move {
+        shutdown().await;
+        changes.close();
+    };
+    axum::serve(listener, router(state)).with_graceful_shutdown(stopping).await?;
     Ok(())
 }
 

@@ -54,7 +54,11 @@ pub async fn run<S: Stores>(state: AppState<S>) {
         tokio::time::sleep(EVERY).await;
         for (team, outcome) in autoscale_every_team(&state).await {
             match outcome {
-                Ok(Some(entry)) => eprintln!("autoscaler: {team}: {}: {}", entry.what, entry.why),
+                Ok(Some(entry)) => {
+                    eprintln!("autoscaler: {team}: {}: {}", entry.what, entry.why);
+                    // A server drained or added moves where apps go: the team's held claims look again.
+                    state.changes.announce(Some(&team)).await;
+                }
                 Ok(None) => {}
                 Err(error) => eprintln!("autoscaler: {team}: {error}"),
             }

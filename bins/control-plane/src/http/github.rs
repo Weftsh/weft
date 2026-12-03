@@ -70,6 +70,8 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
     let mut started = Vec::new();
     for project in state.projects().of_repo(&push.repository.full_name).await? {
         if let Some((revision, _)) = state.builds().deploy_push(&project, branch, &push.after).await? {
+            // Its build is queued: the team's held claims look again (decision 0043).
+            state.changes.announce(Some(&project.team)).await;
             state.tell_pull_requests(&project.id, branch);
             started
                 .push(json!({ "project": project.name.to_string(), "deployment": revision.id.to_string() }));

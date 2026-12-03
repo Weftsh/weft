@@ -3,6 +3,7 @@
 
 mod analytics;
 pub mod autoscaler;
+pub mod changes;
 mod cloud;
 pub mod config;
 mod github;
