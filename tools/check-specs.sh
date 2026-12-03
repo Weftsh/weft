@@ -66,7 +66,7 @@ for cfg in "$work"/*MC.must-fail*.cfg; do
   config=$(basename "$cfg" .cfg)
   name=${config%%.must-fail*}
   tlc -config "$config.cfg" "$name.tla" >"$work/$config.out" 2>&1 || true
-  broken=$(grep -oE "Invariant [A-Za-z0-9_]+ is violated|Temporal properties were violated|Action property [A-Za-z0-9_]+ .* is violated" "$work/$config.out" | head -1 || true)
+  broken=$(grep -oE "Invariant [A-Za-z0-9_]+ is violated|Temporal properties were violated|Action property [A-Za-z0-9_]+ (.* )?is violated" "$work/$config.out" | head -1 || true)
   if [ -n "$broken" ]; then
     echo "$config: breaks, as it must ($broken)"
   else

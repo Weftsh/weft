@@ -10,7 +10,9 @@ pub mod address;
 pub mod agent_token;
 pub mod alias;
 pub mod analytics;
+pub mod app_key;
 pub mod autoscale;
+pub mod background_job;
 pub mod bucket;
 pub mod bucket_policy;
 pub mod build_output;
@@ -77,7 +79,12 @@ pub use agent_token::{
 };
 pub use alias::{AliasError, ProductionAlias, RevisionStatus};
 pub use analytics::{ATTRIBUTION, Captured, funnel};
+pub use app_key::{AppAsks, AppKey, AppRefused};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, explain, still_valid};
+pub use background_job::{
+    BackgroundJob, Delivery, DeliveryError, DeliveryState, JobInputError, JobPath, JobRequest, LastAnswer,
+    Outcome,
+};
 pub use bucket::{BucketError, BucketPlace, DEFAULT_PREFIX, StorageConnection, check_bucket_keys};
 pub use bucket_policy::BucketPolicy;
 pub use build_output::{
@@ -107,7 +114,7 @@ pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused
 pub use grantee::{Grantee, GranteeError};
 pub use hostname::{AppName, OurDomains, PreviewLabel, app_names, preview_host, production_host};
 pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
-pub use ids::{InvalidId, JobId, ProjectId, RevisionId, ServerId, TeamId};
+pub use ids::{BackgroundJobId, InvalidId, JobId, ProjectId, RevisionId, ServerId, TeamId};
 pub use images::{
     DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource, answer_format,
     image_request,

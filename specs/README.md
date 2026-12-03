@@ -21,6 +21,7 @@ Two kinds of specification live here, and both are executable.
 | `Autoscaler.tla` | The server pool (`crates/domain/src/autoscale.rs`): two control-plane instances each deciding (scale out, drain, undrain, destroy) from what they read and applying later, while the scheduler places waiting apps and moves apps off draining servers, and new servers boot. Thresholds are abstracted: any proposal the policy's guards allow | **Yes**, every CI run: every state of `AutoscalerMC` (5,091 of them: three server ids against a limit of two, two apps, two instances), with every waiting app placed. Applying decisions without the re-check must break |
 | `AliasSwap.tla` | A project's production alias (`crates/domain/src/alias.rs`): builds finishing ready or failed, two actors each reading the alias and promoting or rolling back with a compare-and-set, a bounded rollback history, and image garbage collection alongside | **Yes**, every CI run that touches a spec: every state of `AliasSwapMC` (74,144 of them: three revisions, two actors, one revision kept for rollback), deadlock checking on. A collector deleting from what it read earlier must break |
 | `JobLease.tla` | One job handed to agents under leases (`crates/domain/src/job.rs`): agents claiming, renewing, finishing, crashing, and losing the network and coming back after their lease ran out; leases ticking down; the last attempt expiring | **Yes**, every CI run that touches a spec: every state of `JobLeaseMC` (601 of them: two agents, three attempts, two renewals per attempt), with every job settling. Accepting a report from any agent that was working on the job must break |
+| `BackgroundJobs.tla` | One background job delivered to its app (decision 0057; `crates/domain/src/background_job.rs`): agents claiming it once it is due, POSTing it to the app and reporting the answer; failures and leases that run out putting it back to wait out a backoff; the last attempt's failure making it dead; agents crashing, losing the network and answering long after; production moving between servers; a slow app answering a delivery its successor already replaced | **Yes**, every CI run that touches a spec: every state of `BackgroundJobsMC` (881 of them: two agents, three attempts), with every job settling. Three naive control planes must break: one that takes a report from any delivery still under way, one that retries for ever, and one that hands a job out before its backoff has passed |
 | `AgentUpdate.tla` | A staged agent update (`crates/domain/src/rollout.rs`): a release reaching the canary, early and full stages, servers taking it and reporting health, an unhealthy report or the kill switch halting it, halted servers rolling back. A good and a bad release are both explored | **Yes**, every CI run that touches a spec: every state of `AgentUpdateMC` (351 of them: four servers across three stages), with halted rollouts rolling back and good releases reaching everyone. Advancing without waiting for health reports must break |
 | `AuthSession.tla` | Preview sessions at a router (`crates/domain/src/session.rs`): people signing in through the control plane, being removed from the org, revocations reaching the router while the control plane goes up and down, requests decided by the router alone | **Yes**, every CI run that touches a spec: every state of `AuthSessionMC` (72 of them, two people), with every revocation arriving. Two naive routers must break: one that caches whom it let in, one that fails open during an outage |
 | `HeldClaim.tla` | The agent's held claim (decision 0043): control planes sharing one store, each holding the claims that reached it and hearing of another's changes through the store later (Postgres `NOTIFY`); writes on any of them, each a change in the store and an announcement owed; a claim that records its control plane's counter, reads the store, and waits for the counter to move or its hold to run out | **Yes**, every CI run that touches a spec: every state of `HeldClaimMC` (1,130 of them: two control planes, two writes), with liveness and no fairness for the hold running out. Three naive designs must break: reading the store before subscribing, announcing to one's own control plane only, and announcing before writing |
@@ -146,6 +147,24 @@ Two things the model taught. Renewals are capped per attempt (`max_renewals`, a 
 the cap a hung agent renews for ever and `EveryJobSettles` fails (checked by removing it). And claiming needs
 strong fairness: an agent whose network keeps flapping makes a job claimable only now and then.
 `JobLeaseMC.must-fail.cfg` keeps the naive control plane that takes any working agent's word.
+
+## What `BackgroundJobs` claims
+
+- `AttemptsWithinLimit`: a job is never delivered more often than it allows.
+- `DecidedOnce`: its outcome, done or dead, is decided once.
+- `DecidedByLastAttempt`: by the last attempt made, never by a delivery its successor replaced. The store takes a
+  report only for the attempt it holds (`BackgroundJob::report`), and still takes it after the lease ran out while
+  no successor has been handed the job, so a slow answer spares a second delivery.
+  `BackgroundJobsMC.must-fail.cfg` takes any delivery's word.
+- `DoneMeansAnswered`: done only when the app answered 2xx.
+- `NeverEarly`: a job is handed out only once its backoff has passed (`BackgroundJobsMC.must-fail-early.cfg` hands it
+  out at once).
+- `SettledStays`, `EveryJobSettles`: done or dead stays so, and every job gets there. Retrying without a limit
+  never ends for a broken handler (`BackgroundJobsMC.must-fail-endless.cfg`).
+
+What it does not claim: that the app sees a job once. A delivery whose lease ran out is not stopped, so a slow
+handler can run beside its successor; deliveries are at least once, and each carries the job's id for the app to
+notice a repeat.
 
 ## What `AgentUpdate` claims
 
@@ -307,7 +326,7 @@ servers by hand go through too; for draining, undraining, placing and destroying
 server that runs no apps is drained.
 
 Every model the PRD lists is written: lifecycle, alias swap, auth session, agent update and autoscaler, plus
-the job lease the agent protocol needed, the cron firing the agents do, the placement agents race for, and
+the job lease the agent protocol needed, the background jobs apps queue, the cron firing the agents do, the placement agents race for, and
 open sign-up. Each gets a row
 here in the commit that adds it.
 
