@@ -18,8 +18,12 @@ pub struct MemoryRuntime {
     snapshots: Mutex<BTreeMap<PathBuf, ProcessSpec>>,
     /// Why it cannot snapshot, when a test says it cannot.
     unable: Mutex<Option<String>>,
+    /// Why the next checkpoints fail, when a test says they do.
+    failing: Mutex<Option<String>>,
     /// Why the next restores fail, when a test says they do.
     refusing: Mutex<Option<String>>,
+    /// The processes restored from a snapshot, in order.
+    restored: Mutex<Vec<String>>,
 }
 
 impl MemoryRuntime {
@@ -41,6 +45,11 @@ impl MemoryRuntime {
         *lock(&self.unable) = Some(why.to_owned());
     }
 
+    /// Makes every checkpoint from now on fail, leaving the process running, as CRIU does when it cannot save one.
+    pub fn refuse_checkpoints(&self, why: &str) {
+        *lock(&self.failing) = Some(why.to_owned());
+    }
+
     /// Makes every restore from now on fail, as one whose port was taken meanwhile does.
     pub fn refuse_restores(&self, why: &str) {
         *lock(&self.refusing) = Some(why.to_owned());
@@ -49,6 +58,11 @@ impl MemoryRuntime {
     /// The image folders it holds a snapshot in.
     pub fn images(&self) -> Vec<PathBuf> {
         lock(&self.snapshots).keys().cloned().collect()
+    }
+
+    /// The processes it restored from a snapshot, in order, rather than started.
+    pub fn restored(&self) -> Vec<String> {
+        lock(&self.restored).clone()
     }
 
     /// How a process was started, while the runtime knows it.
@@ -105,6 +119,9 @@ impl Runtime for MemoryRuntime {
     fn checkpoint(&self, id: &str, image: &Path) -> Result<(), RuntimeError> {
         let refused = |reason: String| RuntimeError::Snapshot { id: id.to_owned(), reason };
         self.snapshots().map_err(refused)?;
+        if let Some(why) = lock(&self.failing).clone() {
+            return Err(refused(why));
+        }
         let mut processes = lock(&self.processes);
         let Some((spec, ProcessStatus::Running)) = processes.get(id) else {
             return Err(refused("it is not running".to_owned()));
@@ -130,6 +147,7 @@ impl Runtime for MemoryRuntime {
             return Err(refused("it is running already".to_owned()));
         }
         processes.insert(spec.id.clone(), (spec.clone(), ProcessStatus::Running));
+        lock(&self.restored).push(spec.id.clone());
         Ok(())
     }
 }

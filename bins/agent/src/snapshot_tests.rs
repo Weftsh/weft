@@ -1,0 +1,139 @@
+//! A frozen app's snapshot, as the agent takes and restores it (decision 0052; `specs/tla/Snapshots.tla`),
+//! against a runtime that keeps snapshots in memory as a server keeps them on its disk.
+
+use std::sync::{Arc, RwLock};
+
+use weft_adapter_fakes::MemoryRuntime;
+use weft_contracts::AgentAnswer;
+use weft_testkit::TempDir;
+
+use super::{Agent, command, running, stopped, stranded};
+
+const WORKER: &str = "prj_1.rev_1.worker";
+
+fn freeze(agent: &Agent, boot: &RwLock<Option<String>>) -> AgentAnswer {
+    command(agent, boot, r#"{"command":"freeze","boot":"b1","app":"prj_1/rev_1"}"#)
+}
+
+fn wake(agent: &Agent, boot: &RwLock<Option<String>>) -> AgentAnswer {
+    command(agent, boot, r#"{"command":"wake","boot":"b1","app":"prj_1/rev_1"}"#)
+}
+
+/// An agent running the worker, the router said hello to.
+fn running_agent(data: &TempDir, runtime: &Arc<MemoryRuntime>) -> (Agent, RwLock<Option<String>>) {
+    let agent = stranded(data, Arc::clone(runtime));
+    let _ = agent.run_once();
+    assert!(running(runtime));
+    let boot = RwLock::new(None);
+    command(&agent, &boot, r#"{"command":"hello","boot":"b1"}"#);
+    (agent, boot)
+}
+
+fn recorded(data: &TempDir) -> bool {
+    data.path().join("snapshots").join(format!("{WORKER}.json")).exists()
+}
+
+fn logged(agent: &Agent) -> Vec<String> {
+    agent.apps.collect_logs(0).lines.into_iter().map(|line| line.text).collect()
+}
+
+#[test]
+fn a_frozen_app_wakes_from_its_snapshot_where_it_was() {
+    let data = TempDir::new("agent-snapshot");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let (agent, boot) = running_agent(&data, &runtime);
+    assert_eq!(freeze(&agent, &boot), AgentAnswer::Done);
+    assert!(stopped(&runtime));
+    assert_eq!(runtime.images(), [data.path().join("snapshots").join(WORKER)]);
+    assert!(recorded(&data), "the snapshot is not recorded whole");
+    let _ = agent.run_once();
+    assert!(stopped(&runtime), "the reconcile loop started a frozen app");
+    assert!(recorded(&data), "the reconcile loop forgot a frozen app's snapshot");
+    assert_eq!(wake(&agent, &boot), AgentAnswer::Done);
+    assert!(running(&runtime));
+    assert_eq!(runtime.restored(), [WORKER], "started afresh, not restored");
+    assert!(!recorded(&data), "a restored snapshot could be restored again");
+    assert!(logged(&agent).is_empty(), "{:?}", logged(&agent));
+    // Frozen again, it is a new snapshot that is taken and restored.
+    assert_eq!(freeze(&agent, &boot), AgentAnswer::Done);
+    assert_eq!(wake(&agent, &boot), AgentAnswer::Done);
+    assert_eq!(runtime.restored(), [WORKER, WORKER]);
+}
+
+#[test]
+fn the_next_agent_on_the_server_wakes_an_app_from_the_snapshot_the_last_one_took() {
+    let data = TempDir::new("agent-snapshot-restart");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let (agent, boot) = running_agent(&data, &runtime);
+    freeze(&agent, &boot);
+    drop(agent);
+    let agent = stranded(&data, Arc::clone(&runtime));
+    let _ = agent.run_once();
+    assert!(stopped(&runtime));
+    let boot = RwLock::new(None);
+    command(&agent, &boot, r#"{"command":"hello","boot":"b1"}"#);
+    assert_eq!(wake(&agent, &boot), AgentAnswer::Done);
+    assert_eq!(runtime.restored(), [WORKER]);
+}
+
+#[test]
+fn wakes_an_app_afresh_when_its_snapshot_cannot_be_restored() {
+    let data = TempDir::new("agent-snapshot-refused");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let (agent, boot) = running_agent(&data, &runtime);
+    freeze(&agent, &boot);
+    runtime.refuse_restores("its port was taken meanwhile");
+    assert_eq!(wake(&agent, &boot), AgentAnswer::Done);
+    assert!(running(&runtime));
+    assert!(runtime.restored().is_empty());
+    assert!(!recorded(&data));
+    let said = logged(&agent);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("could not restore the snapshot of prj_1.rev_1.worker, so it starts afresh"));
+    assert!(said[0].contains("its port was taken meanwhile"), "{said:?}");
+}
+
+#[test]
+fn stops_an_app_whose_snapshot_could_not_be_taken_and_says_why() {
+    let data = TempDir::new("agent-snapshot-failed");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let (agent, boot) = running_agent(&data, &runtime);
+    runtime.refuse_checkpoints("Can't get rlimit");
+    assert_eq!(freeze(&agent, &boot), AgentAnswer::Done);
+    assert!(stopped(&runtime), "a process CRIU could not save runs on");
+    assert!(!recorded(&data));
+    let said = logged(&agent);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("could not take a snapshot of prj_1.rev_1.worker, so it will start afresh"));
+    assert_eq!(wake(&agent, &boot), AgentAnswer::Done);
+    assert!(running(&runtime));
+    assert!(runtime.restored().is_empty());
+}
+
+#[test]
+fn stops_a_frozen_app_where_the_runtime_cannot_snapshot() {
+    let data = TempDir::new("agent-snapshot-unable");
+    let runtime = Arc::new(MemoryRuntime::default());
+    runtime.cannot_snapshot("CRIU is not installed");
+    let (agent, boot) = running_agent(&data, &runtime);
+    assert_eq!(freeze(&agent, &boot), AgentAnswer::Done);
+    assert!(stopped(&runtime));
+    assert!(runtime.images().is_empty());
+    assert_eq!(wake(&agent, &boot), AgentAnswer::Done);
+    assert!(running(&runtime));
+    assert!(logged(&agent).is_empty(), "nothing went wrong: {:?}", logged(&agent));
+}
+
+#[test]
+fn forgets_the_snapshot_of_an_app_nothing_routes_to_any_more() {
+    let data = TempDir::new("agent-snapshot-unrouted");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let (agent, boot) = running_agent(&data, &runtime);
+    freeze(&agent, &boot);
+    std::fs::write(data.path().join("routes.json"), r#"{"routes": []}"#).unwrap();
+    let _ = agent.run_once();
+    assert!(!recorded(&data));
+    let left: Vec<_> =
+        std::fs::read_dir(data.path().join("snapshots")).unwrap().flatten().map(|e| e.path()).collect();
+    assert!(left.is_empty(), "left behind: {left:?}");
+}

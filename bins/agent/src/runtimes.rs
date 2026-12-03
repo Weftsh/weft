@@ -1,7 +1,7 @@
 //! What a server's apps run in (decision 0047): containers where runc can make them (one is made and removed
 //! as the agent starts, to be sure), each held to its limits when the agent is root, or plain processes of the
 //! agent's user (`WEFT_RUNTIME` chooses). The agent says which as it starts, and why when it is not containers
-//! with limits.
+//! with limits; and whether a frozen app is snapshotted (decision 0052), and why not.
 //!
 //! A server moved from one to the other has its apps started again, once, in the new one: what the other left
 //! running is stopped, so no app runs twice.
@@ -18,6 +18,15 @@ use crate::config::{Config, RuntimeChoice};
 const CGROUPS: &str = "/weft";
 
 pub(crate) fn chosen(config: &Config) -> std::io::Result<Box<dyn Runtime + Send + Sync>> {
+    let runtime = pick(config)?;
+    match runtime.snapshots() {
+        Ok(()) => eprintln!("frozen apps are snapshotted with CRIU, and woken where they were"),
+        Err(why) => eprintln!("frozen apps are stopped, and started afresh when woken: {why}"),
+    }
+    Ok(runtime)
+}
+
+fn pick(config: &Config) -> std::io::Result<Box<dyn Runtime + Send + Sync>> {
     let processes = config.data_dir.join("run");
     let containers = config.data_dir.join("containers");
     if config.runtime == RuntimeChoice::Processes {

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Two repositories, as bare repos the agent clones through the GitHub stand-in (WEFT_GIT_BASE=http://127.0.0.1:4701).
+# The repositories, as bare repos the agent clones through the GitHub stand-in (WEFT_GIT_BASE=http://127.0.0.1:4701).
 set -eu
 E=${WEFT_E2E:-/tmp/weft-e2e}
 rm -rf $E/git $E/work && mkdir -p $E/git/acme $E/work
@@ -96,4 +96,14 @@ export default (request) => {
 J
 SH
 commit $W v1; git clone -q --bare $W $E/git/acme/edge.git
-echo "repos: acme/site, acme/shop, acme/edge"
+# A Node server that counts the requests it has answered, in memory: what a frozen app's snapshot keeps (flow 31).
+W=$E/work/counter; mkdir -p $W; cd $W; git init -q -b main
+cat > package.json <<'J'
+{ "name": "counter", "private": true, "scripts": { "start": "node server.js" } }
+J
+cat > server.js <<'J'
+let count = 0;
+require("http").createServer((req, res) => res.end(`${++count}\n`)).listen(process.env.PORT);
+J
+commit $W v1; git clone -q --bare $W $E/git/acme/counter.git
+echo "repos: acme/site, acme/shop, acme/edge, acme/counter"

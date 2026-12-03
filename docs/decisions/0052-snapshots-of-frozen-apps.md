@@ -53,7 +53,9 @@ restored, and what happens where CRIU cannot work?
   promotion, nothing left running when a restore fails. CI installs CRIU when the container tests run and fails
   without it; a machine where CRIU cannot save another user's process leaves those tests out, loudly. This cloud
   sandbox is one (its root lacks `CAP_SYS_RESOURCE`): there they were run with the app as root inside its
-  container, all passing (a checkpoint in about 0.25 s, a restore in about 0.13 s).
+  container, all passing (a checkpoint in about 0.25 s, a restore in about 0.13 s). On CI's runner they pass as
+  `nobody`, a Node app's among them. Through the whole stack (`docs/e2e.md`, flow 31), a Node app woke from its
+  snapshot in 0.14 s with its memory.
 
 ## Consequences
 

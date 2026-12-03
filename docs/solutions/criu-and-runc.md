@@ -15,8 +15,8 @@ Checkpointing an app's runc container (`runc checkpoint --image-path <dir> <id>`
 5. On GitHub's runner, every checkpoint failed with `Mount 492 ./sys/fs/cgroup (master_id: 8 shared_id: 0) has
    unreachable sharing. Try --enable-external-masters.`, where the sandbox had passed.
 6. Then, there: `FS mnt ./sys/kernel/config dev 0x15 root / unsupported`.
-7. A Node app, frozen through the whole stack: `Unknown shit 600 (anon_inode:[io_uring])`, then `Can't open
-   <pid>'s mapfile link`.
+7. A Node app, frozen through the whole stack: CRIU could not parse a file it had open,
+   `anon_inode:[io_uring]`, then `Can't open <pid>'s mapfile link`.
 
 ## Why
 

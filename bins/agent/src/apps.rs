@@ -10,19 +10,18 @@
 //! build in `<revision>.env.json`, readable by the agent's user only, so a process restarted after a crash
 //! or a rollback runs with the values it was built with, as on Vercel.
 //!
-//! Idle apps are frozen and woken as the router asks (`freezing`); the reconcile loop leaves a frozen app
-//! stopped.
+//! Idle apps are frozen and woken as the router asks (`freezing`), from a snapshot where the runtime can take
+//! one (`snapshots`); the reconcile loop leaves a frozen app stopped, and forgets snapshots nothing will restore.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use weft_application::{WantedProcess, plan_processes, wanted_processes};
+use weft_application::{plan_processes, wanted_processes};
 use weft_contracts::{AgentLogLine, RoutingTable, Upstreams};
 use weft_domain::{DeploySpec, Timestamp};
-use weft_ports::{Clock, ProcessSpec, ProcessStatus, Runtime};
+use weft_ports::{Clock, ProcessStatus, Runtime};
 
 #[path = "freezing.rs"]
 mod freezing;
@@ -36,12 +35,17 @@ mod replicas;
 mod restarts;
 #[path = "shipping.rs"]
 mod shipping;
+#[path = "snapshots.rs"]
+mod snapshots;
+#[path = "starting.rs"]
+mod starting;
 
 use replicas::{Published, ReplicaState, Retiring};
 use restarts::Crashes;
 
 use freezing::FrozenApps;
 use limits::Held;
+use snapshots::Snapshots;
 
 pub(crate) struct Apps {
     data_dir: PathBuf,
@@ -59,6 +63,8 @@ pub(crate) struct Apps {
     notes: Notes,
     /// The apps frozen on this server, kept on disk.
     frozen: FrozenApps,
+    /// Their processes' snapshots, where the runtime can take them.
+    snapshots: Snapshots,
     /// Held while processes are started or stopped, so launching, reconciling, freezing and waking take
     /// turns.
     changes: Mutex<()>,
@@ -88,6 +94,7 @@ impl Apps {
         let remembered = remembered::load(&data_dir);
         Self {
             frozen: FrozenApps::load(&data_dir),
+            snapshots: Snapshots::new(&data_dir),
             changes: Mutex::new(()),
             data_dir,
             runtime,
@@ -174,6 +181,9 @@ impl Apps {
         if let Err(reason) = self.frozen.keep_only(&keys) {
             problems.push(reason);
         }
+        let frozen =
+            |id: &str| split_id(id).is_some_and(|(project, revision, _)| self.is_frozen(project, revision));
+        problems.extend(self.snapshots.clean_up(frozen));
         // A revision built on another server has no deploy spec here, and nothing to run here.
         let specs: Vec<(&str, &str, DeploySpec)> = routed
             .into_iter()
@@ -259,42 +269,6 @@ impl Apps {
         serde_json::from_slice(&std::fs::read(path).ok()?).ok()
     }
 
-    fn start(&self, process: &WantedProcess) -> Result<(), String> {
-        let port = if process.is_web() {
-            let taken: BTreeSet<u16> = self.listening().values().map(|(_, port)| *port).collect();
-            Some(crate::app_ports::pick(&taken)?)
-        } else {
-            None
-        };
-        let mut env = self.env(&process.project, &process.revision);
-        if let Some(port) = port {
-            env.insert("PORT".to_owned(), port.to_string());
-        }
-        let checkout = self.data_dir.join("builds").join(&process.project).join(&process.revision);
-        let root = self.spec(&process.project, &process.revision).map(|spec| spec.root()).transpose();
-        let root = root.map_err(|e| format!("not starting {}: {e}", process.id))?.flatten();
-        let spec = ProcessSpec {
-            id: process.id.clone(),
-            command: process.service.command.clone(),
-            dir: root.map_or_else(|| checkout.clone(), |root| checkout.join(root.as_str())),
-            build: checkout,
-            env: env.into_iter().collect(),
-            limits: self.held.limits(&Upstreams::key(&process.project, &process.revision)),
-        };
-        self.runtime.start(&spec).map_err(|e| e.to_string())?;
-        // A started process begins a new output.
-        self.sent.lock().unwrap_or_else(PoisonError::into_inner).remove(&process.id);
-        let Some(port) = port else { return Ok(()) };
-        if let Err(reason) = self.wait_until_listening(&process.id, port) {
-            self.stop(&process.id);
-            return Err(reason);
-        }
-        let key = Upstreams::key(&process.project, &process.revision);
-        self.listening().insert(process.id.clone(), (key, port));
-        self.remember();
-        Ok(())
-    }
-
     /// Leaves every app running when this agent stops, for the next one to take over (an upgrade).
     pub(crate) fn hand_over(&self) {
         self.remember();
@@ -318,34 +292,6 @@ impl Apps {
         self.retiring_now().remove(id);
         if let Err(error) = self.runtime.stop(id) {
             eprintln!("{error}");
-        }
-    }
-
-    /// Waits for a web process to accept connections on its port; fails, with its output, if it exits
-    /// first or takes longer than the start timeout.
-    fn wait_until_listening(&self, id: &str, port: u16) -> Result<(), String> {
-        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        let started = Instant::now();
-        loop {
-            if TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_ok() {
-                return Ok(());
-            }
-            let exited = self.runtime.processes().into_iter().find_map(|(found, status)| match status {
-                ProcessStatus::Exited { code, output_tail } if found == id => Some((code, output_tail)),
-                _ => None,
-            });
-            if let Some((code, output)) = exited {
-                let code = code.map_or_else(String::new, |code| format!(" with code {code}"));
-                return Err(format!("the web process exited{code} before listening on its PORT:\n{output}"));
-            }
-            if started.elapsed() >= self.start_timeout {
-                let output = self.runtime.output_tail(id);
-                return Err(format!(
-                    "the web process did not listen on its PORT ({port}) within {}s:\n{output}",
-                    self.start_timeout.as_secs()
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(50));
         }
     }
 

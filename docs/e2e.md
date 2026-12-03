@@ -65,6 +65,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 28 | Where a server is reached: srv_a says the address it reaches the control plane from, a second agent the address it is given, a name given in its place refused; both in `weft servers list`, its JSON and Postgres | 2026-12-03 | Pass (decision 0050) |
 | 29 | App names in DNS: the control plane answers for its domains on :5353; every app's production and preview names resolve to srv_a, a new branch's 42 ms after its deploy is ready; a name nothing runs at is NXDOMAIN, example.com REFUSED; NS and SOA at each domain; bad settings stop it at start. Through a Cloudflare stand-in: every name a DNS-only record with Weft's comment, the owner's record untouched, a stale one removed, a refused token explained. Through Route 53 (moto): each name marked by a TXT record, a stale one removed, a name the owner holds left to them without holding back the rest | 2026-12-03 | Pass (decision 0050) |
 | 30 | When each project's apps freeze: `projects update --freeze-previews/--freeze-production` from the CLI and MCP, shown by `projects get`; production allowed to freeze after a minute froze in 75 s and a visitor woke it (200 in 0.17 s); a production with a cron each minute stays on; `never` and `default` reach the router's table; the dashboard's Settings tab says it and changes it, and routers follow in 0.21 s | 2026-12-03 | Pass (decision 0051), after one fix |
+| 31 | A frozen app's snapshot: the counter app frozen after a minute idle and woken by a request, keeping its count where the agent can snapshot it (0.14 s), started afresh with a line in its logs where it cannot; a snapshot taken by one agent restored by the next after the whole stack restarts; an agent stopped mid-checkpoint leaves nothing that is restored | 2026-12-03 | Pass (decision 0052), after two fixes found here (Node's io_uring, the cgroup mount on a systemd host); the snapshot path with a scratch build, as this sandbox's root cannot save a `nobody` app |
 
 ### 1. A static site
 
@@ -771,6 +772,36 @@ The router's table follows a change in 0.21 s: edge's production build at 2700 s
 390 px. edge was put back to `default` for both afterwards.
 Last run 3 December 2026.
 
+### 31. A frozen app's snapshot
+
+`acme/counter` (`tools/e2e/repos.sh`) is a Node server that answers how many requests it has answered, counted in
+memory. `$W projects create counter --repo acme/counter && $W projects update counter --freeze-production 1 && $W
+deploy counter && ready counter`, then `r counter.weft.localhost /` twice: `1`, `2`.
+
+As `up.sh` runs it, the agent says "frozen apps are stopped, and started afresh when woken: the agent lacks
+CAP_SYS_RESOURCE, which CRIU needs" (this sandbox's root cannot have it). A minute idle, the counter is in
+`$E/data-a/frozen.json`, `runc list` has no container for it, and `$E/data-a/snapshots` was never made. The next
+request woke it in 0.69 s, answering `1`: started afresh.
+
+The snapshot path needs a scratch agent whose apps run as root inside their containers and whose probe ignores
+`CAP_SYS_RESOURCE` (`docs/solutions/criu-and-runc.md`, never committed). With it, the agent says "frozen apps are
+snapshotted with CRIU, and woken where they were". The first freeze could not snapshot the counter, and said so in
+its logs (`$W logs counter`, under `freeze`): "could not take a snapshot of … so it will start afresh: …
+(anon_inode:[io_uring])". Node's libuv opens an io_uring whatever `UV_USE_IO_URING` says, and CRIU cannot
+save one: containers now refuse io_uring (seccomp), and libuv goes on without it. Run again, a minute idle froze it
+with a 34 MB image in `snapshots/<process>/` (`drwx------`, root's) and `<process>.json` holding its port, and no
+container running; `r counter.weft.localhost /` woke it in 0.14 s (0.18 s the second time) answering `3`, then
+`4`: the same process, where it was. `snapshots/` was empty afterwards and `frozen.json` clear.
+
+Frozen again, then the whole stack stopped and started (`down.sh`, `up.sh`) once the record was written: the next
+agent woke it from the snapshot the last one took, `3` after `2`, in 0.12 s. Stopped instead the moment
+`frozen.json` named it, before the checkpoint had finished: an image was left with no record, the wake started it
+afresh (`1`), and the next reconcile removed the image, as `specs/tla/Snapshots.tla` has it.
+
+The adapter's snapshot tests run on CI's runner with real CRIU, apps as `nobody`; there they found what this
+sandbox could not show (its mounts are private and its kernel has no configfs): a container's mounts are private,
+and `/sys` is shown without what the server mounts under it. Last run 3 December 2026.
+
 ## Not run here, and why
 
 The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against
@@ -785,3 +816,5 @@ stand-ins and wait for a run on a real machine:
 - Importing from Vercel's own API: needs a Vercel token. Weft's side of the calls runs against a stand-in (flow 20).
 - Certificates over ACME: needs an ACME server the sandbox may reach.
 - The install over SSH to the end: needs a server with systemd.
+- A frozen app snapshotted as `nobody`, as it is on a server: this sandbox's root lacks `CAP_SYS_RESOURCE`, which
+  CRIU needs (flow 31 used a scratch build with apps as root). The adapter's snapshot tests run it on CI.

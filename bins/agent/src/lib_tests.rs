@@ -224,3 +224,6 @@ fn a_preview_promoted_to_production_is_held_to_productions_limits_without_a_rest
     let _ = agent.run_once();
     assert_eq!(limits(), Some(AppLimits::for_environment(EnvTarget::Production)));
 }
+
+#[path = "snapshot_tests.rs"]
+mod snapshots;

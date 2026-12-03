@@ -8,8 +8,9 @@ Every branch gets a preview protected by GitHub sign-in. Idle apps freeze to sto
 request, so one small server holds many projects.
 
 > **Status: pre-alpha.** A deploy is built on your server and served by its router, over HTTPS with
-> certificates it gets itself. Idle previews freeze and wake, and apps get more replicas as traffic grows. Not
-> yet: managed DNS, containers, apps moving between servers.
+> certificates it gets itself, each app in a container, and its names in DNS. Idle previews freeze and wake (from a
+> snapshot of their memory where the server allows it), and apps get more replicas as traffic grows. Not yet: apps
+> moving between servers.
 
 ## How it fits together
 
@@ -244,8 +245,14 @@ project. Each project can say otherwise for its previews and for production (dec
 `weft projects update shop --freeze-previews never --freeze-production 30` keeps its previews on and lets
 production freeze after 30 idle minutes (`default` goes back to the platform's); `weft projects get shop` says
 what holds, and so does the "Freezes" line on the project's Settings tab in the dashboard, which changes it too. Production's build freezes as production does, at its branch's preview name too, and an app with a
-cron is woken by it like any request. The router asks the agent beside it over `<data>/agent.sock`; while apps
-are processes, frozen means stopped.
+cron is woken by it like any request. The router asks the agent beside it over `<data>/agent.sock`.
+
+A frozen app keeps what it had in memory where the agent can snapshot its container (decision 0052): the agent is
+root with the capabilities CRIU needs, and CRIU is installed (`apt install criu` from Ubuntu 26.04; CRIU's PPA on
+24.04). Freezing then checkpoints each process a wake would start into `<data>/snapshots/`, readable by root
+alone, and the request that wakes it is answered by the same process, restored where it was (0.14 s for a Node
+app in `docs/e2e.md`, flow 31). Anywhere else, and whenever a snapshot cannot be taken or restored, frozen means stopped and a wake
+starts the app afresh, with a line in its project's logs saying why. The agent says which as it starts.
 
 People sign in with GitHub (decision 0013). Create a GitHub OAuth app whose callback is
 `<WEFT_PUBLIC_URL>/v1/auth/github/callback`, give the control plane `WEFT_GITHUB_CLIENT_ID`,

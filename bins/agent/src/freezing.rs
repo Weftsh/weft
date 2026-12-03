@@ -1,6 +1,8 @@
-//! Freezing an app and waking it, as the router asks (decision 0017; `specs/tla/FreezeWake.tla`). While
-//! apps run as plain processes, frozen means stopped, and woken means started again from the build: the
-//! PRD's spin-down fallback, until the container runtime can checkpoint them.
+//! Freezing an app and waking it, as the router asks (decision 0017; `specs/tla/FreezeWake.tla`). Where the
+//! runtime can snapshot a process (containers, with CRIU: decision 0052), freezing takes a snapshot of each one a
+//! wake would start and waking brings it back where it was, in the order `specs/tla/Snapshots.tla` holds safe.
+//! Anywhere else, and whenever a snapshot cannot be taken or restored, frozen means stopped and woken means
+//! started again from the build: the PRD's spin-down fallback.
 //!
 //! Which apps are frozen is kept in `<data>/frozen.json`, written before a process stops and cleared only
 //! once its app listens again, so the reconcile loop, and the next agent after a restart, never starts a
@@ -11,7 +13,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use weft_application::wanted_processes;
+use weft_application::{WantedProcess, wanted_processes};
 use weft_contracts::{AgentLogLine, Upstreams};
 use weft_ports::ProcessStatus;
 
@@ -77,22 +79,58 @@ impl Apps {
         self.frozen.list()
     }
 
-    /// Records `app` frozen, then stops its processes.
+    /// Records `app` frozen, then takes a snapshot of each process a wake would start, where the runtime can,
+    /// and stops the rest. Any older snapshot is forgotten first.
     pub(crate) fn freeze(&self, app: &str) -> Result<(), String> {
         let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
         let (project, revision) = app.split_once('/').ok_or_else(|| format!("`{app}` is not an app"))?;
+        let to_snapshot = self.to_snapshot(project, revision);
+        for id in &to_snapshot {
+            self.snapshots.discard(id)?;
+        }
         self.frozen.change(|apps| {
             apps.insert(app.to_owned());
         })?;
-        for (id, _) in self.runtime.processes() {
-            if split_id(&id).is_some_and(|(p, r, _)| p == project && r == revision) {
+        for (id, status) in self.runtime.processes() {
+            if !split_id(&id).is_some_and(|(p, r, _)| p == project && r == revision) {
+                continue;
+            }
+            if status != ProcessStatus::Running || !to_snapshot.contains(&id) {
+                self.stop(&id);
+            } else if let Err(reason) = self.snapshot(&id) {
+                let text = format!("could not take a snapshot of {id}, so it will start afresh: {reason}");
+                self.note(project, revision, "freeze", text);
                 self.stop(&id);
             }
         }
         self.write_upstreams().map(|_| ())
     }
 
-    /// Starts `app`'s processes, its web process listening, then clears its record. If one cannot start,
+    /// The processes a wake would start (the first replica of the web process, and each worker), where the
+    /// runtime can take snapshots.
+    fn to_snapshot(&self, project: &str, revision: &str) -> BTreeSet<String> {
+        let spec = self.runtime.snapshots().ok().and_then(|()| self.spec(project, revision));
+        let Some(spec) = spec else { return BTreeSet::new() };
+        wanted_processes([(project, revision, &spec)], |_, _| 1).into_iter().map(|p| p.id).collect()
+    }
+
+    /// Checkpoints a running process into its image, then records the image whole, with the process's port.
+    fn snapshot(&self, id: &str) -> Result<(), String> {
+        let port = self.listening().remove(id).map(|(_, port)| port);
+        self.retiring_now().remove(id);
+        let image = self.snapshots.image(id);
+        let taken = self
+            .snapshots
+            .prepare()
+            .and_then(|()| self.runtime.checkpoint(id, &image).map_err(|e| e.to_string()))
+            .and_then(|()| self.snapshots.keep(id, port));
+        if taken.is_err() {
+            drop(self.snapshots.discard(id));
+        }
+        taken
+    }
+
+    /// Brings `app`'s processes back, its web process listening, then clears its record. If one cannot start,
     /// the ones that did are stopped, it stays frozen, and why goes into its project's logs: visitors are
     /// told only that it could not start.
     pub(crate) fn wake(&self, app: &str) -> Result<(), String> {
@@ -100,14 +138,7 @@ impl Apps {
         let (project, revision) = app.split_once('/').ok_or_else(|| format!("`{app}` is not an app"))?;
         let woken = self.start_frozen(app, project, revision);
         if let Err(reason) = &woken {
-            let line = AgentLogLine {
-                project: project.to_owned(),
-                revision: revision.to_owned(),
-                process: "wake".to_owned(),
-                at: self.now().as_millis(),
-                text: format!("could not wake this app: {reason}"),
-            };
-            self.notes.lock().unwrap_or_else(PoisonError::into_inner).push(line);
+            self.note(project, revision, "wake", format!("could not wake this app: {reason}"));
         }
         woken
     }
@@ -126,7 +157,7 @@ impl Apps {
         let wanted = wanted_processes([(project, revision, &spec)], |_, _| 1);
         let mut started: Vec<String> = Vec::new();
         for process in wanted.iter().filter(|p| !running.contains(&p.id)) {
-            if let Err(reason) = self.start(process) {
+            if let Err(reason) = self.bring_back(process) {
                 for id in &started {
                     self.stop(id);
                 }
@@ -138,6 +169,36 @@ impl Apps {
             apps.remove(app);
         })?;
         self.write_upstreams().map(|_| ())
+    }
+
+    /// Restores a process from its snapshot, its record taken away first so nothing restores it twice; starts
+    /// it afresh when it has none or the restore fails. Its snapshot is forgotten either way.
+    fn bring_back(&self, process: &WantedProcess) -> Result<(), String> {
+        let woken = match self.snapshots.take(&process.id) {
+            None => self.start(process),
+            Some(record) => self.restore(process, record.port).or_else(|reason| {
+                let text = format!(
+                    "could not restore the snapshot of {}, so it starts afresh: {reason}",
+                    process.id
+                );
+                self.note(&process.project, &process.revision, "wake", text);
+                self.start(process)
+            }),
+        };
+        drop(self.snapshots.discard(&process.id));
+        woken
+    }
+
+    /// Writes a line of the agent's own into `<project>/<revision>`'s logs.
+    fn note(&self, project: &str, revision: &str, process: &str, text: String) {
+        let line = AgentLogLine {
+            project: project.to_owned(),
+            revision: revision.to_owned(),
+            process: process.to_owned(),
+            at: self.now().as_millis(),
+            text,
+        };
+        self.notes.lock().unwrap_or_else(PoisonError::into_inner).push(line);
     }
 
     /// Whether the reconcile loop must leave `<project>/<revision>` stopped.

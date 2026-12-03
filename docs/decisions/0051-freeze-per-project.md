@@ -38,5 +38,5 @@ the choice live, what can it say, and how does it reach the router?
 ## What this leaves for later
 
 - Freezing as a checkpoint to the team's bucket or disk (CRIU through runc) instead of spinning down: the PRD's
-  snapshot, waiting on CRIU in an environment that can install it.
+  snapshot, waiting on CRIU in an environment that can install it. Done on the server's disk in decision 0052.
 - A free plan's own limits on always-on apps, with the metering the PRD asks for from day one.
