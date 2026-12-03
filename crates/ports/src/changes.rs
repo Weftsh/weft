@@ -1,0 +1,39 @@
+//! Word that something of a team changed, between the control planes that share a store (decision 0043): how a
+//! claim held on one control plane hears of a deploy made on another.
+
+use std::future::Future;
+use std::sync::Arc;
+
+use weft_domain::TeamId;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ChangeFeedError {
+    #[error("the change feed is unavailable: {0}")]
+    Unavailable(String),
+}
+
+/// What a listener hears.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Heard {
+    /// Something of this team changed.
+    Team(TeamId),
+    /// Something may have changed for anyone: the change was no one team's, or the listener was away and does
+    /// not know what it missed.
+    Everyone,
+}
+
+/// Announcements, heard by every control plane on the store.
+///
+/// - `announce` tells every listener on the store, on this control plane and every other, that something of
+///   `team` changed (`None`: of anyone). Made after the change is in the store, never before
+///   (`specs/tla/HeldClaim.tla`).
+/// - `listen` hears every announcement made from then on, for as long as the process lives. A listener that
+///   loses its way to the store and finds it again hears `Heard::Everyone`, for what it may have missed.
+pub trait ChangeFeed: Send + Sync {
+    fn announce(&self, team: Option<&TeamId>) -> impl Future<Output = Result<(), ChangeFeedError>> + Send;
+
+    fn listen(
+        &self,
+        heard: Arc<dyn Fn(Heard) + Send + Sync>,
+    ) -> impl Future<Output = Result<(), ChangeFeedError>> + Send;
+}

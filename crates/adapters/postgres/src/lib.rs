@@ -6,6 +6,7 @@ mod accounts;
 mod activity;
 mod api_tokens;
 mod bypass;
+mod changes;
 mod clouds;
 mod deployments;
 mod domains;
@@ -18,6 +19,7 @@ mod pool;
 mod projects;
 mod servers;
 
+pub use changes::PgChangeFeed;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use weft_domain::Timestamp;

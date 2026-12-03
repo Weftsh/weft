@@ -17,6 +17,32 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
+/// Waits until `done` holds, letting other tasks on the runtime run meanwhile (an adapter's listener, say); fails
+/// the test, naming `what`, if it has not held after ten seconds.
+pub(crate) async fn eventually(what: &str, done: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "waited ten seconds for {what}");
+        YieldOnce(false).await;
+    }
+}
+
+/// Pending once, waking itself at once: gives the executor a turn.
+struct YieldOnce(bool);
+
+impl Future for YieldOnce {
+    type Output = ();
+
+    fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        if self.0 {
+            return Poll::Ready(());
+        }
+        self.0 = true;
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    }
+}
+
 /// A fresh directory under the system temp dir, removed when dropped.
 #[derive(Debug)]
 pub struct TempDir(PathBuf);

@@ -43,6 +43,14 @@ weft_testkit::bypass_store_contract!(async fresh(), run);
 weft_testkit::cloud_store_contract!(async fresh(), run);
 weft_testkit::activity_store_contract!(async fresh(), run);
 weft_testkit::idempotency_store_contract!(async fresh(), run);
+weft_testkit::change_feed_contract!(async two_feeds(), run);
+
+/// Two control planes' change feeds on one fresh database.
+async fn two_feeds() -> ((PgChangeFeed, PgChangeFeed), ()) {
+    let (stores, ()) = fresh().await;
+    let other = reconnect(&stores).await;
+    ((stores.change_feed(), other.change_feed()), ())
+}
 
 /// Connects again to the database `stores` uses, as a restarted control plane would.
 async fn reconnect(stores: &PgStores) -> PgStores {
