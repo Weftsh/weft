@@ -48,3 +48,28 @@ Then("the project {string} says {string}", async ({ page }, name: string, text: 
 Then("the project {string} no longer says {string}", async ({ page }, name: string, text: string) => {
   await expect(row(page, name)).not.toContainText(text, { timeout: 10_000 });
 });
+
+// Weft's GitHub App, as the GitHub stand-in plays it (tools/e2e/github-app.mjs): its install page, then GitHub's
+// sign-in, which links the installation to the team and lands back on the dashboard (decision 0045).
+When(
+  "I install Weft's GitHub App on octocat's own repository {string} from the new project form",
+  async ({ page }, repository: string) => {
+    await reveal(page, "New project");
+    await page.getByRole("link", { name: "Install Weft's GitHub App" }).click();
+    await page.getByLabel("Account").fill("octocat");
+    await page.getByLabel("Private repositories, by name, separated by spaces").fill(repository);
+    await page.getByRole("button", { name: "Install" }).click();
+    await page.getByLabel("GitHub login").fill("octocat");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  },
+);
+
+Then("the new project form offers {string}", async ({ page }, repo: string) => {
+  await reveal(page, "New project");
+  const field = page.getByLabel("GitHub repository");
+  const list = await field.getAttribute("list");
+  expect(list).toBeTruthy();
+  await expect(page.locator(`datalist[id="${list}"] option[value="${repo}"]`)).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "Install it on more" })).toBeVisible();
+});

@@ -564,7 +564,11 @@ finds nothing. Commit v2 to shop and deliver a signed push naming `installation:
 `{"deployments":[]}`; the same push from installation 1 deploys, and shop answers "shop v2". An `installation`
 event `deleted` answers `{"unlinked":true}`, `$W github repos` says it reads none again, and a deploy of shop
 fails with "acme/shop at main was not found: check the branch, and that Weft's GitHub App reads it if it is
-private (`weft github repos`)". The first run's refusal page led nowhere and the failure only said "this server may
+private (`weft github repos`)". With the dashboard built, install it again on acme for `shop site billing`, sign in
+at `http://127.0.0.1:4700/` as octocat and open New project: the repository field offers `acme/billing`, `acme/shop`
+and `acme/site` (each "private") as you type, and the line under it reads "The repositories Weft's GitHub App reads
+are offered as you type. Install it on more", linking to the stand-in's install page; nothing scrolls sideways at
+390 px. The first run's refusal page led nowhere and the failure only said "this server may
 not read it"; both now say what to do. Last run 3 December 2026.
 
 ## Not run here, and why

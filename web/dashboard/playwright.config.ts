@@ -1,11 +1,14 @@
 // The dashboard's promises (specs/features/dashboard, decision 0042), run in a real browser against the real
-// control plane, which serves the built dashboard from out/, with the GitHub stand-in to sign in through, the
-// Hetzner stand-in to make servers in and the Vercel stand-in to import projects from.
+// control plane, which serves the built dashboard from out/, with the GitHub stand-in to sign in through (and to
+// play Weft's GitHub App), the Hetzner stand-in to make servers in and the Vercel stand-in to import projects from.
 // `cargo build -p weft-control-plane` and `pnpm build` first (`cargo xtask gates` does both). `CHROME_PATH`
 // picks the browser. The operator's token is made here, for this run, and handed to the control plane through
 // its environment: never on a command line.
 
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { defineConfig } from "@playwright/test";
 import { defineBddConfig } from "playwright-bdd";
@@ -18,6 +21,15 @@ process.env.WEFT_TEST_TOKEN ??= randomBytes(32).toString("hex");
 // The key the steps use to play a server's agent, through the agent API.
 process.env.WEFT_TEST_AGENT_TOKEN ??= randomBytes(32).toString("hex");
 process.env.WEFT_TEST_URL = `http://127.0.0.1:${CONTROL_PLANE}`;
+// Weft's GitHub App's private key, made for this run in a folder of its own, readable by this user alone: the
+// control plane signs with it and the GitHub stand-in checks what it signed (decision 0045).
+process.env.WEFT_TEST_APP_KEY ??= (() => {
+  const path = join(mkdtempSync(join(tmpdir(), "weft-app-")), "app-key.pem");
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  writeFileSync(path, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
+  return path;
+})();
+const app = { WEFT_GITHUB_APP_ID: "1", WEFT_GITHUB_APP_KEY: process.env.WEFT_TEST_APP_KEY };
 
 const testDir = defineBddConfig({
   featuresRoot: "../../specs/features/dashboard",
@@ -46,6 +58,7 @@ export default defineConfig({
       command: `node ../../tools/e2e/github.mjs ${GITHUB}`,
       url: `${github}/login/oauth/authorize`,
       reuseExistingServer: false,
+      env: { ...app, WEFT_E2E_SETUP_URL: `${process.env.WEFT_TEST_URL}/v1/github/installed` },
     },
     {
       command: `node ../../tools/e2e/cloud.mjs ${HETZNER}`,
@@ -73,6 +86,8 @@ export default defineConfig({
         WEFT_GITHUB_API_URL: github,
         WEFT_GITHUB_CLIENT_ID: "stand-in",
         WEFT_GITHUB_CLIENT_SECRET: "stand-in",
+        ...app,
+        WEFT_GITHUB_APP_SLUG: "weft-test",
         WEFT_HETZNER_API_URL: hetzner,
         WEFT_VERCEL_API_URL: vercel,
       },

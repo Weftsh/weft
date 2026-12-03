@@ -43,6 +43,16 @@ Feature: The dashboard: signing in and projects
     Then I see the project "blog"
     And the API lists the project "blog"
 
+  Scenario: A member installs Weft's GitHub App from the form, and the form offers its repositories
+    Given octocat is a member of the team
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    And I install Weft's GitHub App on octocat's own repository "notes" from the new project form
+    Then the new project form offers "octocat/notes"
+    And axe finds nothing wrong at desktop and phone widths
+    When I make a project "notes" from "octocat/notes"
+    Then I see the project "notes"
+
   Scenario: A project name that cannot be an address is refused, and says why
     Given octocat is a member of the team
     When I open the dashboard

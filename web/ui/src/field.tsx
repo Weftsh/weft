@@ -24,6 +24,8 @@ export interface TextFieldProps {
   spellCheck?: boolean;
   inputMode?: "text" | "numeric";
   pattern?: string;
+  /** The id of a `<datalist>` whose options the browser offers as the person types. */
+  list?: string;
   /** What the browser says when `pattern` or `required` is not met, in this field's words. */
   hint?: string;
   secret?: boolean;

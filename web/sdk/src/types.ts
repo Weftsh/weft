@@ -202,6 +202,12 @@ export interface ImportReport {
   readonly not_carried_over: readonly string[];
 }
 
+/** `GitHubRepositories`: what Weft's GitHub App reads for the team, and where to install it on more. */
+export interface GitHubRepositories {
+  readonly install_url: string;
+  readonly repositories: readonly { readonly repo: string; readonly private: boolean }[];
+}
+
 interface Known {
   "projects.list": readonly Project[];
   "projects.get": Project;
@@ -246,6 +252,7 @@ interface Known {
   "bypass.create": BypassMade;
   "bypass.revoke": { readonly id: string; readonly revoked: boolean };
   "import.vercel": ImportReport;
+  "github.repositories": GitHubRepositories;
 }
 
 /** What each operation answers. */

@@ -7,6 +7,7 @@ import { call } from "@weft/sdk";
 import { Button, Card, Notice, TextField } from "@weft/ui";
 import { useState, type FormEvent, type ReactNode } from "react";
 
+import { RepositoryField } from "./repository-field.tsx";
 import { asApiError } from "./use-operation.ts";
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
@@ -49,14 +50,7 @@ export function NewProject({ onMade, other }: { onMade: () => void; other?: Reac
           description="Lowercase letters, digits and single hyphens: it is part of every address the project gets."
           hint="Give the project a name."
         />
-        <TextField
-          name="repo"
-          label="GitHub repository"
-          required
-          autoComplete="off"
-          placeholder="owner/name"
-          hint="Say which repository to build, as owner/name."
-        />
+        <RepositoryField />
         <TextField
           name="root_directory"
           label="Root directory"
