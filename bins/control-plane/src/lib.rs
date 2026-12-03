@@ -15,6 +15,6 @@ mod shell;
 pub mod state;
 mod stores;
 
-pub use config::Config;
+pub use config::{CloudApis, Config};
 pub use http::router;
 pub use state::{AppState, InMemory, PRODUCTION_BRANCH, Postgres, Stores};

@@ -2,6 +2,8 @@
 
 use std::net::SocketAddr;
 
+pub use crate::cloud::CloudApis;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub listen: SocketAddr,
@@ -48,6 +50,9 @@ pub struct Config {
     /// The dashboard's built files (`WEFT_DASHBOARD_DIR`, decision 0042), served at every path the API does
     /// not answer; without it, `/` says how to turn the dashboard on.
     pub dashboard_dir: Option<std::path::PathBuf>,
+    /// Where each cloud provider's API is: its own, unless `WEFT_DIGITALOCEAN_API_URL`, `WEFT_HETZNER_API_URL`
+    /// or `WEFT_VULTR_API_URL` names another (a proxy, or a stand-in for the browser tests and docs/e2e.md).
+    pub cloud_apis: CloudApis,
 }
 
 /// A PostHog project: where, and its key (public by design: it can send events, not read them).
@@ -99,6 +104,24 @@ pub enum ConfigError {
     BadFreezeAfter(String),
     #[error("{0} must be an http:// or https:// URL, such as https://github.example.com")]
     BadGitHubUrl(&'static str),
+    #[error("{0} must be an http:// or https:// URL, such as https://api.hetzner.cloud")]
+    BadCloudUrl(&'static str),
+}
+
+/// `WEFT_<PROVIDER>_API_URL`, each when set.
+fn cloud_apis(get: &impl Fn(&str) -> Option<String>) -> Result<CloudApis, ConfigError> {
+    let url = |name: &'static str| match get(name).filter(|u| !u.is_empty()) {
+        None => Ok(None),
+        Some(u) if u.starts_with("http://") || u.starts_with("https://") => {
+            Ok(Some(u.trim_end_matches('/').to_owned()))
+        }
+        Some(_) => Err(ConfigError::BadCloudUrl(name)),
+    };
+    Ok(CloudApis {
+        digitalocean: url("WEFT_DIGITALOCEAN_API_URL")?,
+        hetzner: url("WEFT_HETZNER_API_URL")?,
+        vultr: url("WEFT_VULTR_API_URL")?,
+    })
 }
 
 /// Which GitHub people sign in with and pull requests are on: github.com, or a GitHub Enterprise Server
@@ -157,8 +180,8 @@ impl Config {
     /// Reads `WEFT_LISTEN`, `WEFT_PLATFORM_DOMAIN`, `WEFT_PREVIEWS_DOMAIN`, `WEFT_TOKEN`, `WEFT_AGENT_TOKEN`,
     /// `WEFT_DATABASE_URL`, `WEFT_SECRET_KEY`, `WEFT_GITHUB_WEBHOOK_SECRET`, `WEFT_PUBLIC_URL`,
     /// `WEFT_GITHUB_CLIENT_ID`, `WEFT_GITHUB_CLIENT_SECRET`, `WEFT_RELEASES_URL`, `WEFT_RELEASE_VERSION`,
-    /// `WEFT_FREEZE_PREVIEWS_AFTER`, `WEFT_DASHBOARD_DIR`, `WEFT_GITHUB_URL` and `WEFT_GITHUB_API_URL` through
-    /// `get`.
+    /// `WEFT_FREEZE_PREVIEWS_AFTER`, `WEFT_DASHBOARD_DIR`, `WEFT_GITHUB_URL`, `WEFT_GITHUB_API_URL` and each
+    /// `WEFT_<PROVIDER>_API_URL` through `get`.
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let listen_text = get("WEFT_LISTEN").unwrap_or_else(|| Self::DEFAULT_LISTEN.to_owned());
         let listen = listen_text.parse().map_err(|_| ConfigError::BadListen(listen_text))?;
@@ -222,6 +245,7 @@ impl Config {
             github_token: get("WEFT_GITHUB_TOKEN").filter(|token| !token.is_empty()),
             github_urls: GitHubUrls::from_env(&get)?,
             dashboard_dir: get("WEFT_DASHBOARD_DIR").filter(|dir| !dir.is_empty()).map(Into::into),
+            cloud_apis: cloud_apis(&get)?,
             posthog: get("WEFT_POSTHOG_KEY").filter(|key| !key.is_empty()).map(|key| PostHogSettings {
                 host: get("WEFT_POSTHOG_HOST").unwrap_or_else(|| "https://us.i.posthog.com".to_owned()),
                 key,
@@ -304,6 +328,19 @@ mod tests {
         );
         let bad = [("WEFT_TOKEN", token.as_str()), ("WEFT_GITHUB_API_URL", "github.acme.example")];
         assert_eq!(Config::from_env(env(&bad)), Err(ConfigError::BadGitHubUrl("WEFT_GITHUB_API_URL")));
+    }
+
+    #[test]
+    fn creates_servers_through_each_providers_own_api_unless_told_of_another() {
+        let token = "t".repeat(32);
+        let config = Config::from_env(env(&[("WEFT_TOKEN", &token)])).unwrap();
+        assert_eq!(config.cloud_apis, CloudApis::default());
+        let stand_in = [("WEFT_TOKEN", token.as_str()), ("WEFT_HETZNER_API_URL", "http://127.0.0.1:4702/")];
+        let apis = Config::from_env(env(&stand_in)).unwrap().cloud_apis;
+        assert_eq!(apis.hetzner.as_deref(), Some("http://127.0.0.1:4702"));
+        assert_eq!((apis.digitalocean, apis.vultr), (None, None));
+        let bad = [("WEFT_TOKEN", token.as_str()), ("WEFT_VULTR_API_URL", "api.vultr.com")];
+        assert_eq!(Config::from_env(env(&bad)), Err(ConfigError::BadCloudUrl("WEFT_VULTR_API_URL")));
     }
 
     #[test]

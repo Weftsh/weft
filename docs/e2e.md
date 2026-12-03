@@ -45,6 +45,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 16 | A server's own key: the agent it installs builds and serves as that server, and no other; a changed key is refused; keys outlive a restart | 2026-12-02 | Pass (decision 0041) |
 | 17 | Two teams on one control plane: each sees and changes only its own projects, tokens, members, servers, cloud accounts and activity log, and its apps go only to its own servers; a name one has is taken for the other; a push deploys both teams' projects of its repository | 2026-12-02 | Pass (decision 0041) |
 | 18 | The dashboard: sign in with GitHub, see and make projects (the CLI sees them too), a taken name refused in words; a project's page: deploy, watch the real agent build it, roll back, promote, a branch that does not exist fails in words; sign out; someone on no team told how to join; variables: set one for production only from the browser, the app gets it on the next deploy, the page and the CLI never show its value, removed after typing its name; domains: one added from the browser is served by the router, and refused once removed; logs: a request's line arrives while the page is open, Pause holds it back, Resume catches up; a browser's agent (WebMCP) sets a variable in one call without seeing its value, and is told to ask a person when it tries to remove one | 2026-12-03 | Pass, after six fixes (an icon, fields misaligned, times read as seconds, "set now", backticks shown as written, a button 2 px off its input) |
+| 19 | A cloud account, through a Hetzner stand-in: a refused token, connect, dry-run, servers made up to the limit and no further, disconnecting refused while they run, destroyed, disconnected | 2026-12-03 | Pass |
 
 ### 1. A static site
 
@@ -330,6 +331,29 @@ changes newest first, each as the operation and the path it named. At 390 px the
 Team link; it now shows from the small breakpoint up. Nothing scrolls sideways at 320 or 390 px. Last run 3
 December 2026.
 
+### 19. A cloud account, through a Hetzner stand-in
+
+`tools/e2e/up.sh` starts `tools/e2e/cloud.mjs` on :4702, which answers the three calls Weft makes to Hetzner's API
+(create, list by label, delete) in memory, and points the control plane at it with `WEFT_HETZNER_API_URL`. The
+servers it makes never boot, so they stay provisioning; everything up to that is Weft's own code.
+
+```sh
+umask 077; [ -f $E/hcloud-token ] || openssl rand -hex 16 > $E/hcloud-token
+HCLOUD_TOKEN=bad-token $W clouds connect hetzner --region fsn1 --max-servers 2   # 3: the provider refused the token
+HCLOUD_TOKEN=$(cat $E/hcloud-token) $W clouds connect hetzner --region fsn1 --max-servers 2
+$W clouds scaling hetzner dry-run
+$W servers create hetzner && $W servers create hetzner    # srv_… in hetzner fsn1 at 203.0.113.1, then .2
+$W servers create hetzner                                 # 6: at its limit of 2
+$W clouds disconnect hetzner                              # 6: destroy them first
+$W servers destroy <id>                                   # each; once more: 5, no such server
+$W clouds disconnect hetzner                              # its token is forgotten
+```
+
+The refused token said "the provider refused the token: unable to authenticate" (Hetzner's words, passed on);
+`servers list` showed each new server as provisioning at `hetzner fsn1`; `clouds list` named both under hetzner
+with scaling `dry-run`; the activity log listed connect, scaling and both creates as the operator's. Last run 3
+December 2026.
+
 ## Not run here, and why
 
 The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against
@@ -337,7 +361,8 @@ stand-ins and wait for a run on a real machine:
 
 - Signing in with GitHub, and preview sign-in through it: needs a GitHub OAuth app.
 - Pull request comments on GitHub itself: needs a token and a repository to comment on.
-- Autoscaling, and servers made in a cloud: needs a DigitalOcean, Hetzner or Vultr account.
+- Servers made in a real cloud booting and calling in, and the autoscaler acting on them: needs a DigitalOcean,
+  Hetzner or Vultr account. Weft's side of the calls runs against a stand-in (flow 19).
 - Importing from Vercel: needs a Vercel token.
 - Certificates over ACME: needs an ACME server the sandbox may reach.
 - The install over SSH to the end: needs a server with systemd.

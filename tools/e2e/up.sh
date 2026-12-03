@@ -1,5 +1,5 @@
 #!/bin/bash
-# The whole stack on one machine, as real processes: Postgres, a GitHub stand-in, control plane, agent (srv_a),
+# The whole stack on one machine, as real processes: Postgres, GitHub and Hetzner stand-ins, control plane, agent (srv_a),
 # router; and the dashboard when it has been built (pnpm --dir web/dashboard build).
 # Tokens are made here and kept in files only this user can read; nothing secret goes on a command line.
 set -u
@@ -8,7 +8,8 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BIN=$ROOT/target/debug
 PG=/tmp/weft-e2e-pg
 cd $E
-pkill -f "$BIN/weft-" 2>/dev/null; pkill -f "$ROOT/tools/e2e/github.mjs" 2>/dev/null; sleep 0.5
+pkill -f "$BIN/weft-" 2>/dev/null; pkill -f "$ROOT/tools/e2e/github.mjs" 2>/dev/null
+pkill -f "$ROOT/tools/e2e/cloud.mjs" 2>/dev/null; sleep 0.5
 umask 077
 [ -f token ] || openssl rand -hex 32 > token
 [ -f agent-token ] || openssl rand -hex 32 > agent-token
@@ -28,6 +29,9 @@ export WEFT_DATABASE_URL=postgres://weft@127.0.0.1:55432/postgres WEFT_LISTEN=12
 nohup node $ROOT/tools/e2e/github.mjs 4701 > github.log 2>&1 &
 export WEFT_GITHUB_URL=http://127.0.0.1:4701 WEFT_GITHUB_API_URL=http://127.0.0.1:4701 \
   WEFT_GITHUB_CLIENT_ID=stand-in WEFT_GITHUB_CLIENT_SECRET=stand-in
+# Servers made in Hetzner go to its stand-in (tools/e2e/cloud.mjs): they never boot, so they stay provisioning.
+nohup node $ROOT/tools/e2e/cloud.mjs 4702 > cloud.log 2>&1 &
+export WEFT_HETZNER_API_URL=http://127.0.0.1:4702
 [ -d $ROOT/web/dashboard/out ] && export WEFT_DASHBOARD_DIR=$ROOT/web/dashboard/out
 nohup $BIN/weft-control-plane > cp.log 2>&1 &
 for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz && break; sleep 0.2; done
@@ -36,4 +40,4 @@ WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_a WEFT_DATA_DIR=$E/d
   WEFT_MEMORY_MB=2048 WEFT_ROUTER_URL=http://127.0.0.1:8080 nohup $BIN/weft-agent > agent-a.log 2>&1 &
 WEFT_DATA_DIR=$E/data-a WEFT_ROUTER_LISTEN=127.0.0.1:8080 nohup $BIN/weft-router > router-a.log 2>&1 &
 sleep 1
-echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080"
+echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080, GitHub :4701, Hetzner :4702"

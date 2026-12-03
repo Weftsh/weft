@@ -118,7 +118,7 @@ impl<S: Stores> AppState<S> {
             clouds: Arc::new(clouds),
             activity: Arc::new(activity),
             idempotency: Arc::new(idempotency),
-            providers: crate::cloud::real(),
+            providers: crate::cloud::providers(&config.cloud_apis),
             tokens: Arc::new(RandomTokens),
             sealer: Arc::new(sealer),
             github_webhook: None,

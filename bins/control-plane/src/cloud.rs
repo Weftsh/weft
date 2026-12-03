@@ -94,11 +94,24 @@ impl ComputeProvider for Cloud {
     }
 }
 
-/// The real providers, one per kind.
-pub(crate) fn real() -> Vec<(CloudKind, Cloud)> {
+/// Where each provider's API is, when not the provider's own: a proxy, or a stand-in in tests. Only the operator
+/// sets these (in the control plane's environment), since every call carries a customer's token.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CloudApis {
+    pub digitalocean: Option<String>,
+    pub hetzner: Option<String>,
+    pub vultr: Option<String>,
+}
+
+/// The real providers, one per kind, each at its own API or the one `apis` names.
+pub(crate) fn providers(apis: &CloudApis) -> Vec<(CloudKind, Cloud)> {
+    use weft_adapter_cloud::{DigitalOcean, Hetzner, Vultr};
+    let digitalocean = apis.digitalocean.as_deref().map_or_else(DigitalOcean::default, DigitalOcean::at);
+    let hetzner = apis.hetzner.as_deref().map_or_else(Hetzner::default, Hetzner::at);
+    let vultr = apis.vultr.as_deref().map_or_else(Vultr::default, Vultr::at);
     vec![
-        (CloudKind::DigitalOcean, Cloud::new(weft_adapter_cloud::DigitalOcean::default())),
-        (CloudKind::Hetzner, Cloud::new(weft_adapter_cloud::Hetzner::default())),
-        (CloudKind::Vultr, Cloud::new(weft_adapter_cloud::Vultr::default())),
+        (CloudKind::DigitalOcean, Cloud::new(digitalocean)),
+        (CloudKind::Hetzner, Cloud::new(hetzner)),
+        (CloudKind::Vultr, Cloud::new(vultr)),
     ]
 }

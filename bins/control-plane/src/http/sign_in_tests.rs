@@ -33,6 +33,7 @@ fn state() -> AppState<InMemory> {
         posthog: None,
         github_token: None,
         dashboard_dir: None,
+        cloud_apis: crate::config::CloudApis::default(),
         github_urls: crate::config::GitHubUrls::github_com(),
     };
     let stores = (
