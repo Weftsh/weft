@@ -29,6 +29,8 @@ pub(crate) mod build_logs;
 mod freezing;
 #[path = "limits.rs"]
 mod limits;
+#[path = "minutes.rs"]
+mod minutes;
 #[path = "remembered.rs"]
 mod remembered;
 #[path = "replicas.rs"]
@@ -82,6 +84,8 @@ pub(crate) struct Apps {
     held: Held,
     /// The builds whose logs are being sent.
     pub(crate) build_logs: build_logs::BuildLogs,
+    /// What each app did by the minute, and what of it was sent (decision 0054).
+    minutes: Mutex<minutes::Ledger>,
 }
 
 /// Lines the agent writes into a project's logs, from any thread.
@@ -114,6 +118,7 @@ impl Apps {
             crashes: Mutex::default(),
             notes: Notes::default(),
             build_logs: build_logs::BuildLogs::default(),
+            minutes: Mutex::default(),
         }
     }
 

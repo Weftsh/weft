@@ -31,8 +31,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if self.path.startswith("/slow"):
             time.sleep(2)
+        status = int(self.path.split("/")[2]) if self.path.startswith("/status/") else 200
         body = ("{greeting} at " + self.path).encode()
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", "text/plain")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

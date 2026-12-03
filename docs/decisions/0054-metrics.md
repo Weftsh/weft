@@ -27,7 +27,9 @@ does the control plane keep?
   `USER_HZ` ticks of 10 ms). A runtime that cannot tell says nothing: containers made by an agent that is not
   root have no cgroup to read.
 - **The agent sends a minute each time it changes**, on its turn (at least every 20 seconds), so the minute in
-  progress is seen as it goes; the control plane keeps one row per app, server and minute, the last sent.
+  progress is seen as it goes; the control plane keeps one row per app, server and minute, the last sent. Without
+  a fresh report from the router (decision 0035) it sends nothing, since a minute's requests are not known, and
+  keeps what the apps used for when they are; a minute the control plane did not take is sent again next turn.
 - **Read with `metrics.get`** (`weft metrics <project>`, the MCP tool `get_metrics`): the project's minutes, its
   deployments' summed, or one deployment's (`--deployment`), the last hour unless asked for more, oldest first.
   Counts, bytes, CPU and memory add up across deployments and servers; a minute's p50 and p95 are the highest of

@@ -3,8 +3,8 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use weft_contracts::{
-    AgentHello, AgentLogLine, AgentStorage, ApiError, Claimed, ErrorCode, LogBatch, MissingBuild, Report,
-    RoutingTable,
+    AgentHello, AgentLogLine, AgentMinute, AgentStorage, ApiError, Claimed, ErrorCode, LogBatch, MetricBatch,
+    MissingBuild, Report, RoutingTable,
 };
 
 pub(crate) struct Client {
@@ -104,6 +104,15 @@ impl Client {
         for chunk in lines.chunks(1_000) {
             let batch = LogBatch { server: self.server.clone(), lines: chunk.to_vec() };
             let _: serde_json::Value = self.post("/v1/agent/logs", &batch)?;
+        }
+        Ok(())
+    }
+
+    /// Sends each app's minutes, at most a thousand a call (what the control plane takes at once).
+    pub(crate) fn metrics(&self, minutes: &[AgentMinute]) -> Result<(), ApiError> {
+        for chunk in minutes.chunks(1_000) {
+            let batch = MetricBatch { server: self.server.clone(), minutes: chunk.to_vec() };
+            let _: serde_json::Value = self.post("/v1/agent/metrics", &batch)?;
         }
         Ok(())
     }

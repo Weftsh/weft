@@ -251,7 +251,21 @@ impl Agent {
         }
         fetched?;
         self.ship_logs();
+        self.ship_metrics();
         Ok(())
+    }
+
+    /// Sends each app's minutes that changed since the last turn (decision 0054). What the control plane does
+    /// not take is sent again next turn, while the router still reports it.
+    fn ship_metrics(&self) {
+        let minutes = self.apps.minutes_to_send(self.apps.read_load().as_ref());
+        if minutes.is_empty() {
+            return;
+        }
+        match self.client.metrics(&minutes) {
+            Ok(()) => self.apps.minutes_sent(&minutes),
+            Err(error) => eprintln!("metrics not sent, trying again next turn: {}", error.message),
+        }
     }
 
     /// Sends what the apps printed since the last turn. If the control plane does not take it, it is sent

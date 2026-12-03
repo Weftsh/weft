@@ -35,7 +35,7 @@ async fn send_slow_requests(world: &mut Weft, count: u32, host: &str) {
     }
 }
 
-async fn take_a_turn(world: &mut Weft) {
+pub(crate) async fn take_a_turn(world: &mut Weft) {
     let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
     tokio::task::spawn_blocking(move || agent.run_once()).await.unwrap().unwrap();
 }

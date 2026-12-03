@@ -301,7 +301,8 @@ impl RouterState {
             let mut upstreams = self.upstreams.lock().unwrap_or_else(PoisonError::into_inner);
             let generation = upstreams.current(&self.data_dir.join("upstreams.json")).generation;
             let mut report = self.load.report(generation, at_ms, routed);
-            report.minutes = self.meter.report(at_ms);
+            // By the clock that put each answer in its minute.
+            report.minutes = self.meter.report(self.clock.now().as_millis());
             report
         };
         crate::load::write(&self.data_dir, &report)
