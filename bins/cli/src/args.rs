@@ -139,9 +139,18 @@ pub enum Command {
     Clouds(CloudsCommand),
     /// What the platform did on its own, or would have done, and why: every autoscaling action
     Activity,
+    /// Weft's GitHub App: the repositories it reads for the team, private ones included
+    #[command(subcommand)]
+    Github(GithubCommand),
     /// Move a project here from another host
     #[command(subcommand)]
     Import(ImportCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum GithubCommand {
+    /// List the repositories Weft's GitHub App reads for the team, and where to install it on more
+    Repos,
 }
 
 #[derive(Debug, Subcommand)]

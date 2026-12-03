@@ -5,7 +5,7 @@ use weft_adapter_fakes::{
     MemoryAccounts, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs,
     MemoryProjects, MemoryServers,
 };
-use weft_adapter_github::GitHubOAuth;
+use weft_adapter_github::{GitHubAppClient, GitHubOAuth};
 use weft_adapter_postgres::PgStores;
 use weft_adapter_system::{RandomIds, SystemClock};
 use weft_adapter_vercel::VercelApi;
@@ -47,8 +47,10 @@ async fn main() -> anyhow::Result<()> {
             let changes = Changes::shared(stores.0.change_feed())
                 .await
                 .map_err(|e| anyhow::anyhow!("listening for changes on WEFT_DATABASE_URL: {e}"))?;
+            let installations = stores.0.clone();
             let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config)
                 .with_changes(changes);
+            let state = with_weft_app(state, &config, installations)?;
             serve(with_github(state, &config), &config).await
         }
         None => {
@@ -71,9 +73,34 @@ async fn main() -> anyhow::Result<()> {
                 weft_adapter_fakes::MemoryIdempotency::default(),
             );
             let state = AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config);
+            let state = with_weft_app(state, &config, weft_adapter_fakes::MemoryInstallations::default())?;
             serve(with_github(state, &config), &config).await
         }
     }
+}
+
+/// Weft's GitHub App, when it is configured, its key read from its file once (decision 0045).
+fn with_weft_app<S: Stores>(
+    state: AppState<S>,
+    config: &Config,
+    installations: impl weft_ports::InstallationStore + 'static,
+) -> anyhow::Result<AppState<S>> {
+    let Some(app) = &config.weft_app else {
+        eprintln!(
+            "private repositories are off: set WEFT_GITHUB_APP_ID, WEFT_GITHUB_APP_SLUG and WEFT_GITHUB_APP_KEY"
+        );
+        return Ok(state);
+    };
+    let pem = std::fs::read_to_string(&app.key_path)
+        .map_err(|e| anyhow::anyhow!("WEFT_GITHUB_APP_KEY {}: {e}", app.key_path.display()))?;
+    let urls = &config.github_urls;
+    let client = GitHubAppClient::at(&app.id, &app.slug, &pem, &urls.web, &urls.api)
+        .map_err(|e| anyhow::anyhow!("WEFT_GITHUB_APP_KEY {}: {e}", app.key_path.display()))?;
+    eprintln!(
+        "private repositories are cloned through the GitHub App {} (setup URL {}/v1/github/installed)",
+        app.slug, config.public_url
+    );
+    Ok(state.with_github_app(client, installations))
 }
 
 /// GitHub's webhook, sign-in and pull request comments, each when it is configured, and preview grants signed with the key derived

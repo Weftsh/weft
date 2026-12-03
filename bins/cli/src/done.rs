@@ -59,4 +59,5 @@ pub(crate) enum Done {
     CloudServerDestroyed(weft_contracts::CloudServerDestroyed),
     CloudScaling(weft_contracts::CloudView),
     Activity(Vec<weft_contracts::ActivityView>),
+    GitHubRepos(weft_contracts::GitHubRepositories),
 }

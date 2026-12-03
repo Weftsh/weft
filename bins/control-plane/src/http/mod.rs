@@ -16,6 +16,7 @@ mod domains;
 mod env;
 mod failure;
 mod github;
+mod github_app;
 mod import;
 mod logs;
 mod members;
@@ -65,6 +66,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/clouds/{provider}", delete(clouds::disconnect::<S>))
         .route("/v1/clouds/{provider}/scaling", put(clouds::scaling::<S>))
         .route("/v1/activity", get(clouds::activity::<S>))
+        .route("/v1/github/repositories", get(github_app::repositories::<S>))
         .route("/v1/clouds/{provider}/servers", post(clouds::create_server::<S>))
         .route("/v1/me", get(members::whoami::<S>))
         .route("/v1/import/vercel", post(import::vercel::<S>))
@@ -95,6 +97,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
     let pages = Router::new()
         .route("/v1/auth/github", get(sign_in::start::<S>))
         .route("/v1/auth/github/callback", get(sign_in::callback::<S>))
+        .route(github_app::INSTALLED, get(github_app::installed::<S>))
         .route(sign_in::SIGNED_IN, get(sign_in::signed_in::<S>))
         .route("/v1/auth/sign-out", post(sign_in::sign_out::<S>))
         .route("/v1/auth/cli", get(cli_login::confirm::<S>).post(cli_login::grant::<S>))

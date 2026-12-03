@@ -160,6 +160,14 @@ Destroy a server Weft created in a cloud account.
 | --- | --- | --- |
 | `id` | required | The server's id, from `weft servers list` |
 
+## `weft github repos`
+
+The repositories Weft's GitHub App reads for the team, private ones included, and the link to install it on more.
+
+- HTTP: `GET /v1/github/repositories`
+- MCP tool: `list_github_repositories`
+- Token: a person's or the operator's; never an agent token
+
 ## `weft projects create`
 
 Create a project that deploys a GitHub repository.

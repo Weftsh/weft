@@ -111,6 +111,15 @@ plane `WEFT_GITHUB_TOKEN` (a fine-grained token with "Pull requests: write" on t
 pull request gets one comment with its preview's link and how its build stands, edited as builds finish
 (decision 0032).
 
+Private repositories are read through Weft's GitHub App (decision 0045). Register a GitHub App with "Contents:
+read" and "Metadata: read", the push, pull request and installation events sent to the same webhook URL with the
+same secret, and its Setup URL at `<WEFT_PUBLIC_URL>/v1/github/installed` ("Redirect on update" on). Give the
+control plane `WEFT_GITHUB_APP_ID`, `WEFT_GITHUB_APP_SLUG` (the name in its address) and `WEFT_GITHUB_APP_KEY` (the
+path of its private key's PEM file), with GitHub sign-in set up as below. Someone who installs it on their own
+account, or on an organisation they are an admin of, comes back through sign-in, and the installation becomes
+their team's alone: `weft github repos` lists what it covers. Each build then clones with a token GitHub gives for
+that one repository, read-only, for an hour, and a push the App delivers deploys only that team's projects.
+
 Configuration and secrets are environment variables, set for production, previews or both, kept encrypted,
 and given to builds and apps from the next deploy (decision 0006):
 

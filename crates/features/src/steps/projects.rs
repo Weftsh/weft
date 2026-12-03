@@ -26,7 +26,7 @@ async fn the_control_plane_is_open_to_sign_up(world: &mut Weft) {
     start_control_plane(world, true, true).await;
 }
 
-async fn start_control_plane(world: &mut Weft, sign_in: bool, open_sign_up: bool) {
+pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_sign_up: bool) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let config = Config {
@@ -40,6 +40,7 @@ async fn start_control_plane(world: &mut Weft, sign_in: bool, open_sign_up: bool
         github_webhook_secret: Some(WEBHOOK_SECRET.to_owned()),
         public_url: format!("http://{address}"),
         github_app: None,
+        weft_app: None,
         releases_url: "https://releases.weft.test".to_owned(),
         release_version: "0.1.0".to_owned(),
         freeze_previews_after: Some(900),
@@ -93,6 +94,12 @@ async fn start_control_plane(world: &mut Weft, sign_in: bool, open_sign_up: bool
         let github = std::sync::Arc::new(weft_adapter_fakes::FakeGitHub::default());
         world.github = Some(std::sync::Arc::clone(&github));
         state = state.with_github(github);
+    }
+    if let Some(app) = &world.github_app {
+        state = state.with_github_app(
+            std::sync::Arc::clone(&app.github),
+            weft_adapter_fakes::MemoryInstallations::default(),
+        );
     }
     let app = router(state.clone());
     tokio::spawn(async move { axum::serve(listener, app).await });

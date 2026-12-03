@@ -47,8 +47,27 @@ fn access_and_clouds(done: &Done) -> String {
         Done::CloudServerDestroyed(gone) => format!("Destroyed {} in {}.", gone.id, gone.provider),
         Done::CloudScaling(view) => crate::clouds::scaling(view),
         Done::Activity(entries) => crate::clouds::activity(entries, crate::now_millis()),
+        Done::GitHubRepos(listed) => github_repos(listed),
         _ => String::new(),
     }
+}
+
+/// What Weft's GitHub App reads for the team: each repository, the private ones marked, then where to add more.
+fn github_repos(listed: &weft_contracts::GitHubRepositories) -> String {
+    if listed.repositories.is_empty() {
+        return format!(
+            "Weft's GitHub App reads none of the team's repositories yet: install it, on the repositories you choose, \
+             at\n  {}",
+            listed.install_url
+        );
+    }
+    let width = listed.repositories.iter().map(|r| r.repo.len()).max().unwrap_or(0);
+    let lines: Vec<String> = listed
+        .repositories
+        .iter()
+        .map(|r| format!("{:<width$}  {}", r.repo, if r.private { "private" } else { "public" }))
+        .collect();
+    format!("{}\n\nInstall it on more at {}", lines.join("\n"), listed.install_url)
 }
 
 /// A project's custom domains, and its bypass tokens.
@@ -137,7 +156,8 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::CloudServerCreated(_)
         | Done::CloudServerDestroyed(_)
         | Done::CloudScaling(_)
-        | Done::Activity(_) => access_and_clouds(done),
+        | Done::Activity(_)
+        | Done::GitHubRepos(_) => access_and_clouds(done),
         Done::EnvList(project, list) if list.variables.is_empty() => {
             format!("{project} has no variables yet. Set one with `weft env set {project} <NAME> <value>`.")
         }
@@ -201,6 +221,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::CloudServerCreated(server) => serde_json::to_string_pretty(server),
         Done::CloudServerDestroyed(gone) => serde_json::to_string_pretty(gone),
         Done::Activity(entries) => serde_json::to_string_pretty(entries),
+        Done::GitHubRepos(listed) => serde_json::to_string_pretty(listed),
         Done::MemberRemoved(removed) => serde_json::to_string_pretty(removed),
         Done::EnvList(_, list) => serde_json::to_string_pretty(list),
         Done::EnvChanged(_, changed) => serde_json::to_string_pretty(changed),

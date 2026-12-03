@@ -1,0 +1,86 @@
+//! Weft's GitHub App, as a team uses it (decision 0045): linking an installation to the team of the person who
+//! installed it, listing what the team's installations cover, and the token a build of a private repository is
+//! cloned with.
+
+use weft_domain::{GitHubUser, Installation, LinkRefused, RepoRef, RepoToken, TeamId, may_link};
+use weft_ports::{GitHubApp, GitHubError, InstallationStore, InstallationStoreError, InstalledRepo, Linked};
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AppError {
+    #[error("{0}")]
+    Refused(LinkRefused),
+    #[error("GitHub could not say: {0}")]
+    GitHub(#[from] GitHubError),
+    #[error(transparent)]
+    Store(#[from] InstallationStoreError),
+}
+
+/// What a team's installations cover, with where to install the App on more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppRepositories {
+    pub install_url: String,
+    /// Every repository, by full name, once.
+    pub repositories: Vec<InstalledRepo>,
+}
+
+#[derive(Debug)]
+pub struct GitHubApps<'a, A, I> {
+    pub app: &'a A,
+    pub installations: &'a I,
+}
+
+impl<A: GitHubApp, I: InstallationStore> GitHubApps<'_, A, I> {
+    /// Links installation `id` to `team`, the team of `user`, who signed in with GitHub just now: only if it is
+    /// on their own account or an organisation they are an admin of, and no other team holds it.
+    pub async fn link(&self, user: &GitHubUser, team: &TeamId, id: u64) -> Result<Linked, AppError> {
+        let account = self.app.account(id).await?;
+        may_link(user, &account).map_err(AppError::Refused)?;
+        let installation =
+            Installation { id, account: account.login.clone(), kind: account.kind, team: team.clone() };
+        match self.installations.link(&installation).await? {
+            Linked::ToAnotherTeam(_) => {
+                Err(AppError::Refused(LinkRefused::TakenByAnotherTeam { account: account.login }))
+            }
+            linked => Ok(linked),
+        }
+    }
+
+    /// The repositories `team`'s installations cover. An installation GitHub no longer knows is left out.
+    pub async fn repositories(&self, team: &TeamId) -> Result<AppRepositories, AppError> {
+        let mut repositories = Vec::new();
+        for installation in self.installations.of_team(team).await? {
+            match self.app.repositories(installation.id).await {
+                Ok(covered) => repositories.extend(covered),
+                // Uninstalled on GitHub while its webhook was missed: it covers nothing.
+                Err(GitHubError::Refused(_)) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        repositories.sort_by_key(|r| r.repo.to_string().to_ascii_lowercase());
+        repositories.dedup_by_key(|r| r.repo.to_string().to_ascii_lowercase());
+        Ok(AppRepositories { install_url: self.app.install_url(), repositories })
+    }
+
+    /// The token a build of `repo` for `team` is cloned with: from the team's own installation on the
+    /// repository's account, for that repository alone. `Ok(None)` when the team has no such installation, and
+    /// `Err` with why when GitHub would not give one: either way the build clones as anyone would.
+    pub async fn token_for(&self, team: &TeamId, repo: &RepoRef) -> Result<Option<RepoToken>, AppError> {
+        let installations = self.installations.of_team(team).await?;
+        let Some(installation) = installations.iter().find(|i| i.owns(repo)) else { return Ok(None) };
+        Ok(Some(self.app.repo_token(installation.id, repo).await?))
+    }
+
+    /// The team whose installation `id` is, if one linked it.
+    pub async fn team_of(&self, id: u64) -> Result<Option<TeamId>, AppError> {
+        Ok(self.installations.get(id).await?.map(|i| i.team))
+    }
+
+    /// Forgets installation `id`, uninstalled on GitHub; says whether a team had it.
+    pub async fn uninstalled(&self, id: u64) -> Result<bool, AppError> {
+        Ok(self.installations.unlink(id).await?)
+    }
+}
+
+#[cfg(test)]
+#[path = "github_app_tests.rs"]
+mod tests;

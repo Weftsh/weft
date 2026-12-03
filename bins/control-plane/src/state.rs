@@ -51,6 +51,8 @@ pub struct AppState<S: Stores> {
     pub github_webhook: Option<Arc<dyn MessageAuth>>,
     /// Signs people in with GitHub; `None` turns sign-in off.
     pub github: Option<Arc<dyn SignInWithGitHub>>,
+    /// Weft's GitHub App (decision 0045); `None` clones every repository as anyone would.
+    pub(crate) weft_app: Option<crate::github_app::WeftApp>,
     /// Signs the grants that open previews; routers get its public key (decision 0014).
     pub signer: Arc<dyn Signer>,
     /// Comments each pull request's preview link (decision 0032); `None` comments nothing.
@@ -127,6 +129,7 @@ impl<S: Stores> AppState<S> {
             sealer: Arc::new(sealer),
             github_webhook: None,
             github: None,
+            weft_app: None,
             signer: Arc::new(Ed25519Signer::ephemeral()),
             importer: None,
             pull_requests: None,
@@ -345,6 +348,7 @@ impl<S: Stores> Clone for AppState<S> {
             sealer: Arc::clone(&self.sealer),
             github_webhook: self.github_webhook.clone(),
             github: self.github.clone(),
+            weft_app: self.weft_app.clone(),
             signer: Arc::clone(&self.signer),
             importer: self.importer.clone(),
             pull_requests: self.pull_requests.clone(),

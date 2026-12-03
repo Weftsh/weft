@@ -2,7 +2,9 @@
 //! the MCP server a tool for each. Adding one here is how a new action starts.
 
 use crate::operations::{Guard, Input, Method, Operation};
-use crate::{catalog_access, catalog_clouds, catalog_members, catalog_servers, catalog_tokens};
+use crate::{
+    catalog_access, catalog_clouds, catalog_github, catalog_members, catalog_servers, catalog_tokens,
+};
 
 const ENV_KEY: Input = Input {
     name: "key",
@@ -42,6 +44,7 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_clouds::LABEL_SERVER,
     catalog_clouds::CREATE_SERVER,
     catalog_clouds::DESTROY_SERVER,
+    catalog_github::REPOSITORIES,
     Operation {
         id: "projects.create",
         guard: Guard::Team,

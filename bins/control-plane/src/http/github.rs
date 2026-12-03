@@ -1,5 +1,7 @@
 //! GitHub's webhook (`weft_contracts::WEBHOOK_ROUTES`): a push deploys the pushed branch at its commit, and a
-//! pull request gets a comment saying where its preview is (decision 0032).
+//! pull request gets a comment saying where its preview is (decision 0032). A delivery from an installation of
+//! Weft's GitHub App reaches only the projects of the team that linked it, and one saying the App was
+//! uninstalled unlinks it (decision 0045); a repository's own webhook reaches every project on the repository.
 //!
 //! The delivery's only credential is its signature: `X-Hub-Signature-256` is HMAC-SHA256 of the exact body
 //! under the webhook secret, checked in constant time before the body is even parsed.
@@ -23,11 +25,39 @@ struct Push {
     #[serde(default)]
     deleted: bool,
     repository: Repository,
+    #[serde(default)]
+    installation: Option<InstallationRef>,
 }
 
 #[derive(Debug, Deserialize)]
 struct Repository {
     full_name: String,
+}
+
+/// The installation of Weft's GitHub App a delivery came from.
+#[derive(Debug, Deserialize)]
+struct InstallationRef {
+    id: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct InstallationEvent {
+    action: String,
+    installation: InstallationRef,
+}
+
+/// The projects on `repo` a delivery reaches: every one for a repository's own webhook, only the linking team's
+/// for one from an installation of the App, and none for an installation no team linked.
+async fn reached<S: Stores>(
+    state: &AppState<S>,
+    repo: &str,
+    installation: Option<&InstallationRef>,
+) -> Result<Vec<weft_domain::Project>, Failure> {
+    let projects = state.projects().of_repo(repo).await?;
+    Ok(match super::github_app::team_of_delivery(state, installation.map(|i| i.id)).await? {
+        None => projects,
+        Some(team) => projects.into_iter().filter(|p| team.as_ref() == Some(&p.team)).collect(),
+    })
 }
 
 pub(super) async fn deliver<S: Stores>(
@@ -56,6 +86,7 @@ pub(super) async fn deliver<S: Stores>(
         Some("ping") => Ok((StatusCode::OK, Json(json!({ "pong": true })))),
         Some("push") => push(&state, &body).await,
         Some("pull_request") => pull_request(&state, &body).await,
+        Some("installation") => installation(&state, &body).await,
         other => Ok((StatusCode::ACCEPTED, Json(json!({ "ignored": other.unwrap_or("an unnamed event") })))),
     }
 }
@@ -68,7 +99,7 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
         return Ok((StatusCode::ACCEPTED, Json(json!({ "deployments": [], "ignored": push.reference }))));
     };
     let mut started = Vec::new();
-    for project in state.projects().of_repo(&push.repository.full_name).await? {
+    for project in reached(state, &push.repository.full_name, push.installation.as_ref()).await? {
         if let Some((revision, _)) = state.builds().deploy_push(&project, branch, &push.after).await? {
             // Its build is queued: the team's held claims look again (decision 0043).
             state.changes.announce(Some(&project.team)).await;
@@ -85,6 +116,8 @@ struct PullRequestEvent {
     action: String,
     pull_request: PullRequestHead,
     repository: Repository,
+    #[serde(default)]
+    installation: Option<InstallationRef>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -117,11 +150,26 @@ async fn pull_request<S: Stores>(
     }
     let branch = &event.pull_request.head.branch;
     let mut told = Vec::new();
-    for project in state.projects().of_repo(repo).await? {
+    for project in reached(state, repo, event.installation.as_ref()).await? {
         state.tell_pull_requests(&project.id, branch);
         told.push(project.name.to_string());
     }
     Ok((StatusCode::ACCEPTED, Json(json!({ "commented": told }))))
+}
+
+/// The App uninstalled on GitHub: its installation is no team's any more.
+async fn installation<S: Stores>(
+    state: &AppState<S>,
+    body: &[u8],
+) -> Result<(StatusCode, Json<Value>), Failure> {
+    let event: InstallationEvent = serde_json::from_slice(body).map_err(|e| {
+        Failure::new(ErrorCode::InvalidInput, format!("not an installation event GitHub sends: {e}"))
+    })?;
+    if event.action != "deleted" {
+        return Ok((StatusCode::ACCEPTED, Json(json!({ "ignored": event.action }))));
+    }
+    let unlinked = super::github_app::uninstalled(state, event.installation.id).await?;
+    Ok((StatusCode::ACCEPTED, Json(json!({ "unlinked": unlinked }))))
 }
 
 /// Lowercase or uppercase hexadecimal to bytes; `None` for anything else.

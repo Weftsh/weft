@@ -60,7 +60,7 @@ async fn claim_one<S: Stores>(
     let Some(job) = state.builds().claim(server, team, |project| ours.contains(project)).await? else {
         return Ok(None);
     };
-    let JobKind::Build { project, branch, .. } = &job.kind;
+    let JobKind::Build { project, revision, repo, branch, .. } = &job.kind;
     let target = EnvTarget::for_branch(branch, PRODUCTION_BRANCH);
     let env = match state.env_vars().values(project, target).await {
         Ok(env) => env,
@@ -71,7 +71,9 @@ async fn claim_one<S: Stores>(
         }
     };
     let lease_seconds = state.build_policy.lease.as_secs();
-    Ok(Some(AssignedJob::of(&job, lease_seconds, env, PRODUCTION_BRANCH)))
+    // A private repository is read with a token for it alone, from the team's own installation (decision 0045).
+    let token = super::github_app::token_for_build(state, team, project, revision.as_str(), repo).await;
+    Ok(Some(AssignedJob::of(&job, lease_seconds, env, PRODUCTION_BRANCH).with_token(token)))
 }
 
 /// Queues a build, for this server alone, of each routed revision it says it has no build for (decision 0036):

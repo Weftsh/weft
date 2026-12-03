@@ -30,7 +30,7 @@ use weft_contracts::{
 
 pub use args::{
     AccessCommand, BypassCommand, Cli, CloudsCommand, Command, DeploymentsCommand, DomainsCommand,
-    EnvCommand, ImportCommand, MembersCommand, ProjectsCommand, ServersCommand, TokensCommand,
+    EnvCommand, GithubCommand, ImportCommand, MembersCommand, ProjectsCommand, ServersCommand, TokensCommand,
 };
 use client::{Client, segment};
 pub(crate) use done::Done;
@@ -198,6 +198,7 @@ fn execute(
         Command::Access(command) => access::execute(&client, command),
         Command::Clouds(command) => clouds::execute(&client, command, env, input),
         Command::Activity => client.get("/v1/activity").map(Done::Activity),
+        Command::Github(GithubCommand::Repos) => client.get("/v1/github/repositories").map(Done::GitHubRepos),
         Command::Servers(command) => execute_servers(&client, command),
         Command::Share { project, branch, days } => access::share(&client, &project, branch, days),
         Command::Members(MembersCommand::Add { login }) => {

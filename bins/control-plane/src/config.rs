@@ -32,6 +32,10 @@ pub struct Config {
     /// The GitHub OAuth app people sign in with (`WEFT_GITHUB_CLIENT_ID` and `WEFT_GITHUB_CLIENT_SECRET`);
     /// without one, sign-in is off and only the operator's token works.
     pub github_app: Option<GitHubApp>,
+    /// Weft's GitHub App, through which teams' private repositories are cloned (decision 0045): its id
+    /// (`WEFT_GITHUB_APP_ID`), its name in its address (`WEFT_GITHUB_APP_SLUG`) and the path of its private
+    /// key's PEM file (`WEFT_GITHUB_APP_KEY`); without them, every repository is cloned as anyone would.
+    pub weft_app: Option<WeftApp>,
     /// Where servers download Weft's agent and router (`WEFT_RELEASES_URL`), and which release
     /// (`WEFT_RELEASE_VERSION`, this control plane's own by default) (decision 0016).
     pub releases_url: String,
@@ -81,6 +85,14 @@ impl std::fmt::Debug for GitHubApp {
     }
 }
 
+/// Weft's GitHub App: which, and where its private key is (read once, at start).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeftApp {
+    pub id: String,
+    pub slug: String,
+    pub key_path: std::path::PathBuf,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ConfigError {
     #[error(
@@ -104,6 +116,10 @@ pub enum ConfigError {
         "set both WEFT_GITHUB_CLIENT_ID and WEFT_GITHUB_CLIENT_SECRET (a GitHub OAuth app's), or neither"
     )]
     HalfAGitHubApp,
+    #[error(
+        "set all of WEFT_GITHUB_APP_ID, WEFT_GITHUB_APP_SLUG and WEFT_GITHUB_APP_KEY (Weft's GitHub App), or none"
+    )]
+    HalfAWeftApp,
     #[error("WEFT_PUBLIC_URL must be an http:// or https:// URL, such as https://weft.example.com")]
     BadPublicUrl,
     #[error("WEFT_FREEZE_PREVIEWS_AFTER `{0}` is not a number of minutes, or `never`")]
@@ -203,7 +219,8 @@ impl Config {
 
     /// Reads `WEFT_LISTEN`, `WEFT_PLATFORM_DOMAIN`, `WEFT_PREVIEWS_DOMAIN`, `WEFT_TOKEN`, `WEFT_AGENT_TOKEN`,
     /// `WEFT_DATABASE_URL`, `WEFT_SECRET_KEY`, `WEFT_GITHUB_WEBHOOK_SECRET`, `WEFT_PUBLIC_URL`,
-    /// `WEFT_GITHUB_CLIENT_ID`, `WEFT_GITHUB_CLIENT_SECRET`, `WEFT_RELEASES_URL`, `WEFT_RELEASE_VERSION`,
+    /// `WEFT_GITHUB_CLIENT_ID`, `WEFT_GITHUB_CLIENT_SECRET`, `WEFT_GITHUB_APP_ID`, `WEFT_GITHUB_APP_SLUG`,
+    /// `WEFT_GITHUB_APP_KEY`, `WEFT_RELEASES_URL`, `WEFT_RELEASE_VERSION`,
     /// `WEFT_FREEZE_PREVIEWS_AFTER`, `WEFT_DASHBOARD_DIR`, `WEFT_GITHUB_URL`, `WEFT_GITHUB_API_URL` and each
     /// `WEFT_<PROVIDER>_API_URL` through `get`.
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
@@ -248,6 +265,15 @@ impl Config {
             (None, None) => None,
             _ => return Err(ConfigError::HalfAGitHubApp),
         };
+        let weft_app = match (
+            get("WEFT_GITHUB_APP_ID").filter(|s| !s.is_empty()),
+            get("WEFT_GITHUB_APP_SLUG").filter(|s| !s.is_empty()),
+            get("WEFT_GITHUB_APP_KEY").filter(|s| !s.is_empty()),
+        ) {
+            (Some(id), Some(slug), Some(key)) => Some(WeftApp { id, slug, key_path: key.into() }),
+            (None, None, None) => None,
+            _ => return Err(ConfigError::HalfAWeftApp),
+        };
         Ok(Self {
             listen,
             platform_domain,
@@ -259,6 +285,7 @@ impl Config {
             github_webhook_secret,
             public_url,
             github_app,
+            weft_app,
             releases_url: get("WEFT_RELEASES_URL")
                 .filter(|u| !u.is_empty())
                 .unwrap_or_else(|| "https://github.com/weftsh/weft/releases/download".to_owned()),

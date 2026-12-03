@@ -112,6 +112,8 @@ pub(crate) struct Weft {
     pub(crate) requests: Vec<tokio::task::JoinHandle<(u16, String)>>,
     /// Requests that keep arriving until a step stops them.
     pub(crate) traffic: Option<Traffic>,
+    /// Weft's GitHub App in memory, and what its scenario keeps.
+    pub(crate) github_app: Option<crate::steps::github_app::AppScenario>,
 }
 
 /// Requests that keep arriving: the flag that stops them, and what they were answered.

@@ -33,6 +33,7 @@ export interface Inputs {
   "servers.label": { id: string; labels: string };
   "servers.create": { provider: string };
   "servers.destroy": { id: string };
+  "github.repositories": Record<string, never>;
   "projects.create": { name: string; repo: string; root_directory?: string };
   "import.vercel": { vercel_project: string; vercel_token: string; vercel_team?: string; name?: string };
   "projects.list": Record<string, never>;
@@ -83,6 +84,7 @@ export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, .
   "servers.label": ["PUT", "/v1/servers/{id}/labels", "id", "labels"],
   "servers.create": ["POST", "/v1/clouds/{provider}/servers", "provider"],
   "servers.destroy": ["DELETE", "/v1/servers/{id}", "id"],
+  "github.repositories": ["GET", "/v1/github/repositories"],
   "projects.create": ["POST", "/v1/projects", "name", "repo", "root_directory?"],
   "import.vercel": ["POST", "/v1/import/vercel", "vercel_project", "vercel_token", "vercel_team?", "name?"],
   "projects.list": ["GET", "/v1/projects"],
@@ -130,6 +132,7 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "servers.label": { id: "servers.label", method: "PUT", path: "/v1/servers/{id}/labels", summary: "Set what a server takes: prod, preview and build apps, or some of them", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }, { name: "labels", summary: "prod, preview or build, comma separated", required: true, flag: false }] },
   "servers.create": { id: "servers.create", method: "POST", path: "/v1/clouds/{provider}/servers", summary: "Create a server in a connected cloud account; it installs Weft on its first boot", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }] },
   "servers.destroy": { id: "servers.destroy", method: "DELETE", path: "/v1/servers/{id}", summary: "Destroy a server Weft created in a cloud account", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
+  "github.repositories": { id: "github.repositories", method: "GET", path: "/v1/github/repositories", summary: "The repositories Weft's GitHub App reads for the team, private ones included, and the link to install it on more", inputs: [] },
   "projects.create": { id: "projects.create", method: "POST", path: "/v1/projects", summary: "Create a project that deploys a GitHub repository", inputs: [{ name: "name", summary: "The project's name: lowercase letters, digits, single hyphens", required: true, flag: false }, { name: "repo", summary: "The GitHub repository, as owner/name", required: true, flag: false }, { name: "root_directory", summary: "Where in the repository the project lives, such as web/site; empty for the repository's root", required: false, flag: false }] },
   "import.vercel": { id: "import.vercel", method: "POST", path: "/v1/import/vercel", summary: "Move a project from Vercel: its repository, root directory, variables and domains; what cannot carry over is named", inputs: [{ name: "vercel_project", summary: "The Vercel project's name or id", required: true, flag: false }, { name: "vercel_token", summary: "A Vercel token that can read the project, used for this import and never kept", required: true, flag: false }, { name: "vercel_team", summary: "The Vercel team the project is under, if any", required: false, flag: false }, { name: "name", summary: "The Weft project to make or add to [default: Vercel's name]", required: false, flag: false }] },
   "projects.list": { id: "projects.list", method: "GET", path: "/v1/projects", summary: "List the team's projects", inputs: [] },

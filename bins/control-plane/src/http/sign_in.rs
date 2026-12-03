@@ -92,7 +92,10 @@ pub(super) async fn start<S: Stores>(
     let Some(github) = &state.github else { return not_set_up() };
     let nonce = state.tokens.issue();
     let next = local(start.get("next").map(String::as_str));
-    let kept = format!("{nonce}.{}.{}", hex(&next), hex(&attribution(&start)));
+    // An installation of Weft's GitHub App to link once GitHub says who this is (decision 0045): digits only.
+    let installation =
+        start.get("installation").filter(|id| id.parse::<u64>().is_ok()).cloned().unwrap_or_default();
+    let kept = format!("{nonce}.{}.{}.{installation}", hex(&next), hex(&attribution(&start)));
     let cookie = cookies::set(OAUTH, &kept, "/v1/auth", OAUTH_SECONDS, &state.public_url);
     let url = github.authorize_url(&nonce, &format!("{}{CALLBACK}", state.public_url));
     redirect(&url, &[cookie])
@@ -113,10 +116,12 @@ pub(super) async fn callback<S: Stores>(
 ) -> Response {
     let Some(github) = &state.github else { return not_set_up() };
     let started = cookies::read(&headers, OAUTH).and_then(|value| value.split_once('.'));
-    let (next, from) = match (started, back.state.as_deref()) {
+    let (next, from, installation) = match (started, back.state.as_deref()) {
         (Some((nonce, rest)), Some(returned)) if super::same(nonce.as_bytes(), returned.as_bytes()) => {
-            let (next, kept) = rest.split_once('.').unwrap_or((rest, ""));
-            (local(unhex(next).as_deref()), attribution_of(&unhex(kept).unwrap_or_default()))
+            let mut parts = rest.splitn(3, '.');
+            let (next, kept) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+            let installation = parts.next().and_then(|id| id.parse::<u64>().ok());
+            (local(unhex(next).as_deref()), attribution_of(&unhex(kept).unwrap_or_default()), installation)
         }
         _ => {
             return refused(
@@ -141,6 +146,10 @@ pub(super) async fn callback<S: Stores>(
         }
     };
     let login = user.login.clone();
+    let linked = match installation {
+        Some(id) => super::github_app::link(&state, &user, id).await,
+        None => Ok(()),
+    };
     let token = match state.accounts().sign_in(user).await {
         Ok(token) => token,
         Err(error) => return refused(StatusCode::SERVICE_UNAVAILABLE, "Sign-in failed", &error.to_string()),
@@ -148,7 +157,19 @@ pub(super) async fn callback<S: Stores>(
     signed_in_event(&state, &super::team::team_of(&state, &login).await, from);
     let session = cookies::set(SESSION, &token, "/", SESSION_LENGTH.as_secs(), &state.public_url);
     let cleared = cookies::set(OAUTH, "", "/v1/auth", 0, &state.public_url);
-    redirect(&next, &[session, cleared])
+    match linked {
+        Ok(()) => redirect(&next, &[session, cleared]),
+        // Signed in all the same: the page says why the installation is not the team's, and leads on.
+        Err(why) => {
+            let mut response = refused(StatusCode::FORBIDDEN, "The App was not connected", &why);
+            for cookie in [session, cleared] {
+                if let Ok(value) = cookie.parse() {
+                    response.headers_mut().append(header::SET_COOKIE, value);
+                }
+            }
+            response
+        }
+    }
 }
 
 /// `POST /v1/auth/sign-out`: ends this browser's session, wherever its cookie is kept, clears the cookie, and

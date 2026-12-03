@@ -120,3 +120,21 @@ fn freezes_previews_after_fifteen_idle_minutes_unless_told_otherwise() {
     assert_eq!(with("0").unwrap().freeze_previews_after, None);
     assert_eq!(with("soon"), Err(ConfigError::BadFreezeAfter("soon".to_owned())));
 }
+
+#[test]
+fn clones_through_weft_s_github_app_only_when_all_of_it_is_set() {
+    let token = "t".repeat(32);
+    let all = [
+        ("WEFT_TOKEN", token.as_str()),
+        ("WEFT_GITHUB_APP_ID", "1234"),
+        ("WEFT_GITHUB_APP_SLUG", "weft-deploy"),
+        ("WEFT_GITHUB_APP_KEY", "/etc/weft/app.pem"),
+    ];
+    let app = Config::from_env(env(&all)).unwrap().weft_app.unwrap();
+    assert_eq!((app.id.as_str(), app.slug.as_str()), ("1234", "weft-deploy"));
+    assert_eq!(app.key_path, std::path::PathBuf::from("/etc/weft/app.pem"));
+    let without_key =
+        [("WEFT_TOKEN", token.as_str()), ("WEFT_GITHUB_APP_ID", "1"), ("WEFT_GITHUB_APP_SLUG", "w")];
+    assert_eq!(Config::from_env(env(&without_key)), Err(ConfigError::HalfAWeftApp));
+    assert_eq!(Config::from_env(env(&[("WEFT_TOKEN", token.as_str())])).unwrap().weft_app, None);
+}

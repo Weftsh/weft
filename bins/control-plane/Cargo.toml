@@ -1,6 +1,6 @@
 [package]
 name = "weft-control-plane"
-description = "The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents), taking a token or a browser's sign-in session, and the dashboard's files; the autoscaler looking at the pool every half minute, product analytics when given a PostHog key, and a comment with its preview's link on each pull request when given a GitHub token. Never runs customer code"
+description = "The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents), taking a token or a browser's sign-in session, and the dashboard's files; the autoscaler looking at the pool every half minute, product analytics when given a PostHog key, a comment with its preview's link on each pull request when given a GitHub token, and private repositories read through Weft's GitHub App when given one. Never runs customer code"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

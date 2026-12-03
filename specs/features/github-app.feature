@@ -1,4 +1,3 @@
-@pending
 Feature: Private repositories through Weft's GitHub App
   A team installs Weft's GitHub App on the repositories it chooses, from the dashboard or GitHub. Weft then clones
   them, private or public, with a token GitHub gives for one repository at a time, read-only, for an hour, from

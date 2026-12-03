@@ -30,6 +30,7 @@ async fn state() -> AppState<InMemory> {
         github_webhook_secret: Some(SECRET.to_owned()),
         public_url: "http://cp.weft.test".to_owned(),
         github_app: None,
+        weft_app: None,
         releases_url: "https://releases.weft.test".to_owned(),
         release_version: "0.1.0".to_owned(),
         freeze_previews_after: Some(900),
@@ -150,4 +151,79 @@ async fn is_off_without_a_secret() {
     let body = push("refs/heads/main", COMMIT);
     let (status, answer) = deliver(&state, "push", &body, Some(&signature(SECRET, &body))).await;
     assert_eq!((status, answer["code"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")));
+}
+
+/// The state with Weft's GitHub App installed on acme as installation 7, linked to `linked_to` if any.
+async fn with_the_app(linked_to: Option<&str>) -> AppState<InMemory> {
+    use weft_ports::InstallationStore;
+    let app = weft_adapter_fakes::FakeGitHubApp::default();
+    app.install(7, "acme", weft_domain::AccountKind::Organization, &[("acme/shop", true)]);
+    let installations = weft_adapter_fakes::MemoryInstallations::default();
+    if let Some(team) = linked_to {
+        let team = weft_domain::TeamId::parse(team).unwrap();
+        let installation = weft_domain::Installation {
+            id: 7,
+            account: "acme".to_owned(),
+            kind: weft_domain::AccountKind::Organization,
+            team,
+        };
+        installations.link(&installation).await.unwrap();
+    }
+    state().await.with_github_app(app, installations)
+}
+
+fn push_from(installation: u64) -> String {
+    let mut push: Value = serde_json::from_str(&push("refs/heads/main", COMMIT)).unwrap();
+    push["installation"] = json!({ "id": installation });
+    push.to_string()
+}
+
+#[tokio::test]
+async fn a_push_from_an_installation_no_team_linked_deploys_nothing() {
+    let state = with_the_app(None).await;
+    let body = push_from(7);
+    let (status, answer) = deliver(&state, "push", &body, Some(&signature(SECRET, &body))).await;
+    assert_eq!((status, answer["deployments"].clone()), (StatusCode::ACCEPTED, json!([])));
+    assert_eq!(deployments(&state).await, 0);
+}
+
+#[tokio::test]
+async fn a_push_from_another_teams_installation_deploys_nothing_of_this_team() {
+    let state = with_the_app(Some("team_gh_monalisa")).await;
+    let body = push_from(7);
+    deliver(&state, "push", &body, Some(&signature(SECRET, &body))).await;
+    assert_eq!(
+        deployments(&state).await,
+        0,
+        "shop is the first team's, and installation 7 is monalisa's team's"
+    );
+    let ours = with_the_app(Some(weft_domain::TeamId::first().as_str())).await;
+    deliver(&ours, "push", &body, Some(&signature(SECRET, &body))).await;
+    assert_eq!(deployments(&ours).await, 1);
+}
+
+#[tokio::test]
+async fn a_forged_uninstall_unlinks_nothing() {
+    let state = with_the_app(Some(weft_domain::TeamId::first().as_str())).await;
+    let body = json!({ "action": "deleted", "installation": { "id": 7 } }).to_string();
+    let (status, _) = deliver(&state, "installation", &body, Some(&signature("another secret", &body))).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let push = push_from(7);
+    deliver(&state, "push", &push, Some(&signature(SECRET, &push))).await;
+    assert_eq!(deployments(&state).await, 1, "the installation is still the team's");
+    let (status, answer) = deliver(&state, "installation", &body, Some(&signature(SECRET, &body))).await;
+    assert_eq!((status, answer["unlinked"].as_bool()), (StatusCode::ACCEPTED, Some(true)));
+}
+
+#[tokio::test]
+async fn the_setup_url_links_nothing_until_github_says_who_is_signing_in() {
+    let state = with_the_app(None).await;
+    let request = Request::get("/v1/github/installed?installation_id=7&setup_action=install");
+    let response = router(state.clone()).oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let to = response.headers()["location"].to_str().unwrap().to_owned();
+    assert_eq!(to, "/v1/auth/github?next=/&installation=7");
+    let body = push_from(7);
+    deliver(&state, "push", &body, Some(&signature(SECRET, &body))).await;
+    assert_eq!(deployments(&state).await, 0, "typing an installation's id into the address linked it");
 }
