@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::sync::Mutex;
 
 use weft_domain::ObjectKey;
@@ -70,6 +71,31 @@ impl ObjectStore for MemoryStore {
         self.check(StoreOperation::List)?;
         Ok(lock(&self.objects).keys().filter(|k| k.as_str().starts_with(prefix)).cloned().collect())
     }
+
+    async fn put_file(&self, key: &ObjectKey, from: &Path) -> Result<(), StoreError> {
+        self.check(StoreOperation::Put)?;
+        let bytes = std::fs::read(from).map_err(|e| unavailable(StoreOperation::Put, &e))?;
+        lock(&self.objects).insert(key.clone(), bytes);
+        Ok(())
+    }
+
+    async fn get_file(&self, key: &ObjectKey, to: &Path) -> Result<bool, StoreError> {
+        self.check(StoreOperation::Get)?;
+        let Some(bytes) = lock(&self.objects).get(key).cloned() else {
+            return Ok(false);
+        };
+        let part = to.with_file_name(format!(
+            ".{}.part",
+            to.file_name().map(|name| name.to_string_lossy()).unwrap_or_default()
+        ));
+        let written = std::fs::write(&part, bytes).and_then(|()| std::fs::rename(&part, to));
+        written.map_err(|e| unavailable(StoreOperation::Get, &e))?;
+        Ok(true)
+    }
+}
+
+fn unavailable(operation: StoreOperation, error: &std::io::Error) -> StoreError {
+    StoreError::Unavailable { operation, detail: error.to_string() }
 }
 
 #[cfg(test)]

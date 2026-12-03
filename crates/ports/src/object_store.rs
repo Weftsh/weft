@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::future::Future;
+use std::path::Path;
 
 use weft_domain::ObjectKey;
 
@@ -42,6 +43,9 @@ pub enum StoreError {
 /// - `put` returns only once the object is durable, and replaces any object under the same key.
 /// - `get` of a missing key is `Ok(None)`; `delete` of a missing key is `Ok(())`.
 /// - `list` returns every key that starts with `prefix` (string prefix, as S3 does), sorted.
+/// - `put_file` and `get_file` move an object to and from a local file without holding it in memory (a build, a
+///   snapshot): `put_file` is `put` of the file's bytes; `get_file` leaves the whole object at `to`, or nothing
+///   there when it fails, and is `Ok(false)` for a missing key.
 pub trait ObjectStore: Send + Sync {
     fn put(&self, key: &ObjectKey, bytes: Vec<u8>) -> impl Future<Output = Result<(), StoreError>> + Send;
 
@@ -50,6 +54,10 @@ pub trait ObjectStore: Send + Sync {
     fn delete(&self, key: &ObjectKey) -> impl Future<Output = Result<(), StoreError>> + Send;
 
     fn list(&self, prefix: &str) -> impl Future<Output = Result<Vec<ObjectKey>, StoreError>> + Send;
+
+    fn put_file(&self, key: &ObjectKey, from: &Path) -> impl Future<Output = Result<(), StoreError>> + Send;
+
+    fn get_file(&self, key: &ObjectKey, to: &Path) -> impl Future<Output = Result<bool, StoreError>> + Send;
 }
 
 /// A shared store: what a fake bucket hands to everyone who opens it.
@@ -68,5 +76,13 @@ impl<T: ObjectStore + ?Sized> ObjectStore for std::sync::Arc<T> {
 
     fn list(&self, prefix: &str) -> impl Future<Output = Result<Vec<ObjectKey>, StoreError>> + Send {
         (**self).list(prefix)
+    }
+
+    fn put_file(&self, key: &ObjectKey, from: &Path) -> impl Future<Output = Result<(), StoreError>> + Send {
+        (**self).put_file(key, from)
+    }
+
+    fn get_file(&self, key: &ObjectKey, to: &Path) -> impl Future<Output = Result<bool, StoreError>> + Send {
+        (**self).get_file(key, to)
     }
 }

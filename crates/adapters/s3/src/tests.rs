@@ -157,7 +157,11 @@ async fn stand_in(prefix: &str) -> (S3Store, Shared) {
     let bucket = Shared::default();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    let app = axum::Router::new().fallback(s3).with_state(Arc::clone(&bucket));
+    // S3 takes up to 5 GB in one PUT; axum turns away anything over 2 MB unless told otherwise.
+    let app = axum::Router::new()
+        .fallback(s3)
+        .layer(axum::extract::DefaultBodyLimit::disable())
+        .with_state(Arc::clone(&bucket));
     tokio::spawn(async move { axum::serve(listener, app).await });
     let location = S3Location { endpoint, region: "eu-central-1".to_owned(), bucket: BUCKET.to_owned() };
     (S3Store::new(&location, KEY, "the-secret-key", prefix).unwrap(), bucket)

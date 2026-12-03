@@ -76,6 +76,20 @@ impl ObjectStore for Opened {
             Self::Fake(store) => store.list(prefix).await,
         }
     }
+
+    async fn put_file(&self, key: &ObjectKey, from: &std::path::Path) -> Result<(), StoreError> {
+        match self {
+            Self::S3(store) => store.put_file(key, from).await,
+            Self::Fake(store) => store.put_file(key, from).await,
+        }
+    }
+
+    async fn get_file(&self, key: &ObjectKey, to: &std::path::Path) -> Result<bool, StoreError> {
+        match self {
+            Self::S3(store) => store.get_file(key, to).await,
+            Self::Fake(store) => store.get_file(key, to).await,
+        }
+    }
 }
 
 impl<S: Stores> AppState<S> {

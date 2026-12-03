@@ -43,17 +43,30 @@ impl FsStore {
     }
 
     fn write(&self, key: &ObjectKey, bytes: &[u8]) -> std::io::Result<()> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
         let path = self.path_for(key);
         let dir = path.parent().unwrap_or(&self.root);
         std::fs::create_dir_all(dir)?;
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let temp = dir.join(format!(".tmp-{}-{n}", std::process::id()));
-        let mut file = std::fs::File::create(&temp)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        std::fs::rename(&temp, &path)?;
+        replace(&path, |file| file.write_all(bytes))?;
         sync_dir(dir)
+    }
+
+    fn write_file(&self, key: &ObjectKey, from: &Path) -> std::io::Result<()> {
+        let mut source = std::fs::File::open(from)?;
+        let path = self.path_for(key);
+        let dir = path.parent().unwrap_or(&self.root);
+        std::fs::create_dir_all(dir)?;
+        replace(&path, |file| std::io::copy(&mut source, file).map(drop))?;
+        sync_dir(dir)
+    }
+
+    fn read_file(&self, key: &ObjectKey, to: &Path) -> std::io::Result<bool> {
+        let mut source = match std::fs::File::open(self.path_for(key)) {
+            Ok(source) => source,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        replace(to, |file| std::io::copy(&mut source, file).map(drop))?;
+        Ok(true)
     }
 
     fn keys_under(&self, prefix: &str) -> std::io::Result<Vec<ObjectKey>> {
@@ -86,6 +99,26 @@ impl FsStore {
     fn key_of(&self, path: &Path) -> Option<ObjectKey> {
         let relative = path.strip_prefix(&self.root).ok()?.to_str()?.replace('\\', "/");
         ObjectKey::parse(relative.strip_suffix(SUFFIX)?).ok()
+    }
+}
+
+/// Writes `path` whole through `fill`: into a hidden file beside it, fsynced, then renamed over it, so a reader
+/// sees the old file or the new one, and a failure leaves no part of the new one behind.
+fn replace(path: &Path, fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> std::io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let temp = dir.join(format!(".tmp-{}-{n}", std::process::id()));
+    let filled = std::fs::File::create(&temp).and_then(|mut file| {
+        fill(&mut file)?;
+        file.sync_all()
+    });
+    match filled.and_then(|()| std::fs::rename(&temp, path)) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let _ = std::fs::remove_file(&temp);
+            Err(error)
+        }
     }
 }
 
@@ -130,6 +163,14 @@ impl ObjectStore for FsStore {
 
     async fn list(&self, prefix: &str) -> Result<Vec<ObjectKey>, StoreError> {
         self.keys_under(prefix).map_err(|e| store_error(StoreOperation::List, &e))
+    }
+
+    async fn put_file(&self, key: &ObjectKey, from: &Path) -> Result<(), StoreError> {
+        self.write_file(key, from).map_err(|e| store_error(StoreOperation::Put, &e))
+    }
+
+    async fn get_file(&self, key: &ObjectKey, to: &Path) -> Result<bool, StoreError> {
+        self.read_file(key, to).map_err(|e| store_error(StoreOperation::Get, &e))
     }
 }
 

@@ -70,6 +70,57 @@ pub async fn round_trips_empty_and_large_objects(store: &impl ObjectStore) {
     assert_eq!(store.get(&large).await.unwrap(), Some(bytes));
 }
 
+/// A file of `len` bytes that are not all the same, in `dir`.
+fn file_of(dir: &std::path::Path, name: &str, len: u32) -> (std::path::PathBuf, Vec<u8>) {
+    let bytes: Vec<u8> = (0..len).map(|i| (i % 253) as u8).collect();
+    let path = dir.join(name);
+    std::fs::write(&path, &bytes).unwrap();
+    (path, bytes)
+}
+
+pub async fn streams_a_file_in_and_out(store: &impl ObjectStore) {
+    let dir = crate::TempDir::new("object-store-files");
+    let (from, bytes) = file_of(dir.path(), "build.tar.gz", 3 * 1_048_576 + 17);
+    let k = key(BucketArea::Images, "proj_1/rev_1.tar.gz");
+    store.put_file(&k, &from).await.unwrap();
+    assert_eq!(store.get(&k).await.unwrap().as_deref(), Some(bytes.as_slice()));
+    let to = dir.path().join("fetched.tar.gz");
+    assert!(store.get_file(&k, &to).await.unwrap());
+    assert_eq!(std::fs::read(&to).unwrap(), bytes);
+    assert_eq!(store.list("images/").await.unwrap(), vec![k]);
+}
+
+pub async fn fetches_nothing_into_a_file_for_a_missing_key(store: &impl ObjectStore) {
+    let dir = crate::TempDir::new("object-store-files");
+    let to = dir.path().join("nothing");
+    assert!(!store.get_file(&key(BucketArea::Images, "proj_1/rev_9.tar.gz"), &to).await.unwrap());
+    assert!(!to.exists());
+}
+
+pub async fn replaces_what_was_put_with_a_file_and_a_file_with_bytes(store: &impl ObjectStore) {
+    let dir = crate::TempDir::new("object-store-files");
+    let (from, bytes) = file_of(dir.path(), "new", 1000);
+    let k = key(BucketArea::Cache, "deps.tar");
+    store.put(&k, b"old".to_vec()).await.unwrap();
+    store.put_file(&k, &from).await.unwrap();
+    assert_eq!(store.get(&k).await.unwrap(), Some(bytes));
+    store.put(&k, b"newer".to_vec()).await.unwrap();
+    let to = dir.path().join("fetched");
+    std::fs::write(&to, b"what was here before").unwrap();
+    assert!(store.get_file(&k, &to).await.unwrap());
+    assert_eq!(std::fs::read(&to).unwrap(), b"newer");
+}
+
+pub async fn refuses_to_put_a_file_that_is_not_there(store: &impl ObjectStore) {
+    let dir = crate::TempDir::new("object-store-files");
+    let k = key(BucketArea::Images, "proj_1/rev_2.tar.gz");
+    assert!(matches!(
+        store.put_file(&k, &dir.path().join("missing")).await,
+        Err(weft_ports::StoreError::Unavailable { operation: weft_ports::StoreOperation::Put, .. })
+    ));
+    assert_eq!(store.get(&k).await.unwrap(), None);
+}
+
 /// One `#[test]` per contract case, each on a fresh store.
 #[macro_export]
 macro_rules! object_store_contract {
@@ -83,7 +134,11 @@ macro_rules! object_store_contract {
                 deletes_and_treats_a_missing_delete_as_done,
                 lists_keys_under_a_prefix_in_order,
                 keeps_a_key_and_keys_beneath_it_apart,
-                round_trips_empty_and_large_objects);
+                round_trips_empty_and_large_objects,
+                streams_a_file_in_and_out,
+                fetches_nothing_into_a_file_for_a_missing_key,
+                replaces_what_was_put_with_a_file_and_a_file_with_bytes,
+                refuses_to_put_a_file_that_is_not_there);
         }
     };
     ($make:expr) => {
@@ -96,7 +151,11 @@ macro_rules! object_store_contract {
                 deletes_and_treats_a_missing_delete_as_done,
                 lists_keys_under_a_prefix_in_order,
                 keeps_a_key_and_keys_beneath_it_apart,
-                round_trips_empty_and_large_objects);
+                round_trips_empty_and_large_objects,
+                streams_a_file_in_and_out,
+                fetches_nothing_into_a_file_for_a_missing_key,
+                replaces_what_was_put_with_a_file_and_a_file_with_bytes,
+                refuses_to_put_a_file_that_is_not_there);
         }
     };
 }

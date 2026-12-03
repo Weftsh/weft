@@ -66,5 +66,8 @@ without being pointed at its own network?
 
 - Servers do not use the bucket yet: builds and snapshots move to it in the next steps, and until then a server
   that lacks a build makes it again from the commit (decision 0036).
-- Streaming large objects (multipart upload) is not done yet: a request may take 30 minutes, and an object is
-  held in memory, as the port's `Vec<u8>` already asks. Snapshots, when they land, may need a streaming port.
+- Large objects (a build, a snapshot) move with `put_file` and `get_file`, which stream between a local file and
+  the bucket and never hold the object in memory: 50 MB each way through the adapter against moto peaked at 9.6 MB
+  of memory. A download is written beside its file and renamed into place once whole. One PUT carries up to 5 GB,
+  S3's limit for a single request; multipart upload, for anything larger, is not done yet, and a request may take
+  30 minutes.

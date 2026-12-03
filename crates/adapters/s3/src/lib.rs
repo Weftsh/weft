@@ -8,6 +8,7 @@
 use std::fmt;
 use std::future::Future;
 use std::net::IpAddr;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusty_s3::actions::ListObjectsV2;
@@ -119,6 +120,41 @@ impl S3Store {
         }
     }
 
+    fn put_file_now(&self, key: &str, from: &Path) -> Result<(), StoreError> {
+        // A file goes with its length, which S3 needs, and is read as it is sent, never held whole.
+        let file = std::fs::File::open(from).map_err(|e| unavailable(StoreOperation::Put, e.to_string()))?;
+        let full = self.full(key);
+        let url = self.bucket.put_object(Some(&self.credentials), &full).sign(SIGNED_FOR);
+        match answered(StoreOperation::Put, self.http.put(url.as_str()).send(file)) {
+            Ok(_) => Ok(()),
+            Err(Missing) => Err(unavailable(StoreOperation::Put, "the bucket does not exist".into())),
+            Err(Refused(error)) => Err(error),
+        }
+    }
+
+    fn get_file_now(&self, key: &str, to: &Path) -> Result<bool, StoreError> {
+        let full = self.full(key);
+        let url = self.bucket.get_object(Some(&self.credentials), &full).sign(SIGNED_FOR);
+        let mut response = match answered(StoreOperation::Get, self.http.get(url.as_str()).call()) {
+            Ok(response) => response,
+            Err(Missing) => return Ok(false),
+            Err(Refused(error)) => return Err(error),
+        };
+        let part = part_beside(to);
+        let copied = std::fs::File::create(&part).and_then(|mut file| {
+            let mut body = response.body_mut().with_config().limit(u64::MAX).reader();
+            std::io::copy(&mut body, &mut file)?;
+            file.sync_all()
+        });
+        match copied.and_then(|()| std::fs::rename(&part, to)) {
+            Ok(()) => Ok(true),
+            Err(error) => {
+                let _ = std::fs::remove_file(&part);
+                Err(unavailable(StoreOperation::Get, error.to_string()))
+            }
+        }
+    }
+
     fn delete_now(&self, key: &str) -> Result<(), StoreError> {
         let full = self.full(key);
         let url = self.bucket.delete_object(Some(&self.credentials), &full).sign(SIGNED_FOR);
@@ -168,6 +204,12 @@ impl S3Store {
         keys.sort();
         Ok(keys)
     }
+}
+
+/// Where a download is written until it is whole: a hidden file beside `to`.
+fn part_beside(to: &Path) -> PathBuf {
+    let name = to.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
+    to.with_file_name(format!(".{name}.part"))
 }
 
 fn config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
@@ -286,6 +328,16 @@ impl ObjectStore for S3Store {
     fn list(&self, prefix: &str) -> impl Future<Output = Result<Vec<ObjectKey>, StoreError>> + Send {
         let (store, prefix) = (self.clone(), prefix.to_owned());
         blocking(StoreOperation::List, move || store.list_now(&prefix))
+    }
+
+    fn put_file(&self, key: &ObjectKey, from: &Path) -> impl Future<Output = Result<(), StoreError>> + Send {
+        let (store, key, from) = (self.clone(), key.to_string(), from.to_owned());
+        blocking(StoreOperation::Put, move || store.put_file_now(&key, &from))
+    }
+
+    fn get_file(&self, key: &ObjectKey, to: &Path) -> impl Future<Output = Result<bool, StoreError>> + Send {
+        let (store, key, to) = (self.clone(), key.to_string(), to.to_owned());
+        blocking(StoreOperation::Get, move || store.get_file_now(&key, &to))
     }
 }
 
