@@ -4,7 +4,10 @@ use weft_domain::{
     AccessPolicy, FreezeAfter, FreezePolicy, Grantee, Project, ProjectId, ProjectSlug, RepoRef,
     RootDirectory, TeamId, Timestamp,
 };
-use weft_ports::{ProjectStore, ProjectStoreError};
+use weft_domain::{
+    Firewall, FirewallChange, FirewallError, IpAction, IpNet, IpRule, MAX_IP_RULES, RateLimit,
+};
+use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError};
 
 pub fn project(id: &str, team: &str, name: &str) -> Project {
     Project {
@@ -15,6 +18,7 @@ pub fn project(id: &str, team: &str, name: &str) -> Project {
         root: None,
         access: AccessPolicy::default(),
         freeze: weft_domain::FreezePolicy::default(),
+        firewall: weft_domain::Firewall::default(),
         created_at: Timestamp::from_millis(1),
     }
 }
@@ -137,6 +141,83 @@ pub async fn keeps_when_a_projects_apps_freeze(store: &impl ProjectStore) {
     assert!(!store.set_freeze(&ProjectId::parse("prj_9").unwrap(), policy).await.unwrap());
 }
 
+fn block(net: &str) -> FirewallChange {
+    FirewallChange::Set(IpRule { net: IpNet::parse(net).unwrap(), action: IpAction::Block })
+}
+
+fn made(changed: FirewallChanged) -> (Firewall, bool) {
+    match changed {
+        FirewallChanged::Made { firewall, changed } => (firewall, changed),
+        other => panic!("not made: {other:?}"),
+    }
+}
+
+pub async fn keeps_a_projects_firewall_change_by_change(store: &impl ProjectStore) {
+    let shop = project("prj_1", "team_a", "shop");
+    store.create(shop.clone()).await.unwrap();
+    assert!(
+        store.find(&team("team_a"), &slug("shop")).await.unwrap().unwrap().firewall.is_open(),
+        "open at first"
+    );
+    let (_, changed) = made(store.change_firewall(&shop.id, block("203.0.113.7")).await.unwrap());
+    assert!(changed);
+    let office = IpRule { net: IpNet::parse("2001:db8::/32").unwrap(), action: IpAction::Allow };
+    made(store.change_firewall(&shop.id, FirewallChange::Set(office)).await.unwrap());
+    let limit = RateLimit::new(100, 60).unwrap();
+    let (firewall, _) =
+        made(store.change_firewall(&shop.id, FirewallChange::Limit(Some(limit))).await.unwrap());
+    assert_eq!(firewall.rules.len(), 2);
+    let found = store.by_id(&shop.id).await.unwrap().unwrap();
+    assert_eq!(found.firewall, firewall, "kept as it answered, rules in the order they came");
+    assert_eq!(found.firewall.rules[1], office);
+    assert_eq!(found.firewall.rate_limit, Some(limit));
+    let (_, changed) = made(store.change_firewall(&shop.id, block("203.0.113.7")).await.unwrap());
+    assert!(!changed, "already blocked");
+}
+
+pub async fn takes_a_projects_firewall_rules_away_and_changes_nobody_elses(store: &impl ProjectStore) {
+    let shop = project("prj_1", "team_a", "shop");
+    store.create(shop.clone()).await.unwrap();
+    made(store.change_firewall(&shop.id, block("203.0.113.7")).await.unwrap());
+    made(store.change_firewall(&shop.id, FirewallChange::Limit(RateLimit::new(3, 60).ok())).await.unwrap());
+    let gone = FirewallChange::Remove(IpNet::parse("203.0.113.7").unwrap());
+    let (firewall, changed) = made(store.change_firewall(&shop.id, gone).await.unwrap());
+    assert!(changed && firewall.rules.is_empty());
+    made(store.change_firewall(&shop.id, FirewallChange::Limit(None)).await.unwrap());
+    let back = store.list(&team("team_a")).await.unwrap();
+    assert!(back[0].firewall.is_open(), "{:?}", back[0].firewall);
+    assert_eq!(back[0].access, AccessPolicy::default(), "and nothing else changed");
+    let nobody = ProjectId::parse("prj_9").unwrap();
+    assert_eq!(
+        store.change_firewall(&nobody, block("203.0.113.7")).await.unwrap(),
+        FirewallChanged::NoProject
+    );
+}
+
+pub async fn makes_firewall_changes_at_once_without_losing_one_or_passing_the_limit(
+    store: &impl ProjectStore,
+) {
+    let shop = project("prj_1", "team_a", "shop");
+    store.create(shop.clone()).await.unwrap();
+    let ranges: Vec<String> = (0..20).map(|n| format!("198.51.100.{n}")).collect();
+    let changes = ranges.iter().map(|net| store.change_firewall(&shop.id, block(net))).collect();
+    for answer in crate::all_at_once(changes).await {
+        made(answer.unwrap());
+    }
+    let kept = store.by_id(&shop.id).await.unwrap().unwrap().firewall;
+    assert_eq!(kept.rules.len(), 20, "every change at once was kept: {kept:?}");
+    // Near the limit, changes at once fill it and the rest are refused, never more than it.
+    let more: Vec<String> = (0..MAX_IP_RULES).map(|n| format!("10.0.{}.{}", n / 256, n % 256)).collect();
+    let changes = more.iter().map(|net| store.change_firewall(&shop.id, block(net))).collect();
+    let answers = crate::all_at_once(changes).await;
+    let refused = answers
+        .iter()
+        .filter(|a| matches!(a, Ok(FirewallChanged::Refused(FirewallError::TooManyRules))))
+        .count();
+    assert_eq!(refused, 20, "the twenty past the limit");
+    assert_eq!(store.by_id(&shop.id).await.unwrap().unwrap().firewall.rules.len(), MAX_IP_RULES);
+}
+
 #[macro_export]
 macro_rules! project_store_contract {
     (async $make:expr, $run:path) => {
@@ -151,7 +232,10 @@ macro_rules! project_store_contract {
                 lists_every_teams_projects_sorted_by_name,
                 changes_a_projects_root_directory,
                 keeps_who_may_open_a_project,
-                keeps_when_a_projects_apps_freeze);
+                keeps_when_a_projects_apps_freeze,
+                keeps_a_projects_firewall_change_by_change,
+                takes_a_projects_firewall_rules_away_and_changes_nobody_elses,
+                makes_firewall_changes_at_once_without_losing_one_or_passing_the_limit);
         }
     };
     ($make:expr) => {
@@ -166,7 +250,10 @@ macro_rules! project_store_contract {
                 lists_every_teams_projects_sorted_by_name,
                 changes_a_projects_root_directory,
                 keeps_who_may_open_a_project,
-                keeps_when_a_projects_apps_freeze);
+                keeps_when_a_projects_apps_freeze,
+                keeps_a_projects_firewall_change_by_change,
+                takes_a_projects_firewall_rules_away_and_changes_nobody_elses,
+                makes_firewall_changes_at_once_without_losing_one_or_passing_the_limit);
         }
     };
 }

@@ -42,4 +42,4 @@ pub mod tokens;
 pub mod uptime_probe;
 pub mod uptime_store;
 
-pub use run::{TempDir, block_on};
+pub use run::{TempDir, all_at_once, block_on};

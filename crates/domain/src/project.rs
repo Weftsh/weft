@@ -115,6 +115,8 @@ pub struct Project {
     pub access: crate::access::AccessPolicy,
     /// When its previews and its production freeze once idle (decision 0051).
     pub freeze: crate::freeze::FreezePolicy,
+    /// The addresses it refuses or lets in alone, and its rate limit per address (decision 0056).
+    pub firewall: crate::firewall::Firewall,
     pub created_at: Timestamp,
 }
 

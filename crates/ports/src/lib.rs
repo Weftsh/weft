@@ -68,7 +68,7 @@ pub use logs::{
 };
 pub use metrics::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError};
 pub use object_store::{ObjectStore, StoreError, StoreOperation};
-pub use projects::{ProjectStore, ProjectStoreError};
+pub use projects::{FirewallChanged, ProjectStore, ProjectStoreError};
 pub use pull_requests::{PullRequestError, PullRequests};
 pub use remote::{Ran, Remote, RemoteError, RemoteShell};
 pub use runtime::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};

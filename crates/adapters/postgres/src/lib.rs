@@ -11,6 +11,7 @@ mod clouds;
 mod deployments;
 mod domains;
 mod env;
+mod firewall;
 mod idempotency;
 mod installations;
 mod jobs;

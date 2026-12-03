@@ -178,6 +178,7 @@ impl World {
             root: None,
             access: weft_domain::AccessPolicy::default(),
             freeze: weft_domain::FreezePolicy::default(),
+            firewall: weft_domain::Firewall::default(),
             created_at: self.clock.now(),
         };
         block_on(self.projects.create(created)).unwrap();

@@ -1,8 +1,9 @@
+use weft_domain::FirewallChange;
 use weft_domain::{
     AccessPolicy, FreezeAfter, FreezePolicy, Grantee, Project, ProjectId, ProjectSlug, RepoRef,
     RootDirectory, TeamId,
 };
-use weft_ports::{ProjectStore, ProjectStoreError};
+use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError};
 
 use crate::{PgStores, corrupt, is_unique_violation, millis, timestamp};
 
@@ -10,12 +11,26 @@ use crate::{PgStores, corrupt, is_unique_violation, millis, timestamp};
 macro_rules! columns {
     () => {
         "id, team, name, repo, created_at, root_directory, access_grantees, protect_production, \
-         freeze_previews_minutes, freeze_production_minutes"
+         freeze_previews_minutes, freeze_production_minutes, firewall_rules, rate_limit_requests, \
+         rate_limit_seconds"
     };
 }
 
-type Row =
-    (String, String, String, String, i64, Option<String>, Option<String>, bool, Option<i32>, Option<i32>);
+type Row = (
+    String,
+    String,
+    String,
+    String,
+    i64,
+    Option<String>,
+    Option<String>,
+    bool,
+    Option<i32>,
+    Option<i32>,
+    String,
+    Option<i32>,
+    Option<i32>,
+);
 
 /// A policy as kept: who it lets in, as people name them, space-separated; `None` for the default.
 fn access(grantees: Option<&str>, protect_production: bool) -> Result<AccessPolicy, String> {
@@ -31,7 +46,21 @@ fn access(grantees: Option<&str>, protect_production: bool) -> Result<AccessPoli
 }
 
 fn project(
-    (id, team, name, repo, created_at, root, grantees, protect_production, previews, production): Row,
+    (
+        id,
+        team,
+        name,
+        repo,
+        created_at,
+        root,
+        grantees,
+        protect_production,
+        previews,
+        production,
+        rules,
+        requests,
+        seconds,
+    ): Row,
 ) -> Result<Project, ProjectStoreError> {
     let bad = |e: &dyn std::fmt::Display| ProjectStoreError::Unavailable(corrupt("projects", e));
     let after = |minutes: Option<i32>| -> Result<FreezeAfter, ProjectStoreError> {
@@ -46,6 +75,7 @@ fn project(
         root: RootDirectory::parse(&root.unwrap_or_default()).map_err(|e| bad(&e))?,
         access: access(grantees.as_deref(), protect_production).map_err(|e| bad(&e))?,
         freeze: FreezePolicy { previews: after(previews)?, production: after(production)? },
+        firewall: crate::firewall::read(&rules, requests, seconds).map_err(|e| bad(&e))?,
         created_at: timestamp(created_at),
     })
 }
@@ -58,8 +88,9 @@ impl ProjectStore for PgStores {
     async fn create(&self, project: Project) -> Result<(), ProjectStoreError> {
         let inserted = sqlx::query(
             "INSERT INTO projects (id, team, name, repo, created_at, root_directory, access_grantees, \
-             protect_production, freeze_previews_minutes, freeze_production_minutes) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+             protect_production, freeze_previews_minutes, freeze_production_minutes, firewall_rules, \
+             rate_limit_requests, rate_limit_seconds) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
         )
         .bind(project.id.as_str())
         .bind(project.team.as_str())
@@ -71,6 +102,9 @@ impl ProjectStore for PgStores {
         .bind(project.access.protect_production)
         .bind(stored(project.freeze.previews))
         .bind(stored(project.freeze.production))
+        .bind(crate::firewall::rules(&project.firewall))
+        .bind(crate::firewall::limit(&project.firewall).0)
+        .bind(crate::firewall::limit(&project.firewall).1)
         .execute(&self.pool)
         .await;
         match inserted {
@@ -182,6 +216,14 @@ impl ProjectStore for PgStores {
         .await
         .map_err(unavailable)?;
         Ok(updated.rows_affected() > 0)
+    }
+
+    async fn change_firewall(
+        &self,
+        project: &ProjectId,
+        change: FirewallChange,
+    ) -> Result<FirewallChanged, ProjectStoreError> {
+        crate::firewall::change(self, project, change).await
     }
 }
 

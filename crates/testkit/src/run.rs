@@ -17,6 +17,27 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
+/// Runs every future at once, as far as the executor lets them, and gives back what each came to, in order: a
+/// store's guarantees under contention are tested with it.
+pub async fn all_at_once<F: Future>(futures: Vec<F>) -> Vec<F::Output> {
+    let mut futures: Vec<_> = futures.into_iter().map(Box::pin).collect();
+    let mut outputs: Vec<Option<F::Output>> = futures.iter().map(|_| None).collect();
+    std::future::poll_fn(|cx| {
+        let mut waiting = false;
+        for (future, output) in futures.iter_mut().zip(outputs.iter_mut()) {
+            if output.is_none() {
+                match future.as_mut().poll(cx) {
+                    Poll::Ready(done) => *output = Some(done),
+                    Poll::Pending => waiting = true,
+                }
+            }
+        }
+        if waiting { Poll::Pending } else { Poll::Ready(()) }
+    })
+    .await;
+    outputs.into_iter().map(|output| output.expect("every future finished")).collect()
+}
+
 /// Waits until `done` holds, letting other tasks on the runtime run meanwhile (an adapter's listener, say); fails
 /// the test, naming `what`, if it has not held after ten seconds.
 pub(crate) async fn eventually(what: &str, done: impl Fn() -> bool) {

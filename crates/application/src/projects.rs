@@ -66,6 +66,7 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             root,
             access: weft_domain::AccessPolicy::default(),
             freeze: weft_domain::FreezePolicy::default(),
+            firewall: weft_domain::Firewall::default(),
             created_at: self.clock.now(),
         };
         self.store.create(project.clone()).await?;

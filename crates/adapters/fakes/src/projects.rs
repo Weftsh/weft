@@ -2,9 +2,10 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use weft_domain::{
-    AccessPolicy, FreezePolicy, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId,
+    AccessPolicy, FirewallChange, FreezePolicy, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory,
+    TeamId,
 };
-use weft_ports::{ProjectStore, ProjectStoreError};
+use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError};
 
 use crate::lock;
 
@@ -78,6 +79,26 @@ impl ProjectStore for MemoryProjects {
         let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
         found.freeze = freeze;
         Ok(true)
+    }
+
+    async fn change_firewall(
+        &self,
+        project: &ProjectId,
+        change: FirewallChange,
+    ) -> Result<FirewallChanged, ProjectStoreError> {
+        let mut projects = lock(&self.0);
+        let Some(found) = projects.values_mut().find(|p| p.id == *project) else {
+            return Ok(FirewallChanged::NoProject);
+        };
+        // Changed on a copy, so a refused change leaves the firewall as it was.
+        let mut firewall = found.firewall.clone();
+        Ok(match firewall.apply(change) {
+            Err(refused) => FirewallChanged::Refused(refused),
+            Ok(changed) => {
+                found.firewall = firewall.clone();
+                FirewallChanged::Made { firewall, changed }
+            }
+        })
     }
 }
 

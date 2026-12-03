@@ -78,6 +78,7 @@ impl World {
             root: None,
             access: AccessPolicy::default(),
             freeze: FreezePolicy::default(),
+            firewall: weft_domain::Firewall::default(),
             created_at: Timestamp::from_millis(0),
         };
         block_on(self.projects.create(project.clone())).unwrap();

@@ -3,7 +3,8 @@
 use std::future::Future;
 
 use weft_domain::{
-    AccessPolicy, FreezePolicy, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId,
+    AccessPolicy, Firewall, FirewallChange, FirewallError, FreezePolicy, Project, ProjectId, ProjectSlug,
+    RepoRef, RootDirectory, TeamId,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -12,6 +13,17 @@ pub enum ProjectStoreError {
     NameTaken(ProjectSlug),
     #[error("the project store is unavailable: {0}")]
     Unavailable(String),
+}
+
+/// What one change to a project's firewall came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FirewallChanged {
+    /// No project has that id.
+    NoProject,
+    /// The firewall it held refused the change (a hundred rules already), and it is as it was.
+    Refused(FirewallError),
+    /// The firewall as it is now, and whether the change made a difference.
+    Made { firewall: Firewall, changed: bool },
 }
 
 /// Projects, unique by name across every team: a name is the project's address (decision 0041).
@@ -30,6 +42,8 @@ pub enum ProjectStoreError {
 ///   teams and users) and whether production is protected too, and says whether the project exists.
 /// - `set_freeze` changes when the project's previews and production freeze, and says whether the project
 ///   exists.
+/// - `change_firewall` makes one change to the firewall the store holds for the project, in one step: two
+///   changes at once both take effect, and neither takes it past its hundred rules (decision 0056).
 pub trait ProjectStore: Send + Sync {
     fn create(&self, project: Project) -> impl Future<Output = Result<(), ProjectStoreError>> + Send;
 
@@ -75,4 +89,10 @@ pub trait ProjectStore: Send + Sync {
         project: &ProjectId,
         freeze: FreezePolicy,
     ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
+    fn change_firewall(
+        &self,
+        project: &ProjectId,
+        change: FirewallChange,
+    ) -> impl Future<Output = Result<FirewallChanged, ProjectStoreError>> + Send;
 }

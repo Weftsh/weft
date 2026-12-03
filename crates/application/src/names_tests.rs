@@ -41,6 +41,7 @@ impl World {
             root: None,
             access: AccessPolicy::default(),
             freeze: weft_domain::FreezePolicy::default(),
+            firewall: weft_domain::Firewall::default(),
             created_at: Timestamp::from_millis(0),
         }))
         .unwrap();
