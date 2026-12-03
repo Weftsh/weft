@@ -1,4 +1,6 @@
-//! Forwarding a request to the app that serves it, on this server, and its answer back.
+//! Forwarding a request to the app that serves it, on this server, and its answer back; and a connection the
+//! visitor and the app agree to switch to another protocol (a WebSocket), joined end to end for as long as both
+//! keep it open.
 
 use std::net::SocketAddr;
 
@@ -7,9 +9,11 @@ use axum::extract::Request;
 use axum::http::header::{self, HeaderMap, HeaderName, HeaderValue};
 use axum::http::{StatusCode, Uri, Version};
 use axum::response::{IntoResponse, Response};
+use http_body_util::BodyExt;
+use hyper::upgrade::OnUpgrade;
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::rt::TokioExecutor;
+use hyper_util::rt::{TokioExecutor, TokioIo};
 
 /// One connection pool for every app on the server.
 pub(crate) type AppClient = Client<HttpConnector, Body>;
@@ -31,25 +35,35 @@ const HOP_BY_HOP: [&str; 8] = [
 ];
 
 /// Sends `request` to the app at `upstream` (`127.0.0.1:<port>`) for `path_and_query`, keeping the
-/// visitor's `Host` and saying who asked, and whether over HTTPS, in the `X-Forwarded-*` headers.
-pub(crate) async fn forward(
+/// visitor's `Host` and saying who asked, and whether over HTTPS, in the `X-Forwarded-*` headers. `held` is kept
+/// until the answer has gone back, or, for a WebSocket, until the socket closes: the replica counts as busy and
+/// the app is not frozen while it is in use.
+pub(crate) async fn forward<H: Send + 'static>(
     client: &AppClient,
     upstream: &str,
     path_and_query: &str,
     (host, secure): (&str, bool),
     visitor: Option<SocketAddr>,
     request: Request,
+    held: H,
 ) -> Response {
     let Ok(uri) = format!("http://{upstream}{path_and_query}").parse::<Uri>() else {
         return plain(StatusCode::BAD_REQUEST, "That path cannot be passed on.");
     };
     let (mut parts, body) = request.into_parts();
+    // A switch of protocol is the one hop-by-hop thing passed on: both ends must agree to it.
+    let switch = switch_asked(&parts.headers);
+    let visitor_side = switch.as_ref().and_then(|_| parts.extensions.remove::<OnUpgrade>());
     // Apps are spoken to in HTTP/1.1, and visitors answered in their own version, whatever the app replies in.
     let visitor_version = parts.version;
     parts.version = Version::HTTP_11;
     parts.uri = uri;
     strip_hop_by_hop(&mut parts.headers);
     crate::preview::strip_credentials(&mut parts.headers);
+    if let Some(protocol) = &switch {
+        parts.headers.insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
+        parts.headers.insert(header::UPGRADE, protocol.clone());
+    }
     let forwarded = [
         ("x-forwarded-host", Some(host.to_owned())),
         ("x-forwarded-proto", Some(if secure { "https" } else { "http" }.to_owned())),
@@ -60,17 +74,51 @@ pub(crate) async fn forward(
             parts.headers.insert(HeaderName::from_static(name), value);
         }
     }
-    match client.request(Request::from_parts(parts, body)).await {
-        Ok(answer) => {
-            let (mut parts, body) = answer.into_parts();
-            parts.version = visitor_version;
-            strip_hop_by_hop(&mut parts.headers);
-            Response::from_parts(parts, Body::new(body))
-        }
-        Err(_) => {
-            plain(StatusCode::BAD_GATEWAY, "This app is not answering. It may be restarting: try again.")
-        }
+    let Ok(mut answer) = client.request(Request::from_parts(parts, body)).await else {
+        return plain(StatusCode::BAD_GATEWAY, "This app is not answering. It may be restarting: try again.");
+    };
+    if answer.status() == StatusCode::SWITCHING_PROTOCOLS
+        && let (Some(visitor_side), Some(protocol)) = (visitor_side, switch)
+    {
+        let app_side = hyper::upgrade::on(&mut answer);
+        tokio::spawn(join(visitor_side, app_side, held));
+        let (mut parts, _) = answer.into_parts();
+        parts.version = visitor_version;
+        strip_hop_by_hop(&mut parts.headers);
+        parts.headers.insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
+        parts.headers.insert(header::UPGRADE, protocol);
+        return Response::from_parts(parts, Body::empty());
     }
+    let (mut parts, body) = answer.into_parts();
+    parts.version = visitor_version;
+    strip_hop_by_hop(&mut parts.headers);
+    Response::from_parts(
+        parts,
+        Body::new(body.map_frame(move |frame| {
+            let _held = &held;
+            frame
+        })),
+    )
+}
+
+/// The protocol a request asks to switch to (`Upgrade`, with `Connection: upgrade`), if it asks.
+fn switch_asked(headers: &HeaderMap) -> Option<HeaderValue> {
+    let asks = headers
+        .get_all(header::CONNECTION)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|token| token.trim().eq_ignore_ascii_case("upgrade"));
+    asks.then(|| headers.get(header::UPGRADE).cloned()).flatten()
+}
+
+/// Joins the visitor's connection to the app's once both have switched, copying each way until either closes.
+async fn join<H>(visitor: OnUpgrade, app: OnUpgrade, held: H) {
+    let (Ok(visitor), Ok(app)) = tokio::join!(visitor, app) else { return };
+    let (mut visitor, mut app) = (TokioIo::new(visitor), TokioIo::new(app));
+    // Either end going away is how a socket ends; there is nobody to tell.
+    let _closed = tokio::io::copy_bidirectional(&mut visitor, &mut app).await;
+    drop(held);
 }
 
 /// Removes the hop-by-hop headers, and any the `Connection` header names.

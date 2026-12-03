@@ -1,7 +1,7 @@
 Feature: Apps run on your servers
   A repository with a web process (a Procfile's `web:` line) runs as an app on the server that built it:
-  Weft starts it with a PORT, sends it its URL's traffic once it listens, never serves its source as files,
-  and stops the revisions nothing routes to any more.
+  Weft starts it with a PORT, sends it its URL's traffic once it listens, WebSockets included, never serves
+  its source as files, and stops the revisions nothing routes to any more.
 
   Background:
     Given the control plane is running
@@ -15,6 +15,13 @@ Feature: Apps run on your servers
     Then the server built it and reported back
     And the router on that server answers "shop.weft.test/anything" with "Hello from the app at /anything"
     And the router on that server answers "shop.weft.test/server.py" with "Hello from the app at /server.py"
+
+  Scenario: A WebSocket reaches the app and stays open both ways
+    Given the repository acme/shop is an app that answers "Hello from the app"
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then a WebSocket to "shop.weft.test/live" through the router on that server carries "ping" both ways
 
   Scenario: An app that never listens fails its deploy and says why
     Given the repository acme/shop is an app whose web process says "Error: DATABASE_URL is not set" and exits

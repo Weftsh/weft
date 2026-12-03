@@ -43,8 +43,10 @@ pub async fn serve(listener: TcpListener, state: Arc<RouterState>, certificates:
                 request.extensions_mut().insert(Secure);
                 app.clone().oneshot(request.map(Body::new))
             });
-            let connection =
-                hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), service);
+            // `with_upgrades`: a WebSocket switches protocol on the visitor's connection.
+            let connection = hyper::server::conn::http1::Builder::new()
+                .serve_connection(TokioIo::new(stream), service)
+                .with_upgrades();
             // A visitor who goes away mid-request is no error of the router's.
             let _closed = connection.await;
         });

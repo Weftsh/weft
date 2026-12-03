@@ -27,14 +27,30 @@ cat > package.json <<'J'
 J
 cat > server.js <<'J'
 const http = require("http");
-http.createServer((req, res) => {
+const crypto = require("crypto");
+const server = http.createServer((req, res) => {
   console.log(`${req.method} ${req.url}`);
   res.setHeader("content-type", "text/plain");
   const answer = () => res.end(`shop ${process.env.VERSION || "v1"} greeting=${process.env.GREETING} path=${req.url}\n`);
   if (req.url === "/whoami") return res.end(`${process.pid}\n`);
   if (req.url.startsWith("/slow")) return setTimeout(answer, 2000);
   answer();
-}).listen(process.env.PORT, () => console.log(`listening on ${process.env.PORT}`));
+});
+// A WebSocket that answers each short text message with what it heard (RFC 6455, frames under 126 bytes).
+server.on("upgrade", (req, socket) => {
+  const key = req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+  const accept = crypto.createHash("sha1").update(key).digest("base64");
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  console.log(`socket opened at ${req.url}`);
+  socket.on("data", (frame) => {
+    if ((frame[0] & 0x0f) === 8) return socket.end();
+    const mask = frame.subarray(2, 6);
+    const text = Buffer.from(frame.subarray(6, 6 + (frame[1] & 0x7f)).map((b, i) => b ^ mask[i % 4]));
+    const reply = Buffer.from(`shop ${process.env.VERSION || "v1"} heard: ${text}`);
+    socket.write(Buffer.concat([Buffer.from([0x81, reply.length]), reply]));
+  });
+});
+server.listen(process.env.PORT, () => console.log(`listening on ${process.env.PORT}`));
 J
 cat > vercel.json <<'J'
 { "crons": [{ "path": "/api/tick", "schedule": "* * * * *" }] }

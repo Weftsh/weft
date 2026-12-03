@@ -9,7 +9,6 @@ use axum::body::Body;
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use http_body_util::BodyExt;
 use weft_contracts::{HostRoute, Upstreams};
 use weft_domain::{RouteOutcome, RouteRequest};
 
@@ -201,21 +200,16 @@ impl Target<'_> {
         };
         let visitor = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0);
         let path_and_query = query.map_or_else(|| path.to_owned(), |query| format!("{path}?{query}"));
-        let answer = proxy::forward(
+        proxy::forward(
             &self.state.client,
             &upstream,
             &path_and_query,
             (self.host, self.secure),
             visitor,
             request,
+            (in_flight, at_replica),
         )
-        .await;
-        answer.map(|body| {
-            Body::new(body.map_frame(move |frame| {
-                let _held = (&in_flight, &at_replica);
-                frame
-            }))
-        })
+        .await
     }
 }
 
@@ -310,3 +304,7 @@ mod output_tests;
 #[cfg(test)]
 #[path = "serve_gzip_tests.rs"]
 mod gzip_tests;
+
+#[cfg(test)]
+#[path = "serve_socket_tests.rs"]
+mod socket_tests;
