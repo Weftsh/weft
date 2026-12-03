@@ -1,8 +1,8 @@
 "use client";
 
 // The team's servers (decision 0016): each one's state, the apps placed on it, its memory and what it takes; the
-// cloud accounts Weft makes servers in, once there are any; and "Add a server", which connects a box over SSH or a
-// cloud account. A team's servers are its own: no other team's apps run on them. The list is read again every few
+// cloud accounts Weft makes servers in, once there are any; "Add a server", which connects a box over SSH or a
+// cloud account; and where the servers keep their builds, on their own disks or in the team's bucket. A team's servers are its own: no other team's apps run on them. The list is read again every few
 // seconds, so a server just installed shows as online without reloading the page. The forms (adding, installing,
 // what a server takes) load after the list, which is what most visits are for, so the page keeps to its JavaScript
 // budget (decision 0042).
@@ -21,6 +21,7 @@ const EVERY_MS = 5000;
 
 const AddServer = later(() => import("./add-server.tsx").then((m) => m.AddServer));
 const Clouds = later(() => import("./clouds.tsx").then((m) => m.Clouds));
+const Storage = later(() => import("./storage.tsx").then((m) => m.Storage));
 
 /** Which cloud account made each server, by id. */
 function madeIn(clouds: readonly Cloud[] | undefined): ReadonlyMap<string, string> {
@@ -63,6 +64,7 @@ function ServerList({ read, clouds, onChanged }: ListProps) {
 function Servers() {
   const servers = useOperation("servers.list", {});
   const clouds = useOperation("clouds.list", {});
+  const storage = useOperation("storage.show", {});
   const { reload: reloadServers } = servers;
   const { reload: reloadClouds } = clouds;
   const reload = useCallback(() => {
@@ -92,6 +94,7 @@ function Servers() {
       </Reveal>
       <ServerList read={servers} clouds={madeIn(clouds.data)} onChanged={reload} />
       <Clouds read={clouds} onChanged={reload} />
+      <Storage read={storage} onChanged={storage.reload} />
     </div>
   );
 }

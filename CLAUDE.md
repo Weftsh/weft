@@ -329,7 +329,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Cucumber features in `specs/features` (one nextest test in `weft-features`) | | When a scenario or anything the runner uses changed |
 | cargo-deny: licences, advisories, bans, sources | | When a manifest changed |
 | TLA+ model check, including every `must-fail` config breaking | | When a spec changed |
-| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner and Vercel stand-ins, what the web packages share, `.github/` or `xtask/` changed |
+| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, `.github/` or `xtask/` changed |
 | Marketing site (`web/site`): build, Playwright (every call to action sends its event, copy rules, attribution, axe at desktop and phone widths, no sideways scroll), Lighthouse on every page as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) | | When `web/`, `.github/` or `xtask/` changed |
 
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.

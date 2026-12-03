@@ -1,6 +1,7 @@
 // The dashboard's promises (specs/features/dashboard, decision 0042), run in a real browser against the real
 // control plane, which serves the built dashboard from out/, with the GitHub stand-in to sign in through (and to
-// play Weft's GitHub App), the Hetzner stand-in to make servers in and the Vercel stand-in to import projects from.
+// play Weft's GitHub App), the Hetzner stand-in to make servers in, the Vercel stand-in to import projects from
+// and the S3 stand-in to connect a bucket at.
 // `cargo build -p weft-control-plane` and `pnpm build` first (`cargo xtask gates` does both). `CHROME_PATH`
 // picks the browser. The operator's token is made here, for this run, and handed to the control plane through
 // its environment: never on a command line.
@@ -17,10 +18,12 @@ const CONTROL_PLANE = 4710;
 const GITHUB = 4711;
 const HETZNER = 4712;
 const VERCEL = 4713;
+const S3 = 4714;
 process.env.WEFT_TEST_TOKEN ??= randomBytes(32).toString("hex");
 // The key the steps use to play a server's agent, through the agent API.
 process.env.WEFT_TEST_AGENT_TOKEN ??= randomBytes(32).toString("hex");
 process.env.WEFT_TEST_URL = `http://127.0.0.1:${CONTROL_PLANE}`;
+process.env.WEFT_TEST_S3 = `http://127.0.0.1:${S3}`;
 // Weft's GitHub App's private key, made for this run in a folder of its own, readable by this user alone: the
 // control plane signs with it and the GitHub stand-in checks what it signed (decision 0045).
 process.env.WEFT_TEST_APP_KEY ??= (() => {
@@ -73,6 +76,12 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: `node ../../tools/e2e/s3.mjs ${S3}`,
+      // It answers 403 to a request that is not signed, which Playwright counts as up.
+      url: process.env.WEFT_TEST_S3,
+      reuseExistingServer: false,
+    },
+    {
       command: process.env.WEFT_CONTROL_PLANE_BIN ?? "../../target/debug/weft-control-plane",
       url: `${process.env.WEFT_TEST_URL}/`,
       reuseExistingServer: false,
@@ -90,6 +99,8 @@ export default defineConfig({
         WEFT_GITHUB_APP_SLUG: "weft-test",
         WEFT_HETZNER_API_URL: hetzner,
         WEFT_VERCEL_API_URL: vercel,
+        // The S3 stand-in is on this machine, which a hosted control plane would refuse (decision 0046).
+        WEFT_STORAGE_PRIVATE_ENDPOINTS: "1",
       },
     },
   ],

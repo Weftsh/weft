@@ -117,6 +117,12 @@ and what makes it safe and easy for an agent in a browser to drive?
   a field marked secret, never shown again), set the autoscaler to on, a dry run or off (saved as it is chosen),
   make a server in it, and destroy a server or disconnect the account after typing its name. Servers made there are
   listed with the rest, marked with the account they were made in.
+- **The team's bucket is on the Servers page too**, under Storage, because it is where those servers keep their
+  builds (decision 0046). Its line says where builds are kept now; "Connect a bucket" opens the form (the secret in a
+  field marked secret), with the key's least-privilege policy beside it, written by the API for the bucket and prefix
+  as they are typed (`storage.policy`). A connected bucket shows the place, endpoint, region and key id, and is
+  disconnected after typing its name. Its button is quiet, so the page's own action, Add a server, stays the one
+  that stands out.
 - **A project comes over from Vercel on the Projects page**, below New project: the Vercel project, a token in a
   field marked secret (used for the import and never kept), its team if it has one, and the Weft project to make or
   add to. The page says what was made and lists what was not carried over in the API's words, each with what to do

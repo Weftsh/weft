@@ -53,7 +53,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 21 | Open sign-up: someone new signs in on a control plane open to sign-up, gets a team of their own, makes a project, connects a server of their own, and deploys to a live URL served by that server alone; the first team and theirs never see each other's projects, servers or activity; two tabs signing in at once make one team | 2026-12-03 | Pass |
 | 22 | Held claims, timed on release builds: from `weft deploy` to served (static, Node), a promote and a rollback at the router, made on this control plane and on a second one sharing its Postgres (also once every Postgres connection was cut), a request's line in `weft logs`; the dashboard's first and later visits on a throttled link, and moving between its pages signed in | 2026-12-03 | Pass (decisions 0042, 0043): 0.08 s, 0.5 s, 0.02 s, 0.02 s, 0.8 s; 336 ms, then 1 KB; a project 130 ms, a tab 100 ms, back 48 ms |
 | 23 | A private repository, through Weft's GitHub App: installed by an admin of the account through sign-in, linked to their team alone, refused for a member who is not an admin; builds clone with a token for that one repository that no log keeps; a push from an installation no team linked deploys nothing; uninstalled, a deploy says what to do; the dashboard offers the App's repositories as you type | 2026-12-03 | Pass, after two fixes (a refusal page that led nowhere, a failure that did not say what to do) |
-| 24 | Your own bucket, against moto: connect, show without the secret, a bucket that is not there, a bad endpoint, no secret, a piped secret with a prefix, disconnect twice, the probe gone after each check; without `WEFT_STORAGE_PRIVATE_ENDPOINTS`, private addresses refused | 2026-12-03 | Pass |
+| 24 | Your own bucket, against moto: connect, show without the secret, a bucket that is not there, a bad endpoint, no secret, a piped secret with a prefix, disconnect twice, the probe gone after each check; without `WEFT_STORAGE_PRIVATE_ENDPOINTS`, private addresses refused; the key's policy; the same from the dashboard's Servers page | 2026-12-03 | Pass |
 | 25 | Builds kept in the team's bucket: a deploy leaves the build in a moto bucket; the server loses its data folder and the repository is gone, and it serves the app again from the bucket, with its variables, building nothing | 2026-12-03 | Pass |
 
 ### 1. A static site
@@ -592,7 +592,17 @@ pipe it in (never on the command line)"; `echo x | $W storage connect ... --pref
 `hand-weft/apps/weft/`. `$W storage disconnect` says what is in the bucket stays there; again, it exits 5, "no
 bucket is connected". Restarted without the switch, `--endpoint http://127.0.0.1:5056` and
 `--endpoint http://169.254.169.254` both exit 3: "the endpoint is not at a public address". The sandbox's shell
-has an `AWS_SECRET_ACCESS_KEY` of its own, so "no secret" has to be run with `env -u`. Last run 3 December 2026.
+has an `AWS_SECRET_ACCESS_KEY` of its own, so "no secret" has to be run with `env -u`.
+
+`$W storage policy --bucket hand-weft` prints the IAM policy (put, get and delete on `hand-weft/weft/*`, listing only
+under `weft/`) and what to make on R2, Spaces and B2; `--prefix ""` drops the listing's condition; a bucket name with a
+quote in it exits 3. On the dashboard (the control plane serving `web/dashboard/out`, signed in through the GitHub
+stand-in), the Servers page's Storage section says builds stay on each server; "Connect a bucket" opens the form, and
+"The policy the key needs" shows the policy for the bucket and prefix as typed (`arn:aws:s3:::e2e-weft/dash/*`).
+Connecting moto's bucket under `dash` says "Connected e2e-weft/dash/: writing, reading and deleting all worked", the
+heading now says servers keep their builds there, the bucket's card shows the endpoint, region and key id and no
+secret, and nothing is left under `dash/`. Disconnecting, after typing `e2e-weft`, puts the heading back. Looked at
+on a desktop and a phone. Last run 3 December 2026.
 
 ### 25. Builds kept in the team's bucket
 

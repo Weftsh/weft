@@ -9,6 +9,8 @@ export const URL = process.env.WEFT_TEST_URL ?? "";
 const TOKEN = process.env.WEFT_TEST_TOKEN ?? "";
 const AGENT_TOKEN = process.env.WEFT_TEST_AGENT_TOKEN ?? "";
 export const SERVER = "srv_browser";
+/** The S3 stand-in's endpoint (tools/e2e/s3.mjs). */
+export const S3 = process.env.WEFT_TEST_S3 ?? "";
 
 export { test };
 

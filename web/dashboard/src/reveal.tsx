@@ -13,6 +13,7 @@ export function Reveal({
   heading,
   action,
   openAtFirst = false,
+  quiet = false,
   children,
 }: {
   heading: ReactNode;
@@ -20,6 +21,8 @@ export function Reveal({
   action: string;
   /** Open without being asked, while there is nothing else to do. */
   openAtFirst?: boolean;
+  /** A section's action, beside the page's own: its button never takes the primary colour. */
+  quiet?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
@@ -38,7 +41,7 @@ export function Reveal({
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {heading}
-        <Button variant={open ? "secondary" : "primary"} aria-expanded={open} aria-controls={id} onClick={toggle}>
+        <Button variant={open || quiet ? "secondary" : "primary"} aria-expanded={open} aria-controls={id} onClick={toggle}>
           {action}
         </Button>
       </div>

@@ -1,0 +1,50 @@
+@browser
+Feature: The dashboard: the team's own bucket
+  A team keeps its servers' builds in its own S3-compatible bucket, so an app moves between servers without being
+  built again. On the Servers page a member reads the least-privilege policy for the key, connects a bucket (the
+  control plane writes, reads and deletes a test object first, and a refusal names the permission the key lacks),
+  sees where builds are kept and the key's id, never its secret, and disconnects it after typing the bucket's name,
+  as `weft storage` does. The browser tests' control plane reaches an S3 stand-in (tools/e2e/s3.mjs).
+
+  Background:
+    Given octocat is a member of the team
+    And the team has no bucket
+
+  Scenario: A member connects a bucket, and the API has it, never its secret
+    When I open the servers signed in as "octocat"
+    Then I see "Builds stay on the server that made them"
+    When I connect the bucket "acme-weft" with the key "AKIAWEFT"
+    Then I see "Connected acme-weft/weft/: writing, reading and deleting all worked."
+    And the page says servers keep their builds in "acme-weft/weft/"
+    And the API says the team's bucket is "acme-weft" under "weft"
+    And the page does not show the bucket's secret
+    And the secret field is marked secret for a browser agent
+
+  Scenario: A key whose policy refuses deletes is refused, and says which permission to add
+    When I open the servers signed in as "octocat"
+    And I connect the bucket "acme-weft" with the key "AKIANODELETE"
+    Then I see "the credentials cannot delete objects"
+    And the API says the team has no bucket
+
+  Scenario: The policy for the key is written for the bucket and prefix as they are typed
+    When I open the servers signed in as "octocat"
+    And I start connecting the bucket "acme-weft" under "apps/weft"
+    And I open the key's policy
+    Then the policy reads "arn:aws:s3:::acme-weft/apps/weft/*"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
+  Scenario: Disconnecting asks for the bucket's name to be typed, and then the API has none
+    Given the team's bucket is "acme-weft"
+    When I open the servers signed in as "octocat"
+    And I start disconnecting the bucket "acme-weft"
+    Then disconnecting stays shut until "acme-weft" is typed
+    When I type "acme-weft" and disconnect it
+    Then the API says the team has no bucket
+    And I see "Builds stay on the server that made them"
+
+  Scenario: The servers page with a bucket reads well for everyone, on a desktop and on a phone
+    Given the team's bucket is "acme-weft"
+    When I open the servers signed in as "octocat"
+    Then axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone

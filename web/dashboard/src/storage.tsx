@@ -1,0 +1,72 @@
+"use client";
+
+// The team's own bucket on the Servers page (decision 0046): where its servers keep their builds, so an app moves to
+// another server without building again. The heading says where builds are kept now; its button opens the form
+// that connects a bucket (or another one, which replaces it). A connected bucket shows where it is and the key's id,
+// never the secret, and is disconnected once its name is typed. The form loads when it is opened.
+
+import { call, type StorageStatus } from "@weft/sdk";
+import { Card, Confirm, Notice } from "@weft/ui";
+
+import { later } from "./later.tsx";
+import { Reveal } from "./reveal.tsx";
+import { kept, place } from "./storage-words.ts";
+import type { Read } from "./use-operation.ts";
+
+const ConnectStorage = later(() => import("./connect-storage.tsx").then((m) => m.ConnectStorage));
+
+export function Storage({ read, onChanged }: { read: Read<StorageStatus>; onChanged: () => void }) {
+  if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
+  if (!read.data) return null;
+  const { bucket } = read.data;
+  const disconnect = async () => {
+    await call("storage.disconnect", {});
+    onChanged();
+  };
+  return (
+    <section aria-labelledby="storage-heading" className="grid gap-3">
+      <Reveal
+        quiet
+        heading={
+          // Grows beside the button, so the button stays on the heading's line until the screen is narrow.
+          <div className="grid min-w-0 flex-1 basis-80 gap-1">
+            <h2 id="storage-heading" className="text-base font-semibold">
+              Storage
+            </h2>
+            <p className="text-sm text-muted-foreground">{kept(bucket)}</p>
+          </div>
+        }
+        action={bucket ? "Use another bucket" : "Connect a bucket"}
+      >
+        <Card>
+          <ConnectStorage onConnected={onChanged} />
+        </Card>
+      </Reveal>
+      {bucket ? (
+        <div
+          aria-label="The team's bucket"
+          role="group"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3"
+        >
+          <dl className="grid min-w-0 grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+            <dt className="text-muted-foreground">Bucket</dt>
+            <dd className="min-w-0 break-all font-mono">{place(bucket)}</dd>
+            <dt className="text-muted-foreground">Endpoint</dt>
+            <dd className="min-w-0 break-all font-mono">
+              {bucket.endpoint} <span className="text-muted-foreground">{bucket.region}</span>
+            </dd>
+            <dt className="text-muted-foreground">Access key</dt>
+            <dd className="min-w-0 break-all font-mono">{bucket.access_key_id}</dd>
+          </dl>
+          <Confirm
+            verb="Disconnect"
+            subject={bucket.bucket}
+            title={`Disconnect ${bucket.bucket}?`}
+            consequence="Weft forgets the key, and servers keep new builds on their own disk. What is in the bucket stays there."
+            action={disconnect}
+          />
+        </div>
+      ) : null}
+    </section>
+  );
+}
