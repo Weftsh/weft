@@ -1,8 +1,9 @@
 //! A project's log stream: lines the agents send, redacted on the server before they leave it, kept by the
-//! control plane, read by `weft logs` and the MCP tool.
+//! control plane, read by `weft logs` and the MCP tool; and each build's output, kept with its deployment and
+//! read by `weft deployments logs`.
 
-use weft_domain::ProjectId;
-use weft_ports::{LogLine, LogStore, LogStoreError, NewLogLine};
+use weft_domain::{ProjectId, RevisionId};
+use weft_ports::{KEPT_BUILD_LINES, LogLine, LogStore, LogStoreError, NewLogLine};
 
 /// Values shorter than this are not redacted: a variable set to `1` or `true` would blank half the log.
 pub const SHORTEST_REDACTED: usize = 6;
@@ -70,6 +71,19 @@ impl<S: LogStore> Logs<'_, S> {
             None => self.store.tail(project, limit).await?,
         })
     }
+
+    /// A deployment's build output after `after`, oldest first: the whole of what is kept unless `limit` says
+    /// less.
+    pub async fn build_log(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+        after: Option<u64>,
+        limit: Option<usize>,
+    ) -> Result<Vec<LogLine>, LogsError> {
+        let limit = limit.unwrap_or(KEPT_BUILD_LINES).clamp(1, KEPT_BUILD_LINES);
+        Ok(self.store.build_log(project, revision.as_str(), after.unwrap_or(0), limit).await?)
+    }
 }
 
 #[cfg(test)]
@@ -100,5 +114,23 @@ mod tests {
         assert!(kept[0].text.len() <= MAX_LINE_LEN && kept[0].text.chars().all(|c| c == 'é'));
         let flood = (0..=MAX_LINES_PER_BATCH).map(|n| weft_testkit::log_store::line("x", n as u64)).collect();
         assert_eq!(block_on(logs.record(&shop, flood)), Err(LogsError::TooMany));
+    }
+
+    #[test]
+    fn reads_a_whole_build_log_at_once() {
+        let store = MemoryLogs::default();
+        let logs = Logs { store: &store };
+        let shop = ProjectId::parse("prj_shop").unwrap();
+        let revision = RevisionId::parse("rev_1").unwrap();
+        for start in (0..KEPT_BUILD_LINES).step_by(MAX_LINES_PER_BATCH) {
+            let batch = (start..start + MAX_LINES_PER_BATCH)
+                .map(|n| weft_testkit::log_store::build_line("rev_1", &format!("line {n}"), n as u64))
+                .collect();
+            block_on(logs.record(&shop, batch)).unwrap();
+        }
+        let all = block_on(logs.build_log(&shop, &revision, None, None)).unwrap();
+        assert_eq!(all.len(), KEPT_BUILD_LINES, "more than a stream's read, in one");
+        let rest = block_on(logs.build_log(&shop, &revision, Some(all[9].seq), Some(0))).unwrap();
+        assert_eq!(rest.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["line 10"]);
     }
 }

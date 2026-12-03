@@ -60,7 +60,10 @@ pub use ids::Ids;
 pub use images::{FetchError, ImageError, ImageFetcher, ImageOptimizer};
 pub use import::{ImportError, ImportedProject, ImportedVariable, Importer};
 pub use jobs::{JobQueue, JobQueueError};
-pub use logs::{KEPT_LOG_LINES, LogLine, LogStore, LogStoreError, NewLogLine};
+pub use logs::{
+    BUILD_PROCESS, KEPT_BUILD_LINES, KEPT_BUILDS, KEPT_LOG_LINES, LogLine, LogStore, LogStoreError,
+    NewLogLine,
+};
 pub use object_store::{ObjectStore, StoreError, StoreOperation};
 pub use projects::{ProjectStore, ProjectStoreError};
 pub use pull_requests::{PullRequestError, PullRequests};

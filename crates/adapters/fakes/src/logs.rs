@@ -2,39 +2,70 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 
 use weft_domain::ProjectId;
-use weft_ports::{KEPT_LOG_LINES, LogLine, LogStore, LogStoreError, NewLogLine};
+use weft_ports::{
+    BUILD_PROCESS, KEPT_BUILD_LINES, KEPT_BUILDS, KEPT_LOG_LINES, LogLine, LogStore, LogStoreError,
+    NewLogLine,
+};
 
 use crate::lock;
 
+/// Each project's stream, and its builds' logs, the one written to last at the end.
+#[derive(Debug, Default)]
+struct Kept {
+    next: u64,
+    streams: BTreeMap<ProjectId, VecDeque<LogLine>>,
+    builds: BTreeMap<ProjectId, Vec<(String, VecDeque<LogLine>)>>,
+}
+
 #[derive(Debug, Default)]
 pub struct MemoryLogs {
-    data: Mutex<(u64, BTreeMap<ProjectId, VecDeque<LogLine>>)>,
+    data: Mutex<Kept>,
+}
+
+impl Kept {
+    fn keep_build_line(&mut self, project: &ProjectId, line: &LogLine) {
+        let builds = self.builds.entry(project.clone()).or_default();
+        let at = builds.iter().position(|(revision, _)| *revision == line.revision);
+        let mut build = at.map_or_else(|| (line.revision.clone(), VecDeque::new()), |at| builds.remove(at));
+        build.1.push_back(line.clone());
+        while build.1.len() > KEPT_BUILD_LINES {
+            build.1.pop_front();
+        }
+        builds.push(build);
+        let beyond = builds.len().saturating_sub(KEPT_BUILDS);
+        builds.drain(..beyond);
+    }
 }
 
 impl LogStore for MemoryLogs {
     async fn append(&self, project: &ProjectId, lines: Vec<NewLogLine>) -> Result<(), LogStoreError> {
         let mut data = lock(&self.data);
-        let (next, projects) = &mut *data;
-        let kept = projects.entry(project.clone()).or_default();
         for line in lines {
-            *next += 1;
-            kept.push_back(LogLine {
-                seq: *next,
+            data.next += 1;
+            let line = LogLine {
+                seq: data.next,
                 revision: line.revision,
                 process: line.process,
                 at: line.at,
                 text: line.text,
-            });
+            };
+            if line.process == BUILD_PROCESS {
+                data.keep_build_line(project, &line);
+            }
+            data.streams.entry(project.clone()).or_default().push_back(line);
         }
-        while kept.len() > KEPT_LOG_LINES {
-            kept.pop_front();
+        if let Some(kept) = data.streams.get_mut(project) {
+            while kept.len() > KEPT_LOG_LINES {
+                kept.pop_front();
+            }
         }
         Ok(())
     }
 
     async fn tail(&self, project: &ProjectId, limit: usize) -> Result<Vec<LogLine>, LogStoreError> {
         let data = lock(&self.data);
-        let kept = data.1.get(project).map(|k| k.iter().cloned().collect::<Vec<_>>()).unwrap_or_default();
+        let kept =
+            data.streams.get(project).map(|k| k.iter().cloned().collect::<Vec<_>>()).unwrap_or_default();
         Ok(kept.get(kept.len().saturating_sub(limit)..).unwrap_or_default().to_vec())
     }
 
@@ -45,8 +76,21 @@ impl LogStore for MemoryLogs {
         limit: usize,
     ) -> Result<Vec<LogLine>, LogStoreError> {
         let data = lock(&self.data);
-        let kept = data.1.get(project);
+        let kept = data.streams.get(project);
         Ok(kept.map(|k| k.iter().filter(|l| l.seq > seq).take(limit).cloned().collect()).unwrap_or_default())
+    }
+
+    async fn build_log(
+        &self,
+        project: &ProjectId,
+        revision: &str,
+        after: u64,
+        limit: usize,
+    ) -> Result<Vec<LogLine>, LogStoreError> {
+        let data = lock(&self.data);
+        let builds = data.builds.get(project).into_iter().flatten();
+        let build = builds.filter(|(kept, _)| kept == revision).flat_map(|(_, lines)| lines);
+        Ok(build.filter(|l| l.seq > after).take(limit).cloned().collect())
     }
 }
 
