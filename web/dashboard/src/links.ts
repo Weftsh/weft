@@ -42,3 +42,8 @@ export function isTeamTab(value: string | null): value is TeamTab {
 export function teamHref(tab?: TeamTab): string {
   return tab ? `/team/?tab=${tab}` : "/team/";
 }
+
+/** Whether `path` is one of the dashboard's own pages, which it opens without loading the page again. */
+export function isDashboardPage(path: string): boolean {
+  return path === "/" || path === "/project/" || path === SERVERS_HREF || path === teamHref();
+}

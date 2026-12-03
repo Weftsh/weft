@@ -32,12 +32,24 @@ pub(crate) fn violations(root: &Path, files: &[String]) -> Vec<String> {
             let code = without_comment(line);
             // Outside the dashboard's pages, only the UI SDK's import is refused (the last rule).
             let rules = if page { &DASHBOARD_FORBIDDEN[..] } else { &DASHBOARD_FORBIDDEN[7..] };
-            for (needle, instead) in rules.iter().filter(|(needle, _)| code.contains(needle)) {
+            for (needle, instead) in rules.iter().filter(|(needle, _)| appears(code, needle)) {
                 found.push(format!("{file}:{}: `{needle}`: {instead} (decision 0042)", number + 1));
             }
         }
     }
     found
+}
+
+/// Whether `needle` is in `code`; a name (`fetch(`) only as a word of its own, so `router.prefetch(`, Next's,
+/// is not a request while `window.fetch(` is.
+fn appears(code: &str, needle: &str) -> bool {
+    let named = needle.starts_with(|c: char| c.is_ascii_alphabetic());
+    code.match_indices(needle).any(|(at, _)| {
+        let part_of_a_longer_name = code.get(..at).is_some_and(|before| {
+            before.ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+        });
+        !named || !part_of_a_longer_name
+    })
 }
 
 fn is_code(file: &str) -> bool {
@@ -84,6 +96,16 @@ mod tests {
         assert_eq!(found.len(), 4, "{found:?}");
         assert!(found[0].starts_with("web/dashboard/src/a.tsx:1: `<button`"), "{found:?}");
         assert!(found.iter().any(|f| f.contains("`fetch(`")) && found.iter().any(|f| f.contains("`/v1/`")));
+    }
+
+    #[test]
+    fn finds_a_request_by_its_name_alone_never_inside_a_longer_one() {
+        let found = scan(&[
+            ("web/dashboard/src/d.ts", "router.prefetch(page);\nconst refetch = () => go();\nrefetch();\n"),
+            ("web/dashboard/src/e.ts", "window.fetch(url);\n"),
+        ]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("web/dashboard/src/e.ts:1: `fetch(`"), "{found:?}");
     }
 
     #[test]

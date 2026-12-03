@@ -8,18 +8,17 @@
 
 import type { Cloud, Server } from "@weft/sdk";
 import { Card, Notice, Words } from "@weft/ui";
-import dynamic from "next/dynamic";
 import { useCallback, useEffect } from "react";
 
-import { Loading } from "./loading.tsx";
+import { later } from "./later.tsx";
 import { ServerRow } from "./server-row.tsx";
 import { Shell } from "./session.tsx";
 import { useOperation, type Read } from "./use-operation.ts";
 
 const EVERY_MS = 5000;
 
-const ConnectServer = dynamic(() => import("./connect-server.tsx").then((m) => m.ConnectServer), { loading: Loading });
-const Clouds = dynamic(() => import("./clouds.tsx").then((m) => m.Clouds), { loading: Loading });
+const ConnectServer = later(() => import("./connect-server.tsx").then((m) => m.ConnectServer));
+const Clouds = later(() => import("./clouds.tsx").then((m) => m.Clouds));
 
 /** Which cloud account made each server, by id. */
 function madeIn(clouds: readonly Cloud[] | undefined): ReadonlyMap<string, string> {

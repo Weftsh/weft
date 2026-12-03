@@ -7,20 +7,14 @@
 
 import type { Project } from "@weft/sdk";
 import { Notice, TabLinks } from "@weft/ui";
-import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 
 import { Deployments } from "./deployments.tsx";
 import { isTab, projectHref, TABS, type Tab } from "./links.ts";
-import { Loading } from "./loading.tsx";
 import { Shell } from "./session.tsx";
+import { Access, Domains, Logs, Settings, Variables } from "./tab-code.ts";
 import { useOperation } from "./use-operation.ts";
 
-const Variables = dynamic(() => import("./variables.tsx").then((m) => m.Variables), { loading: Loading });
-const Domains = dynamic(() => import("./domains.tsx").then((m) => m.Domains), { loading: Loading });
-const Logs = dynamic(() => import("./logs.tsx").then((m) => m.Logs), { loading: Loading });
-const Access = dynamic(() => import("./access.tsx").then((m) => m.Access), { loading: Loading });
-const Settings = dynamic(() => import("./settings.tsx").then((m) => m.Settings), { loading: Loading });
 
 function Header({ project }: { project: Project }) {
   return (

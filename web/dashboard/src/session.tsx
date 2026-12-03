@@ -3,13 +3,14 @@
 // Who this browser is signed in as, and the frame every page sits in: the header, and what to show instead of the
 // page when nobody is signed in (sign in with GitHub) or the person is on no team (how to be added).
 
-import { call, SIGN_OUT_URL, signInUrl, type WhoAmI } from "@weft/sdk";
+import { SIGN_OUT_URL, signInUrl, type WhoAmI } from "@weft/sdk";
 import { Button, buttonClass, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { AgentBridge } from "./agent-bridge.tsx";
 import { SERVERS_HREF, teamHref } from "./links.ts";
-import { asApiError } from "./use-operation.ts";
+import { Navigation } from "./navigation.tsx";
+import { asApiError, keptAnswer, read } from "./use-operation.ts";
 
 export type Session =
   | { readonly state: "loading" }
@@ -18,21 +19,30 @@ export type Session =
   | { readonly state: "member"; readonly me: WhoAmI }
   | { readonly state: "unreachable"; readonly message: string };
 
+/** What `auth.whoami` answering, or refusing, says about the session. */
+function sessionOf(answer: { me: WhoAmI } | { thrown: unknown }): Session {
+  if ("me" in answer) return { state: "member", me: answer.me };
+  const error = asApiError(answer.thrown);
+  if (error.status === 401) return { state: "signed-out" };
+  if (error.status === 403) return { state: "on-no-team", message: error.message };
+  return { state: "unreachable", message: error.message };
+}
+
+/** Who is signed in: as last seen at once on a page opened from another, then as the control plane says now. */
 export function useSession(): Session {
-  const [session, setSession] = useState<Session>({ state: "loading" });
+  const [session, setSession] = useState<Session>(() => {
+    const me = keptAnswer("auth.whoami", {});
+    return me ? { state: "member", me } : { state: "loading" };
+  });
   useEffect(() => {
-    const stop = new AbortController();
-    call("auth.whoami", {}, { signal: stop.signal }).then(
-      (me) => setSession({ state: "member", me }),
-      (thrown: unknown) => {
-        if (stop.signal.aborted) return;
-        const error = asApiError(thrown);
-        if (error.status === 401) setSession({ state: "signed-out" });
-        else if (error.status === 403) setSession({ state: "on-no-team", message: error.message });
-        else setSession({ state: "unreachable", message: error.message });
-      },
+    let current = true;
+    read("auth.whoami", {}, "on-its-way").then(
+      (me) => current && setSession(sessionOf({ me })),
+      (thrown: unknown) => current && setSession(sessionOf({ thrown })),
     );
-    return () => stop.abort();
+    return () => {
+      current = false;
+    };
   }, []);
   return session;
 }
@@ -112,6 +122,7 @@ export function Shell({ children, page = "projects" }: { children: (me: WhoAmI) 
   return (
     <>
       <AgentBridge />
+      <Navigation />
       <Header login={session.state === "member" ? session.me.login : undefined} signedIn={signedIn} page={page} />
       <main className="mx-auto max-w-5xl px-4 py-8">
         {session.state === "loading" ? (

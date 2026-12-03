@@ -71,7 +71,18 @@ down gets paid for again.
 - Build in small, complete commits: each one passes the gates and leaves the docs true.
 - Push early and often: every green commit goes to the work branch and `main` straight away. Cut a step into
   commits small enough that no work sits uncommitted for long; a step that touches every layer lands layer
-  by layer, each commit green. (Said 2 December 2026.)
+  by layer, each commit green. Commit each piece the moment its gates pass; never hold finished pieces back to
+  land a feature as one commit, and never leave work uncommitted while starting the next thing. (Said 2 and 3
+  December 2026.)
+- A team is one customer, a person or an organisation, and owns its servers, cloud accounts, projects, members
+  and tokens; nothing is shared between teams, and no server runs another team's app (decision 0041). The PRD
+  calls it a team, as Vercel does; the maintainer thinks of it as an organisation. Say it in those words when
+  asked, and keep every screen and message true to it. (Asked twice, 2 and 3 December 2026.)
+- When the maintainer asks whether something exists (the dashboard, a flow), show it: screenshots at desktop
+  and phone widths, or the command and its output, with where to open it; a description alone did not land.
+  (Asked twice, 2 and 3 December 2026.)
+- Every pixel of the dashboard earns its keep: each thing on a screen is there for a reason a person sees at a
+  glance, and anything without one goes. Be creative, but the UX stays dead simple. (Said 3 December 2026.)
 - Every feature is tested by hand, end to end, before it is called done: the real binaries (control plane,
   agent, router, CLI, MCP) wired together as a user or agent meets them, through the whole flow the feature is
   part of, not only the piece that changed. Say in the commit message what was run and what it showed. The
@@ -142,6 +153,10 @@ down gets paid for again.
   on :55432): `/tmp/weft-e2e-pg` had been removed while its Postgres ran, which kept the port with no files.
   Start from nothing with `tools/e2e/down.sh --wipe`, which stops Postgres before removing both folders. Removing
   only `/tmp/weft-e2e` keeps Postgres's data but makes a new `WEFT_SECRET_KEY`, so sealed variables stop opening.
+- A dashboard tab whose code and data were both already in the browser still took 350 ms to draw: React keeps a
+  Suspense fallback on screen for at least 300 ms once it shows one, and `next/dynamic` suspends even for code
+  already loaded. Load a page's parts with `later` (`web/dashboard/src/later.tsx`), which draws code it has at once.
+  A step that takes about 300 ms more than its requests explain points here.
 - A scenario's router answered "No app is deployed at shop.weft.test" for a request bound for its own app,
   on CI only: the agent chose the app's port by binding port 0 and letting it go, another scenario's router
   (which binds port 0 too) took it first, the health check took that router for the app, and requests went

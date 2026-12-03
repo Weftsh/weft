@@ -5,15 +5,14 @@
 
 import type { Project } from "@weft/sdk";
 import { Card, Notice, Words } from "@weft/ui";
-import dynamic from "next/dynamic";
 
 import { projectHref } from "./links.ts";
-import { Loading } from "./loading.tsx";
+import { later } from "./later.tsx";
 import { NewProject } from "./new-project.tsx";
 import { Shell } from "./session.tsx";
 import { useOperation, type Read } from "./use-operation.ts";
 
-const ImportVercel = dynamic(() => import("./import-vercel.tsx").then((m) => m.ImportVercel), { loading: Loading });
+const ImportVercel = later(() => import("./import-vercel.tsx").then((m) => m.ImportVercel));
 
 function ProjectRow({ project }: { project: Project }) {
   return (

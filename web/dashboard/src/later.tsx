@@ -1,0 +1,43 @@
+"use client";
+
+// A part of a page whose code loads when it is first drawn, or sooner when asked (`preload`): tabs, and forms below
+// what a visit is for, so a page's first visit keeps to its JavaScript budget (decision 0042). Unlike `next/dynamic`,
+// a part whose code is already here is drawn at once: React keeps a fallback on screen for 300 ms once it shows one,
+// which a tab whose code came while the browser was idle has no reason to wait for.
+
+import { createElement, lazy, Suspense, useState, type ComponentType, type ReactElement } from "react";
+
+import { Loading } from "./loading.tsx";
+
+export interface Later<P> {
+  (props: P): ReactElement;
+  /** Fetches the code now; if that fails, drawing the part tries again and shows why. */
+  preload(): void;
+}
+
+export function later<P extends object>(load: () => Promise<ComponentType<P>>): Later<P> {
+  let loaded: ComponentType<P> | undefined;
+  let loading: Promise<ComponentType<P>> | undefined;
+  const bring = (): Promise<ComponentType<P>> => {
+    loading ??= load().then(
+      (component) => (loaded = component),
+      (error: unknown) => {
+        loading = undefined;
+        throw error;
+      },
+    );
+    return loading;
+  };
+  const Lazy = lazy(() => bring().then((component) => ({ default: component })));
+  function Drawn(props: P): ReactElement {
+    // Decided once per mount, so a part drawn while its code loaded is never swapped (and its state lost) after.
+    const [ready] = useState(() => loaded);
+    if (ready) return createElement(ready, props);
+    return createElement(Suspense, { fallback: createElement(Loading) }, createElement(Lazy as ComponentType<P>, props));
+  }
+  return Object.assign(Drawn, {
+    preload: () => {
+      bring().catch(() => undefined);
+    },
+  });
+}

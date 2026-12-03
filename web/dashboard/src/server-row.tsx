@@ -6,18 +6,17 @@
 
 import type { Server, ServerInstalled } from "@weft/sdk";
 import { Badge, type Tone } from "@weft/ui";
-import dynamic from "next/dynamic";
 import { useState, type ReactNode } from "react";
 
 import { projectHref } from "./links.ts";
-import { Loading } from "./loading.tsx";
+import { later } from "./later.tsx";
 import { ago, at } from "./when.ts";
 
 // The forms load after the list (see servers-page.tsx).
-const InstallServer = dynamic(() => import("./install-server.tsx").then((m) => m.InstallServer), { loading: Loading });
-const Installed = dynamic(() => import("./install-server.tsx").then((m) => m.Installed), { loading: Loading });
-const Takes = dynamic(() => import("./server-takes.tsx").then((m) => m.Takes), { loading: Loading });
-const DestroyServer = dynamic(() => import("./destroy-server.tsx").then((m) => m.DestroyServer), { loading: Loading });
+const InstallServer = later(() => import("./install-server.tsx").then((m) => m.InstallServer));
+const Installed = later(() => import("./install-server.tsx").then((m) => m.Installed));
+const Takes = later(() => import("./server-takes.tsx").then((m) => m.Takes));
+const DestroyServer = later(() => import("./destroy-server.tsx").then((m) => m.DestroyServer));
 
 const TONES: Record<string, Tone> = { online: "good", offline: "bad", provisioning: "busy", draining: "busy" };
 

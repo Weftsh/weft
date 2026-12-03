@@ -5,16 +5,11 @@
 // the query string; each tab's code loads when it is opened, so the page keeps to its JavaScript budget.
 
 import { TabLinks } from "@weft/ui";
-import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 
 import { isTeamTab, TEAM_TABS, teamHref, type TeamTab } from "./links.ts";
-import { Loading } from "./loading.tsx";
 import { Shell } from "./session.tsx";
-
-const Members = dynamic(() => import("./members.tsx").then((m) => m.Members), { loading: Loading });
-const Tokens = dynamic(() => import("./tokens.tsx").then((m) => m.Tokens), { loading: Loading });
-const Activity = dynamic(() => import("./activity.tsx").then((m) => m.Activity), { loading: Loading });
+import { Activity, Members, Tokens } from "./tab-code.ts";
 
 export function TeamPage() {
   const asked = useSearchParams().get("tab");

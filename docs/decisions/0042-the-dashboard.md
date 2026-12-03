@@ -65,8 +65,10 @@ and what makes it safe and easy for an agent in a browser to drive?
   (`tests/budget.mjs`, 175 KB gzipped). It counts what a browser with JavaScript modules fetches, which is every
   browser the dashboard serves: Next's `noModule` polyfills (39 KB) are fetched only by older ones, and counting
   them had made the budget look full at 210 KB when a page took 172.
-  A project's tabs past the first load their code when opened (`next/dynamic`), so a tab's controls (the
-  confirm dialog, say: 28 KB gzipped) cost nothing on a page that does not show them. `@weft/ui` declares
+  A project's tabs past the first load their code when opened (`later` in `src/later.tsx`), so a tab's controls
+  (the confirm dialog, say: 28 KB gzipped) cost nothing on a page that does not show them. Not `next/dynamic`:
+  it suspends even for code already loaded, and React keeps a fallback on screen for 300 ms once shown, so a tab
+  whose code was there still took 350 ms to draw; `later` draws code it has at once. `@weft/ui` declares
   `sideEffects: false`, without which every page took every control from its barrel. The SDK's client reads
   `ROUTES` (each operation's method, path and input names), generated beside `OPERATIONS` (every summary
   too), so a page carries what a request needs and no operation's description.
@@ -76,6 +78,21 @@ and what makes it safe and easy for an agent in a browser to drive?
   when it was written, per copy), so a page revalidated on a visit is a `304` of no body. Measured on the e2e
   stack, a first visit went from 573 KB on the wire to 157 KB: 714 ms to 336 ms to its load event on a 9 Mbps
   link with 60 ms round trips, 3.3 s to 1.2 s on 1.6 Mbps with 150 ms; a visit after that is about 1 KB.
+- **Moving around never loads the page again.** A click on a link to one of the dashboard's pages goes to Next's
+  router (`src/navigation.tsx`), and a link that changes only the query (another tab) to the browser's own
+  `history.pushState`, which the router follows with nothing to fetch. Links stay plain `<a href>`, so a link
+  opened in a new tab or window is the browser's as ever, and `next/link` adds nothing to the budget. Pointing at
+  or focusing a link starts the reads its page makes (`src/preload.ts`), and once the browser is idle the code
+  of every page and of the open page's tabs is fetched, so a page opened for the first time waits only for its
+  answers. A page's own reads go out beside the sign-in check, not after it.
+- **A page seen before shows what it showed, then catches up.** Answers are kept while the dashboard is open
+  (`src/use-operation.ts`): a page draws its last answer at once and reads again behind it. A page that opens
+  shares a read still on its way (its preload's) but never one already answered, so what it ends on is never
+  older than the moment it was asked for; `reload()` after a change always reads afresh; an older read answering
+  late never replaces a newer one's answer. Measured on the e2e stack (`scripts/flow-timing.mjs`, each step to
+  its data on screen, 9 Mbps with 60 ms round trips): a project opened from the list 320–520 ms to 120–140 ms,
+  its variables tab 580–630 ms to 95–100 ms, back to the projects 240 ms to 48 ms; on 1.6 Mbps with 150 ms,
+  230, 180–210 and 48 ms.
 - **Logs follow by asking again.** The Logs tab reads the newest lines (`logs.get` with no `after`), then, while
   following, what came after the last line it has (`after=next`), every two seconds: the API's paging, no stream
   or socket of its own. Pausing stops asking; resuming asks from where it stopped, so nothing is skipped.
@@ -89,7 +106,7 @@ and what makes it safe and easy for an agent in a browser to drive?
   connect one over SSH, add the key Weft made for it (shown again on its row until it is installed, from
   `servers.list`'s `add_key`), install over SSH or copy the install script (asked for, since it holds the
   server's own key), and set what each takes. The list reads itself again every five seconds, so a server just
-  installed comes online without a reload; its forms load after the list (`next/dynamic`), as tabs do.
+  installed comes online without a reload; its forms load after the list (`later`), as tabs do.
 - **A team has a page of its own** (`/team/`): its members (add by GitHub login, remove after typing it), its
   tokens (an agent's made for one project and some days, shown once; any revoked after typing its id) and the
   activity log, each a tab that loads when opened. A team is one customer with its own servers (decision 0041),

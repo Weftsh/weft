@@ -1,0 +1,90 @@
+// What each page reads, started as soon as it is known: beside the sign-in check when a page opens, and when a link
+// to it is pointed at or focused, so its answers, and the code of the tab it opens on, are on their way before it
+// draws (decision 0042, "Fast by construction"). A page's components read for themselves all the same: a preload
+// that misses only costs a read.
+
+import { isTab, isTeamTab } from "./links.ts";
+import { Access, Activity, Domains, Logs, Members, Settings, Tokens, Variables } from "./tab-code.ts";
+import { preload } from "./use-operation.ts";
+
+function project(name: string, asked: string | null): void {
+  preload("projects.get", { name });
+  switch (isTab(asked) ? asked : "deployments") {
+    case "deployments":
+      preload("deployments.list", { name });
+      break;
+    case "variables":
+      preload("env.list", { name });
+      Variables.preload();
+      break;
+    case "domains":
+      preload("domains.list", { name });
+      Domains.preload();
+      break;
+    case "logs":
+      Logs.preload();
+      break;
+    case "access":
+      preload("access.show", { name });
+      preload("bypass.list", { name });
+      Access.preload();
+      break;
+    case "settings":
+      Settings.preload();
+      break;
+  }
+}
+
+function team(asked: string | null): void {
+  switch (isTeamTab(asked) ? asked : "members") {
+    case "members":
+      preload("members.list", {});
+      Members.preload();
+      break;
+    case "tokens":
+      preload("tokens.list", {});
+      Tokens.preload();
+      break;
+    case "activity":
+      preload("activity.list", {});
+      Activity.preload();
+      break;
+  }
+}
+
+/** The code of every tab of the page at `url`, for once the browser has nothing else to do. */
+export function tabsOf(url: URL): void {
+  if (url.pathname === "/project/") {
+    Variables.preload();
+    Domains.preload();
+    Logs.preload();
+    Access.preload();
+    Settings.preload();
+  } else if (url.pathname === "/team/") {
+    Members.preload();
+    Tokens.preload();
+    Activity.preload();
+  }
+}
+
+/** Starts the reads of the dashboard page at `url`; nothing for any other address. */
+export function preloadFor(url: URL): void {
+  const query = url.searchParams;
+  switch (url.pathname) {
+    case "/":
+      preload("projects.list", {});
+      break;
+    case "/project/": {
+      const name = query.get("name");
+      if (name) project(name, query.get("tab"));
+      break;
+    }
+    case "/servers/":
+      preload("servers.list", {});
+      preload("clouds.list", {});
+      break;
+    case "/team/":
+      team(query.get("tab"));
+      break;
+  }
+}
