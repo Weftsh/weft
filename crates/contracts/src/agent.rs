@@ -190,6 +190,9 @@ pub struct RoutingTable {
     /// Each project's access policy, when it is not the default (team members, production public).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub access: Vec<crate::ProjectAccess>,
+    /// Each project's firewall, when it refuses anyone or limits anyone (decision 0056).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub firewalls: Vec<crate::ProjectFirewall>,
     /// The public key the control plane signs grants and share links with (`ed25519:<hex>`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,

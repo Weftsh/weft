@@ -33,6 +33,11 @@ export interface Inputs {
   "servers.label": { id: string; labels: string };
   "servers.create": { provider: string };
   "servers.destroy": { id: string };
+  "firewall.show": { name: string };
+  "firewall.block": { name: string; range: string };
+  "firewall.allow": { name: string; range: string };
+  "firewall.remove": { name: string; range: string };
+  "firewall.limit": { name: string; requests: string; per?: string };
   "github.repositories": Record<string, never>;
   "storage.connect": { endpoint: string; region: string; bucket: string; prefix?: string; access_key_id: string; secret_access_key: string };
   "storage.show": Record<string, never>;
@@ -91,6 +96,11 @@ export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, .
   "servers.label": ["PUT", "/v1/servers/{id}/labels", "id", "labels"],
   "servers.create": ["POST", "/v1/clouds/{provider}/servers", "provider"],
   "servers.destroy": ["DELETE", "/v1/servers/{id}", "id"],
+  "firewall.show": ["GET", "/v1/projects/{name}/firewall", "name"],
+  "firewall.block": ["POST", "/v1/projects/{name}/firewall/block", "name", "range"],
+  "firewall.allow": ["POST", "/v1/projects/{name}/firewall/allow", "name", "range"],
+  "firewall.remove": ["POST", "/v1/projects/{name}/firewall/remove", "name", "range"],
+  "firewall.limit": ["PUT", "/v1/projects/{name}/firewall/limit", "name", "requests", "per?"],
   "github.repositories": ["GET", "/v1/github/repositories"],
   "storage.connect": ["PUT", "/v1/storage", "endpoint", "region", "bucket", "prefix?", "access_key_id", "secret_access_key"],
   "storage.show": ["GET", "/v1/storage"],
@@ -146,6 +156,11 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "servers.label": { id: "servers.label", method: "PUT", path: "/v1/servers/{id}/labels", summary: "Set what a server takes: prod, preview and build apps, or some of them", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }, { name: "labels", summary: "prod, preview or build, comma separated", required: true, flag: false }] },
   "servers.create": { id: "servers.create", method: "POST", path: "/v1/clouds/{provider}/servers", summary: "Create a server in a connected cloud account; it installs Weft on its first boot", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }] },
   "servers.destroy": { id: "servers.destroy", method: "DELETE", path: "/v1/servers/{id}", summary: "Destroy a server Weft created in a cloud account", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
+  "firewall.show": { id: "firewall.show", method: "GET", path: "/v1/projects/{name}/firewall", summary: "The addresses a project refuses or lets in alone, and how many requests each address may send", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
+  "firewall.block": { id: "firewall.block", method: "POST", path: "/v1/projects/{name}/firewall/block", summary: "Refuse an address or a range on every one of a project's addresses, whatever lets it in", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "range", summary: "An address (203.0.113.7) or a range (198.51.100.0/24, 2001:db8::/32)", required: true, flag: false }] },
+  "firewall.allow": { id: "firewall.allow", method: "POST", path: "/v1/projects/{name}/firewall/allow", summary: "Let an address or a range in; once any is let in, every address no allow rule covers is refused", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "range", summary: "An address (203.0.113.7) or a range (198.51.100.0/24, 2001:db8::/32)", required: true, flag: false }] },
+  "firewall.remove": { id: "firewall.remove", method: "POST", path: "/v1/projects/{name}/firewall/remove", summary: "Take away the rule for an address or a range, block or allow", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "range", summary: "An address (203.0.113.7) or a range (198.51.100.0/24, 2001:db8::/32)", required: true, flag: false }] },
+  "firewall.limit": { id: "firewall.limit", method: "PUT", path: "/v1/projects/{name}/firewall/limit", summary: "Hold each address to a number of requests in a window, all at once if they come at once, or off", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "requests", summary: "How many requests each address may send in the window (1 to 1000000), or off", required: true, flag: false }, { name: "per", summary: "The window, in seconds, 1 to 86400 [default: 60]", required: false, flag: false }] },
   "github.repositories": { id: "github.repositories", method: "GET", path: "/v1/github/repositories", summary: "The repositories Weft's GitHub App reads for the team, private ones included, and the link to install it on more", inputs: [] },
   "storage.connect": { id: "storage.connect", method: "PUT", path: "/v1/storage", summary: "Connect the team's own S3-compatible bucket: a write, read and delete test runs first, and a refusal names the permission the key lacks", inputs: [{ name: "endpoint", summary: "The bucket's S3 endpoint, such as https://s3.eu-central-1.amazonaws.com, https://fra1.digitaloceanspaces.com or https://<account>.r2.cloudflarestorage.com", required: true, flag: false }, { name: "region", summary: "The bucket's region, such as eu-central-1, fra1, or auto for R2", required: true, flag: false }, { name: "bucket", summary: "The bucket's name", required: true, flag: false }, { name: "prefix", summary: "Where in the bucket Weft keeps its objects: weft unless given; empty for the bucket's root", required: false, flag: false }, { name: "access_key_id", summary: "The access key's id, allowed to write, read, delete and list under the prefix", required: true, flag: false }, { name: "secret_access_key", summary: "The access key's secret (the CLI reads AWS_SECRET_ACCESS_KEY, or asks)", required: true, flag: false }] },
   "storage.show": { id: "storage.show", method: "GET", path: "/v1/storage", summary: "Show the team's connected bucket, never its secret, or say that servers keep everything on disk", inputs: [] },

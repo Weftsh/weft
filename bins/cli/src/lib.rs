@@ -4,6 +4,7 @@
 mod access;
 mod args;
 mod args_deployments;
+mod args_firewall;
 mod args_project;
 mod args_servers;
 mod changes;
@@ -12,6 +13,7 @@ mod clouds;
 mod credentials;
 mod dev;
 mod done;
+mod firewall;
 mod link;
 mod login;
 mod mcp;
@@ -35,7 +37,8 @@ use weft_contracts::{
 
 pub use args::{
     AccessCommand, BypassCommand, Cli, CloudsCommand, Command, DeploymentsCommand, DomainsCommand,
-    EnvCommand, GithubCommand, ImportCommand, MembersCommand, ProjectsCommand, ServersCommand, TokensCommand,
+    EnvCommand, FirewallCommand, GithubCommand, ImportCommand, MembersCommand, ProjectsCommand,
+    ServersCommand, TokensCommand,
 };
 use client::{Client, segment};
 pub(crate) use done::Done;
@@ -222,6 +225,7 @@ fn execute(
         Command::Tokens(command) => tokens::execute(&client, command),
         Command::Import(command) => execute_import(&client, command, env, input),
         Command::Access(command) => access::execute(&client, command),
+        Command::Firewall(command) => firewall::execute(&client, command),
         Command::Clouds(command) => clouds::execute(&client, command, env, input),
         Command::Storage(command) => storage::execute(&client, command, env, input),
         Command::Activity => client.get("/v1/activity").map(Done::Activity),

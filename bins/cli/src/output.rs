@@ -39,6 +39,7 @@ fn people(done: &Done) -> String {
 fn access_and_clouds(done: &Done) -> String {
     match done {
         Done::Access(view) => crate::access::shown(view),
+        Done::Firewall(view, said) => crate::firewall::shown(view, said.as_deref()),
         Done::Shared(link) => crate::access::shared(link, crate::now_millis()),
         Done::CloudConnected(view) => crate::clouds::connected(view),
         Done::Clouds(views) => crate::clouds::listed(views),
@@ -154,6 +155,7 @@ pub(crate) fn text(done: &Done) -> String {
         Done::InstallScript(install) => install.script.trim_end().to_owned(),
         Done::Installed(installed) => installed_on(installed),
         Done::Access(_)
+        | Done::Firewall(..)
         | Done::Shared(_)
         | Done::CloudConnected(_)
         | Done::Clouds(_)
@@ -242,6 +244,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::InstallScript(install) => serde_json::to_string_pretty(install),
         Done::Installed(installed) => serde_json::to_string_pretty(installed),
         Done::Access(view) => serde_json::to_string_pretty(view),
+        Done::Firewall(view, _) => serde_json::to_string_pretty(view),
         Done::Shared(link) => serde_json::to_string_pretty(link),
         Done::CloudConnected(view) | Done::CloudScaling(view) => serde_json::to_string_pretty(view),
         Done::Clouds(views) => serde_json::to_string_pretty(views),

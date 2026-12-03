@@ -115,7 +115,9 @@ impl From<ProjectError> for Failure {
             | ProjectError::InvalidRepo(_)
             | ProjectError::InvalidRoot(_)
             | ProjectError::InvalidGrantee(_)
-            | ProjectError::InvalidFreeze(_) => ErrorCode::InvalidInput,
+            | ProjectError::InvalidFreeze(_)
+            | ProjectError::InvalidRange(_)
+            | ProjectError::Firewall(_) => ErrorCode::InvalidInput,
             ProjectError::NameTaken(_) => ErrorCode::Conflict,
             ProjectError::NotFound(_) => ErrorCode::NotFound,
             ProjectError::Unavailable(_) => ErrorCode::Unavailable,

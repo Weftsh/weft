@@ -58,6 +58,8 @@ pub(crate) enum Done {
     InstallScript(InstallScript),
     Installed(ServerInstalled),
     Access(weft_contracts::AccessView),
+    /// A project's firewall, and what the change that answered with it did, in words.
+    Firewall(weft_contracts::FirewallView, Option<String>),
     Shared(weft_contracts::ShareLinkView),
     CloudConnected(weft_contracts::CloudView),
     Clouds(Vec<weft_contracts::CloudView>),

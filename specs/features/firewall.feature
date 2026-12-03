@@ -1,4 +1,3 @@
-@pending
 Feature: Each project's firewall
   A project can refuse addresses, let in only the ones it names, and hold each address to a rate limit. The
   router on each server decides before anything else (the preview's sign-in, the build's routes, a wake), from
@@ -13,6 +12,7 @@ Feature: Each project's firewall
     And I ran `weft deploy shop`
     And the server took its next job
 
+  @pending
   Scenario: A blocked range is refused, and everyone else gets through
     When I run `weft firewall block shop 203.0.113.0/24`
     Then it prints "Blocked 203.0.113.0/24 from shop."
@@ -20,6 +20,7 @@ Feature: Each project's firewall
     Then a visitor from 203.0.113.7 gets status 403 from "shop.weft.test/"
     And a visitor from 198.51.100.4 gets "Hello from the app at /" from "shop.weft.test/"
 
+  @pending
   Scenario: Letting one range in shuts out everyone else, and a block inside it still wins
     Given I ran `weft firewall allow shop 198.51.100.0/24`
     And I ran `weft firewall block shop 198.51.100.66`
@@ -28,6 +29,7 @@ Feature: Each project's firewall
     And a visitor from 198.51.100.66 gets status 403 from "shop.weft.test/"
     And a visitor from 203.0.113.7 gets status 403 from "shop.weft.test/"
 
+  @pending
   Scenario: A rate limit holds each address to its share, and leaves the others alone
     Given I ran `weft firewall limit shop 3 --per 60`
     And the server refreshes its routes
@@ -37,11 +39,13 @@ Feature: Each project's firewall
     When 20 seconds pass
     Then a visitor from 203.0.113.7 gets "Hello from the app at /" from "shop.weft.test/"
 
+  @pending
   Scenario: A visitor cannot name their own address
     Given I ran `weft firewall allow shop 198.51.100.0/24`
     And the server refreshes its routes
     Then a visitor from 203.0.113.7 saying it is for 198.51.100.4 gets status 403 from "shop.weft.test/"
 
+  @pending
   Scenario: Behind a proxy the server trusts, the visitor is the address the proxy forwards
     Given the server's router trusts the proxies at 10.0.0.0/8
     And I ran `weft firewall block shop 203.0.113.7`

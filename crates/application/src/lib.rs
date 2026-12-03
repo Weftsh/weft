@@ -12,6 +12,7 @@ pub mod deploy_config;
 pub mod deployments;
 pub mod domains;
 pub mod env_vars;
+pub mod firewall;
 pub mod github_app;
 pub mod idempotency;
 pub mod import_plan;

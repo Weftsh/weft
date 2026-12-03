@@ -6,7 +6,8 @@ use axum::extract::{Extension, Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use weft_contracts::{
-    BypassDigest, HostRoute, PreviewSignIn, ProjectAccess, RouteEnvironment, RoutesFor, RoutingTable,
+    BypassDigest, HostRoute, PreviewSignIn, ProjectAccess, ProjectFirewall, RouteEnvironment, RoutesFor,
+    RoutingTable,
 };
 use weft_domain::{EnvTarget, OurDomains, ServerId, TeamId, app_names};
 use weft_ports::{BypassStore, DomainStore, ServerStore};
@@ -58,6 +59,7 @@ pub(super) async fn table_for<S: Stores>(
     let mut routes = Vec::new();
     let mut live_of = std::collections::BTreeMap::new();
     let mut access = Vec::new();
+    let mut firewalls = Vec::new();
     let projects = state.projects().list(team).await?;
     for project in &projects {
         if project.access != weft_domain::AccessPolicy::default() {
@@ -66,6 +68,9 @@ pub(super) async fn table_for<S: Stores>(
                 allowed: project.access.grantees().iter().map(ToString::to_string).collect(),
                 protect_production: project.access.protect_production,
             });
+        }
+        if !project.firewall.is_open() {
+            firewalls.push(ProjectFirewall::of(project.id.as_str(), &project.firewall));
         }
         let list = state.deployments().list(&project.id).await?;
         let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
@@ -112,7 +117,7 @@ pub(super) async fn table_for<S: Stores>(
     let ours: std::collections::BTreeSet<_> = projects.iter().map(|p| &p.id).collect();
     let (bypass, sign_in) = openers(state, team, |project| ours.contains(project)).await?;
     let key = Some(state.signer.public_key());
-    Ok(RoutingTable { routes, bypass, sign_in, access, key })
+    Ok(RoutingTable { routes, bypass, sign_in, access, firewalls, key })
 }
 
 /// Who may open a preview besides the project's policy: the bypass tokens of the team's own projects (`ours`),

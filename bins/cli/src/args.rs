@@ -4,6 +4,7 @@
 use clap::{Parser, Subcommand};
 
 pub use crate::args_deployments::DeploymentsCommand;
+pub use crate::args_firewall::FirewallCommand;
 pub use crate::args_project::{BypassCommand, DomainsCommand, EnvCommand};
 pub use crate::args_servers::{CloudsCommand, ServersCommand, StorageCommand};
 pub use crate::tokens::TokensCommand;
@@ -152,6 +153,9 @@ pub enum Command {
     /// Who may open a project's previews, and whether production asks for sign-in too
     #[command(subcommand)]
     Access(AccessCommand),
+    /// The addresses a project refuses or lets in alone, and how many requests each may send
+    #[command(subcommand)]
+    Firewall(FirewallCommand),
     /// Connect DigitalOcean, Hetzner or Vultr accounts so Weft can create servers in them
     #[command(subcommand)]
     Clouds(CloudsCommand),

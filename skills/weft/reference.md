@@ -160,6 +160,71 @@ Destroy a server Weft created in a cloud account.
 | --- | --- | --- |
 | `id` | required | The server's id, from `weft servers list` |
 
+## `weft firewall show`
+
+The addresses a project refuses or lets in alone, and how many requests each address may send.
+
+- HTTP: `GET /v1/projects/{name}/firewall`
+- MCP tool: `get_firewall`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
+## `weft firewall block`
+
+Refuse an address or a range on every one of a project's addresses, whatever lets it in.
+
+- HTTP: `POST /v1/projects/{name}/firewall/block`
+- MCP tool: `block_addresses`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `range` | required | An address (203.0.113.7) or a range (198.51.100.0/24, 2001:db8::/32) |
+
+## `weft firewall allow`
+
+Let an address or a range in; once any is let in, every address no allow rule covers is refused.
+
+- HTTP: `POST /v1/projects/{name}/firewall/allow`
+- MCP tool: `allow_addresses`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `range` | required | An address (203.0.113.7) or a range (198.51.100.0/24, 2001:db8::/32) |
+
+## `weft firewall remove`
+
+Take away the rule for an address or a range, block or allow.
+
+- HTTP: `POST /v1/projects/{name}/firewall/remove`
+- MCP tool: `remove_firewall_rule`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `range` | required | An address (203.0.113.7) or a range (198.51.100.0/24, 2001:db8::/32) |
+
+## `weft firewall limit`
+
+Hold each address to a number of requests in a window, all at once if they come at once, or off.
+
+- HTTP: `PUT /v1/projects/{name}/firewall/limit`
+- MCP tool: `set_rate_limit`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `requests` | required | How many requests each address may send in the window (1 to 1000000), or off |
+| `per` | optional | The window, in seconds, 1 to 86400 [default: 60] |
+
 ## `weft github repos`
 
 The repositories Weft's GitHub App reads for the team, private ones included, and the link to install it on more.

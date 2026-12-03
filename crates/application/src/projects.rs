@@ -17,6 +17,10 @@ pub enum ProjectError {
     InvalidGrantee(#[from] weft_domain::GranteeError),
     #[error("{0}")]
     InvalidFreeze(#[from] weft_domain::FreezeAfterError),
+    #[error("{0}")]
+    InvalidRange(#[from] weft_domain::IpNetError),
+    #[error("{0}")]
+    Firewall(#[from] weft_domain::FirewallError),
     #[error("{0} is taken: a project's name is its address on the platform, so pick another")]
     NameTaken(ProjectSlug),
     #[error("no project called {0}")]
