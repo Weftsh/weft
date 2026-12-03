@@ -11,6 +11,10 @@
 //! A route naming the build's middleware (`middlewarePath`, as Next.js writes it) stops the walk: the router
 //! calls that function with the request, and goes on (`OutputRoutes::resume`) from the route after it, at
 //! the path the middleware rewrote to if it did, unless the middleware answered the request itself.
+//!
+//! Sources are JavaScript regular expressions, look-around included, as Vercel reads them (decision 0049). One
+//! the router cannot read is left out, and named on the deploy; but a middleware route it cannot read matches
+//! every path, so a page its middleware may guard is never served without it.
 
 use serde::{Deserialize, Serialize};
 
@@ -127,11 +131,30 @@ struct Compiled {
     /// Counts `handle`s: a route that does not `continue` ends its own phase only.
     index: usize,
     phase: Phase,
-    pattern: regex_lite::Regex,
+    /// `None` for a middleware route whose source could not be read: it matches every path.
+    pattern: Option<fancy_regex::Regex>,
     entry: RouteEntry,
 }
 
+/// Whether a route matches a path, and what it captured.
+enum Matched<'t> {
+    No,
+    Captured(fancy_regex::Captures<'t, str>),
+    /// A middleware route whose source could not be read, or that gave up on this path.
+    Everything,
+}
+
 impl Compiled {
+    fn matched<'t>(&self, path: &'t str) -> Matched<'t> {
+        let Some(pattern) = &self.pattern else { return Matched::Everything };
+        match pattern.captures(path) {
+            Ok(Some(captures)) => Matched::Captured(captures),
+            // It backtracked past its limit on a path a visitor chose: middleware runs, any other route is passed.
+            Err(_) if self.entry.middleware.is_some() => Matched::Everything,
+            Ok(None) | Err(_) => Matched::No,
+        }
+    }
+
     fn allows(&self, method: &str) -> bool {
         self.entry.methods.is_empty() || self.entry.methods.iter().any(|m| m == method)
     }
@@ -157,10 +180,10 @@ fn anchored(src: &str) -> String {
     format!("{start}{src}{end}")
 }
 
-/// `dest` with `$1`… and `$name` from `captures`.
-fn fill(dest: &str, captures: &regex_lite::Captures<'_>, pattern: &regex_lite::Regex) -> String {
+/// `dest` with `$1`… and `$name` from what `route` captured.
+fn fill(dest: &str, captures: &fancy_regex::Captures<'_, str>, route: &Compiled) -> String {
     let mut out = dest.to_owned();
-    for name in pattern.capture_names().flatten() {
+    for name in route.pattern.iter().flat_map(|pattern| pattern.capture_names().flatten()) {
         let value = captures.name(name).map_or("", |m| m.as_str());
         out = out.replace(&format!("${name}"), value);
     }
@@ -172,22 +195,30 @@ fn fill(dest: &str, captures: &regex_lite::Captures<'_>, pattern: &regex_lite::R
 }
 
 impl BuildOutput {
-    /// Compiles every route; a source the router cannot read is left out, and named in the error list.
+    /// Compiles every route. A source the router cannot read is named in the error list and left out, unless
+    /// it names middleware: then it matches every path, so the middleware is never stepped around.
     pub fn compile(&self) -> (OutputRoutes, Vec<String>) {
         let (mut index, mut phase, mut routes, mut skipped) = (0, Phase::Main, Vec::new(), Vec::new());
         for route in &self.routes {
             match route {
                 OutputRoute::Phase(handle) => (index, phase) = (index + 1, Phase::named(handle)),
-                OutputRoute::Route(entry) => match regex_lite::Regex::new(&anchored(&entry.src)) {
-                    Ok(pattern) => routes.push(Compiled { index, phase, pattern, entry: entry.clone() }),
-                    Err(error) => {
-                        let middleware =
-                            if entry.middleware.is_some() { ", so its middleware does not run" } else { "" };
+                OutputRoute::Route(entry) => {
+                    let pattern = fancy_regex::Regex::new(&anchored(&entry.src));
+                    if let Err(error) = &pattern {
                         let error = error.to_string();
                         let why = error.lines().last().unwrap_or("not a pattern it reads").trim();
+                        let middleware = if entry.middleware.is_some() {
+                            ", so its middleware runs on every path"
+                        } else {
+                            ""
+                        };
                         skipped.push(format!("`{}` ({why}){middleware}", entry.src));
                     }
-                },
+                    if pattern.is_ok() || entry.middleware.is_some() {
+                        let entry = entry.clone();
+                        routes.push(Compiled { index, phase, pattern: pattern.ok(), entry });
+                    }
+                }
             }
         }
         let overrides = self.overrides.clone();
@@ -249,7 +280,11 @@ impl OutputRoutes {
             if matches!(route.phase, Phase::Hit | Phase::Error) || stopped || !route.allows(method) {
                 continue;
             }
-            let Some(captures) = route.pattern.captures(&walk.current) else { continue };
+            let captures = match route.matched(&walk.current) {
+                Matched::No => continue,
+                Matched::Captured(captures) => Some(captures),
+                Matched::Everything => None,
+            };
             walk.headers.extend(route.entry.headers.iter().cloned());
             if !route.entry.continue_after {
                 walk.stopped_in = Some(route.index);
@@ -257,11 +292,13 @@ impl OutputRoutes {
             if let Some(function) = &route.entry.middleware {
                 return OutputStep::Middleware { function: function.clone(), walk };
             }
+            // Only a middleware route matches with nothing captured, and it has gone to its middleware.
+            let Some(captures) = captures else { continue };
             if let Some(outcome) = ends(route, &captures) {
                 return done(OutputResolution { outcome, headers: walk.headers });
             }
             if let Some(dest) = &route.entry.dest {
-                let dest = fill(dest, &captures, &route.pattern);
+                let dest = fill(dest, &captures, route);
                 if let Some(function) = self.function(&dest) {
                     let outcome = OutputOutcome::Function(function);
                     return done(OutputResolution { outcome, headers: walk.headers });
@@ -287,7 +324,7 @@ impl OutputRoutes {
         mut headers: Vec<(String, String)>,
     ) -> OutputResolution {
         let hits = self.routes.iter().filter(|r| r.phase == Phase::Hit && r.allows(method));
-        for route in hits.filter(|r| r.pattern.is_match(path)) {
+        for route in hits.filter(|r| !matches!(r.matched(path), Matched::No)) {
             headers.extend(route.entry.headers.iter().cloned());
         }
         OutputResolution { outcome: found, headers }
@@ -321,11 +358,11 @@ impl OutputRoutes {
 }
 
 /// What a matching route ends on by itself: a redirect, or a status with no destination.
-fn ends(route: &Compiled, captures: &regex_lite::Captures<'_>) -> Option<OutputOutcome> {
+fn ends(route: &Compiled, captures: &fancy_regex::Captures<'_, str>) -> Option<OutputOutcome> {
     let status = route.entry.status?;
     let location = route.entry.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("location"));
     if let Some((_, location)) = location {
-        let location = fill(location, captures, &route.pattern);
+        let location = fill(location, captures, route);
         return Some(OutputOutcome::Redirect { location, status });
     }
     route.entry.dest.is_none().then_some(OutputOutcome::Status(status))

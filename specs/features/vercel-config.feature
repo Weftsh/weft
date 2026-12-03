@@ -40,6 +40,20 @@ Feature: Vercel config compatibility
       | /logo.png       | served as it is                                 |
       | /pricing        | rewritten to "/index.html"                      |
 
+  Scenario Outline: A single-page app sends every path but its API to its page, with a look-ahead
+    Given a repository whose vercel.json is
+      """
+      { "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }] }
+      """
+    When a request for "<path>" arrives
+    Then it is <outcome>
+
+    Examples:
+      | path          | outcome                    |
+      | /pricing      | rewritten to "/index.html" |
+      | /apis         | rewritten to "/index.html" |
+      | /api/v1/users | served as it is            |
+
   Scenario Outline: Clean URLs drop .html and index, and trailingSlash false drops the slash
     Given a repository whose vercel.json is
       """

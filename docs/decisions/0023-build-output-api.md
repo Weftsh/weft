@@ -28,8 +28,8 @@ Weft read, who runs the functions, and how is a request routed?
   later phases (`filesystem`, `miss`, `rewrite`, `resource`) run, with the filesystem checked after each
   destination, which is what `check: true` asks. `hit` routes add their headers to a file's. `error` routes
   are not followed yet: a miss gets the build's `404.html`. Files answer GET and HEAD; other methods go on
-  to the functions. Sources are compiled with `regex-lite`; one it cannot read (look-behind, say) is left out,
-  and named on the deploy (decision 0048).
+  to the functions. Sources are compiled as JavaScript reads them, look-around included (decision 0049); one
+  the router cannot read is left out, and named on the deploy (decision 0048).
 - **Node functions run in one host per deployment**, a small Node script the agent writes beside the build
   (`.weft/function-host.mjs`) and starts as the deployment's web process. The router sends a request bound
   for a function to it with the visitor's own path and query, naming the function in `x-weft-function`; a

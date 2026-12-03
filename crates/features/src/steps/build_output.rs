@@ -14,7 +14,7 @@ enum Extra<'a> {
     Nothing,
     /// An edge function at this path.
     Edge(&'a str),
-    /// Middleware for every path but `/`, as Next.js writes it.
+    /// Middleware with a matcher that leaves out the immutable assets, as Next.js writes it (a look-ahead).
     Middleware,
 }
 
@@ -25,7 +25,8 @@ fn config(extra: Extra<'_>) -> String {
         Extra::Edge(edge) => (format!(r#"{{"src": "^/{edge}$", "dest": "/{edge}"}},"#), ""),
         Extra::Middleware => (
             String::new(),
-            r#"{"src": "^/.+$", "middlewarePath": "_middleware", "override": true, "continue": true},"#,
+            r#"{"src": "^(?:\\/(_next\\/data\\/[^/]{1,}))?(?:\\/((?!_app\\/immutable|favicon.ico).*))(.json)?[\\/#\\?]?$",
+                "middlewarePath": "_middleware", "override": true, "continue": true},"#,
         ),
     };
     format!(
@@ -50,7 +51,9 @@ const EDGE: &str =
 const MIDDLEWARE: &str = "export default (request) => {
   const url = new URL(request.url);
   if (url.pathname === '/old') return Response.redirect(new URL('/about', url), 307);
-  if (url.pathname === '/blocked') return new Response('Blocked by middleware', { status: 403 });
+  if (url.pathname === '/blocked' || url.pathname.startsWith('/_app/')) {
+    return new Response('Blocked by middleware', { status: 403 });
+  }
   if (url.pathname === '/beta') {
     return new Response(null, { headers: { 'x-middleware-rewrite': new URL('/about', url).href } });
   }

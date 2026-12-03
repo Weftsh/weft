@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use regex_lite::Regex;
+use fancy_regex::Regex;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PatternError {
@@ -50,7 +50,7 @@ impl PathPattern {
         while let Some(c) = chars.next() {
             match c {
                 '\\' => {
-                    body.push_str(&regex_lite::escape(&chars.next().map(String::from).unwrap_or_default()));
+                    body.push_str(&fancy_regex::escape(&chars.next().map(String::from).unwrap_or_default()));
                 }
                 '{' | '}' => return Err(fail("`{...}` groups are not supported")),
                 ':' if chars.peek().is_some_and(|n| n.is_ascii_alphanumeric() || *n == '_') => {
@@ -72,7 +72,7 @@ impl PathPattern {
                     keys.push(Key::Unnamed);
                     push_param(&mut body, &pattern, chars.next_if(|m| matches!(m, '?' | '*' | '+')));
                 }
-                _ => body.push_str(&regex_lite::escape(&c.to_string())),
+                _ => body.push_str(&fancy_regex::escape(&c.to_string())),
             }
         }
         body.push('$');
@@ -87,9 +87,10 @@ impl PathPattern {
         &self.source
     }
 
-    /// What `path` captured, or `None` if the pattern does not match it.
+    /// What `path` captured, or `None` if the pattern does not match it, or gives up on it (a pattern that
+    /// backtracks without end on a path a visitor chose stops after a million steps).
     pub fn captures(&self, path: &str) -> Option<Captures> {
-        let found = self.regex.captures(path)?;
+        let found = self.regex.captures(path).ok().flatten()?;
         let mut captures = Captures::default();
         for (index, key) in self.keys.iter().enumerate() {
             let value = found.get(index + 1).map_or("", |m| m.as_str()).to_owned();

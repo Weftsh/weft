@@ -45,6 +45,14 @@ fn honours_a_parameters_own_pattern_and_unnamed_groups() {
 }
 
 #[test]
+fn reads_a_negative_look_ahead_as_an_app_sends_everything_but_its_api_to_one_page() {
+    let source = "/((?!api/).*)";
+    assert_eq!(matches(source, "/about").map(|c| c.positional), Some(vec!["about".to_owned()]));
+    assert!(matches(source, "/api/users").is_none());
+    assert!(matches(source, "/apis").is_some(), "only `api/` is left out");
+}
+
+#[test]
 fn refuses_what_it_does_not_support() {
     assert!(PathPattern::parse("/a{-:b}").is_err());
     assert!(PathPattern::parse("/a/(b").is_err());

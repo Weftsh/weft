@@ -45,8 +45,8 @@ overruled.
 ## What this leaves for later
 
 - Patterns with look-around: Next.js writes its middleware's matcher with a negative look-ahead
-  (`(?!_next/static|...)`), which `regex-lite` cannot compile, so on a real Next.js app the route is left out
-  and the deploy says its middleware does not run. The next change moves route patterns to an engine that
-  reads them, and makes a middleware route the router cannot read refuse its paths rather than skip them.
+  (`(?!_next/static|...)`), which `regex-lite` could not compile, so on a real Next.js app the route was left
+  out and the deploy said its middleware did not run. Read since decision 0049, which also has a middleware
+  route the router cannot read match every path rather than none.
 - Rewrites to another site (an external proxy), and middleware's own `waitUntil` work after the answer.
 - workerd for middleware and edge functions (decision 0027).

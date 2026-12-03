@@ -29,7 +29,7 @@ Feature: Apps built for Vercel's Build Output API
     And the router on that server answers "shop.weft.test/api/geo" with "Edge at /api/geo"
     And the router on that server answers "shop.weft.test/blog" with "Rendered by the function at /blog"
 
-  Scenario: Middleware runs before the routes: it lets a request on with a header, rewrites it, or answers it
+  Scenario: Middleware runs before the routes on the paths its matcher names: on with a header, rewritten, or answered
     Given the repository acme/shop is a SvelteKit app built with its Vercel adapter, with middleware
     And a server is connected
     When I run `weft deploy shop`
@@ -39,4 +39,6 @@ Feature: Apps built for Vercel's Build Output API
     And the router on that server answers "shop.weft.test/beta" with "About, prerendered"
     And the router on that server redirects "shop.weft.test/old" to "http://shop.weft.test/about"
     And the router on that server answers "shop.weft.test/blocked" with status 403
+    And the router on that server answers "shop.weft.test/_app/version.json" with status 403
+    And the router on that server answers "shop.weft.test/_app/immutable/start.js" with "start()"
     And the router on that server answers "shop.weft.test/" with "Home, prerendered"

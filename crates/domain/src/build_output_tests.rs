@@ -74,7 +74,7 @@ fn redirects_and_fills_in_what_the_source_captured() {
 #[test]
 fn leaves_out_a_source_it_cannot_read_and_says_so() {
     let output =
-        BuildOutput { routes: vec![route("(?<=x)y", None), route("/ok", None)], ..BuildOutput::default() };
+        BuildOutput { routes: vec![route("/(unclosed", None), route("/ok", None)], ..BuildOutput::default() };
     let (_, skipped) = output.compile();
     assert_eq!(skipped.len(), 1, "{skipped:?}");
 }
@@ -267,4 +267,55 @@ fn leaves_the_middleware_out_where_its_route_does_not_match() {
 fn resolving_without_middleware_goes_on_as_if_it_said_next() {
     let routes = with_middleware();
     assert_eq!(routes.resolve("GET", "/blog/hello", pages).outcome, OutputOutcome::Function("fn".to_owned()));
+}
+
+/// The route Next.js 14 writes for middleware with a `matcher`: every path but its static files and images.
+const NEXT_MATCHER: &str =
+    r"^(?:\/(_next\/data\/[^/]{1,}))?(?:\/((?!_next\/static|_next\/image|favicon.ico).*))(.json)?[\/#\?]?$";
+
+fn nextjs(src: &str) -> (OutputRoutes, Vec<String>) {
+    let middleware = OutputRoute::Route(RouteEntry {
+        src: src.to_owned(),
+        middleware: Some("middleware".to_owned()),
+        continue_after: true,
+        ..RouteEntry::default()
+    });
+    let routes = vec![middleware, OutputRoute::Phase("filesystem".to_owned()), route("/.*", Some("/fn"))];
+    BuildOutput { routes, functions: vec!["fn".to_owned()], overrides: Vec::new() }.compile()
+}
+
+fn calls_the_middleware(routes: &OutputRoutes, path: &str) -> bool {
+    matches!(routes.begin("GET", path, |p| p == "_next/static/app.js"), OutputStep::Middleware { .. })
+}
+
+#[test]
+fn runs_nextjs_middleware_on_the_paths_its_matcher_names_and_not_on_its_assets() {
+    let (routes, skipped) = nextjs(NEXT_MATCHER);
+    assert!(skipped.is_empty(), "a look-ahead is read, as JavaScript reads it: {skipped:?}");
+    assert!(calls_the_middleware(&routes, "/dashboard"));
+    assert!(calls_the_middleware(&routes, "/_next/data/build-1/dashboard.json"));
+    assert!(!calls_the_middleware(&routes, "/_next/static/app.js"));
+    assert!(!calls_the_middleware(&routes, "/favicon.ico"));
+}
+
+#[test]
+fn a_middleware_route_it_cannot_read_runs_its_middleware_on_every_path_rather_than_none() {
+    let (routes, skipped) = nextjs("^/(unclosed");
+    assert_eq!(skipped.len(), 1, "and the deploy says so: {skipped:?}");
+    assert!(skipped[0].ends_with("so its middleware runs on every path"), "{skipped:?}");
+    assert!(calls_the_middleware(&routes, "/dashboard"), "a page it may guard is never served without it");
+    assert!(calls_the_middleware(&routes, "/_next/static/app.js"));
+}
+
+#[test]
+fn reads_look_behind_and_fills_named_captures() {
+    let output = BuildOutput {
+        routes: vec![route(r"^/(?<lang>en|de)/(?<!/de/)(?<page>.+)$", Some("/fn?lang=$lang&page=$page"))],
+        functions: vec!["fn".to_owned()],
+        overrides: Vec::new(),
+    };
+    let (routes, skipped) = output.compile();
+    assert!(skipped.is_empty(), "{skipped:?}");
+    let resolution = routes.resolve("GET", "/en/about", |_| false);
+    assert_eq!(resolution.outcome, OutputOutcome::Function("fn".to_owned()));
 }

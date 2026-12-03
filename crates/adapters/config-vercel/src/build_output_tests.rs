@@ -101,15 +101,14 @@ fn says_on_the_deploy_which_routes_the_router_cannot_read() {
         ".vercel/output/config.json",
         r#"{"version": 3, "routes": [
             {"src": "^/(?!_next/static).*$", "middlewarePath": "_middleware", "continue": true},
+            {"src": "^/(unclosed$", "middlewarePath": "_middleware", "continue": true},
             {"src": "^/(unclosed$", "dest": "/"}
         ]}"#,
     )]);
     let spec = BuildOutputApi.load(&files).unwrap().unwrap();
     let said: Vec<&str> =
         spec.warnings.iter().filter(|w| w.key == "routes").map(|w| w.message.as_str()).collect();
-    assert_eq!(said.len(), 2, "{said:?}");
-    assert!(
-        said[0].contains("`^/(?!_next/static).*$`") && said[0].ends_with("so its middleware does not run")
-    );
+    assert_eq!(said.len(), 2, "a look-ahead is read: {said:?}");
+    assert!(said[0].contains("`^/(unclosed$`") && said[0].ends_with("so its middleware runs on every path"));
     assert!(said[1].contains("`^/(unclosed$`") && !said[1].contains("middleware"));
 }

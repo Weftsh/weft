@@ -61,7 +61,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 24 | Your own bucket, against moto: connect, show without the secret, a bucket that is not there, a bad endpoint, no secret, a piped secret with a prefix, disconnect twice, the probe gone after each check; without `WEFT_STORAGE_PRIVATE_ENDPOINTS`, private addresses refused; the key's policy; the same from the dashboard's Servers page | 2026-12-03 | Pass |
 | 25 | Builds kept in the team's bucket: a deploy leaves the build in a moto bucket; the server loses its data folder and the repository is gone, and it serves the app again from the bucket, with its variables, building nothing | 2026-12-03 | Pass |
 | 26 | Apps in containers: the shop app as `nobody`, seeing only its own build, held to production's memory, CPU and processes; a preview held to less, raised in place when promoted | 2026-12-03 | Pass, after two fixes (a root folder the app could not read under the agent's umask, Node installed outside `/usr` not found) |
-| 27 | A build output with middleware: a redirect, a 401 without a member's cookie, a page given the member's name with the middleware's cookie, a rewrite to a prerendered page, an edge function, a visitor's forged header and function name overruled; a matcher with a look-ahead named on the deploy | 2026-12-03 | Pass (decision 0048), after a fix to the repo (an `overrides` entry, as Next.js writes, for `/about`) |
+| 27 | A build output with middleware: a redirect, a 401 without a member's cookie, a page given the member's name with the middleware's cookie, a rewrite to a prerendered page, an edge function, a visitor's forged header and function name overruled; the matcher Next.js writes, with a look-ahead, calling the middleware on pages and not on assets; a single-page app's `/((?!api/).*)` | 2026-12-03 | Pass (decisions 0048, 0049), after a fix to the repo (an `overrides` entry, as Next.js writes, for `/about`) |
 
 ### 1. A static site
 
@@ -667,10 +667,17 @@ deploy names both edge functions as run by Node. Through the router, `H=edge.wef
   "x-weft-function: render"` instead: "edge /api/edge member=nobody": the router took the forged function name
   off, and the middleware's header replaced the forged one.
 
-Then a branch whose middleware route is the matcher Next.js writes, with a negative look-ahead
-(`(?!_next\/static|...)`): the deploy says "routes: left out, as the router cannot read the pattern ...
-(look-around is not supported), so its middleware does not run". Until patterns with look-around are read, that
-is what a real Next.js app's middleware gets.
+Then the branch `next-matcher`, whose middleware route is the matcher Next.js writes, with a negative
+look-ahead (`(?!_next\/static|_next\/image|favicon.ico)`): `$W deploy edge --branch next-matcher`, `ready edge`,
+and `$W promote edge <its id>`. The deploy names only the two edge functions (decision 0049). `/` and
+`/_next/data/b1/account.json` carry `x-served-by: middleware`; `/_next/static/chunk.js` and `/favicon.ico` reach
+the Node function without it, as "for a visitor"; `/account` is still 401 and `/old` still 307.
+
+And a single-page app: a branch `spa` of `acme/site` whose `vercel.json` is `{ "outputDirectory": "public",
+"rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }] }`, deployed as a project `spa` and
+promoted. `/pricing`, `/deep/link` and `/apis` answer the page; `/api/users` is 404; `/photo.png` is the image.
+A request sent the instant `weft promote` returned was a 404, and the next one the page: the router had not yet
+heard of the new production host (flow 22 times that at 0.02 s).
 
 The first run's `/about` reached the Node function: the build wrote `about.html` with no `overrides` entry, which
 the Build Output API serves only at `/about.html`. The repository now has one, as Next.js writes. Last run

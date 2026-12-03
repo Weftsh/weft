@@ -5,7 +5,7 @@
 //! `has` and `missing` conditions match a header, cookie or query parameter by key (and, when given, a
 //! value that is a regular expression over the whole value), or the host.
 
-use regex_lite::Regex;
+use fancy_regex::Regex;
 
 use crate::deploy_spec::{Conditions, DeploySpec, RouteCondition, UrlStyle};
 use crate::route_pattern::{PathPattern, PatternError, fill};
@@ -144,7 +144,7 @@ impl Matcher {
 
 impl Condition {
     fn holds(&self, request: &RouteRequest<'_>) -> bool {
-        let value_ok = |value: &str| self.value.as_ref().is_none_or(|re| re.is_match(value));
+        let value_ok = |value: &str| self.value.as_ref().is_none_or(|re| re.is_match(value).unwrap_or(false));
         let pairs = match self.field.as_str() {
             "host" => return value_ok(request.host),
             "header" => request.headers,
