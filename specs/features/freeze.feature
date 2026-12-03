@@ -67,4 +67,5 @@ Feature: Idle previews freeze, and wake on the next request
     When I run `weft projects get shop`
     Then it prints "freeze  previews after 15 idle minutes (default); production stays on (default)"
     When I run `weft projects update shop --freeze-previews 30`
-    Then it prints "freeze  previews after 30 idle minutes; production stays on (default)"
+    Then it prints "Updated shop: from now"
+    And it prints "freeze  previews after 30 idle minutes; production stays on (default)"

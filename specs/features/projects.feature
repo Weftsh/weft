@@ -44,6 +44,7 @@ Feature: Projects
     Given I ran `weft projects create site --repo acme/monorepo`
     When I run `weft projects update site --root-directory apps/web/`
     Then the command succeeds
+    And it prints "Updated site: from its next deploy"
     And it prints "root    apps/web"
     When I run `weft projects update site --root-directory ""`
     Then it prints "root    (the repository's root)"

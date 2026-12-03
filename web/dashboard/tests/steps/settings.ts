@@ -1,7 +1,7 @@
-// Steps for specs/features/dashboard/settings.feature: a project's root directory, set on the page and read back
-// from the API. The field opens from its line on the tab first.
+// Steps for specs/features/dashboard/settings.feature: a project's root directory and when its apps freeze, set on
+// the page and read back from the API. Each opens from its line on the tab first.
 
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { asOperator, reveal, test } from "./fixtures.ts";
@@ -38,3 +38,43 @@ Then("the API says {string} lives at the repository's root", async ({ request },
 Then("the page's header says {string}", async ({ page }, words: string) => {
   await expect(page.locator("main p").first()).toContainText(words);
 });
+
+// When the project's apps freeze: the form under the "Freezes" line, one group of choices per environment.
+const freezeForm = async (page: Page) => {
+  await reveal(page, "Change when apps freeze");
+  return page.getByRole("form", { name: "When apps freeze" });
+};
+
+const ENVIRONMENTS: Record<string, string> = { previews: "Previews", production: "Production" };
+
+Then("the line {string} says {string}", async ({ page }, label: string, words: string) => {
+  await expect(page.getByRole("listitem", { name: label })).toContainText(words);
+});
+
+When("I choose {string} for {word} and save", async ({ page }, choice: string, environment: string) => {
+  const form = await freezeForm(page);
+  await form.getByRole("radiogroup", { name: ENVIRONMENTS[environment] }).getByRole("radio", { name: choice }).click();
+  await form.getByRole("button", { name: "Save" }).click();
+});
+
+When("I freeze {word} after {string} idle minutes and save", async ({ page }, environment: string, minutes: string) => {
+  const form = await freezeForm(page);
+  await form.getByRole("radiogroup", { name: ENVIRONMENTS[environment] }).getByRole("radio", { name: "Freeze after…" }).click();
+  await form.getByRole("textbox", { name: `Idle minutes for ${environment}` }).fill(minutes);
+  await form.getByRole("button", { name: "Save" }).click();
+});
+
+// With production's minutes showing too, so axe reads every control the form has.
+When("I open when the project's apps freeze", async ({ page }) => {
+  const form = await freezeForm(page);
+  await form.getByRole("radiogroup", { name: "Production" }).getByRole("radio", { name: "Freeze after…" }).click();
+  await expect(form.getByRole("textbox", { name: "Idle minutes for production" })).toBeVisible();
+});
+
+Then(
+  "the API says {string} keeps previews {string} and production {string}",
+  async ({ request }, name: string, previews: string, production: string) => {
+    const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { freeze?: { previews: string; production: string } };
+    expect(project.freeze).toMatchObject({ previews, production });
+  },
+);

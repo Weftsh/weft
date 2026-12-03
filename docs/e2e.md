@@ -64,7 +64,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 27 | A build output with middleware: a redirect, a 401 without a member's cookie, a page given the member's name with the middleware's cookie, a rewrite to a prerendered page, an edge function, a visitor's forged header and function name overruled; the matcher Next.js writes, with a look-ahead, calling the middleware on pages and not on assets; a single-page app's `/((?!api/).*)` | 2026-12-03 | Pass (decisions 0048, 0049), after a fix to the repo (an `overrides` entry, as Next.js writes, for `/about`) |
 | 28 | Where a server is reached: srv_a says the address it reaches the control plane from, a second agent the address it is given, a name given in its place refused; both in `weft servers list`, its JSON and Postgres | 2026-12-03 | Pass (decision 0050) |
 | 29 | App names in DNS: the control plane answers for its domains on :5353; every app's production and preview names resolve to srv_a, a new branch's 42 ms after its deploy is ready; a name nothing runs at is NXDOMAIN, example.com REFUSED; NS and SOA at each domain; bad settings stop it at start. Through a Cloudflare stand-in: every name a DNS-only record with Weft's comment, the owner's record untouched, a stale one removed, a refused token explained. Through Route 53 (moto): each name marked by a TXT record, a stale one removed, a name the owner holds left to them without holding back the rest | 2026-12-03 | Pass (decision 0050) |
-| 30 | When each project's apps freeze: `projects update --freeze-previews/--freeze-production` from the CLI and MCP, shown by `projects get`; production allowed to freeze after a minute froze in 75 s and a visitor woke it (200 in 0.17 s); a production with a cron each minute stays on; `never` and `default` reach the router's table | 2026-12-03 | Pass (decision 0051), after one fix |
+| 30 | When each project's apps freeze: `projects update --freeze-previews/--freeze-production` from the CLI and MCP, shown by `projects get`; production allowed to freeze after a minute froze in 75 s and a visitor woke it (200 in 0.17 s); a production with a cron each minute stays on; `never` and `default` reach the router's table; the dashboard's Settings tab says it and changes it, and routers follow in 0.21 s | 2026-12-03 | Pass (decision 0051), after one fix |
 
 ### 1. A static site
 
@@ -758,6 +758,17 @@ production's build carries production's limit. Run again, edge's production was 
 of shop no limit; `--freeze-production default` gives production none. Through `weft mcp`, `update_project` with
 `freeze_previews: "5"` answered the project with `"previews_after_minutes": 5`, and `freeze_production:
 "forever"` was an error saying "`forever` is not a number of idle minutes from 1 to 10080, `never` or `default`".
+`projects update` says when what it changed applies: "Updated edge: from now" for a freeze, "from its next deploy"
+for a root directory.
+
+In the dashboard (a member added with `$W members add monalisa`, removed afterwards), edge's Settings tab has a
+"Freezes" line saying "Previews freeze after 15 idle minutes; production after 45 idle minutes." (set from the CLI
+just before). Change opens a choice for previews (Weft's default: after 15 idle minutes, Always on, Freeze after…)
+and for production (Always on, Freeze after…), each with its minutes when chosen. Previews at 5, saved: "Saved: from
+now, previews freeze after 5 idle minutes; production after 45 idle minutes.", and the line says the same at once.
+The router's table follows a change in 0.21 s: edge's production build at 2700 s under both its names (its own and
+`next-matcher--edge`, the branch it was built from) and the `main` preview at 300 s. Nothing scrolls sideways at
+390 px. edge was put back to `default` for both afterwards.
 Last run 3 December 2026.
 
 ## Not run here, and why

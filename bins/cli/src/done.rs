@@ -13,7 +13,8 @@ pub(crate) enum Done {
     Created(ProjectView),
     Project(ProjectView),
     Projects(Vec<ProjectView>),
-    Updated(ProjectView),
+    /// A project changed, and which of its settings were asked to: they apply at different times.
+    Updated(ProjectView, Changed),
     Deploying(String, DeploymentView),
     /// The project this folder is linked to, and where the link is kept.
     Linked(String, String),
@@ -64,4 +65,13 @@ pub(crate) enum Done {
     Storage(crate::storage::Said, weft_contracts::StorageStatus),
     /// The policy a bucket's key needs (`storage policy`).
     StoragePolicy(weft_contracts::StoragePolicy),
+}
+
+/// Which of a project's settings a `projects update` asked to change.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Changed {
+    /// Where it lives: from its next deploy.
+    pub root: bool,
+    /// When it freezes: at once.
+    pub freeze: bool,
 }

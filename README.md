@@ -243,7 +243,7 @@ reloads itself. Set `WEFT_FREEZE_PREVIEWS_AFTER` on the control plane (minutes, 
 project. Each project can say otherwise for its previews and for production (decision 0051):
 `weft projects update shop --freeze-previews never --freeze-production 30` keeps its previews on and lets
 production freeze after 30 idle minutes (`default` goes back to the platform's); `weft projects get shop` says
-what holds. Production's build freezes as production does, at its branch's preview name too, and an app with a
+what holds, and so does the "Freezes" line on the project's Settings tab in the dashboard, which changes it too. Production's build freezes as production does, at its branch's preview name too, and an app with a
 cron is woken by it like any request. The router asks the agent beside it over `<data>/agent.sock`; while apps
 are processes, frozen means stopped.
 

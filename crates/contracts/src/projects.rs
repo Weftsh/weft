@@ -62,6 +62,10 @@ pub struct FreezeView {
     pub previews_after_minutes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub production_after_minutes: Option<u64>,
+    /// What `default` comes to for previews on this platform, whatever the project chose: the operator's idle
+    /// minutes, absent when previews stay on unless a project says otherwise. Production's default is always on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_previews_after_minutes: Option<u64>,
 }
 
 impl ProjectView {
@@ -79,6 +83,7 @@ impl ProjectView {
                 production: policy.production.to_string(),
                 previews_after_minutes: policy.after_minutes(EnvTarget::Preview, previews_default),
                 production_after_minutes: policy.after_minutes(EnvTarget::Production, previews_default),
+                default_previews_after_minutes: previews_default.map(|seconds| seconds.div_ceil(60)),
             }),
             created_at: project.created_at.as_millis(),
             production: None,

@@ -1,6 +1,7 @@
 use weft_contracts::{DeploymentStatus, DeploymentView, FreezeView, ServerView};
 
 use super::*;
+use crate::done::Changed;
 
 fn project(name: &str) -> ProjectView {
     ProjectView {
@@ -14,6 +15,7 @@ fn project(name: &str) -> ProjectView {
             production: "default".to_owned(),
             previews_after_minutes: Some(15),
             production_after_minutes: None,
+            default_previews_after_minutes: Some(15),
         }),
         created_at: 1,
         production: None,
@@ -38,13 +40,20 @@ fn says_when_a_projects_apps_freeze() {
         production: "1".to_owned(),
         previews_after_minutes: None,
         production_after_minutes: Some(1),
+        default_previews_after_minutes: Some(15),
     });
-    let printed = text(&Done::Updated(shop.clone()));
+    let freeze = Changed { root: false, freeze: true };
+    let printed = text(&Done::Updated(shop.clone(), freeze));
+    assert!(printed.starts_with("Updated shop: from now\n"), "{printed}");
     assert!(printed.ends_with("freeze  previews stay on; production after 1 idle minute"), "{printed}");
+    let both = text(&Done::Updated(shop.clone(), Changed { root: true, freeze: true }));
+    assert!(
+        both.starts_with("Updated shop: when it freezes from now, where it lives from its next deploy\n")
+    );
     shop.freeze = None;
     let older: ProjectView = serde_json::from_str(&serde_json::to_string(&shop).unwrap()).unwrap();
     assert!(
-        !text(&Done::Updated(older)).contains("freeze"),
+        !text(&Done::Updated(older, freeze)).contains("freeze"),
         "a control plane that does not say is not guessed at"
     );
 }

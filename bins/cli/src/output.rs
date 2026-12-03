@@ -110,8 +110,13 @@ pub(crate) fn text(done: &Done) -> String {
     match done {
         Done::Created(project) => format!("Created {}\n{}", project.name, details(project)),
         Done::Project(project) => format!("{}\n{}", project.name, details(project)),
-        Done::Updated(project) => {
-            format!("Updated {}: from its next deploy\n{}", project.name, details(project))
+        Done::Updated(project, changed) => {
+            let when = match (changed.root, changed.freeze) {
+                (true, true) => "when it freezes from now, where it lives from its next deploy",
+                (false, true) => "from now",
+                _ => "from its next deploy",
+            };
+            format!("Updated {}: {when}\n{}", project.name, details(project))
         }
         Done::Projects(projects) if projects.is_empty() => {
             "No projects yet. Create one with `weft projects create <name> --repo <owner/name>`.".to_owned()
@@ -188,7 +193,7 @@ pub(crate) fn log_line(line: &LogLineView) -> String {
 
 pub(crate) fn json(done: &Done) -> String {
     let value = match done {
-        Done::Created(project) | Done::Project(project) | Done::Updated(project) => {
+        Done::Created(project) | Done::Project(project) | Done::Updated(project, _) => {
             serde_json::to_string_pretty(project)
         }
         Done::Projects(projects) => serde_json::to_string_pretty(projects),

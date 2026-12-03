@@ -19,7 +19,11 @@ the choice live, what can it say, and how does it reach the router?
   branch would be a setting nobody finds.
 - **Set with `projects.update`** (`--freeze-previews`, `--freeze-production`, the MCP tool's
   `freeze_previews` and `freeze_production`), shown by `projects.get` as each setting and what it comes to in
-  minutes. A value that cannot be read is refused before anything changes, the root directory included.
+  minutes, with what `default` comes to for previews here (so a screen can name it whatever the project chose).
+  A value that cannot be read is refused before anything changes, the root directory included. The dashboard's
+  Settings tab has a "Freezes" line in words and the same choices: previews Weft's default, always on or a number
+  of minutes; production always on or a number of minutes (its default is always on, so `never` and `default`
+  read the same there, and the tab leaves whichever it holds as it is).
   Postgres keeps it as two nullable columns: nothing for the default, 0 for never, else minutes.
 - **It reaches the router in the routing table it already gets**: each host's `freeze_after_seconds`, which a
   change announces at once (any write does, decision 0043), so it applies without a deploy.

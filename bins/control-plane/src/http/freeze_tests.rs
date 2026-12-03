@@ -25,7 +25,8 @@ async fn tells_routers_when_each_environment_freezes_and_custom_domains_freeze_w
     assert_eq!(status, StatusCode::OK, "{shop}");
     assert_eq!(
         shop["freeze"],
-        json!({"previews": "never", "production": "30", "production_after_minutes": 30})
+        json!({"previews": "never", "production": "30", "production_after_minutes": 30,
+               "default_previews_after_minutes": 15})
     );
     let (_, table) = call(&app, Method::GET, "/v1/agent/routes", None, Some(AGENT_TOKEN)).await;
     let expected = [
@@ -53,8 +54,11 @@ async fn refuses_a_freeze_it_cannot_read_and_moves_nothing() {
     );
     let (_, shop) = authed(&app, Method::GET, "/v1/projects/shop", None).await;
     assert_eq!(shop["root_directory"], Value::Null, "the root directory did not move either");
-    assert_eq!(
-        shop["freeze"],
-        json!({"previews": "default", "production": "default", "previews_after_minutes": 15})
-    );
+    assert_eq!(shop["freeze"], left_to_weft());
+}
+
+/// A project's freeze as it is made: previews after the platform's 15 minutes, production on.
+pub(super) fn left_to_weft() -> Value {
+    json!({"previews": "default", "production": "default", "previews_after_minutes": 15,
+           "default_previews_after_minutes": 15})
 }

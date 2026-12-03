@@ -3,12 +3,15 @@
 // A project's Settings tab, in the Access tab's lines: where in its repository the project lives (Vercel's Root
 // Directory), as `weft projects update --root-directory` sets it, from the project's next deploy, changed in place.
 // What a build runs is not a setting here: it comes from vercel.json in that folder, or the framework Weft finds
-// there, and each deploy lists what it did not apply; the second line says so.
+// there, and each deploy lists what it did not apply; the second line says so. The third says when the project's
+// apps freeze once nobody opens them, changed at once (freeze.tsx).
 
 import { call, type Project } from "@weft/sdk";
 import { Button, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { FreezeSettings } from "./freeze.tsx";
+import { freezes } from "./freeze-words.ts";
 import { Setting } from "./setting.tsx";
 import { asApiError } from "./use-operation.ts";
 
@@ -80,6 +83,11 @@ export function Settings({ project, onChanged }: { project: Project; onChanged: 
           <Words text="`vercel.json` in that folder, a `Procfile` for long-running processes, or else the framework Weft finds there, as on Vercel. Each deployment lists what it read and did not apply." />
         }
       />
+      {project.freeze ? (
+        <Setting label="Freezes" state={freezes(project.freeze)} change={{ words: "Change", name: "Change when apps freeze" }}>
+          <FreezeSettings project={project} freeze={project.freeze} onSaved={onChanged} />
+        </Setting>
+      ) : null}
     </ul>
   );
 }

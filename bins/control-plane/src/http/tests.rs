@@ -106,7 +106,7 @@ async fn creates_a_project_and_serves_it_back() {
     assert_eq!(status, StatusCode::CREATED);
     let mut shop = json!({"id": "prj_1", "name": "shop", "repo": "acme/shop", "created_at": 1000});
     shop["url"] = json!("https://shop.weft.test");
-    shop["freeze"] = json!({"previews": "default", "production": "default", "previews_after_minutes": 15});
+    shop["freeze"] = super::freeze_tests::left_to_weft();
     assert_eq!(created, shop);
     assert_eq!(authed(&app, Method::GET, "/v1/projects/shop", None).await, (StatusCode::OK, created.clone()));
     assert_eq!(authed(&app, Method::GET, "/v1/projects", None).await, (StatusCode::OK, json!([created])));

@@ -13,11 +13,25 @@ export interface Project {
   readonly root_directory?: string;
   /** Production's address. */
   readonly url: string;
+  /** When its apps freeze once nobody opens them; absent from a control plane older than decision 0051. */
+  readonly freeze?: Freeze;
   readonly created_at: number;
   /** The deployment production serves, once one has been promoted. */
   readonly production?: Deployment;
   /** The newest deployment when production does not serve it: a build under way, one that failed, or a preview. */
   readonly newest?: Deployment;
+}
+
+/** `FreezeView`: each environment's setting (idle minutes, `never` or `default`), and what it comes to here. */
+export interface Freeze {
+  readonly previews: string;
+  readonly production: string;
+  /** In idle minutes; absent when previews stay on. */
+  readonly previews_after_minutes?: number;
+  /** In idle minutes; absent when production stays on. */
+  readonly production_after_minutes?: number;
+  /** What `default` comes to for previews on this platform; absent when they stay on. Production's is always on. */
+  readonly default_previews_after_minutes?: number;
 }
 
 /** `DeploymentStatus` */

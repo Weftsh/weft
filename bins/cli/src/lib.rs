@@ -182,8 +182,13 @@ fn execute_projects(client: &Client, command: ProjectsCommand) -> Result<Done, A
             client.post("/v1/projects", &CreateProject { name, repo, root_directory }).map(Done::Created)
         }
         ProjectsCommand::Update { name, root_directory, freeze_previews, freeze_production } => {
+            let changed = done::Changed {
+                root: root_directory.is_some(),
+                freeze: freeze_previews.is_some() || freeze_production.is_some(),
+            };
             let update = UpdateProject { root_directory, freeze_previews, freeze_production };
-            client.put(&format!("/v1/projects/{}", segment(&name)), &update).map(Done::Updated)
+            let updated = client.put(&format!("/v1/projects/{}", segment(&name)), &update);
+            updated.map(|project| Done::Updated(project, changed))
         }
         ProjectsCommand::List => client.get("/v1/projects").map(Done::Projects),
         ProjectsCommand::Get { name } => {
