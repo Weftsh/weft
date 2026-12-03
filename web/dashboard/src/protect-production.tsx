@@ -1,10 +1,11 @@
 "use client";
 
-// Whether production asks for sign-in too, as `weft access protect-production` sets it. Either way changes who can
-// see the live site at once, so the button carries `data-agent-confirm`: a browser agent leaves it to a person.
+// The button that changes whether production asks for sign-in too, as `weft access protect-production` does; the
+// Access tab's row says how it stands. Either way changes who can see the live site at once, so the button carries
+// `data-agent-confirm`: a browser agent leaves it to a person.
 
 import { call } from "@weft/sdk";
-import { Button, Card, Notice } from "@weft/ui";
+import { Button, Notice } from "@weft/ui";
 import { useState } from "react";
 
 import { asApiError } from "./use-operation.ts";
@@ -32,20 +33,11 @@ export function ProtectProduction({
     }
   }
   return (
-    <Card title="Production">
-      <div className="grid gap-3">
-        {/* The CLI's words, so both say the same. */}
-        <p className="text-sm">
-          {protect ? "Production asks for sign-in too, and lets in the same people." : "Production is public."}
-        </p>
-        <p className="text-sm text-muted-foreground">{consequence}</p>
-        <div>
-          <Button onClick={change} data-agent-confirm={consequence}>
-            {protect ? "Make production public" : "Ask for sign-in on production"}
-          </Button>
-        </div>
-        {error ? <Notice tone="error">{error}</Notice> : null}
-      </div>
-    </Card>
+    <>
+      <Button size="sm" onClick={change} data-agent-confirm={consequence} title={consequence}>
+        {protect ? "Make production public" : "Ask for sign-in on production"}
+      </Button>
+      {error ? <Notice tone="error">{error}</Notice> : null}
+    </>
   );
 }

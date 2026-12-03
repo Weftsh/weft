@@ -1,11 +1,11 @@
 "use client";
 
 // A link that opens a branch's preview for someone without GitHub until it runs out, as `weft share` makes it
-// (decision 0020). A project lets share links in only once someone turns them on; until then this says so and
-// offers to, rather than leaving the API to refuse.
+// (decision 0020). A project lets share links in only once someone turns them on, so the Access tab offers to until
+// then, rather than leaving the API to refuse; once on, the form makes a link, and turning them off stops every one.
 
 import { call } from "@weft/sdk";
-import { Button, Card, Command, Notice, TextField } from "@weft/ui";
+import { Button, Command, Notice, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { asApiError } from "./use-operation.ts";
@@ -18,29 +18,35 @@ function lasts(expiresAt: number, now = Date.now()): string {
   return days === 1 ? "1 day" : `${days} days`;
 }
 
-function TurnOn({ name, onChanged }: { name: string; onChanged: () => void }) {
+/** Lets share links in, or out again: `access.allow` or `access.deny` of `share-links`. */
+function useShareLinks(name: string, onChanged: () => void) {
   const [error, setError] = useState<string>();
-  async function turnOn() {
+  const turn = (on: boolean) => async () => {
     setError(undefined);
     try {
-      await call("access.allow", { name, who: "share-links" });
+      await call(on ? "access.allow" : "access.deny", { name, who: "share-links" });
       onChanged();
     } catch (thrown) {
       setError(asApiError(thrown).message);
     }
-  }
+  };
+  return { error, turn };
+}
+
+export function TurnOnShareLinks({ name, onChanged }: { name: string; onChanged: () => void }) {
+  const { error, turn } = useShareLinks(name, onChanged);
   return (
-    <div className="grid gap-3">
-      <p className="text-sm">Share links are off for {name}: nobody without GitHub can open its previews.</p>
-      <div>
-        <Button onClick={turnOn}>Turn share links on</Button>
-      </div>
+    <>
+      <Button size="sm" onClick={turn(true)}>
+        Turn share links on
+      </Button>
       {error ? <Notice tone="error">{error}</Notice> : null}
-    </div>
+    </>
   );
 }
 
-export function ShareLink({ name, open, onChanged }: { name: string; open: boolean; onChanged: () => void }) {
+export function ShareLink({ name, onChanged }: { name: string; onChanged: () => void }) {
+  const off = useShareLinks(name, onChanged);
   const [error, setError] = useState<string>();
   const [link, setLink] = useState<{ url: string; expires_at: number }>();
   const [pending, setPending] = useState(false);
@@ -62,31 +68,27 @@ export function ShareLink({ name, open, onChanged }: { name: string; open: boole
   }
 
   return (
-    <Card title="Share a preview">
-      {open ? (
-        <form onSubmit={submit} aria-label="Make a share link" className="grid gap-4">
-          <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
-            <TextField name="branch" label="Branch" autoComplete="off" spellCheck={false} placeholder="main" description="Whose preview it opens." />
-            <TextField name="days" label="Days" autoComplete="off" inputMode="numeric" placeholder="7" description="How long it lasts, up to 30." />
-          </div>
-          <div>
-            <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
-              {pending ? "Making…" : "Make a link"}
-            </Button>
-          </div>
-          {error ? <Notice tone="error">{error}</Notice> : null}
-          {link ? (
-            <div className="grid gap-2">
-              <Command caption={`Anyone with this link can open the preview for ${lasts(link.expires_at)}.`} text={link.url} />
-              <p className="text-xs text-muted-foreground">
-                Stop every link at once by no longer letting in share links, above.
-              </p>
-            </div>
-          ) : null}
-        </form>
-      ) : (
-        <TurnOn name={name} onChanged={onChanged} />
-      )}
-    </Card>
+    <div className="grid gap-4">
+      <form onSubmit={submit} aria-label="Make a share link" className="grid gap-4">
+        <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+          <TextField name="branch" label="Branch" autoComplete="off" spellCheck={false} placeholder="main" description="Whose preview it opens." />
+          <TextField name="days" label="Days" autoComplete="off" inputMode="numeric" placeholder="7" description="How long it lasts, up to 30." />
+        </div>
+        <div>
+          <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+            {pending ? "Making…" : "Make a link"}
+          </Button>
+        </div>
+        {error ? <Notice tone="error">{error}</Notice> : null}
+        {link ? <Command caption={`Anyone with this link can open the preview for ${lasts(link.expires_at)}.`} text={link.url} /> : null}
+      </form>
+      <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+        Every link stops at once when share links are off.
+        <Button variant="link" onClick={off.turn(false)}>
+          Turn share links off
+        </Button>
+      </p>
+      {off.error ? <Notice tone="error">{off.error}</Notice> : null}
+    </div>
   );
 }

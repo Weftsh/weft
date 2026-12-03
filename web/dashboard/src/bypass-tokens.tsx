@@ -1,14 +1,14 @@
 "use client";
 
-// A project's bypass tokens (`weft bypass`): what opens its protected previews from CI, Playwright or an agent,
-// sent in a header. A new token is shown once, as `weft bypass create` shows it, and never again; the list holds
+// A project's bypass tokens (`weft bypass`), opened from their row on the Access tab: what opens its protected
+// previews from CI, Playwright or an agent, sent in a header. A new token is shown once, as `weft bypass create` shows it, and never again; the list holds
 // ids and scopes only. Revoking one cannot be undone, so it asks for the id to be typed.
 
 import { call, type BypassMade, type BypassToken } from "@weft/sdk";
-import { Button, Card, CheckboxField, Command, Confirm, Notice, Words } from "@weft/ui";
+import { Button, CheckboxField, Command, Confirm, Notice, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
-import { asApiError, useOperation } from "./use-operation.ts";
+import { asApiError } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
 
 const SCOPES: Record<string, string> = { previews: "Previews", "previews-and-production": "Previews and production" };
@@ -29,17 +29,15 @@ function Made({ name, made }: { name: string; made: BypassMade }) {
   );
 }
 
-function MakeToken({ name, onMade }: { name: string; onMade: () => void }) {
+function MakeToken({ name, made, onMade }: { name: string; made: BypassMade | undefined; onMade: (made?: BypassMade) => void }) {
   const [error, setError] = useState<string>();
-  const [made, setMade] = useState<BypassMade>();
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const production = new FormData(event.currentTarget).get("production") !== null;
     setError(undefined);
-    setMade(undefined);
+    onMade(undefined);
     try {
-      setMade(await call("bypass.create", { name, ...(production ? { scope: "previews-and-production" } : {}) }));
-      onMade();
+      onMade(await call("bypass.create", { name, ...(production ? { scope: "previews-and-production" } : {}) }));
     } catch (thrown) {
       setError(asApiError(thrown).message);
     }
@@ -82,28 +80,36 @@ function Row({ name, token, onRevoked }: { name: string; token: BypassToken; onR
   );
 }
 
-export function BypassTokens({ name }: { name: string }) {
-  const list = useOperation("bypass.list", { name });
-  const tokens = list.data?.tokens;
+/** The tokens and a form to make one; the Access tab reads the list, so its row can say how many there are. A token
+ * just made is shown until it is revoked: a token that opens nothing any more is not left on screen as if it did. */
+export function BypassTokens({ name, tokens, onChanged }: { name: string; tokens: readonly BypassToken[]; onChanged: () => void }) {
+  const [made, setMade] = useState<BypassMade>();
+  const changed = (shown?: BypassMade) => {
+    setMade(shown);
+    if (shown) onChanged();
+  };
   return (
-    <Card title="Bypass tokens">
-      <div className="grid gap-4">
-        <p className="text-sm text-muted-foreground">For CI, Playwright and agents: a token opens protected previews without signing in.</p>
-        {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
-        {tokens?.length === 0 ? (
-          <p className="text-sm">
-            <Words text={`${name} has no bypass tokens. Make one below, or with \`weft bypass create ${name}\`.`} />
-          </p>
-        ) : null}
-        {tokens?.length ? (
-          <ul aria-label="Bypass tokens" className="divide-y divide-border rounded-md border border-border">
-            {tokens.map((token) => (
-              <Row key={token.id} name={name} token={token} onRevoked={list.reload} />
-            ))}
-          </ul>
-        ) : null}
-        <MakeToken name={name} onMade={list.reload} />
-      </div>
-    </Card>
+    <div className="grid gap-4">
+      {tokens.length === 0 ? (
+        <p className="text-sm">
+          <Words text={`${name} has no bypass tokens. Make one below, or with \`weft bypass create ${name}\`.`} />
+        </p>
+      ) : (
+        <ul aria-label="Bypass tokens" className="divide-y divide-border rounded-md border border-border">
+          {tokens.map((token) => (
+            <Row
+              key={token.id}
+              name={name}
+              token={token}
+              onRevoked={() => {
+                if (made?.id === token.id) setMade(undefined);
+                onChanged();
+              }}
+            />
+          ))}
+        </ul>
+      )}
+      <MakeToken name={name} made={made} onMade={changed} />
+    </div>
   );
 }

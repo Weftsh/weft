@@ -361,6 +361,20 @@ changed is 401. After a reload the page lists the id and scope and never the tok
 has no bypass tokens", the CLI agrees, and the token is 401 within a second or two. Nothing scrolls sideways at
 390 px. Last run 3 December 2026.
 
+The Access tab as redesigned: four lines, Previews, Production, Share links and Bypass tokens, each saying how it
+stands with one button beside it, so the whole tab fits on one screen at 1280 and at 390 px. "Change" on Previews
+opens the list and the form in place: let in `org:acme`, and the line reads "Your team's members" over "Everyone in
+the GitHub organisation acme". "Ask for sign-in on production" acts at once (it carries `data-agent-confirm`): the
+line reads "Production asks for sign-in too, and lets in the same people.", `r shop.weft.localhost /` is 401, and
+after "Make production public" 200 again. "Turn share links on" turns the line to "On: …" with "Share a preview",
+which opens the form: a link for `feature/x` lasting 3 days points at `feature-x--shop.preview.weft.localhost`; "Turn
+share links off", under it, puts the line back to "Off: …" and `$W access show shop` no longer lists them (share links
+are no longer one of the Previews line's names: they have their own line). "Manage" on Bypass tokens lists them and
+the form: make one, and the line reads "One opens protected previews…"; revoke it, typing its id, and the token shown
+a moment before goes too, rather than staying on screen as if it still opened anything (a scenario holds that). After
+all of it `$W access show shop` is `team-members` and public, and `$W bypass list shop` is empty. Last run 3 December
+2026.
+
 Then a project's Settings tab, on `mono`: a repository pushed to `acme/mono` with `index.html` at its root and in
 `apps/web` and `apps/docs`, and a project made from it with `$W projects create mono --repo acme/mono`. Set the
 root directory to `apps/web/` and Save: "Saved: mono builds from apps/web from its next deploy.", the field now

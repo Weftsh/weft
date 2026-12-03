@@ -1,10 +1,10 @@
 // Steps for specs/features/dashboard/access.feature: a project's Access tab, who its previews let in, production's
-// sign-in, and share links.
+// sign-in, and share links. Who may open previews and the share link form open from their rows first.
 
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { asOperator, test } from "./fixtures.ts";
+import { asOperator, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -22,12 +22,14 @@ Given("the team has a project {string} that lets in {string}", async ({ request 
 });
 
 When("I let in {string}", async ({ page }, who: string) => {
+  await reveal(page, "Change who may open previews");
   const form = page.getByRole("form", { name: "Let someone in" });
   await form.getByRole("textbox", { name: "Who" }).fill(who);
   await form.getByRole("button", { name: "Let in" }).click();
 });
 
 When("I stop letting in {string}", async ({ page }, who: string) => {
+  await reveal(page, "Change who may open previews");
   await page.getByRole("button", { name: `Stop letting in ${who}` }).click();
 });
 
@@ -36,6 +38,7 @@ When("I press {string}", async ({ page }, name: string) => {
 });
 
 When("I make a share link for {string} lasting {string} days", async ({ page }, branch: string, days: string) => {
+  await reveal(page, "Share a preview");
   const form = page.getByRole("form", { name: "Make a share link" });
   await form.getByRole("textbox", { name: "Branch" }).fill(branch);
   await form.getByRole("textbox", { name: "Days" }).fill(days);

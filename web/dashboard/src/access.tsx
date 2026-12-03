@@ -1,30 +1,64 @@
 "use client";
 
-// A project's Access tab: who may open its previews, whether production asks for sign-in too, links that open a
-// preview for someone without GitHub, and tokens that open them from CI, as `weft access`, `weft share` and `weft
-// bypass` do (decisions 0019 and 0020).
+// A project's Access tab, as `weft access`, `weft share` and `weft bypass` drive it (decisions 0019 and 0020): four
+// lines, each saying how one thing stands and offering the one thing to do about it. Who may open previews and the
+// bypass tokens open their controls in place; production's sign-in and turning share links on happen at once.
 
 import type { Project } from "@weft/sdk";
 import { Notice } from "@weft/ui";
 
 import { AccessWho } from "./access-who.tsx";
+import { bypassTokens, previewsOpenTo, production, SHARE_LINKS, shareLinks } from "./access-words.ts";
 import { BypassTokens } from "./bypass-tokens.tsx";
 import { Loading } from "./loading.tsx";
 import { ProtectProduction } from "./protect-production.tsx";
-import { ShareLink } from "./share-link.tsx";
+import { Setting } from "./setting.tsx";
+import { ShareLink, TurnOnShareLinks } from "./share-link.tsx";
 import { useOperation } from "./use-operation.ts";
 
+function Who({ allowed }: { allowed: readonly string[] }) {
+  return (
+    <ul className="grid gap-0.5">
+      {previewsOpenTo(allowed).map((who) => (
+        <li key={who}>{who}</li>
+      ))}
+    </ul>
+  );
+}
+
 export function Access({ project }: { project: Project }) {
-  const access = useOperation("access.show", { name: project.name });
+  const name = project.name;
+  const access = useOperation("access.show", { name });
+  const bypass = useOperation("bypass.list", { name });
   if (access.error) return <Notice tone="error">{access.error.message}</Notice>;
   if (!access.data) return <Loading />;
-  const policy = access.data;
+  const { allowed, protect_production: protect } = access.data;
+  const sharing = allowed.includes(SHARE_LINKS);
+  const tokens = bypass.data?.tokens;
   return (
-    <div className="grid gap-6">
-      <AccessWho name={project.name} allowed={policy.allowed} onChanged={access.reload} />
-      <ProtectProduction name={project.name} protect={policy.protect_production} onChanged={access.reload} />
-      <ShareLink name={project.name} open={policy.allowed.includes("share-links")} onChanged={access.reload} />
-      <BypassTokens name={project.name} />
-    </div>
+    <ul aria-label="Access settings" className="divide-y divide-border rounded-lg border border-border bg-card">
+      <Setting label="Previews" state={<Who allowed={allowed} />} change={{ words: "Change", name: "Change who may open previews" }}>
+        <AccessWho name={name} allowed={allowed.filter((who) => who !== SHARE_LINKS)} onChanged={access.reload} />
+      </Setting>
+      <Setting
+        label="Production"
+        state={production(protect)}
+        action={<ProtectProduction name={name} protect={protect} onChanged={access.reload} />}
+      />
+      {sharing ? (
+        <Setting label="Share links" state={shareLinks(true)} change={{ words: "Share a preview" }}>
+          <ShareLink name={name} onChanged={access.reload} />
+        </Setting>
+      ) : (
+        <Setting label="Share links" state={shareLinks(false)} action={<TurnOnShareLinks name={name} onChanged={access.reload} />} />
+      )}
+      <Setting
+        label="Bypass tokens"
+        state={tokens ? bypassTokens(tokens.length) : bypass.error?.message}
+        change={{ words: "Manage", name: "Manage bypass tokens" }}
+      >
+        <BypassTokens name={name} tokens={tokens ?? []} onChanged={bypass.reload} />
+      </Setting>
+    </ul>
   );
 }

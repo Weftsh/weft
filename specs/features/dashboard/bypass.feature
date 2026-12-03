@@ -25,3 +25,13 @@ Feature: The dashboard: a project's bypass tokens
     When I type that token's id and revoke it
     Then I see "ci-revoke has no bypass tokens"
     And the API lists no bypass tokens on "ci-revoke"
+
+  Scenario: A token revoked just after it was made is no longer shown, as if it still opened anything
+    Given the team has a project "ci-gone" from "acme/ci"
+    When I open the access of "ci-gone" signed in as "octocat"
+    And I make a bypass token that opens production too
+    Then the page shows the token the API made, once
+    When I start revoking that token
+    And I type that token's id and revoke it
+    Then I see "ci-gone has no bypass tokens"
+    And the page no longer shows the token itself

@@ -3,7 +3,8 @@ Feature: The dashboard: who may open a project's previews
   A project's previews are open to its team's members until a member says otherwise. From the project's Access
   tab a member lets in a GitHub organisation, team or user, or stops letting them in, as `weft access allow` and
   `weft access deny` do; asks for sign-in on production too; and makes a link that opens a branch's preview for
-  someone without GitHub, as `weft share` does (decisions 0019 and 0020).
+  someone without GitHub, as `weft share` does (decisions 0019 and 0020). Each is one line that says how it stands,
+  with the one thing to do about it beside it.
 
   Background:
     Given octocat is a member of the team
@@ -45,14 +46,17 @@ Feature: The dashboard: who may open a project's previews
     When I press "Make production public"
     Then I see "Production is public."
 
-  Scenario: Share links are off until a member turns them on, then a link lasts the days asked
+  Scenario: Share links are off until a member turns them on, a link lasts the days asked, and off stops them all
     Given the team has a project "gate-share" from "acme/gate"
     When I open the access of "gate-share" signed in as "octocat"
-    Then I see "Share links are off for gate-share"
+    Then I see "Off: nobody without GitHub can open its previews."
     When I press "Turn share links on"
     And I make a share link for "feature/login" lasting "3" days
     Then I see "Anyone with this link can open the preview for 3 days."
     And the link opens the preview of "feature/login" of "gate-share"
+    When I press "Turn share links off"
+    Then I see "Off: nobody without GitHub can open its previews."
+    And the API does not let "share-links" into "gate-share"
 
   Scenario: The Access tab has nothing axe finds wrong, and nothing scrolls sideways on a phone
     Given the team has a project "gate-look" that lets in "team:acme/design"
