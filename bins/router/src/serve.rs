@@ -17,6 +17,7 @@ use crate::https::Secure;
 use crate::images;
 use crate::lifecycle::Admission;
 use crate::load::Matched;
+use crate::meter::ForApp;
 use crate::output;
 use crate::preview;
 use crate::proxy::{self, plain as text};
@@ -24,7 +25,6 @@ use crate::state::{Compiled, RouterState};
 use crate::waking;
 
 pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Request) -> Response {
-    let (method, uri) = (request.method().clone(), request.uri().clone());
     let host = request
         .headers()
         .get(header::HOST)
@@ -37,7 +37,22 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
     let Some((route, matched)) = state.match_route(&host) else {
         return text(StatusCode::NOT_FOUND, &format!("No app is deployed at {host}."));
     };
-    let set_cookies = match preview::gate(&state, &route, &method, &uri, request.headers()) {
+    let app = Upstreams::key(&route.project, &route.revision);
+    let mut response = for_route(&state, &host, route, matched, request).await;
+    response.extensions_mut().insert(ForApp(app));
+    response
+}
+
+/// The answer for a request whose host is `route`'s.
+async fn for_route(
+    state: &Arc<RouterState>,
+    host: &str,
+    route: HostRoute,
+    matched: Matched,
+    request: Request,
+) -> Response {
+    let (method, uri) = (request.method().clone(), request.uri().clone());
+    let set_cookies = match preview::gate(state, &route, &method, &uri, request.headers()) {
         Ok(cookies) => cookies,
         Err(answered) => return answered,
     };
@@ -58,18 +73,10 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
     }
     let site = state.site(&route, &compiled.spec);
     if let Some(settings) = compiled.spec.images.as_ref().filter(|_| uri.path() == images::IMAGE_PATH) {
-        return images::answer(&state, &route, settings, site.as_ref(), &uri, request.headers()).await;
+        return images::answer(state, &route, settings, site.as_ref(), &uri, request.headers()).await;
     }
     let secure = request.extensions().get::<Secure>().is_some();
-    let target = Target {
-        state: &state,
-        route: &route,
-        matched: &matched,
-        site: site.as_ref(),
-        app,
-        host: &host,
-        secure,
-    };
+    let target = Target { state, route: &route, matched: &matched, site: site.as_ref(), app, host, secure };
     let (mut response, headers) = match &compiled.output {
         Some(routes) => output::answer(&target, routes, request).await,
         None => routed(&target, &compiled, request).await,

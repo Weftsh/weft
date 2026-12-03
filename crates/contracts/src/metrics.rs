@@ -35,3 +35,13 @@ pub struct MinuteView {
 pub struct MetricsView {
     pub minutes: Vec<MinuteView>,
 }
+
+/// What the router counted for one app (`<project>/<revision>`) in one minute, in its load report: requests,
+/// status classes, latency and bytes. What the app used of the server is the agent's to add.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouterMinute {
+    pub app: String,
+    /// When the minute began, in milliseconds since the Unix epoch.
+    pub minute: u64,
+    pub totals: MinuteTotals,
+}

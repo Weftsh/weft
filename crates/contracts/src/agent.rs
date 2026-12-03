@@ -231,6 +231,9 @@ pub struct RouterLoad {
     /// published until the router has let go of it (`specs/tla/Replicas.tla`).
     #[serde(default)]
     pub routed: std::collections::BTreeSet<String>,
+    /// Each app's minute in progress and the four before it, as the router counted them (decision 0054).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub minutes: Vec<crate::RouterMinute>,
 }
 
 /// Reads each app's addresses as a list, or as one address.

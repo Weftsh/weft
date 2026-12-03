@@ -86,6 +86,7 @@ pub struct RouterState {
     pub(crate) load: Arc<crate::load::Load>,
     /// Gzipped copies of the builds' text files, made as they are first sent.
     pub(crate) gzipped: crate::gzip::Gzipped,
+    pub(crate) meter: Arc<crate::meter::Meter>,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -114,6 +115,7 @@ impl RouterState {
             fetcher: None,
             load: Arc::default(),
             gzipped: crate::gzip::Gzipped::default(),
+            meter: Arc::default(),
         }
     }
 
@@ -298,7 +300,9 @@ impl RouterState {
             let routed = table.routes.iter().map(|r| Upstreams::key(&r.project, &r.revision)).collect();
             let mut upstreams = self.upstreams.lock().unwrap_or_else(PoisonError::into_inner);
             let generation = upstreams.current(&self.data_dir.join("upstreams.json")).generation;
-            self.load.report(generation, at_ms, routed)
+            let mut report = self.load.report(generation, at_ms, routed);
+            report.minutes = self.meter.report(at_ms);
+            report
         };
         crate::load::write(&self.data_dir, &report)
     }

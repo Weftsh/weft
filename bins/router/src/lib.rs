@@ -25,6 +25,7 @@ pub mod https;
 mod images;
 pub mod lifecycle;
 mod load;
+mod meter;
 mod middleware;
 mod output;
 mod preview;
@@ -43,5 +44,8 @@ pub use state::RouterState;
 pub use tls::Certificates;
 
 pub fn router(state: Arc<RouterState>) -> axum::Router {
-    axum::Router::new().fallback(serve::handle).with_state(state)
+    axum::Router::new()
+        .fallback(serve::handle)
+        .layer(axum::middleware::from_fn_with_state(Arc::clone(&state), meter::measure))
+        .with_state(state)
 }

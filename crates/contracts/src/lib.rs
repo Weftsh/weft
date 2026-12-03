@@ -59,7 +59,7 @@ pub use idempotency::{IDEMPOTENCY_KEY_ARGUMENT, IDEMPOTENCY_KEY_HEADER, REPLAYED
 pub use import::{ImportReport, ImportVercel};
 pub use logs::{AgentLogLine, LogBatch, LogLineView, LogView};
 pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
-pub use metrics::{AgentMinute, MetricBatch, MetricsView, MinuteView};
+pub use metrics::{AgentMinute, MetricBatch, MetricsView, MinuteView, RouterMinute};
 pub use operations::{Guard, Input, Method, Operation, operation_at};
 pub use preview::{
     PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,

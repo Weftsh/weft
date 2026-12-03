@@ -194,3 +194,34 @@ async fn never_shows_a_visitor_where_a_missing_build_would_be_on_disk() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     assert!(!body.contains(&*dir.path().to_string_lossy()) && !body.contains("deploy.json"), "{body}");
 }
+
+#[tokio::test]
+async fn counts_each_answer_for_a_build_in_its_minute_for_the_agent() {
+    let dir = data();
+    let at = 29_413_440 * 60_000 + 5_000;
+    let state = Arc::new(RouterState::new(dir.path()).with_clock(weft_adapter_fakes::ManualClock::at(at)));
+    for (host, path) in [
+        ("shop.weft.test", "/"),
+        ("shop.weft.test", "/about"),
+        ("shop.weft.test", "/nowhere"),
+        ("unknown.weft.test", "/"),
+    ] {
+        let request = Request::builder().uri(path).header("host", host).body(Body::empty()).unwrap();
+        let response = router(Arc::clone(&state)).oneshot(request).await.unwrap();
+        response.into_body().collect().await.unwrap();
+    }
+    state.report_load(at + 1_000).unwrap();
+    let report: weft_contracts::RouterLoad =
+        serde_json::from_slice(&std::fs::read(dir.path().join("load.json")).unwrap()).unwrap();
+    let [minute] = report.minutes.as_slice() else { panic!("one app, one minute: {:?}", report.minutes) };
+    assert_eq!((minute.app.as_str(), minute.minute), ("prj_1/rev_1", at - 5_000));
+    let totals = minute.totals;
+    assert_eq!(
+        (totals.requests, totals.ok, totals.client_errors),
+        (3, 2, 1),
+        "a host nobody deployed is no app's"
+    );
+    let sent = "<h1>home</h1>".len() + "about".len() + "custom 404".len();
+    assert_eq!(totals.bytes_out, sent as u64);
+    assert!(totals.p95_us > 0);
+}

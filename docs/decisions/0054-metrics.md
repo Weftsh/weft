@@ -15,8 +15,9 @@ does the control plane keep?
 - **The router counts each app's requests by the minute**: how many, by status class (`2xx`, `3xx`, `4xx`, `5xx`;
   a `1xx`, a WebSocket's upgrade, counts with `2xx`), how long until the answer's head was ready (p50 and p95,
   from a histogram whose buckets are a sixteenth of a power of two apart, so a quantile is within a
-  thirty-second, about 3%, of the truth), and the bytes of the
-  answers' bodies. Every answer for a build's host counts: a file, a redirect, a function, the app's. A request
+  thirty-second, about 3%, of the truth), and the bytes of the answers' bodies: a body's length when it is
+  known, counted as its head goes (wrapping it to count would lose its `Content-Length`), and a streamed body's
+  bytes as they are sent. Every answer for a build's host counts: a file, a redirect, a function, the app's. A request
   for a host no app answers counts for nobody. The router writes the minute in progress and the four before it in
   its load report beside the agent (`load.json`, decision 0035), every second.
 - **The agent adds what each app used** in that minute: CPU time, and the most memory its processes held, as its
