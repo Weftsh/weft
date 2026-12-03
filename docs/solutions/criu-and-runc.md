@@ -12,6 +12,8 @@ Checkpointing an app's runc container (`runc checkpoint --image-path <dir> <id>`
    valid on restore".
 4. In the cloud sandbox, any app not running as root failed to checkpoint with `Can't get rlimit: Operation not
    permitted`.
+5. On GitHub's runner, every checkpoint failed with `Mount 492 ./sys/fs/cgroup (master_id: 8 shared_id: 0) has
+   unreachable sharing. Try --enable-external-masters.`, where the sandbox had passed.
 
 ## Why
 
@@ -25,6 +27,9 @@ Checkpointing an app's runc container (`runc checkpoint --image-path <dir> <id>`
 4. CRIU reads the app's resource limits with `prlimit`, which for another user's process needs `CAP_SYS_RESOURCE`.
    The sandbox's root does not have it in its bounding set (`CapBnd: 000001fffeffffff`, bit 24 clear), so nothing
    run here can.
+5. systemd makes every mount on a host shared, and runc's default (`rslave`) makes each of the container's mounts a
+   replica of one outside it. CRIU cannot save a mount whose master it cannot see. The sandbox's mounts are
+   private (no systemd), so nothing there had a master.
 
 ## What fixed it
 
@@ -36,6 +41,9 @@ Checkpointing an app's runc container (`runc checkpoint --image-path <dir> <id>`
 4. Nothing here: the snapshot tests run where root has the capability (CI, real servers), and `cargo xtask` leaves
    them out locally, loudly. To try the mechanics in the sandbox, run the app as root inside its container (patch
    `owner` in `runtime.rs` to answer `(0, 0)` and the probe to ignore `CAP_SYS_RESOURCE`, never committed).
+5. The container's mounts are private (`"rootfsPropagation": "rprivate"` in its config). To see the failure in the
+   sandbox, share its mounts as systemd would (`mount --make-rshared /`), run the snapshot tests with the patch in
+   4, and put them back afterwards (`mount --make-rprivate /`).
 
 ## How to check
 

@@ -96,6 +96,9 @@ pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
         linux.insert("gidMappings".to_owned(), map(host.gid));
     }
     linux.insert("namespaces".to_owned(), Value::Array(namespaces));
+    // Its mounts share nothing with the server's: on a host whose mounts are shared (systemd's), runc's default
+    // leaves each a replica of one outside the container, which CRIU cannot save.
+    linux.insert("rootfsPropagation".to_owned(), json!("rprivate"));
     if let Some(cgroup) = &launch.cgroup {
         linux.insert("cgroupsPath".to_owned(), json!(cgroup));
         linux.insert("resources".to_owned(), resources(spec.limits, host.swap));

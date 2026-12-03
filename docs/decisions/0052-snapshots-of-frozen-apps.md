@@ -21,9 +21,12 @@ restored, and what happens where CRIU cannot work?
   contract case, both ways.
 - **Where it works.** The agent is root with the capabilities CRIU needs to save another user's process
   (`CAP_SYS_ADMIN`, `CAP_SYS_PTRACE`, `CAP_NET_ADMIN`, and `CAP_SYS_RESOURCE`, without which CRIU cannot read the
-  app's resource limits), and `criu check` passes. Ubuntu 24.04 has CRIU only from CRIU's own PPA. Everywhere else
+  app's resource limits), and `criu check` passes. Ubuntu has CRIU in its own archive again from 26.04; 24.04 only from CRIU's PPA. Everywhere else
   the agent stops frozen apps, as before, and says why as it starts. On the servers Weft installs the agent is the
   `weft` user (decision 0047), so there, snapshots wait for what limits wait for.
+- **Mounts shared with nothing.** Each container's mounts are private (`rootfsPropagation: rprivate`): runc's
+  default leaves each a replica of the server's, and where the server's mounts are shared, as systemd makes them,
+  CRIU refuses to save one whose master is outside the container.
 - **What CRIU is told** (a file in the container's bundle that its config names, `org.criu.config`): established
   connections are saved and, restored, closed, since the router opens new ones; a restore uses CRIU's first mount
   engine (`mntns-compat-mode`), which takes the bind mounts of a container with no image as they are where the

@@ -191,6 +191,14 @@ fn a_rootless_container_maps_its_root_to_the_agents_own_user() {
 }
 
 #[test]
+fn shares_no_mount_with_the_server_so_criu_can_save_them_all() {
+    // runc's default makes each mount a replica of the server's, which CRIU refuses to save ("unreachable
+    // sharing") where the server's mounts are shared, as systemd makes them.
+    assert_eq!(made(true, None)["linux"]["rootfsPropagation"], "rprivate");
+    assert_eq!(made(false, None)["linux"]["rootfsPropagation"], "rprivate");
+}
+
+#[test]
 fn names_the_file_criu_reads_its_options_from_in_its_bundle() {
     assert_eq!(
         made(true, None)["annotations"]["org.criu.config"],

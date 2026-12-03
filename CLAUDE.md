@@ -37,8 +37,8 @@ pnpm --dir web/dashboard test   # its features in Chrome against the real contro
 Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, Java 11+ for TLC,
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
 for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
-root: under `sudo -n` when the gates are not root (decision 0047), and CRIU for its snapshot tests (from CRIU's PPA on
-Ubuntu 24.04; left out where root lacks the capabilities CRIU needs, decision 0052). `weft-features` runs a build output's function host under Node 18 or
+root: under `sudo -n` when the gates are not root (decision 0047), and CRIU for its snapshot tests (Ubuntu's own package
+from 26.04, CRIU's PPA on 24.04; left out where root lacks the capabilities CRIU needs, decision 0052). `weft-features` runs a build output's function host under Node 18 or
 later (every CI runner has it). The web packages (`web/site`, `web/dashboard`) need Node (pinned in `web/.node-version`),
 pnpm (`corepack enable`; the version is pinned in `web/package.json`) and Google Chrome (`CHROME_PATH`). A local
 `gates` run skips a gate or crate whose tool is missing and says so; CI never skips.
