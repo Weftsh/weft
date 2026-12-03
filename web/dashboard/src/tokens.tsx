@@ -9,6 +9,7 @@ import { Card, Confirm, Notice, Words } from "@weft/ui";
 import { useState } from "react";
 
 import { MakeToken } from "./make-token.tsx";
+import { Reveal } from "./reveal.tsx";
 import { reaches, stops } from "./token-words.ts";
 import { useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
@@ -54,7 +55,24 @@ export function Tokens() {
     list.reload();
   };
   return (
-    <div className="grid gap-6">
+    <section aria-labelledby="tokens-heading" className="grid gap-3">
+      <Reveal
+        heading={
+          <h2 id="tokens-heading" className="text-base font-semibold">
+            Tokens
+          </h2>
+        }
+        action="New token"
+        openAtFirst={tokens?.length === 0}
+      >
+        <Card>
+          <p className="mb-4 text-sm text-muted-foreground">
+            For an agent: it reaches one project, for some days, and nothing else of the team&apos;s. An agent with it
+            cannot add members, make tokens or touch another project.
+          </p>
+          <MakeToken onMade={list.reload} />
+        </Card>
+      </Reveal>
       {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
       {said ? <Notice>{said}</Notice> : null}
       {!list.data && !list.error ? (
@@ -63,11 +81,9 @@ export function Tokens() {
         </p>
       ) : null}
       {tokens?.length === 0 ? (
-        <Card>
-          <p className="text-sm">
-            <Words text="No tokens yet. Make one for an agent below, or with `weft tokens create --name <name> --project <project>`." />
-          </p>
-        </Card>
+        <p className="text-sm text-muted-foreground">
+          <Words text="No tokens yet. Make one for an agent above, or with `weft tokens create --name <name> --project <project>`." />
+        </p>
       ) : null}
       {tokens?.length ? (
         <ul aria-label="Tokens" className="divide-y divide-border rounded-lg border border-border bg-card">
@@ -76,13 +92,6 @@ export function Tokens() {
           ))}
         </ul>
       ) : null}
-      <Card title="Make a token for an agent">
-        <p className="mb-4 text-sm text-muted-foreground">
-          It reaches one project, for some days, and nothing else of the team&apos;s: an agent with it cannot add
-          members, make tokens or touch another project.
-        </p>
-        <MakeToken onMade={list.reload} />
-      </Card>
-    </div>
+    </section>
   );
 }

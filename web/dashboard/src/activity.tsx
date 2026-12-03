@@ -1,27 +1,34 @@
 "use client";
 
 // Who changed what, newest first, as `weft activity` shows it: every change a member, a token or the operator
-// made (the operation and what it named, never a value), and every server the autoscaler added or removed, or
-// would have, with why (decision 0029).
+// made (what it named, never a value), and every server the autoscaler added or removed, or would have, with why
+// (decision 0029). Each entry is one sentence ("octocat rolled site back"), the same thing done again and again in
+// a row is one line, counted, and the operation and path the log keeps are there on hover for whoever wants them.
 
 import type { Activity as Entry } from "@weft/sdk";
 import { Badge, Card, Notice } from "@weft/ui";
 
+import { runs, said, type Run } from "./activity-words.ts";
 import { useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
 
-function Row({ entry }: { entry: Entry }) {
+function Row({ run: { entry, times } }: { run: Run<Entry> }) {
   return (
-    <li className="grid gap-1 px-4 py-3">
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-        <span className="font-medium">{entry.by}</span>
-        <span className="break-all font-mono text-xs">{entry.what}</span>
-        {entry.done ? null : <Badge tone="busy">not done</Badge>}
+    <li className="grid gap-0.5 px-4 py-2.5 sm:grid-cols-[1fr_auto] sm:items-baseline sm:gap-x-4">
+      <p className="min-w-0 break-words text-sm" title={entry.what}>
+        <span className="font-medium">{entry.by}</span> {said(entry.what)}
+        {times > 1 ? <span className="text-muted-foreground"> ({times} times)</span> : null}
+        {entry.done ? null : (
+          <>
+            {" "}
+            <Badge tone="busy">not done</Badge>
+          </>
+        )}
       </p>
-      {entry.why ? <p className="text-sm text-muted-foreground">{entry.why}</p> : null}
-      <p className="text-xs text-muted-foreground">
-        <span title={at(entry.at)}>{ago(entry.at)}</span>
-      </p>
+      <time className="shrink-0 text-xs text-muted-foreground" title={at(entry.at)}>
+        {ago(entry.at)}
+      </time>
+      {entry.why ? <p className="text-sm text-muted-foreground sm:col-span-2">{entry.why}</p> : null}
     </li>
   );
 }
@@ -48,8 +55,8 @@ export function Activity() {
   }
   return (
     <ol aria-label="Activity" className="divide-y divide-border rounded-lg border border-border bg-card">
-      {log.data.map((entry, index) => (
-        <Row key={`${entry.at}-${index}`} entry={entry} />
+      {runs(log.data).map((run, index) => (
+        <Row key={`${run.entry.at}-${index}`} run={run} />
       ))}
     </ol>
   );

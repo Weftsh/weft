@@ -1,0 +1,93 @@
+// What an activity entry says, as a sentence a person reads at a glance ("octocat rolled site back"), rather than
+// the operation and path the log keeps ("projects.rollback" and the project's rollback route). The names in the path
+// are matched against the operation's route in the contract, so every write the API offers has its words; a test
+// holds that. Entries the autoscaler writes are sentences already and pass through.
+
+import { OPERATIONS, type OperationId } from "@weft/sdk";
+
+type Named = Readonly<Record<string, string>>;
+
+const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
+  "access.allow": (p) => `let someone into ${p.name}'s previews`,
+  "access.deny": (p) => `took someone out of ${p.name}'s previews`,
+  "access.protect_production": (p) => `changed whether ${p.name}'s production asks for sign-in`,
+  "share.create": (p) => `made a share link for ${p.name}`,
+  "clouds.connect": () => "connected a cloud account",
+  "clouds.disconnect": (p) => `disconnected ${p.provider}`,
+  "clouds.scaling": (p) => `changed autoscaling in ${p.provider}`,
+  "servers.label": (p) => `changed what ${p.id} takes`,
+  "servers.create": (p) => `made a server in ${p.provider}`,
+  "servers.destroy": (p) => `destroyed ${p.id}`,
+  "projects.create": () => "made a project",
+  "import.vercel": () => "imported a project from Vercel",
+  "projects.update": (p) => `changed ${p.name}'s settings`,
+  "deployments.create": (p) => `deployed ${p.name}`,
+  "deployments.promote": (p) => `promoted a deployment of ${p.name}`,
+  "projects.rollback": (p) => `rolled ${p.name} back`,
+  "env.set": (p) => `set ${p.key} on ${p.name}`,
+  "env.unset": (p) => `removed ${p.key} from ${p.name}`,
+  "domains.add": (p) => `added a domain to ${p.name}`,
+  "domains.remove": (p) => `removed ${p.domain} from ${p.name}`,
+  "bypass.create": (p) => `made a bypass token for ${p.name}`,
+  "bypass.revoke": (p) => `revoked a bypass token of ${p.name}`,
+  "members.add": () => "added a member",
+  "members.remove": (p) => `removed ${p.login} from the team`,
+  "servers.connect": () => "connected a server",
+  "servers.install": (p) => `installed Weft on ${p.id}`,
+  "tokens.create": () => "made a token",
+  "tokens.revoke": (p) => `revoked ${p.id}`,
+};
+
+/** The names a path gives its route's placeholders: `…/projects/{name}` and `…/projects/site` give `name: site`. */
+export function named(route: string, path: string): Named | undefined {
+  const want = route.split("/");
+  const got = (path.split("?")[0] ?? "").split("/");
+  if (want.length !== got.length) return undefined;
+  const found: Record<string, string> = {};
+  for (const [i, part] of want.entries()) {
+    const value = got[i] ?? "";
+    const placeholder = /^\{(\w+)\}$/.exec(part)?.[1];
+    if (placeholder) found[placeholder] = decodeURIComponent(value);
+    else if (part !== value) return undefined;
+  }
+  return found;
+}
+
+function isOperation(id: string): id is OperationId {
+  return Object.hasOwn(OPERATIONS, id);
+}
+
+/** The entry's `what` as a sentence's predicate: "rolled site back". Anything it cannot read passes through. */
+export function said(what: string): string {
+  const [id = "", path = ""] = what.split(" ");
+  if (!isOperation(id)) return what;
+  const say = SAYS[id];
+  const names = named(OPERATIONS[id].path, path);
+  return say && names ? say(names) : what;
+}
+
+export interface Run<T> {
+  readonly entry: T;
+  /** How many entries in a row said the same thing, by the same hand. */
+  readonly times: number;
+}
+
+/** Entries in a row that say the same, by the same hand, as one: "deployed site (4 times)". */
+export function runs<T extends { by: string; what: string; why: string; done: boolean }>(entries: readonly T[]): Run<T>[] {
+  const out: Run<T>[] = [];
+  for (const entry of entries) {
+    const last = out.at(-1);
+    const same =
+      last && last.entry.by === entry.by && last.entry.what === entry.what && last.entry.why === entry.why && last.entry.done === entry.done;
+    if (same) out[out.length - 1] = { entry: last.entry, times: last.times + 1 };
+    else out.push({ entry, times: 1 });
+  }
+  return out;
+}
+
+/** The operations that change something, which the log records: each must have its words (a test holds it). */
+export function unsaid(): string[] {
+  return Object.values(OPERATIONS)
+    .filter((operation) => operation.method !== "GET" && !SAYS[operation.id])
+    .map((operation) => operation.id);
+}

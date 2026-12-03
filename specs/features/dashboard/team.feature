@@ -55,7 +55,7 @@ Feature: The dashboard: a team's members, tokens and activity
     When I open the team's members signed in as "octocat"
     And I add "logged-one" to the team
     And I open the team's activity
-    Then the newest change in the activity log is octocat's "members.add"
+    Then the newest change in the activity log reads "octocat added a member"
 
   Scenario: The team page reads well for everyone, on a desktop and on a phone
     Given the team has a token "axe-bot" for the project "agentic-axe"

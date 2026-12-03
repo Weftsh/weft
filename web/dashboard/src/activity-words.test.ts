@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { OPERATIONS, type OperationId } from "@weft/sdk";
+
+import { named, runs, said, unsaid } from "./activity-words.ts";
+
+/** What the log keeps for an operation: its id and its route with the names filled in. */
+function logged(id: OperationId, names: Record<string, string> = {}): string {
+  const path = OPERATIONS[id].path.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(names[name] ?? ""));
+  return `${id} ${path}`;
+}
+
+test("an entry reads as a sentence, with the names its path gives", () => {
+  assert.equal(said(logged("projects.rollback", { name: "site" })), "rolled site back");
+  assert.equal(said(logged("env.set", { name: "shop", key: "GREETING" })), "set GREETING on shop");
+  assert.equal(said(logged("deployments.promote", { name: "site", id: "rev_1" })), "promoted a deployment of site");
+  assert.equal(said(logged("domains.remove", { name: "shop", domain: "www.shop.test" })), "removed www.shop.test from shop");
+  assert.equal(said(logged("members.add")), "added a member");
+});
+
+test("every operation that changes something has its words", () => {
+  assert.deepEqual(unsaid(), []);
+});
+
+test("what the autoscaler wrote, or anything else it cannot read, passes through as written", () => {
+  assert.equal(said("would add a server in hetzner"), "would add a server in hetzner");
+  assert.equal(said("env.set /somewhere/else"), "env.set /somewhere/else");
+});
+
+test("a path matches its route only part for part, and its names are decoded", () => {
+  const route = OPERATIONS["servers.destroy"].path;
+  assert.deepEqual(named(route, route.replace("{id}", "srv_a")), { id: "srv_a" });
+  assert.equal(named(route, `${route.replace("{id}", "srv_a")}/install`), undefined);
+  assert.deepEqual(named("/p/{name}/d/{domain}", "/p/a/d/x%2Ey"), { name: "a", domain: "x.y" });
+});
+
+test("the same thing done again and again in a row is one entry, counted", () => {
+  const entry = (by: string, what: string) => ({ by, what, why: "", done: true, at: 0 });
+  const grouped = runs([entry("a", "x"), entry("a", "x"), entry("b", "x"), entry("a", "x")]);
+  assert.deepEqual(grouped.map((run) => [run.entry.by, run.times]), [["a", 2], ["b", 1], ["a", 1]]);
+});

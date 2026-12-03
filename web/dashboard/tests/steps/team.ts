@@ -6,7 +6,7 @@ import { expect, type APIRequestContext } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { staysShutUntilTyped, startConfirming, typeAndConfirm } from "./confirm.ts";
-import { asOperator, test, URL } from "./fixtures.ts";
+import { asOperator, reveal, test, URL } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -68,6 +68,7 @@ When("I open the team's {word}", async ({ page }, tab: string) => {
 });
 
 When("I add {string} to the team", async ({ page }, login: string) => {
+  await reveal(page, "Add a member");
   const form = page.getByRole("form", { name: "Add a member" });
   await form.getByRole("textbox", { name: "GitHub login" }).fill(login);
   await form.getByRole("button", { name: "Add" }).click();
@@ -75,6 +76,7 @@ When("I add {string} to the team", async ({ page }, login: string) => {
 });
 
 When("I make a token {string} for {string} that lasts {int} days", async ({ page }, name: string, project: string, days: number) => {
+  await reveal(page, "New token");
   const form = page.getByRole("form", { name: "Make a token for an agent" });
   await form.getByRole("textbox", { name: "Name" }).fill(name);
   await form.getByRole("textbox", { name: "Project" }).fill(project);
@@ -131,8 +133,7 @@ Then("the API refuses the token {string}", async ({ request }, name: string) => 
   expect(await tokenNamed(request, name)).toBeUndefined();
 });
 
-Then("the newest change in the activity log is octocat's {string}", async ({ page }, operation: string) => {
+Then("the newest change in the activity log reads {string}", async ({ page }, sentence: string) => {
   const newest = page.getByRole("list", { name: "Activity" }).getByRole("listitem").first();
-  await expect(newest).toContainText("octocat");
-  await expect(newest).toContainText(operation);
+  await expect(newest).toContainText(sentence);
 });

@@ -8,6 +8,7 @@ import { call, type Member } from "@weft/sdk";
 import { Badge, Button, Card, Confirm, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { Reveal } from "./reveal.tsx";
 import { asApiError, useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
 
@@ -111,7 +112,20 @@ export function Members({ me }: { me: string | undefined }) {
     list.reload();
   };
   return (
-    <div className="grid gap-6">
+    <section aria-labelledby="members-heading" className="grid gap-3">
+      <Reveal
+        heading={
+          <h2 id="members-heading" className="text-base font-semibold">
+            Members
+          </h2>
+        }
+        action="Add a member"
+        openAtFirst={members?.length === 0}
+      >
+        <Card>
+          <AddMember onAdded={list.reload} />
+        </Card>
+      </Reveal>
       {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
       {said ? <Notice>{said}</Notice> : null}
       {!list.data && !list.error ? (
@@ -120,11 +134,9 @@ export function Members({ me }: { me: string | undefined }) {
         </p>
       ) : null}
       {members?.length === 0 ? (
-        <Card>
-          <p className="text-sm">
-            <Words text="No members yet. Add one by GitHub login below, or with `weft members add <login>`." />
-          </p>
-        </Card>
+        <p className="text-sm text-muted-foreground">
+          <Words text="No members yet. Add one by GitHub login above, or with `weft members add <login>`." />
+        </p>
       ) : null}
       {members?.length ? (
         <ul aria-label="Members" className="divide-y divide-border rounded-lg border border-border bg-card">
@@ -133,9 +145,6 @@ export function Members({ me }: { me: string | undefined }) {
           ))}
         </ul>
       ) : null}
-      <Card title="Add a member">
-        <AddMember onAdded={list.reload} />
-      </Card>
-    </div>
+    </section>
   );
 }

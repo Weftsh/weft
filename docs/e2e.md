@@ -381,6 +381,14 @@ changes newest first, each as the operation and the path it named. At 390 px the
 Team link; it now shows from the small breakpoint up. Nothing scrolls sideways at 320 or 390 px. Last run 3
 December 2026.
 
+The Team page as redesigned, signed in as octocat. Members leads with its list; "Add a member" opens the form in
+place: add `hubot` and both are listed. Tokens, with none, shows its form open at first under "New token", with
+what a token reaches above it; make `claude` for `shop` for 7 days: the list reads "Reaches previews of shop, for 7
+more days · octocat's, made just now", as `$W tokens list` does. Activity reads as sentences, newest first: "octocat
+made a token", "octocat added a member", "the operator's token disconnected hetzner", "octocat rolled shop back",
+"the operator's token made a project (4 times)" for four in a row; hovering one shows what the log keeps
+(`tokens.create /v1/tokens`). At 390 px each time sits under its sentence. Last run 3 December 2026.
+
 Then cloud accounts, on the Servers page, with the Hetzner stand-in of flow 19 on :4702. Connect Hetzner in `fsn1`,
 at most 2 servers, with the token `bad-token`: the form says the provider refused it, in Hetzner's words, and
 nothing is connected. With the token from `$E/hcloud-token`: "Connected hetzner in fsn1: Weft may run up to 2 servers
