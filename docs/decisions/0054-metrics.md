@@ -20,8 +20,12 @@ does the control plane keep?
   bytes as they are sent. Every answer for a build's host counts: a file, a redirect, a function, the app's. A request
   for a host no app answers counts for nobody. The router writes the minute in progress and the four before it in
   its load report beside the agent (`load.json`, decision 0035), every second.
-- **The agent adds what each app used** in that minute: CPU time, and the most memory its processes held, as its
-  runtime reads them (a container's cgroup; a plain process's `/proc`). A runtime that cannot tell says nothing.
+- **The agent adds what each app used** in that minute: the CPU time its processes used since its last turn, and
+  the most memory they held when it looked, as its runtime reads them (`Runtime::usage`): a container's cgroup
+  (`cpu.stat` and `memory.current` on cgroup v2, `cpuacct.usage` and `memory.usage_in_bytes` on v1), which counts
+  the page cache the app's files fill as well; a plain process's `/proc` (its resident set, and CPU time read in
+  `USER_HZ` ticks of 10 ms). A runtime that cannot tell says nothing: containers made by an agent that is not
+  root have no cgroup to read.
 - **The agent sends a minute each time it changes**, on its turn (at least every 20 seconds), so the minute in
   progress is seen as it goes; the control plane keeps one row per app, server and minute, the last sent.
 - **Read with `metrics.get`** (`weft metrics <project>`, the MCP tool `get_metrics`): the project's minutes, its

@@ -14,11 +14,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use weft_domain::AppLimits;
-use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError};
+use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
 use crate::config::{self, Launch, NOBODY, fingerprint};
 use crate::host::{Host, Layout};
 use crate::log;
+use crate::usage;
 
 /// How long an app gets to stop after `TERM` before it is killed.
 const GRACE: Duration = Duration::from_secs(5);
@@ -323,6 +324,15 @@ impl Runtime for RuncRuntime {
 
     fn output_tail(&self, id: &str) -> String {
         if self.known().contains(id) { log::tail(&self.log(id)) } else { String::new() }
+    }
+
+    /// From the container's cgroup; a runtime that holds no limits (the agent is not root) has none to read.
+    fn usage(&self, id: &str) -> Option<Usage> {
+        let parent = self.cgroups.as_ref()?;
+        if !self.known().contains(id) {
+            return None;
+        }
+        usage::of(&format!("{parent}/{id}"))
     }
 
     fn read_output(&self, id: &str, from: u64) -> (String, u64) {

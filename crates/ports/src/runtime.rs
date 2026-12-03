@@ -38,6 +38,14 @@ pub enum ProcessStatus {
     },
 }
 
+/// What a running process (and everything it started) has used: its CPU time since it started, and the memory
+/// it holds now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Usage {
+    pub cpu_ms: u64,
+    pub memory_mb: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RuntimeError {
     #[error("could not start `{id}`: {reason}")]
@@ -78,6 +86,10 @@ pub trait Runtime {
     /// an agent stopping for an upgrade does, so its apps keep serving. A runtime whose processes outlive it
     /// anyway (containers) has nothing to do.
     fn hand_over(&self);
+
+    /// What the running process `id` has used (decision 0054); `None` for a process it does not run, or when
+    /// it cannot tell.
+    fn usage(&self, id: &str) -> Option<Usage>;
 
     /// Whether this runtime can snapshot processes on this server, and why not when it cannot: said once as
     /// the agent starts. A runtime that never can keeps this answer.
@@ -132,6 +144,10 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
 
     fn hand_over(&self) {
         (**self).hand_over();
+    }
+
+    fn usage(&self, id: &str) -> Option<Usage> {
+        (**self).usage(id)
     }
 
     fn snapshots(&self) -> Result<(), String> {

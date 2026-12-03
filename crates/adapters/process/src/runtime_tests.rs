@@ -188,3 +188,15 @@ fn never_stops_a_stranger_that_took_a_recorded_pid() {
     stranger.kill().unwrap();
     stranger.wait().unwrap();
 }
+
+#[test]
+fn reads_what_a_running_process_and_its_children_have_used() {
+    let (runtime, dir) = runtime();
+    let busy = "i=0; while [ $i -lt 100000 ]; do i=$((i+1)); done; echo done; sleep 60 & wait";
+    runtime.start(&spec("prj_1.rev_1.used", busy, &dir)).unwrap();
+    eventually(|| runtime.read_output("prj_1.rev_1.used", 0).0 == "done\n");
+    let used = runtime.usage("prj_1.rev_1.used").expect("its processes can be read");
+    assert!(used.cpu_ms > 0 && used.memory_mb > 0, "{used:?}");
+    runtime.stop("prj_1.rev_1.used").unwrap();
+    assert_eq!(runtime.usage("prj_1.rev_1.used"), None);
+}

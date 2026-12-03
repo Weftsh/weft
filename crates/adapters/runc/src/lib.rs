@@ -11,5 +11,6 @@ mod host;
 mod log;
 mod runtime;
 mod snapshot;
+mod usage;
 
 pub use runtime::RuncRuntime;

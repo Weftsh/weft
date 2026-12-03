@@ -70,7 +70,7 @@ pub use object_store::{ObjectStore, StoreError, StoreOperation};
 pub use projects::{ProjectStore, ProjectStoreError};
 pub use pull_requests::{PullRequestError, PullRequests};
 pub use remote::{Ran, Remote, RemoteError, RemoteShell};
-pub use runtime::{ProcessSpec, ProcessStatus, Runtime, RuntimeError};
+pub use runtime::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 pub use secrets::{MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, Tokens};
 pub use servers::{ServerStore, ServerStoreError};
 pub use signatures::{SignatureCheck, Signer};

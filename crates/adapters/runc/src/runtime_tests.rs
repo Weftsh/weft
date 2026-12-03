@@ -336,3 +336,17 @@ fn shows_the_servers_sys_without_what_is_mounted_under_it() {
         output_of(&fixture, "cut -d' ' -f5 /proc/self/mountinfo | grep '^/sys/' | grep -v '^/sys/fs/cgroup'");
     assert_eq!(said.trim(), "/sys/firmware", "the server's own mounts came along: {said}");
 }
+
+#[test]
+fn reads_what_a_running_app_has_used_from_its_cgroup() {
+    let fixture = fixture();
+    let runtime = fixture.runtime();
+    let build = build(&fixture, "rev_1");
+    let busy = "i=0; while [ $i -lt 100000 ]; do i=$((i+1)); done; echo done; sleep 60";
+    runtime.start(&spec("prj_1.rev_1.web", busy, &build)).unwrap();
+    eventually(|| runtime.read_output("prj_1.rev_1.web", 0).0 == "done\n");
+    let used = runtime.usage("prj_1.rev_1.web").expect("its cgroup can be read");
+    assert!(used.cpu_ms > 0 && used.memory_mb > 0, "{used:?}");
+    runtime.stop("prj_1.rev_1.web").unwrap();
+    assert_eq!(runtime.usage("prj_1.rev_1.web"), None);
+}

@@ -104,12 +104,27 @@ pub fn has_no_output_for_a_process_it_does_not_know(runtime: &impl Runtime) {
     assert_eq!(runtime.read_output("prj_9.rev_9.web", 0), (String::new(), 0));
 }
 
+/// What a process used is only told of one the runtime runs.
+pub fn says_nothing_of_what_a_process_it_does_not_run_used(runtime: &impl Runtime) {
+    let dir = TempDir::new("runtime-contract");
+    assert_eq!(runtime.usage("prj_9.rev_9.web"), None);
+    runtime.start(&long_running("prj_1.rev_1.web", &dir)).unwrap();
+    runtime.stop("prj_1.rev_1.web").unwrap();
+    assert_eq!(runtime.usage("prj_1.rev_1.web"), None, "a stopped process uses nothing");
+}
+
 #[macro_export]
 macro_rules! runtime_contract {
     ($make:expr) => {
         mod runtime_contract {
             #[allow(unused_imports)]
             use super::*;
+
+            #[test]
+            fn says_nothing_of_what_a_process_it_does_not_run_used() {
+                let (runtime, _guard) = $make;
+                $crate::runtime::says_nothing_of_what_a_process_it_does_not_run_used(&runtime);
+            }
 
             #[test]
             fn runs_a_process_it_starts() {

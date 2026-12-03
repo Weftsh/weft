@@ -6,6 +6,7 @@
 //! clean environment (`PASSED_THROUGH`): the agent's token is never theirs to read.
 
 mod runtime;
+mod usage;
 
 pub use runtime::ProcessRuntime;
 

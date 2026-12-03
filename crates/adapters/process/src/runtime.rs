@@ -20,7 +20,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use weft_domain::AppLimits;
-use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError};
+use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
 use crate::TAIL_BYTES;
 
@@ -168,6 +168,17 @@ impl Runtime for ProcessRuntime {
 
     fn output_tail(&self, id: &str) -> String {
         if self.known(id) { tail(&self.log(id)) } else { String::new() }
+    }
+
+    /// Every process carrying its mark, found in `/proc`: a scan of every process on the machine, which is
+    /// fine for laptops and tests; containers read their cgroup instead.
+    fn usage(&self, id: &str) -> Option<Usage> {
+        if !self.known(id) {
+            return None;
+        }
+        let pids = std::fs::read_dir("/proc").ok()?.flatten();
+        let pids = pids.filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok());
+        crate::usage::of(pids.filter(|pid| ours(*pid, id)))
     }
 
     fn read_output(&self, id: &str, from: u64) -> (String, u64) {

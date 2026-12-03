@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use weft_domain::AppLimits;
-use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError};
+use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
 use crate::lock;
 
@@ -24,6 +24,8 @@ pub struct MemoryRuntime {
     refusing: Mutex<Option<String>>,
     /// The processes restored from a snapshot, in order.
     restored: Mutex<Vec<String>>,
+    /// What tests say each process has used.
+    usage: Mutex<BTreeMap<String, Usage>>,
 }
 
 impl MemoryRuntime {
@@ -38,6 +40,11 @@ impl MemoryRuntime {
     /// Makes a running process print something.
     pub fn print(&self, id: &str, text: &str) {
         lock(&self.output).entry(id.to_owned()).or_default().push_str(text);
+    }
+
+    /// Makes a process have used `usage` so far, until it stops.
+    pub fn set_usage(&self, id: &str, usage: Usage) {
+        lock(&self.usage).insert(id.to_owned(), usage);
     }
 
     /// Makes it a runtime that cannot snapshot, as one on a server without CRIU.
@@ -90,6 +97,7 @@ impl Runtime for MemoryRuntime {
     fn stop(&self, id: &str) -> Result<(), RuntimeError> {
         lock(&self.processes).remove(id);
         lock(&self.output).remove(id);
+        lock(&self.usage).remove(id);
         Ok(())
     }
 
@@ -111,6 +119,11 @@ impl Runtime for MemoryRuntime {
 
     /// Its processes are only records, kept as they are.
     fn hand_over(&self) {}
+
+    fn usage(&self, id: &str) -> Option<Usage> {
+        let running = matches!(lock(&self.processes).get(id), Some((_, ProcessStatus::Running)));
+        running.then(|| lock(&self.usage).get(id).copied()).flatten()
+    }
 
     fn snapshots(&self) -> Result<(), String> {
         lock(&self.unable).clone().map_or(Ok(()), Err)
