@@ -1,14 +1,19 @@
 "use client";
 
-// The home page: the team's projects, and a form to make one.
+// The home page: the team's projects, a form to make one, and one to bring one over from Vercel (loaded after the
+// list, as tabs are).
 
 import type { Project } from "@weft/sdk";
 import { Card, Notice, Words } from "@weft/ui";
+import dynamic from "next/dynamic";
 
 import { projectHref } from "./links.ts";
+import { Loading } from "./loading.tsx";
 import { NewProject } from "./new-project.tsx";
 import { Shell } from "./session.tsx";
 import { useOperation, type Read } from "./use-operation.ts";
+
+const ImportVercel = dynamic(() => import("./import-vercel.tsx").then((m) => m.ImportVercel), { loading: Loading });
 
 function ProjectRow({ project }: { project: Project }) {
   return (
@@ -46,7 +51,7 @@ function ProjectList({ read }: { read: Read<readonly Project[]> }) {
     return (
       <Card>
         <p className="text-sm">
-          <Words text="No projects yet. Make the first one below, or with `weft projects create`." />
+          <Words text="No projects yet. Make the first one below, import one from Vercel, or use `weft projects create`." />
         </p>
       </Card>
     );
@@ -67,6 +72,7 @@ function Projects() {
       <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
       <ProjectList read={projects} />
       <NewProject onMade={projects.reload} />
+      <ImportVercel onImported={projects.reload} />
     </div>
   );
 }

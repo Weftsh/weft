@@ -347,6 +347,17 @@ stand-in deletes it; then Disconnect, typing `hetzner`: "No cloud accounts yet".
 connect, the scaling, the create, the destroy and the disconnect. Nothing scrolls sideways at 390 px. Last run 3
 December 2026.
 
+Then importing from Vercel, on the Projects page, with the Vercel stand-in of flow 20 on :4703, from a fresh stack.
+The token `bad-token` is refused ("Vercel: the host refused the token: Vercel did not accept the token for this
+project or team"), `nothing-here` is not found, and `loose` is refused with what to do, `weft projects create` drawn
+as code (the first run told a person on the page to "import into it with --name", the CLI's flag; the API now says
+"by its name", and a step holds that). `storefront`: "Imported storefront from Vercel as a new project, storefront.
+Variables: GREETING. Domains: www.storefront.example.", with the five things left behind listed in the API's words;
+the token is nowhere on the page and its field is empty, the project joins the list, and `$W env list storefront`
+and `$W domains list storefront` agree. Open storefront goes to its page. Imported again as `store-two`, at 390 px:
+made, with `www.storefront.example` listed as already belonging to storefront. Nothing scrolls sideways. Last run 3
+December 2026.
+
 ### 19. A cloud account, through a Hetzner stand-in
 
 `tools/e2e/up.sh` starts `tools/e2e/cloud.mjs` on :4702, which answers the three calls Weft makes to Hetzner's API

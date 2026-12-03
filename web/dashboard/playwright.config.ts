@@ -1,6 +1,6 @@
 // The dashboard's promises (specs/features/dashboard, decision 0042), run in a real browser against the real
-// control plane, which serves the built dashboard from out/, with the GitHub stand-in to sign in through and the
-// Hetzner stand-in to make servers in.
+// control plane, which serves the built dashboard from out/, with the GitHub stand-in to sign in through, the
+// Hetzner stand-in to make servers in and the Vercel stand-in to import projects from.
 // `cargo build -p weft-control-plane` and `pnpm build` first (`cargo xtask gates` does both). `CHROME_PATH`
 // picks the browser. The operator's token is made here, for this run, and handed to the control plane through
 // its environment: never on a command line.
@@ -13,6 +13,7 @@ import { defineBddConfig } from "playwright-bdd";
 const CONTROL_PLANE = 4710;
 const GITHUB = 4711;
 const HETZNER = 4712;
+const VERCEL = 4713;
 process.env.WEFT_TEST_TOKEN ??= randomBytes(32).toString("hex");
 // The key the steps use to play a server's agent, through the agent API.
 process.env.WEFT_TEST_AGENT_TOKEN ??= randomBytes(32).toString("hex");
@@ -27,6 +28,7 @@ const testDir = defineBddConfig({
 
 const github = `http://127.0.0.1:${GITHUB}`;
 const hetzner = `http://127.0.0.1:${HETZNER}`;
+const vercel = `http://127.0.0.1:${VERCEL}`;
 
 export default defineConfig({
   testDir,
@@ -52,6 +54,12 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: `node ../../tools/e2e/vercel.mjs ${VERCEL}`,
+      // It answers 403 without a token, which Playwright counts as up.
+      url: `${vercel}/v9/projects/storefront`,
+      reuseExistingServer: false,
+    },
+    {
       command: process.env.WEFT_CONTROL_PLANE_BIN ?? "../../target/debug/weft-control-plane",
       url: `${process.env.WEFT_TEST_URL}/`,
       reuseExistingServer: false,
@@ -66,6 +74,7 @@ export default defineConfig({
         WEFT_GITHUB_CLIENT_ID: "stand-in",
         WEFT_GITHUB_CLIENT_SECRET: "stand-in",
         WEFT_HETZNER_API_URL: hetzner,
+        WEFT_VERCEL_API_URL: vercel,
       },
     },
   ],

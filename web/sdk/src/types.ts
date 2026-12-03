@@ -188,6 +188,16 @@ export interface CloudServerMade {
   readonly ipv4?: string;
 }
 
+/** `ImportReport`: what an import from Vercel made or added to, and what it left behind with what to do instead. */
+export interface ImportReport {
+  readonly project: Project;
+  /** False when the Weft project was there already, and the import added to it. */
+  readonly created: boolean;
+  readonly variables: readonly string[];
+  readonly domains: readonly string[];
+  readonly not_carried_over: readonly string[];
+}
+
 interface Known {
   "projects.list": readonly Project[];
   "projects.get": Project;
@@ -231,6 +241,7 @@ interface Known {
   "bypass.list": { readonly tokens: readonly BypassToken[] };
   "bypass.create": BypassMade;
   "bypass.revoke": { readonly id: string; readonly revoked: boolean };
+  "import.vercel": ImportReport;
 }
 
 /** What each operation answers. */

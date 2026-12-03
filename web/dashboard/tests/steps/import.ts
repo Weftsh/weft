@@ -1,0 +1,75 @@
+// Steps for specs/features/dashboard/import.feature: importing a project from Vercel on the Projects page, against
+// the Vercel stand-in (tools/e2e/vercel.mjs) the browser tests' control plane is pointed at.
+
+import { randomBytes } from "node:crypto";
+
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { createBdd } from "playwright-bdd";
+
+import { asOperator, test } from "./fixtures.ts";
+
+const { When, Then } = createBdd(test);
+
+// A token the stand-in takes, fresh each import; one that starts with `bad` it refuses.
+let token = "";
+
+async function importFromVercel(page: Page, project: string, into: string, secret: string): Promise<void> {
+  token = secret;
+  const form = page.getByRole("form", { name: "Import from Vercel" });
+  await form.getByRole("textbox", { name: "Vercel project" }).fill(project);
+  await form.getByRole("textbox", { name: "Vercel token" }).fill(secret);
+  await form.getByRole("textbox", { name: "Weft project" }).fill(into);
+  await form.getByRole("button", { name: "Import" }).click();
+  await expect(form.getByRole("status").or(form.getByRole("alert"))).toBeVisible();
+}
+
+const fresh = () => randomBytes(16).toString("hex");
+
+When("I import {string} from Vercel", async ({ page }, project: string) => {
+  await importFromVercel(page, project, "", fresh());
+});
+
+When("I import {string} from Vercel into {string}", async ({ page }, project: string, into: string) => {
+  await importFromVercel(page, project, into, fresh());
+});
+
+When(
+  "I import {string} from Vercel into {string} with a token Vercel refuses",
+  async ({ page }, project: string, into: string) => {
+    await importFromVercel(page, project, into, `bad-${fresh()}`);
+  },
+);
+
+const variables = async (request: APIRequestContext, name: string) =>
+  ((await asOperator(request, "GET", `/v1/projects/${name}/env`)) as { variables: { name: string }[] }).variables.map(
+    (v) => v.name,
+  );
+
+Then(
+  "the API has {string} from {string} with the variable {string} and the domain {string}",
+  async ({ request }, name: string, repo: string, variable: string, domain: string) => {
+    expect(((await asOperator(request, "GET", `/v1/projects/${name}`)) as { repo: string }).repo).toBe(repo);
+    expect(await variables(request, name)).toContain(variable);
+    const domains = (await asOperator(request, "GET", `/v1/projects/${name}/domains`)) as {
+      domains: { domain: string }[];
+    };
+    expect(domains.domains.map((d) => d.domain)).toContain(domain);
+  },
+);
+
+Then("the API has the variable {string} on {string}", async ({ request }, variable: string, name: string) => {
+  expect(await variables(request, name)).toContain(variable);
+});
+
+Then("the import names {string} among what it did not carry over", async ({ page }, what: string) => {
+  await expect(page.getByRole("list", { name: "Not carried over" })).toContainText(what);
+});
+
+Then("the page does not show the Vercel token", async ({ page }) => {
+  await expect(page.getByText(token)).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Vercel token" })).toHaveValue("");
+});
+
+Then("the Vercel token field is marked secret for a browser agent", async ({ page }) => {
+  await expect(page.getByRole("textbox", { name: "Vercel token" })).toHaveAttribute("data-agent-secret", /.*/);
+});

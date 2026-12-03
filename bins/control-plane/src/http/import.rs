@@ -39,8 +39,8 @@ pub(super) async fn vercel<S: Stores>(
                 Failure::new(
                     ErrorCode::InvalidInput,
                     format!(
-                        "{} is not linked to a GitHub repository on Vercel: create the project with `weft projects \
-                         create`, then import into it with --name",
+                        "{} is not linked to a GitHub repository on Vercel: make the Weft project first, with `weft \
+                         projects create`, then import into it by its name",
                         found.name
                     ),
                 )

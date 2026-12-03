@@ -91,11 +91,15 @@ and what makes it safe and easy for an agent in a browser to drive?
   a field marked secret, never shown again), set the autoscaler to on, a dry run or off (saved as it is chosen),
   make a server in it, and destroy a server or disconnect the account after typing its name. Servers made there are
   listed with the rest, marked with the account they were made in.
+- **A project comes over from Vercel on the Projects page**, below New project: the Vercel project, a token in a
+  field marked secret (used for the import and never kept), its team if it has one, and the Weft project to make or
+  add to. The page says what was made and lists what was not carried over in the API's words, each with what to do
+  instead. The API's messages name no CLI flag, since every surface shows them.
 
 ## Consequences
 
 - The dashboard's gate builds the control plane, so it runs when the dashboard, `web/ui`, `web/sdk`, its
-  scenarios, the contract, the control plane's HTTP layer or the GitHub or Hetzner stand-in changes, and not otherwise
+  scenarios, the contract, the control plane's HTTP layer or the GitHub, Hetzner or Vercel stand-in changes, and not otherwise
   (`xtask/src/affected.rs`). The rest of the control plane is the Rust gates' to check.
 - A self-hosted control plane ships the dashboard's files beside its binary (the release's `dashboard/`
   folder) and points `WEFT_DASHBOARD_DIR` at them.
