@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Response};
 use weft_contracts::{
     BypassDigest, HostRoute, PreviewSignIn, ProjectAccess, RouteEnvironment, RoutesFor, RoutingTable,
 };
-use weft_domain::{BranchLabel, EnvTarget, RevisionStatus, ServerId, TeamId, preview_host, production_host};
+use weft_domain::{EnvTarget, OurDomains, ServerId, TeamId, app_names};
 use weft_ports::{BypassStore, DomainStore, ServerStore};
 
 use super::agent::unavailable;
@@ -68,29 +68,26 @@ pub(super) async fn table_for<S: Stores>(
             });
         }
         let list = state.deployments().list(&project.id).await?;
-        if let Some(live) = list.production.as_ref().filter(|_| serves(&project.id, EnvTarget::Production)) {
-            routes.push(HostRoute {
-                host: production_host(&project.name, &state.domains.platform),
-                project: project.id.to_string(),
-                revision: live.to_string(),
-                environment: RouteEnvironment::Production,
-                freeze_after_seconds: None,
-            });
-            live_of.insert(project.id.clone(), live.clone());
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        let previews = serves(&project.id, EnvTarget::Preview);
-        for revision in list.revisions.iter().filter(|r| previews && r.status == RevisionStatus::Ready) {
-            let label = BranchLabel::from_branch(&revision.branch);
-            if seen.insert(label.clone()) {
-                routes.push(HostRoute {
-                    host: preview_host(&label, &project.name, &state.domains.previews),
-                    project: project.id.to_string(),
-                    revision: revision.id.to_string(),
-                    environment: RouteEnvironment::Preview,
-                    freeze_after_seconds: state.freeze_previews_after,
-                });
+        let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
+        for name in app_names(&project.name, list.production.as_ref(), &list.revisions, ours) {
+            if !serves(&project.id, name.environment) {
+                continue;
             }
+            let production = name.environment == EnvTarget::Production;
+            if production {
+                live_of.insert(project.id.clone(), name.revision.clone());
+            }
+            routes.push(HostRoute {
+                host: name.host,
+                project: project.id.to_string(),
+                revision: name.revision.to_string(),
+                environment: if production {
+                    RouteEnvironment::Production
+                } else {
+                    RouteEnvironment::Preview
+                },
+                freeze_after_seconds: if production { None } else { state.freeze_previews_after },
+            });
         }
     }
     let domains = state.custom_domains.all().await.map_err(unavailable)?;

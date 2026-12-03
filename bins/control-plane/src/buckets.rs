@@ -40,7 +40,7 @@ impl Buckets for Opener {
                 };
                 let store =
                     S3Store::new(&location, access_key, secret, &place.prefix).map_err(|e| e.to_string())?;
-                let store = if *private { store } else { store.only_to(weft_adapter_fetch::is_public) };
+                let store = if *private { store } else { store.only_to(weft_domain::is_public) };
                 Ok(Opened::S3(Box::new(store)))
             }
             Self::Fake(buckets) => buckets.open(place, access_key, secret).map(Opened::Fake),

@@ -6,6 +6,7 @@
 pub mod access;
 pub mod account;
 pub mod activity;
+pub mod address;
 pub mod agent_token;
 pub mod alias;
 pub mod analytics;
@@ -18,6 +19,7 @@ pub mod connect;
 pub mod cron;
 pub mod custom_domain;
 pub mod deploy_spec;
+pub mod dns;
 pub mod env;
 pub mod git_ref;
 pub mod github;
@@ -63,6 +65,7 @@ pub use access::{
 };
 pub use account::{AgentGrant, ApiToken, Caller, Member, SignedIn};
 pub use activity::Activity;
+pub use address::is_public;
 pub use agent_token::{
     AgentScope, DEFAULT_DAYS, MOST_DAYS, Needs, Reach, Refused, TokenError, allows, check_token_name,
     expires_at,
@@ -86,12 +89,13 @@ pub use deploy_spec::{
     BranchRules, BuildSettings, Conditions, ConfigKind, ConfigWarning, Cron, DeploySpec, FunctionRule,
     HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind, UrlStyle,
 };
+pub use dns::{RECORD_TTL_SECONDS, Zone, ZoneChange, wanted_zone, zone_changes};
 pub use env::{EnvError, EnvName, EnvTarget, MAX_ENV_VALUE_LEN, check_env_value};
 pub use git_ref::{RefError, check_branch, check_commit};
 pub use github::{GitHubLogin, GitHubUser, LoginError};
 pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused, RepoToken, may_link};
 pub use grantee::{Grantee, GranteeError};
-pub use hostname::{PreviewLabel, preview_host, production_host};
+pub use hostname::{AppName, OurDomains, PreviewLabel, app_names, preview_host, production_host};
 pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{InvalidId, JobId, ProjectId, RevisionId, ServerId, TeamId};
 pub use images::{

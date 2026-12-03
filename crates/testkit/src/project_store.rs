@@ -77,6 +77,18 @@ pub async fn lists_only_the_teams_projects_sorted_by_name(store: &impl ProjectSt
     assert_eq!(names, ["blog", "web"]);
 }
 
+pub async fn lists_every_teams_projects_sorted_by_name(store: &impl ProjectStore) {
+    for (id, team_id, name) in
+        [("prj_1", "team_a", "web"), ("prj_2", "team_b", "api"), ("prj_3", "team_a", "blog")]
+    {
+        store.create(project(id, team_id, name)).await.unwrap();
+    }
+    let all: Vec<(String, String)> =
+        store.all().await.unwrap().into_iter().map(|p| (p.name.to_string(), p.team.to_string())).collect();
+    let all: Vec<(&str, &str)> = all.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+    assert_eq!(all, [("api", "team_b"), ("blog", "team_a"), ("web", "team_a")]);
+}
+
 pub async fn changes_a_projects_root_directory(store: &impl ProjectStore) {
     let mut site = project("prj_1", "team_a", "site");
     site.root = RootDirectory::parse("web/site").unwrap();
@@ -118,6 +130,7 @@ macro_rules! project_store_contract {
                 refuses_a_name_another_team_has_and_finds_it_only_for_that_team,
                 finds_every_teams_projects_of_a_repository,
                 lists_only_the_teams_projects_sorted_by_name,
+                lists_every_teams_projects_sorted_by_name,
                 changes_a_projects_root_directory,
                 keeps_who_may_open_a_project);
         }
@@ -131,6 +144,7 @@ macro_rules! project_store_contract {
                 refuses_a_name_another_team_has_and_finds_it_only_for_that_team,
                 finds_every_teams_projects_of_a_repository,
                 lists_only_the_teams_projects_sorted_by_name,
+                lists_every_teams_projects_sorted_by_name,
                 changes_a_projects_root_directory,
                 keeps_who_may_open_a_project);
         }

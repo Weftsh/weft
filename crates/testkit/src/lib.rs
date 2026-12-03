@@ -12,6 +12,7 @@ pub mod cloud_store;
 pub mod compute_provider;
 pub mod config_source;
 pub mod deployment_store;
+pub mod dns;
 pub mod domain_store;
 pub mod env_store;
 pub mod framework_detector;

@@ -1,0 +1,179 @@
+use weft_adapter_fakes::{MemoryDeployments, MemoryDns, MemoryProjects, MemoryServers};
+use weft_domain::{
+    AccessPolicy, AgentReport, ProductionAlias, Project, ProjectSlug, RepoRef, Revision, RevisionId,
+    RevisionStatus,
+};
+use weft_testkit::block_on;
+
+use super::*;
+
+const OURS: OurDomains<'static> = OurDomains { platform: "weft.app", previews: "weft.page" };
+const NOW: Timestamp = Timestamp::from_millis(600_000);
+
+#[derive(Default)]
+struct World {
+    projects: MemoryProjects,
+    deployments: MemoryDeployments,
+    servers: MemoryServers,
+    dns: MemoryDns,
+}
+
+impl World {
+    fn names(&self, private: bool) -> Names<'_, MemoryProjects, MemoryDeployments, MemoryServers, MemoryDns> {
+        Names {
+            projects: &self.projects,
+            deployments: &self.deployments,
+            servers: &self.servers,
+            dns: &self.dns,
+            domains: OURS,
+            private,
+        }
+    }
+
+    /// A project of `team`, with a ready build of each of `branches` (newest last); the first is production.
+    fn project(&self, id: &str, team: &str, name: &str, branches: &[&str]) -> ProjectId {
+        let project = ProjectId::parse(id).unwrap();
+        block_on(self.projects.create(Project {
+            id: project.clone(),
+            team: TeamId::parse(team).unwrap(),
+            name: ProjectSlug::parse(name).unwrap(),
+            repo: RepoRef::parse(&format!("acme/{name}")).unwrap(),
+            root: None,
+            access: AccessPolicy::default(),
+            created_at: Timestamp::from_millis(0),
+        }))
+        .unwrap();
+        for (i, branch) in branches.iter().enumerate() {
+            let revision = RevisionId::parse(&format!("rev_{id}_{i}")).unwrap();
+            block_on(self.deployments.add_revision(Revision {
+                id: revision.clone(),
+                project: project.clone(),
+                branch: (*branch).to_owned(),
+                commit: None,
+                status: RevisionStatus::Ready,
+                failure: None,
+                warnings: Vec::new(),
+                created_at: Timestamp::from_millis(i as u64),
+            }))
+            .unwrap();
+            if i == 0 {
+                let mut alias = ProductionAlias::default();
+                alias.promote(&revision, RevisionStatus::Ready, 0).unwrap();
+                block_on(self.deployments.save_alias(&project, &alias, 0)).unwrap();
+            }
+        }
+        project
+    }
+
+    /// A server of `team` whose agent last called `ago` ms before `NOW`, saying it is at `address`.
+    fn server(&self, id: &str, team: &str, address: Option<&str>, ago: u64) {
+        let mut report = AgentReport::new("0.1.0", Some(4096));
+        report.address = address.map(|a| a.parse().unwrap());
+        let (server, team) = (ServerId::parse(id).unwrap(), TeamId::parse(team).unwrap());
+        block_on(self.servers.seen(&server, &team, &report, Timestamp::from_millis(NOW.as_millis() - ago)))
+            .unwrap();
+    }
+
+    fn place(&self, project: &ProjectId, environment: EnvTarget, server: &str) {
+        let server = ServerId::parse(server).unwrap();
+        let placement =
+            Placement { project: project.clone(), environment, server, memory_mb: 256, placed_at: NOW };
+        block_on(self.servers.place(placement)).unwrap();
+    }
+
+    fn wanted(&self, private: bool) -> Vec<(String, Vec<String>)> {
+        let zone = block_on(self.names(private).wanted(NOW)).unwrap();
+        zone.into_iter().map(|(name, at)| (name, at.iter().map(ToString::to_string).collect())).collect()
+    }
+}
+
+fn entry(name: &str, addresses: &[&str]) -> (String, Vec<String>) {
+    (name.to_owned(), addresses.iter().map(|a| (*a).to_owned()).collect())
+}
+
+#[test]
+fn points_production_and_each_branchs_preview_at_the_server_each_is_placed_on() {
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop", &["main", "feature/login"]);
+    world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
+    world.server("srv_b", "team_a", Some("2a01:4f8::2"), 0);
+    world.place(&shop, EnvTarget::Production, "srv_a");
+    world.place(&shop, EnvTarget::Preview, "srv_b");
+    assert_eq!(
+        world.wanted(false),
+        [
+            entry("feature-login--shop.weft.page", &["2a01:4f8::2"]),
+            entry("main--shop.weft.page", &["2a01:4f8::2"]),
+            entry("shop.weft.app", &["95.217.0.1"]),
+        ]
+    );
+}
+
+#[test]
+fn points_an_app_placed_nowhere_at_its_own_teams_online_servers_alone() {
+    let world = World::default();
+    world.project("prj_shop", "team_a", "shop", &["main"]);
+    world.server("srv_up", "team_a", Some("95.217.0.1"), 1_000);
+    world.server("srv_gone", "team_a", Some("95.217.0.2"), 120_000);
+    world.server("srv_quiet", "team_a", None, 0);
+    world.server("srv_theirs", "team_b", Some("95.217.0.9"), 0);
+    let up = ["95.217.0.1"];
+    assert_eq!(world.wanted(false), [entry("main--shop.weft.page", &up), entry("shop.weft.app", &up)]);
+}
+
+#[test]
+fn never_points_at_a_retired_server() {
+    let world = World::default();
+    world.project("prj_shop", "team_a", "shop", &["main"]);
+    world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
+    world.server("srv_old", "team_a", Some("95.217.0.2"), 0);
+    let old = ServerId::parse("srv_old").unwrap();
+    assert!(block_on(world.servers.stand(&old, Standing::Active, Standing::Draining, true)).unwrap());
+    assert!(block_on(world.servers.retire(&old)).unwrap());
+    let kept = ["95.217.0.1"];
+    assert_eq!(world.wanted(false), [entry("main--shop.weft.page", &kept), entry("shop.weft.app", &kept)]);
+}
+
+#[test]
+fn leaves_out_a_private_address_unless_the_operator_allows_it() {
+    let world = World::default();
+    world.project("prj_shop", "team_a", "shop", &["main"]);
+    world.server("srv_a", "team_a", Some("10.0.0.5"), 0);
+    assert_eq!(world.wanted(false), []);
+    let inside = ["10.0.0.5"];
+    assert_eq!(world.wanted(true), [entry("main--shop.weft.page", &inside), entry("shop.weft.app", &inside)]);
+}
+
+#[test]
+fn publishes_what_is_missing_corrects_what_is_wrong_and_removes_what_is_gone_once() {
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop", &["main"]);
+    world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
+    world.place(&shop, EnvTarget::Production, "srv_a");
+    let at = |a: &str| BTreeSet::from([a.parse::<IpAddr>().unwrap()]);
+    block_on(world.dns.publish("shop.weft.app", &at("95.217.0.7"))).unwrap();
+    block_on(world.dns.publish("deleted.weft.app", &at("95.217.0.7"))).unwrap();
+    let changes = block_on(world.names(false).reconcile(NOW)).unwrap();
+    let said: Vec<(&str, bool)> = changes.iter().map(|c| (c.name.as_str(), c.removes())).collect();
+    // Production is placed on srv_a; the preview of main is placed nowhere, so it points at srv_a too.
+    assert_eq!(said, [("deleted.weft.app", true), ("main--shop.weft.page", false), ("shop.weft.app", false)]);
+    assert_eq!(world.dns.addresses("shop.weft.app"), [at("95.217.0.1").pop_first().unwrap()]);
+    assert!(world.dns.addresses("deleted.weft.app").is_empty());
+    assert_eq!(block_on(world.names(false).reconcile(NOW)).unwrap(), [], "nothing left to change");
+}
+
+#[test]
+fn a_pass_that_cannot_publish_says_so_and_the_next_one_finishes() {
+    let world = World::default();
+    world.project("prj_shop", "team_a", "shop", &["main"]);
+    world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
+    world.dns.fail(true);
+    assert!(matches!(block_on(world.names(false).reconcile(NOW)), Err(NamesError::Dns(_))));
+    world.dns.fail(false);
+    assert_eq!(
+        block_on(world.names(false).reconcile(NOW)).unwrap().len(),
+        2,
+        "production and main's preview"
+    );
+    assert_eq!(world.dns.addresses("shop.weft.app"), ["95.217.0.1".parse::<IpAddr>().unwrap()]);
+}

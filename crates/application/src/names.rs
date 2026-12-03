@@ -1,0 +1,126 @@
+//! Keeping Weft's names in DNS true (decision 0050): the zone worked out from where every team's apps run,
+//! and the publisher brought to it, a name at a time.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+// `core::net` holds addresses alone, no sockets.
+use core::net::IpAddr;
+
+use weft_domain::{
+    Connection, EnvTarget, OurDomains, Placement, ProjectId, ServerId, ServerRecord, Standing, TeamId,
+    Timestamp, Zone, ZoneChange, app_names, wanted_zone, zone_changes,
+};
+use weft_ports::{
+    DeploymentStore, DeploymentStoreError, Dns, DnsError, ProjectStore, ProjectStoreError, ServerStore,
+    ServerStoreError,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum NamesError {
+    #[error("{0}")]
+    Dns(#[from] DnsError),
+    #[error("where apps run cannot be read right now: {0}")]
+    Unavailable(String),
+}
+
+impl From<ProjectStoreError> for NamesError {
+    fn from(error: ProjectStoreError) -> Self {
+        Self::Unavailable(error.to_string())
+    }
+}
+
+impl From<DeploymentStoreError> for NamesError {
+    fn from(error: DeploymentStoreError) -> Self {
+        Self::Unavailable(error.to_string())
+    }
+}
+
+impl From<ServerStoreError> for NamesError {
+    fn from(error: ServerStoreError) -> Self {
+        Self::Unavailable(error.to_string())
+    }
+}
+
+#[derive(Debug)]
+pub struct Names<'a, P, D, S, N> {
+    pub projects: &'a P,
+    pub deployments: &'a D,
+    pub servers: &'a S,
+    pub dns: &'a N,
+    pub domains: OurDomains<'a>,
+    /// Whether a private or local address may be published (`WEFT_DNS_PRIVATE_ADDRESSES`): for a control
+    /// plane whose domains are only resolved inside one network.
+    pub private: bool,
+}
+
+impl<P, D, S, N> Names<'_, P, D, S, N>
+where
+    P: ProjectStore,
+    D: DeploymentStore,
+    S: ServerStore,
+    N: Dns,
+{
+    /// One pass: what is published is read first, then where apps run, and each name that differs is set or
+    /// removed. What it changed, in name order. A pass that fails part way leaves the rest for the next, which
+    /// reads what is published again rather than trusting what it did (`specs/tla/Names.tla`): another
+    /// control plane may have changed it since.
+    pub async fn reconcile(&self, now: Timestamp) -> Result<Vec<ZoneChange>, NamesError> {
+        let published = self.dns.published().await?;
+        let wanted = self.wanted(now).await?;
+        let changes = zone_changes(&published, &wanted, self.domains);
+        for change in &changes {
+            self.dns.publish(&change.name, &change.addresses).await?;
+        }
+        Ok(changes)
+    }
+
+    /// The zone as it should be: every project's names on our domains (production while something is live,
+    /// each branch's newest ready build), each pointing where the routing table sends it. An app placed on a
+    /// server points at that server; one placed nowhere yet is routed by every server of its team, and points
+    /// at each of them that is online. A retired server, or one that never said where it is, is pointed at by
+    /// nothing.
+    pub async fn wanted(&self, now: Timestamp) -> Result<Zone, NamesError> {
+        let projects = self.projects.all().await?;
+        let mut servers: BTreeMap<TeamId, Vec<ServerRecord>> = BTreeMap::new();
+        for team in projects.iter().map(|p| &p.team).collect::<BTreeSet<_>>() {
+            servers.insert(team.clone(), self.servers.list(team).await?);
+        }
+        let placements = self.servers.placements().await?;
+        let mut names = Vec::new();
+        for project in &projects {
+            let revisions = self.deployments.revisions(&project.id).await?;
+            let alias = self.deployments.alias(&project.id).await?;
+            let team = servers.get(&project.team).map_or(&[][..], Vec::as_slice);
+            for name in app_names(&project.name, alias.current(), &revisions, self.domains) {
+                let at = addresses(team, &placements, &project.id, name.environment, now);
+                names.push((name.host, at));
+            }
+        }
+        Ok(wanted_zone(names, self.domains, self.private))
+    }
+}
+
+/// Where the app (`project` in `environment`) is reached: its server's address, or, placed nowhere, the
+/// addresses of its team's online servers.
+fn addresses(
+    team: &[ServerRecord],
+    placements: &[Placement],
+    project: &ProjectId,
+    environment: EnvTarget,
+    now: Timestamp,
+) -> BTreeSet<IpAddr> {
+    let placed: Option<&ServerId> =
+        placements.iter().find(|p| &p.project == project && p.environment == environment).map(|p| &p.server);
+    team.iter()
+        .filter(|server| server.standing != Standing::Retired)
+        .filter(|server| match placed {
+            Some(placed) => &server.id == placed,
+            None => server.connection(now) == Connection::Online,
+        })
+        .filter_map(|server| server.address)
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "names_tests.rs"]
+mod tests;

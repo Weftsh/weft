@@ -110,6 +110,14 @@ impl ProjectStore for PgStores {
         rows.into_iter().map(project).collect()
     }
 
+    async fn all(&self) -> Result<Vec<Project>, ProjectStoreError> {
+        let rows: Vec<Row> = sqlx::query_as(concat!("SELECT ", columns!(), " FROM projects ORDER BY name"))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        rows.into_iter().map(project).collect()
+    }
+
     async fn list(&self, team: &TeamId) -> Result<Vec<Project>, ProjectStoreError> {
         let rows: Vec<Row> =
             sqlx::query_as(concat!("SELECT ", columns!(), " FROM projects WHERE team = $1 ORDER BY name"))

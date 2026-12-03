@@ -4634,7 +4634,6 @@ dependencies = [
  "weft-adapter-cloud",
  "weft-adapter-crypto",
  "weft-adapter-fakes",
- "weft-adapter-fetch",
  "weft-adapter-github",
  "weft-adapter-postgres",
  "weft-adapter-posthog",

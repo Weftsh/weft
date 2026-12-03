@@ -31,8 +31,19 @@ control plane need to know, and how does it keep the records true?
 
 ## Built so far
 
-- Servers report and keep their address (this commit). The zone, the port, the loop and the adapters follow,
-  each in its own commit, and this file says when each lands.
+- Servers report and keep their address (the first commit).
+- The zone and the port (the second): `app_names` gives each project's names on our domains, the same ones
+  the routing table serves (it uses them too); `wanted_zone` points each at the servers that route it,
+  public addresses only, and `zone_changes` is what brings a published zone to it, never touching a name
+  outside our domains. The `Dns` port publishes a name at exactly a set of addresses (none removes it), with
+  a fake and a contract every publisher passes. `Names::reconcile` is one pass: it reads what is published,
+  then where apps run, and writes each name that differs. Every control plane runs such passes with no lock
+  between them, which `specs/tla/Names.tla` checks: a pass may write a stale answer, which the next pass
+  corrects, and nothing else goes wrong. A pass reads the zone each time rather than trusting what it wrote,
+  because an answer lost after a write would otherwise leave a removed app's name pointing at its old server
+  for good (`NamesMC.must-fail-cached.cfg`).
+- The loop and the publishers (the control plane answering DNS itself, then Cloudflare and Route 53) follow,
+  each in its own commit.
 
 ## What this leaves for later
 

@@ -7,8 +7,6 @@
 //! the connector does not resolve those. No redirect is followed, the body is cut off at the caller's limit,
 //! and the whole fetch has a time limit.
 
-mod public;
-
 use std::future::Future;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
@@ -23,10 +21,8 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::legacy::connect::dns::Name;
 use hyper_util::rt::TokioExecutor;
-use weft_domain::RemoteUrl;
+use weft_domain::{RemoteUrl, is_public};
 use weft_ports::{FetchError, ImageFetcher};
-
-pub use public::is_public;
 
 /// How long a fetch may take, connecting and reading included.
 const TIME_LIMIT: Duration = Duration::from_secs(10);

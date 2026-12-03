@@ -20,7 +20,8 @@ pub enum ProjectStoreError {
 /// - `named` finds a project by name whatever its team, for what serves its address.
 /// - `by_id` finds a project by id whatever its team, for what knows only its id (a custom domain, a build).
 /// - `with_repo` lists every team's projects that deploy a repository, by name.
-/// - `list` returns a team's projects sorted by name.
+/// - `list` returns a team's projects sorted by name; `all` every team's, by name, for what serves them all
+///   (Weft's names in DNS).
 /// - `set_root` changes a project's root directory (`None`: the repository's root), and says whether the
 ///   project exists.
 /// - `set_access` changes who may open the project's previews (its team members, GitHub organisations,
@@ -50,6 +51,8 @@ pub trait ProjectStore: Send + Sync {
     ) -> impl Future<Output = Result<Vec<Project>, ProjectStoreError>> + Send;
 
     fn list(&self, team: &TeamId) -> impl Future<Output = Result<Vec<Project>, ProjectStoreError>> + Send;
+
+    fn all(&self) -> impl Future<Output = Result<Vec<Project>, ProjectStoreError>> + Send;
 
     fn set_root(
         &self,

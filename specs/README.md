@@ -27,6 +27,7 @@ Two kinds of specification live here, and both are executable.
 | `SignUp.tla` | Open sign-up (decision 0041; `Accounts::team_of` in `crates/application/src/accounts.rs`): a person's requests running at once (two tabs, the dashboard's reads, `weft login`), each reading which teams they are on and, finding none, adding them to a team; a member of another team adding them and removing them from every team meanwhile | **Yes**, every CI run that touches a spec: every state of `SignUpMC` (338 of them: two requests, each running again and again), with liveness. Two naive designs must break: a team with a new id for each request (two requests at once make two teams), and joining them up only as they sign in (removed from every team, they stay on none) |
 | `CronFiring.tla` | A project's cron jobs fired by agents (`bins/agent/src/crons.rs`): each agent checking once a minute against the routes it has just read, a watermark written before any call, production moving to another server with a deploy, agents crashing and starting again | **Yes**, every CI run that touches a spec: every state of `CronFiringMC` (6,692 of them: two servers, four minutes, two moves). Two naive agents must break: one with no watermark, one that keeps its watermark in memory only
 | `FreezeWake.tla` | Freezing an idle app and waking it on one server (`bins/router/src/lifecycle.rs`, `bins/agent/src/freezing.rs`, `crates/domain/src/wake.rs`): the router deciding an app is idle and asking the agent to freeze it, requests arriving and being held, the wake, the agent's reconcile loop, a start that fails, and the router restarting with commands still out | **Yes**, every CI run that touches a spec: every state of `FreezeWakeMC` (1,301 of them: three requests, the router starting twice), with every held request answered. Four naive designs must break: the agent freezing on its own timer, a reconcile loop that starts a frozen app, a wake sent before its freeze is answered, and commands without the router's boot |
+| `Names.tla` | Weft's names in DNS (decision 0050; `crates/application/src/names.rs`): every control plane reconciling the published zone to the one derived from where apps run, with no lock between them; a pass reading what is published, then where apps run, then writing each name that differs; apps deployed, moved and removed meanwhile; writes that fail, or that succeed with their answer lost; the zone owner's own records beside ours | **Yes**, every CI run that touches a spec: every state of `NamesMC` (42,353 of them: one name of ours and one of the owner's, two places an app can run, two control planes, three changes, two failures), with liveness. Two naive designs must break: a plane that trusts its own record of what it wrote, and a pass that removes every name it does not want |
 
 ## What `Idempotency` claims
 
@@ -184,6 +185,22 @@ Vercel says the same of its crons (a call may arrive more than once), so a cron 
 idempotent. `CronFiringMC.must-fail.cfg` keeps an agent that asks "does the schedule match now?" on every
 check, and calls a minute again and again; `CronFiringMC.must-fail-forgetful.cfg` keeps one whose watermark
 is in memory only, and calls a minute again after a restart within it.
+
+## What `Names` claims
+
+- `NeverInvented`: a name points only where its app ran at some time, or nowhere.
+- `TheirsUntouched`: a record someone else keeps in the same zone is never changed or removed.
+- `Converges`: once apps stop moving, every name ends up pointing where its app runs, and stays there,
+  whatever writes failed or lost their answers on the way.
+
+Not claimed, because it does not hold: that a name never points at an old server. A pass that read where an
+app ran before it moved, or before another control plane wrote the newer answer, writes what it read. The
+next pass of any plane corrects it, and resolvers keep an answer for a minute
+(`RECORD_TTL_SECONDS`) anyway, so DNS was never going to follow a move faster. `NamesMC.must-fail-cached.cfg`
+keeps a plane that works from its own record of what it published rather than reading the zone each pass: a
+write whose answer was lost leaves a removed app's name pointing at its old server for good, which is the
+record a takedown has to remove. `NamesMC.must-fail-unscoped.cfg` keeps a pass that removes every name it
+does not want, the zone owner's mail records included.
 
 ## What `AuthSession` claims
 

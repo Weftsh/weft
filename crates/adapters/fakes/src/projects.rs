@@ -43,6 +43,12 @@ impl ProjectStore for MemoryProjects {
         Ok(lock(&self.0).iter().filter(|((t, _), _)| t == team).map(|(_, p)| p.clone()).collect())
     }
 
+    async fn all(&self) -> Result<Vec<Project>, ProjectStoreError> {
+        let mut all: Vec<Project> = lock(&self.0).values().cloned().collect();
+        all.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(all)
+    }
+
     async fn set_root(
         &self,
         project: &ProjectId,

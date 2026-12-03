@@ -3,7 +3,11 @@
 //! Production: `<project>.<platform-domain>`. Preview: `<branch>--<project>.<previews-domain>`, one DNS
 //! label, so a single wildcard certificate covers every preview.
 
+use crate::alias::RevisionStatus;
+use crate::env::EnvTarget;
+use crate::ids::RevisionId;
 use crate::names::{BranchLabel, ProjectSlug, SEPARATOR};
+use crate::revision::Revision;
 
 /// The first DNS label of a preview hostname: which branch of which project.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -44,6 +48,62 @@ pub fn production_host(project: &ProjectSlug, platform_domain: &str) -> String {
     format!("{project}.{platform_domain}")
 }
 
+/// The domains whose names Weft gives out: the platform domain (production) and the previews domain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OurDomains<'a> {
+    pub platform: &'a str,
+    pub previews: &'a str,
+}
+
+impl OurDomains<'_> {
+    /// Whether `name` is one Weft gives out: one label under the platform domain or the previews domain.
+    /// Anything else (the domains themselves, a name two labels down, a custom domain) is never Weft's to
+    /// publish or remove.
+    pub fn holds(&self, name: &str) -> bool {
+        let name = name.trim_end_matches('.').to_ascii_lowercase();
+        [self.platform, self.previews].iter().any(|domain| {
+            let domain = domain.trim_end_matches('.').to_ascii_lowercase();
+            name.strip_suffix(&domain)
+                .and_then(|rest| rest.strip_suffix('.'))
+                .is_some_and(|label| !label.is_empty() && !label.contains('.'))
+        })
+    }
+}
+
+/// A name an app answers on Weft's own domains, and the build it serves there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppName {
+    pub host: String,
+    pub environment: EnvTarget,
+    pub revision: RevisionId,
+}
+
+/// The names `project` answers on Weft's domains: on the platform domain the build production serves, while
+/// it serves one, and on the previews domain the newest ready build of each branch (`revisions` newest
+/// first). Branches whose names make the same label share it, and the newest build of any of them has it.
+pub fn app_names(
+    project: &ProjectSlug,
+    production: Option<&RevisionId>,
+    revisions: &[Revision],
+    domains: OurDomains<'_>,
+) -> Vec<AppName> {
+    let live = production.map(|revision| AppName {
+        host: production_host(project, domains.platform),
+        environment: EnvTarget::Production,
+        revision: revision.clone(),
+    });
+    let mut seen = std::collections::BTreeSet::new();
+    let previews = revisions.iter().filter(|r| r.status == RevisionStatus::Ready).filter_map(|revision| {
+        let label = BranchLabel::from_branch(&revision.branch);
+        seen.insert(label.clone()).then(|| AppName {
+            host: preview_host(&label, project, domains.previews),
+            environment: EnvTarget::Preview,
+            revision: revision.id.clone(),
+        })
+    });
+    live.into_iter().chain(previews).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
@@ -74,6 +134,48 @@ mod tests {
         assert_eq!(PreviewLabel::from_host("weft.page", "weft.page"), None);
         assert_eq!(PreviewLabel::from_host("noseparator.weft.page", "weft.page"), None);
         assert_eq!(PreviewLabel::from_host("evilweft.page", "weft.page"), None);
+    }
+
+    fn built(id: &str, branch: &str, status: RevisionStatus) -> Revision {
+        Revision {
+            id: RevisionId::parse(id).unwrap(),
+            project: crate::ids::ProjectId::parse("prj_1").unwrap(),
+            branch: branch.to_owned(),
+            commit: None,
+            status,
+            failure: None,
+            warnings: Vec::new(),
+            created_at: crate::time::Timestamp::from_millis(0),
+        }
+    }
+
+    const OURS: OurDomains<'static> = OurDomains { platform: "weft.app", previews: "weft.page" };
+
+    fn hosts(names: &[AppName]) -> Vec<(&str, EnvTarget, &str)> {
+        names.iter().map(|n| (n.host.as_str(), n.environment, n.revision.as_str())).collect()
+    }
+
+    #[test]
+    fn names_production_while_it_serves_a_build_and_each_branchs_newest_ready_build() {
+        // Newest first, as the store lists them.
+        let revisions = [
+            built("rev_5", "feature/login", RevisionStatus::Building),
+            built("rev_4", "feature/login", RevisionStatus::Ready),
+            built("rev_3", "Feature_Login", RevisionStatus::Ready),
+            built("rev_2", "main", RevisionStatus::Failed),
+            built("rev_1", "main", RevisionStatus::Ready),
+        ];
+        let live = RevisionId::parse("rev_1").unwrap();
+        assert_eq!(
+            hosts(&app_names(&project("shop"), Some(&live), &revisions, OURS)),
+            [
+                ("shop.weft.app", EnvTarget::Production, "rev_1"),
+                ("feature-login--shop.weft.page", EnvTarget::Preview, "rev_4"),
+                ("main--shop.weft.page", EnvTarget::Preview, "rev_1"),
+            ]
+        );
+        let unlaunched = app_names(&project("shop"), None, &revisions[..1], OURS);
+        assert!(unlaunched.is_empty(), "nothing live and nothing ready: no names");
     }
 
     proptest! {
