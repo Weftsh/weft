@@ -40,7 +40,8 @@ if [ "$(id -u)" -ne 0 ]; then echo "run this as root, or with sudo" >&2; exit 1;
 command -v systemctl >/dev/null || { echo "Weft runs as systemd services, and systemd is not here" >&2; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq ca-certificates curl git >/dev/null
+# runc: each app runs in a container of its own (decision 0047).
+apt-get install -y -qq ca-certificates curl git runc >/dev/null
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 curl -fsSL "{releases}/v{version}/weft-{version}-$target.tar.gz" -o "$tmp/weft.tar.gz"
@@ -149,6 +150,10 @@ mod tests {
         assert!(script.contains("WEFT_CONTROL_PLANE=https://cp.example.com\n"));
         assert!(script.contains("WEFT_SERVER_ID=srv_abc\n"));
         assert!(script.contains("chmod 0640 /etc/weft/agent.env"));
+        assert!(
+            script.contains("apt-get install -y -qq ca-certificates curl git runc"),
+            "apps run in containers"
+        );
         assert!(script.contains("AmbientCapabilities=CAP_NET_BIND_SERVICE"));
         assert!(
             script.contains("WEFT_ROUTER_TLS_LISTEN=0.0.0.0:443"),

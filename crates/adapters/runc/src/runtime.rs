@@ -94,6 +94,36 @@ impl RuncRuntime {
         self.cgroups.is_some()
     }
 
+    /// Makes one container that says a word and ends, and removes it: whether runc can make containers on this
+    /// server at all, which an installed runc does not promise (a kernel or security policy that refuses user
+    /// namespaces refuses rootless ones). Answers why not when it cannot.
+    pub fn check(&self) -> Result<(), String> {
+        const ID: &str = "weft-check";
+        let build = self.dir.join("check");
+        std::fs::create_dir_all(&build)
+            .and_then(|()| std::fs::set_permissions(&build, std::fs::Permissions::from_mode(0o755)))
+            .map_err(|e| format!("cannot make its folder: {e}"))?;
+        let spec = ProcessSpec {
+            id: ID.to_owned(),
+            command: "echo weft-check".to_owned(),
+            build: build.clone(),
+            dir: build,
+            env: Vec::new(),
+            limits: AppLimits::for_environment(weft_domain::EnvTarget::Preview),
+        };
+        let ran = self.start(&spec).map_err(|e| e.to_string()).and_then(|()| {
+            let started = Instant::now();
+            while self.status(ID).is_some_and(|s| s == "running") && started.elapsed() < GRACE {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let said = log::tail(&self.log(ID));
+            if said.trim() == "weft-check" { Ok(()) } else { Err(format!("a test container said {said:?}")) }
+        });
+        drop(self.stop(ID));
+        drop(std::fs::remove_file(self.log(ID)));
+        ran
+    }
+
     fn known(&self) -> MutexGuard<'_, BTreeSet<String>> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }

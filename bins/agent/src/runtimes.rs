@@ -1,6 +1,7 @@
-//! What a server's apps run in (decision 0047): containers where runc can make them, each held to its limits
-//! when the agent is root, or plain processes of the agent's user (`WEFT_RUNTIME` chooses). The agent says
-//! which as it starts, and why when it is not containers with limits.
+//! What a server's apps run in (decision 0047): containers where runc can make them (one is made and removed
+//! as the agent starts, to be sure), each held to its limits when the agent is root, or plain processes of the
+//! agent's user (`WEFT_RUNTIME` chooses). The agent says which as it starts, and why when it is not containers
+//! with limits.
 //!
 //! A server moved from one to the other has its apps started again, once, in the new one: what the other left
 //! running is stopped, so no app runs twice.
@@ -26,7 +27,11 @@ pub(crate) fn chosen(config: &Config) -> std::io::Result<Box<dyn Runtime + Send 
         }
         return Ok(Box::new(ProcessRuntime::new(processes)?));
     }
-    match RuncRuntime::new(&containers, CGROUPS) {
+    let made = RuncRuntime::new(&containers, CGROUPS).and_then(|runtime| match runtime.check() {
+        Ok(()) => Ok(runtime),
+        Err(why) => Err(std::io::Error::other(format!("runc cannot make a container here: {why}"))),
+    });
+    match made {
         Ok(runtime) => {
             if runtime.holds_limits() {
                 eprintln!("apps run in containers, each held to its limits");

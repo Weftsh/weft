@@ -175,6 +175,15 @@ fn an_app_that_uses_more_memory_than_it_may_is_stopped() {
     assert!(said.contains("tail ended with 137"), "killed for its memory: {said}");
 }
 
+#[test]
+fn checks_that_it_can_make_a_container_and_leaves_none_behind() {
+    let fixture = fixture();
+    let runtime = fixture.runtime();
+    assert_eq!(runtime.check(), Ok(()));
+    assert!(runtime.list().unwrap().is_empty(), "the test container is removed");
+    assert_eq!(runtime.processes(), []);
+}
+
 /// What a shell does once a fork is refused differs (dash stops, bash tries again for a while), so this waits for
 /// the refusal in the app's output and reads the count from the kernel, rather than waiting for the app to end.
 #[test]

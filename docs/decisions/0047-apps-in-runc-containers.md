@@ -46,9 +46,18 @@ memory. What runs an app, what may it see, and what may it use?
 - **Root.** Only root may make a cgroup and hold a container to it, so limits need the agent to run as root, as
   containerd does. An agent that is not root makes each container in a user namespace of its own user: as
   isolated, held to nothing (checked by hand: the contract and the isolation tests pass as `nobody`).
+- **On the servers Weft installs, the agent stays the `weft` user**, as the PRD's security defaults ask ("agent
+  runs as a non-root service user"). The install adds runc, so apps there are isolated in containers, but not yet
+  held to limits. Holding them without root is cgroup v2 delegation (`Delegate=yes` on the agent's unit; the
+  agent moves itself to a leaf of the subtree it is given and makes each container's cgroup beside it), which
+  needs a cgroup v2 server with systemd to build and check against, and so waits for the VM matrix. Whether to
+  run the agent as root until then, which would hold every app to its limits now but run builds as root too, is
+  the maintainer's to decide.
 
-- **Chosen as the agent starts** (`WEFT_RUNTIME`): containers where runc is installed, saying whether they are
-  held to limits; plain processes, saying so, where it is not; `containers` refuses to start without runc, and
+- **Chosen as the agent starts** (`WEFT_RUNTIME`): containers where runc is installed and can make one (the
+  agent makes a container that says a word and removes it, in about a tenth of a second, since an installed runc
+  does not promise a kernel or security policy that allows its user namespaces), saying whether they are held to
+  limits; plain processes, saying so and why, where it cannot; `containers` refuses to start without runc, and
   `processes` asks for plain processes. A server moved from one to the other has its apps started again, once, in
   the new one: what the other left running is stopped, so no app runs twice.
 - **The agent's umask is 022** (systemd's), so the builds it makes can be read by an app that runs as another
