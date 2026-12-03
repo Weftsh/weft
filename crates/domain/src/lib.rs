@@ -82,8 +82,8 @@ pub use analytics::{ATTRIBUTION, Captured, funnel};
 pub use app_key::{AppAsks, AppKey, AppRefused};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, explain, still_valid};
 pub use background_job::{
-    BackgroundJob, Delivery, DeliveryError, DeliveryState, JobInputError, JobPath, JobRequest, LastAnswer,
-    Outcome,
+    BackgroundJob, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState, JobInputError,
+    JobPath, JobRequest, LastAnswer, MOST_WAITING, Outcome, backoff,
 };
 pub use bucket::{BucketError, BucketPlace, DEFAULT_PREFIX, StorageConnection, check_bucket_keys};
 pub use bucket_policy::BucketPolicy;

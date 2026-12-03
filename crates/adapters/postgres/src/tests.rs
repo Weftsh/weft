@@ -40,6 +40,7 @@ weft_testkit::env_store_contract!(async fresh(), run);
 weft_testkit::log_store_contract!(async fresh(), run);
 weft_testkit::metric_store_contract!(async fresh(), run);
 weft_testkit::uptime_store_contract!(async fresh(), run);
+weft_testkit::background_job_store_contract!(async fresh(), run);
 weft_testkit::domain_store_contract!(async fresh(), run);
 weft_testkit::bypass_store_contract!(async fresh(), run);
 weft_testkit::cloud_store_contract!(async fresh(), run);
@@ -122,6 +123,7 @@ fn hands_each_job_to_one_of_many_servers_claiming_at_once() {
                 stores.claim(&server, Timestamp::from_millis(0), Duration::from_secs(30), &any).await.unwrap()
             })
         });
+        let claims: Vec<_> = claims.collect();
         let mut claimed = Vec::new();
         for claim in claims {
             claimed.extend(claim.await.unwrap().map(|job| job.id.to_string()));
@@ -151,6 +153,7 @@ fn keeps_no_more_servers_than_the_limit_when_many_reserve_at_once() {
                 weft_ports::CloudStore::reserve(&stores, server, 3).await.unwrap()
             })
         });
+        let reservations: Vec<_> = reservations.collect();
         let mut kept = 0;
         for reservation in reservations {
             kept += usize::from(reservation.await.unwrap());
@@ -160,5 +163,44 @@ fn keeps_no_more_servers_than_the_limit_when_many_reserve_at_once() {
             weft_ports::CloudStore::servers(&stores, &weft_domain::TeamId::first()).await.unwrap().len(),
             3
         );
+    });
+}
+
+/// Real concurrency for background jobs: twenty claims at once hand each due job to one server, and twenty
+/// enqueues at once against a limit of five keep five.
+#[test]
+fn hands_each_background_job_to_one_claim_and_holds_a_project_to_its_most_at_once() {
+    use weft_ports::BackgroundJobStore;
+    run(async {
+        let (stores, ()) = fresh().await;
+        let enqueues = (0..20).map(|n| {
+            let stores = stores.clone();
+            let job = weft_testkit::background_jobs::job(&format!("bgj_{n}"), "prj_shop", 0, 0, 3);
+            tokio::spawn(async move { BackgroundJobStore::enqueue(&stores, job, 5).await.is_ok() })
+        });
+        let enqueues: Vec<_> = enqueues.collect();
+        let mut kept = 0;
+        for enqueue in enqueues {
+            kept += u32::from(enqueue.await.unwrap());
+        }
+        assert_eq!(kept, 5);
+        let shop = [weft_domain::ProjectId::parse("prj_shop").unwrap()];
+        let claims = (0..20).map(|s| {
+            let (stores, shop) = (stores.clone(), shop.clone());
+            tokio::spawn(async move {
+                let server = ServerId::parse(&format!("srv_{s}")).unwrap();
+                let now = Timestamp::from_millis(1_900_000_000_000);
+                BackgroundJobStore::claim(&stores, &shop, &server, now, 2).await.unwrap()
+            })
+        });
+        let claims: Vec<_> = claims.collect();
+        let mut claimed = Vec::new();
+        for claim in claims {
+            claimed.extend(claim.await.unwrap().into_iter().map(|job| job.id.to_string()));
+        }
+        let handed = claimed.len();
+        claimed.sort();
+        claimed.dedup();
+        assert_eq!((handed, claimed.len()), (5, 5), "every job handed out, none twice: {claimed:?}");
     });
 }

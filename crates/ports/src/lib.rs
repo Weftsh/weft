@@ -7,6 +7,7 @@
 pub mod accounts;
 pub mod activity;
 pub mod analytics;
+pub mod background_jobs;
 pub mod bypass;
 pub mod certificates;
 pub mod changes;
@@ -43,6 +44,7 @@ pub mod uptime;
 pub use accounts::{AccountStore, AccountStoreError};
 pub use activity::{ActivityStore, ActivityStoreError};
 pub use analytics::{Analytics, AnalyticsError};
+pub use background_jobs::{BackgroundJobError, BackgroundJobStore};
 pub use bypass::{BypassStore, BypassStoreError};
 pub use certificates::{CertError, CertificateAuthority, Http01, IssuedCertificate};
 pub use changes::{ChangeFeed, ChangeFeedError, Heard};

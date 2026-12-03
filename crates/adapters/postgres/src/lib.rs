@@ -5,6 +5,7 @@
 mod accounts;
 mod activity;
 mod api_tokens;
+mod background_jobs;
 mod bypass;
 mod changes;
 mod clouds;
