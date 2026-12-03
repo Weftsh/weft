@@ -1,10 +1,10 @@
 // Steps for specs/features/dashboard/settings.feature: a project's root directory, set on the page and read back
-// from the API.
+// from the API. The field opens from its line on the tab first.
 
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { asOperator, test } from "./fixtures.ts";
+import { asOperator, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -16,12 +16,14 @@ Given("the team has a project {string} from {string} in {string}", async ({ requ
 });
 
 When("I set the root directory to {string}", async ({ page }, root: string) => {
+  await reveal(page, "Change the root directory");
   const form = page.getByRole("form", { name: "Root directory" });
   await form.getByRole("textbox", { name: "Root directory" }).fill(root);
   await form.getByRole("button", { name: "Save" }).click();
 });
 
 Then("the root directory field holds {string}", async ({ page }, root: string) => {
+  await reveal(page, "Change the root directory");
   await expect(page.getByRole("textbox", { name: "Root directory" })).toHaveValue(root);
 });
 

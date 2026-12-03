@@ -383,6 +383,13 @@ reads `apps/web` (as the API keeps it), and `$W projects get mono` says `root  a
 root". `../etc` is refused in the API's words, with `../etc` drawn as code. Nothing scrolls sideways at 390 px.
 Last run 3 December 2026.
 
+The Settings tab as redesigned, in the Access tab's lines: "Root directory" says "The repository's root" with
+"Change" beside it, which opens the field in place; "Builds with" says where a build's commands come from. On `shop`:
+Change, `apps/web/`, Save: "Saved: shop builds from apps/web from its next deploy.", the line reads `apps/web`, the
+header `acme/shop · apps/web`, and `$W projects get shop` agrees; clear it and Save: the line is "The repository's
+root" again and the API has no root directory. At 390 px each line stacks its label, state and button. Last run 3
+December 2026.
+
 Then the Team page (`/team/`), with a second browser. Members lists hubot ("you"). Add `monalisa`: "Added monalisa:
 they can sign in with GitHub, use the API and open previews.", and monalisa, signing in elsewhere, sees the team's
 projects; remove her, typing her login, and on reload she sees "You are not on a team yet". On Tokens, make

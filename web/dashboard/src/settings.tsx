@@ -1,13 +1,15 @@
 "use client";
 
-// A project's Settings tab: where in its repository the project lives (Vercel's Root Directory), as `weft projects
-// update --root-directory` sets it, from the project's next deploy. What a build runs is not a setting here: it comes
-// from vercel.json in that folder, or the framework Weft finds there, and each deploy lists what it did not apply.
+// A project's Settings tab, in the Access tab's lines: where in its repository the project lives (Vercel's Root
+// Directory), as `weft projects update --root-directory` sets it, from the project's next deploy, changed in place.
+// What a build runs is not a setting here: it comes from vercel.json in that folder, or the framework Weft finds
+// there, and each deploy lists what it did not apply; the second line says so.
 
 import { call, type Project } from "@weft/sdk";
-import { Button, Card, Notice, TextField, Words } from "@weft/ui";
+import { Button, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { Setting } from "./setting.tsx";
 import { asApiError } from "./use-operation.ts";
 
 function RootDirectory({ project, onSaved }: { project: Project; onSaved: () => void }) {
@@ -62,16 +64,22 @@ function RootDirectory({ project, onSaved }: { project: Project; onSaved: () => 
 }
 
 export function Settings({ project, onChanged }: { project: Project; onChanged: () => void }) {
+  const root = project.root_directory;
   return (
-    <div className="grid gap-6">
-      <Card title="Where the app lives">
+    <ul aria-label="Settings" className="divide-y divide-border rounded-lg border border-border bg-card">
+      <Setting
+        label="Root directory"
+        state={<Words text={root ? `\`${root}\`` : "The repository's root"} />}
+        change={{ words: "Change", name: "Change the root directory" }}
+      >
         <RootDirectory project={project} onSaved={onChanged} />
-      </Card>
-      <Card title="How it is built">
-        <p className="text-sm">
-          <Words text="From the repository, as on Vercel: `vercel.json` in the root directory (its install and build commands, output directory, routes and crons), a `Procfile` for long-running processes, or else the framework Weft finds there. Each deployment lists anything it read and did not apply." />
-        </p>
-      </Card>
-    </div>
+      </Setting>
+      <Setting
+        label="Builds with"
+        state={
+          <Words text="`vercel.json` in that folder, a `Procfile` for long-running processes, or else the framework Weft finds there, as on Vercel. Each deployment lists what it read and did not apply." />
+        }
+      />
+    </ul>
   );
 }
