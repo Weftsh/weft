@@ -44,7 +44,9 @@ mod tests {
     #[test]
     fn finds_the_address_its_route_to_the_control_plane_leaves_from() {
         assert_eq!(towards("http://127.0.0.1:4700"), Some(IpAddr::V4(Ipv4Addr::LOCALHOST)));
-        assert_eq!(towards("http://localhost:4700/v1"), Some(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+        // `localhost` is 127.0.0.1 here and ::1 first on GitHub's runners: either way, the loopback it leaves from.
+        let localhost = towards("http://localhost:4700/v1");
+        assert!(localhost.is_some_and(|ip| ip.is_loopback()), "{localhost:?}");
         assert_eq!(towards("http://weft.invalid"), None, "a name that does not resolve");
     }
 

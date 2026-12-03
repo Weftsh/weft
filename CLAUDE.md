@@ -171,6 +171,11 @@ down gets paid for again.
   permission checker, twice each. Do not retry: use a stand-in (moto, `tools/e2e/*.mjs`) or ask the maintainer.
 - `cargo xtask check` refuses `std::net` in the domain, ports, application and contracts, even for a plain
   address type: use `core::net::IpAddr`, which is the same type with no sockets behind it.
+- A test passed here and failed on every CI run (`left: Some(::1)`, `right: Some(127.0.0.1)`): `localhost` is
+  127.0.0.1 in the sandbox and `::1` first on GitHub's runners. Hold a test that resolves `localhost` to "a loopback
+  address", or use `127.0.0.1`. It stayed red for three pushes because nobody looked: after each push to `main`,
+  read its run (`gh api "repos/Weftsh/weft/actions/runs?branch=main&per_page=3" --jq '.workflow_runs[] |
+  [.head_sha[0:7], .status, .conclusion] | @tsv'`) before starting the next thing.
 - The gates failed with "No space left on device" (Postgres first) while `df` showed room: the session's disk
   allowance was spent, 18 GB of it in `target/debug/build/<crate>/<hash>/`, one folder per build ever made. Free
   it with `find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin +240 -exec rm -rf {} +` (cargo rebuilds
