@@ -51,8 +51,8 @@ const READ_BY: [(&str, &str); 4] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Scope {
     Everything,
-    /// Every package but this one (a laptop without what its tests need).
-    AllBut(&'static str),
+    /// Every package but these (a laptop without what their tests need).
+    AllBut(BTreeSet<&'static str>),
     /// Only these packages (possibly none).
     Packages(BTreeSet<String>),
 }
@@ -61,8 +61,18 @@ impl Scope {
     /// The same scope without `name`.
     pub(crate) fn without(&self, name: &'static str) -> Self {
         match self {
-            Self::Everything | Self::AllBut(_) => Self::AllBut(name),
+            Self::Everything => Self::AllBut(BTreeSet::from([name])),
+            Self::AllBut(names) => Self::AllBut(names.iter().copied().chain([name]).collect()),
             Self::Packages(names) => Self::Packages(names.iter().filter(|n| *n != name).cloned().collect()),
+        }
+    }
+
+    /// Whether `name`'s tests are in it.
+    pub(crate) fn has(&self, name: &str) -> bool {
+        match self {
+            Self::Everything => true,
+            Self::AllBut(names) => !names.contains(name),
+            Self::Packages(names) => names.contains(name),
         }
     }
 }

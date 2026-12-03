@@ -1,0 +1,22 @@
+[package]
+name = "weft-adapter-runc"
+description = "Runtime over runc: each app process in a container that sees the system's programs read-only and its own build, nothing else of the server (not the agent's token, not another app), held to its memory, CPU and process limits in a cgroup"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+serde_json.workspace = true
+weft-domain.workspace = true
+weft-ports.workspace = true
+
+[dev-dependencies]
+weft-testkit.workspace = true
+
+[lints]
+workspace = true

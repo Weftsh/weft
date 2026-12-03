@@ -4470,6 +4470,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-adapter-runc"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-adapter-s3"
 version = "0.0.0"
 dependencies = [

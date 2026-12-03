@@ -1,0 +1,184 @@
+use weft_domain::EnvTarget;
+
+use super::*;
+
+fn spec() -> ProcessSpec {
+    ProcessSpec {
+        id: "prj_1.rev_1.web".to_owned(),
+        command: "node server.js".to_owned(),
+        build: PathBuf::from("/var/lib/weft/builds/prj_1/rev_1"),
+        dir: PathBuf::from("/var/lib/weft/builds/prj_1/rev_1/apps/web"),
+        env: vec![
+            ("PORT".to_owned(), "41234".to_owned()),
+            ("DATABASE_URL".to_owned(), "postgres://db".to_owned()),
+        ],
+        limits: AppLimits::for_environment(EnvTarget::Preview),
+    }
+}
+
+fn host(root: bool) -> Host {
+    Host {
+        root,
+        uid: if root { 0 } else { 998 },
+        gid: if root { 0 } else { 998 },
+        swap: true,
+        layout: vec![
+            Layout::Folder(PathBuf::from("/usr")),
+            Layout::Link { name: PathBuf::from("/bin"), target: PathBuf::from("usr/bin") },
+        ],
+        etc: vec![PathBuf::from("/etc/resolv.conf"), PathBuf::from("/etc/ssl/certs")],
+        open_files: Some(if root { 1_048_576 } else { 20_000 }),
+    }
+}
+
+fn made(root: bool, cgroup: Option<&str>) -> Value {
+    let (spec, host) = (spec(), host(root));
+    let passed = [("LANG".to_owned(), "C.UTF-8".to_owned())];
+    let certificates = [PathBuf::from("/opt/corp/ca.pem")];
+    let launch = Launch {
+        spec: &spec,
+        host: &host,
+        cgroup: cgroup.map(str::to_owned),
+        user: if root { (998, 998) } else { (0, 0) },
+        passed: &passed,
+        certificates: &certificates,
+    };
+    config(&launch, Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/rootfs"))
+}
+
+fn mounts(config: &Value) -> Vec<(String, String, Vec<String>)> {
+    config["mounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            let options = m["options"]
+                .as_array()
+                .map_or_else(Vec::new, |all| all.iter().map(|o| o.as_str().unwrap().to_owned()).collect());
+            (m["destination"].as_str().unwrap().to_owned(), m["source"].as_str().unwrap().to_owned(), options)
+        })
+        .collect()
+}
+
+#[test]
+fn shows_the_app_its_own_build_and_nothing_else_of_the_agents() {
+    let config = made(true, Some("/weft/prj_1.rev_1.web"));
+    let sources: Vec<String> = mounts(&config).into_iter().map(|(_, source, _)| source).collect();
+    for hidden in
+        ["/etc", "/etc/weft", "/var", "/var/lib/weft", "/var/lib/weft/builds/prj_1", "/root", "/home"]
+    {
+        assert!(!sources.iter().any(|s| s == hidden), "{hidden} is shown");
+    }
+    assert!(!sources.iter().any(|s| s.starts_with("/etc/weft")), "the agent's token is shown");
+    assert!(sources.contains(&"/var/lib/weft/builds/prj_1/rev_1".to_owned()));
+    assert_eq!(config["root"]["readonly"], true);
+    assert_eq!(config["process"]["cwd"], "/var/lib/weft/builds/prj_1/rev_1/apps/web");
+}
+
+#[test]
+fn may_write_only_to_its_build_and_its_own_scratch_space() {
+    let writable: Vec<String> = mounts(&made(true, None))
+        .into_iter()
+        .filter(|(_, _, options)| !options.iter().any(|o| o == "ro"))
+        .map(|(destination, _, _)| destination)
+        .collect();
+    assert_eq!(
+        writable,
+        ["/proc", "/dev", "/dev/pts", "/dev/shm", "/dev/mqueue", "/tmp", "/var/lib/weft/builds/prj_1/rev_1"]
+    );
+}
+
+#[test]
+fn sees_the_systems_programs_and_the_certificates_it_is_pointed_at_read_only() {
+    let shown = mounts(&made(true, None));
+    for path in ["/usr", "/etc/resolv.conf", "/etc/ssl/certs", "/opt/corp/ca.pem"] {
+        let (_, _, options) = shown.iter().find(|(d, _, _)| d == path).unwrap();
+        assert!(options.contains(&"ro".to_owned()), "{path} is writable");
+    }
+    assert!(!shown.iter().any(|(d, _, _)| d == "/bin"), "a link is made in the root, not bound");
+}
+
+#[test]
+fn runs_its_command_with_its_own_variables_and_none_of_the_agents() {
+    let config = made(true, None);
+    let env: Vec<&str> =
+        config["process"]["env"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    assert_eq!(
+        env,
+        [
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "HOME=/tmp",
+            "TMPDIR=/tmp",
+            "LANG=C.UTF-8",
+            "PORT=41234",
+            "DATABASE_URL=postgres://db",
+            "WEFT_PROCESS=prj_1.rev_1.web",
+        ]
+    );
+    let args = config["process"]["args"].as_array().unwrap();
+    assert_eq!(
+        args.last().unwrap(),
+        "node server.js",
+        "the command is an argument, never pasted into a script"
+    );
+}
+
+#[test]
+fn gives_the_app_no_capabilities_no_new_privileges_and_an_unprivileged_user() {
+    let config = made(true, None);
+    for set in ["bounding", "effective", "permitted", "inheritable", "ambient"] {
+        assert_eq!(config["process"]["capabilities"][set], json!([]), "{set}");
+    }
+    assert_eq!(config["process"]["noNewPrivileges"], true);
+    let open = json!([{"type": "RLIMIT_NOFILE", "hard": 65_536, "soft": 65_536}]);
+    assert_eq!(config["process"]["rlimits"], open);
+    assert_eq!(config["process"]["user"], json!({"uid": 998, "gid": 998}));
+    let namespaces: Vec<&str> = config["linux"]["namespaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(namespaces, ["pid", "ipc", "uts", "mount", "cgroup"], "the server's network, for the router");
+}
+
+#[test]
+fn holds_the_app_to_its_limits_in_its_cgroup() {
+    let config = made(true, Some("/weft/prj_1.rev_1.web"));
+    assert_eq!(config["linux"]["cgroupsPath"], "/weft/prj_1.rev_1.web");
+    let resources = &config["linux"]["resources"];
+    let bytes = AppLimits::for_environment(EnvTarget::Preview).memory_mb * 1024 * 1024;
+    assert_eq!(resources["memory"], json!({"limit": bytes, "swap": bytes}));
+    assert_eq!(resources["cpu"], json!({"quota": 50_000, "period": 100_000}), "half a core");
+    assert_eq!(resources["pids"], json!({"limit": 256}));
+    assert_eq!(resources["devices"], json!([{"allow": false, "access": "rwm"}]));
+}
+
+#[test]
+fn counts_swap_in_the_memory_limit_only_where_the_kernel_counts_it() {
+    let limits = AppLimits::for_environment(EnvTarget::Production);
+    assert_eq!(resources(limits, false)["memory"], json!({"limit": 512 * 1024 * 1024}));
+    assert_eq!(
+        update_flags(limits, false),
+        ["--memory", "536870912", "--cpu-quota", "100000", "--cpu-period", "100000", "--pids-limit", "1024"]
+    );
+    assert!(update_flags(limits, true).contains(&"--memory-swap".to_owned()));
+}
+
+#[test]
+fn a_container_without_a_cgroup_has_no_limits_to_hold() {
+    let config = made(true, None);
+    assert!(config["linux"].get("cgroupsPath").is_none());
+    assert!(config["linux"].get("resources").is_none());
+}
+
+#[test]
+fn a_rootless_container_maps_its_root_to_the_agents_own_user() {
+    let config = made(false, None);
+    assert_eq!(config["linux"]["uidMappings"], json!([{"containerID": 0, "hostID": 998, "size": 1}]));
+    assert_eq!(config["linux"]["gidMappings"], json!([{"containerID": 0, "hostID": 998, "size": 1}]));
+    let namespaces = config["linux"]["namespaces"].as_array().unwrap();
+    assert!(namespaces.contains(&json!({"type": "user"})));
+    let open = json!([{"type": "RLIMIT_NOFILE", "hard": 20_000, "soft": 20_000}]);
+    assert_eq!(config["process"]["rlimits"], open, "never more than the agent's own hard limit");
+}

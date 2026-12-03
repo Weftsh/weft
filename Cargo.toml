@@ -16,6 +16,7 @@ members = [
   "crates/adapters/git",
   "crates/adapters/postgres",
   "crates/adapters/process",
+  "crates/adapters/runc",
   "crates/adapters/acme",
   "crates/adapters/cloud",
   "crates/adapters/fetch",

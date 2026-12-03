@@ -151,3 +151,12 @@ fn tests_the_cli_when_the_agent_skill_changes() {
     let plan = plan_for(&files(&["skills/weft/SKILL.md"]), &packages);
     assert_eq!(plan.rust, crates(&["weft-cli"]), "the skill is held to the CLI by its tests");
 }
+
+#[test]
+fn a_laptop_leaves_out_every_crate_it_cannot_test_not_only_the_last() {
+    let scope = Scope::Everything.without("weft-adapter-postgres").without("weft-adapter-runc");
+    assert!(!scope.has("weft-adapter-postgres") && !scope.has("weft-adapter-runc"));
+    assert!(scope.has("weft-domain"));
+    let scope = crates(&["weft-domain", "weft-adapter-runc"]).without("weft-adapter-runc");
+    assert_eq!(scope, crates(&["weft-domain"]));
+}

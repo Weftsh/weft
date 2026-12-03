@@ -36,7 +36,8 @@ pnpm --dir web/dashboard test   # its features in Chrome against the real contro
 
 Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, Java 11+ for TLC,
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
-for them on its own (decision 0004). `weft-features` runs a build output's function host under Node 18 or
+for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
+root: under `sudo -n` when the gates are not root (decision 0047). `weft-features` runs a build output's function host under Node 18 or
 later (every CI runner has it). The web packages (`web/site`, `web/dashboard`) need Node (pinned in `web/.node-version`),
 pnpm (`corepack enable`; the version is pinned in `web/package.json`) and Google Chrome (`CHROME_PATH`). A local
 `gates` run skips a gate or crate whose tool is missing and says so; CI never skips.
@@ -187,6 +188,7 @@ down gets paid for again.
 | `crates/adapters/postgres` (`weft-adapter-postgres`) | adapter | The control plane's stores on Postgres: projects, deployments and aliases (compare-and-set), the job queue (row locks), servers, where each stands and the apps placed on them (compare-and-sets under one advisory lock), sealed environment variables, logs, custom domains, bypass token digests, members and session and token digests, cloud accounts with servers reserved under their limit (advisory lock), the activity log, idempotency keys with their sealed answers (insert-if-absent), GitHub App installations each linked to one team (insert-if-absent), each team's own bucket with its secret sealed (upsert), and the change feed between control planes (LISTEN and NOTIFY); with its migrations | `weft-domain`, `weft-ports` |
 | `crates/adapters/posthog` (`weft-adapter-posthog`) | adapter | Analytics over PostHog's capture API: the control plane's events, in batches, by team; only when its operator sets a PostHog key | `weft-domain`, `weft-ports` |
 | `crates/adapters/process` (`weft-adapter-process`) | adapter | CommandRunner and Runtime over `sh -c`: a build's commands with a time limit, and an app's processes on laptops and in tests | `weft-domain`, `weft-ports` |
+| `crates/adapters/runc` (`weft-adapter-runc`) | adapter | Runtime over runc: each app process in a container that sees the system's programs read-only and its own build, nothing else of the server (not the agent's token, not another app), held to its memory, CPU and process limits in a cgroup | `weft-domain`, `weft-ports` |
 | `crates/adapters/s3` (`weft-adapter-s3`) | adapter | ObjectStore over the S3 API (rusty-s3's signing, requests over ureq): a team's own bucket on AWS S3, DigitalOcean Spaces, Cloudflare R2, Backblaze B2 or MinIO, under an optional prefix, each refusal named by the permission it lacks | `weft-domain`, `weft-ports` |
 | `crates/adapters/ssh` (`weft-adapter-ssh`) | adapter | RemoteShell over SSH (russh): runs commands and the install script on a server with its own key, and trusts the host key it first saw | `weft-ports` |
 | `crates/adapters/system` (`weft-adapter-system`) | adapter | Clock and Ids from the operating system: the wall clock, and ids from OS randomness | `weft-domain`, `weft-ports` |

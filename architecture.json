@@ -122,6 +122,7 @@
     "weft-adapter-git": "adapter",
     "weft-adapter-postgres": "adapter",
     "weft-adapter-process": "adapter",
+    "weft-adapter-runc": "adapter",
     "weft-adapter-acme": "adapter",
     "weft-adapter-cloud": "adapter",
     "weft-adapter-fetch": "adapter",

@@ -1,0 +1,184 @@
+//! The OCI configuration (`config.json`) of one app process's container. Its root is an empty folder, read-only:
+//! what the container sees is only what is put there.
+//!
+//! - The system's programs and libraries (`host::SYSTEM`) and a few files of `/etc` (`host::ETC`), read-only.
+//! - Its own build, read-write, at the path it has on the server, so a revision runs where it was built.
+//! - A fresh `/tmp` (its `HOME` too), `/proc` of its own processes, and `/sys` read-only.
+//!
+//! Not the agent's data (other revisions, their variables, the agent's socket), not `/etc/weft` (the agent's
+//! token), not the server's other processes. No capabilities and no new privileges; its own process, IPC, host
+//! name, mount and cgroup namespaces; the server's network, since the router reaches it on its `PORT` on the
+//! loopback. With a cgroup, it is held to its `AppLimits`.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value, json};
+use weft_domain::AppLimits;
+use weft_ports::ProcessSpec;
+
+use crate::host::{Host, Layout};
+
+/// Set in every container's environment, as the process runtime does.
+pub(crate) const MARK: &str = "WEFT_PROCESS";
+
+/// The container's first process: runs the app's command (`$1`) and passes `TERM` on to it, which a first
+/// process in a namespace would otherwise not get (the kernel ignores signals it has no handler for). Errors
+/// join the output in one stream, in order.
+const WRAPPER: &str = "exec 2>&1
+trap 'kill -TERM \"$app\" 2>/dev/null' TERM INT
+sh -c \"$1\" &
+app=$!
+wait \"$app\"
+status=$?
+while kill -0 \"$app\" 2>/dev/null; do wait \"$app\"; status=$?; done
+exit \"$status\"";
+
+const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+/// A CPU limit's accounting period, in microseconds.
+const PERIOD: u64 = 100_000;
+/// The most files a container may have open at once.
+const OPEN_FILES: u64 = 65_536;
+/// Who an app runs as when its build belongs to root: nobody.
+pub(crate) const NOBODY: (u32, u32) = (65_534, 65_534);
+
+/// One container to make.
+pub(crate) struct Launch<'a> {
+    pub(crate) spec: &'a ProcessSpec,
+    pub(crate) host: &'a Host,
+    /// Where its limits live (`<parent>/<id>`), when the runtime holds limits.
+    pub(crate) cgroup: Option<String>,
+    /// Who it runs as inside: for a rootful container the build's owner (never root), for a rootless one the
+    /// namespace's root, which is the agent's own user.
+    pub(crate) user: (u32, u32),
+    /// The agent's own locale, proxy and certificate settings, passed on.
+    pub(crate) passed: &'a [(String, String)],
+    /// Certificate files those settings name, shown read-only.
+    pub(crate) certificates: &'a [PathBuf],
+}
+
+pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
+    let Launch { spec, host, .. } = launch;
+    let mut namespaces = vec![json!({"type": "pid"}), json!({"type": "ipc"}), json!({"type": "uts"})];
+    namespaces.extend([json!({"type": "mount"}), json!({"type": "cgroup"})]);
+    let mut linux = Map::new();
+    linux.insert(
+        "maskedPaths".to_owned(),
+        json!([
+            "/proc/acpi",
+            "/proc/asound",
+            "/proc/kcore",
+            "/proc/keys",
+            "/proc/latency_stats",
+            "/proc/timer_list",
+            "/proc/timer_stats",
+            "/proc/sched_debug",
+            "/proc/scsi",
+            "/sys/firmware"
+        ]),
+    );
+    linux.insert(
+        "readonlyPaths".to_owned(),
+        json!(["/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger"]),
+    );
+    if !host.root {
+        let map = |id: u32| json!([{"containerID": 0, "hostID": id, "size": 1}]);
+        namespaces.push(json!({"type": "user"}));
+        linux.insert("uidMappings".to_owned(), map(host.uid));
+        linux.insert("gidMappings".to_owned(), map(host.gid));
+    }
+    linux.insert("namespaces".to_owned(), Value::Array(namespaces));
+    if let Some(cgroup) = &launch.cgroup {
+        linux.insert("cgroupsPath".to_owned(), json!(cgroup));
+        linux.insert("resources".to_owned(), resources(spec.limits, host.swap));
+    }
+    let mut process = Map::new();
+    process.insert("terminal".to_owned(), json!(false));
+    process.insert("user".to_owned(), json!({"uid": launch.user.0, "gid": launch.user.1}));
+    process.insert("args".to_owned(), json!(["sh", "-c", WRAPPER, "weft-app", spec.command]));
+    process.insert("env".to_owned(), json!(env(spec, launch.passed)));
+    process.insert("cwd".to_owned(), json!(spec.dir));
+    let none: [&str; 0] = [];
+    process.insert(
+        "capabilities".to_owned(),
+        json!({"bounding": none, "effective": none, "permitted": none, "inheritable": none, "ambient": none}),
+    );
+    process.insert("noNewPrivileges".to_owned(), json!(true));
+    if let Some(open) = host.open_files.map(|hard| hard.min(OPEN_FILES)) {
+        process.insert("rlimits".to_owned(), json!([{"type": "RLIMIT_NOFILE", "hard": open, "soft": open}]));
+    }
+    json!({
+        "ociVersion": "1.0.2",
+        "process": process,
+        "root": {"path": rootfs, "readonly": true},
+        "hostname": "weft",
+        "mounts": mounts(launch),
+        "linux": linux,
+    })
+}
+
+/// What the app may use, as runc reads it (and `runc update` changes it).
+pub(crate) fn resources(limits: AppLimits, swap: bool) -> Value {
+    let bytes = limits.memory_mb.saturating_mul(1024 * 1024);
+    // Memory and swap together, where the kernel counts swap: none beyond the limit.
+    let memory = if swap { json!({"limit": bytes, "swap": bytes}) } else { json!({"limit": bytes}) };
+    json!({
+        "devices": [{"allow": false, "access": "rwm"}],
+        "memory": memory,
+        "cpu": {"quota": quota(limits), "period": PERIOD},
+        "pids": {"limit": limits.pids},
+    })
+}
+
+/// `runc update`'s flags for new limits.
+pub(crate) fn update_flags(limits: AppLimits, swap: bool) -> Vec<String> {
+    let bytes = limits.memory_mb.saturating_mul(1024 * 1024).to_string();
+    let mut flags = vec!["--memory".to_owned(), bytes.clone()];
+    if swap {
+        flags.extend(["--memory-swap".to_owned(), bytes]);
+    }
+    flags.extend(["--cpu-quota".to_owned(), quota(limits).to_string()]);
+    flags.extend(["--cpu-period".to_owned(), PERIOD.to_string()]);
+    flags.extend(["--pids-limit".to_owned(), limits.pids.to_string()]);
+    flags
+}
+
+fn quota(limits: AppLimits) -> u64 {
+    u64::from(limits.cpu_millis) * PERIOD / 1000
+}
+
+fn env(spec: &ProcessSpec, passed: &[(String, String)]) -> Vec<String> {
+    let own = [("PATH", PATH), ("HOME", "/tmp"), ("TMPDIR", "/tmp")];
+    let own = own.iter().map(|(k, v)| format!("{k}={v}"));
+    let passed = passed.iter().map(|(k, v)| format!("{k}={v}"));
+    let given = spec.env.iter().map(|(k, v)| format!("{k}={v}"));
+    own.chain(passed).chain(given).chain([format!("{MARK}={}", spec.id)]).collect()
+}
+
+fn mounts(launch: &Launch<'_>) -> Vec<Value> {
+    let read_only = |path: &Path| json!({"destination": path, "type": "bind", "source": path, "options": ["rbind", "ro", "nosuid", "nodev"]});
+    let mut all = vec![
+        json!({"destination": "/proc", "type": "proc", "source": "proc"}),
+        json!({"destination": "/dev", "type": "tmpfs", "source": "tmpfs", "options": ["nosuid", "strictatime", "mode=755", "size=65536k"]}),
+        json!({"destination": "/dev/pts", "type": "devpts", "source": "devpts", "options": ["nosuid", "noexec", "newinstance", "ptmxmode=0666", "mode=0620"]}),
+        json!({"destination": "/dev/shm", "type": "tmpfs", "source": "shm", "options": ["nosuid", "noexec", "nodev", "mode=1777", "size=65536k"]}),
+        json!({"destination": "/dev/mqueue", "type": "mqueue", "source": "mqueue", "options": ["nosuid", "noexec", "nodev"]}),
+        json!({"destination": "/sys", "type": "bind", "source": "/sys", "options": ["rbind", "nosuid", "noexec", "nodev", "ro"]}),
+        json!({"destination": "/sys/fs/cgroup", "type": "cgroup", "source": "cgroup", "options": ["nosuid", "noexec", "nodev", "relatime", "ro"]}),
+        json!({"destination": "/tmp", "type": "tmpfs", "source": "tmpfs", "options": ["nosuid", "nodev", "mode=1777"]}),
+    ];
+    for layout in &launch.host.layout {
+        if let Layout::Folder(path) = layout {
+            all.push(read_only(path));
+        }
+    }
+    all.extend(launch.host.etc.iter().map(|path| read_only(path)));
+    all.extend(launch.certificates.iter().map(|path| read_only(path)));
+    // Last, so it sits over a `/tmp` it may be in.
+    let build = &launch.spec.build;
+    all.push(json!({"destination": build, "type": "bind", "source": build, "options": ["rbind", "rw", "nosuid", "nodev"]}));
+    all
+}
+
+#[cfg(test)]
+#[path = "config_tests.rs"]
+mod tests;

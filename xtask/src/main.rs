@@ -3,6 +3,7 @@
 
 mod affected;
 mod architecture;
+mod containers;
 mod dashboard;
 mod gates;
 mod map;

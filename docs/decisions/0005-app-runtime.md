@@ -1,6 +1,6 @@
 # 0005: Apps run behind a Runtime port; plain processes first, containerd next
 
-Date: 2026-12-02. Status: accepted.
+Date: 2026-12-02. Status: accepted; containers are runc's, not containerd's (decision 0047).
 
 ## Question
 

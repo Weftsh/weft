@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use crate::affected::{self, Plan, Scope};
 use crate::architecture::Architecture;
+use crate::containers::{self, AsRoot};
 use crate::metadata::{self, cargo};
 use crate::postgres::{self, Throwaway};
 use crate::{Result, dashboard, map, scan, site, web_rules};
@@ -89,7 +90,13 @@ const fn ran(yes: bool) -> &'static str {
 fn selection(scope: &Scope) -> Option<Vec<String>> {
     match scope {
         Scope::Everything => Some(vec!["--workspace".to_owned()]),
-        Scope::AllBut(name) => Some(["--workspace", "--exclude", name].map(str::to_owned).to_vec()),
+        Scope::AllBut(names) => Some(
+            ["--workspace"]
+                .into_iter()
+                .chain(names.iter().flat_map(|n| ["--exclude", n]))
+                .map(str::to_owned)
+                .collect(),
+        ),
         Scope::Packages(names) if names.is_empty() => None,
         Scope::Packages(names) => Some(names.iter().flat_map(|n| ["-p".to_owned(), n.clone()]).collect()),
     }
@@ -143,12 +150,28 @@ fn clippy(root: &Path, scope: &Scope) -> Result {
 fn tests(root: &Path, scope: &Scope, mode: Mode) -> Result {
     let (database, scope) = database_for(scope, mode)?;
     let env: Vec<(&str, &str)> = database.iter().map(|db| (postgres::URL_VAR, db.url.as_str())).collect();
-    let Some(selected) = selection(&scope) else { return skip("no crate changed") };
+    let (scope, sudo) = containers_for(&scope, mode)?;
+    let selected = selection(&scope);
+    if selected.is_none() && sudo.is_none() {
+        return skip("no crate changed");
+    }
+    if let Some(selected) = selected {
+        nextest(root, &selected, &env, mode)?;
+    }
+    if let Some(sudo) = sudo {
+        // The container tests alone run under sudo, each binary as root.
+        let variable = containers::runner_variable()?;
+        nextest(root, &["-p".to_owned(), containers::CRATE.to_owned()], &[(variable.as_str(), sudo)], mode)?;
+    }
+    Ok(())
+}
+
+fn nextest(root: &Path, selected: &[String], env: &[(&str, &str)], mode: Mode) -> Result {
     let selected: Vec<&str> = selected.iter().map(String::as_str).collect();
     if has_tool(&cargo(), &["nextest", "--version"]) {
         let mut args = vec!["nextest", "run", "--locked", "--no-tests=pass", "--status-level", "fail"];
         args.extend(&selected);
-        return run_with(root, &cargo(), &args, &env);
+        return run_with(root, &cargo(), &args, env);
     }
     if mode == Mode::Ci {
         return missing("cargo-nextest", mode);
@@ -158,18 +181,30 @@ fn tests(root: &Path, scope: &Scope, mode: Mode) -> Result {
     );
     let mut args = vec!["test", "--locked"];
     args.extend(&selected);
-    run_with(root, &cargo(), &args, &env)
+    run_with(root, &cargo(), &args, env)
+}
+
+/// The scope to test as it is, and the command the container tests run under when they need one. Without root
+/// or runc a laptop leaves them out, loudly; CI fails.
+fn containers_for(scope: &Scope, mode: Mode) -> Result<(Scope, Option<&'static str>)> {
+    if !scope.has(containers::CRATE) {
+        return Ok((scope.clone(), None));
+    }
+    match containers::as_root() {
+        Ok(AsRoot::Already) => Ok((scope.clone(), None)),
+        Ok(AsRoot::Under(sudo)) => Ok((scope.without(containers::CRATE), Some(sudo))),
+        Err(why) if mode == Mode::Local => {
+            eprintln!("  SKIPPED {}'s tests: {why}. CI runs them.", containers::CRATE);
+            Ok((scope.without(containers::CRATE), None))
+        }
+        Err(why) => Err(format!("{} needs runc and root in CI: {why}", containers::CRATE).into()),
+    }
 }
 
 /// A throwaway Postgres when the Postgres adapter's tests are in scope (unless one is given), and the scope
 /// to test. Without Postgres a laptop leaves that crate out, loudly; CI fails.
 fn database_for(scope: &Scope, mode: Mode) -> Result<(Option<Throwaway>, Scope)> {
-    let needed = match scope {
-        Scope::Everything => true,
-        Scope::AllBut(name) => *name != postgres::CRATE,
-        Scope::Packages(names) => names.contains(postgres::CRATE),
-    };
-    if !needed || std::env::var_os(postgres::URL_VAR).is_some() {
+    if !scope.has(postgres::CRATE) || std::env::var_os(postgres::URL_VAR).is_some() {
         return Ok((None, scope.clone()));
     }
     match Throwaway::start() {

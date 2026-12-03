@@ -1,0 +1,229 @@
+//! These make real containers, so they run as root: `cargo xtask` runs them under `sudo` when it is not root,
+//! and CI always does. Each test's containers are under a cgroup of their own, removed when it ends.
+
+use std::sync::atomic::AtomicU32;
+
+use weft_domain::EnvTarget;
+use weft_testkit::TempDir;
+
+use super::*;
+
+/// A runtime in a folder of its own, with its containers' cgroups under one of their own.
+struct Fixture {
+    runtime: Option<RuncRuntime>,
+    cgroups: String,
+    dir: TempDir,
+}
+
+impl Fixture {
+    fn runtime(&self) -> &RuncRuntime {
+        self.runtime.as_ref().unwrap()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        drop(self.runtime.take());
+        // The containers' cgroups went with them; their parent goes now, in every hierarchy.
+        let parent = self.cgroups.trim_start_matches('/');
+        for hierarchy in std::fs::read_dir("/sys/fs/cgroup").unwrap().flatten() {
+            drop(std::fs::remove_dir(hierarchy.path().join(parent)));
+        }
+        drop(std::fs::remove_dir(Path::new("/sys/fs/cgroup").join(parent)));
+    }
+}
+
+fn fixture() -> Fixture {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    assert!(
+        Host::probe().root,
+        "these tests make containers and run as root: `cargo xtask gates` runs them under sudo"
+    );
+    let cgroups = format!("/weft-tests/{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst));
+    let dir = TempDir::new("runc-runtime");
+    let runtime = RuncRuntime::new(dir.path().join("run"), &cgroups).unwrap();
+    Fixture { runtime: Some(runtime), cgroups, dir }
+}
+
+fn contract() -> (RuncRuntime, Fixture) {
+    let mut fixture = fixture();
+    (fixture.runtime.take().unwrap(), fixture)
+}
+
+weft_testkit::runtime_contract!(contract());
+
+fn spec(id: &str, command: &str, build: &Path) -> ProcessSpec {
+    ProcessSpec {
+        id: id.to_owned(),
+        command: command.to_owned(),
+        build: build.to_path_buf(),
+        dir: build.to_path_buf(),
+        env: vec![("GREETING".to_owned(), "hello".to_owned())],
+        limits: AppLimits::for_environment(EnvTarget::Preview),
+    }
+}
+
+/// A build folder, as the agent keeps them, with one file in it.
+fn build(fixture: &Fixture, revision: &str) -> PathBuf {
+    let build = fixture.dir.path().join("builds/prj_1").join(revision);
+    std::fs::create_dir_all(&build).unwrap();
+    std::fs::write(build.join("index.html"), format!("<h1>{revision}</h1>\n")).unwrap();
+    build
+}
+
+/// Waits for `condition`, failing after ten seconds.
+fn eventually(mut condition: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !condition() {
+        assert!(started.elapsed() < Duration::from_secs(10), "never happened");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Runs `command` in a container until it exits, and answers what it printed.
+fn output_of(fixture: &Fixture, command: &str) -> String {
+    let runtime = fixture.runtime();
+    let build = build(fixture, "rev_1");
+    runtime.start(&spec("prj_1.rev_1.web", command, &build)).unwrap();
+    eventually(|| matches!(runtime.processes().first(), Some((_, ProcessStatus::Exited { .. }))));
+    runtime.read_output("prj_1.rev_1.web", 0).0
+}
+
+#[test]
+fn runs_the_app_in_its_build_with_its_variables_as_an_unprivileged_user() {
+    let fixture = fixture();
+    let said = output_of(&fixture, "echo \"$GREETING from $(id -u)\"; cat index.html");
+    assert_eq!(said, "hello from 65534\n<h1>rev_1</h1>\n", "a build that is root's runs as nobody");
+}
+
+#[test]
+fn an_app_cannot_read_the_agents_token_or_another_apps_build() {
+    let fixture = fixture();
+    let token = fixture.dir.path().join("etc-weft/agent.env");
+    std::fs::create_dir_all(token.parent().unwrap()).unwrap();
+    std::fs::write(&token, "WEFT_AGENT_TOKEN=the-agents-own").unwrap();
+    let other = build(&fixture, "rev_2");
+    let said = output_of(
+        &fixture,
+        &format!("cat {} {}/index.html; ls /etc/weft; echo done", token.display(), other.display()),
+    );
+    assert!(!said.contains("the-agents-own") && !said.contains("<h1>rev_2</h1>"), "{said}");
+    assert!(said.ends_with("done\n"), "{said}");
+    assert_eq!(said.matches("No such file").count(), 3, "{said}");
+}
+
+#[test]
+fn an_app_sees_only_its_own_processes_and_has_no_privileges() {
+    let fixture = fixture();
+    let said = output_of(
+        &fixture,
+        "ls /proc | grep -c '^[0-9]'; grep -E '^(CapEff|CapBnd|NoNewPrivs)' /proc/self/status; touch /usr/x",
+    );
+    let mut lines = said.lines();
+    let seen: u32 = lines.next().unwrap().parse().unwrap();
+    assert!(seen < 8, "it sees {seen} processes");
+    assert!(
+        said.contains("CapEff:\t0000000000000000") && said.contains("CapBnd:\t0000000000000000"),
+        "{said}"
+    );
+    assert!(said.contains("NoNewPrivs:\t1"), "{said}");
+    assert!(said.contains("Read-only file system"), "{said}");
+}
+
+#[test]
+fn an_app_that_uses_more_memory_than_it_may_is_stopped() {
+    let fixture = fixture();
+    // One line of 600 MB, which `tail` must hold whole: more than the preview's 256 MB.
+    let said = output_of(&fixture, "head -c 600m /dev/zero | tail > /dev/null; echo \"tail ended with $?\"");
+    assert!(said.contains("tail ended with 137"), "killed for its memory: {said}");
+}
+
+#[test]
+fn a_fork_bomb_stays_inside_its_app() {
+    let fixture = fixture();
+    let said = output_of(&fixture, "i=0; while [ $i -lt 300 ]; do sleep 30 & i=$((i+1)); done; echo spawned");
+    assert!(said.to_lowercase().contains("fork"), "the 257th process was refused: {said}");
+}
+
+/// The memory limit of a container, as the kernel holds it (cgroup v1 or v2).
+fn memory_limit(fixture: &Fixture, id: &str) -> Option<u64> {
+    let group = format!("{}/{id}", fixture.cgroups.trim_start_matches('/'));
+    let v1 = Path::new("/sys/fs/cgroup/memory").join(&group).join("memory.limit_in_bytes");
+    let v2 = Path::new("/sys/fs/cgroup").join(&group).join("memory.max");
+    let text = std::fs::read_to_string(v1).or_else(|_| std::fs::read_to_string(v2)).ok()?;
+    text.trim().parse().ok()
+}
+
+#[test]
+fn raises_a_running_apps_limits_without_restarting_it() {
+    let fixture = fixture();
+    let runtime = fixture.runtime();
+    let build = build(&fixture, "rev_1");
+    runtime.start(&spec("prj_1.rev_1.web", "echo started; sleep 60", &build)).unwrap();
+    assert_eq!(memory_limit(&fixture, "prj_1.rev_1.web"), Some(256 * 1024 * 1024));
+    runtime.limit("prj_1.rev_1.web", AppLimits::for_environment(EnvTarget::Production)).unwrap();
+    assert_eq!(memory_limit(&fixture, "prj_1.rev_1.web"), Some(512 * 1024 * 1024));
+    assert_eq!(runtime.processes(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
+    eventually(|| runtime.read_output("prj_1.rev_1.web", 0).0 == "started\n");
+}
+
+#[test]
+fn passes_term_on_so_an_app_stops_at_once() {
+    let fixture = fixture();
+    let runtime = fixture.runtime();
+    let build = build(&fixture, "rev_1");
+    let command = "trap 'echo bye; exit 0' TERM; echo up; while true; do sleep 0.1; done";
+    runtime.start(&spec("prj_1.rev_1.web", command, &build)).unwrap();
+    eventually(|| runtime.read_output("prj_1.rev_1.web", 0).0 == "up\n");
+    let started = Instant::now();
+    runtime.stop("prj_1.rev_1.web").unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "it waited for the grace period: {:?}",
+        started.elapsed()
+    );
+    assert!(log::tail(&fixture.dir.path().join("run/prj_1.rev_1.web.log")).ends_with("bye"));
+    assert_eq!(memory_limit(&fixture, "prj_1.rev_1.web"), None, "its cgroup went with it");
+}
+
+#[test]
+fn takes_over_what_an_earlier_runtime_left_running_and_keeps_it() {
+    let mut fixture = fixture();
+    let build = build(&fixture, "rev_1");
+    let web = spec("prj_1.rev_1.web", "echo started; sleep 60", &build);
+    fixture.runtime().start(&web).unwrap();
+    fixture.runtime().hand_over();
+    drop(fixture.runtime.take());
+    let next = RuncRuntime::new(fixture.dir.path().join("run"), &fixture.cgroups).unwrap();
+    assert_eq!(next.processes(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
+    next.start(&web).unwrap();
+    eventually(|| next.read_output("prj_1.rev_1.web", 0).0 == "started\n");
+    // Started another way, it is replaced.
+    next.start(&spec("prj_1.rev_1.web", "echo again; sleep 60", &build)).unwrap();
+    eventually(|| next.read_output("prj_1.rev_1.web", 0).0 == "again\n");
+    fixture.runtime = Some(next);
+}
+
+#[test]
+fn reports_an_app_that_exits_with_the_end_of_its_output() {
+    let fixture = fixture();
+    output_of(&fixture, "echo boom >&2; exit 3");
+    let status = fixture.runtime().processes();
+    assert_eq!(
+        status,
+        [(
+            "prj_1.rev_1.web".to_owned(),
+            ProcessStatus::Exited { code: None, output_tail: "boom".to_owned() }
+        )]
+    );
+}
+
+#[test]
+fn says_why_a_container_could_not_start() {
+    let fixture = fixture();
+    let build = build(&fixture, "rev_1");
+    let web = spec("prj_1.rev_1.web", "true", &build.join("missing"));
+    let error = fixture.runtime().start(&web).unwrap_err().to_string();
+    assert!(error.contains("missing"), "{error}");
+    assert!(fixture.runtime().processes().is_empty());
+}
