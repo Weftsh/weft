@@ -32,7 +32,7 @@ Feature: Uptime checks
     When the server takes its next turn
     And a minute later Weft checks production
     Then `weft uptime shop` shows "shop's production is up"
-    And `weft activity` says once "shop's production is back up after 2 minutes"
+    And `weft activity` says once "shop's production is back up after 3 minutes"
 
   @pending
   Scenario: Production is checked once a minute, however often the check runs

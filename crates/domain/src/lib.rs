@@ -53,6 +53,7 @@ pub mod server_phase;
 pub mod session;
 pub mod storage;
 pub mod time;
+pub mod uptime;
 pub mod url_style;
 pub mod wake;
 
@@ -134,5 +135,10 @@ pub use server_phase::{
 pub use session::{Revocations, SESSION_LENGTH, Session, SessionCheck, check_session};
 pub use storage::{BucketArea, KeyError, ObjectKey};
 pub use time::Timestamp;
+pub use uptime::{
+    Applied, CHECK_MINUTE_MS, CHECK_TIMEOUT, Check, DOWN_AFTER, Found, KEPT_OUTAGES, KEPT_UPTIME_CHECKS,
+    Outage, UPTIME_USER_AGENT, UptimeChange, UptimeStanding, UptimeStatus, answered, check_minute,
+    in_minutes,
+};
 pub use url_style::canonical_path;
 pub use wake::{AppMode, IllegalModeChange, ModeEvent, next_mode, should_freeze};
