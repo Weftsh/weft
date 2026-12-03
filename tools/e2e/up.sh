@@ -5,7 +5,7 @@
 set -u
 E=${WEFT_E2E:-/tmp/weft-e2e}; mkdir -p $E
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-BIN=$ROOT/target/debug
+BIN=$ROOT/target/${WEFT_E2E_PROFILE:-debug}
 PG=/tmp/weft-e2e-pg
 cd $E
 pkill -f "$BIN/weft-" 2>/dev/null; pkill -f "$ROOT/tools/e2e/github.mjs" 2>/dev/null

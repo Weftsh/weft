@@ -1,5 +1,5 @@
 E=${WEFT_E2E:-/tmp/weft-e2e}
-W=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/target/debug/weft
+W=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/target/${WEFT_E2E_PROFILE:-debug}/weft
 export WEFT_TOKEN=$(cat $E/token) WEFT_API_URL=http://127.0.0.1:4700
 # A request through srv_a's router, by host name.
 r() { curl -s --noproxy '*' --max-time 30 -H "Host: $1" "http://127.0.0.1:8080$2" "${@:3}"; }
