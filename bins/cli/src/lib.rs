@@ -4,6 +4,7 @@
 mod access;
 mod args;
 mod args_deployments;
+mod args_project;
 mod args_servers;
 mod changes;
 mod client;
