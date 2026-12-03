@@ -154,8 +154,11 @@ impl Drop for Matched {
 
 /// Writes a report where the agent reads it, whole or not at all.
 pub(crate) fn write(data_dir: &Path, report: &RouterLoad) -> std::io::Result<()> {
+    // A temporary file of its own for each write, so two at once never rename the other's.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let json = serde_json::to_vec(report).map_err(std::io::Error::other)?;
-    let temp = data_dir.join(".load.json.tmp");
+    let temp = data_dir.join(format!(".load.json.{}.{n}.tmp", std::process::id()));
     std::fs::write(&temp, json)?;
     std::fs::rename(temp, data_dir.join("load.json"))
 }
@@ -230,5 +233,24 @@ mod tests {
             load.report(20, 13_000, BTreeSet::new()).peaks.is_empty(),
             "then a quiet app reports nothing"
         );
+    }
+
+    /// The router writes its report every second, and a test or a second router task may write it at the same
+    /// moment: no write may find its own file taken from under it.
+    #[test]
+    fn writes_the_report_from_several_threads_at_once() {
+        let dir = weft_testkit::TempDir::new("load-write");
+        let report = Load::default().report(1, 1_000, BTreeSet::new());
+        std::thread::scope(|scope| {
+            let writers: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| (0..200).map(|_| write(dir.path(), &report)).collect::<Vec<_>>()))
+                .collect();
+            for writer in writers {
+                for written in writer.join().unwrap() {
+                    written.unwrap();
+                }
+            }
+        });
+        assert!(dir.path().join("load.json").exists());
     }
 }
