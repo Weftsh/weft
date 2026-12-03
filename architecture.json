@@ -126,6 +126,7 @@
     "weft-adapter-runc": "adapter",
     "weft-adapter-acme": "adapter",
     "weft-adapter-cloud": "adapter",
+    "weft-adapter-cloudflare": "adapter",
     "weft-adapter-fetch": "adapter",
     "weft-adapter-images": "adapter",
     "weft-adapter-nameserver": "adapter",

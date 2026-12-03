@@ -19,6 +19,7 @@ members = [
   "crates/adapters/runc",
   "crates/adapters/acme",
   "crates/adapters/cloud",
+  "crates/adapters/cloudflare",
   "crates/adapters/fetch",
   "crates/adapters/images",
   "crates/adapters/nameserver",

@@ -4376,6 +4376,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-adapter-cloudflare"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "serde_json",
+ "tokio",
+ "ureq",
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-adapter-config-procfile"
 version = "0.0.0"
 dependencies = [

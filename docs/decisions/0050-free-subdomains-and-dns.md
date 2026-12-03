@@ -55,7 +55,14 @@ control plane need to know, and how does it keep the records true?
   control plane, so a new branch's name resolves within moments of its deploy going live. The control plane's
   own host is the name server unless `WEFT_DNS_NAMESERVERS` names others; `WEFT_DNS_PRIVATE_ADDRESSES=1`
   publishes private addresses too, for a network of the operator's own.
-- Cloudflare and Route 53 follow, each in its own commit.
+- Cloudflare (the fifth, `weft-adapter-cloudflare`), for an operator whose domains are Cloudflare zones: each
+  domain's zone is found by its name or its nearest parent's, and Weft's names go in as DNS-only A and AAAA
+  records with a 60 s TTL, each carrying Weft's mark as its comment (comments are on every plan; tags are
+  not). Weft lists, changes and removes only records with that mark, so the zone's other records are never
+  touched, and a name moving between servers gets its new record before the old one goes. The token needs
+  Zone → DNS → Edit on those zones and nothing else. A record another control plane made or removed a moment
+  before is taken as done, not as an error.
+- Route 53 follows, in its own commit.
 
 ## What this leaves for later
 
