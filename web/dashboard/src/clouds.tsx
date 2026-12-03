@@ -1,16 +1,15 @@
 "use client";
 
-// The team's cloud accounts on the Servers page (decision 0021): each one's region, limit and the servers Weft
-// made there; how the autoscaler treats it, saved as it is chosen; a button that makes a server there; and
-// disconnecting, after typing the provider, which the API refuses while Weft still runs servers there. Below
-// them, the form that connects another.
+// The team's cloud accounts on the Servers page (decision 0021), once it has one: each one's region, limit and the
+// servers Weft made there; how the autoscaler treats it, saved as it is chosen; a button that makes a server there;
+// and disconnecting, after typing the provider, which the API refuses while Weft still runs servers there.
+// Connecting one is a way of adding a server (add-server.tsx).
 
 import { call, type Cloud } from "@weft/sdk";
-import { Button, Card, Confirm, Notice, RadioField } from "@weft/ui";
+import { Button, Confirm, Notice, RadioField } from "@weft/ui";
 import { useState } from "react";
 
 import { made, providerName, SCALING, scaled } from "./cloud-words.ts";
-import { ConnectCloud } from "./connect-cloud.tsx";
 import { asApiError, type Read } from "./use-operation.ts";
 
 function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) {
@@ -85,23 +84,18 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
 
 export function Clouds({ read, onChanged }: { read: Read<readonly Cloud[]>; onChanged: () => void }) {
   const clouds = read.data;
+  if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
+  if (!clouds?.length) return null;
   return (
-    <Card title="Cloud accounts">
-      <div className="grid gap-6">
-        <p className="text-sm text-muted-foreground">
-          Or let Weft make servers in your own DigitalOcean, Hetzner or Vultr account. They install Weft as they first
-          boot, and the autoscaler adds and removes them as load changes, never past the limit you set.
-        </p>
-        {read.error ? <Notice tone="error">{read.error.message}</Notice> : null}
-        {clouds?.length ? (
-          <ul aria-label="Cloud accounts" className="divide-y divide-border rounded-md border border-border">
-            {clouds.map((cloud) => (
-              <Account key={cloud.provider} cloud={cloud} onChanged={onChanged} />
-            ))}
-          </ul>
-        ) : null}
-        <ConnectCloud onConnected={onChanged} />
-      </div>
-    </Card>
+    <section aria-labelledby="clouds-heading" className="grid gap-3">
+      <h2 id="clouds-heading" className="text-base font-semibold">
+        Cloud accounts
+      </h2>
+      <ul aria-label="Cloud accounts" className="divide-y divide-border rounded-lg border border-border bg-card">
+        {clouds.map((cloud) => (
+          <Account key={cloud.provider} cloud={cloud} onChanged={onChanged} />
+        ))}
+      </ul>
+    </section>
   );
 }

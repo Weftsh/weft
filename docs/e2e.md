@@ -396,6 +396,17 @@ stand-in deletes it; then Disconnect, typing `hetzner`: "No cloud accounts yet".
 connect, the scaling, the create, the destroy and the disconnect. Nothing scrolls sideways at 390 px. Last run 3
 December 2026.
 
+The Servers page as redesigned, on the stack with srv_a full and the Hetzner stand-in up. The list leads, under
+"Servers" and "Where your apps run. They are your team's alone."; "Add a server" opens one panel that asks which
+kind, "A server you have" (the SSH form, with what happens next in a line) or "Servers Weft makes in your cloud"
+(the cloud form, likewise). srv_a's row reads "online", "agent 0.0.0", a full bar and "2,048 MB of 2,048 MB set
+aside · full: new apps wait for another server" in amber, "Runs site previews site docs previews shop blog", and
+"Takes production apps, previews and builds" with a Change link that opens the checkboxes in place. Connect Hetzner
+in `fsn1` from the panel: "Connected hetzner in fsn1…", and a "Cloud accounts" section appears under the servers
+(it is not drawn while there are none). Make a server: a row "provisioning", "Made in hetzner fsn1", with Destroy.
+`$W servers destroy` and `$W clouds disconnect hetzner` cleared both. No sideways scroll at 390 px with either form
+open. Last run 3 December 2026.
+
 Then importing from Vercel, on the Projects page, with the Vercel stand-in of flow 20 on :4703, from a fresh stack.
 The token `bad-token` is refused ("Vercel: the host refused the token: Vercel did not accept the token for this
 project or team"), `nothing-here` is not found, and `loose` is refused with what to do, `weft projects create` drawn

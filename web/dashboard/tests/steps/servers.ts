@@ -4,7 +4,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { asAgent, asOperator, test } from "./fixtures.ts";
+import { asAgent, asOperator, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -55,6 +55,7 @@ When("I open the servers signed in as {string}", async ({ page }, login: string)
 });
 
 When("I connect the server {string} as {string} on port {string}", async ({ page }, host: string, user: string, port: string) => {
+  await reveal(page, "Add a server");
   const form = page.getByRole("form", { name: "Connect a server" });
   await form.getByRole("textbox", { name: "Host" }).fill(host);
   await form.getByRole("textbox", { name: "User" }).fill(user);
@@ -79,8 +80,18 @@ When("I install Weft on that server over SSH", async ({ page }) => {
   await row(page, id).getByRole("button", { name: `Install over SSH on ${id}` }).click();
 });
 
-When("I set {string} to take only {string} and {string}", async ({ page }, id: string, first: string, second: string) => {
+/** Opens what a server takes, which its row folds into one line until asked. */
+async function changeTakes(page: Page, id: string) {
+  const change = row(page, id).getByRole("button", { name: `Change what ${id} takes` });
+  if ((await change.getAttribute("aria-expanded")) === "false") await change.click();
+  // The form's code loads when it is first asked for: wait for it, or its checkboxes are not there to list.
   const form = row(page, id).getByRole("form", { name: `What ${id} takes` });
+  await expect(form.getByRole("checkbox").first()).toBeVisible();
+  return form;
+}
+
+When("I set {string} to take only {string} and {string}", async ({ page }, id: string, first: string, second: string) => {
+  const form = await changeTakes(page, id);
   for (const kind of ["Production apps", "Previews", "Builds"]) {
     const box = form.getByRole("checkbox", { name: kind });
     if ((await box.isChecked()) !== [first, second].includes(kind)) await box.click();
@@ -89,7 +100,7 @@ When("I set {string} to take only {string} and {string}", async ({ page }, id: s
 });
 
 When("I set {string} to take nothing", async ({ page }, id: string) => {
-  const form = row(page, id).getByRole("form", { name: `What ${id} takes` });
+  const form = await changeTakes(page, id);
   for (const box of await form.getByRole("checkbox").all()) {
     if (await box.isChecked()) await box.click();
   }
@@ -154,4 +165,8 @@ Then("the server {string} shows how much of its {word} MB its apps set aside", a
 Then("the API says {string} takes {string}", async ({ request }, id: string, labels: string) => {
   const servers = (await asOperator(request, "GET", "/v1/servers")) as ServerView[];
   expect(servers.find((server) => server.id === id)?.labels?.join(", ")).toBe(labels);
+});
+
+Then("the server {string} says {string}", async ({ page }, id: string, words: string) => {
+  await expect(row(page, id).getByText(words)).toBeVisible();
 });

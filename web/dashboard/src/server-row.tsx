@@ -1,15 +1,18 @@
 "use client";
 
-// One server on the servers page: its state in words, where it is reached, its agent, the memory its apps set
-// aside, the apps themselves, and what it takes. A server not installed yet shows how to install it instead; one
-// Weft made in a cloud account says which, and can be destroyed.
+// One server on the servers page. What it is and whether it is up; where it is (its host, or the cloud account
+// Weft made it in) and its agent; a bar of the memory its apps set aside, which says so when no other app fits,
+// the first thing to look at when a deploy waits for a server; the apps it runs; and what it takes, in one line,
+// changed only when asked for. A server not installed yet shows how to install it instead; one Weft made in a
+// cloud account can be destroyed.
 
 import type { Server, ServerInstalled } from "@weft/sdk";
-import { Badge, type Tone } from "@weft/ui";
-import { useState, type ReactNode } from "react";
+import { Badge, Button, cx, type Tone } from "@weft/ui";
+import { useState } from "react";
 
 import { projectHref } from "./links.ts";
 import { later } from "./later.tsx";
+import { roomOn, takes, type Room } from "./server-words.ts";
 import { ago, at } from "./when.ts";
 
 // The forms load after the list (see servers-page.tsx).
@@ -20,14 +23,6 @@ const DestroyServer = later(() => import("./destroy-server.tsx").then((m) => m.D
 
 const TONES: Record<string, Tone> = { online: "good", offline: "bad", provisioning: "busy", draining: "busy" };
 
-const number = new Intl.NumberFormat("en");
-
-function memory(server: Server): string | undefined {
-  const reserved = `${number.format(server.reserved_mb)} MB`;
-  if (server.memory_mb !== undefined) return `${reserved} of ${number.format(server.memory_mb)} MB set aside`;
-  return server.reserved_mb > 0 ? `${reserved} set aside` : undefined;
-}
-
 /** When the server was last heard of, in the words its state calls for. */
 function seen(server: Server): string {
   if (server.status === "not installed") return `connected ${ago(server.first_seen)}`;
@@ -35,53 +30,95 @@ function seen(server: Server): string {
   return `last called ${ago(server.last_seen)}`;
 }
 
-function Apps({ apps }: { apps: readonly string[] }) {
-  if (apps.length === 0) return <>None yet</>;
+function Memory({ room }: { room: Room }) {
   return (
-    <span className="flex flex-wrap gap-x-3 gap-y-1">
+    <div className="grid gap-1.5">
+      {room.used !== undefined ? (
+        <div
+          role="meter"
+          aria-label="Memory its apps set aside"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(room.used * 100)}
+          className="h-1.5 overflow-hidden rounded-full bg-muted"
+        >
+          <div
+            className={cx("h-full rounded-full", room.full ? "bg-busy" : "bg-foreground/60")}
+            style={{ width: `${Math.max(room.used * 100, room.used > 0 ? 2 : 0)}%` }}
+          />
+        </div>
+      ) : null}
+      <p className="text-xs text-muted-foreground">
+        {room.text}
+        {room.full ? (
+          <span className="font-medium text-busy">
+            {" "}
+            · full: new apps wait for another server
+          </span>
+        ) : null}
+      </p>
+    </div>
+  );
+}
+
+function Apps({ apps }: { apps: readonly string[] }) {
+  return (
+    <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+      <span className="text-muted-foreground">{apps.length ? "Runs" : "Runs nothing yet"}</span>
       {apps.map((app) => (
         <a key={app} href={projectHref(app.replace(/ previews$/, ""))} className="font-mono text-accent hover:underline">
           {app}
         </a>
       ))}
-    </span>
+    </p>
   );
 }
 
-function Detail({ term, children }: { term: string; children: ReactNode }) {
+function What({ server, onChanged }: { server: Server; onChanged: () => void }) {
+  const [changing, setChanging] = useState(false);
+  const labels = server.labels ?? [];
   return (
-    <div className="grid gap-x-4 sm:grid-cols-[7rem_1fr]">
-      <dt className="text-muted-foreground">{term}</dt>
-      <dd className="min-w-0 break-words">{children}</dd>
+    <div className="grid gap-2">
+      <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
+        {takes(labels)}
+        <Button
+          variant="link"
+          aria-expanded={changing}
+          aria-label={`Change what ${server.id} takes`}
+          onClick={() => setChanging(!changing)}
+        >
+          {changing ? "Done" : "Change"}
+        </Button>
+      </p>
+      {changing ? <Takes server={server} onSaved={onChanged} /> : null}
     </div>
   );
 }
 
 export function ServerRow({ server, cloud, onChanged }: { server: Server; cloud?: string | undefined; onChanged: () => void }) {
   const [installed, setInstalled] = useState<ServerInstalled>();
-  const room = memory(server);
+  const room = roomOn(server);
+  const where = cloud ? `Made in ${server.host ?? cloud}` : server.host;
+  const agent = server.agent_version !== "-" ? `agent ${server.agent_version}` : undefined;
+  const running = server.status !== "not installed" && server.status !== "provisioning";
   return (
     <li aria-label={server.id} className="grid gap-3 px-4 py-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="break-all font-mono text-sm font-medium">{server.id}</span>
-          <Badge tone={TONES[server.status] ?? "neutral"}>{server.status}</Badge>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="grid min-w-0 gap-0.5">
+          <p className="flex flex-wrap items-center gap-2">
+            <span className="break-all font-mono text-sm font-medium">{server.id}</span>
+            <Badge tone={TONES[server.status] ?? "neutral"}>{server.status}</Badge>
+          </p>
+          {where || agent ? (
+            <p className="break-all text-xs text-muted-foreground">{[where, agent].filter(Boolean).join(" · ")}</p>
+          ) : null}
         </div>
         <span className="text-xs text-muted-foreground" title={at(server.last_seen)}>
           {seen(server)}
         </span>
       </div>
-      <dl className="grid gap-1 text-sm">
-        {server.host && !cloud ? <Detail term="Reached at">{server.host}</Detail> : null}
-        {cloud ? <Detail term="Made in">{server.host ?? cloud}</Detail> : null}
-        {server.agent_version !== "-" ? <Detail term="Agent">{server.agent_version}</Detail> : null}
-        {room ? <Detail term="Memory">{room}</Detail> : null}
-        {server.status !== "not installed" ? (
-          <Detail term="Apps">
-            <Apps apps={server.apps ?? []} />
-          </Detail>
-        ) : null}
-      </dl>
+      {room ? <Memory room={room} /> : null}
+      {running ? <Apps apps={server.apps ?? []} /> : null}
       {installed ? <Installed installed={installed} /> : null}
       {server.add_key ? (
         <InstallServer
@@ -93,7 +130,7 @@ export function ServerRow({ server, cloud, onChanged }: { server: Server; cloud?
           }}
         />
       ) : null}
-      {server.labels?.length ? <Takes server={server} onSaved={onChanged} /> : null}
+      {server.labels?.length ? <What server={server} onChanged={onChanged} /> : null}
       {cloud ? <DestroyServer id={server.id} cloud={cloud} onDestroyed={onChanged} /> : null}
     </li>
   );

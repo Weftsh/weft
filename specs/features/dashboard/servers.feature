@@ -2,8 +2,9 @@
 Feature: The dashboard: a team's servers
   Weft runs a team's apps on servers the team brings, and those servers are the team's alone. From the servers
   page a member connects one over SSH, adds the key Weft made for it, and installs Weft on it, as `weft servers
-  connect` and `weft servers install` do; then sees each server's state, the apps placed on it, its memory, and
-  what it takes, and narrows that as `weft servers label` does.
+  connect` and `weft servers install` do; then sees each server's state, the apps placed on it, how much of its
+  memory they set aside (and when no other app fits, the first thing to know when a deploy waits for a server),
+  and what it takes, and narrows that as `weft servers label` does.
 
   Background:
     Given octocat is a member of the team
@@ -42,6 +43,11 @@ Feature: The dashboard: a team's servers
     When I open the servers signed in as "octocat"
     Then the server "srv_browser" is "online", running "boxes"
     And the server "srv_browser" shows how much of its 8,192 MB its apps set aside
+
+  Scenario: A server with no room for another app says new apps wait for another one
+    Given a server "srv_tiny" with 128 MB has called in
+    When I open the servers signed in as "octocat"
+    Then the server "srv_tiny" says "full: new apps wait for another server"
 
   Scenario: A member narrows what a server takes
     Given a server "srv_spare" with 256 MB has called in

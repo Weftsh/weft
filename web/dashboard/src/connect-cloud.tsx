@@ -43,7 +43,6 @@ export function ConnectCloud({ onConnected }: { onConnected: () => void }) {
 
   return (
     <form onSubmit={submit} aria-label="Connect a cloud account" className="grid gap-4">
-      <h3 className="text-sm font-semibold">Connect an account</h3>
       <RadioField name="provider" label="Provider" options={PROVIDERS} defaultValue="hetzner" />
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField

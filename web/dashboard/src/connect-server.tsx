@@ -18,7 +18,7 @@ function Connected({ server }: { server: ServerConnected }) {
       </p>
       <Command caption="Add the public half to the server:" text={server.add_key} />
       <p className="text-sm text-muted-foreground">
-        Then install Weft on it from its row above. Weft checks the server over SSH first, and installs nothing on one
+        Then install Weft on it from its row in the list below. Weft checks the server over SSH first, and installs nothing on one
         that cannot run it.
       </p>
     </div>

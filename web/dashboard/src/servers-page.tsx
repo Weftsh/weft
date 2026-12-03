@@ -1,23 +1,25 @@
 "use client";
 
-// The team's servers (decision 0016): each one's state, the apps placed on it, its memory and what it takes, and
-// a form to connect another over SSH. A team's servers are its own: no other team's apps run on them. The list
-// is read again every few seconds, so a server just installed shows as online without reloading the page. The
-// forms (connect, install, what a server takes) load after the list, which is what most visits are for, so the
-// page keeps to its JavaScript budget (decision 0042).
+// The team's servers (decision 0016): each one's state, the apps placed on it, its memory and what it takes; the
+// cloud accounts Weft makes servers in, once there are any; and "Add a server", which connects a box over SSH or a
+// cloud account. A team's servers are its own: no other team's apps run on them. The list is read again every few
+// seconds, so a server just installed shows as online without reloading the page. The forms (adding, installing,
+// what a server takes) load after the list, which is what most visits are for, so the page keeps to its JavaScript
+// budget (decision 0042).
 
 import type { Cloud, Server } from "@weft/sdk";
 import { Card, Notice, Words } from "@weft/ui";
 import { useCallback, useEffect } from "react";
 
 import { later } from "./later.tsx";
+import { Reveal } from "./reveal.tsx";
 import { ServerRow } from "./server-row.tsx";
 import { Shell } from "./session.tsx";
 import { useOperation, type Read } from "./use-operation.ts";
 
 const EVERY_MS = 5000;
 
-const ConnectServer = later(() => import("./connect-server.tsx").then((m) => m.ConnectServer));
+const AddServer = later(() => import("./add-server.tsx").then((m) => m.AddServer));
 const Clouds = later(() => import("./clouds.tsx").then((m) => m.Clouds));
 
 /** Which cloud account made each server, by id. */
@@ -44,7 +46,7 @@ function ServerList({ read, clouds, onChanged }: ListProps) {
     return (
       <Card>
         <p className="text-sm">
-          <Words text="No servers yet. Connect one below, or with `weft servers connect <host>`: any Linux box Weft can reach over SSH." />
+          <Words text="No servers yet: add one above, or run `weft servers connect <host>`. Until then, deploys wait for one." />
         </p>
       </Card>
     );
@@ -71,18 +73,24 @@ function Servers() {
     const timer = setInterval(reload, EVERY_MS);
     return () => clearInterval(timer);
   }, [reload]);
+  const empty = servers.data?.length === 0 && clouds.data?.length === 0;
   return (
     <div className="grid gap-6">
-      <div className="grid gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Servers</h1>
-        <p className="text-sm text-muted-foreground">
-          Your apps run on servers you bring: any Linux box Weft can reach over SSH. They are your team&apos;s alone.
-        </p>
-      </div>
+      <Reveal
+        heading={
+          <div className="grid gap-1">
+            <h1 className="text-2xl font-semibold tracking-tight">Servers</h1>
+            <p className="text-sm text-muted-foreground">Where your apps run. They are your team&apos;s alone.</p>
+          </div>
+        }
+        action="Add a server"
+        openAtFirst={empty}
+      >
+        <Card>
+          <AddServer onAdded={reload} />
+        </Card>
+      </Reveal>
       <ServerList read={servers} clouds={madeIn(clouds.data)} onChanged={reload} />
-      <Card title="Connect a server">
-        <ConnectServer onConnected={reload} />
-      </Card>
       <Clouds read={clouds} onChanged={reload} />
     </div>
   );

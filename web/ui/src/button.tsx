@@ -9,13 +9,15 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { cx } from "./cx.ts";
 
-export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
+/** `link` reads as a word in a sentence: a small change offered beside what it changes ("Change"). */
+export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost" | "link";
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary: "bg-primary text-primary-foreground hover:bg-primary/90",
   secondary: "border border-border bg-card text-foreground hover:bg-muted",
   danger: "bg-danger text-danger-foreground hover:bg-danger/90",
   ghost: "text-foreground hover:bg-muted",
+  link: "text-accent underline-offset-4 hover:underline",
 };
 
 export const buttonClass = (variant: ButtonVariant = "secondary", size: "sm" | "md" = "md") =>
@@ -23,7 +25,7 @@ export const buttonClass = (variant: ButtonVariant = "secondary", size: "sm" | "
     "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium",
     "transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
     "disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 data-pending:opacity-70",
-    size === "sm" ? "h-8 px-3 text-sm" : "h-10 px-4 text-sm",
+    variant === "link" ? "text-sm" : size === "sm" ? "h-8 px-3 text-sm" : "h-10 px-4 text-sm",
     VARIANTS[variant],
   );
 

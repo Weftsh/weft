@@ -8,7 +8,7 @@ import { expect, type APIRequestContext } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { staysShutUntilTyped, startConfirming, typeAndConfirm } from "./confirm.ts";
-import { asOperator, test } from "./fixtures.ts";
+import { asOperator, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -49,6 +49,8 @@ Given("the team has a Hetzner account in {string} with a server in it", async ({
 });
 
 async function connect(page: import("@playwright/test").Page, region: string, max: number, secret: string) {
+  await reveal(page, "Add a server");
+  await page.getByRole("radio", { name: "Servers Weft makes in your cloud" }).click();
   const form = page.getByRole("form", { name: "Connect a cloud account" });
   await form.getByRole("radio", { name: "Hetzner" }).click();
   await form.getByRole("textbox", { name: "Region" }).fill(region);
