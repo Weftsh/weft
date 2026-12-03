@@ -8,7 +8,7 @@ import { test } from "playwright-bdd";
 export const URL = process.env.WEFT_TEST_URL ?? "";
 const TOKEN = process.env.WEFT_TEST_TOKEN ?? "";
 const AGENT_TOKEN = process.env.WEFT_TEST_AGENT_TOKEN ?? "";
-const SERVER = "srv_browser";
+export const SERVER = "srv_browser";
 
 export { test };
 
@@ -30,6 +30,13 @@ export async function asOperator(
   }
   const text = await response.text();
   return text ? (JSON.parse(text) as unknown) : null;
+}
+
+/** The test server's agent posts `body` to `path`, failing on anything but success. */
+export async function asAgent(request: APIRequestContext, path: string, body: unknown): Promise<unknown> {
+  const response = await request.post(`${URL}${path}`, { headers: { authorization: `Bearer ${AGENT_TOKEN}` }, data: body });
+  if (!response.ok()) throw new Error(`POST ${path} answered ${response.status()}: ${await response.text()}`);
+  return (await response.json()) as unknown;
 }
 
 interface Claimed {

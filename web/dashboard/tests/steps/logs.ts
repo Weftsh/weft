@@ -1,0 +1,68 @@
+// Steps for specs/features/dashboard/logs.feature: reading a project's logs, and following them. Lines are
+// printed as a server's agent sends them (`POST /v1/agent/logs`).
+
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { createBdd } from "playwright-bdd";
+
+import { asAgent, asOperator, SERVER, test } from "./fixtures.ts";
+
+const { Given, When, Then } = createBdd(test);
+
+/** As often as the page reads new lines, in milliseconds (`src/logs.tsx`). */
+const EVERY_MS = 2000;
+
+async function print(request: APIRequestContext, name: string, process: string, texts: readonly string[]) {
+  const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { id: string };
+  const lines = texts.map((text) => ({ project: project.id, revision: "dpl_test", process, at: Date.now(), text }));
+  await asAgent(request, "/v1/agent/logs", { server: SERVER, lines });
+}
+
+const line = (page: Page, text: string) => page.getByRole("log").getByRole("listitem").filter({ hasText: text });
+
+Given(
+  "the team has a project {string} whose {string} process printed {string} then {string}",
+  async ({ request }, name: string, process: string, first: string, second: string) => {
+    await asOperator(request, "POST", "/v1/projects", { name, repo: "acme/logs" }, [409]);
+    await print(request, name, process, [first, second]);
+  },
+);
+
+When("its {string} process prints {string}", async ({ page, request }, process: string, text: string) => {
+  const name = new URL(page.url()).searchParams.get("name") ?? "";
+  await print(request, name, process, [text]);
+});
+
+When("I pause the logs", async ({ page }) => {
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByText("Paused: new lines wait until you resume")).toBeVisible();
+  // From here the page's timers run only when the scenario says so.
+  await page.clock.install();
+});
+
+When("I resume the logs", async ({ page }) => {
+  await page.getByRole("button", { name: "Resume" }).click();
+  await page.clock.runFor(EVERY_MS + 100);
+});
+
+Then("the logs do not show {string} however long the page waits", async ({ page }, text: string) => {
+  await page.clock.runFor(10 * EVERY_MS);
+  // Give any read the waiting set off time to land, then look.
+  await page.waitForLoadState("networkidle");
+  await expect(line(page, text)).toHaveCount(0);
+});
+
+Then("I see the log line {string} from {string}", async ({ page }, text: string, process: string) => {
+  await expect(line(page, text)).toBeVisible();
+  await expect(line(page, text)).toContainText(process);
+});
+
+Then(
+  "I see the log lines {string} then {string}, from {string}",
+  async ({ page }, first: string, second: string, process: string) => {
+    const texts = await page.getByRole("log").getByRole("listitem").allInnerTexts();
+    const at = (text: string) => texts.findIndex((t) => t.includes(text));
+    expect(at(first)).toBeGreaterThanOrEqual(0);
+    expect(at(second)).toBeGreaterThan(at(first));
+    expect(texts[at(first)]).toContain(process);
+  },
+);

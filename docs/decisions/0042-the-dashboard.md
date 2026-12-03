@@ -59,7 +59,12 @@ and what makes it safe and easy for an agent in a browser to drive?
   disk and one API call for what it shows; the JavaScript a first visit loads has a budget, held by a test.
   A project's tabs past the first load their code when opened (`next/dynamic`), so a tab's controls (the
   confirm dialog, say: 28 KB gzipped) cost nothing on a page that does not show them. `@weft/ui` declares
-  `sideEffects: false`, without which every page took every control from its barrel.
+  `sideEffects: false`, without which every page took every control from its barrel. The SDK's client reads
+  `ROUTES` (each operation's method, path and input names), generated beside `OPERATIONS` (every summary
+  too), so a page carries what a request needs and no operation's description.
+- **Logs follow by asking again.** The Logs tab reads the newest lines (`logs.get` with no `after`), then, while
+  following, what came after the last line it has (`after=next`), every two seconds: the API's paging, no stream
+  or socket of its own. Pausing stops asking; resuming asks from where it stopped, so nothing is skipped.
 - **Removing something asks for its name to be typed** (`Confirm` in `web/ui`), and its button carries
   `data-agent-confirm`, so a browser agent leaves it to a person. A value typed in (a variable's) is marked
   `data-agent-secret` and never shown again: the page lists names and where each applies, as `weft env list`

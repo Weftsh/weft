@@ -2,7 +2,7 @@
 // placeholders, and the rest go in the query string (GET, DELETE) or the JSON body (POST, PUT). Every write
 // carries an idempotency key, so a request sent twice happens once.
 
-import { OPERATIONS, type Inputs, type OperationId } from "./operations.ts";
+import { ROUTES, type Inputs, type OperationId } from "./operations.ts";
 import type { Outputs } from "./types.ts";
 
 /** What the API answered when it refused: its code (`not_found`, `conflict`, ...) and why, in words. */
@@ -30,24 +30,27 @@ type Value = string | boolean;
 
 /** The request an operation and its inputs make: its URL, method and body. */
 export function request<Id extends OperationId>(id: Id, inputs: Inputs[Id], base = "") {
-  const op = OPERATIONS[id];
+  // `ROUTES`, not `OPERATIONS`: a page carries what a request needs, not every operation's summary.
+  const [method, template, ...names] = ROUTES[id];
   const given = inputs as Readonly<Record<string, Value | undefined>>;
-  let path = op.path;
+  let path = template;
   const rest: Record<string, Value> = {};
-  for (const input of op.inputs) {
-    const value = given[input.name];
+  for (const spec of names) {
+    const required = !spec.endsWith("?");
+    const name = required ? spec : spec.slice(0, -1);
+    const value = given[name];
     if (value === undefined) {
-      if (input.required) throw new ApiError(0, "invalid_input", `${id} needs ${input.name}`);
+      if (required) throw new ApiError(0, "invalid_input", `${id} needs ${name}`);
       continue;
     }
-    const placeholder = `{${input.name}}`;
+    const placeholder = `{${name}}`;
     if (path.includes(placeholder)) path = path.replace(placeholder, encodeURIComponent(String(value)));
-    else rest[input.name] = value;
+    else rest[name] = value;
   }
-  const inQuery = op.method === "GET" || op.method === "DELETE";
+  const inQuery = method === "GET" || method === "DELETE";
   const query = new URLSearchParams(Object.entries(rest).map(([k, v]) => [k, String(v)])).toString();
   return {
-    method: op.method,
+    method,
     url: `${base}${path}${inQuery && query ? `?${query}` : ""}`,
     body: inQuery ? undefined : JSON.stringify(rest),
   };

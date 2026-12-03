@@ -1,6 +1,10 @@
 //! The contract as TypeScript, for `web/sdk` (decision 0042): every operation's method, path and inputs, and the
 //! type of what each takes, so the dashboard can call only what the API, CLI and MCP also offer. A test holds
 //! `web/sdk/src/operations.ts` to it; `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` rewrites it.
+//!
+//! Two tables: `ROUTES`, only what a request needs (method, path, input names), which the SDK's client reads and
+//! so every page carries; and `OPERATIONS`, with every summary, for what describes operations (to a person or a
+//! browser agent), which stays out of a page that does not.
 
 use std::fmt::Write as _;
 
@@ -26,6 +30,16 @@ pub fn typescript() -> String {
         let _ = writeln!(out, "  {}: {};", quoted(op.id), input_type(op.inputs));
     }
     out.push_str("}\n\nexport type OperationId = keyof Inputs;\n\n");
+    out.push_str(
+        "/** What a request needs: method, path, and the inputs' names, `?` after one that may be left out. */\n",
+    );
+    out.push_str(
+        "export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, ...string[]] } = {\n",
+    );
+    for op in OPERATIONS {
+        out.push_str(&route(op));
+    }
+    out.push_str("};\n\n");
     out.push_str("export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {\n");
     for op in OPERATIONS {
         out.push_str(&spec(op));
@@ -47,6 +61,16 @@ fn input_type(inputs: &[Input]) -> String {
         })
         .collect();
     format!("{{ {} }}", fields.join("; "))
+}
+
+/// One operation's route on one line: `"logs.get": ["GET", "/v1/projects/{name}/logs", "name", "after?"],`.
+fn route(op: &Operation) -> String {
+    let mut parts = vec![quoted(op.method.as_str()), quoted(op.path)];
+    parts.extend(op.inputs.iter().map(|input| {
+        let optional = if input.required { "" } else { "?" };
+        quoted(&format!("{}{optional}", input.name))
+    }));
+    format!("  {}: [{}],\n", quoted(op.id), parts.join(", "))
 }
 
 /// One operation on one line, so the file stays one line per operation however many there are.
@@ -107,5 +131,21 @@ mod tests {
         );
         assert!(ts.contains("dry_run?: boolean"), "deploys and variable changes take --dry-run");
         assert!(ts.contains(r#""projects.list": Record<string, never>;"#), "an operation that takes nothing");
+    }
+
+    #[test]
+    fn routes_carry_only_what_a_request_needs() {
+        let ts = typescript();
+        assert!(
+            ts.contains(r#""logs.get": ["GET", "/v1/projects/{name}/logs", "name", "after?", "lines?"],"#),
+            "{ts}"
+        );
+        assert!(
+            ts.contains(r#""projects.list": ["GET", "/v1/projects"],"#),
+            "an operation that takes nothing"
+        );
+        let routes =
+            ts.split("export const ROUTES").nth(1).and_then(|t| t.split("};").next()).unwrap_or_default();
+        assert!(!routes.contains("summary"), "no summaries in what every page carries");
     }
 }

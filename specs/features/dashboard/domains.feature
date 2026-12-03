@@ -1,0 +1,51 @@
+@browser
+Feature: The dashboard: a project's custom domains
+  A member adds and removes a project's custom domains from its page, as `weft domains add` and `weft domains
+  remove` do, and is told, in the CLI's words, where to point the domain's DNS. Removing one takes production off
+  it at once, so it asks for the domain to be typed, and a browser agent leaves it to a person (decision 0042).
+
+  Background:
+    Given octocat is a member of the team
+
+  Scenario: A member adds a domain, is told where to point it, and the API has it too
+    Given the team has a project "doms" from "acme/doms"
+    When I open the domains of "doms" signed in as "octocat"
+    And I add the domain "www.doms.example"
+    Then I see the domain "www.doms.example"
+    And I see "Point its DNS at the server running doms"
+    And the API has the domain "www.doms.example" on "doms"
+
+  Scenario: Removing a domain asks for it to be typed, and then it is gone
+    Given the team has a project "doms-gone" with the domain "old.doms.example"
+    When I open the domains of "doms-gone" signed in as "octocat"
+    And I start removing "old.doms.example"
+    Then removing stays shut until "old.doms.example" is typed
+    When I type "old.doms.example" and remove it
+    Then I see "No custom domains yet"
+    And the API has no domain "old.doms.example" on "doms-gone"
+
+  Scenario: A domain another project has is refused, and says where it is
+    Given the team has a project "doms-first" with the domain "taken.doms.example"
+    And the team has a project "doms-second" from "acme/doms"
+    When I open the domains of "doms-second" signed in as "octocat"
+    And I add the domain "taken.doms.example"
+    Then I see "taken.doms.example already belongs to doms-first: remove it there first"
+
+  Scenario: Something that is not a domain is refused, and says why
+    Given the team has a project "doms-bad" from "acme/doms"
+    When I open the domains of "doms-bad" signed in as "octocat"
+    And I add the domain "not a domain"
+    Then I see "is not a domain name such as www.example.com"
+    And the refusal shows "not a domain" as code, as the API wrote it between backticks
+
+  Scenario: Removing a domain waits for a person when a browser agent asks
+    Given the team has a project "doms-agent" with the domain "agent.doms.example"
+    When I open the domains of "doms-agent" signed in as "octocat"
+    And I start removing "agent.doms.example"
+    Then removing is marked for a person to confirm
+
+  Scenario: The domains page reads well for everyone, on a desktop and on a phone
+    Given the team has a project "doms-read" with the domain "a-rather-long-subdomain.of-a-long-domain.doms.example"
+    When I open the domains of "doms-read" signed in as "octocat"
+    Then axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone

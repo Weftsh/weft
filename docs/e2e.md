@@ -44,7 +44,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 15 | Replicas: a spike adds them on the same server, light traffic spreads over them, a deploy under load drops nothing, calm removes them one a minute | 2026-12-02 | Pass, after a fix (decision 0035) |
 | 16 | A server's own key: the agent it installs builds and serves as that server, and no other; a changed key is refused; keys outlive a restart | 2026-12-02 | Pass (decision 0041) |
 | 17 | Two teams on one control plane: each sees and changes only its own projects, tokens, members, servers, cloud accounts and activity log, and its apps go only to its own servers; a name one has is taken for the other; a push deploys both teams' projects of its repository | 2026-12-02 | Pass (decision 0041) |
-| 18 | The dashboard: sign in with GitHub, see and make projects (the CLI sees them too), a taken name refused in words; a project's page: deploy, watch the real agent build it, roll back, promote, a branch that does not exist fails in words; sign out; someone on no team told how to join; variables: set one for production only from the browser, the app gets it on the next deploy, the page and the CLI never show its value, removed after typing its name | 2026-12-03 | Pass, after five fixes (an icon, fields misaligned, times read as seconds, "set now", backticks shown as written) |
+| 18 | The dashboard: sign in with GitHub, see and make projects (the CLI sees them too), a taken name refused in words; a project's page: deploy, watch the real agent build it, roll back, promote, a branch that does not exist fails in words; sign out; someone on no team told how to join; variables: set one for production only from the browser, the app gets it on the next deploy, the page and the CLI never show its value, removed after typing its name; domains: one added from the browser is served by the router, and refused once removed; logs: a request's line arrives while the page is open, Pause holds it back, Resume catches up | 2026-12-03 | Pass, after six fixes (an icon, fields misaligned, times read as seconds, "set now", backticks shown as written, a button 2 px off its input) |
 
 ### 1. A static site
 
@@ -253,6 +253,17 @@ A name like `9LIVES` is refused under the form with the API's words, `9LIVES` dr
 "set now" (Intl's word for the last second; "just now" since, in `src/when.test.ts`) and showed the API's and
 the empty states' backticks as written (`spans` in `web/ui` since, with its tests). Look at it at desktop and
 phone widths, light and dark, with the dialog open.
+
+Then Domains and Logs, on `shop` deployed to production. On the Domains tab add `www.shop.example`: "Added
+www.shop.example. Point its DNS at the server running shop (an A or AAAA record, or a CNAME to its address);
+production answers on it from then on." (the CLI's words), and `r www.shop.example /cart` answers `shop v1`.
+Remove it through the dialog ("shop's production stops answering on www.shop.example at once, for everyone who
+visits it", shut until the domain is typed): the page says "No custom domains yet", and the router answers "No app
+is deployed at www.shop.example". `$W activity` credits hubot with both. On the Logs tab the last lines of shop's
+stream show oldest at the top, with each line's time, process (`web`, `cron`) and text. `r shop.weft.localhost
+"/cart?from=dashboard-follow"`: its line arrives in about four seconds (the agent's flush, then the page's read every
+two). Pause, request `?from=dashboard-paused`: eight seconds later the page still lacks it; Resume, and it arrives.
+`$W logs shop` shows the same lines. The Add domain button sat 2 px below its input; it is level now.
 
 ## Not run here, and why
 

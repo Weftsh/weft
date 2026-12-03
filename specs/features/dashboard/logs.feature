@@ -1,0 +1,40 @@
+@browser
+Feature: The dashboard: a project's logs
+  A member reads what a project's processes printed, every process in one stream, as `weft logs` shows it, and
+  sees new lines arrive without reloading. Pausing holds the view still while they read; resuming catches up on
+  what was printed in the meantime (decision 0042).
+
+  Background:
+    Given octocat is a member of the team
+
+  Scenario: A member reads a project's logs, oldest at the top
+    Given the team has a project "logs" whose "web" process printed "booting" then "listening on 3000"
+    When I open the logs of "logs" signed in as "octocat"
+    Then I see the log lines "booting" then "listening on 3000", from "web"
+
+  Scenario: A line printed while the page is open shows up without reloading
+    Given the team has a project "logs-follow" whose "web" process printed "booting" then "ready"
+    When I open the logs of "logs-follow" signed in as "octocat"
+    And its "cron" process prints "GET /api/tick answered 200"
+    Then I see the log line "GET /api/tick answered 200" from "cron"
+
+  Scenario: Pausing holds the view still, and resuming catches up
+    Given the team has a project "logs-pause" whose "web" process printed "booting" then "ready"
+    When I open the logs of "logs-pause" signed in as "octocat"
+    And I pause the logs
+    And its "web" process prints "printed while paused"
+    Then the logs do not show "printed while paused" however long the page waits
+    When I resume the logs
+    Then I see the log line "printed while paused" from "web"
+
+  Scenario: A project that has printed nothing says so, and how the CLI reads the same
+    Given the team has a project "logs-none" from "acme/logs"
+    When I open the logs of "logs-none" signed in as "octocat"
+    Then I see "Nothing printed yet"
+    And I see "weft logs logs-none"
+
+  Scenario: The logs page reads well for everyone, on a desktop and on a phone
+    Given the team has a project "logs-read" whose "web" process printed "booting" then "a-line-with-no-spaces-in-it-that-is-longer-than-a-phone-is-wide-and-must-wrap-rather-than-scroll"
+    When I open the logs of "logs-read" signed in as "octocat"
+    Then axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone

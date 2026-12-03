@@ -20,6 +20,18 @@ Given("the team has a project {string} from {string}", async ({ request }, name:
   await asOperator(request, "POST", "/v1/projects", { name, repo }, [409]);
 });
 
+// "I open the variables of …": a project's page at one tab, signed in through the GitHub stand-in, once the tab
+// has read what it shows.
+When("I open the {word} of {string} signed in as {string}", async ({ page }, tab: string, name: string, login: string) => {
+  await page.goto(`/project/?name=${encodeURIComponent(name)}&tab=${tab}`);
+  await page.getByRole("link", { name: "Sign in with GitHub" }).click();
+  await page.getByLabel("GitHub login").fill(login);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const label = tab.charAt(0).toUpperCase() + tab.slice(1);
+  await expect(page.getByRole("link", { name: label, exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+});
+
 When("I open the dashboard", async ({ page }) => {
   await page.goto("/");
 });

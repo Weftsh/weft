@@ -27,3 +27,8 @@ export function ago(millis: number, now = Date.now()): string {
 export function at(millis: number): string {
   return new Date(millis).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
 }
+
+/** The time of day, to the second, for a log line: "14:03:07". `timeZone` is the browser's unless given. */
+export function clock(millis: number, timeZone?: string): string {
+  return new Date(millis).toLocaleTimeString("en-GB", { hour12: false, timeZone });
+}

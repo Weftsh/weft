@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ago } from "./when.ts";
+import { ago, clock } from "./when.ts";
 
 // The API's times are milliseconds since the Unix epoch (`Timestamp::as_millis`), as `Date.now()` is.
 const NOW = Date.UTC(2026, 11, 3, 12, 0, 0);
@@ -18,4 +18,9 @@ test("says a time in the last few seconds was just now, which reads after a verb
   assert.equal(ago(NOW - 4_000, NOW), "just now");
   assert.equal(ago(NOW + 2_000, NOW), "just now", "a server's clock a little ahead of the browser's");
   assert.equal(ago(NOW - 5_000, NOW), "5 seconds ago");
+});
+
+test("gives a log line's time of day to the second, on a 24-hour clock", () => {
+  assert.equal(clock(NOW + 3 * 3_600_000 + 7_000, "UTC"), "15:00:07");
+  assert.equal(clock(NOW - 12 * 3_600_000, "UTC"), "00:00:00");
 });

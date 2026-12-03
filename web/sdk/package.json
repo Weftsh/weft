@@ -3,6 +3,7 @@
   "private": true,
   "description": "The API as TypeScript: every operation of the contract (generated from weft_contracts::OPERATIONS) and a client that calls it with the browser's session. The dashboard's only way to the API",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts"
   },
