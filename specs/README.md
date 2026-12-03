@@ -23,6 +23,7 @@ Two kinds of specification live here, and both are executable.
 | `JobLease.tla` | One job handed to agents under leases (`crates/domain/src/job.rs`): agents claiming, renewing, finishing, crashing, and losing the network and coming back after their lease ran out; leases ticking down; the last attempt expiring | **Yes**, every CI run that touches a spec: every state of `JobLeaseMC` (601 of them: two agents, three attempts, two renewals per attempt), with every job settling. Accepting a report from any agent that was working on the job must break |
 | `AgentUpdate.tla` | A staged agent update (`crates/domain/src/rollout.rs`): a release reaching the canary, early and full stages, servers taking it and reporting health, an unhealthy report or the kill switch halting it, halted servers rolling back. A good and a bad release are both explored | **Yes**, every CI run that touches a spec: every state of `AgentUpdateMC` (351 of them: four servers across three stages), with halted rollouts rolling back and good releases reaching everyone. Advancing without waiting for health reports must break |
 | `AuthSession.tla` | Preview sessions at a router (`crates/domain/src/session.rs`): people signing in through the control plane, being removed from the org, revocations reaching the router while the control plane goes up and down, requests decided by the router alone | **Yes**, every CI run that touches a spec: every state of `AuthSessionMC` (72 of them, two people), with every revocation arriving. Two naive routers must break: one that caches whom it let in, one that fails open during an outage |
+| `SignUp.tla` | Open sign-up (decision 0041; `Accounts::team_of` in `crates/application/src/accounts.rs`): a person's requests running at once (two tabs, the dashboard's reads, `weft login`), each reading which teams they are on and, finding none, adding them to a team; a member of another team adding them and removing them from every team meanwhile | **Yes**, every CI run that touches a spec: every state of `SignUpMC` (338 of them: two requests, each running again and again), with liveness. Two naive designs must break: a team with a new id for each request (two requests at once make two teams), and joining them up only as they sign in (removed from every team, they stay on none) |
 | `CronFiring.tla` | A project's cron jobs fired by agents (`bins/agent/src/crons.rs`): each agent checking once a minute against the routes it has just read, a watermark written before any call, production moving to another server with a deploy, agents crashing and starting again | **Yes**, every CI run that touches a spec: every state of `CronFiringMC` (6,692 of them: two servers, four minutes, two moves). Two naive agents must break: one with no watermark, one that keeps its watermark in memory only
 | `FreezeWake.tla` | Freezing an idle app and waking it on one server (`bins/router/src/lifecycle.rs`, `bins/agent/src/freezing.rs`, `crates/domain/src/wake.rs`): the router deciding an app is idle and asking the agent to freeze it, requests arriving and being held, the wake, the agent's reconcile loop, a start that fails, and the router restarting with commands still out | **Yes**, every CI run that touches a spec: every state of `FreezeWakeMC` (1,301 of them: three requests, the router starting twice), with every held request answered. Four naive designs must break: the agent freezing on its own timer, a reconcile loop that starts a frozen app, a wake sent before its freeze is answered, and commands without the router's boot |
 
@@ -198,6 +199,20 @@ while the control plane is unreachable. The first draft of `RevokedDenied` looke
 been let in at any time, and failed for a request allowed before the revocation arrived: the claim is about
 the next request, so the model counts at the moment of each decision.
 
+## What `SignUp` claims
+
+- `OneTeamMade`: however a person's requests interleave, sign-up makes at most one team for them. Their team is
+  named for their login (`TeamId::own`), so every request that finds them on no team adds them to the same one,
+  and adding a member who is there already changes nothing; in Postgres that is `ON CONFLICT DO NOTHING` on the
+  members' key. `SignUpMC.must-fail.cfg` gives each request a team with a new id, and two requests at once make
+  two teams.
+- `OnlyTheirOwn`: sign-up only ever puts someone on the team made for them, never on another (the name's prefix,
+  `team_gh_`, is one no other team has: a GitHub user called `default` does not join `team_default`).
+- `EndUpOnATeam`: someone signed in who keeps using Weft ends up on a team, even after being removed from every
+  team they were on. That is why sign-up happens on any request that finds them on none, not only at the GitHub
+  callback: `SignUpMC.must-fail-atsignin.cfg` joins them up only as they sign in, and once removed they stay on no
+  team for as long as their session lasts.
+
 ## What `Placement` claims
 
 - `OneServerPerApp`: every build of an app is claimed by the same server, so one app runs on one server.
@@ -238,5 +253,6 @@ servers by hand go through too; for draining, undraining, placing and destroying
 server that runs no apps is drained.
 
 Every model the PRD lists is written: lifecycle, alias swap, auth session, agent update and autoscaler, plus
-the job lease the agent protocol needed, the cron firing the agents do, and the placement agents race for. Each gets a row
+the job lease the agent protocol needed, the cron firing the agents do, the placement agents race for, and
+open sign-up. Each gets a row
 here in the commit that adds it.
