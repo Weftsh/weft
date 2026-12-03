@@ -6,11 +6,11 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use weft_application::{
     AccountError, BuildError, BypassError, CloudError, ConnectError, DeployError, DomainsError, EnvVarError,
-    InstallError, LogsError, MetricsError, ProjectError, StorageError,
+    InstallError, JobsError, LogsError, MetricsError, ProjectError, StorageError,
 };
 use weft_contracts::{ApiError, ErrorCode};
 use weft_domain::AliasError;
-use weft_ports::{JobQueueError, ProviderError, RemoteError};
+use weft_ports::{BackgroundJobError, JobQueueError, ProviderError, RemoteError};
 
 #[derive(Debug)]
 pub(crate) struct Failure(ApiError);
@@ -204,6 +204,20 @@ impl From<LogsError> for Failure {
         let code = match &error {
             LogsError::TooMany => ErrorCode::InvalidInput,
             LogsError::Store(_) => ErrorCode::Unavailable,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
+impl From<JobsError> for Failure {
+    fn from(error: JobsError) -> Self {
+        let code = match &error {
+            JobsError::Input(_) | JobsError::Delay | JobsError::Attempts => ErrorCode::InvalidInput,
+            JobsError::Store(BackgroundJobError::Full(_) | BackgroundJobError::NotHeld) => {
+                ErrorCode::Conflict
+            }
+            JobsError::Store(BackgroundJobError::Unknown(_)) => ErrorCode::NotFound,
+            JobsError::Store(BackgroundJobError::Unavailable(_)) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
     }

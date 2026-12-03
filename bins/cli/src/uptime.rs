@@ -14,7 +14,7 @@ fn clock(at: u64) -> String {
 }
 
 /// `less than a minute`, `1 minute`, `4 minutes`, `2 hours`, `3 days`: whole units, rounded down.
-fn span(ms: u64) -> String {
+pub(crate) fn span(ms: u64) -> String {
     let minutes = ms / 60_000;
     let (n, unit) = match minutes {
         0 => return "less than a minute".to_owned(),

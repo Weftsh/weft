@@ -16,7 +16,7 @@ use crate::state::InMemory;
 pub(super) const TOKEN: &str = "test-token-test-token-test-token-0";
 pub(super) const AGENT_TOKEN: &str = "agent-token-agent-token-agent-token";
 
-type State = AppState<InMemory>;
+pub(super) type State = AppState<InMemory>;
 
 pub(super) fn state() -> State {
     let config = Config {
@@ -59,6 +59,7 @@ pub(super) fn state() -> State {
         weft_adapter_fakes::MemoryStorage::default(),
         weft_adapter_fakes::MemoryMetrics::default(),
         weft_adapter_fakes::MemoryUptime::default(),
+        weft_adapter_fakes::MemoryBackgroundJobs::default(),
     );
     AppState::new(stores, SequentialIds::default(), ManualClock::at(1_000), TestSealer::default(), &config)
 }

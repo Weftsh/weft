@@ -10,7 +10,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::Value;
 use weft_contracts::{ErrorCode, Guard, operation_at};
-use weft_domain::{AppRefused, Caller, EnvTarget, Needs, Reach, Refused, TokenScope, allows};
+use weft_domain::{AppAsks, Caller, EnvTarget, Needs, Reach, TokenScope, allows};
 
 use crate::http::Failure;
 use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
@@ -23,12 +23,9 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
     request: Request,
     next: Next,
 ) -> Response {
-    let scope = match request.extensions().get::<Caller>() {
-        Some(Caller::Agent { scope, .. }) => scope.clone(),
-        // An app's own key may ask for none of the operations here (decision 0057).
-        Some(Caller::App(_)) => {
-            return Failure::new(ErrorCode::Forbidden, AppRefused::NotForApps.to_string()).into_response();
-        }
+    let held = match request.extensions().get::<Caller>() {
+        Some(Caller::Agent { scope, .. }) => Held::Agent(scope.clone()),
+        Some(Caller::App(key)) => Held::App(key.clone()),
         _ => return next.run(request).await,
     };
     let guard = request
@@ -45,18 +42,34 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
     let Ok(bytes) = axum::body::to_bytes(body, LONGEST_BODY).await else {
         return Failure::new(ErrorCode::InvalidInput, "the request is too large").into_response();
     };
-    // A route outside the contract is the team's: no agent token reaches it.
-    let environment = param("environment");
-    let needs =
-        guard.map_or(Needs::Team, |guard| needs(guard, param("name"), environment.as_deref(), &bytes));
-    if let Err(refused) = allows(&scope, &needs) {
-        return forbidden(&refused);
+    let project = param("name");
+    let verdict = match held {
+        // An app's own key may queue its own production's background jobs, and nothing else (decision 0057).
+        Held::App(key) => {
+            let asks = match (guard, project.as_deref()) {
+                (Some(Guard::Jobs), Some(project)) => AppAsks::Jobs { project },
+                _ => AppAsks::Other,
+            };
+            key.allows(asks).map_err(|refused| refused.to_string())
+        }
+        // A route outside the contract is the team's: no agent token reaches it.
+        Held::Agent(scope) => {
+            let environment = param("environment");
+            let needs =
+                guard.map_or(Needs::Team, |guard| needs(guard, project, environment.as_deref(), &bytes));
+            allows(&scope, &needs).map_err(|refused| refused.to_string())
+        }
+    };
+    if let Err(why) = verdict {
+        return Failure::new(ErrorCode::Forbidden, why).into_response();
     }
     next.run(Request::from_parts(parts, Body::from(bytes))).await
 }
 
-fn forbidden(refused: &Refused) -> Response {
-    Failure::new(ErrorCode::Forbidden, refused.to_string()).into_response()
+/// Whose token a request carries, of the two this holds.
+enum Held {
+    Agent(weft_domain::AgentScope),
+    App(weft_domain::AppKey),
 }
 
 /// What a request needs, from its operation's guard and what it asks for. Anything that cannot be read is
@@ -66,7 +79,7 @@ fn needs(guard: Guard, project: Option<String>, environment: Option<&str>, body:
         Guard::Anyone => return Needs::Nothing,
         Guard::Team => return Needs::Team,
         Guard::Read => Reach::Previews,
-        Guard::Production => Reach::Production,
+        Guard::Production | Guard::Jobs => Reach::Production,
         Guard::Branch => {
             let branch = field(body, "branch");
             production_if(branch.is_none_or(|branch| branch == PRODUCTION_BRANCH))

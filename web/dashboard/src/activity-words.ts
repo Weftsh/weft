@@ -17,6 +17,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "firewall.allow": (p) => `let addresses into ${p.name}`,
   "firewall.remove": (p) => `took a firewall rule away from ${p.name}`,
   "firewall.limit": (p) => `changed ${p.name}'s rate limit`,
+  "jobs.enqueue": (p) => `queued a background job for ${p.name}`,
   "clouds.connect": () => "connected a cloud account",
   "clouds.disconnect": (p) => `disconnected ${p.provider}`,
   "clouds.scaling": (p) => `changed autoscaling in ${p.provider}`,

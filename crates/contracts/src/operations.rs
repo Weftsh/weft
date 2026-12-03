@@ -79,6 +79,9 @@ pub enum Guard {
     Environment,
     /// A bypass token: production's when its `scope` input opens production.
     BypassScope,
+    /// Queuing a background job: production's, as jobs run there; the one thing an app's own key may ask, for its
+    /// own project (decision 0057).
+    Jobs,
 }
 
 impl Operation {

@@ -10,8 +10,12 @@ use super::router;
 use super::tests::{TOKEN, call, state};
 
 /// The variables the build of `branch` of `shop` is handed when a server claims it.
-async fn claimed_env(branch: &str) -> (axum::Router, Value) {
-    let state = state();
+pub(super) async fn claimed_env(branch: &str) -> (axum::Router, Value) {
+    claimed_env_in(state(), branch).await
+}
+
+/// The same, on `state`.
+pub(super) async fn claimed_env_in(state: super::tests::State, branch: &str) -> (axum::Router, Value) {
     let app = router(state.clone());
     let project = json!({"name": "shop", "repo": "acme/shop"});
     call(&app, Method::POST, "/v1/projects", Some(project), Some(TOKEN)).await;
@@ -24,7 +28,7 @@ async fn claimed_env(branch: &str) -> (axum::Router, Value) {
     (app, claimed["job"]["work"]["env"].clone())
 }
 
-fn key_in(env: &Value) -> String {
+pub(super) fn key_in(env: &Value) -> String {
     env["WEFT_TOKEN"].as_str().expect("every build is given WEFT_TOKEN").to_owned()
 }
 

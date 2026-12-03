@@ -74,6 +74,9 @@ const fn needs(guard: Guard) -> &'static str {
         Guard::Environments => "one that reaches the project; production's when it sets production",
         Guard::Environment => "one that reaches the project; production's for production's values",
         Guard::BypassScope => "one that reaches the project; production's for a token that opens production",
+        Guard::Jobs => {
+            "one that reaches the project's production, or its production app's own key (`WEFT_TOKEN`)"
+        }
     }
 }
 

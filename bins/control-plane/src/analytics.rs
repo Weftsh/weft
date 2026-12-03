@@ -78,10 +78,13 @@ pub(crate) async fn capture_operations<S: Stores>(
         Caller::Agent { .. } => "agent",
         Caller::App(_) => "app",
     };
+    // An app's own requests (its background jobs) are its traffic, not a change to the team's setup: however many
+    // it sends, neither the audit trail nor analytics hear of them (decision 0057).
+    let traffic = matches!(caller, Caller::App(_));
     let who = caller.named();
     let path = request.uri().path().to_owned();
     let response = next.run(request).await;
-    if let Some(operation) = operation.filter(|_| response.status().is_success()) {
+    if let Some(operation) = operation.filter(|_| response.status().is_success() && !traffic) {
         let dry_run = response.extensions().get::<DryRun>().is_some();
         let mut properties = BTreeMap::from([("by".to_owned(), by.to_owned())]);
         if dry_run {

@@ -44,6 +44,8 @@ pub struct AppState<S: Stores> {
     pub metrics: Arc<S::Metrics>,
     /// Each production's uptime checks and outages (decision 0055).
     pub uptime: Arc<S::Uptime>,
+    /// Each project's background jobs (decision 0057).
+    pub background_jobs: Arc<S::BackgroundJobs>,
     pub buckets: crate::buckets::Opener,
     /// The providers servers are created with, one per kind.
     pub providers: Vec<(CloudKind, Cloud)>,
@@ -119,6 +121,7 @@ impl<S: Stores> AppState<S> {
             storage,
             metrics,
             uptime,
+            background_jobs,
         ) = stores;
         Self {
             projects: Arc::new(projects),
@@ -136,6 +139,7 @@ impl<S: Stores> AppState<S> {
             storage: Arc::new(storage),
             metrics: Arc::new(metrics),
             uptime: Arc::new(uptime),
+            background_jobs: Arc::new(background_jobs),
             buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
             providers: crate::cloud::providers(&config.cloud_apis),
             tokens: Arc::new(RandomTokens),
@@ -289,6 +293,7 @@ impl<S: Stores> Clone for AppState<S> {
             storage: Arc::clone(&self.storage),
             metrics: Arc::clone(&self.metrics),
             uptime: Arc::clone(&self.uptime),
+            background_jobs: Arc::clone(&self.background_jobs),
             buckets: self.buckets.clone(),
             providers: self.providers.clone(),
             tokens: Arc::clone(&self.tokens),

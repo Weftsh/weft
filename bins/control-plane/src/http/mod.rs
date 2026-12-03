@@ -19,6 +19,7 @@ mod firewall;
 mod github;
 mod github_app;
 mod import;
+mod jobs;
 mod logs;
 mod members;
 mod metrics;
@@ -51,6 +52,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/access/production", put(access::protect_production::<S>))
         .route("/v1/projects/{name}/share", post(access::share::<S>))
         .merge(firewall::routes::<S>())
+        .merge(jobs::routes::<S>())
         .route("/v1/projects/{name}/deployments", post(deployments::start::<S>).get(deployments::list::<S>))
         .route("/v1/projects/{name}/deployments/{id}/promote", post(deployments::promote::<S>))
         .route("/v1/projects/{name}/deployments/{id}/logs", get(logs::build::<S>))
@@ -163,6 +165,9 @@ mod firewall_tests;
 #[cfg(test)]
 #[path = "freeze_tests.rs"]
 mod freeze_tests;
+#[cfg(test)]
+#[path = "jobs_tests.rs"]
+mod jobs_tests;
 
 #[cfg(test)]
 mod build_log_tests;

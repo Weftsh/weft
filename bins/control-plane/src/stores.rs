@@ -7,9 +7,9 @@ use weft_adapter_fakes::{
 use weft_adapter_postgres::PgStores;
 use weft_application::Autoscaling;
 use weft_ports::{
-    AccountStore, ActivityStore, BypassStore, Clock, CloudStore, DeploymentStore, DomainStore, EnvStore,
-    IdempotencyStore, Ids, JobQueue, LogStore, MetricStore, ProjectStore, Sealer, ServerStore, StorageStore,
-    UptimeStore,
+    AccountStore, ActivityStore, BackgroundJobStore, BypassStore, Clock, CloudStore, DeploymentStore,
+    DomainStore, EnvStore, IdempotencyStore, Ids, JobQueue, LogStore, MetricStore, ProjectStore, Sealer,
+    ServerStore, StorageStore, UptimeStore,
 };
 
 pub trait Stores: Send + Sync + 'static {
@@ -31,6 +31,8 @@ pub trait Stores: Send + Sync + 'static {
     type Metrics: MetricStore + 'static;
     /// Each production's uptime checks, standing and outages (decision 0055).
     type Uptime: UptimeStore + 'static;
+    /// Each project's background jobs and their deliveries (decision 0057).
+    type BackgroundJobs: BackgroundJobStore + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -53,6 +55,7 @@ impl Stores for InMemory {
     type Storage = weft_adapter_fakes::MemoryStorage;
     type Metrics = weft_adapter_fakes::MemoryMetrics;
     type Uptime = weft_adapter_fakes::MemoryUptime;
+    type BackgroundJobs = weft_adapter_fakes::MemoryBackgroundJobs;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -76,6 +79,7 @@ impl Stores for Postgres {
     type Storage = PgStores;
     type Metrics = PgStores;
     type Uptime = PgStores;
+    type BackgroundJobs = PgStores;
 }
 
 /// The autoscaler over this control plane's stores.
@@ -108,4 +112,5 @@ pub type StoreSet<S> = (
     <S as Stores>::Storage,
     <S as Stores>::Metrics,
     <S as Stores>::Uptime,
+    <S as Stores>::BackgroundJobs,
 );

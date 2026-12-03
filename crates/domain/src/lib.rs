@@ -84,8 +84,8 @@ pub use app_key::{
 };
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, explain, still_valid};
 pub use background_job::{
-    BackgroundJob, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState, JobInputError,
-    JobPath, JobRequest, LastAnswer, MOST_WAITING, Outcome, backoff,
+    BackgroundJob, DEFAULT_ATTEMPTS, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState,
+    JobInputError, JobPath, JobRequest, LastAnswer, MAX_ATTEMPTS, MOST_WAITING, Outcome, backoff,
 };
 pub use bucket::{BucketError, BucketPlace, DEFAULT_PREFIX, StorageConnection, check_bucket_keys};
 pub use bucket_policy::BucketPolicy;

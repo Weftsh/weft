@@ -63,8 +63,9 @@ time, and a server that presents another later is sent nothing. `weft servers in
 root@<host> bash` does the same by hand. Each server's agent gets a key of its own, naming its team and itself,
 signed by the control plane: it acts as that server and no other, and sees only its own team's work (decision
 0041). Each build and app gets one too, `WEFT_TOKEN`, naming its team, project and environment, beside
-`WEFT_API_URL` and `WEFT_PROJECT`: it is how an app queues its own background jobs, and the API refuses it
-everything else (decision 0057). Both kinds are signed under keys derived from `WEFT_SECRET_KEY`, so they last
+`WEFT_API_URL` and `WEFT_PROJECT`: it is how an app queues its own background jobs (`weft jobs enqueue --path
+/api/email --payload '{...}'` run in production, or a POST to the API), and the API refuses it everything else
+(decision 0057). Both kinds are signed under keys derived from `WEFT_SECRET_KEY`, so they last
 as long as it does. `WEFT_AGENT_TOKEN` is the operator's own, for an agent started by hand as above, and is never written
 onto a server. It downloads a release, which the hand-started
 Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` to use your own builds.

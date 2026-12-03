@@ -233,6 +233,34 @@ The repositories Weft's GitHub App reads for the team, private ones included, an
 - MCP tool: `list_github_repositories`
 - Token: a person's or the operator's; never an agent token
 
+## `weft jobs enqueue`
+
+Queue a background job: a payload POSTed to a path of the project's production once it is due, and again after a backoff until the app answers 2xx.
+
+- HTTP: `POST /v1/projects/{name}/jobs`
+- MCP tool: `enqueue_job`
+- Token: one that reaches the project's production, or its production app's own key (`WEFT_TOKEN`)
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `path` | required | Where in the app it is POSTed, from `/`: /api/email |
+| `payload` | optional | The body it is sent with, at most 64 KiB: JSON is sent as application/json [default: none] |
+| `delay` | optional | Seconds before its first delivery, at most 2592000 (30 days) [default: 0] |
+| `attempts` | optional | How many times at most it is delivered, 1 to 10 [default: 5] |
+
+## `weft jobs list`
+
+A project's latest background jobs: where each stands, its attempts, when it is next due and how its last delivery went (never its payload).
+
+- HTTP: `GET /v1/projects/{name}/jobs`
+- MCP tool: `list_jobs`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
 ## `weft storage connect`
 
 Connect the team's own S3-compatible bucket: a write, read and delete test runs first, and a refusal names the permission the key lacks.

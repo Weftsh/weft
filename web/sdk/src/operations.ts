@@ -39,6 +39,8 @@ export interface Inputs {
   "firewall.remove": { name: string; range: string };
   "firewall.limit": { name: string; requests: string; per?: string };
   "github.repositories": Record<string, never>;
+  "jobs.enqueue": { name: string; path: string; payload?: string; delay?: string; attempts?: string };
+  "jobs.list": { name: string };
   "storage.connect": { endpoint: string; region: string; bucket: string; prefix?: string; access_key_id: string; secret_access_key: string };
   "storage.show": Record<string, never>;
   "storage.disconnect": Record<string, never>;
@@ -102,6 +104,8 @@ export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, .
   "firewall.remove": ["POST", "/v1/projects/{name}/firewall/remove", "name", "range"],
   "firewall.limit": ["PUT", "/v1/projects/{name}/firewall/limit", "name", "requests", "per?"],
   "github.repositories": ["GET", "/v1/github/repositories"],
+  "jobs.enqueue": ["POST", "/v1/projects/{name}/jobs", "name", "path", "payload?", "delay?", "attempts?"],
+  "jobs.list": ["GET", "/v1/projects/{name}/jobs", "name"],
   "storage.connect": ["PUT", "/v1/storage", "endpoint", "region", "bucket", "prefix?", "access_key_id", "secret_access_key"],
   "storage.show": ["GET", "/v1/storage"],
   "storage.disconnect": ["DELETE", "/v1/storage"],
@@ -162,6 +166,8 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "firewall.remove": { id: "firewall.remove", method: "POST", path: "/v1/projects/{name}/firewall/remove", summary: "Take away the rule for an address or a range, block or allow", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "range", summary: "An address (203.0.113.7) or a range (198.51.100.0/24, 2001:db8::/32)", required: true, flag: false }] },
   "firewall.limit": { id: "firewall.limit", method: "PUT", path: "/v1/projects/{name}/firewall/limit", summary: "Hold each address to a number of requests in a window, all at once if they come at once, or off", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "requests", summary: "How many requests each address may send in the window (1 to 1000000), or off", required: true, flag: false }, { name: "per", summary: "The window, in seconds, 1 to 86400 [default: 60]", required: false, flag: false }] },
   "github.repositories": { id: "github.repositories", method: "GET", path: "/v1/github/repositories", summary: "The repositories Weft's GitHub App reads for the team, private ones included, and the link to install it on more", inputs: [] },
+  "jobs.enqueue": { id: "jobs.enqueue", method: "POST", path: "/v1/projects/{name}/jobs", summary: "Queue a background job: a payload POSTed to a path of the project's production once it is due, and again after a backoff until the app answers 2xx", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "path", summary: "Where in the app it is POSTed, from `/`: /api/email", required: true, flag: false }, { name: "payload", summary: "The body it is sent with, at most 64 KiB: JSON is sent as application/json [default: none]", required: false, flag: false }, { name: "delay", summary: "Seconds before its first delivery, at most 2592000 (30 days) [default: 0]", required: false, flag: false }, { name: "attempts", summary: "How many times at most it is delivered, 1 to 10 [default: 5]", required: false, flag: false }] },
+  "jobs.list": { id: "jobs.list", method: "GET", path: "/v1/projects/{name}/jobs", summary: "A project's latest background jobs: where each stands, its attempts, when it is next due and how its last delivery went (never its payload)", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
   "storage.connect": { id: "storage.connect", method: "PUT", path: "/v1/storage", summary: "Connect the team's own S3-compatible bucket: a write, read and delete test runs first, and a refusal names the permission the key lacks", inputs: [{ name: "endpoint", summary: "The bucket's S3 endpoint, such as https://s3.eu-central-1.amazonaws.com, https://fra1.digitaloceanspaces.com or https://<account>.r2.cloudflarestorage.com", required: true, flag: false }, { name: "region", summary: "The bucket's region, such as eu-central-1, fra1, or auto for R2", required: true, flag: false }, { name: "bucket", summary: "The bucket's name", required: true, flag: false }, { name: "prefix", summary: "Where in the bucket Weft keeps its objects: weft unless given; empty for the bucket's root", required: false, flag: false }, { name: "access_key_id", summary: "The access key's id, allowed to write, read, delete and list under the prefix", required: true, flag: false }, { name: "secret_access_key", summary: "The access key's secret (the CLI reads AWS_SECRET_ACCESS_KEY, or asks)", required: true, flag: false }] },
   "storage.show": { id: "storage.show", method: "GET", path: "/v1/storage", summary: "Show the team's connected bucket, never its secret, or say that servers keep everything on disk", inputs: [] },
   "storage.disconnect": { id: "storage.disconnect", method: "DELETE", path: "/v1/storage", summary: "Forget the team's bucket: servers keep new objects on disk, and what is in the bucket stays there", inputs: [] },

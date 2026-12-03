@@ -51,7 +51,10 @@ lose the network or answer late?
   Checking it is a signature check, with no lookup. It is the same for every build of an environment, so a revision
   rolled back to keeps working, and it never reaches the bucket (revision variables never do). It may queue jobs for
   its own project from production, and nothing else: every other operation, and every other project's, is `403`.
-  It acts in its team: a project of the same name in another team is not its project.
+  It acts in its team: a project of the same name in another team is not its project. Its requests are the app's
+  traffic, not changes to the team's setup: neither the audit trail (decision 0029) nor analytics hear of them,
+  however many it sends; a person's or an agent token's enqueue is written down like any other write. `weft jobs` reads
+  `WEFT_PROJECT` for a project left unnamed, before the folder's link.
 - **Kept for a while**: a done job for 7 days and a dead one for 30, then dropped, so the table stays the size of a
   week's work.
 
