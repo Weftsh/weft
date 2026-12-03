@@ -29,6 +29,7 @@ Two kinds of specification live here, and both are executable.
 | `FreezeWake.tla` | Freezing an idle app and waking it on one server (`bins/router/src/lifecycle.rs`, `bins/agent/src/freezing.rs`, `crates/domain/src/wake.rs`): the router deciding an app is idle and asking the agent to freeze it, requests arriving and being held, the wake, the agent's reconcile loop, a start that fails, and the router restarting with commands still out | **Yes**, every CI run that touches a spec: every state of `FreezeWakeMC` (1,301 of them: three requests, the router starting twice), with every held request answered. Four naive designs must break: the agent freezing on its own timer, a reconcile loop that starts a frozen app, a wake sent before its freeze is answered, and commands without the router's boot |
 | `Snapshots.tla` | A frozen app's snapshot on its server's disk, as the agent takes and restores it with CRIU (decision 0052; `bins/agent/src/freezing.rs`, `snapshots.rs`): freezing checkpoints the app's process and then records the image as whole, waking restores it or starts the app afresh, the reconcile loop stopping a frozen app's process and clearing what nothing will restore, the app's memory moving on as it serves and the process exiting, a checkpoint or restore that fails, and the agent crashing between any two of its steps (in a checkpoint, leaving it half written) while the container outlives it | **Yes**, every CI run that touches a spec: every state of `SnapshotsMC` (987 of them: the app serving twice between stops, the agent crashing twice), with every wake ending. Two naive orders must break: recording the snapshot before the checkpoint is whole, and forgetting it only after restoring it |
 | `Names.tla` | Weft's names in DNS (decision 0050; `crates/application/src/names.rs`): every control plane reconciling the published zone to the one derived from where apps run, with no lock between them; a pass reading what is published, then where apps run, then writing each name that differs; apps deployed, moved and removed meanwhile; writes that fail, or that succeed with their answer lost; the zone owner's own records beside ours | **Yes**, every CI run that touches a spec: every state of `NamesMC` (42,353 of them: one name of ours and one of the owner's, two places an app can run, two control planes, three changes, two failures), with liveness. Two naive designs must break: a plane that trusts its own record of what it wrote, and a pass that removes every name it does not want |
+| `Uptime.tla` | Uptime checks of one project's production (decision 0055; `crates/domain/src/uptime.rs`, `crates/application/src/uptime.rs`): every control plane running the loop with no lock between them, each claiming the minute's check in the store before making it, results moving the project's standing with a compare-and-set after any delay and in any order, control planes crashing with checks in flight | **Yes**, every CI run that touches a spec: every state of `UptimeMC` (30,876 of them: two control planes, four minutes, down after two failures, one crash), with liveness. Two naive designs must break: checking without claiming the minute (every control plane checks every minute), and applying each result as it arrives (a late success says production is up after newer checks found it down) |
 
 ## What `Idempotency` claims
 
@@ -214,6 +215,22 @@ keeps a plane that works from its own record of what it published rather than re
 write whose answer was lost leaves a removed app's name pointing at its old server for good, which is the
 record a takedown has to remove. `NamesMC.must-fail-unscoped.cfg` keeps a pass that removes every name it
 does not want, the zone owner's mail records included.
+
+## What `Uptime` claims
+
+- `OneCheckAMinute`: a project's production is checked once a minute, however many control planes run the loop.
+  Claiming the minute must be one insert-if-absent; `UptimeMC.must-fail-unclaimed.cfg` checks without it, and
+  each control plane checks every minute.
+- `AlertsAlternate`: the activity log never says twice in a row that production went down, or came back.
+- `FollowsTheNewest`: down means the newest check applied failed; up means the newest `DownAfter` checks did not
+  all fail. A result for a minute no newer than the newest applied changes nothing; `UptimeMC.must-fail-unordered.cfg`
+  applies each result as it arrives, and a success from a check that was slow to come back says production is up
+  after two newer ones found it down.
+- `DownTakesFailedMinutes`: production is down only after as many minutes' checks failed as it takes.
+- `Settles`: every check in flight is applied, or lost with the control plane that made it.
+
+Not claimed: that every minute is checked. A control plane that stops mid-check leaves its minute claimed and
+unchecked; the next minute is checked as ever, and failures are counted in a row of the checks there are.
 
 ## What `AuthSession` claims
 

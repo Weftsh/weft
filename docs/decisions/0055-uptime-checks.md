@@ -1,0 +1,66 @@
+# 0055: Production is checked from outside once a minute, and its going down and coming back are logged once each
+
+Date: 2026-12-03. Status: accepted.
+
+## Question
+
+The PRD lists uptime monitoring among the "missing ops basics" of the platforms it learns from, and says "ship
+uptime checks and log retention in v1". It promises nothing of a customer's compute ("we do not promise uptime of
+customer compute"), so the check is for the customer: is my app answering, since when has it not, and was I told?
+Who checks, how often, from where, what counts as down, how is a person told, and what is kept?
+
+## Decision
+
+- **The control plane checks each project's production once a minute, from outside**: a `GET /` of its address
+  on Weft's domain (`https://<project>.<platform domain>/`), as a visitor's browser reaches it, through DNS, TLS,
+  the router and the app, with the user agent `Weft-Uptime/1`. It follows no redirect and reads only the answer's
+  head, within ten seconds. A project with no production is not checked. A custom domain is not checked: it is
+  the customer's DNS, and production answers on Weft's name as well.
+- **Through the `UptimeProbe` port.** The real adapter is in `weft-adapter-fetch`, with remote images (decision
+  0036): the name is resolved once and only public addresses are connected to, so a check can never be turned on
+  the control plane's own network. An operator running everything on one machine sets `WEFT_UPTIME_VIA`
+  (`http://127.0.0.1:8080`): every check is sent there instead, with the production name as its host, as
+  `curl --resolve` would.
+- **Up is any answer under 500**: a page, a redirect, a sign-in for a protected production (decision 0030), a
+  404. **Down is no answer**: none within ten seconds, a refused connection, a name that does not resolve, a TLS
+  failure, or a 5xx, whether the router's (the app is not answering) or the app's.
+- **A frozen production is not woken by its check** (decision 0051): the router answers a request with the
+  checker's user agent for a frozen app itself, `200` with `x-weft-frozen: 1`, and counts it as up, since a
+  visitor would wake it. Anyone can send that user agent; all it does is leave the app asleep for them. Checks
+  are requests like any other in the app's metrics (decision 0054): one a minute.
+- **Down after two checks in a row fail, up again after one succeeds** (`DOWN_AFTER`), so a blip of one minute is
+  not an outage. Each change is written once to the team's activity log ("shop's production is down: 502 from
+  https://shop.weft.sh/", "shop's production is back up after 4 minutes"), credited to Weft, and sent as an
+  analytics event. That is the alert in v1: the dashboard's Activity tab, `weft activity` and agents read it.
+  Mail, a webhook or Slack come later, through a port of their own.
+- **Every control plane runs the loop, with no lock between them** (`specs/tla/Uptime.tla`). A project's check for
+  a minute is claimed in the store before it is made (an insert-if-absent), so it is made once a minute however
+  many control planes run. Its result moves the project's standing with a compare-and-set in the store; a result
+  for a minute no newer than the newest one applied is kept as a check and changes nothing, so a late success
+  never says production is up after newer checks found it down. A control plane that stops mid-check leaves that
+  minute unchecked, which counts as neither.
+- **Read with `uptime.get`** (`weft uptime <project>`, the MCP tool `get_uptime`): whether production is up or
+  down and since when, the share of the last 24 hours' checks it answered, its outages of the last 30 days, and
+  its newest checks, each with what it found (the status and how long it took, or why it failed). The dashboard
+  says "Up" or "Down since 14:05" beside the production address on the project's page.
+- **Kept**: checks a day (`KEPT_UPTIME_CHECKS`, as metrics), outages 30 days.
+
+## Why
+
+Checking from outside is the only place a check sees what a visitor sees: a server that is up but unreachable, an
+expired certificate, a router that lost its routes. The control plane is outside every customer's servers by
+design, and the PRD lets it hold "summaries and health". One check a minute is one small request per project,
+which an app at rest does not notice; two failures in a row trade a minute of delay for no alert on a single lost
+packet. The activity log is already where a team reads what happened to it, with who did it, so an outage is
+told where the deploy that caused it is.
+
+## Where this differs from the PRD
+
+The PRD names uptime checks and no more. Telling a person outside Weft (mail, a webhook) is left for later; until
+then, an outage is in the activity log and on the project's page, not in an inbox.
+
+## What this leaves for later
+
+- Telling someone outside Weft: mail, a webhook, Slack.
+- Checks of a path other than `/`, of custom domains, from more than one place.
+- A server going offline told the same way (the PRD's "an offline server raises an alert").
