@@ -97,7 +97,7 @@ async fn connect_a_server(world: &mut Weft, authority: Option<Arc<weft_adapter_f
         token: AGENT_TOKEN.to_owned(),
         server: ServerId::parse("srv_1").unwrap(),
         data_dir: data.path().to_path_buf(),
-        poll: Duration::from_millis(10),
+        poll: world.server_poll.unwrap_or(Duration::from_millis(10)),
         build_timeout: Duration::from_secs(30),
         start_timeout: Duration::from_secs(10),
         git_base: "unused".to_owned(),

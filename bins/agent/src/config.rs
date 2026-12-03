@@ -12,7 +12,8 @@ pub struct Config {
     pub server: ServerId,
     /// Where builds are kept: `<data_dir>/builds/<project>/<revision>`.
     pub data_dir: PathBuf,
-    /// How long to wait before asking again when there was nothing to do.
+    /// How long to wait before claiming again after an error, or when a control plane that does not hold claims
+    /// answered at once with nothing to do (decision 0043).
     pub poll: Duration,
     /// The time limit for each build command.
     pub build_timeout: Duration,

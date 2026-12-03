@@ -12,12 +12,13 @@ mod apps;
 mod client;
 pub mod config;
 mod crons;
+mod held;
 mod missing;
 mod socket;
 
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use weft_adapter_config_procfile::Procfile;
@@ -46,6 +47,14 @@ pub struct Done {
     pub reported: bool,
 }
 
+/// What one turn found.
+enum Turn {
+    Worked(Done),
+    /// A held claim answered early: the routing table moved since it was read.
+    Changed,
+    Nothing,
+}
+
 pub struct Agent {
     config: Config,
     client: Client,
@@ -53,6 +62,13 @@ pub struct Agent {
     runner: Box<dyn CommandRunner + Send + Sync>,
     apps: Arc<Apps>,
     crons: Arc<Crons>,
+    /// The `ETag` of the routing table last written, which a held claim carries (decision 0043).
+    etag: Mutex<Option<String>>,
+    /// Held while a job is worked on: its build starts the new revision's processes before any routing table
+    /// names them, so nothing else reconciles the apps meanwhile (`held`).
+    working: Mutex<()>,
+    /// Held while log lines are collected and sent, so two threads never send the same lines.
+    shipping: Mutex<()>,
 }
 
 impl std::fmt::Debug for Agent {
@@ -84,7 +100,8 @@ impl Agent {
             Box::new(SystemClock),
         ));
         let crons = Arc::new(Crons::new(config.data_dir.clone(), &config.router));
-        Self { config, client, source, runner, apps, crons }
+        let (etag, working, shipping) = (Mutex::default(), Mutex::default(), Mutex::default());
+        Self { config, client, source, runner, apps, crons, etag, working, shipping }
     }
 
     /// The same agent, telling time by `clock` (tests move time instead of waiting).
@@ -111,13 +128,28 @@ impl Agent {
     }
 
     /// Refreshes the routes and the apps, then claims one job and runs it. `None` when there was nothing
-    /// to do.
+    /// to do. The claim is answered at once: `run_until` is what holds it.
     pub fn run_once(&self) -> Result<Option<Done>, ApiError> {
+        Ok(match self.turn(None, &mut || {})? {
+            Turn::Worked(done) => Some(done),
+            Turn::Changed | Turn::Nothing => None,
+        })
+    }
+
+    /// One turn: refresh the routes and the apps, call `before_claim`, claim (held for `hold` seconds when
+    /// given), and run the job.
+    fn turn(&self, hold: Option<u64>, before_claim: &mut dyn FnMut()) -> Result<Turn, ApiError> {
         self.sync()?;
         // A routed revision with no build here (a new data folder) is built again here, from its commit.
         let missing =
             self.last_routes().map(|t| missing::missing(&self.config.data_dir, &t)).unwrap_or_default();
-        let Some(job) = self.client.claim(missing)? else { return Ok(None) };
+        let etag = self.etag.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        before_claim();
+        let claimed = self.client.claim(missing, hold.zip(etag))?;
+        let Some(job) = claimed.job else {
+            return Ok(if claimed.changed { Turn::Changed } else { Turn::Nothing });
+        };
+        let _working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
         let lost = AtomicBool::new(false);
         let finished = AtomicBool::new(false);
         let (outcome, warnings, built) = std::thread::scope(|scope| {
@@ -128,17 +160,17 @@ impl Agent {
             (outcome, warnings, built)
         });
         if lost.load(Ordering::SeqCst) {
-            return Ok(Some(Done { job: job.id, outcome, reported: false }));
+            return Ok(Turn::Worked(Done { job: job.id, outcome, reported: false }));
         }
         match self.client.report(&job.id, &outcome, warnings, built) {
             Ok(()) => {
                 // A ready build may have gone live: tell the router now rather than on the next turn, and
                 // stop what it replaced.
                 self.sync()?;
-                Ok(Some(Done { job: job.id, outcome, reported: true }))
+                Ok(Turn::Worked(Done { job: job.id, outcome, reported: true }))
             }
             Err(error) if error.code == ErrorCode::Conflict => {
-                Ok(Some(Done { job: job.id, outcome, reported: false }))
+                Ok(Turn::Worked(Done { job: job.id, outcome, reported: false }))
             }
             Err(error) => Err(error),
         }
@@ -151,7 +183,10 @@ impl Agent {
     pub fn run_crons(&self) -> Vec<std::thread::JoinHandle<()>> {
         let now = self.apps.now();
         let Some(window) = self.crons.window(now) else { return Vec::new() };
-        let Some(table) = self.client.routes().ok().or_else(|| self.last_routes()) else { return Vec::new() };
+        let Some(table) = self.client.routes().ok().map(|(table, _)| table).or_else(|| self.last_routes())
+        else {
+            return Vec::new();
+        };
         let due = match self.crons.take(&table, window) {
             Ok(due) => due,
             Err(reason) => {
@@ -179,38 +214,10 @@ impl Agent {
             .collect()
     }
 
-    /// Runs jobs until `stop` is set, waiting `poll` between empty claims and after errors. A job under way
-    /// is finished first. Crons are checked every second on a thread of their own, so a long build never
-    /// holds them up.
     /// Leaves this server's apps running when the agent stops, for the next agent to take over: what an
     /// upgrade or a restart does, so every app keeps serving (decision 0034).
     pub fn hand_over_apps(&self) {
         self.apps.hand_over();
-    }
-
-    pub fn run_until(&self, stop: &AtomicBool) {
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                while !stop.load(Ordering::SeqCst) {
-                    drop(self.run_crons());
-                    pause(Duration::from_secs(1), stop);
-                }
-            });
-            self.run_jobs_until(stop);
-        });
-    }
-
-    fn run_jobs_until(&self, stop: &AtomicBool) {
-        while !stop.load(Ordering::SeqCst) {
-            match self.run_once() {
-                Ok(Some(done)) => eprintln!("job {}: {}", done.job, describe(&done)),
-                Ok(None) => pause(self.config.poll, stop),
-                Err(error) => {
-                    eprintln!("{}", error.message);
-                    pause(self.config.poll, stop);
-                }
-            }
-        }
     }
 
     /// Fetches the routing table, hands it to the router, and runs the apps it points at.
@@ -233,6 +240,7 @@ impl Agent {
     /// Sends what the apps printed since the last turn. If the control plane does not take it, it is sent
     /// again next turn: nothing is lost to an outage.
     fn ship_logs(&self) {
+        let _shipping = self.shipping.lock().unwrap_or_else(PoisonError::into_inner);
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let collected = self.apps.collect_logs(u64::try_from(now.as_millis()).unwrap_or(u64::MAX));
         if collected.lines.is_empty() {
@@ -255,7 +263,7 @@ impl Agent {
     /// router never reads half a file. If the control plane cannot be reached, the last table stays, and the
     /// router keeps serving it.
     fn refresh_routes(&self) -> Result<RoutingTable, ApiError> {
-        let table = self.client.routes()?;
+        let (table, etag) = self.client.routes()?;
         let written = std::fs::create_dir_all(&self.config.data_dir).and_then(|()| {
             let json = serde_json::to_vec_pretty(&table).map_err(std::io::Error::other)?;
             let temp = self.config.data_dir.join(".routes.json.tmp");
@@ -263,6 +271,7 @@ impl Agent {
             std::fs::rename(&temp, self.config.data_dir.join("routes.json"))
         });
         written.map_err(|e| ApiError::new(ErrorCode::Internal, format!("cannot write routes.json: {e}")))?;
+        *self.etag.lock().unwrap_or_else(PoisonError::into_inner) = etag;
         Ok(table)
     }
 

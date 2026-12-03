@@ -54,6 +54,12 @@ Feature: Builds on your servers
     And `weft deployments list shop` says "vercel.json: regions: ignored: autoscaling decides placement"
     And `weft deployments list shop` says "vercel.json: ignoreCommand: read, but not run yet: every deploy builds"
 
+  Scenario: A server waiting for work starts a deploy the moment it is asked for
+    Given the repository acme/shop builds with "mkdir -p dist && echo hello > dist/index.html" into "dist"
+    And a server is connected and waiting for work
+    When I run `weft deploy shop`
+    Then within 3 seconds the router serves "hello" at "shop.weft.test/"
+
   Scenario: With nothing to build, a server waits
     Given a server is connected
     When the server takes its next job

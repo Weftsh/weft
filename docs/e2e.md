@@ -16,6 +16,9 @@ tools/e2e/down.sh             # afterwards: stops Weft and the apps its agents r
 tools/e2e/down.sh --wipe      # the same, and stops Postgres and removes its data and $WEFT_E2E: the next up.sh starts from nothing
 ```
 
+`WEFT_E2E_PROFILE=release` on all of them runs release builds (`cargo build --release -p ...` first), which is how
+anything timed is run (flow 22).
+
 Everything lives in `$WEFT_E2E` (`/tmp/weft-e2e` unless set). Tokens are made there, readable by you alone,
 and never put on a command line. `FREEZE_MINUTES=1 tools/e2e/up.sh` starts it with previews freezing after
 a minute. Postgres runs as the `postgres` user in `/tmp/weft-e2e-pg` (CLAUDE.md, "Known fixes"). Signing in with
@@ -48,6 +51,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 19 | A cloud account, through a Hetzner stand-in: a refused token, connect, dry-run, servers made up to the limit and no further, disconnecting refused while they run, destroyed, disconnected | 2026-12-03 | Pass |
 | 20 | Importing from Vercel, through a Vercel stand-in: a refused token, a project that is not there, one linked to no repository, then a project made with its repository, variables and custom domain, each thing left behind named; deployed, the app reads the imported variable on its URL and on the domain | 2026-12-03 | Pass |
 | 21 | Open sign-up: someone new signs in on a control plane open to sign-up, gets a team of their own, makes a project, connects a server of their own, and deploys to a live URL served by that server alone; the first team and theirs never see each other's projects, servers or activity; two tabs signing in at once make one team | 2026-12-03 | Pass |
+| 22 | Held claims, timed on release builds: from `weft deploy` to served (static, Node), a promote and a rollback at the router, made on this control plane and on a second one sharing its Postgres (also once every Postgres connection was cut), a request's line in `weft logs` | 2026-12-03 | Pass (decision 0043): 0.08 s, 0.5 s, 0.02 s, 0.02 s, 0.8 s |
 
 ### 1. A static site
 
@@ -419,6 +423,29 @@ that agent alone and goes "Ready"; `curl -H "Host: mona-site.weft.localhost" 127
 the first team's router on :8080 answers 404 for it. `$W activity` lists nothing of hers. Two tabs signing in as
 `hubot2` at once leave one row for him in `members` (`team_gh_hubot2`). Her servers page has no sideways scroll at
 390 px. Last run 3 December 2026.
+
+### 22. Held claims, timed
+
+On a stack started with `WEFT_E2E_PROFILE=release`, after flows 1 and 2 have made `site` and `shop`, and with `W`
+exported:
+
+```sh
+tools/bench/turnaround.py deploy site site.weft.localhost "site v1"        # served at about 0.1 s (was 4.9 s)
+tools/bench/turnaround.py deploy shop shop.weft.localhost hello /cart      # about 0.5 s, most of it Node starting
+# Commit "site v2" to $WEFT_E2E/work/site, push it to $WEFT_E2E/git/acme/site.git, deploy it, then with V1 the oldest:
+tools/bench/turnaround.py switch site.weft.localhost "site v1" -- promote site $V1   # about 0.02 s (was 5.0 s)
+tools/bench/turnaround.py switch site.weft.localhost "site v2" -- rollback site      # about 0.02 s (was 1.05 s)
+tools/bench/turnaround.py logs shop shop.weft.localhost /cart              # under a second (was up to 5 s)
+```
+
+Then start a second control plane on :4710 with the same environment as the first (`WEFT_LISTEN=127.0.0.1:4710`)
+and run the switches with `WEFT_API_URL=http://127.0.0.1:4710`: the agent, holding its claim on :4700, hears
+through Postgres as fast. Cut every connection (`select pg_terminate_backend(pid) from pg_stat_activity where pid
+<> pg_backend_pid()`) and run them again: both control planes `LISTEN` again within a second and nothing is
+slower. A deploy made after a rollback goes "Ready" and is not served until promoted (decision 0040).
+`node tools/bench/http.mjs` times the API and the router themselves: on the same stack `GET /v1/projects` was p50
+0.5 ms (8,600 a second at 32 at once) and a static page through the router p50 0.2 ms (12,000 a second). An idle
+agent used 0.2% of a CPU. Last run 3 December 2026.
 
 ## Not run here, and why
 

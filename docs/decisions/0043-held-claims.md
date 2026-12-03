@@ -1,6 +1,7 @@
 # 0043: The agent's claim is held until something changes
 
-Date: 2026-12-03. Status: accepted; being built, the model first (`specs/tla/HeldClaim.tla`).
+Date: 2026-12-03. Status: accepted and built (`specs/tla/HeldClaim.tla` first, then the `ChangeFeed` port, the
+control plane's hold and the agent's loop).
 
 ## Question
 
@@ -30,7 +31,12 @@ the control plane to hold the claim open; how should it, with control planes sha
 - **The agent's loop.** It reads the routing table, runs what it says, and claims with a hold, again and again;
   an answer at once with nothing changed comes from a control plane that does not hold claims, and the agent
   waits its poll interval before asking again. Its apps are reconciled and its log lines sent every second on a
-  thread of their own, so a held claim delays neither.
+  thread of their own, so a held claim delays neither; reconciling skips a second while a job is being worked on,
+  because a build starts its new processes before any routing table names them. Whatever wakes it, the agent
+  reads the table at once; only the claim after it is spaced out, four at once and then one every quarter second
+  (`bins/agent/src/held.rs`), so a control plane that keeps answering at once is not asked in a loop. Every call
+  to the control plane gives up after fifty seconds (the longest hold and thirty more), so one that stops
+  answering mid-call cannot stall the agent.
 
 ## Why
 
@@ -47,9 +53,19 @@ the control plane to hold the claim open; how should it, with control planes sha
 
 ## Consequences
 
-- Expected, and to be measured once built: from `weft deploy` to served, a static site in well under a second on
-  the e2e stack (was 4.9 s); a promote at the router in milliseconds (was up to 5 s); logs at the control plane
-  within a second (was up to five).
+- Measured on the e2e stack with release builds (`tools/bench/turnaround.py`, docs/e2e.md flow 22), from the
+  command to srv_a's router answering with the change:
+
+  | | Polling every 5 s | Held |
+  | --- | --- | --- |
+  | `weft deploy`, a static site | 4.9 s | 0.08 to 0.13 s |
+  | `weft deploy`, a Node server (most of it Node starting) | 3.7 to 5.8 s | 0.46 to 0.58 s |
+  | `weft promote` | 5.0 s | 0.016 to 0.022 s |
+  | `weft rollback` | 1.05 s | 0.017 to 0.022 s |
+  | A promote made on a second control plane, heard through `NOTIFY` | | 0.016 to 0.029 s, and the same once every Postgres connection was cut and came back |
+  | A request's log line in `weft logs` | up to 5 s | 0.6 to 1.0 s |
+
+  An idle agent uses 0.2% of a CPU. The CLI's own call is 7 to 15 ms of each.
 - A job whose lease ran out is handed to another server on the next claim that checks, as before; with claims
   held, that can be up to twenty seconds after the lease ran out (it was up to five). Leases are thirty seconds.
 - A server counts as offline after sixty seconds without a claim (`OFFLINE_AFTER`); a held claim arrives at

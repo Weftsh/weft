@@ -23,6 +23,9 @@ the same types and the agent's job loop does not change.
 
 ## What this leaves for later (tracked here until done)
 
-- Streaming build logs to `cli logs --tail` needs a push channel: the WebSocket gateway.
-- Per-server identity: today a shared agent token (`WEFT_AGENT_TOKEN`). The PRD's per-server keys and mTLS,
-  issued at install, replace it before any hosted use.
+- Streaming build logs to `cli logs --tail` needs a push channel: the WebSocket gateway. Until then the agent
+  sends what its apps print every second (decision 0043).
+- The control plane holding the claim open landed in decision 0043: a deploy, a promote or a domain reaches a
+  waiting server in milliseconds, over these same calls. A WebSocket would now save the requests, not the wait.
+- Per-server identity: each server's agent has a key of its own since decision 0041, signed by the control plane
+  and carried by the install script; `WEFT_AGENT_TOKEN` stays as the operator's. mTLS is still to come.

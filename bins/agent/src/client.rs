@@ -3,8 +3,7 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use weft_contracts::{
-    AgentHello, AgentLogLine, ApiError, AssignedJob, Claimed, ErrorCode, LogBatch, MissingBuild, Report,
-    RoutingTable,
+    AgentHello, AgentLogLine, ApiError, Claimed, ErrorCode, LogBatch, MissingBuild, Report, RoutingTable,
 };
 
 pub(crate) struct Client {
@@ -35,7 +34,14 @@ impl Client {
         memory_mb: Option<u64>,
         folder: Option<String>,
     ) -> Self {
-        let agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        // A call that outlasts the longest hold by this much is given up on, so a control plane that stopped
+        // answering mid-call cannot stall the agent (decision 0043).
+        let limit = std::time::Duration::from_secs(weft_contracts::MAX_HOLD_SECONDS + 30);
+        let agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(limit))
+            .build()
+            .into();
         let (base, token, server) = (base.to_owned(), token.to_owned(), server.to_owned());
         Self { base, token, server, memory_mb, folder, agent }
     }
@@ -53,10 +59,16 @@ impl Client {
         }
     }
 
-    /// The next job for this server, telling the control plane which routed revisions it has no build for.
-    pub(crate) fn claim(&self, missing: Vec<MissingBuild>) -> Result<Option<AssignedJob>, ApiError> {
-        let claimed: Claimed = self.post("/v1/agent/claim", &AgentHello { missing, ..self.hello() })?;
-        Ok(claimed.job)
+    /// The next job for this server, telling the control plane which routed revisions it has no build for. With
+    /// `hold`, the control plane may keep the call open that long while there is nothing to do and `routes`, the
+    /// agent's routing table, is current (decision 0043).
+    pub(crate) fn claim(
+        &self,
+        missing: Vec<MissingBuild>,
+        hold: Option<(u64, String)>,
+    ) -> Result<Claimed, ApiError> {
+        let (wait_seconds, routes) = hold.map_or((None, None), |(seconds, etag)| (Some(seconds), Some(etag)));
+        self.post("/v1/agent/claim", &AgentHello { missing, wait_seconds, routes, ..self.hello() })
     }
 
     pub(crate) fn renew(&self, job: &str) -> Result<(), ApiError> {
@@ -91,10 +103,18 @@ impl Client {
         Ok(())
     }
 
-    pub(crate) fn routes(&self) -> Result<RoutingTable, ApiError> {
+    /// The routing table for this server, and its `ETag` (absent from a control plane that sends none).
+    pub(crate) fn routes(&self) -> Result<(RoutingTable, Option<String>), ApiError> {
         // Server ids are `srv_` and letters and digits: nothing in one needs escaping in a query.
         let url = format!("{}/v1/agent/routes?server={}", self.base, self.server);
-        self.read(self.agent.get(&url).header("Authorization", &self.bearer()).call())
+        let response = self.agent.get(&url).header("Authorization", &self.bearer()).call();
+        let etag = response
+            .as_ref()
+            .ok()
+            .and_then(|r| r.headers().get("etag"))
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        Ok((self.read(response)?, etag))
     }
 
     fn bearer(&self) -> String {

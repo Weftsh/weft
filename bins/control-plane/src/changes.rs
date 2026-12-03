@@ -111,9 +111,8 @@ impl Changes {
         self.closing.load(Ordering::SeqCst)
     }
 
-    /// How many claims are subscribed to `team`'s changes, for tests to wait on.
-    #[cfg(test)]
-    pub(crate) fn subscribed(&self, team: &TeamId) -> usize {
+    /// How many claims of `team`'s servers are held here now.
+    pub fn held(&self, team: &TeamId) -> usize {
         let teams = self.counters.0.lock().unwrap_or_else(PoisonError::into_inner);
         teams.get(team).map_or(0, watch::Sender::receiver_count)
     }

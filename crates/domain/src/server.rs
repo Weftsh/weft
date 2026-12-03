@@ -8,7 +8,8 @@ use crate::ids::{ServerId, TeamId};
 use crate::placement::ServerLabel;
 use crate::time::Timestamp;
 
-/// A server whose agent has not called for this long counts as offline. Agents call every few seconds.
+/// A server whose agent has not called for this long counts as offline. An agent's claim, held for at most
+/// twenty seconds, comes again as soon as it is answered (decision 0043).
 pub const OFFLINE_AFTER: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]

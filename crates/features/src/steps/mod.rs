@@ -18,6 +18,7 @@ mod domains;
 mod env;
 mod frameworks;
 mod freeze;
+pub(crate) mod held;
 mod https;
 mod images;
 mod import;

@@ -61,7 +61,7 @@ fn claim(
 
 /// Until the claim has subscribed to its team's changes.
 async fn subscribed(state: &State, team_id: &str) {
-    while state.changes.subscribed(&team(team_id)) == 0 {
+    while state.changes.held(&team(team_id)) == 0 {
         tokio::task::yield_now().await;
     }
 }
