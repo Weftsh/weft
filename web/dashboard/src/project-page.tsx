@@ -1,7 +1,7 @@
 "use client";
 
 // A project's page: its name, repository and production address, and a tab for each thing a member drives
-// (deployments, variables, domains, logs, access). Which project and tab are in the query string. Deployments,
+// (deployments, variables, domains, logs, access, settings). Which project and tab are in the query string. Deployments,
 // the tab most visits are for, comes with the page; every other tab's code loads when it is opened, so the page
 // stays within its JavaScript budget however many tabs there are (decision 0042).
 
@@ -20,6 +20,7 @@ const Variables = dynamic(() => import("./variables.tsx").then((m) => m.Variable
 const Domains = dynamic(() => import("./domains.tsx").then((m) => m.Domains), { loading: Loading });
 const Logs = dynamic(() => import("./logs.tsx").then((m) => m.Logs), { loading: Loading });
 const Access = dynamic(() => import("./access.tsx").then((m) => m.Access), { loading: Loading });
+const Settings = dynamic(() => import("./settings.tsx").then((m) => m.Settings), { loading: Loading });
 
 function Header({ project }: { project: Project }) {
   return (
@@ -61,6 +62,7 @@ function Opened({ name, tab }: { name: string; tab: Tab }) {
       {tab === "domains" ? <Domains project={project.data} /> : null}
       {tab === "logs" ? <Logs project={project.data} /> : null}
       {tab === "access" ? <Access project={project.data} /> : null}
+      {tab === "settings" ? <Settings project={project.data} onChanged={project.reload} /> : null}
     </div>
   );
 }

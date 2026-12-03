@@ -157,6 +157,7 @@ interface Known {
   "projects.list": readonly Project[];
   "projects.get": Project;
   "projects.create": Project;
+  "projects.update": Project;
   "deployments.list": readonly Deployment[];
   "deployments.create": Deployment;
   "deployments.promote": Deployment;

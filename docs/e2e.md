@@ -310,6 +310,14 @@ changed is 401. After a reload the page lists the id and scope and never the tok
 has no bypass tokens", the CLI agrees, and the token is 401 within a second or two. Nothing scrolls sideways at
 390 px. Last run 3 December 2026.
 
+Then a project's Settings tab, on `mono`: a repository pushed to `acme/mono` with `index.html` at its root and in
+`apps/web` and `apps/docs`, and a project made from it with `$W projects create mono --repo acme/mono`. Set the
+root directory to `apps/web/` and Save: "Saved: mono builds from apps/web from its next deploy.", the field now
+reads `apps/web` (as the API keeps it), and `$W projects get mono` says `root  apps/web`. `$W deploy mono`, and
+`r mono.weft.localhost /` answers "mono web"; set `apps/docs` and deploy: "mono docs"; clear it and deploy: "repo
+root". `../etc` is refused in the API's words, with `../etc` drawn as code. Nothing scrolls sideways at 390 px.
+Last run 3 December 2026.
+
 ## Not run here, and why
 
 The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against
