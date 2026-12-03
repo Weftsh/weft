@@ -48,7 +48,12 @@ and what makes it safe and easy for an agent in a browser to drive?
   bridge registers `snapshot`, `act` and `query` with `document.modelContext` in a browser that offers it
   (`registerTools`), and does nothing in one that does not. The dashboard registers them, with an `allow` that
   refuses any step on a control marked `data-agent-confirm`: an agent in the browser reads and changes what
-  a person could, in one call instead of a dozen clicks, and the irreversible stays a person's.
+  a person could, in one call instead of a dozen clicks, and the irreversible stays a person's. The refusal
+  tells the agent, in the UI SDK's words, "Needs a person: … Ask them to do it themselves" (a bare `false`
+  would read as "the person said no"), and the steps before it stay done, so the person finds the dialog open
+  with the name typed. The bridge (`bridgeToBrowserAgent` in `web/ui`, 20 KB gzipped) loads only where
+  `document.modelContext` exists; it hears controls made before it, so it comes after the first render. Its
+  loader costs every page about a kilobyte, which is why the budget is 210 KB again.
 - **Proved in a browser, against the real control plane.** The dashboard's promises are scenarios in
   `specs/features/dashboard/`, tagged `@browser` (which the Rust runner leaves to Playwright), run by
   Playwright through `playwright-bdd` against the real control plane binary (data in memory) and a GitHub

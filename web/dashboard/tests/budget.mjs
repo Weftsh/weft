@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 
-const BUDGET_KB = 208;
+const BUDGET_KB = 210;
 const PAGES = ["out/index.html", "out/project/index.html"];
 
 let failed = false;

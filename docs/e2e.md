@@ -44,7 +44,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 15 | Replicas: a spike adds them on the same server, light traffic spreads over them, a deploy under load drops nothing, calm removes them one a minute | 2026-12-02 | Pass, after a fix (decision 0035) |
 | 16 | A server's own key: the agent it installs builds and serves as that server, and no other; a changed key is refused; keys outlive a restart | 2026-12-02 | Pass (decision 0041) |
 | 17 | Two teams on one control plane: each sees and changes only its own projects, tokens, members, servers, cloud accounts and activity log, and its apps go only to its own servers; a name one has is taken for the other; a push deploys both teams' projects of its repository | 2026-12-02 | Pass (decision 0041) |
-| 18 | The dashboard: sign in with GitHub, see and make projects (the CLI sees them too), a taken name refused in words; a project's page: deploy, watch the real agent build it, roll back, promote, a branch that does not exist fails in words; sign out; someone on no team told how to join; variables: set one for production only from the browser, the app gets it on the next deploy, the page and the CLI never show its value, removed after typing its name; domains: one added from the browser is served by the router, and refused once removed; logs: a request's line arrives while the page is open, Pause holds it back, Resume catches up | 2026-12-03 | Pass, after six fixes (an icon, fields misaligned, times read as seconds, "set now", backticks shown as written, a button 2 px off its input) |
+| 18 | The dashboard: sign in with GitHub, see and make projects (the CLI sees them too), a taken name refused in words; a project's page: deploy, watch the real agent build it, roll back, promote, a branch that does not exist fails in words; sign out; someone on no team told how to join; variables: set one for production only from the browser, the app gets it on the next deploy, the page and the CLI never show its value, removed after typing its name; domains: one added from the browser is served by the router, and refused once removed; logs: a request's line arrives while the page is open, Pause holds it back, Resume catches up; a browser's agent (WebMCP) sets a variable in one call without seeing its value, and is told to ask a person when it tries to remove one | 2026-12-03 | Pass, after six fixes (an icon, fields misaligned, times read as seconds, "set now", backticks shown as written, a button 2 px off its input) |
 
 ### 1. A static site
 
@@ -264,6 +264,18 @@ stream show oldest at the top, with each line's time, process (`web`, `cron`) an
 "/cart?from=dashboard-follow"`: its line arrives in about four seconds (the agent's flush, then the page's read every
 two). Pause, request `?from=dashboard-paused`: eight seconds later the page still lacks it; Resume, and it arrives.
 `$W logs shop` shows the same lines. The Add domain button sat 2 px below its input; it is level now.
+
+Then a browser's AI agent. No browser here offers WebMCP yet, so a Playwright script plays one: it gives the page a
+`document.modelContext` that keeps the tools registered with it (as `agents.feature`'s steps do) and calls them.
+Signed in as hubot on shop's Variables tab, the page registers `act`, `query` and `snapshot`. One `act` (Name
+`AGENT_SET`, Value, untick Previews, press Save variable) answers `ok: true`, and nothing it answers holds the
+value; `$W env list shop` shows `AGENT_SET  production`, and `$W activity` credits hubot (the agent acts in the
+member's session). `snapshot` lists the fields and both rows' Remove dialogs, the Value field empty. An `act` that
+presses Remove, types `AGENT_SET` and presses the dialog's Remove answers `ok: false`, told: Needs a person:
+"Removes AGENT_SET from every environment of shop: deploys from now on run without it. This cannot be undone". Ask
+them to do it themselves, on the page; there is no other way. The dialog stays open with the name typed, for the
+person to press, and `$W env list` still has the variable. The first run quoted the consequence with its own full
+stop before the closing quote's (`undone.".`); `allowStep`'s test holds that now.
 
 ## Not run here, and why
 

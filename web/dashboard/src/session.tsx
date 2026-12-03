@@ -7,6 +7,7 @@ import { call, SIGN_OUT_URL, signInUrl, type WhoAmI } from "@weft/sdk";
 import { Button, buttonClass, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { AgentBridge } from "./agent-bridge.tsx";
 import { asApiError } from "./use-operation.ts";
 
 export type Session =
@@ -92,6 +93,7 @@ export function Shell({ children }: { children: (me: WhoAmI) => ReactNode }) {
   const signedIn = session.state === "member" || session.state === "on-no-team";
   return (
     <>
+      <AgentBridge />
       <Header login={session.state === "member" ? session.me.login : undefined} signedIn={signedIn} />
       <main className="mx-auto max-w-5xl px-4 py-8">
         {session.state === "loading" ? (

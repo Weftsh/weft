@@ -10,3 +10,4 @@ export { TabLinks, type TabLink } from "./tabs.tsx";
 export { Confirm, type ConfirmProps } from "./confirm.tsx";
 export { CheckboxField } from "./checkbox.tsx";
 export { Words, withWords } from "./words.tsx";
+export { allowStep, bridgeToBrowserAgent } from "./agent.ts";
