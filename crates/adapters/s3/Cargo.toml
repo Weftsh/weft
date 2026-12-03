@@ -1,0 +1,27 @@
+[package]
+name = "weft-adapter-s3"
+description = "ObjectStore over the S3 API (rusty-s3's signing, requests over ureq): a team's own bucket on AWS S3, DigitalOcean Spaces, Cloudflare R2, Backblaze B2 or MinIO, under an optional prefix, each refusal named by the permission it lacks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+rusty-s3.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+ureq.workspace = true
+url.workspace = true
+weft-domain.workspace = true
+weft-ports.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+weft-testkit.workspace = true
+
+[lints]
+workspace = true
