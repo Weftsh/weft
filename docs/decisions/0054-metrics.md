@@ -1,0 +1,50 @@
+# 0054: Request and resource metrics are per-minute summaries, kept a day
+
+Date: 2026-12-03. Status: accepted.
+
+## Question
+
+The PRD promises "streaming logs, request and resource metrics" in v1, and "per-app CPU, memory and bandwidth
+shown to customers for their own capacity planning, not billed". Its autoscaler's load signals are "request rate and
+latency at the router, CPU, memory". Someone running an app (or an agent looking after it) wants to know how many
+requests it answered, how many failed, how fast, what it sent, and what it used. What is measured, where, and what
+does the control plane keep?
+
+## Decision
+
+- **The router counts each app's requests by the minute**: how many, by status class (`2xx`, `3xx`, `4xx`, `5xx`;
+  a `1xx`, a WebSocket's upgrade, counts with `2xx`), how long until the answer's head was ready (p50 and p95,
+  from a histogram whose buckets are a sixteenth of a power of two apart, so a quantile is within a
+  thirty-second, about 3%, of the truth), and the bytes of the
+  answers' bodies. Every answer for a build's host counts: a file, a redirect, a function, the app's. A request
+  for a host no app answers counts for nobody. The router writes the minute in progress and the four before it in
+  its load report beside the agent (`load.json`, decision 0035), every second.
+- **The agent adds what each app used** in that minute: CPU time, and the most memory its processes held, as its
+  runtime reads them (a container's cgroup; a plain process's `/proc`). A runtime that cannot tell says nothing.
+- **The agent sends a minute each time it changes**, on its turn (at least every 20 seconds), so the minute in
+  progress is seen as it goes; the control plane keeps one row per app, server and minute, the last sent.
+- **Read with `metrics.get`** (`weft metrics <project>`, the MCP tool `get_metrics`): the project's minutes, its
+  deployments' summed, or one deployment's (`--deployment`), the last hour unless asked for more, oldest first.
+  Counts, bytes, CPU and memory add up across deployments and servers; a minute's p50 and p95 are the highest of
+  theirs, which is exact for an app on one server (every app in v1, decision 0024).
+- **Kept a day**: rows older than 24 hours before the project's newest are deleted as new ones are written
+  (`KEPT_METRIC_MINUTES`).
+
+## Why
+
+A minute's summary of an app is a few numbers, which is what the PRD lets the control plane hold ("summaries
+and health only"). Counting in the router sees every request, frozen apps' wakes and static files included,
+without touching the app. Sending the minute in progress costs one small request per turn and shows a deploy's
+effect within seconds rather than a minute later.
+
+## Where this differs from the PRD
+
+The PRD has full metrics fetched from the customer's router over a signed URL; this keeps only per-minute
+summaries in the control plane, a day of them, and nothing finer. Longer history (hourly, for weeks) and the
+router's own detailed view are left for later, with logs' move there (decisions 0008 and 0053).
+
+## What this leaves for later
+
+- Hourly summaries kept for weeks.
+- Metrics per route or path, and slowest requests.
+- The autoscaler reading these instead of the router's in-flight peaks.

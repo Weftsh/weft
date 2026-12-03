@@ -27,6 +27,7 @@ pub mod images;
 pub mod import;
 pub mod jobs;
 pub mod logs;
+pub mod metrics;
 pub mod object_store;
 pub mod projects;
 pub mod pull_requests;
@@ -64,6 +65,7 @@ pub use logs::{
     BUILD_PROCESS, KEPT_BUILD_LINES, KEPT_BUILDS, KEPT_LOG_LINES, LogLine, LogStore, LogStoreError,
     NewLogLine,
 };
+pub use metrics::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError};
 pub use object_store::{ObjectStore, StoreError, StoreOperation};
 pub use projects::{ProjectStore, ProjectStoreError};
 pub use pull_requests::{PullRequestError, PullRequests};

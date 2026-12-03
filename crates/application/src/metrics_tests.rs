@@ -1,0 +1,95 @@
+use weft_adapter_fakes::MemoryMetrics;
+use weft_testkit::block_on;
+
+use super::*;
+
+const MINUTE: u64 = MINUTE_MS;
+/// 14:00 on some day, in milliseconds.
+const TWO: u64 = 29_413_440 * MINUTE;
+
+fn project() -> ProjectId {
+    ProjectId::parse("prj_shop").unwrap()
+}
+
+fn row(revision: &str, server: &str, minute: u64, requests: u64, p95_us: u64) -> MetricRow {
+    MetricRow {
+        revision: revision.to_owned(),
+        server: server.to_owned(),
+        minute,
+        totals: MinuteTotals {
+            requests,
+            ok: requests,
+            p50_us: 100,
+            p95_us,
+            memory_mb: Some(50),
+            ..MinuteTotals::default()
+        },
+    }
+}
+
+#[test]
+fn reads_each_minute_summed_across_deployments_and_servers() {
+    let store = MemoryMetrics::default();
+    let metrics = Metrics { store: &store };
+    let rows = vec![
+        row("rev_1", "srv_a", TWO, 10, 4_000),
+        row("rev_2", "srv_a", TWO, 5, 9_000),
+        row("rev_1", "srv_b", TWO + MINUTE, 2, 1_000),
+    ];
+    block_on(metrics.record(&project(), rows)).unwrap();
+    let read = block_on(metrics.read(&project(), None, None, Timestamp::from_millis(TWO + MINUTE + 30_000)))
+        .unwrap();
+    let seen: Vec<_> =
+        read.iter().map(|m| (m.at, m.totals.requests, m.totals.p95_us, m.totals.memory_mb)).collect();
+    assert_eq!(seen, [(TWO, 15, 9_000, Some(100)), (TWO + MINUTE, 2, 1_000, Some(50))]);
+}
+
+#[test]
+fn reads_one_deployment_alone() {
+    let store = MemoryMetrics::default();
+    let metrics = Metrics { store: &store };
+    block_on(
+        metrics.record(&project(), vec![row("rev_1", "srv_a", TWO, 10, 1), row("rev_2", "srv_a", TWO, 5, 1)]),
+    )
+    .unwrap();
+    let rev_2 = RevisionId::parse("rev_2").unwrap();
+    let read = block_on(metrics.read(&project(), Some(&rev_2), None, Timestamp::from_millis(TWO))).unwrap();
+    assert_eq!(read.iter().map(|m| m.totals.requests).collect::<Vec<_>>(), [5]);
+}
+
+#[test]
+fn reads_the_last_hour_unless_asked_for_more_and_never_more_than_a_day() {
+    let store = MemoryMetrics::default();
+    let metrics = Metrics { store: &store };
+    let now = TWO + 2 * 24 * 60 * MINUTE;
+    let rows =
+        [now, now - 59 * MINUTE, now - 60 * MINUTE, now - (24 * 60 - 1) * MINUTE, now - 30 * 60 * MINUTE];
+    let rows = rows.iter().map(|at| row("rev_1", "srv_a", *at, 1, 1)).collect();
+    block_on(metrics.record(&project(), rows)).unwrap();
+    let count = |minutes| {
+        block_on(metrics.read(&project(), None, minutes, Timestamp::from_millis(now))).unwrap().len()
+    };
+    assert_eq!(count(None), 2, "the minute in progress and the 59 before it");
+    assert_eq!(count(Some(61)), 3);
+    assert_eq!(count(Some(100_000)), 4, "a day, the minute in progress included");
+    assert_eq!(count(Some(0)), 1, "the minute in progress at least");
+}
+
+#[test]
+fn keeps_a_row_at_the_start_of_its_minute() {
+    let store = MemoryMetrics::default();
+    let metrics = Metrics { store: &store };
+    block_on(metrics.record(&project(), vec![row("rev_1", "srv_a", TWO + 17_250, 3, 1)])).unwrap();
+    block_on(metrics.record(&project(), vec![row("rev_1", "srv_a", TWO + 41_000, 4, 1)])).unwrap();
+    let read = block_on(metrics.read(&project(), None, None, Timestamp::from_millis(TWO))).unwrap();
+    assert_eq!(read.iter().map(|m| (m.at, m.totals.requests)).collect::<Vec<_>>(), [(TWO, 4)]);
+}
+
+#[test]
+fn refuses_more_minutes_than_one_batch_may_send() {
+    let store = MemoryMetrics::default();
+    let metrics = Metrics { store: &store };
+    let rows =
+        (0..=MAX_ROWS_PER_BATCH as u64).map(|n| row("rev_1", "srv_a", TWO + n * MINUTE, 1, 1)).collect();
+    assert_eq!(block_on(metrics.record(&project(), rows)), Err(MetricsError::TooMany));
+}

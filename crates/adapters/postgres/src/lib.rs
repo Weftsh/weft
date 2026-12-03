@@ -15,6 +15,7 @@ mod idempotency;
 mod installations;
 mod jobs;
 mod logs;
+mod metrics;
 mod migrate;
 mod pool;
 mod projects;

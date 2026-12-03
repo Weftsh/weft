@@ -26,6 +26,7 @@ pub mod installation_store;
 pub mod job_queue;
 pub mod log_store;
 pub mod message_auth;
+pub mod metric_store;
 pub mod object_store;
 pub mod project_store;
 pub mod pull_requests;

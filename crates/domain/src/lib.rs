@@ -33,6 +33,7 @@ pub mod images;
 pub mod job;
 pub mod lifecycle;
 pub mod limits;
+pub mod metrics;
 pub mod names;
 pub mod negotiation;
 pub mod never_served;
@@ -107,6 +108,7 @@ pub use images::{
 pub use job::{Job, JobKind, JobState, Lease, LeaseError, REBUILD_ROUND, Rebuild};
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
+pub use metrics::{Latencies, MinuteTotals};
 pub use names::{BranchLabel, NameError, ProjectSlug};
 pub use never_served::never_served;
 pub use placement::{
