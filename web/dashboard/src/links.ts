@@ -25,3 +25,20 @@ export function projectHref(name: string, tab?: Tab): string {
 
 /** The team's servers. */
 export const SERVERS_HREF = "/servers/";
+
+export const TEAM_TABS = [
+  { id: "members", label: "Members" },
+  { id: "tokens", label: "Tokens" },
+  { id: "activity", label: "Activity" },
+] as const;
+
+export type TeamTab = (typeof TEAM_TABS)[number]["id"];
+
+export function isTeamTab(value: string | null): value is TeamTab {
+  return TEAM_TABS.some((tab) => tab.id === value);
+}
+
+/** The team's page, on one of its tabs (the first, members, when left out). */
+export function teamHref(tab?: TeamTab): string {
+  return tab ? `/team/?tab=${tab}` : "/team/";
+}

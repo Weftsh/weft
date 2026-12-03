@@ -153,6 +153,23 @@ export interface BypassMade {
   readonly scope: string;
 }
 
+/** `TokenView`: whose a token is, what it reaches and when it stops, never the token. An agent's has a `name`, a
+ * `project`, a `reach` (`previews` or `production`) and an `expires_at`; a person's own (`weft login`) has none. */
+export interface Token {
+  readonly id: string;
+  readonly name?: string;
+  readonly owner?: string;
+  readonly project?: string;
+  readonly reach?: string;
+  readonly created_at: number;
+  readonly expires_at?: number;
+}
+
+/** `TokenCreated`: the token, this once, and what it is. */
+export interface TokenMade extends Token {
+  readonly token: string;
+}
+
 interface Known {
   "projects.list": readonly Project[];
   "projects.get": Project;
@@ -171,6 +188,11 @@ interface Known {
   "logs.get": { readonly lines: readonly LogLine[]; readonly next: number };
   "auth.whoami": WhoAmI;
   "members.list": { readonly members: readonly Member[] };
+  "members.add": { readonly login: string; readonly added: boolean };
+  "members.remove": { readonly login: string; readonly removed: boolean };
+  "tokens.list": readonly Token[];
+  "tokens.create": TokenMade;
+  "tokens.revoke": { readonly id: string; readonly revoked: boolean };
   "activity.list": readonly Activity[];
   "servers.list": readonly Server[];
   "servers.connect": ServerConnected;

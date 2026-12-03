@@ -1,0 +1,64 @@
+@browser
+Feature: The dashboard: a team's members, tokens and activity
+  A team is one customer, a person or an organisation, with its own servers and projects. On the Team page a member
+  adds people by GitHub login and removes them, as `weft members` does; makes a token for an agent that reaches one
+  project, sees it once, and revokes tokens, as `weft tokens` does; and reads who changed what, newest first, as
+  `weft activity` does.
+
+  Background:
+    Given octocat is a member of the team
+
+  Scenario: A member adds someone by GitHub login, and the API has them
+    When I open the team's members signed in as "octocat"
+    And I add "monalisa" to the team
+    Then I see "Added monalisa: they can sign in with GitHub, use the API and open previews."
+    And the members list has "monalisa"
+    And the API lists "monalisa" as a member
+
+  Scenario: Removing a member asks for their login to be typed, and then the API has them no more
+    Given "hubot-leaves" is a member of the team
+    When I open the team's members signed in as "octocat"
+    And I start removing "hubot-leaves"
+    Then removing stays shut until "hubot-leaves" is typed
+    And removing is marked for a person to confirm
+    When I type "hubot-leaves" and remove it
+    Then I see "Removed hubot-leaves: their tokens and sessions stop working now."
+    And the API does not list "hubot-leaves" as a member
+
+  Scenario: A token for an agent is shown once, and the list keeps what it reaches and when it stops
+    Given the team has a project "agentic" from "acme/agentic"
+    When I open the team's tokens signed in as "octocat"
+    And I make a token "claude" for "agentic" that lasts 7 days
+    Then I see "Made claude"
+    And I see "it reaches previews of agentic, for 7 more days"
+    And the token the page showed is taken by the API as "claude"
+    When I reload the page
+    Then the tokens list has "claude" reaching "previews of agentic"
+    And the page does not show the token it made
+
+  Scenario: A token for a project that does not exist is refused, and says why
+    When I open the team's tokens signed in as "octocat"
+    And I make a token "claude" for "nowhere" that lasts 7 days
+    Then I see "nowhere"
+    And the page shows no token
+
+  Scenario: Revoking a token asks for its id to be typed, and then the API refuses it
+    Given the team has a token "ci-bot" for the project "agentic-ci"
+    When I open the team's tokens signed in as "octocat"
+    And I start revoking the token "ci-bot"
+    Then revoking stays shut until its id is typed
+    When I type its id and revoke it
+    Then I see "it stops on its next request"
+    And the API refuses the token "ci-bot"
+
+  Scenario: The activity log says who changed what, newest first
+    When I open the team's members signed in as "octocat"
+    And I add "logged-one" to the team
+    And I open the team's activity
+    Then the newest change in the activity log is octocat's "members.add"
+
+  Scenario: The team page reads well for everyone, on a desktop and on a phone
+    Given the team has a token "axe-bot" for the project "agentic-axe"
+    When I open the team's tokens signed in as "octocat"
+    Then axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone

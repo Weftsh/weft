@@ -8,7 +8,7 @@ import { Button, buttonClass, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { AgentBridge } from "./agent-bridge.tsx";
-import { SERVERS_HREF } from "./links.ts";
+import { SERVERS_HREF, teamHref } from "./links.ts";
 import { asApiError } from "./use-operation.ts";
 
 export type Session =
@@ -63,11 +63,12 @@ function SignIn() {
 }
 
 /** The pages the header leads to; a project's page counts as Projects. */
-export type Page = "projects" | "servers";
+export type Page = "projects" | "servers" | "team";
 
 const PAGES: readonly { id: Page; label: string; href: string }[] = [
   { id: "projects", label: "Projects", href: "/" },
   { id: "servers", label: "Servers", href: SERVERS_HREF },
+  { id: "team", label: "Team", href: teamHref() },
 ];
 
 function Header({ login, signedIn, page }: { login?: string | undefined; signedIn: boolean; page: Page }) {
@@ -94,7 +95,8 @@ function Header({ login, signedIn, page }: { login?: string | undefined; signedI
         </nav>
         {signedIn ? (
           <div className="flex min-w-0 items-center gap-2">
-            {login ? <span className="truncate text-sm text-muted-foreground">{login}</span> : null}
+            {/* On a phone the header's links come first: who is signed in shows from the small breakpoint up. */}
+            {login ? <span className="hidden truncate text-sm text-muted-foreground sm:inline">{login}</span> : null}
             <SignOut />
           </div>
         ) : null}

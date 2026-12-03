@@ -318,6 +318,18 @@ reads `apps/web` (as the API keeps it), and `$W projects get mono` says `root  a
 root". `../etc` is refused in the API's words, with `../etc` drawn as code. Nothing scrolls sideways at 390 px.
 Last run 3 December 2026.
 
+Then the Team page (`/team/`), with a second browser. Members lists hubot ("you"). Add `monalisa`: "Added monalisa:
+they can sign in with GitHub, use the API and open previews.", and monalisa, signing in elsewhere, sees the team's
+projects; remove her, typing her login, and on reload she sees "You are not on a team yet". On Tokens, make
+`claude` for `shop` for 3 days: "Made claude (tok_…): it reaches previews of shop, for 3 more days.", and the token
+given to the real CLI as `WEFT_TOKEN` answers `weft whoami` as that agent and lists shop's variables, but `weft
+members list` is refused ("an agent token cannot do this") and so is `weft projects get mono` ("this token reaches
+shop only"). After a reload the row says "Reaches previews of shop, for 3 more days · hubot's" and the token is
+gone from the page; revoke it, typing its id, and `weft whoami` with it is refused. Activity lists those four
+changes newest first, each as the operation and the path it named. At 390 px the header's login crowded its new
+Team link; it now shows from the small breakpoint up. Nothing scrolls sideways at 320 or 390 px. Last run 3
+December 2026.
+
 ## Not run here, and why
 
 The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against
