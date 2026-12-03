@@ -193,6 +193,14 @@ routers check it on every request. For a reviewer without GitHub, `weft access a
 `weft share shop --branch feature/login --days 3` prints a link to that preview that stops working when it runs
 out; denying `share-links` stops every link at once (decision 0020).
 
+Each project has a firewall at the router (decision 0056): `weft firewall block shop 203.0.113.0/24` refuses a
+range, `weft firewall allow shop 198.51.100.0/24` lets in that range alone (a block inside it still wins), `weft
+firewall limit shop 100 --per 60` holds each address to 100 requests a minute (`off` to stop), `weft firewall
+remove shop <range>` takes a rule away and `weft firewall show shop` shows them. Refused addresses get 403, those
+over the limit 429 with `Retry-After`, before sign-in, routes or a wake. The visitor is the connection's address;
+a router behind a proxy names it with `WEFT_TRUSTED_PROXIES=10.0.0.0/8` (ranges, comma-separated) to read the
+proxy's `X-Forwarded-For`. The server's own crons pass with a key the agent keeps beside the builds.
+
 What every process prints is in one stream, with variables' values redacted (decision 0008), builds included as
 they run: `cargo run -p weft-cli -- logs hello --follow`, or the `get_logs` MCP tool. Each build's output is also
 kept with its deployment, the newest 2,000 lines of each of a project's 50 newest builds (decision 0053):

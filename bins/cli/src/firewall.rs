@@ -68,8 +68,8 @@ pub(crate) fn shown(view: &FirewallView, said: Option<&str>) -> String {
         lines.push("  Every other address is refused.".to_owned());
     }
     lines.push(match view.rate_limit {
-        Some(limit) => format!("Each address may send {}.", per_window(limit)),
-        None => "No rate limit.".to_owned(),
+        Some(limit) => format!("  Each address may send {}.", per_window(limit)),
+        None => "  No rate limit.".to_owned(),
     });
     lines.join("\n")
 }
@@ -87,14 +87,14 @@ mod tests {
         let mut view = FirewallView { project: "shop".to_owned(), rules: Vec::new(), rate_limit: None };
         assert_eq!(
             shown(&view, None),
-            "shop's firewall:\n  No rules: every address is let in.\nNo rate limit."
+            "shop's firewall:\n  No rules: every address is let in.\n  No rate limit."
         );
         view.rules = vec![rule("block", "203.0.113.7"), rule("allow", "198.51.100.0/24")];
         view.rate_limit = Some(RateLimitView { requests: 1, per_seconds: 1 });
         assert_eq!(
             shown(&view, None),
-            "shop's firewall:\n  block  203.0.113.7\n  allow  198.51.100.0/24\n  Every other address is refused.\n\
-             Each address may send 1 request in 1 second."
+            "shop's firewall:\n  block  203.0.113.7\n  allow  198.51.100.0/24\n  \
+             Every other address is refused.\n  Each address may send 1 request in 1 second."
         );
     }
 }

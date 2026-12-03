@@ -4,15 +4,18 @@
 //! each cron whose time came round, through the router beside it: a GET to the cron's path on the
 //! production host, as `vercel-cron/1.0`, with `Authorization: Bearer <CRON_SECRET>` when the revision has
 //! that variable. The watermark (the last minute covered) is written to `<data>/crons.json` before any call
-//! is made, so a restart never calls a minute twice.
+//! is made, so a restart never calls a minute twice. Each call carries the server's own key
+//! (`<data>/local-key`, made here the first time), which lets it past the project's firewall (decision 0056).
 
 use std::collections::BTreeSet;
+use std::io::{Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use weft_application::{DueCron, Production, due_crons, minute_of, window};
-use weft_contracts::{RouteEnvironment, RoutingTable};
+use weft_contracts::{LOCAL_KEY_FILE, LOCAL_KEY_HEADER, RouteEnvironment, RoutingTable};
 use weft_domain::{DeploySpec, Timestamp};
 
 const WATERMARK: &str = "crons.json";
@@ -81,6 +84,11 @@ impl Crons {
         if let Some(secret) = secret {
             request = request.header("authorization", format!("Bearer {secret}"));
         }
+        // Without it, a project that lets in only the addresses it names would refuse its own crons.
+        match self.local_key() {
+            Ok(key) => request = request.header(LOCAL_KEY_HEADER, key),
+            Err(error) => eprintln!("cannot read or make {LOCAL_KEY_FILE}: {error}"),
+        }
         match request.call() {
             Ok(response) => format!(
                 "GET {} answered {} in {} ms",
@@ -90,6 +98,28 @@ impl Crons {
             ),
             Err(error) => format!("GET {} failed: {error}", due.path),
         }
+    }
+
+    /// The key this server's own requests carry: read from the data directory, or made there the first time,
+    /// readable by the agent's user alone (the router runs as it too), and put in place whole or not at all.
+    fn local_key(&self) -> std::io::Result<String> {
+        let path = self.data_dir.join(LOCAL_KEY_FILE);
+        match std::fs::read_to_string(&path) {
+            Ok(key) if !key.trim().is_empty() => return Ok(key.trim().to_owned()),
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        let mut random = [0u8; 32];
+        std::fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
+        let key: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+        let temp = self.data_dir.join(format!(".{LOCAL_KEY_FILE}.tmp"));
+        let mut file =
+            std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&temp)?;
+        file.write_all(key.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&temp, &path)?;
+        Ok(key)
     }
 
     /// Each project's production build, if it was built on this server, with the first host production
@@ -135,6 +165,25 @@ mod tests {
         let restarted = Crons::new(data.path().to_path_buf(), "http://127.0.0.1:1");
         assert_eq!(restarted.window(at_minute(100)), None);
         assert_eq!(restarted.window(at_minute(103)), Some((100, 103)));
+    }
+
+    #[test]
+    fn makes_the_servers_own_key_once_readable_by_its_user_alone() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let data = TempDir::new("agent-crons");
+        let crons = Crons::new(data.path().to_path_buf(), "http://127.0.0.1:1");
+        let key = crons.local_key().unwrap();
+        assert_eq!(key.len(), 64);
+        assert!(key.bytes().all(|b| b.is_ascii_hexdigit()), "{key}");
+        let mode = std::fs::metadata(data.path().join(LOCAL_KEY_FILE)).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        let again = Crons::new(data.path().to_path_buf(), "http://127.0.0.1:1");
+        assert_eq!(again.local_key().unwrap(), key, "kept, so the router and a restarted agent agree");
+        assert_ne!(
+            Crons::new(TempDir::new("agent-crons").path().to_path_buf(), "x").local_key().unwrap(),
+            key
+        );
     }
 
     #[test]

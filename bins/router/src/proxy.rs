@@ -2,7 +2,7 @@
 //! visitor and the app agree to switch to another protocol (a WebSocket), joined end to end for as long as both
 //! keep it open.
 
-use std::net::SocketAddr;
+use std::net::IpAddr;
 
 use axum::body::Body;
 use axum::extract::Request;
@@ -43,7 +43,7 @@ pub(crate) async fn forward<H: Send + 'static>(
     upstream: &str,
     path_and_query: &str,
     (host, secure): (&str, bool),
-    visitor: Option<SocketAddr>,
+    visitor: Option<IpAddr>,
     request: Request,
     held: H,
 ) -> Response {
@@ -67,7 +67,8 @@ pub(crate) async fn forward<H: Send + 'static>(
     let forwarded = [
         ("x-forwarded-host", Some(host.to_owned())),
         ("x-forwarded-proto", Some(if secure { "https" } else { "http" }.to_owned())),
-        ("x-forwarded-for", visitor.map(|address| address.ip().to_string())),
+        // Only the address the router decided on: whatever the visitor wrote here is replaced (decision 0056).
+        ("x-forwarded-for", visitor.map(|address| address.to_string())),
     ];
     for (name, value) in forwarded {
         if let Some(value) = value.and_then(|v| HeaderValue::from_str(&v).ok()) {

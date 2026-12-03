@@ -58,7 +58,7 @@ pub(crate) async fn call(target: &Target<'_>, function: &str, request: &mut Requ
     *asked.uri_mut() = request.uri().clone();
     *asked.headers_mut() = request.headers().clone();
     asked.headers_mut().insert(FUNCTION_HEADER, name);
-    if let Some(visitor) = request.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>() {
+    if let Some(visitor) = request.extensions().get::<crate::firewall::Visitor>() {
         asked.extensions_mut().insert(*visitor);
     }
     let uri = request.uri().clone();

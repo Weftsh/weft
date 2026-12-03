@@ -1,0 +1,133 @@
+//! Each project's firewall at the edge (decision 0056): whose request it is, and whether the project lets them
+//! in, decided before anything but the authority's challenges looks at the request.
+
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+use std::ops::Deref;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::{ConnectInfo, Request};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::Response;
+use serde::Deserialize;
+use weft_contracts::{LOCAL_KEY_FILE, LOCAL_KEY_HEADER, RoutingTable};
+use weft_domain::{Firewall, IpNet, canonical, client_address};
+
+use crate::proxy::plain as text;
+use crate::state::RouterState;
+
+/// Whose request it is: the connection's address, or the one a proxy the server trusts forwarded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Visitor(pub(crate) IpAddr);
+
+/// Notes whose request it is, from its connection and, when that is a proxy in `trusted`, from the proxy's
+/// `X-Forwarded-For`. A request with no connection (a test's) has no visitor.
+pub(crate) fn note_visitor(request: &mut Request, trusted: &[IpNet]) {
+    let Some(peer) = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip()) else {
+        return;
+    };
+    let forwarded: Vec<&str> =
+        request.headers().get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok()).collect();
+    let visitor = client_address(peer, &forwarded, trusted);
+    request.extensions_mut().insert(Visitor(visitor));
+}
+
+/// A project's firewall as this router read it.
+#[derive(Debug)]
+pub(crate) enum Guard {
+    Enforced(Firewall),
+    /// A rule this router cannot read (a newer control plane's): it refuses everyone rather than guess.
+    Unreadable,
+}
+
+/// The routing table with each project's firewall read once, when the table is.
+#[derive(Debug, Default, Deserialize)]
+#[serde(from = "RoutingTable")]
+pub(crate) struct Loaded {
+    table: RoutingTable,
+    firewalls: HashMap<String, Arc<Guard>>,
+}
+
+impl From<RoutingTable> for Loaded {
+    fn from(table: RoutingTable) -> Self {
+        let firewalls = table
+            .firewalls
+            .iter()
+            .map(|wall| {
+                let guard = wall.firewall().map_or(Guard::Unreadable, Guard::Enforced);
+                (wall.project.clone(), Arc::new(guard))
+            })
+            .collect();
+        Self { table, firewalls }
+    }
+}
+
+impl Deref for Loaded {
+    type Target = RoutingTable;
+
+    fn deref(&self) -> &RoutingTable {
+        &self.table
+    }
+}
+
+impl Loaded {
+    pub(crate) fn guard(&self, project: &str) -> Option<Arc<Guard>> {
+        self.firewalls.get(project).cloned()
+    }
+}
+
+/// Takes this server's own key off the request, so no app ever sees it; then, if the project has a firewall,
+/// the answer when it refuses the visitor. The server's own requests (its crons) carry the key and pass.
+pub(crate) fn screen(
+    state: &RouterState,
+    project: &str,
+    guard: Option<&Guard>,
+    request: &mut Request,
+) -> Option<Response> {
+    let key = request.headers_mut().remove(LOCAL_KEY_HEADER);
+    let guard = guard?;
+    if key.is_some_and(|key| from_this_server(state, request, &key)) {
+        return None;
+    }
+    let Guard::Enforced(firewall) = guard else { return Some(refused()) };
+    // A request whose address is unknown is nobody's this firewall could let in.
+    let Some(Visitor(visitor)) = request.extensions().get::<Visitor>().copied() else {
+        return Some(refused());
+    };
+    if !firewall.admits(visitor) {
+        return Some(refused());
+    }
+    let limit = firewall.rate_limit.as_ref()?;
+    state.limiter.take(project, visitor, limit, state.clock.now()).err().map(too_many)
+}
+
+/// Whether a request with `key` came from this server with the key the agent keeps in the data directory.
+fn from_this_server(state: &RouterState, request: &Request, key: &HeaderValue) -> bool {
+    let local = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .is_some_and(|info| canonical(info.0.ip()).is_loopback());
+    local
+        && std::fs::read(state.data_dir().join(LOCAL_KEY_FILE)).is_ok_and(|ours| {
+            let ours = ours.trim_ascii();
+            !ours.is_empty() && same(ours, key.as_bytes())
+        })
+}
+
+/// Compares in time that depends only on the length, so the key cannot be guessed byte by byte.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |diff, (x, y)| diff | (x ^ y)) == 0
+}
+
+fn refused() -> Response {
+    text(StatusCode::FORBIDDEN, "This site does not take requests from your address.")
+}
+
+fn too_many(wait: Duration) -> Response {
+    let seconds = (wait.as_secs() + u64::from(wait.subsec_nanos() > 0)).max(1);
+    let mut response =
+        text(StatusCode::TOO_MANY_REQUESTS, "Too many requests from your address: try again in a moment.");
+    response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+    response
+}

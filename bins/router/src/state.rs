@@ -9,12 +9,13 @@ use std::time::{Duration, SystemTime};
 
 use serde::de::DeserializeOwned;
 use weft_adapter_crypto::RandomTokens;
-use weft_contracts::{HostRoute, PreviewSignIn, RoutingTable, Upstreams};
+use weft_contracts::{HostRoute, PreviewSignIn, Upstreams};
 use weft_domain::Timestamp;
 use weft_domain::{AccessPolicy, DeploySpec, Grantee, OutputRoutes, RouteTable, TokenScope};
 use weft_ports::{Clock, ImageFetcher, ImageOptimizer, Tokens};
 
 use crate::files::Site;
+use crate::firewall::{Guard, Loaded};
 use crate::lifecycle::{AgentLink, Lifecycle};
 use crate::load::{InFlight, Matched};
 use crate::proxy::{AppClient, client};
@@ -65,7 +66,7 @@ impl<T: DeserializeOwned> Watched<T> {
 
 pub struct RouterState {
     data_dir: PathBuf,
-    routes: Mutex<Watched<RoutingTable>>,
+    routes: Mutex<Watched<Loaded>>,
     upstreams: Mutex<Watched<Upstreams>>,
     compiled: Mutex<HashMap<String, Arc<Compiled>>>,
     pub(crate) client: AppClient,
@@ -87,6 +88,10 @@ pub struct RouterState {
     /// Gzipped copies of the builds' text files, made as they are first sent.
     pub(crate) gzipped: crate::gzip::Gzipped,
     pub(crate) meter: Arc<crate::meter::Meter>,
+    /// The proxies in front of this router whose `X-Forwarded-For` names the visitor (decision 0056).
+    pub(crate) trusted_proxies: Vec<weft_domain::IpNet>,
+    /// Each address's count under its project's rate limit.
+    pub(crate) limiter: crate::limiter::Limiter,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -116,7 +121,17 @@ impl RouterState {
             load: Arc::default(),
             gzipped: crate::gzip::Gzipped::default(),
             meter: Arc::default(),
+            trusted_proxies: Vec::new(),
+            limiter: crate::limiter::Limiter::default(),
         }
+    }
+
+    /// Reads the visitor's address from the `X-Forwarded-For` of a proxy in `proxies` (`WEFT_TRUSTED_PROXIES`),
+    /// and from the connection alone otherwise.
+    #[must_use]
+    pub fn with_trusted_proxies(mut self, proxies: Vec<weft_domain::IpNet>) -> Self {
+        self.trusted_proxies = proxies;
+        self
     }
 
     /// Fetches the remote images deployments allow with `fetcher` (decision 0026); without one, a request
@@ -270,14 +285,16 @@ impl RouterState {
         )
     }
 
-    /// The route for `host` from the newest routes.json, with the request counted as matched to its app until
-    /// it is sent on (decision 0035): read under the table's lock, so a load report sees one or the other.
-    pub(crate) fn match_route(&self, host: &str) -> Option<(HostRoute, Matched)> {
+    /// The route for `host` from the newest routes.json, with its project's firewall if it has one, and the
+    /// request counted as matched to its app until it is sent on (decision 0035): read under the table's lock,
+    /// so a load report sees one or the other.
+    pub(crate) fn match_route(&self, host: &str) -> Option<(HostRoute, Matched, Option<Arc<Guard>>)> {
         let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
         let table = routes.current(&self.data_dir.join("routes.json"));
         let route = table.routes.iter().find(|r| r.host.eq_ignore_ascii_case(host)).cloned()?;
+        let guard = table.guard(&route.project);
         let matched = self.load.matching(&Upstreams::key(&route.project, &route.revision));
-        Some((route, matched))
+        Some((route, matched, guard))
     }
 
     /// The healthy replica of the app serving `route` with the fewest requests in flight, from the newest

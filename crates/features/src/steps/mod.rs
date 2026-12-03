@@ -16,6 +16,7 @@ mod crons;
 mod deployments;
 mod domains;
 mod env;
+mod firewall;
 mod frameworks;
 mod freeze;
 pub(crate) mod github_app;

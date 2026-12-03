@@ -76,4 +76,4 @@ pub use share::{CreateShareLink, LONGEST_SHARE_DAYS, SHARE_COOKIE, SHARE_PATH, S
 pub use storage::{AgentBucket, AgentStorage, ConnectStorage, StoragePolicy, StorageStatus, StorageView};
 pub use tokens::{CreateToken, TokenCreated, TokenRevoked, TokenView};
 pub use uptime::{CheckView, OutageView, UptimeView};
-pub use wake::{AGENT_SOCKET, AgentAnswer, AgentCommand};
+pub use wake::{AGENT_SOCKET, AgentAnswer, AgentCommand, LOCAL_KEY_FILE, LOCAL_KEY_HEADER};

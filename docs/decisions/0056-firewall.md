@@ -37,8 +37,12 @@ how? The router may sit behind a proxy (Cloudflare's, a load balancer), so whose
 - **The server's own requests pass**: the agent's crons go through the router (decision 0021) carrying a key
   the agent writes beside the builds, where no app can read it, and the router lets a request from the server
   itself with that key past the firewall, then takes the key off before the app sees the request. A project
-  that lets in its office alone still has its crons run. A request whose connection's address the router does
-  not know (none in production) is refused by any project with rules.
+  that lets in its office alone still has its crons run. The key is 32 random bytes, made by the agent the first
+  time a cron runs and readable by its user alone (the router runs as the same user), and it counts only from a
+  loopback connection: leaked, it opens nothing from elsewhere. A request whose connection's address the router
+  does not know (none in production) is refused by any project with rules.
+- **A rule a router cannot read refuses everyone** for that project, rather than guess: an older router handed
+  a newer control plane's rule would otherwise let in the address the rule was there to stop.
 - **Set with five operations** in the contract (`firewall.get`, `firewall.block`, `firewall.allow`,
   `firewall.remove`, `firewall.limit`), so the CLI (`weft firewall ...`), MCP and the dashboard's Access tab all
   have them. Changing the firewall is guarded as production is (`Guard::Production`): it decides who reaches it.

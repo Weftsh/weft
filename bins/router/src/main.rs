@@ -22,7 +22,8 @@ async fn main() -> anyhow::Result<()> {
     let mut state = RouterState::new(&config.data_dir)
         .with_scheme(&config.scheme)
         .with_agent(agent)
-        .with_fetcher(fetcher);
+        .with_fetcher(fetcher)
+        .with_trusted_proxies(config.trusted_proxies.clone());
     // HTTPS with certificates issued here (decision 0018): the authority's challenges come in on the plain
     // listener, so it must be reachable on port 80.
     let certificates = config

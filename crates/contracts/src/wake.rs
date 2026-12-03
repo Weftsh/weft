@@ -9,6 +9,12 @@ use serde::{Deserialize, Serialize};
 /// The agent's socket, in its data directory.
 pub const AGENT_SOCKET: &str = "agent.sock";
 
+/// The key the agent's own requests to the router carry (its crons), kept in the data directory where no app
+/// can read it (decision 0056): the router lets a request from this server with it past a project's firewall.
+pub const LOCAL_KEY_FILE: &str = "local-key";
+/// The header that key goes in; the router takes it off before an app sees the request.
+pub const LOCAL_KEY_HEADER: &str = "x-weft-local-key";
+
 /// From the router. `app` is `<project>/<revision>`, as in `upstreams.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]

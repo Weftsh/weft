@@ -2,17 +2,17 @@
 //! then a file, or the app that serves the build. A build that left `.vercel/output` is routed by its own
 //! `config.json` instead (`output`).
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::extract::{ConnectInfo, Request, State};
+use axum::extract::{Request, State};
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use weft_contracts::{HostRoute, Upstreams};
 use weft_domain::{RouteOutcome, RouteRequest};
 
 use crate::files::{self, Site};
+use crate::firewall::{self, Visitor};
 use crate::https::Secure;
 use crate::images;
 use crate::lifecycle::{Admission, CheckAdmission};
@@ -24,7 +24,7 @@ use crate::proxy::{self, plain as text};
 use crate::state::{Compiled, RouterState};
 use crate::waking;
 
-pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Request) -> Response {
+pub(crate) async fn handle(State(state): State<Arc<RouterState>>, mut request: Request) -> Response {
     let host = request
         .headers()
         .get(header::HOST)
@@ -34,11 +34,16 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
     if let Some(answered) = tls_first(&state, &request, &host) {
         return answered;
     }
-    let Some((route, matched)) = state.match_route(&host) else {
+    firewall::note_visitor(&mut request, &state.trusted_proxies);
+    let Some((route, matched, guard)) = state.match_route(&host) else {
         return text(StatusCode::NOT_FOUND, &format!("No app is deployed at {host}."));
     };
     let app = Upstreams::key(&route.project, &route.revision);
-    let mut response = for_route(&state, &host, route, matched, request).await;
+    // The project's firewall first (decision 0056): before sign-in, the build's routes or a wake.
+    let mut response = match firewall::screen(&state, &route.project, guard.as_deref(), &mut request) {
+        Some(refused) => refused,
+        None => for_route(&state, &host, route, matched, request).await,
+    };
     response.extensions_mut().insert(ForApp(app));
     response
 }
@@ -221,7 +226,7 @@ impl Target<'_> {
             starting.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("2"));
             return starting;
         };
-        let visitor = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0);
+        let visitor = request.extensions().get::<Visitor>().map(|visitor| visitor.0);
         let path_and_query = query.map_or_else(|| path.to_owned(), |query| format!("{path}?{query}"));
         proxy::forward(
             &self.state.client,
@@ -339,3 +344,7 @@ mod gzip_tests;
 #[cfg(test)]
 #[path = "serve_socket_tests.rs"]
 mod socket_tests;
+
+#[cfg(test)]
+#[path = "serve_firewall_tests.rs"]
+mod firewall_tests;

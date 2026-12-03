@@ -90,7 +90,9 @@ async fn connect_a_server(world: &mut Weft, authority: Option<Arc<weft_adapter_f
         world.https = Some(https.local_addr().unwrap());
         tokio::spawn(weft_router::https::serve(https, Arc::clone(&router_state), certificates));
     }
-    let router = weft_router::router(Arc::clone(&router_state));
+    // With each connection's address, as on a server: a project's firewall reads it (decision 0056).
+    let router = weft_router::router(Arc::clone(&router_state))
+        .into_make_service_with_connect_info::<std::net::SocketAddr>();
     tokio::spawn(async move { axum::serve(listener, router).await });
     let config = Config {
         control_plane: world.api.clone().expect("the control plane is not running"),
@@ -221,7 +223,7 @@ pub(crate) async fn ask(
     host_and_path: &str,
     headers: &[(&str, &str)],
 ) -> (u16, String) {
-    let (status, _, body) = answer_from(state, host_and_path, headers).await;
+    let (status, _, body) = answer_from(state, None, host_and_path, headers).await;
     (status, body)
 }
 
@@ -231,11 +233,24 @@ pub(crate) async fn answer(
     host_and_path: &str,
     headers: &[(&str, &str)],
 ) -> (u16, axum::http::HeaderMap, String) {
-    answer_from(world.router_state.clone().expect("no server is connected"), host_and_path, headers).await
+    answer_from(world.router_state.clone().expect("no server is connected"), None, host_and_path, headers)
+        .await
+}
+
+/// The same, from a visitor whose connection comes from `peer`.
+pub(crate) async fn answer_as(
+    world: &Weft,
+    peer: std::net::SocketAddr,
+    host_and_path: &str,
+    headers: &[(&str, &str)],
+) -> (u16, axum::http::HeaderMap, String) {
+    let state = world.router_state.clone().expect("no server is connected");
+    answer_from(state, Some(peer), host_and_path, headers).await
 }
 
 async fn answer_from(
     state: Arc<weft_router::RouterState>,
+    peer: Option<std::net::SocketAddr>,
     host_and_path: &str,
     headers: &[(&str, &str)],
 ) -> (u16, axum::http::HeaderMap, String) {
@@ -249,7 +264,10 @@ async fn answer_from(
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
-    let request = request.body(axum::body::Body::empty()).unwrap();
+    let mut request = request.body(axum::body::Body::empty()).unwrap();
+    if let Some(peer) = peer {
+        request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
+    }
     let response = app.oneshot(request).await.unwrap();
     let (status, headers) = (response.status().as_u16(), response.headers().clone());
     let body = response.into_body().collect().await.unwrap().to_bytes();

@@ -46,3 +46,12 @@ Feature: Cron jobs
     When it is 08:00 UTC on the server
     And the server runs its crons
     Then the app was not called at "/api/digest"
+
+  Scenario: A cron runs whatever the project's firewall lets in
+    Given I ran `weft firewall allow shop 198.51.100.0/24`
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When it is 08:00 UTC on the server
+    And the server runs its crons
+    Then the app was called at "/api/digest" once
+    And a visitor from 127.0.0.1 gets status 403 from "shop.weft.test/"
