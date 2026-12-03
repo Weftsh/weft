@@ -6,10 +6,10 @@
 // forms (connect, install, what a server takes) load after the list, which is what most visits are for, so the
 // page keeps to its JavaScript budget (decision 0042).
 
-import type { Server } from "@weft/sdk";
+import type { Cloud, Server } from "@weft/sdk";
 import { Card, Notice, Words } from "@weft/ui";
 import dynamic from "next/dynamic";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 
 import { Loading } from "./loading.tsx";
 import { ServerRow } from "./server-row.tsx";
@@ -19,8 +19,20 @@ import { useOperation, type Read } from "./use-operation.ts";
 const EVERY_MS = 5000;
 
 const ConnectServer = dynamic(() => import("./connect-server.tsx").then((m) => m.ConnectServer), { loading: Loading });
+const Clouds = dynamic(() => import("./clouds.tsx").then((m) => m.Clouds), { loading: Loading });
 
-function ServerList({ read }: { read: Read<readonly Server[]> }) {
+/** Which cloud account made each server, by id. */
+function madeIn(clouds: readonly Cloud[] | undefined): ReadonlyMap<string, string> {
+  return new Map((clouds ?? []).flatMap((cloud) => cloud.servers.map((id) => [id, cloud.provider] as const)));
+}
+
+interface ListProps {
+  read: Read<readonly Server[]>;
+  clouds: ReadonlyMap<string, string>;
+  onChanged: () => void;
+}
+
+function ServerList({ read, clouds, onChanged }: ListProps) {
   if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
   if (!read.data) {
     return (
@@ -41,7 +53,7 @@ function ServerList({ read }: { read: Read<readonly Server[]> }) {
   return (
     <ul aria-label="Servers" className="divide-y divide-border rounded-lg border border-border bg-card">
       {read.data.map((server) => (
-        <ServerRow key={server.id} server={server} onChanged={read.reload} />
+        <ServerRow key={server.id} server={server} cloud={clouds.get(server.id)} onChanged={onChanged} />
       ))}
     </ul>
   );
@@ -49,7 +61,13 @@ function ServerList({ read }: { read: Read<readonly Server[]> }) {
 
 function Servers() {
   const servers = useOperation("servers.list", {});
-  const { reload } = servers;
+  const clouds = useOperation("clouds.list", {});
+  const { reload: reloadServers } = servers;
+  const { reload: reloadClouds } = clouds;
+  const reload = useCallback(() => {
+    reloadServers();
+    reloadClouds();
+  }, [reloadServers, reloadClouds]);
   useEffect(() => {
     const timer = setInterval(reload, EVERY_MS);
     return () => clearInterval(timer);
@@ -62,10 +80,11 @@ function Servers() {
           Your apps run on servers you bring: any Linux box Weft can reach over SSH. They are your team&apos;s alone.
         </p>
       </div>
-      <ServerList read={servers} />
+      <ServerList read={servers} clouds={madeIn(clouds.data)} onChanged={reload} />
       <Card title="Connect a server">
         <ConnectServer onConnected={reload} />
       </Card>
+      <Clouds read={clouds} onChanged={reload} />
     </div>
   );
 }

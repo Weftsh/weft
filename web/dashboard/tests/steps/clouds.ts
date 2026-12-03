@@ -1,0 +1,141 @@
+// Steps for specs/features/dashboard/clouds.feature: a team's cloud accounts on the Servers page, against the
+// Hetzner stand-in (tools/e2e/cloud.mjs) the browser tests' control plane is pointed at. Each scenario starts with
+// none, so what one connects never leaks into the next.
+
+import { randomBytes } from "node:crypto";
+
+import { expect, type APIRequestContext } from "@playwright/test";
+import { createBdd } from "playwright-bdd";
+
+import { staysShutUntilTyped, startConfirming, typeAndConfirm } from "./confirm.ts";
+import { asOperator, test } from "./fixtures.ts";
+
+const { Given, When, Then } = createBdd(test);
+
+interface Cloud {
+  readonly provider: string;
+  readonly region: string;
+  readonly max_servers: number;
+  readonly servers: readonly string[];
+  readonly scaling: string;
+}
+
+// A token the stand-in takes, fresh each run; one that starts with `bad` it refuses.
+let token = "";
+let newServer = "";
+
+const clouds = async (request: APIRequestContext) => (await asOperator(request, "GET", "/v1/clouds")) as Cloud[];
+const hetzner = async (request: APIRequestContext) => (await clouds(request)).find((c) => c.provider === "hetzner");
+
+async function connectAs(request: APIRequestContext, region: string): Promise<void> {
+  token = randomBytes(16).toString("hex");
+  await asOperator(request, "POST", "/v1/clouds", { provider: "hetzner", region, max_servers: "2", token });
+}
+
+Given("the team has no cloud accounts", async ({ request }) => {
+  for (const cloud of await clouds(request)) {
+    for (const id of cloud.servers) await asOperator(request, "DELETE", `/v1/servers/${id}`);
+    await asOperator(request, "DELETE", `/v1/clouds/${cloud.provider}`);
+  }
+});
+
+Given("the team has a Hetzner account in {string}", async ({ request }, region: string) => {
+  await connectAs(request, region);
+});
+
+Given("the team has a Hetzner account in {string} with a server in it", async ({ request }, region: string) => {
+  await connectAs(request, region);
+  newServer = ((await asOperator(request, "POST", "/v1/clouds/hetzner/servers", {})) as { id: string }).id;
+});
+
+async function connect(page: import("@playwright/test").Page, region: string, max: number, secret: string) {
+  const form = page.getByRole("form", { name: "Connect a cloud account" });
+  await form.getByRole("radio", { name: "Hetzner" }).click();
+  await form.getByRole("textbox", { name: "Region" }).fill(region);
+  await form.getByRole("textbox", { name: "Most servers" }).fill(String(max));
+  await form.getByRole("textbox", { name: "API token" }).fill(secret);
+  await form.getByRole("button", { name: "Connect" }).click();
+  await expect(form.getByRole("status").or(form.getByRole("alert"))).toBeVisible();
+}
+
+When("I connect Hetzner in {string} with up to {int} servers", async ({ page }, region: string, max: number) => {
+  token = randomBytes(16).toString("hex");
+  await connect(page, region, max, token);
+});
+
+When("I connect Hetzner in {string} with a token the provider refuses", async ({ page }, region: string) => {
+  await connect(page, region, 2, `bad-${randomBytes(8).toString("hex")}`);
+});
+
+When("I set autoscaling in hetzner to {string}", async ({ page }, mode: string) => {
+  const account = page.getByRole("list", { name: "Cloud accounts" }).getByRole("listitem", { name: "hetzner" });
+  await account.getByRole("radiogroup", { name: "Autoscaling in hetzner" }).getByRole("radio", { name: mode }).click();
+});
+
+When("I make a server in hetzner", async ({ page, request }) => {
+  await page.getByRole("button", { name: "Make a server in hetzner" }).click();
+  await expect(page.getByText("It installs Weft as it first boots")).toBeVisible();
+  newServer = (await hetzner(request))?.servers[0] ?? "";
+});
+
+When("I start destroying the new server", async ({ page }) => {
+  await startConfirming(page, "Destroy", newServer);
+});
+
+When("I type the new server's id and destroy it", async ({ page }) => {
+  await typeAndConfirm(page, "Destroy", newServer);
+});
+
+When("I try to disconnect hetzner", async ({ page }) => {
+  await startConfirming(page, "Disconnect", "hetzner");
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByLabel("Type hetzner to confirm").fill("hetzner");
+  await dialog.getByRole("button", { name: "Disconnect hetzner" }).click();
+});
+
+Then("destroying stays shut until the new server's id is typed", async ({ page }) => {
+  await staysShutUntilTyped(page, "Destroy", newServer);
+});
+
+Then("the dialog says {string}", async ({ page }, words: string) => {
+  await expect(page.getByRole("alertdialog")).toContainText(words);
+});
+
+Then("the dialog shows {string} as code, as the API wrote it between backticks", async ({ page }, text: string) => {
+  const refusal = page.getByRole("alertdialog").getByRole("alert");
+  await expect(refusal.locator("code", { hasText: text })).toBeVisible();
+  await expect(refusal).not.toContainText("`");
+});
+
+Then("the API lists hetzner in {string} with up to {int} servers", async ({ request }, region: string, max: number) => {
+  const account = await hetzner(request);
+  expect(account?.region).toBe(region);
+  expect(account?.max_servers).toBe(max);
+});
+
+Then("the API lists no cloud accounts", async ({ request }) => {
+  expect(await clouds(request)).toHaveLength(0);
+});
+
+Then("the API says autoscaling in hetzner is {string}", async ({ request }, mode: string) => {
+  await expect.poll(async () => (await hetzner(request))?.scaling).toBe(mode);
+});
+
+Then("the API lists no servers in hetzner", async ({ request }) => {
+  expect((await hetzner(request))?.servers).toEqual([]);
+});
+
+Then("the new server is listed as {string}, made in hetzner", async ({ page }, status: string) => {
+  const row = page.getByRole("list", { name: "Servers" }).getByRole("listitem", { name: newServer });
+  await expect(row).toContainText(status);
+  await expect(row).toContainText("Made in");
+});
+
+Then("the page does not show the cloud's token", async ({ page }) => {
+  await expect(page.getByText(token)).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "API token" })).toHaveValue("");
+});
+
+Then("the token field is marked secret for a browser agent", async ({ page }) => {
+  await expect(page.getByRole("textbox", { name: "API token" })).toHaveAttribute("data-agent-secret", /.*/);
+});

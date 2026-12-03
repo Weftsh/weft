@@ -331,6 +331,21 @@ changes newest first, each as the operation and the path it named. At 390 px the
 Team link; it now shows from the small breakpoint up. Nothing scrolls sideways at 320 or 390 px. Last run 3
 December 2026.
 
+Then cloud accounts, on the Servers page, with the Hetzner stand-in of flow 19 on :4702. Connect Hetzner in `fsn1`,
+at most 2 servers, with the token `bad-token`: the form says the provider refused it, in Hetzner's words, and
+nothing is connected. With the token from `$E/hcloud-token`: "Connected hetzner in fsn1: Weft may run up to 2 servers
+there. Make one with its Make a server button, or with `weft servers create hetzner`.", the row reads "Hetzner fsn1",
+"0 of at most 2 servers running", and neither the page nor `$W clouds list` shows the token (its field is marked
+secret for browser agents). Choose Dry run under Autoscaling: "Autoscaling in hetzner is a dry run: the Team page's Activity says what it would
+do, and nothing is done.", and `$W clouds
+list` says `dry-run`. Make a server: a row `srv_…` appears in the list above, "provisioning", "Made in hetzner fsn1",
+and the stand-in's log shows the create. Disconnect is refused in the API's words, "hetzner still runs servers Weft
+made: destroy them first with `weft servers destroy <id>`", the command drawn as code (the first run showed its
+backticks; `Confirm` reads its error through `Words` now). Destroy the server, typing its id: the row goes and the
+stand-in deletes it; then Disconnect, typing `hetzner`: "No cloud accounts yet". `$W activity` credits hubot with the
+connect, the scaling, the create, the destroy and the disconnect. Nothing scrolls sideways at 390 px. Last run 3
+December 2026.
+
 ### 19. A cloud account, through a Hetzner stand-in
 
 `tools/e2e/up.sh` starts `tools/e2e/cloud.mjs` on :4702, which answers the three calls Weft makes to Hetzner's API

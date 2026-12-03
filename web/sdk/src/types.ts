@@ -170,6 +170,24 @@ export interface TokenMade extends Token {
   readonly token: string;
 }
 
+/** `CloudView`: a connected cloud account, never its token. `scaling` is `on`, `dry-run` or `off`. */
+export interface Cloud {
+  readonly provider: string;
+  readonly region: string;
+  readonly max_servers: number;
+  readonly servers: readonly string[];
+  readonly scaling: string;
+}
+
+/** `CloudServerCreated`: a server made in a connected account; it installs Weft as it first boots. */
+export interface CloudServerMade {
+  readonly id: string;
+  readonly provider: string;
+  readonly region: string;
+  readonly machine: string;
+  readonly ipv4?: string;
+}
+
 interface Known {
   "projects.list": readonly Project[];
   "projects.get": Project;
@@ -193,6 +211,12 @@ interface Known {
   "tokens.list": readonly Token[];
   "tokens.create": TokenMade;
   "tokens.revoke": { readonly id: string; readonly revoked: boolean };
+  "clouds.list": readonly Cloud[];
+  "clouds.connect": Cloud;
+  "clouds.scaling": Cloud;
+  "clouds.disconnect": { readonly provider: string };
+  "servers.create": CloudServerMade;
+  "servers.destroy": { readonly id: string; readonly provider: string };
   "activity.list": readonly Activity[];
   "servers.list": readonly Server[];
   "servers.connect": ServerConnected;

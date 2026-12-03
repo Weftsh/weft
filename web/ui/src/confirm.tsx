@@ -21,6 +21,7 @@ import { useState } from "react";
 import { buttonClass } from "./button.tsx";
 import { cx } from "./cx.ts";
 import { inputClass } from "./field.tsx";
+import { Words } from "./words.tsx";
 
 export interface ConfirmProps {
   /** The trigger's text, and its accessible name with `subject`: "Remove" → "Remove API_URL". */
@@ -67,7 +68,8 @@ export function Confirm({ verb, subject, title, consequence, action }: ConfirmPr
             <div className="grid gap-3">
               {state.error ? (
                 <p role="alert" className="text-sm text-danger">
-                  {state.error instanceof Error ? state.error.message : String(state.error)}
+                  {/* The API's words, its commands drawn as code, as every Notice draws them. */}
+                  <Words text={state.error instanceof Error ? state.error.message : String(state.error)} />
                 </p>
               ) : null}
               <div className="flex flex-wrap justify-end gap-2">

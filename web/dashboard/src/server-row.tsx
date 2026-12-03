@@ -1,7 +1,8 @@
 "use client";
 
 // One server on the servers page: its state in words, where it is reached, its agent, the memory its apps set
-// aside, the apps themselves, and what it takes. A server not installed yet shows how to install it instead.
+// aside, the apps themselves, and what it takes. A server not installed yet shows how to install it instead; one
+// Weft made in a cloud account says which, and can be destroyed.
 
 import type { Server, ServerInstalled } from "@weft/sdk";
 import { Badge, type Tone } from "@weft/ui";
@@ -16,6 +17,7 @@ import { ago, at } from "./when.ts";
 const InstallServer = dynamic(() => import("./install-server.tsx").then((m) => m.InstallServer), { loading: Loading });
 const Installed = dynamic(() => import("./install-server.tsx").then((m) => m.Installed), { loading: Loading });
 const Takes = dynamic(() => import("./server-takes.tsx").then((m) => m.Takes), { loading: Loading });
+const DestroyServer = dynamic(() => import("./destroy-server.tsx").then((m) => m.DestroyServer), { loading: Loading });
 
 const TONES: Record<string, Tone> = { online: "good", offline: "bad", provisioning: "busy", draining: "busy" };
 
@@ -56,7 +58,7 @@ function Detail({ term, children }: { term: string; children: ReactNode }) {
   );
 }
 
-export function ServerRow({ server, onChanged }: { server: Server; onChanged: () => void }) {
+export function ServerRow({ server, cloud, onChanged }: { server: Server; cloud?: string | undefined; onChanged: () => void }) {
   const [installed, setInstalled] = useState<ServerInstalled>();
   const room = memory(server);
   return (
@@ -71,7 +73,8 @@ export function ServerRow({ server, onChanged }: { server: Server; onChanged: ()
         </span>
       </div>
       <dl className="grid gap-1 text-sm">
-        {server.host ? <Detail term="Reached at">{server.host}</Detail> : null}
+        {server.host && !cloud ? <Detail term="Reached at">{server.host}</Detail> : null}
+        {cloud ? <Detail term="Made in">{server.host ?? cloud}</Detail> : null}
         {server.agent_version !== "-" ? <Detail term="Agent">{server.agent_version}</Detail> : null}
         {room ? <Detail term="Memory">{room}</Detail> : null}
         {server.status !== "not installed" ? (
@@ -92,6 +95,7 @@ export function ServerRow({ server, onChanged }: { server: Server; onChanged: ()
         />
       ) : null}
       {server.labels?.length ? <Takes server={server} onSaved={onChanged} /> : null}
+      {cloud ? <DestroyServer id={server.id} cloud={cloud} onDestroyed={onChanged} /> : null}
     </li>
   );
 }

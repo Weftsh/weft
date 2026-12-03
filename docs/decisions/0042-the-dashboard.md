@@ -87,11 +87,15 @@ and what makes it safe and easy for an agent in a browser to drive?
   so nothing on it reaches another team.
 - **A secret Weft makes is shown once** (a bypass token, a share link): in a `Command` with a Copy button, in
   the CLI's words, and never again; after a reload the page lists only what `bypass.list` lists, ids and scopes.
+- **A team's cloud accounts are on its Servers page**, under the servers they make: connect one (its API token in
+  a field marked secret, never shown again), set the autoscaler to on, a dry run or off (saved as it is chosen),
+  make a server in it, and destroy a server or disconnect the account after typing its name. Servers made there are
+  listed with the rest, marked with the account they were made in.
 
 ## Consequences
 
 - The dashboard's gate builds the control plane, so it runs when the dashboard, `web/ui`, `web/sdk`, its
-  scenarios, the contract, the control plane's HTTP layer or the GitHub stand-in changes, and not otherwise
+  scenarios, the contract, the control plane's HTTP layer or the GitHub or Hetzner stand-in changes, and not otherwise
   (`xtask/src/affected.rs`). The rest of the control plane is the Rust gates' to check.
 - A self-hosted control plane ships the dashboard's files beside its binary (the release's `dashboard/`
   folder) and points `WEFT_DASHBOARD_DIR` at them.

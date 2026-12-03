@@ -1,0 +1,57 @@
+@browser
+Feature: The dashboard: a team's cloud accounts
+  A team that would rather Weft made its servers connects its own DigitalOcean, Hetzner or Vultr account, with a
+  limit on how many Weft may run there, as `weft clouds connect` does. On the Servers page a member connects one,
+  sets how the autoscaler treats it (on, a dry run that only says what it would do, or off), makes a server in it,
+  destroys one after typing its id, and disconnects it once Weft runs nothing there. The browser tests' control
+  plane reaches a stand-in for Hetzner's API (tools/e2e/cloud.mjs).
+
+  Background:
+    Given octocat is a member of the team
+    And the team has no cloud accounts
+
+  Scenario: A member connects a Hetzner account, and the API has it, never its token
+    When I open the servers signed in as "octocat"
+    And I connect Hetzner in "fsn1" with up to 2 servers
+    Then I see "Connected hetzner in fsn1: Weft may run up to 2 servers there."
+    And the API lists hetzner in "fsn1" with up to 2 servers
+    And the page does not show the cloud's token
+    And the token field is marked secret for a browser agent
+
+  Scenario: A token the provider refuses is refused, in the provider's words
+    When I open the servers signed in as "octocat"
+    And I connect Hetzner in "fsn1" with a token the provider refuses
+    Then I see "the provider refused the token: unable to authenticate"
+    And the API lists no cloud accounts
+
+  Scenario: A member sets the autoscaler to a dry run
+    Given the team has a Hetzner account in "nbg1"
+    When I open the servers signed in as "octocat"
+    And I set autoscaling in hetzner to "Dry run"
+    Then I see "Autoscaling in hetzner is a dry run"
+    And the API says autoscaling in hetzner is "dry-run"
+
+  Scenario: A member makes a server in the account, and destroys it after typing its id
+    Given the team has a Hetzner account in "nbg1"
+    When I open the servers signed in as "octocat"
+    And I make a server in hetzner
+    Then I see "It installs Weft as it first boots"
+    And the new server is listed as "provisioning", made in hetzner
+    When I start destroying the new server
+    Then destroying stays shut until the new server's id is typed
+    When I type the new server's id and destroy it
+    Then the API lists no servers in hetzner
+
+  Scenario: An account still running servers is not disconnected, and says why
+    Given the team has a Hetzner account in "nbg1" with a server in it
+    When I open the servers signed in as "octocat"
+    And I try to disconnect hetzner
+    Then the dialog says "hetzner still runs servers Weft made: destroy them first"
+    And the dialog shows "weft servers destroy <id>" as code, as the API wrote it between backticks
+    And the API lists hetzner in "nbg1" with up to 2 servers
+
+  Scenario: The servers page with a cloud account reads well for everyone, on a desktop and on a phone
+    Given the team has a Hetzner account in "nbg1" with a server in it
+    When I open the servers signed in as "octocat"
+    Then axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone

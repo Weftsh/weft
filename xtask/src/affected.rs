@@ -25,8 +25,9 @@ const WEB_SHARED: [&str; 6] = [
 const SITE_INPUTS: [&str; 1] = ["web/site/"];
 /// Inputs of the dashboard's gate (decision 0042) beyond what every web package shares: its packages and
 /// scenarios, and what its browser features run against (the control plane's HTTP layer, where sessions and the
-/// dashboard's files are served; the contract; the GitHub stand-in they sign in through).
-const DASHBOARD_INPUTS: [&str; 7] = [
+/// dashboard's files are served; the contract; the GitHub stand-in they sign in through and the Hetzner one they
+/// make servers in).
+const DASHBOARD_INPUTS: [&str; 8] = [
     "web/sdk/",
     "web/ui/",
     "web/dashboard/",
@@ -34,6 +35,7 @@ const DASHBOARD_INPUTS: [&str; 7] = [
     "bins/control-plane/src/http/",
     "crates/contracts/",
     "tools/e2e/github.mjs",
+    "tools/e2e/cloud.mjs",
 ];
 
 /// Directories some crate reads (at compile time or when it runs) without them being inside the crate.
