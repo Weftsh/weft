@@ -3,8 +3,8 @@ name: CI
 # CI confirms what the local gates already proved, as cheaply as it can (CLAUDE.md, "CI budget"):
 # - one job on one runner, stopping at the first red gate;
 # - docs-only changes do not start it at all;
-# - it runs only what the change affects: clippy and tests on the changed crates and everything that
-#   depends on them, TLC only when a spec changed, cargo-deny only when a manifest changed. A change to a
+# - it runs only what changed since the last commit CI passed on (a pull request's base): clippy and tests on
+#   the changed crates and everything that depends on them, TLC only when a spec changed, cargo-deny only when a manifest changed. A change to a
 #   global input (toolchain, lockfile, workspace config, this workflow, xtask) or an unknown base runs
 #   everything;
 # - the pinned toolchain, dependencies, tools and the TLC jar come from caches saved by main;
@@ -41,6 +41,8 @@ concurrency:
 
 permissions:
   contents: read
+  # To find the last commit whose run passed on main (the base below).
+  actions: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -50,7 +52,8 @@ env:
   RUST_BACKTRACE: short
   CHROME_PATH: /usr/bin/google-chrome
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-  # The commit this change is compared against: the pull request's base, or main before this push.
+  # The commit this change is compared against: the pull request's base, or main before this push until the step
+  # below finds the last commit a run passed on.
   BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
 
 jobs:
@@ -61,6 +64,16 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 1
+      # On main, the base is the newest commit a run passed on, not the one before this push: the changes of a run
+      # cancelled by the next push, or of a red one, are then checked by the next run instead of never.
+      - name: Find the last commit CI passed on main
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // empty' || true)
+          if [ -n "$passed" ]; then echo "BASE=$passed" >> "$GITHUB_ENV"; else echo "no passing run found; base stays $BASE"; fi
       # Only the base commit's tree is needed to diff against: one shallow fetch, not the history.
       - name: Fetch the base commit
         run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"

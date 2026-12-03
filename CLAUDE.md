@@ -378,8 +378,9 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
 
 - One job, one runner, `timeout-minutes: 10`. The gates run in order and the first red one stops the run.
 - Only what a change affects runs (`cargo xtask ci --base <commit>`, see "Quality gates"). The base is the
-  pull request's base, or `main` before the push; CI fetches only that one commit, never the history. An
-  unknown base runs everything. Nothing is skipped because it is slow: it is skipped only because its inputs
+  pull request's base, or the newest commit on `main` whose run passed, so the changes of a run cancelled by the
+  next push, or of a red one, are checked by the next run rather than never; CI fetches only that one commit,
+  never the history. An unknown base runs everything. Nothing is skipped because it is slow: it is skipped only because its inputs
   did not change.
 - Runs on pushes to `main` and on pull requests only; work-branch pushes run nothing. Run
   `cargo xtask affected` (or `gates`) before pushing.
