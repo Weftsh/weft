@@ -68,8 +68,9 @@ When(
 Then("the new project form offers {string}", async ({ page }, repo: string) => {
   await reveal(page, "New project");
   const field = page.getByLabel("GitHub repository");
+  // The field offers repositories once the App's list has come back, which on a slow runner is after it shows.
+  await expect(field).toHaveAttribute("list", /.+/);
   const list = await field.getAttribute("list");
-  expect(list).toBeTruthy();
   await expect(page.locator(`datalist[id="${list}"] option[value="${repo}"]`)).toHaveCount(1);
   await expect(page.getByRole("link", { name: "Install it on more" })).toBeVisible();
 });
