@@ -49,6 +49,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/share", post(access::share::<S>))
         .route("/v1/projects/{name}/deployments", post(deployments::start::<S>).get(deployments::list::<S>))
         .route("/v1/projects/{name}/deployments/{id}/promote", post(deployments::promote::<S>))
+        .route("/v1/projects/{name}/deployments/{id}/logs", get(logs::build::<S>))
         .route("/v1/projects/{name}/rollback", post(deployments::rollback::<S>))
         .route("/v1/projects/{name}/env", get(env::list::<S>))
         .route("/v1/projects/{name}/env/{key}", put(env::set::<S>).delete(env::unset::<S>))
@@ -150,3 +151,6 @@ mod dashboard_tests;
 #[cfg(test)]
 #[path = "freeze_tests.rs"]
 mod freeze_tests;
+
+#[cfg(test)]
+mod build_log_tests;

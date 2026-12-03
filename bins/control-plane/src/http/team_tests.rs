@@ -34,6 +34,8 @@ async fn a_member_never_sees_nor_changes_another_teams_projects() {
         (Method::PUT, "/v1/projects/shop/env/SECRET", Some(json!({"value": "x"}))),
         (Method::GET, "/v1/projects/shop/env", None),
         (Method::GET, "/v1/projects/shop/domains", None),
+        (Method::GET, "/v1/projects/shop/logs", None),
+        (Method::GET, "/v1/projects/shop/deployments/rev_1/logs", None),
         (Method::PUT, "/v1/projects/shop", Some(json!({"root_directory": "web"}))),
     ] {
         let (status, answer) = call(&app, method.clone(), path, body, Some(&theirs)).await;

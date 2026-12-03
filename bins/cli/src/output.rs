@@ -173,6 +173,11 @@ pub(crate) fn text(done: &Done) -> String {
             format!("Nothing in {project}'s logs yet: its processes have printed nothing a server has sent.")
         }
         Done::Logs(_, view) => view.lines.iter().map(log_line).collect::<Vec<_>>().join("\n"),
+        Done::BuildLog(deployment, view) if view.lines.is_empty() => format!(
+            "Nothing of {deployment}'s build is kept: it has not started, printed nothing, or is older than the \
+             project's 50 newest builds."
+        ),
+        Done::BuildLog(_, view) => view.lines.iter().map(build_line).collect::<Vec<_>>().join("\n"),
         Done::DomainAdded(..)
         | Done::Domains(..)
         | Done::DomainRemoved(..)
@@ -189,6 +194,12 @@ pub(crate) fn log_line(line: &LogLineView) -> String {
     let seconds = (line.at / 1_000) % 86_400;
     let time = format!("{:02}:{:02}:{:02}", seconds / 3_600, seconds / 60 % 60, seconds % 60);
     format!("{time}  {:<7} {}  {}", line.process, line.revision, line.text)
+}
+
+/// `04:50:01  the line`: a build's lines are all its own, so the time (UTC) and the line.
+fn build_line(line: &LogLineView) -> String {
+    let seconds = (line.at / 1_000) % 86_400;
+    format!("{:02}:{:02}:{:02}  {}", seconds / 3_600, seconds / 60 % 60, seconds % 60, line.text)
 }
 
 pub(crate) fn json(done: &Done) -> String {
@@ -233,7 +244,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::EnvList(_, list) => serde_json::to_string_pretty(list),
         Done::EnvChanged(_, changed) => serde_json::to_string_pretty(changed),
         Done::EnvValues(_, values) => serde_json::to_string_pretty(values),
-        Done::Logs(_, view) => serde_json::to_string_pretty(view),
+        Done::Logs(_, view) | Done::BuildLog(_, view) => serde_json::to_string_pretty(view),
         Done::DomainAdded(_, d) => serde_json::to_string_pretty(d),
         Done::Domains(_, list) => serde_json::to_string_pretty(list),
         Done::DomainRemoved(_, r) => serde_json::to_string_pretty(r),

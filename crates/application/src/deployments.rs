@@ -195,6 +195,15 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         Err(DeployError::Busy)
     }
 
+    /// One of a project's deployments; nothing for an id that is not one of them.
+    pub async fn get(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> Result<Option<Revision>, DeployError> {
+        Ok(self.store.revision(project, revision).await?)
+    }
+
     pub async fn list(&self, project: &ProjectId) -> Result<DeploymentList, DeployError> {
         let revisions = self.store.revisions(project).await?;
         let alias = self.store.alias(project).await?;

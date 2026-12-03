@@ -10,6 +10,7 @@ pub mod catalog;
 mod catalog_access;
 mod catalog_clouds;
 mod catalog_github;
+mod catalog_logs;
 mod catalog_members;
 mod catalog_servers;
 mod catalog_storage;

@@ -72,8 +72,8 @@ impl<S: LogStore> Logs<'_, S> {
         })
     }
 
-    /// A deployment's build output after `after`, oldest first: the whole of what is kept unless `limit` says
-    /// less.
+    /// A deployment's build output, oldest first: its newest `limit` lines, or the first `limit` after `after`.
+    /// Without a limit, the whole of what is kept.
     pub async fn build_log(
         &self,
         project: &ProjectId,
@@ -82,7 +82,11 @@ impl<S: LogStore> Logs<'_, S> {
         limit: Option<usize>,
     ) -> Result<Vec<LogLine>, LogsError> {
         let limit = limit.unwrap_or(KEPT_BUILD_LINES).clamp(1, KEPT_BUILD_LINES);
-        Ok(self.store.build_log(project, revision.as_str(), after.unwrap_or(0), limit).await?)
+        let Some(after) = after else {
+            let mut all = self.store.build_log(project, revision.as_str(), 0, KEPT_BUILD_LINES).await?;
+            return Ok(all.split_off(all.len().saturating_sub(limit)));
+        };
+        Ok(self.store.build_log(project, revision.as_str(), after, limit).await?)
     }
 }
 
@@ -130,7 +134,10 @@ mod tests {
         }
         let all = block_on(logs.build_log(&shop, &revision, None, None)).unwrap();
         assert_eq!(all.len(), KEPT_BUILD_LINES, "more than a stream's read, in one");
-        let rest = block_on(logs.build_log(&shop, &revision, Some(all[9].seq), Some(0))).unwrap();
-        assert_eq!(rest.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["line 10"]);
+        let texts = |lines: Vec<LogLine>| lines.into_iter().map(|l| l.text).collect::<Vec<_>>();
+        let next = block_on(logs.build_log(&shop, &revision, Some(all[9].seq), Some(0))).unwrap();
+        assert_eq!(texts(next), ["line 10"]);
+        let newest = block_on(logs.build_log(&shop, &revision, None, Some(2))).unwrap();
+        assert_eq!(texts(newest), [KEPT_BUILD_LINES - 2, KEPT_BUILD_LINES - 1].map(|n| format!("line {n}")));
     }
 }

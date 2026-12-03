@@ -305,6 +305,21 @@ List a project's deployments, newest first, with the one production serves.
 | --- | --- | --- |
 | `name` | required | The project's name |
 
+## `weft deployments logs`
+
+Read what a deployment's build printed, with secrets redacted: the newest 2,000 lines of each of a project's 50 newest builds.
+
+- HTTP: `GET /v1/projects/{name}/deployments/{id}/logs`
+- MCP tool: `get_build_log`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `id` | required | The deployment's id |
+| `after` | optional | Only lines after this one (a `seq`, or `next` from the last read), to follow the build |
+| `lines` | optional | How many lines at most: the newest, or the first after `after` (default and at most 2000) |
+
 ## `weft promote`
 
 Point production at a ready deployment, without rebuilding.

@@ -1,4 +1,4 @@
-//! `logs.get`, and the agent route that feeds it (`POST /v1/agent/logs`).
+//! `logs.get` and `deployments.logs`, and the agent route that feeds them (`POST /v1/agent/logs`).
 
 use std::collections::BTreeMap;
 
@@ -7,8 +7,8 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, Query, State};
 use serde::Deserialize;
 use weft_contracts::{ErrorCode, LogBatch, LogLineView, LogView};
-use weft_domain::{ProjectId, Timestamp};
-use weft_ports::NewLogLine;
+use weft_domain::{ProjectId, RevisionId, Timestamp};
+use weft_ports::{LogLine, NewLogLine};
 
 use super::Team;
 use super::agent_caller::AgentCaller;
@@ -32,7 +32,28 @@ pub(super) async fn get<S: Stores>(
 ) -> Result<Json<LogView>, Failure> {
     let project = state.projects().get(&team, &name).await?;
     let lines = state.logs().read(&project.id, query.after, query.lines.unwrap_or(DEFAULT_LINES)).await?;
-    let next = lines.last().map_or(query.after.unwrap_or(0), |line| line.seq);
+    Ok(Json(view(lines, query.after)))
+}
+
+/// What a deployment's build printed. Only a deployment of this project: an id from anywhere else is not
+/// found, whatever is kept under it.
+pub(super) async fn build<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+    Path((name, id)): Path<(String, String)>,
+    Query(query): Query<LogQuery>,
+) -> Result<Json<LogView>, Failure> {
+    let project = state.projects().get(&team, &name).await?;
+    let unknown = || Failure::new(ErrorCode::NotFound, format!("no deployment {id} in this project"));
+    let revision = RevisionId::parse(&id).map_err(|_| unknown())?;
+    state.deployments().get(&project.id, &revision).await?.ok_or_else(unknown)?;
+    let lines = state.logs().build_log(&project.id, &revision, query.after, query.lines).await?;
+    Ok(Json(view(lines, query.after)))
+}
+
+/// Lines as a reader gets them, and where to read from next: the last line's `seq`, or the `after` asked for.
+fn view(lines: Vec<LogLine>, after: Option<u64>) -> LogView {
+    let next = lines.last().map_or(after.unwrap_or(0), |line| line.seq);
     let lines = lines
         .into_iter()
         .map(|l| LogLineView {
@@ -43,7 +64,7 @@ pub(super) async fn get<S: Stores>(
             text: l.text,
         })
         .collect();
-    Ok(Json(LogView { lines, next }))
+    LogView { lines, next }
 }
 
 /// Keeps a batch of lines from an agent, grouped by project. Lines for a project that is not its team's are

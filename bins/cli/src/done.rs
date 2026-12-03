@@ -28,6 +28,8 @@ pub(crate) enum Done {
     EnvChanged(String, EnvChanged),
     EnvValues(String, EnvValues),
     Logs(String, LogView),
+    /// A deployment's build output, by its id.
+    BuildLog(String, LogView),
     DomainAdded(String, DomainView),
     Domains(String, DomainList),
     DomainRemoved(String, DomainRemoved),

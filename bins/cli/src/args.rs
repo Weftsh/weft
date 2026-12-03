@@ -3,6 +3,7 @@
 
 use clap::{Parser, Subcommand};
 
+pub use crate::args_deployments::DeploymentsCommand;
 pub use crate::args_servers::{CloudsCommand, ServersCommand, StorageCommand};
 pub use crate::tokens::TokensCommand;
 
@@ -304,15 +305,6 @@ pub enum EnvCommand {
         /// production or preview
         #[arg(long, default_value = "production")]
         environment: String,
-    },
-}
-
-#[derive(Debug, Subcommand)]
-pub enum DeploymentsCommand {
-    /// List a project's deployments, newest first, with the one production serves
-    List {
-        /// The project's name [default: the one `weft link` linked this folder to]
-        project: Option<String>,
     },
 }
 

@@ -3,6 +3,7 @@
 
 mod access;
 mod args;
+mod args_deployments;
 mod args_servers;
 mod changes;
 mod client;
@@ -255,6 +256,16 @@ fn execute(
         Command::Deployments(DeploymentsCommand::List { project }) => {
             let project = named(project)?;
             client.get(&format!("/v1/projects/{}/deployments", segment(&project))).map(Done::Deployments)
+        }
+        Command::Deployments(DeploymentsCommand::Logs { project, deployment, lines, after }) => {
+            let query = [lines.map(|n| format!("lines={n}")), after.map(|seq| format!("after={seq}"))];
+            let query = query.into_iter().flatten().collect::<Vec<_>>().join("&");
+            let path = format!(
+                "/v1/projects/{}/deployments/{}/logs?{query}",
+                segment(&project),
+                segment(&deployment)
+            );
+            client.get(&path).map(|view| Done::BuildLog(deployment, view))
         }
         Command::Promote { project, deployment } => {
             let path =

@@ -3,8 +3,8 @@
 
 use crate::operations::{Guard, Input, Method, Operation};
 use crate::{
-    catalog_access, catalog_clouds, catalog_github, catalog_members, catalog_servers, catalog_storage,
-    catalog_tokens,
+    catalog_access, catalog_clouds, catalog_github, catalog_logs, catalog_members, catalog_servers,
+    catalog_storage, catalog_tokens,
 };
 
 const ENV_KEY: Input = Input {
@@ -190,6 +190,7 @@ pub const OPERATIONS: &[Operation] = &[
         summary: "List a project's deployments, newest first, with the one production serves",
         inputs: &[PROJECT],
     },
+    catalog_logs::BUILD,
     Operation {
         id: "deployments.promote",
         guard: Guard::Production,
@@ -351,30 +352,7 @@ pub const OPERATIONS: &[Operation] = &[
             },
         ],
     },
-    Operation {
-        id: "logs.get",
-        guard: Guard::Read,
-        method: Method::Get,
-        path: "/v1/projects/{name}/logs",
-        cli: &["logs"],
-        mcp_tool: "get_logs",
-        summary: "Read what a project's processes printed, every process in one stream, with secrets redacted",
-        inputs: &[
-            PROJECT,
-            Input {
-                name: "after",
-                summary: "Only lines after this one (a `seq`, or `next` from the last read), to follow the stream",
-                required: false,
-                flag: false,
-            },
-            Input {
-                name: "lines",
-                summary: "How many lines at most (default 100, at most 1000)",
-                required: false,
-                flag: false,
-            },
-        ],
-    },
+    catalog_logs::STREAM,
     catalog_members::WHOAMI,
     catalog_members::ADD,
     catalog_members::LIST,
