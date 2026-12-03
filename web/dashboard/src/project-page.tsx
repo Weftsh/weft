@@ -1,9 +1,9 @@
 "use client";
 
 // A project's page: its name, repository and production address, and a tab for each thing a member drives
-// (deployments, variables, domains, logs). Which project and tab are in the query string. Deployments, the tab most visits are
-// for, comes with the page; every other tab's code loads when it is opened, so the page stays within its
-// JavaScript budget however many tabs there are (decision 0042).
+// (deployments, variables, domains, logs, access). Which project and tab are in the query string. Deployments,
+// the tab most visits are for, comes with the page; every other tab's code loads when it is opened, so the page
+// stays within its JavaScript budget however many tabs there are (decision 0042).
 
 import type { Project } from "@weft/sdk";
 import { Notice, TabLinks } from "@weft/ui";
@@ -19,6 +19,7 @@ import { useOperation } from "./use-operation.ts";
 const Variables = dynamic(() => import("./variables.tsx").then((m) => m.Variables), { loading: Loading });
 const Domains = dynamic(() => import("./domains.tsx").then((m) => m.Domains), { loading: Loading });
 const Logs = dynamic(() => import("./logs.tsx").then((m) => m.Logs), { loading: Loading });
+const Access = dynamic(() => import("./access.tsx").then((m) => m.Access), { loading: Loading });
 
 function Header({ project }: { project: Project }) {
   return (
@@ -59,6 +60,7 @@ function Opened({ name, tab }: { name: string; tab: Tab }) {
       {tab === "variables" ? <Variables project={project.data} /> : null}
       {tab === "domains" ? <Domains project={project.data} /> : null}
       {tab === "logs" ? <Logs project={project.data} /> : null}
+      {tab === "access" ? <Access project={project.data} /> : null}
     </div>
   );
 }

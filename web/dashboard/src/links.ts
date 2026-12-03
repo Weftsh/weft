@@ -6,6 +6,7 @@ export const TABS = [
   { id: "variables", label: "Variables" },
   { id: "domains", label: "Domains" },
   { id: "logs", label: "Logs" },
+  { id: "access", label: "Access" },
 ] as const;
 
 export type Tab = (typeof TABS)[number]["id"];

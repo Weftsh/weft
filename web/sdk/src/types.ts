@@ -125,6 +125,20 @@ export interface ServerInstalled {
   readonly log: string;
 }
 
+/** `AccessView`: who a project's previews let in (`team-members`, `org:acme`, `team:acme/design`, `user:octocat`,
+ * `share-links`), and whether production asks for sign-in too. */
+export interface Access {
+  readonly project: string;
+  readonly allowed: readonly string[];
+  readonly protect_production: boolean;
+}
+
+/** `ShareLinkView` */
+export interface ShareLinkMade {
+  readonly url: string;
+  readonly expires_at: number;
+}
+
 interface Known {
   "projects.list": readonly Project[];
   "projects.get": Project;
@@ -148,6 +162,11 @@ interface Known {
   "servers.install_script": { readonly id: string; readonly script: string };
   "servers.install": ServerInstalled;
   "servers.label": Server;
+  "access.show": Access;
+  "access.allow": Access;
+  "access.deny": Access;
+  "access.protect_production": Access;
+  "share.create": ShareLinkMade;
 }
 
 /** What each operation answers. */

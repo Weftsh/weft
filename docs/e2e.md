@@ -291,6 +291,18 @@ Save: "Saved: srv_a takes production apps and builds.", and `$W servers list` sa
 again. The first run lost the refusal once the script was asked for (the two had one error between them); the
 feature holds that now. Nothing scrolls sideways at 390 px. Last run 3 December 2026.
 
+Then a project's Access tab (`/project/?name=shop&tab=access`), checking each change at the router. It lists "Your
+team's members" (`team-members`) and says "Production is public." Let in `user:octocat`: `$W access show shop`
+lists it. Ask for sign-in on production: the page says "Production asks for sign-in too, and lets in the same
+people.", and `r shop.weft.localhost /` goes from 200 to 401 within a second or two (the router's policy refresh);
+Make production public, and it is 200 again. Both buttons carry `data-agent-confirm`. Share links are off until
+"Turn share links on"; then a link for branch `review` (pushed to `acme/shop` and deployed, so
+`review--shop.preview.weft.localhost` is 401 to anyone) lasting 3 days: "Anyone with this link can open the
+preview for 3 days.", and the router answers the link with 303 and a `weft_share` cookie, which opens the preview
+(200). Stop letting in share links: that cookie is 401 again within a second or two. Stop letting in octocat:
+`$W access show shop` is back to `team-members`. At 390 px the first run left the open tab (Access, the fifth)
+off the edge of its row; the row now scrolls it into view, and a step holds that. Last run 3 December 2026.
+
 ## Not run here, and why
 
 The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against

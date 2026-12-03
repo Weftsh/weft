@@ -43,12 +43,17 @@ When("I sign in with GitHub as {string}", async ({ page }, login: string) => {
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 });
 
+// Once the page has read what it shows: a step after it (a browser agent pressing "Roll back", say) must not race
+// the list it acts on.
 When("I open the project {string} signed in as {string}", async ({ page }, name: string, login: string) => {
   await page.goto(`/project/?name=${encodeURIComponent(name)}`);
   await page.getByRole("link", { name: "Sign in with GitHub" }).click();
   await page.getByLabel("GitHub login").fill(login);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  // Each stage (the session, the project, its deployments) shows `aria-busy` until the next has rendered in its
+  // place, so none at all means the page has read everything it shows, or said why it could not.
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
 });
 
 When("I sign out", async ({ page }) => {
@@ -79,3 +84,13 @@ Then("nothing scrolls sideways on a phone", async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+// The tabs scroll sideways inside their row on a phone; the one that is open must not start out of sight.
+Then("opened on a phone, the open tab {string} is in view", async ({ page }, label: string) => {
+  await page.setViewportSize(PHONE);
+  await page.reload();
+  const tab = page.getByRole("link", { name: label, exact: true });
+  await expect(tab).toHaveAttribute("aria-current", "page");
+  await expect(tab).toBeInViewport({ ratio: 1 });
+});
+
