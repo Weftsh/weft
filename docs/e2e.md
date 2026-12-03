@@ -9,7 +9,7 @@ core flows, what each should show, and when each last ran. A change to a flow ru
 
 ```sh
 cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli
-tools/e2e/repos.sh            # two git repositories: acme/site (static) and acme/shop (a Node server with a cron)
+tools/e2e/repos.sh            # three git repositories: acme/site (static), acme/shop (a Node server with a cron), acme/edge (a build output with middleware)
 tools/e2e/up.sh               # Postgres on :55432, a GitHub stand-in (sign-in, the App, git) on :4701, control plane on :4700, agent srv_a, router on :8080
 source tools/e2e/env.sh       # $W is the CLI with the operator's token; r HOST PATH asks srv_a's router; ready PROJECT waits
 tools/e2e/down.sh             # afterwards: stops Weft and the apps its agents ran (they outlive the agent, decision 0034)
@@ -61,6 +61,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 24 | Your own bucket, against moto: connect, show without the secret, a bucket that is not there, a bad endpoint, no secret, a piped secret with a prefix, disconnect twice, the probe gone after each check; without `WEFT_STORAGE_PRIVATE_ENDPOINTS`, private addresses refused; the key's policy; the same from the dashboard's Servers page | 2026-12-03 | Pass |
 | 25 | Builds kept in the team's bucket: a deploy leaves the build in a moto bucket; the server loses its data folder and the repository is gone, and it serves the app again from the bucket, with its variables, building nothing | 2026-12-03 | Pass |
 | 26 | Apps in containers: the shop app as `nobody`, seeing only its own build, held to production's memory, CPU and processes; a preview held to less, raised in place when promoted | 2026-12-03 | Pass, after two fixes (a root folder the app could not read under the agent's umask, Node installed outside `/usr` not found) |
+| 27 | A build output with middleware: a redirect, a 401 without a member's cookie, a page given the member's name with the middleware's cookie, a rewrite to a prerendered page, an edge function, a visitor's forged header and function name overruled; a matcher with a look-ahead named on the deploy | 2026-12-03 | Pass (decision 0048), after a fix to the repo (an `overrides` entry, as Next.js writes, for `/about`) |
 
 ### 1. A static site
 
@@ -648,6 +649,32 @@ folder could not be read by the app's user ("exec: sh: executable file not found
 made readable whatever the agent's umask, and `up.sh` starts the agent under 022, as systemd does. Then Node,
 installed in `/opt/node22` here, was not in the container ("npm: not found"): the folder a runtime the agent's
 `PATH` finds is installed in is now shown read-only. Last run 3 December 2026.
+
+### 27. A build output with middleware
+
+`$W projects create edge --repo acme/edge && $W deploy edge && ready edge`. Its build (in `repos.sh`) writes what
+Next.js's adapter leaves: two prerendered pages (`/about` through an `overrides` entry), a Node function for
+everything else, an edge function at `/api/edge`, and middleware on `/account`, `/old`, `/beta` and `/api`. The
+deploy names both edge functions as run by Node. Through the router, `H=edge.weft.localhost`:
+
+- `r $H /` is the prerendered home page (no middleware route matches it), and `r $H /about` the about page.
+- `r $H /old -i`: 307 to `http://edge.weft.localhost/about`, the middleware's own redirect.
+- `r $H /account -i`: 401 "sign in first". With `-H "Cookie: member=ada"`: 200 "rendered /account for ada", the
+  name the middleware put in a request header, with its `set-cookie: seen=1` and `x-served-by: middleware` on
+  the answer. `/account/x?y=1` keeps its query.
+- `r $H /beta`: the about page, by the middleware's rewrite.
+- `r $H /api/edge -H "Cookie: member=ada"`: "edge /api/edge member=ada". With `-H "x-member: admin" -H
+  "x-weft-function: render"` instead: "edge /api/edge member=nobody": the router took the forged function name
+  off, and the middleware's header replaced the forged one.
+
+Then a branch whose middleware route is the matcher Next.js writes, with a negative look-ahead
+(`(?!_next\/static|...)`): the deploy says "routes: left out, as the router cannot read the pattern ...
+(look-around is not supported), so its middleware does not run". Until patterns with look-around are read, that
+is what a real Next.js app's middleware gets.
+
+The first run's `/about` reached the Node function: the build wrote `about.html` with no `overrides` entry, which
+the Build Output API serves only at `/about.html`. The repository now has one, as Next.js writes. Last run
+3 December 2026.
 
 ## Not run here, and why
 

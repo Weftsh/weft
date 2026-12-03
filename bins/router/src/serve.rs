@@ -129,8 +129,15 @@ async fn routed(
 /// The deploy's headers for this path, and the cookies the router sets, on whatever answered.
 fn finish(response: &mut Response, headers: Vec<(String, String)>, set_cookies: Vec<String>) {
     for (name, value) in headers {
-        if let (Ok(name), Ok(value)) = (HeaderName::try_from(name), HeaderValue::try_from(value)) {
-            response.headers_mut().insert(name, value);
+        match (HeaderName::try_from(name), HeaderValue::try_from(value)) {
+            // Each cookie a build's middleware sets is kept; any other header a route gives replaces the answer's.
+            (Ok(name), Ok(value)) if name == header::SET_COOKIE => {
+                response.headers_mut().append(name, value);
+            }
+            (Ok(name), Ok(value)) => {
+                response.headers_mut().insert(name, value);
+            }
+            _ => {}
         }
     }
     for cookie in set_cookies {
@@ -300,6 +307,10 @@ mod share_tests;
 #[cfg(test)]
 #[path = "serve_output_tests.rs"]
 mod output_tests;
+
+#[cfg(test)]
+#[path = "serve_middleware_tests.rs"]
+mod middleware_tests;
 
 #[cfg(test)]
 #[path = "serve_gzip_tests.rs"]

@@ -220,6 +220,24 @@ pub(crate) async fn ask(
     host_and_path: &str,
     headers: &[(&str, &str)],
 ) -> (u16, String) {
+    let (status, _, body) = answer_from(state, host_and_path, headers).await;
+    (status, body)
+}
+
+/// One request through the router on the connected server: its status, headers and body.
+pub(crate) async fn answer(
+    world: &Weft,
+    host_and_path: &str,
+    headers: &[(&str, &str)],
+) -> (u16, axum::http::HeaderMap, String) {
+    answer_from(world.router_state.clone().expect("no server is connected"), host_and_path, headers).await
+}
+
+async fn answer_from(
+    state: Arc<weft_router::RouterState>,
+    host_and_path: &str,
+    headers: &[(&str, &str)],
+) -> (u16, axum::http::HeaderMap, String) {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
@@ -232,9 +250,9 @@ pub(crate) async fn ask(
     }
     let request = request.body(axum::body::Body::empty()).unwrap();
     let response = app.oneshot(request).await.unwrap();
-    let status = response.status().as_u16();
+    let (status, headers) = (response.status().as_u16(), response.headers().clone());
     let body = response.into_body().collect().await.unwrap().to_bytes();
-    (status, String::from_utf8_lossy(&body).trim().to_owned())
+    (status, headers, String::from_utf8_lossy(&body).trim().to_owned())
 }
 
 #[then(expr = "the router on that server answers {string} with {string}")]

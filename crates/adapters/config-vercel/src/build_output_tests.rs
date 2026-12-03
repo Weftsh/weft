@@ -63,3 +63,53 @@ fn is_nothing_without_a_build_output_and_refuses_another_version() {
     let old = MemoryFiles::new(&[(".vercel/output/config.json", r#"{"version": 2}"#)]);
     assert!(BuildOutputApi.load(&old).is_err());
 }
+
+#[test]
+fn reads_a_routes_middleware_and_warns_of_nothing_it_uses() {
+    let files = MemoryFiles::new(&[
+        (
+            ".vercel/output/config.json",
+            r#"{"version": 3, "routes": [
+                {"src": "^/(?:blog|beta)(?:/.*)?$", "middlewarePath": "_middleware", "middlewareRawSrc": ["/blog/:path*"],
+                 "override": true, "continue": true},
+                {"handle": "filesystem"},
+                {"src": "/.*", "dest": "/fn"}
+            ]}"#,
+        ),
+        (
+            ".vercel/output/functions/fn.func/.vc-config.json",
+            r#"{"runtime": "nodejs20.x", "handler": "index.js"}"#,
+        ),
+        (
+            ".vercel/output/functions/_middleware.func/.vc-config.json",
+            r#"{"runtime": "edge", "entrypoint": "index.js"}"#,
+        ),
+    ]);
+    let spec = BuildOutputApi.load(&files).unwrap().unwrap();
+    let output = spec.output.clone().unwrap();
+    let Some(OutputRoute::Route(first)) = output.routes.first() else {
+        panic!("the middleware's route is read")
+    };
+    assert_eq!(first.middleware.as_deref(), Some("_middleware"));
+    let warned: Vec<&str> = spec.warnings.iter().map(|w| w.key.as_str()).collect();
+    assert_eq!(warned, ["functions/_middleware.func"], "only that it runs under Node");
+}
+
+#[test]
+fn says_on_the_deploy_which_routes_the_router_cannot_read() {
+    let files = MemoryFiles::new(&[(
+        ".vercel/output/config.json",
+        r#"{"version": 3, "routes": [
+            {"src": "^/(?!_next/static).*$", "middlewarePath": "_middleware", "continue": true},
+            {"src": "^/(unclosed$", "dest": "/"}
+        ]}"#,
+    )]);
+    let spec = BuildOutputApi.load(&files).unwrap().unwrap();
+    let said: Vec<&str> =
+        spec.warnings.iter().filter(|w| w.key == "routes").map(|w| w.message.as_str()).collect();
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(
+        said[0].contains("`^/(?!_next/static).*$`") && said[0].ends_with("so its middleware does not run")
+    );
+    assert!(said[1].contains("`^/(unclosed$`") && !said[1].contains("middleware"));
+}

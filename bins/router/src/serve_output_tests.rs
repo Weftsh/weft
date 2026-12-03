@@ -69,6 +69,11 @@ fn spec() -> DeploySpec {
 }
 
 fn data(upstream: &str) -> TempDir {
+    data_with(upstream, &spec())
+}
+
+/// A server's data folder with one build output deployed as `spec` says, its functions at `upstream`.
+pub(super) fn data_with(upstream: &str, spec: &DeploySpec) -> TempDir {
     let dir = TempDir::new("router-output");
     let routes = json!({"routes": [
         {"host": "kit.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production"}
@@ -79,14 +84,14 @@ fn data(upstream: &str) -> TempDir {
     std::fs::write(files.join("_app/immutable/start.js"), "start()").unwrap();
     std::fs::write(files.join("about.html"), "<h1>About</h1>").unwrap();
     std::fs::write(files.join("index.html"), "<h1>Home</h1>").unwrap();
-    let spec = serde_json::to_string(&spec()).unwrap();
+    let spec = serde_json::to_string(spec).unwrap();
     std::fs::write(dir.path().join("builds/prj_1/rev_1.deploy.json"), spec).unwrap();
     let upstreams = json!({"upstreams": {"prj_1/rev_1": upstream}});
     std::fs::write(dir.path().join("upstreams.json"), upstreams.to_string()).unwrap();
     dir
 }
 
-async fn send(
+pub(super) async fn send(
     dir: &TempDir,
     method: &str,
     path: &str,

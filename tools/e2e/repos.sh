@@ -56,4 +56,44 @@ cat > vercel.json <<'J'
 { "crons": [{ "path": "/api/tick", "schedule": "* * * * *" }] }
 J
 commit $W v1; git clone -q --bare $W $E/git/acme/shop.git
-echo "repos: acme/site, acme/shop"
+# A build that leaves the Build Output API's .vercel/output, as Next.js and SvelteKit's adapters do: pages, a Node
+# function, an edge function, and middleware that redirects, refuses, rewrites, or lets a request on with a header
+# and a cookie. Written by a shell script, so the build fetches nothing from npm.
+W=$E/work/edge; mkdir -p $W; cd $W; git init -q -b main
+echo '{ "buildCommand": "sh build.sh" }' > vercel.json
+cat > build.sh <<'SH'
+set -e
+O=.vercel/output; mkdir -p $O/static $O/functions/render.func $O/functions/api/edge.func $O/functions/_middleware.func
+cat > $O/config.json <<'J'
+{ "version": 3, "routes": [
+  { "src": "^/(?:account|old|beta|api)(?:/.*)?$", "middlewarePath": "_middleware", "override": true, "continue": true },
+  { "handle": "filesystem" },
+  { "src": "^/api/edge$", "dest": "/api/edge" },
+  { "src": "/.*", "dest": "/render" } ],
+  "overrides": { "about.html": { "path": "about" } } }
+J
+echo '<h1>home</h1>' > $O/static/index.html; echo '<h1>about</h1>' > $O/static/about.html
+echo '{ "runtime": "nodejs22.x", "handler": "index.js", "launcherType": "Nodejs" }' > $O/functions/render.func/.vc-config.json
+echo '{ "runtime": "edge", "entrypoint": "index.js" }' | tee $O/functions/api/edge.func/.vc-config.json > $O/functions/_middleware.func/.vc-config.json
+for f in render api/edge _middleware; do echo '{ "type": "module" }' > $O/functions/$f.func/package.json; done
+cat > $O/functions/render.func/index.js <<'J'
+export default (req, res) => res.end(`rendered ${req.url} for ${req.headers["x-member"] || "a visitor"}\n`);
+J
+cat > $O/functions/api/edge.func/index.js <<'J'
+export default (request) => new Response(`edge ${new URL(request.url).pathname} member=${request.headers.get("x-member")}\n`);
+J
+cat > $O/functions/_middleware.func/index.js <<'J'
+export default (request) => {
+  const url = new URL(request.url);
+  const member = (request.headers.get("cookie") || "").match(/member=(\w+)/)?.[1];
+  if (url.pathname === "/old") return Response.redirect(new URL("/about", url), 307);
+  if (url.pathname.startsWith("/account") && !member) return new Response("sign in first\n", { status: 401 });
+  if (url.pathname === "/beta") return new Response(null, { headers: { "x-middleware-rewrite": new URL("/about", url).href } });
+  return new Response(null, { headers: {
+    "x-middleware-next": "1", "x-middleware-request-x-member": member || "nobody",
+    "set-cookie": "seen=1; Path=/", "x-served-by": "middleware" } });
+};
+J
+SH
+commit $W v1; git clone -q --bare $W $E/git/acme/edge.git
+echo "repos: acme/site, acme/shop, acme/edge"

@@ -1,0 +1,173 @@
+//! A build's middleware (`middlewarePath` on a Build Output API route, as Next.js writes it): a function the
+//! router calls with the request before going on through the routes. Its answer says what happens next, in
+//! the headers Vercel's own router reads:
+//!
+//! - `x-middleware-next: 1`: go on as the request was.
+//! - `x-middleware-rewrite: <url>`: go on at that path and query, on this site.
+//! - `x-middleware-override-headers: a,b` with `x-middleware-request-a: ...`: the request goes on with just
+//!   those headers (the host and what the router adds itself are kept).
+//! - anything else: its answer is the visitor's (a redirect, a refusal, a page).
+//!
+//! Its other headers (`set-cookie`, its own) go on the final answer when it says to go on.
+
+use axum::body::Body;
+use axum::extract::Request;
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
+use axum::response::Response;
+
+use crate::output::FUNCTION_HEADER;
+use crate::proxy::plain as text;
+use crate::serve::Target;
+
+const NEXT: &str = "x-middleware-next";
+const REWRITE: &str = "x-middleware-rewrite";
+const OVERRIDE: &str = "x-middleware-override-headers";
+const REQUEST: &str = "x-middleware-request-";
+
+/// Headers of the middleware's answer that describe that answer alone, never the final one.
+const ITS_OWN: [&str; 8] = [
+    "content-length",
+    "content-type",
+    "content-encoding",
+    "transfer-encoding",
+    "connection",
+    "keep-alive",
+    "date",
+    "server",
+];
+
+/// What the middleware said.
+pub(crate) enum Said {
+    /// Go on, at `rewrite` (a path and query) if it rewrote, with `headers` added to the final answer.
+    GoOn { rewrite: Option<String>, headers: Vec<(String, String)> },
+    /// Its answer is the visitor's.
+    Answered(Response),
+}
+
+/// Calls `function` with `request` as the visitor sent it, but with no body, which stays for where the request
+/// goes next; the request's headers are changed as the middleware asks.
+pub(crate) async fn call(target: &Target<'_>, function: &str, request: &mut Request) -> Said {
+    let Ok(name) = HeaderValue::try_from(function) else {
+        return Said::Answered(text(
+            StatusCode::BAD_GATEWAY,
+            "This build names middleware the router cannot call.",
+        ));
+    };
+    let mut asked = Request::new(Body::empty());
+    *asked.method_mut() = request.method().clone();
+    *asked.uri_mut() = request.uri().clone();
+    *asked.headers_mut() = request.headers().clone();
+    asked.headers_mut().insert(FUNCTION_HEADER, name);
+    if let Some(visitor) = request.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>() {
+        asked.extensions_mut().insert(*visitor);
+    }
+    let uri = request.uri().clone();
+    let answer = target.to_app(uri.path(), uri.query(), asked).await;
+    let headers = answer.headers();
+    let rewrite = headers.get(REWRITE).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    if rewrite.is_none() && headers.get(NEXT).is_none() {
+        return Said::Answered(without_its_own(answer));
+    }
+    let rewrite = match rewrite.map(|to| on_this_site(&to, target.host)) {
+        None => None,
+        Some(Some(path)) => Some(path),
+        Some(None) => {
+            let refused =
+                "This build's middleware rewrites to another site, which the router does not follow yet.";
+            return Said::Answered(text(StatusCode::BAD_GATEWAY, refused));
+        }
+    };
+    override_headers(headers, request.headers_mut());
+    let kept = headers
+        .iter()
+        .filter(|(name, _)| !name.as_str().starts_with("x-middleware-") && !ITS_OWN.contains(&name.as_str()))
+        .filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned())))
+        .collect();
+    Said::GoOn { rewrite, headers: kept }
+}
+
+/// The middleware's own answer, without the headers that steer the router.
+fn without_its_own(mut answer: Response) -> Response {
+    let steering: Vec<HeaderName> =
+        answer.headers().keys().filter(|name| name.as_str().starts_with("x-middleware-")).cloned().collect();
+    for name in steering {
+        answer.headers_mut().remove(name);
+    }
+    answer
+}
+
+/// The path and query `to` names, when it is a path or a URL on `host`.
+fn on_this_site(to: &str, host: &str) -> Option<String> {
+    if to.starts_with('/') && !to.starts_with("//") {
+        return Some(to.to_owned());
+    }
+    let rest = to.strip_prefix("https://").or_else(|| to.strip_prefix("http://"))?;
+    let (authority, path) = rest.find('/').map_or((rest, "/"), |at| rest.split_at(at));
+    let named = authority.rsplit_once(':').map_or(authority, |(name, _)| name);
+    let ours = host.rsplit_once(':').map_or(host, |(name, _)| name);
+    named.eq_ignore_ascii_case(ours).then(|| path.to_owned())
+}
+
+/// The request headers the middleware set: with `x-middleware-override-headers`, the request keeps only those
+/// it lists (and its host and forwarding headers), each with the value it gave.
+fn override_headers(said: &HeaderMap, request: &mut HeaderMap) {
+    let listed: Option<Vec<String>> = said.get(OVERRIDE).and_then(|v| v.to_str().ok()).map(|list| {
+        list.split(',').map(|name| name.trim().to_ascii_lowercase()).filter(|n| !n.is_empty()).collect()
+    });
+    if let Some(listed) = &listed {
+        let kept = |name: &str| {
+            listed.iter().any(|l| l == name) || name == "host" || name.starts_with("x-forwarded-")
+        };
+        let gone: Vec<HeaderName> = request.keys().filter(|name| !kept(name.as_str())).cloned().collect();
+        for name in gone {
+            request.remove(name);
+        }
+    }
+    for (name, value) in said {
+        let Some(set) = name.as_str().strip_prefix(REQUEST) else { continue };
+        let allowed = listed.as_ref().is_none_or(|listed| listed.iter().any(|l| l == set));
+        if let (true, Ok(set)) = (allowed, HeaderName::try_from(set)) {
+            request.insert(set, value.clone());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn follows_a_rewrite_only_on_this_site() {
+        assert_eq!(on_this_site("/about?x=1", "shop.weft.test"), Some("/about?x=1".to_owned()));
+        assert_eq!(
+            on_this_site("https://shop.weft.test/about", "shop.weft.test:8080"),
+            Some("/about".to_owned())
+        );
+        assert_eq!(on_this_site("http://SHOP.weft.test:3000", "shop.weft.test"), Some("/".to_owned()));
+        assert_eq!(on_this_site("https://evil.example/about", "shop.weft.test"), None);
+        assert_eq!(on_this_site("//evil.example/about", "shop.weft.test"), None);
+    }
+
+    #[test]
+    fn keeps_only_the_request_headers_the_middleware_lists() {
+        let mut said = HeaderMap::new();
+        said.insert(OVERRIDE, HeaderValue::from_static("x-greeting, accept"));
+        said.insert("x-middleware-request-x-greeting", HeaderValue::from_static("hello"));
+        said.insert("x-middleware-request-cookie", HeaderValue::from_static("smuggled=1"));
+        let mut request = HeaderMap::new();
+        for (name, value) in
+            [("host", "shop"), ("accept", "*/*"), ("cookie", "a=1"), ("x-forwarded-for", "1.2.3.4")]
+        {
+            request.insert(name, HeaderValue::from_static(value));
+        }
+        override_headers(&said, &mut request);
+        let mut names: Vec<&str> = request.keys().map(HeaderName::as_str).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            ["accept", "host", "x-forwarded-for", "x-greeting"],
+            "a header it does not list goes"
+        );
+        assert_eq!(request["x-greeting"], "hello");
+    }
+}

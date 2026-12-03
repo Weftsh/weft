@@ -2,7 +2,8 @@ Feature: Apps built for Vercel's Build Output API
   A framework's Vercel adapter (SvelteKit's, Astro's, Nuxt's) builds into `.vercel/output`: static files,
   Node and edge functions, and the routes between them. Weft serves that output as it is, on the server that
   built it, and runs the functions there; edge functions run under Node until workerd does, and the deploy
-  says so (decision 0027). What it holds that Weft does not run yet is named on the deploy.
+  says so (decision 0027). Middleware, as Next.js writes it, runs before the routes go on. What it holds that
+  Weft does not run yet is named on the deploy.
 
   Background:
     Given the control plane is running
@@ -27,3 +28,15 @@ Feature: Apps built for Vercel's Build Output API
     And `weft deployments list shop` says ".vercel/output/config.json: functions/api/geo.func: an edge function: run by Node"
     And the router on that server answers "shop.weft.test/api/geo" with "Edge at /api/geo"
     And the router on that server answers "shop.weft.test/blog" with "Rendered by the function at /blog"
+
+  Scenario: Middleware runs before the routes: it lets a request on with a header, rewrites it, or answers it
+    Given the repository acme/shop is a SvelteKit app built with its Vercel adapter, with middleware
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/blog/hello" with "Rendered by the function at /blog/hello, greeted hello from middleware"
+    And the router on that server answers "shop.weft.test/beta" with "About, prerendered"
+    And the router on that server redirects "shop.weft.test/old" to "http://shop.weft.test/about"
+    And the router on that server answers "shop.weft.test/blocked" with status 403
+    And the router on that server answers "shop.weft.test/" with "Home, prerendered"

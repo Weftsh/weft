@@ -3,18 +3,36 @@
 //! so the build script writes what `@sveltejs/adapter-vercel` writes: prerendered pages (one moved by an
 //! override), cached assets, a Node function and the routes between them.
 
-use cucumber::given;
+use cucumber::{given, then};
 
+use crate::steps::builds::{answer, through_the_router};
 use crate::world::Weft;
 
-/// `config.json`, with a route to the edge function at `edge` when there is one.
-fn config(edge: Option<&str>) -> String {
-    let to_edge =
-        edge.map_or_else(String::new, |edge| format!(r#"{{"src": "^/{edge}$", "dest": "/{edge}"}},"#));
+/// What the adapter writes beside its Node function.
+#[derive(Clone, Copy)]
+enum Extra<'a> {
+    Nothing,
+    /// An edge function at this path.
+    Edge(&'a str),
+    /// Middleware for every path but `/`, as Next.js writes it.
+    Middleware,
+}
+
+/// `config.json`, with a route to the edge function or the middleware when there is one.
+fn config(extra: Extra<'_>) -> String {
+    let (to_edge, middleware) = match extra {
+        Extra::Nothing => (String::new(), ""),
+        Extra::Edge(edge) => (format!(r#"{{"src": "^/{edge}$", "dest": "/{edge}"}},"#), ""),
+        Extra::Middleware => (
+            String::new(),
+            r#"{"src": "^/.+$", "middlewarePath": "_middleware", "override": true, "continue": true},"#,
+        ),
+    };
     format!(
         r#"{{"version": 3,
   "routes": [
     {{"src": "/_app/immutable/.+", "headers": {{"cache-control": "public, immutable, max-age=31536000"}}}},
+    {middleware}
     {{"handle": "filesystem"}},
     {to_edge}
     {{"src": "/.*", "dest": "/fn"}}
@@ -28,12 +46,28 @@ fn config(edge: Option<&str>) -> String {
 const EDGE: &str =
     "export default (request, context) => new Response(`Edge at ${new URL(request.url).pathname}`);";
 
-const FUNCTION: &str = "export default (req, res) => res.end(`Rendered by the function at ${req.url}`);";
+/// Next.js middleware as its edge runtime answers: a redirect, a refusal, a rewrite, or on with a new header.
+const MIDDLEWARE: &str = "export default (request) => {
+  const url = new URL(request.url);
+  if (url.pathname === '/old') return Response.redirect(new URL('/about', url), 307);
+  if (url.pathname === '/blocked') return new Response('Blocked by middleware', { status: 403 });
+  if (url.pathname === '/beta') {
+    return new Response(null, { headers: { 'x-middleware-rewrite': new URL('/about', url).href } });
+  }
+  return new Response(null, { headers: {
+    'x-middleware-next': '1',
+    'x-middleware-override-headers': 'x-greeting',
+    'x-middleware-request-x-greeting': 'hello from middleware',
+  } });
+};";
 
-/// A shell script that writes the adapter's output, and an edge function at `edge` if given.
-fn build_script(edge: Option<&str>) -> String {
+const FUNCTION: &str = "export default (req, res) => res.end(`Rendered by the function at ${req.url}` +
+  (req.headers['x-greeting'] ? `, greeted ${req.headers['x-greeting']}` : ''));";
+
+/// A shell script that writes the adapter's output, with its edge function or middleware.
+fn build_script(extra: Extra<'_>) -> String {
     let out = ".vercel/output";
-    let config = config(edge);
+    let config = config(extra);
     let mut script = format!(
         "set -e\nmkdir -p {out}/static/_app/immutable {out}/functions/fn.func\n\
          cat > {out}/config.json <<'JSON'\n{config}\nJSON\n\
@@ -45,15 +79,18 @@ fn build_script(edge: Option<&str>) -> String {
          echo '{{\"type\": \"module\"}}' > {out}/functions/fn.func/package.json\n\
          cat > {out}/functions/fn.func/index.js <<'JS'\n{FUNCTION}\nJS\n"
     );
-    if let Some(edge) = edge {
-        let dir = format!("{out}/functions/{edge}.func");
-        script.push_str(&format!(
-            "mkdir -p {dir}\n\
-             echo '{{\"runtime\": \"edge\", \"entrypoint\": \"index.js\"}}' > {dir}/.vc-config.json\n\
-             echo '{{\"type\": \"module\"}}' > {dir}/package.json\n\
-             cat > {dir}/index.js <<'JS'\n{EDGE}\nJS\n"
-        ));
-    }
+    let (name, code) = match extra {
+        Extra::Nothing => return script,
+        Extra::Edge(edge) => (edge, EDGE),
+        Extra::Middleware => ("_middleware", MIDDLEWARE),
+    };
+    let dir = format!("{out}/functions/{name}.func");
+    script.push_str(&format!(
+        "mkdir -p {dir}\n\
+         echo '{{\"runtime\": \"edge\", \"entrypoint\": \"index.js\"}}' > {dir}/.vc-config.json\n\
+         echo '{{\"type\": \"module\"}}' > {dir}/package.json\n\
+         cat > {dir}/index.js <<'JS'\n{code}\nJS\n"
+    ));
     script
 }
 
@@ -67,21 +104,38 @@ fn node_is_there() {
     );
 }
 
-fn adapter_vercel(world: &mut Weft, repo: String, edge: Option<&str>) {
+fn adapter_vercel(world: &mut Weft, repo: String, extra: Extra<'_>) {
     node_is_there();
     let config = serde_json::json!({ "buildCommand": "sh build.sh" }).to_string();
-    let files = vec![("vercel.json".to_owned(), config), ("build.sh".to_owned(), build_script(edge))];
+    let files = vec![("vercel.json".to_owned(), config), ("build.sh".to_owned(), build_script(extra))];
     world.repository = Some((repo, files));
 }
 
 #[given(regex = r"^the repository (\S+) is a SvelteKit app built with its Vercel adapter$")]
 fn a_sveltekit_app(world: &mut Weft, repo: String) {
-    adapter_vercel(world, repo, None);
+    adapter_vercel(world, repo, Extra::Nothing);
 }
 
 #[given(
     regex = r#"^the repository (\S+) is a SvelteKit app built with its Vercel adapter, with an edge function at "([^"]+)"$"#
 )]
 fn a_sveltekit_app_with_an_edge_function(world: &mut Weft, repo: String, edge: String) {
-    adapter_vercel(world, repo, Some(&edge));
+    adapter_vercel(world, repo, Extra::Edge(&edge));
+}
+
+#[given(regex = r"^the repository (\S+) is a SvelteKit app built with its Vercel adapter, with middleware$")]
+fn a_sveltekit_app_with_middleware(world: &mut Weft, repo: String) {
+    adapter_vercel(world, repo, Extra::Middleware);
+}
+
+#[then(expr = "the router on that server answers {string} with status {int}")]
+async fn the_router_answers_with_status(world: &mut Weft, url: String, status: u16) {
+    assert_eq!(through_the_router(world, &url).await.0, status);
+}
+
+#[then(expr = "the router on that server redirects {string} to {string}")]
+async fn the_router_redirects(world: &mut Weft, url: String, location: String) {
+    let (status, headers, _) = answer(world, &url, &[]).await;
+    assert_eq!(status, 307);
+    assert_eq!(headers.get("location").and_then(|v| v.to_str().ok()), Some(location.as_str()));
 }

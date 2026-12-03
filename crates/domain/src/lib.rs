@@ -73,7 +73,8 @@ pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPol
 pub use bucket::{BucketError, BucketPlace, DEFAULT_PREFIX, StorageConnection, check_bucket_keys};
 pub use bucket_policy::BucketPolicy;
 pub use build_output::{
-    BuildOutput, FileOverride, OutputOutcome, OutputResolution, OutputRoute, OutputRoutes, RouteEntry,
+    BuildOutput, FileOverride, OutputOutcome, OutputResolution, OutputRoute, OutputRoutes, OutputStep,
+    RouteEntry, Walk,
 };
 pub use cloud::{CloudAccount, CloudKind, CloudKindError, CloudServer, ScalingMode};
 pub use connect::{

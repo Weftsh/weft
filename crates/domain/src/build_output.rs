@@ -7,6 +7,10 @@
 //! path is served if there is one (with the headers of the `hit` routes); otherwise the later phases run, and
 //! a file is looked for again after each destination. A destination naming a function sends the request,
 //! with its original path, to that function. `error` routes are not followed yet.
+//!
+//! A route naming the build's middleware (`middlewarePath`, as Next.js writes it) stops the walk: the router
+//! calls that function with the request, and goes on (`OutputRoutes::resume`) from the route after it, at
+//! the path the middleware rewrote to if it did, unless the middleware answered the request itself.
 
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +31,9 @@ pub struct RouteEntry {
     /// Upper case; empty for every method.
     pub methods: Vec<String>,
     pub continue_after: bool,
+    /// The function to call before going on (`middlewarePath`): the build's middleware.
+    #[serde(default)]
+    pub middleware: Option<String>,
 }
 
 /// What `.vercel/output` holds that the router acts on.
@@ -69,6 +76,27 @@ pub enum OutputOutcome {
 pub struct OutputResolution {
     pub outcome: OutputOutcome,
     pub headers: Vec<(String, String)>,
+}
+
+/// Where a walk through the routes stands: the route it goes on from, and what the routes before it did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Walk {
+    next: usize,
+    headers: Vec<(String, String)>,
+    current: String,
+    stopped_in: Option<usize>,
+    checked: bool,
+}
+
+/// How far a walk got.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OutputStep {
+    Done(OutputResolution),
+    /// A route asks for the build's middleware: call `function` with the request as it is, then `resume`.
+    Middleware {
+        function: String,
+        walk: Walk,
+    },
 }
 
 /// Which part of the routing a route belongs to, by the `handle` before it.
@@ -152,7 +180,13 @@ impl BuildOutput {
                 OutputRoute::Phase(handle) => (index, phase) = (index + 1, Phase::named(handle)),
                 OutputRoute::Route(entry) => match regex_lite::Regex::new(&anchored(&entry.src)) {
                     Ok(pattern) => routes.push(Compiled { index, phase, pattern, entry: entry.clone() }),
-                    Err(error) => skipped.push(format!("{}: {error}", entry.src)),
+                    Err(error) => {
+                        let middleware =
+                            if entry.middleware.is_some() { ", so its middleware does not run" } else { "" };
+                        let error = error.to_string();
+                        let why = error.lines().last().unwrap_or("not a pattern it reads").trim();
+                        skipped.push(format!("`{}` ({why}){middleware}", entry.src));
+                    }
                 },
             }
         }
@@ -167,43 +201,80 @@ impl OutputRoutes {
         self.functions.iter().find(|f| *f == name).cloned()
     }
 
-    /// Where `path`, asked for with `method`, ends up; `exists` says whether `static/` has a file there.
+    /// Where `path`, asked for with `method`, ends up; `exists` says whether `static/` has a file there. A
+    /// route naming middleware is passed by as if the middleware said to go on: `begin` calls it.
     pub fn resolve(&self, method: &str, path: &str, exists: impl Fn(&str) -> bool) -> OutputResolution {
-        let (mut headers, mut current) = (Vec::new(), path.to_owned());
-        let (mut stopped_in, mut checked) = (None, false);
-        for route in &self.routes {
-            if route.phase != Phase::Main && !checked {
-                checked = true;
-                if let Some(found) = self.found(&current, &exists) {
-                    return self.hit(found, method, &current, headers);
+        let mut step = self.begin(method, path, &exists);
+        loop {
+            match step {
+                OutputStep::Done(resolution) => return resolution,
+                OutputStep::Middleware { walk, .. } => step = self.resume(walk, method, None, &exists),
+            }
+        }
+    }
+
+    /// Walks the routes for `path`, asked for with `method`, until it ends up somewhere or a route asks for
+    /// the build's middleware.
+    pub fn begin(&self, method: &str, path: &str, exists: impl Fn(&str) -> bool) -> OutputStep {
+        let walk =
+            Walk { next: 0, headers: Vec::new(), current: path.to_owned(), stopped_in: None, checked: false };
+        self.walk(walk, method, &exists)
+    }
+
+    /// Goes on from where the middleware was called, at the path it rewrote to (its query left off) if it did.
+    pub fn resume(
+        &self,
+        mut walk: Walk,
+        method: &str,
+        rewrite: Option<&str>,
+        exists: impl Fn(&str) -> bool,
+    ) -> OutputStep {
+        if let Some(path) = rewrite {
+            walk.current = path.split('?').next().unwrap_or(path).to_owned();
+        }
+        self.walk(walk, method, &exists)
+    }
+
+    fn walk(&self, mut walk: Walk, method: &str, exists: &impl Fn(&str) -> bool) -> OutputStep {
+        let done = |resolution| OutputStep::Done(resolution);
+        while let Some(route) = self.routes.get(walk.next) {
+            walk.next += 1;
+            if route.phase != Phase::Main && !walk.checked {
+                walk.checked = true;
+                if let Some(found) = self.found(&walk.current, exists) {
+                    return done(self.hit(found, method, &walk.current, walk.headers));
                 }
             }
-            let skipped = matches!(route.phase, Phase::Hit | Phase::Error) || stopped_in == Some(route.index);
-            if skipped || !route.allows(method) {
+            let stopped = walk.stopped_in == Some(route.index);
+            if matches!(route.phase, Phase::Hit | Phase::Error) || stopped || !route.allows(method) {
                 continue;
             }
-            let Some(captures) = route.pattern.captures(&current) else { continue };
-            headers.extend(route.entry.headers.iter().cloned());
+            let Some(captures) = route.pattern.captures(&walk.current) else { continue };
+            walk.headers.extend(route.entry.headers.iter().cloned());
+            if !route.entry.continue_after {
+                walk.stopped_in = Some(route.index);
+            }
+            if let Some(function) = &route.entry.middleware {
+                return OutputStep::Middleware { function: function.clone(), walk };
+            }
             if let Some(outcome) = ends(route, &captures) {
-                return OutputResolution { outcome, headers };
+                return done(OutputResolution { outcome, headers: walk.headers });
             }
             if let Some(dest) = &route.entry.dest {
                 let dest = fill(dest, &captures, &route.pattern);
                 if let Some(function) = self.function(&dest) {
-                    return OutputResolution { outcome: OutputOutcome::Function(function), headers };
+                    let outcome = OutputOutcome::Function(function);
+                    return done(OutputResolution { outcome, headers: walk.headers });
                 }
-                current = dest.split('?').next().unwrap_or(&dest).to_owned();
-                if let Some(found) = self.found(&current, &exists).filter(|_| checked) {
-                    return self.hit(found, method, &current, headers);
+                walk.current = dest.split('?').next().unwrap_or(&dest).to_owned();
+                if let Some(found) = self.found(&walk.current, exists).filter(|_| walk.checked) {
+                    return done(self.hit(found, method, &walk.current, walk.headers));
                 }
-            }
-            if !route.entry.continue_after {
-                stopped_in = Some(route.index);
             }
         }
-        match self.found(&current, &exists).filter(|_| !checked) {
-            Some(found) => self.hit(found, method, &current, headers),
-            None => OutputResolution { outcome: OutputOutcome::NotFound, headers },
+        match self.found(&walk.current, exists).filter(|_| !walk.checked) {
+            Some(found) => done(self.hit(found, method, &walk.current, walk.headers)),
+            None => done(OutputResolution { outcome: OutputOutcome::NotFound, headers: walk.headers }),
         }
     }
 

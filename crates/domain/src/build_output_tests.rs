@@ -203,3 +203,68 @@ fn routes_a_real_sveltekit_build_as_vercel_does() {
     assert_eq!(at("/api/hello"), OutputOutcome::Function("api/hello".to_owned()));
     assert_eq!(at("/no/such/page"), OutputOutcome::Function("![-]/catchall".to_owned()));
 }
+
+/// What Next.js writes for its middleware: a route that calls it for the pages its matcher names, then goes on.
+fn with_middleware() -> OutputRoutes {
+    let output = BuildOutput {
+        routes: vec![
+            OutputRoute::Route(RouteEntry {
+                src: "^/(?:blog|beta)(?:/.*)?$".to_owned(),
+                middleware: Some("_middleware".to_owned()),
+                continue_after: true,
+                headers: vec![("x-seen-by".to_owned(), "the middleware route".to_owned())],
+                ..RouteEntry::default()
+            }),
+            OutputRoute::Phase("filesystem".to_owned()),
+            route("/.*", Some("/fn")),
+        ],
+        functions: vec!["fn".to_owned(), "_middleware".to_owned()],
+        overrides: Vec::new(),
+    };
+    output.compile().0
+}
+
+fn pages(path: &str) -> bool {
+    ["/about.html", "/about", "/_next/static/app.js"].contains(&path)
+}
+
+#[test]
+fn stops_for_the_middleware_and_goes_on_from_the_route_after_it() {
+    let routes = with_middleware();
+    let OutputStep::Middleware { function, walk } = routes.begin("GET", "/blog/hello", pages) else {
+        panic!("the middleware is called first");
+    };
+    assert_eq!(function, "_middleware");
+    let OutputStep::Done(resolution) = routes.resume(walk, "GET", None, pages) else {
+        panic!("the middleware is called once");
+    };
+    assert_eq!(resolution.outcome, OutputOutcome::Function("fn".to_owned()));
+    assert_eq!(resolution.headers, [("x-seen-by".to_owned(), "the middleware route".to_owned())]);
+}
+
+#[test]
+fn goes_on_at_the_path_the_middleware_rewrote_to() {
+    let routes = with_middleware();
+    let OutputStep::Middleware { walk, .. } = routes.begin("GET", "/beta", pages) else {
+        panic!("the middleware is called first");
+    };
+    let OutputStep::Done(resolution) = routes.resume(walk, "GET", Some("/about?from=beta"), pages) else {
+        panic!("the middleware is called once");
+    };
+    assert_eq!(resolution.outcome, OutputOutcome::Static("/about".to_owned()));
+}
+
+#[test]
+fn leaves_the_middleware_out_where_its_route_does_not_match() {
+    let routes = with_middleware();
+    let step = routes.begin("GET", "/_next/static/app.js", pages);
+    let OutputStep::Done(resolution) = step else { panic!("no middleware outside its matcher") };
+    assert_eq!(resolution.outcome, OutputOutcome::Static("/_next/static/app.js".to_owned()));
+    assert!(resolution.headers.is_empty());
+}
+
+#[test]
+fn resolving_without_middleware_goes_on_as_if_it_said_next() {
+    let routes = with_middleware();
+    assert_eq!(routes.resolve("GET", "/blog/hello", pages).outcome, OutputOutcome::Function("fn".to_owned()));
+}

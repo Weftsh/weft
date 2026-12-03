@@ -26,5 +26,5 @@ yet. Should edge functions wait for it?
 
 - workerd, with its isolation, limits and start times, which this does not have: the PRD's runtime for edge
   functions, and where they move when it lands.
-- Next.js middleware (`middlewarePath` routes and the `x-middleware-*` answers that steer routing), still named
-  on the deploy as not applied.
+- Next.js middleware (`middlewarePath` routes and the `x-middleware-*` answers that steer routing): run since
+  decision 0048, in this host, under Node like any edge function.

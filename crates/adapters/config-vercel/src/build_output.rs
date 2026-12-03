@@ -2,7 +2,8 @@
 //! which framework adapters (SvelteKit's, Astro's, Nuxt's Vercel targets) write. Its static files are served
 //! from `static/`, its routes from `config.json`, and its Node functions by a host the agent writes beside
 //! them; edge functions run there too, as web-standard handlers, until workerd runs them (decision 0027).
-//! What Weft does not run yet (middleware, prerender caching, route conditions) is named in a warning.
+//! A route's `middlewarePath` has the router call that function before it goes on (the build's middleware).
+//! What Weft does not run yet (prerender caching, route conditions) is named in a warning.
 
 use serde_json::{Map, Value};
 use weft_domain::{
@@ -49,9 +50,23 @@ fn route(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<OutputRoute, 
         }
         _ => Vec::new(),
     };
+    // `check` is how every later phase runs here: the filesystem is looked at after each destination.
+    // `middlewareRawSrc` (the matchers as written) and `override` (a hint for merging route lists) change
+    // nothing the router does.
+    const READ: [&str; 10] = [
+        "src",
+        "dest",
+        "headers",
+        "status",
+        "methods",
+        "continue",
+        "check",
+        "middlewarePath",
+        "middlewareRawSrc",
+        "override",
+    ];
     for key in entry.keys() {
-        // `check` is how every later phase runs here: the filesystem is looked at after each destination.
-        if !["src", "dest", "headers", "status", "methods", "continue", "check"].contains(&key.as_str()) {
+        if !READ.contains(&key.as_str()) {
             spec.warn(FILE, &format!("{at}.{key}"), "not applied yet: the route is followed without it");
         }
     }
@@ -62,6 +77,7 @@ fn route(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<OutputRoute, 
         status: entry.get("status").and_then(Value::as_u64).and_then(|s| u16::try_from(s).ok()),
         methods,
         continue_after: entry.get("continue").and_then(Value::as_bool).unwrap_or(false),
+        middleware: text(entry, "middlewarePath").map(|path| path.trim_start_matches('/').to_owned()),
     }))
 }
 
@@ -143,7 +159,11 @@ impl ConfigSource for BuildOutputApi {
             spec.services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
         }
         spec.build.output_directory = Some(format!("{DIR}/static"));
-        spec.output = Some(BuildOutput { routes, functions: found, overrides: moved });
+        let output = BuildOutput { routes, functions: found, overrides: moved };
+        for route in output.compile().1 {
+            spec.warn(FILE, "routes", &format!("left out, as the router cannot read the pattern {route}"));
+        }
+        spec.output = Some(output);
         Ok(Some(spec))
     }
 }
