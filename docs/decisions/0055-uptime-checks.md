@@ -26,8 +26,11 @@ Who checks, how often, from where, what counts as down, how is a person told, an
   failure, or a 5xx, whether the router's (the app is not answering) or the app's.
 - **A frozen production is not woken by its check** (decision 0051): the router answers a request with the
   checker's user agent for a frozen app itself, `200` with `x-weft-frozen: 1`, and counts it as up, since a
-  visitor would wake it. Anyone can send that user agent; all it does is leave the app asleep for them. Checks
-  are requests like any other in the app's metrics (decision 0054): one a minute.
+  visitor would wake it. Anyone can send that user agent; all it does is leave the app asleep for them. A check
+  of an open app goes through to it but is not a visit: it never puts off the app's freeze, or a check a minute
+  would keep production awake for good. A router that has just started, before its agent has said what is
+  frozen, answers a check `503` rather than guess. Checks are requests like any other in the app's metrics
+  (decision 0054): one a minute.
 - **Down after two checks in a row fail, up again after one succeeds** (`DOWN_AFTER`), so a blip of one minute is
   not an outage. Each change is written once to the team's activity log ("shop's production is down: 502 from
   https://shop.weft.sh/", "shop's production is back up after 4 minutes"), credited to Weft, and sent as an

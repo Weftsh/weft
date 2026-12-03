@@ -15,7 +15,7 @@ use weft_domain::{RouteOutcome, RouteRequest};
 use crate::files::{self, Site};
 use crate::https::Secure;
 use crate::images;
-use crate::lifecycle::Admission;
+use crate::lifecycle::{Admission, CheckAdmission};
 use crate::load::Matched;
 use crate::meter::ForApp;
 use crate::output;
@@ -189,6 +189,15 @@ impl Target<'_> {
         // A frozen app is woken first; the guard keeps it from being frozen until its answer has gone back.
         let in_flight = match &self.state.lifecycle {
             None => None,
+            // An uptime check never wakes an app, nor keeps one from freezing (decision 0055).
+            Some(lifecycle) if is_uptime_check(&request) => {
+                let key = Upstreams::key(&self.route.project, &self.route.revision);
+                match lifecycle.admit_check(&key, &self.state.clock, self.state.wake_waits.1).await {
+                    CheckAdmission::Go(guard) => Some(guard),
+                    CheckAdmission::Asleep => return waking::asleep(),
+                    CheckAdmission::NotReady => return waking::still_waking(),
+                }
+            }
             Some(lifecycle) => {
                 let browser = wants_a_page(&request);
                 let (page_after, hard_limit) = self.state.wake_waits;
@@ -249,6 +258,10 @@ fn tls_first(state: &RouterState, request: &Request, host: &str) -> Option<Respo
 const ACME_CHALLENGES: &str = "/.well-known/acme-challenge/";
 
 /// A browser asking for a page, which can be shown one while it waits.
+fn is_uptime_check(request: &Request) -> bool {
+    request.headers().get(header::USER_AGENT).is_some_and(|agent| agent == weft_domain::UPTIME_USER_AGENT)
+}
+
 fn wants_a_page(request: &Request) -> bool {
     matches!(*request.method(), Method::GET | Method::HEAD)
         && request

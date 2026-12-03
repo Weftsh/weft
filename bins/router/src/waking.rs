@@ -71,3 +71,11 @@ pub(crate) fn could_not_start() -> Response {
         "This app was asleep and could not be started. Its project's logs say why; try again later.";
     retry_after(plain(StatusCode::SERVICE_UNAVAILABLE, message), "30")
 }
+
+/// An uptime check of an app that is asleep (decision 0055): answered here, as up, so the check never wakes it.
+pub(crate) fn asleep() -> Response {
+    let mut response = plain(StatusCode::OK, "This app is asleep; a visitor's request wakes it.");
+    response.headers_mut().insert("x-weft-frozen", HeaderValue::from_static("1"));
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}

@@ -111,6 +111,17 @@ pub(crate) enum Admission {
     Failed(String),
 }
 
+/// What became of an uptime check of an app.
+#[derive(Debug)]
+pub(crate) enum CheckAdmission {
+    /// The app is open: send the check on, and keep the guard until the answer has gone back.
+    Go(InFlight),
+    /// Frozen or waking: the router answers for it, and does not wake it.
+    Asleep,
+    /// The agent has not said what is frozen yet.
+    NotReady,
+}
+
 pub struct Lifecycle {
     link: Box<dyn AgentLink>,
     boot: String,
@@ -129,6 +140,8 @@ pub(crate) struct InFlight {
     lifecycle: Arc<Lifecycle>,
     key: String,
     clock: Arc<dyn weft_ports::Clock>,
+    /// Whether it counts as a visit, putting off the app's freeze; an uptime check does not.
+    visit: bool,
 }
 
 impl std::fmt::Debug for InFlight {
@@ -143,7 +156,9 @@ impl Drop for InFlight {
         let mut apps = self.lifecycle.lock();
         if let Some(app) = apps.apps.get_mut(&self.key) {
             app.in_flight = app.in_flight.saturating_sub(1);
-            app.last_request = now;
+            if self.visit {
+                app.last_request = now;
+            }
         }
     }
 }
@@ -203,7 +218,7 @@ impl Lifecycle {
                     app.in_flight += 1;
                     app.held = app.held.saturating_sub(usize::from(holding));
                     let (lifecycle, key, clock) = (Arc::clone(self), key.to_owned(), Arc::clone(clock));
-                    return Admission::Go(InFlight { lifecycle, key, clock });
+                    return Admission::Go(InFlight { lifecycle, key, clock, visit: true });
                 }
                 if seen_failures.is_some_and(|seen| app.failures > seen) {
                     app.held = app.held.saturating_sub(1);
@@ -224,6 +239,39 @@ impl Lifecycle {
                     app.held = app.held.saturating_sub(1);
                 }
                 return Admission::StillWaking;
+            }
+        }
+    }
+
+    /// An uptime check of `key` (decision 0055), once the agent has said what is frozen (up to `wait`): let
+    /// through to an open app, held in flight like any request but not counted as a visit, since a check every
+    /// minute must not keep an idle app from freezing; never waking one that is asleep.
+    pub(crate) async fn admit_check(
+        self: &Arc<Self>,
+        key: &str,
+        clock: &Arc<dyn weft_ports::Clock>,
+        wait: Duration,
+    ) -> CheckAdmission {
+        let deadline = tokio::time::Instant::now() + wait;
+        loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            {
+                let mut apps = self.lock();
+                let app = apps.app(key, clock.now());
+                match app.mode {
+                    AppMode::Open => {
+                        app.in_flight += 1;
+                        let (lifecycle, key, clock) = (Arc::clone(self), key.to_owned(), Arc::clone(clock));
+                        return CheckAdmission::Go(InFlight { lifecycle, key, clock, visit: false });
+                    }
+                    AppMode::Frozen | AppMode::Waking => return CheckAdmission::Asleep,
+                    AppMode::Starting => {}
+                }
+            }
+            if tokio::time::timeout_at(deadline, changed).await.is_err() {
+                return CheckAdmission::NotReady;
             }
         }
     }

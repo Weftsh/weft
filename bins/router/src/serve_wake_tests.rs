@@ -237,3 +237,52 @@ async fn opens_nothing_until_the_agent_has_said_what_is_frozen() {
     assert_eq!(text(answer).await.0, StatusCode::OK);
     assert_eq!(agent.said(), ["hello", "wake prj_1/rev_1"], "it would have reached a stopped app");
 }
+
+fn check(host: &str) -> Request {
+    let agent = weft_domain::UPTIME_USER_AGENT;
+    Request::builder().uri("/").header("host", host).header("user-agent", agent).body(Body::empty()).unwrap()
+}
+
+/// Decision 0055: a visitor would wake it, so the check counts it as up, and leaves it asleep.
+#[tokio::test]
+async fn answers_an_uptime_check_of_a_frozen_app_itself_without_waking_it() {
+    let (dir, agent) = server(&["prj_1/rev_1"]).await;
+    let state = state(&dir, &agent, &Arc::new(ManualClock::at(0)));
+    state.say_hello().await;
+    let answer = router(Arc::clone(&state)).oneshot(check("feature--shop.weft.test")).await.unwrap();
+    assert_eq!(answer.headers()["x-weft-frozen"], "1");
+    assert_eq!(text(answer).await.0, StatusCode::OK);
+    assert_eq!(agent.said(), ["hello"], "the check woke the app");
+}
+
+/// The bug it stops: a check every minute would keep production from ever being idle for its limit.
+#[tokio::test]
+async fn passes_an_uptime_check_to_an_open_app_without_keeping_it_from_freezing() {
+    let (dir, agent) = server(&[]).await;
+    let clock = Arc::new(ManualClock::at(0));
+    let state = state(&dir, &agent, &clock);
+    state.say_hello().await;
+    state.freeze_idle_apps().await;
+    for _ in 0..2 {
+        clock.advance(Duration::from_secs(30));
+        let answer = router(Arc::clone(&state)).oneshot(check("feature--shop.weft.test")).await.unwrap();
+        assert!(!answer.headers().contains_key("x-weft-frozen"));
+        assert_eq!(text(answer).await, (StatusCode::OK, "hello from the app".to_owned()));
+        state.freeze_idle_apps().await;
+    }
+    assert_eq!(agent.said(), ["hello", "freeze prj_1/rev_1"], "a minute with only checks is idle");
+}
+
+#[tokio::test]
+async fn answers_an_uptime_check_as_not_ready_until_the_agent_has_said_what_is_frozen() {
+    let (dir, agent) = server(&[]).await;
+    let state = Arc::new(
+        RouterState::new(dir.path())
+            .with_clock(Arc::new(ManualClock::at(0)))
+            .with_agent(agent.clone())
+            .with_wake_waits(Duration::from_millis(100), Duration::from_millis(100)),
+    );
+    let answer = router(Arc::clone(&state)).oneshot(check("feature--shop.weft.test")).await.unwrap();
+    assert_eq!(text(answer).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(agent.said().is_empty());
+}
