@@ -54,6 +54,7 @@ fn state() -> AppState<InMemory> {
         weft_adapter_fakes::MemoryActivity::default(),
         weft_adapter_fakes::MemoryIdempotency::default(),
         weft_adapter_fakes::MemoryStorage::default(),
+        weft_adapter_fakes::MemoryMetrics::default(),
     );
     AppState::new(stores, SequentialIds::default(), ManualClock::at(1), TestSealer::default(), &config)
 }

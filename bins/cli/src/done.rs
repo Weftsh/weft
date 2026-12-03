@@ -3,8 +3,8 @@
 use weft_contracts::{
     BypassCreated, BypassList, BypassRevoked, DeployPlan, DeploymentView, DomainList, DomainRemoved,
     DomainView, EnvChanged, EnvList, EnvValues, ImportReport, InstallScript, LogView, MemberAdded,
-    MemberList, MemberRemoved, ProjectView, ServerConnected, ServerInstalled, ServerView, TokenCreated,
-    TokenRevoked, TokenView, WhoAmI,
+    MemberList, MemberRemoved, MetricsView, ProjectView, ServerConnected, ServerInstalled, ServerView,
+    TokenCreated, TokenRevoked, TokenView, WhoAmI,
 };
 
 /// What a command produced, for `output` to print.
@@ -30,6 +30,8 @@ pub(crate) enum Done {
     Logs(String, LogView),
     /// A deployment's build output, by its id.
     BuildLog(String, LogView),
+    /// A project's minutes, and how many minutes back were asked for.
+    Metrics(String, u64, MetricsView),
     DomainAdded(String, DomainView),
     Domains(String, DomainList),
     DomainRemoved(String, DomainRemoved),

@@ -43,6 +43,8 @@ pub struct AppState<S: Stores> {
     pub idempotency: Arc<S::Idempotency>,
     /// Each team's own bucket, and how one is opened to be checked (decision 0046).
     pub storage: Arc<S::Storage>,
+    /// What each app did by the minute (decision 0054).
+    pub metrics: Arc<S::Metrics>,
     pub buckets: crate::buckets::Opener,
     /// The providers servers are created with, one per kind.
     pub providers: Vec<(CloudKind, Cloud)>,
@@ -114,6 +116,7 @@ impl<S: Stores> AppState<S> {
             activity,
             idempotency,
             storage,
+            metrics,
         ) = stores;
         Self {
             projects: Arc::new(projects),
@@ -129,6 +132,7 @@ impl<S: Stores> AppState<S> {
             activity: Arc::new(activity),
             idempotency: Arc::new(idempotency),
             storage: Arc::new(storage),
+            metrics: Arc::new(metrics),
             buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
             providers: crate::cloud::providers(&config.cloud_apis),
             tokens: Arc::new(RandomTokens),
@@ -350,6 +354,7 @@ impl<S: Stores> Clone for AppState<S> {
             activity: Arc::clone(&self.activity),
             idempotency: Arc::clone(&self.idempotency),
             storage: Arc::clone(&self.storage),
+            metrics: Arc::clone(&self.metrics),
             buckets: self.buckets.clone(),
             providers: self.providers.clone(),
             tokens: Arc::clone(&self.tokens),

@@ -20,6 +20,7 @@ mod github_app;
 mod import;
 mod logs;
 mod members;
+mod metrics;
 mod pages;
 mod preview_sign_in;
 mod projects;
@@ -55,6 +56,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/env/{key}", put(env::set::<S>).delete(env::unset::<S>))
         .route("/v1/projects/{name}/env/values/{environment}", get(env::pull::<S>))
         .route("/v1/projects/{name}/logs", get(logs::get::<S>))
+        .route("/v1/projects/{name}/metrics", get(metrics::get::<S>))
         .route("/v1/projects/{name}/bypass-tokens", post(bypass::create::<S>).get(bypass::list::<S>))
         .route("/v1/projects/{name}/bypass-tokens/{id}", axum::routing::delete(bypass::revoke::<S>))
         .route("/v1/projects/{name}/domains", post(domains::add::<S>).get(domains::list::<S>))
@@ -97,6 +99,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/agent/jobs/{id}/renew", post(agent::renew::<S>))
         .route("/v1/agent/jobs/{id}/report", post(agent::report::<S>))
         .route("/v1/agent/logs", post(logs::record::<S>))
+        .route("/v1/agent/metrics", post(metrics::record::<S>))
         .route("/v1/agent/storage", get(storage::for_agent::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), agent_caller::require_agent::<S>));
     // GitHub's deliveries carry no token: their signature is their credential, checked in the handler.
@@ -154,3 +157,7 @@ mod freeze_tests;
 
 #[cfg(test)]
 mod build_log_tests;
+#[cfg(test)]
+mod deployment_tests;
+#[cfg(test)]
+mod metrics_tests;

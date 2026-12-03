@@ -8,7 +8,7 @@ use weft_adapter_postgres::PgStores;
 use weft_application::Autoscaling;
 use weft_ports::{
     AccountStore, ActivityStore, BypassStore, Clock, CloudStore, DeploymentStore, DomainStore, EnvStore,
-    IdempotencyStore, Ids, JobQueue, LogStore, ProjectStore, Sealer, ServerStore, StorageStore,
+    IdempotencyStore, Ids, JobQueue, LogStore, MetricStore, ProjectStore, Sealer, ServerStore, StorageStore,
 };
 
 pub trait Stores: Send + Sync + 'static {
@@ -26,6 +26,8 @@ pub trait Stores: Send + Sync + 'static {
     type Idempotency: IdempotencyStore + 'static;
     /// Each team's own bucket (decision 0046).
     type Storage: StorageStore + 'static;
+    /// What each app did by the minute (decision 0054).
+    type Metrics: MetricStore + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -46,6 +48,7 @@ impl Stores for InMemory {
     type Activity = weft_adapter_fakes::MemoryActivity;
     type Idempotency = weft_adapter_fakes::MemoryIdempotency;
     type Storage = weft_adapter_fakes::MemoryStorage;
+    type Metrics = weft_adapter_fakes::MemoryMetrics;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -67,6 +70,7 @@ impl Stores for Postgres {
     type Activity = PgStores;
     type Idempotency = PgStores;
     type Storage = PgStores;
+    type Metrics = PgStores;
 }
 
 /// The autoscaler over this control plane's stores.
@@ -97,4 +101,5 @@ pub type StoreSet<S> = (
     <S as Stores>::Activity,
     <S as Stores>::Idempotency,
     <S as Stores>::Storage,
+    <S as Stores>::Metrics,
 );

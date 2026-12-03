@@ -90,6 +90,17 @@ pub enum Command {
         #[arg(long, short)]
         follow: bool,
     },
+    /// Read what a project's apps did by the minute: requests, latency, bytes sent, CPU and memory
+    Metrics {
+        /// The project's name [default: the one `weft link` linked this folder to]
+        project: Option<String>,
+        /// Only this deployment's minutes (its id, from `weft deployments list`)
+        #[arg(long)]
+        deployment: Option<String>,
+        /// How many minutes back, the one in progress included (at most 1440, a day)
+        #[arg(long, default_value_t = 60)]
+        minutes: u64,
+    },
     /// Make, list and revoke tokens that open a project's protected previews from CI and agents
     #[command(subcommand)]
     Bypass(BypassCommand),

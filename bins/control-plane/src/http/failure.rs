@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use weft_application::{
     AccountError, BuildError, BypassError, CloudError, ConnectError, DeployError, DomainsError, EnvVarError,
-    InstallError, LogsError, ProjectError, StorageError,
+    InstallError, LogsError, MetricsError, ProjectError, StorageError,
 };
 use weft_contracts::{ApiError, ErrorCode};
 use weft_domain::AliasError;
@@ -182,6 +182,16 @@ impl From<BypassError> for Failure {
         let code = match &error {
             BypassError::UnknownScope(_) => ErrorCode::InvalidInput,
             BypassError::Store(_) => ErrorCode::Unavailable,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
+impl From<MetricsError> for Failure {
+    fn from(error: MetricsError) -> Self {
+        let code = match &error {
+            MetricsError::TooMany => ErrorCode::InvalidInput,
+            MetricsError::Store(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
     }

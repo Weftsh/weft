@@ -14,6 +14,7 @@ mod done;
 mod link;
 mod login;
 mod mcp;
+mod metrics;
 mod output;
 mod project_commands;
 mod reference;
@@ -242,6 +243,9 @@ fn execute(
             let project = named(project)?;
             client.get(&logs_path(&project, lines, after)).map(|view| Done::Logs(project, view))
         }
+        Command::Metrics { project, deployment, minutes } => {
+            project_commands::metrics(&client, named(project)?, deployment.as_deref(), minutes)
+        }
         Command::Projects(command) => execute_projects(&client, command),
         Command::Deploy { project, branch, commit, dry_run } => {
             let project = named(project)?;
@@ -258,14 +262,7 @@ fn execute(
             client.get(&format!("/v1/projects/{}/deployments", segment(&project))).map(Done::Deployments)
         }
         Command::Deployments(DeploymentsCommand::Logs { project, deployment, lines, after }) => {
-            let query = [lines.map(|n| format!("lines={n}")), after.map(|seq| format!("after={seq}"))];
-            let query = query.into_iter().flatten().collect::<Vec<_>>().join("&");
-            let path = format!(
-                "/v1/projects/{}/deployments/{}/logs?{query}",
-                segment(&project),
-                segment(&deployment)
-            );
-            client.get(&path).map(|view| Done::BuildLog(deployment, view))
+            project_commands::build_log(&client, &project, deployment, lines, after)
         }
         Command::Promote { project, deployment } => {
             let path =

@@ -1,4 +1,5 @@
-//! What a project's processes printed (decision 0008), and each build's output (decision 0053).
+//! What a project's processes printed (decision 0008), each build's output (decision 0053), and what its apps did
+//! by the minute (decision 0054).
 
 use crate::operations::{Guard, Input, Method, Operation};
 
@@ -50,6 +51,32 @@ pub(crate) const BUILD: Operation = Operation {
         Input {
             name: "lines",
             summary: "How many lines at most: the newest, or the first after `after` (default and at most 2000)",
+            required: false,
+            flag: false,
+        },
+    ],
+};
+
+pub(crate) const METRICS: Operation = Operation {
+    id: "metrics.get",
+    guard: Guard::Read,
+    method: Method::Get,
+    path: "/v1/projects/{name}/metrics",
+    cli: &["metrics"],
+    mcp_tool: "get_metrics",
+    summary: "Read what a project's apps did by the minute: requests by how they were answered, p50 and p95 \
+              latency, bytes sent, CPU and memory, summed across its deployments and servers, kept for a day",
+    inputs: &[
+        PROJECT,
+        Input {
+            name: "deployment",
+            summary: "Only this deployment's minutes (its id)",
+            required: false,
+            flag: false,
+        },
+        Input {
+            name: "minutes",
+            summary: "How many minutes back, the one in progress included (default 60, at most 1440)",
             required: false,
             flag: false,
         },

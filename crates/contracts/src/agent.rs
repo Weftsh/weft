@@ -15,6 +15,7 @@ pub const AGENT_ROUTES: &[(Method, &str)] = &[
     (Method::Post, "/v1/agent/jobs/{id}/renew"),
     (Method::Post, "/v1/agent/jobs/{id}/report"),
     (Method::Post, "/v1/agent/logs"),
+    (Method::Post, "/v1/agent/metrics"),
     (Method::Get, "/v1/agent/storage"),
 ];
 

@@ -1,0 +1,93 @@
+//! Deploys through the API: a build before it serves, the deployments listed, promote and rollback.
+
+use axum::http::{Method, StatusCode};
+use serde_json::json;
+
+use super::tests::{authed, project_with_builds};
+
+#[tokio::test]
+async fn starts_a_deploy_that_builds_before_it_serves() {
+    let (app, _) = project_with_builds(&[]).await;
+    let (status, body) = authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(
+        body,
+        json!({"id": "rev_2", "branch": "main", "status": "building", "production": false,
+               "url": "https://main--shop.preview.test", "created_at": 1000})
+    );
+}
+
+#[tokio::test]
+async fn lists_deployments_and_marks_the_one_production_serves() {
+    let (app, ids) = project_with_builds(&[("main", true), ("feature/login", true)]).await;
+    let (_, list) = authed(&app, Method::GET, "/v1/projects/shop/deployments", None).await;
+    assert_eq!(list[0]["url"], "https://feature-login--shop.preview.test");
+    assert_eq!((list[0]["production"].as_bool(), list[1]["production"].as_bool()), (Some(false), Some(true)));
+    assert_eq!(list[1]["id"], ids[0].as_str());
+    assert_eq!(list[1]["url"], "https://shop.weft.test");
+}
+
+#[tokio::test]
+async fn lists_projects_with_what_production_serves_and_the_build_after_it() {
+    let (app, ids) = project_with_builds(&[("main", true), ("main", false)]).await;
+    let (_, list) = authed(&app, Method::GET, "/v1/projects", None).await;
+    assert_eq!(list[0]["production"]["id"], ids[0].as_str());
+    assert_eq!(list[0]["production"]["url"], "https://shop.weft.test");
+    assert_eq!(
+        (list[0]["newest"]["id"].as_str(), list[0]["newest"]["status"].as_str()),
+        (Some(ids[1].as_str()), Some("failed"))
+    );
+    let (_, one) = authed(&app, Method::GET, "/v1/projects/shop", None).await;
+    assert_eq!(one["production"], list[0]["production"]);
+    assert_eq!(one["newest"], list[0]["newest"]);
+}
+
+#[tokio::test]
+async fn says_nothing_of_a_newest_build_when_production_serves_it() {
+    let (app, _) = project_with_builds(&[("main", true)]).await;
+    let (_, list) = authed(&app, Method::GET, "/v1/projects", None).await;
+    assert!(list[0]["production"].is_object());
+    assert!(list[0].get("newest").is_none(), "{list}");
+    let (app, _) = project_with_builds(&[]).await;
+    let (_, list) = authed(&app, Method::GET, "/v1/projects", None).await;
+    assert!(list[0].get("production").is_none() && list[0].get("newest").is_none(), "{list}");
+}
+
+#[tokio::test]
+async fn says_why_a_build_waits_when_no_server_can_take_it() {
+    let (app, _) = project_with_builds(&[]).await;
+    authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    let (_, list) = authed(&app, Method::GET, "/v1/projects/shop/deployments", None).await;
+    let why = list[0]["waits"].as_str().unwrap_or_default();
+    assert!(why.starts_with("no server has the label `prod`"), "{list}");
+    let (_, projects) = authed(&app, Method::GET, "/v1/projects", None).await;
+    assert_eq!(projects[0]["newest"]["waits"], list[0]["waits"]);
+}
+
+#[tokio::test]
+async fn promotes_and_rolls_back_without_rebuilding() {
+    let (app, ids) = project_with_builds(&[("main", true), ("main", true)]).await;
+    let (status, live) = authed(&app, Method::POST, "/v1/projects/shop/rollback", None).await;
+    assert_eq!((status, live["id"].as_str()), (StatusCode::OK, Some(ids[0].as_str())));
+    let promote = format!("/v1/projects/shop/deployments/{}/promote", ids[1]);
+    let (status, live) = authed(&app, Method::POST, &promote, None).await;
+    assert_eq!(
+        (status, live["id"].as_str(), live["production"].as_bool()),
+        (StatusCode::OK, Some(ids[1].as_str()), Some(true))
+    );
+}
+
+#[tokio::test]
+async fn explains_what_cannot_be_promoted_or_rolled_back() {
+    let (app, ids) = project_with_builds(&[("main", false)]).await;
+    let promote = format!("/v1/projects/shop/deployments/{}/promote", ids[0]);
+    let (status, body) = authed(&app, Method::POST, &promote, None).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("conflict")));
+    let (status, _) = authed(&app, Method::POST, "/v1/projects/shop/deployments/rev_404/promote", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, body) = authed(&app, Method::POST, "/v1/projects/shop/rollback", None).await;
+    assert_eq!(
+        (status, body["message"].as_str()),
+        (StatusCode::CONFLICT, Some("there is no earlier revision to roll back to"))
+    );
+}

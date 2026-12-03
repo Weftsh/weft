@@ -490,6 +490,20 @@ Read what a project's processes printed, every process in one stream, with secre
 | `after` | optional | Only lines after this one (a `seq`, or `next` from the last read), to follow the stream |
 | `lines` | optional | How many lines at most (default 100, at most 1000) |
 
+## `weft metrics`
+
+Read what a project's apps did by the minute: requests by how they were answered, p50 and p95 latency, bytes sent, CPU and memory, summed across its deployments and servers, kept for a day.
+
+- HTTP: `GET /v1/projects/{name}/metrics`
+- MCP tool: `get_metrics`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `deployment` | optional | Only this deployment's minutes (its id) |
+| `minutes` | optional | How many minutes back, the one in progress included (default 60, at most 1440) |
+
 ## `weft whoami`
 
 Say who the API takes you to be: a member's GitHub login, or the operator's token.

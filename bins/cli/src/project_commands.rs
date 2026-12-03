@@ -1,4 +1,5 @@
-//! A project's variables, custom domains and bypass tokens: `weft env`, `weft domains` and `weft bypass`.
+//! A project's variables, custom domains, bypass tokens and metrics: `weft env`, `weft domains`, `weft bypass`
+//! and `weft metrics`.
 
 use std::io::BufRead;
 use std::path::Path;
@@ -71,4 +72,29 @@ pub(crate) fn bypass(client: &Client, command: BypassCommand) -> Result<Done, Ap
             .delete(&format!("/v1/projects/{}/bypass-tokens/{}", segment(&project), segment(&id)))
             .map(|revoked| Done::BypassRevoked(project, revoked)),
     }
+}
+
+pub(crate) fn metrics(
+    client: &Client,
+    project: String,
+    deployment: Option<&str>,
+    minutes: u64,
+) -> Result<Done, ApiError> {
+    let only = deployment.map_or_else(String::new, |id| format!("&deployment={}", segment(id)));
+    client
+        .get(&format!("/v1/projects/{}/metrics?minutes={minutes}{only}", segment(&project)))
+        .map(|view| Done::Metrics(project, minutes, view))
+}
+
+pub(crate) fn build_log(
+    client: &Client,
+    project: &str,
+    deployment: String,
+    lines: Option<usize>,
+    after: Option<u64>,
+) -> Result<Done, ApiError> {
+    let query = [lines.map(|n| format!("lines={n}")), after.map(|seq| format!("after={seq}"))];
+    let query = query.into_iter().flatten().collect::<Vec<_>>().join("&");
+    let path = format!("/v1/projects/{}/deployments/{}/logs?{query}", segment(project), segment(&deployment));
+    client.get(&path).map(|view| Done::BuildLog(deployment, view))
 }
