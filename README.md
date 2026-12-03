@@ -82,7 +82,12 @@ and never a name inside the domains themselves). Only public addresses are publi
 anyone. `node tools/e2e/resolve.mjs shop.weft.localhost` asks it as a resolver would. If your domains are
 Cloudflare zones, set `WEFT_CLOUDFLARE_TOKEN` instead (an API token with Zone → DNS → Edit on them, and nothing
 more): the same names go into those zones as DNS-only records whose comment says Weft keeps them, and Weft
-never touches a record without that comment.
+never touches a record without that comment. If they are Route 53 hosted zones, set
+`WEFT_ROUTE53_ACCESS_KEY_ID` and `WEFT_ROUTE53_SECRET_ACCESS_KEY` (and `WEFT_ROUTE53_SESSION_TOKEN` for a
+temporary key) for a key allowed `route53:ListHostedZonesByName`, `route53:ListResourceRecordSets` and
+`route53:ChangeResourceRecordSets` and nothing more: each name Weft keeps there has a TXT record beside it that
+says so, Weft never changes a name without one, and a name where you have records of your own is left to you
+(the control plane's log says which). Names are published in one of these places, never two.
 
 To let Weft create servers in your own cloud account instead (decision 0021):
 `HCLOUD_TOKEN=... weft clouds connect hetzner --region fsn1 --max-servers 3` (or `digitalocean` with

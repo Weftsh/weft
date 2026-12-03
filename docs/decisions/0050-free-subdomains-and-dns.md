@@ -75,7 +75,12 @@ control plane need to know, and how does it keep the records true?
   no AWS SDK. The key needs `route53:ListHostedZonesByName`, `route53:ListResourceRecordSets` and
   `route53:ChangeResourceRecordSets`. A change Route 53 refuses because the name moved meanwhile, or a
   throttled call, waits for the next pass.
-- The control plane publishes there in the next commit.
+- The control plane publishes there (the eighth) when given `WEFT_ROUTE53_ACCESS_KEY_ID` and
+  `WEFT_ROUTE53_SECRET_ACCESS_KEY` (with `WEFT_ROUTE53_SESSION_TOKEN` for a temporary key), again in place of
+  the others. Its passes are five seconds apart at least: Route 53 takes five calls a second for a whole AWS
+  account, other tools' included. A name a provider refuses (its owner's, say) no longer holds back the names
+  after it in the same pass: it is logged once, when it starts being refused, and tried again on every pass,
+  while a provider that cannot be reached ends the pass for the next one to finish.
 
 ## What this leaves for later
 

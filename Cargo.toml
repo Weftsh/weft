@@ -52,6 +52,7 @@ weft-adapter-fetch = { path = "crates/adapters/fetch" }
 weft-adapter-images = { path = "crates/adapters/images" }
 weft-adapter-nameserver = { path = "crates/adapters/nameserver" }
 weft-adapter-posthog = { path = "crates/adapters/posthog" }
+weft-adapter-route53 = { path = "crates/adapters/route53" }
 weft-adapter-s3 = { path = "crates/adapters/s3" }
 weft-adapter-config-procfile = { path = "crates/adapters/config-procfile" }
 weft-adapter-config-vercel = { path = "crates/adapters/config-vercel" }

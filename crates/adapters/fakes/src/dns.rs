@@ -8,14 +8,21 @@ use weft_ports::{Dns, DnsError};
 
 use crate::lock;
 
-/// DNS held in memory: what was published, by name. `fail` makes every call fail, as a provider that is down.
+/// DNS held in memory: what was published, by name. `fail` makes every call fail, as a provider that is down;
+/// `refuse` makes it refuse one name, as a provider does a name its owner holds.
 #[derive(Debug, Default)]
 pub struct MemoryDns {
     zone: Mutex<Zone>,
     failing: AtomicBool,
+    refused: Mutex<BTreeSet<String>>,
 }
 
 impl MemoryDns {
+    /// Makes every later change to `name` refused.
+    pub fn refuse(&self, name: &str) {
+        lock(&self.refused).insert(name.to_owned());
+    }
+
     /// Makes every later call fail (`true`), or work again (`false`).
     pub fn fail(&self, failing: bool) {
         self.failing.store(failing, Ordering::SeqCst);
@@ -42,6 +49,9 @@ impl Dns for MemoryDns {
 
     async fn publish(&self, name: &str, addresses: &BTreeSet<IpAddr>) -> Result<(), DnsError> {
         self.up()?;
+        if lock(&self.refused).contains(name) {
+            return Err(DnsError::Refused(format!("{name} is its owner's")));
+        }
         let mut zone = lock(&self.zone);
         if addresses.is_empty() {
             zone.remove(name);

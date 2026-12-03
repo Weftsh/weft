@@ -63,7 +63,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 26 | Apps in containers: the shop app as `nobody`, seeing only its own build, held to production's memory, CPU and processes; a preview held to less, raised in place when promoted | 2026-12-03 | Pass, after two fixes (a root folder the app could not read under the agent's umask, Node installed outside `/usr` not found) |
 | 27 | A build output with middleware: a redirect, a 401 without a member's cookie, a page given the member's name with the middleware's cookie, a rewrite to a prerendered page, an edge function, a visitor's forged header and function name overruled; the matcher Next.js writes, with a look-ahead, calling the middleware on pages and not on assets; a single-page app's `/((?!api/).*)` | 2026-12-03 | Pass (decisions 0048, 0049), after a fix to the repo (an `overrides` entry, as Next.js writes, for `/about`) |
 | 28 | Where a server is reached: srv_a says the address it reaches the control plane from, a second agent the address it is given, a name given in its place refused; both in `weft servers list`, its JSON and Postgres | 2026-12-03 | Pass (decision 0050) |
-| 29 | App names in DNS: the control plane answers for its domains on :5353; every app's production and preview names resolve to srv_a, a new branch's 42 ms after its deploy is ready; a name nothing runs at is NXDOMAIN, example.com REFUSED; NS and SOA at each domain; bad settings stop it at start. Through a Cloudflare stand-in: every name a DNS-only record with Weft's comment, the owner's record untouched, a stale one removed, a refused token explained | 2026-12-03 | Pass (decision 0050) |
+| 29 | App names in DNS: the control plane answers for its domains on :5353; every app's production and preview names resolve to srv_a, a new branch's 42 ms after its deploy is ready; a name nothing runs at is NXDOMAIN, example.com REFUSED; NS and SOA at each domain; bad settings stop it at start. Through a Cloudflare stand-in: every name a DNS-only record with Weft's comment, the owner's record untouched, a stale one removed, a refused token explained. Through Route 53 (moto): each name marked by a TXT record, a stale one removed, a name the owner holds left to them without holding back the rest | 2026-12-03 | Pass (decision 0050) |
 
 ### 1. A static site
 
@@ -726,6 +726,22 @@ Zone → DNS → Edit on the zones that hold Weft's domains"; one whose platform
 has no zone holding apps.example.net that this token can see"; neither log holds the token. It will not start
 with both `WEFT_DNS_LISTEN` and `WEFT_CLOUDFLARE_TOKEN`, or with `WEFT_CLOUDFLARE_API_URL=api.cloudflare.com`.
 Last run 3 December 2026.
+
+Through Route 53: `WEFT_E2E_DNS=route53 tools/e2e/up.sh` starts moto's Route 53 (`tools/e2e/route53.sh`, with a
+public hosted zone for `weft.localhost` and an owner's `www` A record in it) and gives the control plane a key in
+`WEFT_ROUTE53_ACCESS_KEY_ID` and `WEFT_ROUTE53_SECRET_ACCESS_KEY`; its log says "app names under weft.localhost and
+preview.weft.localhost are published in their Route 53 hosted zones". `tools/e2e/route53.sh records` then lists
+every app's name as an A record at 127.0.0.1, TTL 60, each with a TXT record holding Weft's mark beside it, and the
+owner's `www` as it was. A branch deployed (`$W deploy shop --branch r53-check`) had its record 2.0 s after it was
+ready (passes are five seconds apart at least); an A record and Weft's mark planted at `gone.weft.localhost` were
+removed 12 s later. With an A record of the owner's at `owned--shop.preview.weft.localhost`, a branch deployed as
+`owned` was ready and its name left to the owner: the log said once "names: owned--shop.preview.weft.localhost is
+not published: the DNS provider refused: owned--shop.preview.weft.localhost has records of its owner's in Route 53
+(A): Weft leaves them as they are", and the other names were kept as before. With Route 53 unreachable the log
+says "names: DNS is unavailable right now: Route 53: io: Connection refused", and neither it nor any other line
+holds the secret key or session token. It will not start with Route 53's key and `WEFT_CLOUDFLARE_TOKEN` ("are both
+set ... so keep one"), with a key id and no secret ("go together"), or with `WEFT_ROUTE53_API_URL` holding a path.
+moto takes any key, so a refused one is held by `weft-adapter-route53`'s tests, not here. Last run 3 December 2026.
 
 ## Not run here, and why
 

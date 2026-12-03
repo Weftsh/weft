@@ -1,6 +1,6 @@
 #!/bin/bash
 # The whole stack on one machine, as real processes: Postgres, GitHub, Hetzner and Vercel stand-ins (and Cloudflare's
-# when asked for), control plane, agent (srv_a), router; and the dashboard when it has been built
+# or Route 53's when asked for), control plane, agent (srv_a), router; and the dashboard when it has been built
 # (pnpm --dir web/dashboard build).
 # Tokens are made here and kept in files only this user can read; nothing secret goes on a command line.
 set -u
@@ -11,7 +11,7 @@ PG=/tmp/weft-e2e-pg
 cd $E
 pkill -f "$BIN/weft-" 2>/dev/null; pkill -f "$ROOT/tools/e2e/github.mjs" 2>/dev/null
 pkill -f "$ROOT/tools/e2e/cloud.mjs" 2>/dev/null; pkill -f "$ROOT/tools/e2e/vercel.mjs" 2>/dev/null
-pkill -f "$ROOT/tools/e2e/cloudflare.mjs" 2>/dev/null; sleep 0.5
+pkill -f "$ROOT/tools/e2e/cloudflare.mjs" 2>/dev/null; pkill -f "moto_server -H 127.0.0.1 -p 4705" 2>/dev/null; sleep 0.5
 umask 077
 [ -f token ] || openssl rand -hex 32 > token
 [ -f agent-token ] || openssl rand -hex 32 > agent-token
@@ -44,8 +44,12 @@ export WEFT_HETZNER_API_URL=http://127.0.0.1:4702
 nohup node $ROOT/tools/e2e/vercel.mjs 4703 > vercel.log 2>&1 &
 export WEFT_VERCEL_API_URL=http://127.0.0.1:4703
 # App names in DNS (decision 0050): the control plane answers for them on :5353, or, with WEFT_E2E_DNS=cloudflare,
-# publishes them in the Cloudflare stand-in (tools/e2e/cloudflare.mjs), whose records GET :4704/__records lists.
-if [ "${WEFT_E2E_DNS:-answer}" = cloudflare ]; then
+# publishes them in the Cloudflare stand-in (tools/e2e/cloudflare.mjs), whose records GET :4704/__records lists, or,
+# with WEFT_E2E_DNS=route53, in moto's Route 53 (tools/e2e/route53.sh, whose `records` lists them).
+if [ "${WEFT_E2E_DNS:-answer}" = route53 ]; then
+  $ROOT/tools/e2e/route53.sh start || exit 1
+  export WEFT_ROUTE53_ACCESS_KEY_ID=stand-in WEFT_ROUTE53_SECRET_ACCESS_KEY=stand-in WEFT_ROUTE53_API_URL=http://127.0.0.1:4705
+elif [ "${WEFT_E2E_DNS:-answer}" = cloudflare ]; then
   nohup node $ROOT/tools/e2e/cloudflare.mjs 4704 > cloudflare.log 2>&1 &
   for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4704/__records && break; sleep 0.2; done
   export WEFT_CLOUDFLARE_TOKEN=stand-in WEFT_CLOUDFLARE_API_URL=http://127.0.0.1:4704/client/v4
@@ -65,4 +69,5 @@ mkdir -p data-a
 WEFT_DATA_DIR=$E/data-a WEFT_ROUTER_LISTEN=127.0.0.1:8080 nohup $BIN/weft-router > router-a.log 2>&1 &
 sleep 1
 DNS="DNS :5353"; [ "${WEFT_E2E_DNS:-answer}" = cloudflare ] && DNS="Cloudflare :4704"
+[ "${WEFT_E2E_DNS:-answer}" = route53 ] && DNS="Route 53 :4705"
 echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080, GitHub :4701, Hetzner :4702, Vercel :4703, $DNS"

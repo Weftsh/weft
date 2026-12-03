@@ -13,6 +13,7 @@ mod http;
 mod idempotency;
 mod importer;
 pub mod names;
+mod names_settings;
 mod pull_requests;
 mod scopes;
 mod shell;

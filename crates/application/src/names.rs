@@ -41,6 +41,14 @@ impl From<ServerStoreError> for NamesError {
     }
 }
 
+/// What one pass did: the names it changed, in name order, and those the publisher refused, each with why
+/// (a name its owner holds at the provider, say), which the next pass tries again.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pass {
+    pub changed: Vec<ZoneChange>,
+    pub refused: Vec<(ZoneChange, DnsError)>,
+}
+
 #[derive(Debug)]
 pub struct Names<'a, P, D, S, N> {
     pub projects: &'a P,
@@ -61,17 +69,24 @@ where
     N: Dns,
 {
     /// One pass: what is published is read first, then where apps run, and each name that differs is set or
-    /// removed. What it changed, in name order. A pass that fails part way leaves the rest for the next, which
+    /// removed. What it changed, in name order, and what the publisher refused. A pass that fails part way (the
+    /// publisher cannot be reached) leaves the rest for the next, which
     /// reads what is published again rather than trusting what it did (`specs/tla/Names.tla`): another
     /// control plane may have changed it since.
-    pub async fn reconcile(&self, now: Timestamp) -> Result<Vec<ZoneChange>, NamesError> {
+    pub async fn reconcile(&self, now: Timestamp) -> Result<Pass, NamesError> {
         let published = self.dns.published().await?;
         let wanted = self.wanted(now).await?;
-        let changes = zone_changes(&published, &wanted, self.domains);
-        for change in &changes {
-            self.dns.publish(&change.name, &change.addresses).await?;
+        let mut pass = Pass::default();
+        for change in zone_changes(&published, &wanted, self.domains) {
+            match self.dns.publish(&change.name, &change.addresses).await {
+                Ok(()) => pass.changed.push(change),
+                // One name refused (its owner holds it at the provider) holds back no other.
+                Err(refused @ DnsError::Refused(_)) => pass.refused.push((change, refused)),
+                // A provider that cannot be reached will not take the next name either.
+                Err(down @ DnsError::Unavailable(_)) => return Err(down.into()),
+            }
         }
-        Ok(changes)
+        Ok(pass)
     }
 
     /// The zone as it should be: every project's names on our domains (production while something is live,

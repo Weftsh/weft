@@ -9,6 +9,7 @@ use weft_adapter_fakes::{
 use weft_adapter_github::{GitHubAppClient, GitHubOAuth};
 use weft_adapter_nameserver::{Authority, NameServer};
 use weft_adapter_postgres::PgStores;
+use weft_adapter_route53::Route53;
 use weft_adapter_system::{RandomIds, SystemClock};
 use weft_adapter_vercel::VercelApi;
 use weft_control_plane::changes::Changes;
@@ -177,7 +178,8 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
 }
 
 /// Weft's names in DNS, where the operator says (decision 0050): answered by the control plane itself
-/// (`WEFT_DNS_LISTEN`) or published in their Cloudflare zones (`WEFT_CLOUDFLARE_TOKEN`), with the loop that
+/// (`WEFT_DNS_LISTEN`) or published in their Cloudflare zones (`WEFT_CLOUDFLARE_TOKEN`) or Route 53 hosted
+/// zones (`WEFT_ROUTE53_ACCESS_KEY_ID`), with the loop that
 /// keeps them where apps run. What answers, when the control plane does, is kept until it stops.
 async fn publish_names<S: Stores>(
     state: &AppState<S>,
@@ -189,7 +191,7 @@ async fn publish_names<S: Stores>(
     let Some(settings) = settings else {
         eprintln!(
             "app names are not published: set WEFT_DNS_LISTEN to answer for {} and {} here, or WEFT_CLOUDFLARE_TOKEN \
-             to publish them in their Cloudflare zones",
+             or WEFT_ROUTE53_ACCESS_KEY_ID to publish them in their Cloudflare or Route 53 zones",
             domains[0], domains[1]
         );
         return Ok(None);
@@ -213,6 +215,19 @@ async fn publish_names<S: Stores>(
             );
             tokio::spawn(names::run(state.clone(), server, private, settle));
             Ok(Some(serving))
+        }
+        Publisher::Route53 { credentials, api } => {
+            eprintln!(
+                "app names under {} and {} are published in their Route 53 hosted zones{also}",
+                domains[0], domains[1]
+            );
+            tokio::spawn(names::run(
+                state.clone(),
+                Route53::at(&api, credentials, &domains),
+                private,
+                settle,
+            ));
+            Ok(None)
         }
         Publisher::Cloudflare { token, api } => {
             eprintln!(

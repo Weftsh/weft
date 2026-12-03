@@ -153,13 +153,17 @@ fn publishes_what_is_missing_corrects_what_is_wrong_and_removes_what_is_gone_onc
     let at = |a: &str| BTreeSet::from([a.parse::<IpAddr>().unwrap()]);
     block_on(world.dns.publish("shop.weft.app", &at("95.217.0.7"))).unwrap();
     block_on(world.dns.publish("deleted.weft.app", &at("95.217.0.7"))).unwrap();
-    let changes = block_on(world.names(false).reconcile(NOW)).unwrap();
-    let said: Vec<(&str, bool)> = changes.iter().map(|c| (c.name.as_str(), c.removes())).collect();
+    let pass = block_on(world.names(false).reconcile(NOW)).unwrap();
+    let said: Vec<(&str, bool)> = pass.changed.iter().map(|c| (c.name.as_str(), c.removes())).collect();
     // Production is placed on srv_a; the preview of main is placed nowhere, so it points at srv_a too.
     assert_eq!(said, [("deleted.weft.app", true), ("main--shop.weft.page", false), ("shop.weft.app", false)]);
     assert_eq!(world.dns.addresses("shop.weft.app"), [at("95.217.0.1").pop_first().unwrap()]);
     assert!(world.dns.addresses("deleted.weft.app").is_empty());
-    assert_eq!(block_on(world.names(false).reconcile(NOW)).unwrap(), [], "nothing left to change");
+    assert_eq!(
+        block_on(world.names(false).reconcile(NOW)).unwrap(),
+        Pass::default(),
+        "nothing left to change"
+    );
 }
 
 #[test]
@@ -171,9 +175,28 @@ fn a_pass_that_cannot_publish_says_so_and_the_next_one_finishes() {
     assert!(matches!(block_on(world.names(false).reconcile(NOW)), Err(NamesError::Dns(_))));
     world.dns.fail(false);
     assert_eq!(
-        block_on(world.names(false).reconcile(NOW)).unwrap().len(),
+        block_on(world.names(false).reconcile(NOW)).unwrap().changed.len(),
         2,
         "production and main's preview"
     );
     assert_eq!(world.dns.addresses("shop.weft.app"), ["95.217.0.1".parse::<IpAddr>().unwrap()]);
+}
+
+#[test]
+fn a_name_the_publisher_refuses_holds_back_no_other_and_is_tried_again() {
+    let world = World::default();
+    world.project("prj_api", "team_a", "api", &["main"]);
+    world.project("prj_shop", "team_a", "shop", &["main"]);
+    world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
+    // The first name in order is one its owner holds at the provider.
+    world.dns.refuse("api.weft.app");
+    let pass = block_on(world.names(false).reconcile(NOW)).unwrap();
+    let changed: Vec<&str> = pass.changed.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(changed, ["main--api.weft.page", "main--shop.weft.page", "shop.weft.app"]);
+    let refused: Vec<&str> = pass.refused.iter().map(|(c, _)| c.name.as_str()).collect();
+    assert_eq!(refused, ["api.weft.app"]);
+    assert!(matches!(pass.refused[0].1, DnsError::Refused(_)));
+    assert_eq!(world.dns.addresses("shop.weft.app"), ["95.217.0.1".parse::<IpAddr>().unwrap()]);
+    let again = block_on(world.names(false).reconcile(NOW)).unwrap();
+    assert_eq!(again.refused.len(), 1, "the next pass tries the refused name again");
 }
