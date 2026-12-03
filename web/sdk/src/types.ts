@@ -87,6 +87,44 @@ export interface Activity {
   readonly done: boolean;
 }
 
+/** `ServerView`: `status` is `online`, `offline`, `not installed`, `provisioning`, `draining` or `removed`. */
+export interface Server {
+  readonly id: string;
+  /** `-` until its agent has called. */
+  readonly agent_version: string;
+  readonly status: string;
+  readonly host?: string;
+  readonly first_seen: number;
+  readonly last_seen: number;
+  readonly memory_mb?: number;
+  readonly reserved_mb: number;
+  /** Left out when there are none, as `labels` is. */
+  readonly apps?: readonly string[];
+  /** `prod`, `preview`, `build`; left out until its agent has called. */
+  readonly labels?: readonly string[];
+  /** For a server connected over SSH and not installed yet: the command that adds Weft's key to it. */
+  readonly add_key?: string;
+}
+
+/** `ServerConnected` */
+export interface ServerConnected {
+  readonly id: string;
+  /** `user@host:port` */
+  readonly ssh: string;
+  readonly public_key: string;
+  readonly add_key: string;
+  readonly install: string;
+}
+
+/** `ServerInstalled` */
+export interface ServerInstalled {
+  readonly id: string;
+  readonly system: string;
+  readonly arch: string;
+  readonly warnings: readonly string[];
+  readonly log: string;
+}
+
 interface Known {
   "projects.list": readonly Project[];
   "projects.get": Project;
@@ -105,6 +143,11 @@ interface Known {
   "auth.whoami": WhoAmI;
   "members.list": { readonly members: readonly Member[] };
   "activity.list": readonly Activity[];
+  "servers.list": readonly Server[];
+  "servers.connect": ServerConnected;
+  "servers.install_script": { readonly id: string; readonly script: string };
+  "servers.install": ServerInstalled;
+  "servers.label": Server;
 }
 
 /** What each operation answers. */

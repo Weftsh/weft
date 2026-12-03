@@ -8,6 +8,7 @@ import { Button, buttonClass, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { AgentBridge } from "./agent-bridge.tsx";
+import { SERVERS_HREF } from "./links.ts";
 import { asApiError } from "./use-operation.ts";
 
 export type Session =
@@ -61,7 +62,15 @@ function SignIn() {
   );
 }
 
-function Header({ login, signedIn }: { login?: string | undefined; signedIn: boolean }) {
+/** The pages the header leads to; a project's page counts as Projects. */
+export type Page = "projects" | "servers";
+
+const PAGES: readonly { id: Page; label: string; href: string }[] = [
+  { id: "projects", label: "Projects", href: "/" },
+  { id: "servers", label: "Servers", href: SERVERS_HREF },
+];
+
+function Header({ login, signedIn, page }: { login?: string | undefined; signedIn: boolean; page: Page }) {
   return (
     <header className="border-b border-border bg-card">
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4">
@@ -70,11 +79,18 @@ function Header({ login, signedIn }: { login?: string | undefined; signedIn: boo
             <span aria-hidden="true" className="inline-block size-3 rotate-45 rounded-[2px] bg-accent" />
             Weft
           </a>
-          {signedIn ? (
-            <a href="/" className="text-sm text-muted-foreground hover:text-foreground">
-              Projects
-            </a>
-          ) : null}
+          {signedIn
+            ? PAGES.map((link) => (
+                <a
+                  key={link.id}
+                  href={link.href}
+                  aria-current={link.id === page ? "page" : undefined}
+                  className="text-sm text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+                >
+                  {link.label}
+                </a>
+              ))
+            : null}
         </nav>
         {signedIn ? (
           <div className="flex min-w-0 items-center gap-2">
@@ -88,13 +104,13 @@ function Header({ login, signedIn }: { login?: string | undefined; signedIn: boo
 }
 
 /** The page's frame; `children` is drawn only for a member, with who they are. */
-export function Shell({ children }: { children: (me: WhoAmI) => ReactNode }) {
+export function Shell({ children, page = "projects" }: { children: (me: WhoAmI) => ReactNode; page?: Page }) {
   const session = useSession();
   const signedIn = session.state === "member" || session.state === "on-no-team";
   return (
     <>
       <AgentBridge />
-      <Header login={session.state === "member" ? session.me.login : undefined} signedIn={signedIn} />
+      <Header login={session.state === "member" ? session.me.login : undefined} signedIn={signedIn} page={page} />
       <main className="mx-auto max-w-5xl px-4 py-8">
         {session.state === "loading" ? (
           <p aria-busy="true" className="text-sm text-muted-foreground">

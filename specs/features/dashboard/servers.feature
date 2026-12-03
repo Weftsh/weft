@@ -1,0 +1,63 @@
+@browser
+Feature: The dashboard: a team's servers
+  Weft runs a team's apps on servers the team brings, and those servers are the team's alone. From the servers
+  page a member connects one over SSH, adds the key Weft made for it, and installs Weft on it, as `weft servers
+  connect` and `weft servers install` do; then sees each server's state, the apps placed on it, its memory, and
+  what it takes, and narrows that as `weft servers label` does.
+
+  Background:
+    Given octocat is a member of the team
+
+  Scenario: Connecting a server says how to add the key Weft made for it, and lists it as not installed
+    When I open the servers signed in as "octocat"
+    And I connect the server "203.0.113.7" as "deploy" on port "2222"
+    Then I see the command that adds Weft's key over "ssh -p 2222 deploy@203.0.113.7"
+    And the server at "deploy@203.0.113.7" is listed as "not installed", with the command that adds its key
+
+  Scenario: The command that adds the key is copied with one press
+    Given the team connected the server "203.0.113.8"
+    When I open the servers signed in as "octocat"
+    And I copy the command that adds that server's key
+    Then the clipboard holds the command the API gives for that server
+
+  Scenario: The install script is shown only when asked for, as the API gives it
+    Given the team connected the server "203.0.113.9"
+    When I open the servers signed in as "octocat"
+    Then the page does not show that server's install script
+    When I ask for that server's install script
+    Then I see that server's install script, as the API gives it
+
+  Scenario: Installing on a server Weft cannot reach says why, and the server stays not installed
+    Given the team connected the server "127.0.0.1" on port "1"
+    When I open the servers signed in as "octocat"
+    And I install Weft on that server over SSH
+    Then I am told why Weft could not install it
+    And that server is still "not installed"
+    When I ask for that server's install script
+    Then I am still told why Weft could not install it
+
+  Scenario: A server whose agent calls in shows as online, with the apps on it and its memory
+    Given the team has a project "boxes" from "acme/boxes"
+    And "boxes" has two ready deployments of "main"
+    When I open the servers signed in as "octocat"
+    Then the server "srv_browser" is "online", running "boxes"
+    And the server "srv_browser" shows how much of its 8,192 MB its apps set aside
+
+  Scenario: A member narrows what a server takes
+    Given a server "srv_spare" with 256 MB has called in
+    When I open the servers signed in as "octocat"
+    And I set "srv_spare" to take only "Previews" and "Builds"
+    Then I see "Saved: srv_spare takes previews and builds."
+    And the API says "srv_spare" takes "build, preview"
+
+  Scenario: A server must take something
+    Given a server "srv_spare" with 256 MB has called in
+    When I open the servers signed in as "octocat"
+    And I set "srv_spare" to take nothing
+    Then I see "say what the server takes: prod, preview and build apps, or some of them"
+
+  Scenario: The servers page has nothing axe finds wrong, and nothing scrolls sideways on a phone
+    Given the team connected the server "203.0.113.10"
+    When I open the servers signed in as "octocat"
+    Then axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone

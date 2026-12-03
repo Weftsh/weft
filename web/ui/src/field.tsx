@@ -21,6 +21,8 @@ export interface TextFieldProps {
   defaultValue?: string;
   placeholder?: string;
   autoComplete?: string;
+  spellCheck?: boolean;
+  inputMode?: "text" | "numeric";
   pattern?: string;
   /** What the browser says when `pattern` or `required` is not met, in this field's words. */
   hint?: string;

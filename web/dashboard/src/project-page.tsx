@@ -12,16 +12,9 @@ import { useSearchParams } from "next/navigation";
 
 import { Deployments } from "./deployments.tsx";
 import { isTab, projectHref, TABS, type Tab } from "./links.ts";
+import { Loading } from "./loading.tsx";
 import { Shell } from "./session.tsx";
 import { useOperation } from "./use-operation.ts";
-
-function Loading() {
-  return (
-    <p aria-busy="true" className="text-sm text-muted-foreground">
-      Loading…
-    </p>
-  );
-}
 
 const Variables = dynamic(() => import("./variables.tsx").then((m) => m.Variables), { loading: Loading });
 const Domains = dynamic(() => import("./domains.tsx").then((m) => m.Domains), { loading: Loading });

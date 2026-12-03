@@ -20,3 +20,6 @@ export function projectHref(name: string, tab?: Tab): string {
   if (tab) query.set("tab", tab);
   return `/project/?${query.toString()}`;
 }
+
+/** The team's servers. */
+export const SERVERS_HREF = "/servers/";

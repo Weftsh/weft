@@ -278,6 +278,19 @@ them to do it themselves, on the page; there is no other way. The dialog stays o
 person to press, and `$W env list` still has the variable. The first run quoted the consequence with its own full
 stop before the closing quote's (`undone.".`); `allowStep`'s test holds that now.
 
+Then the Servers page (`/servers/`, in the header beside Projects), with an `sshd` on :2222 and its `deploy` user
+(flow 11). It lists `srv_a` "online", "512 MB of 2,048 MB set aside", running `shop`, taking production apps,
+previews and builds. Connect `127.0.0.1`, user `deploy`, port `2222`: "Connected srv_… (deploy@127.0.0.1:2222).
+Weft made it a key of its own", with the command that adds it (`ssh -p 2222 deploy@127.0.0.1 "mkdir -p ~/.ssh &&
+echo 'ssh-ed25519 … weft@srv_…' >> ~/.ssh/authorized_keys"`) and a Copy button; the new row says "not installed"
+and carries the same command. Add the key as it says, then press Install over SSH: Weft reaches the server with
+that key and refuses, in a container without systemd, with "this server cannot run Weft yet:" and a line for each
+thing to change (systemd; root or passwordless sudo, with the sudoers line drawn as code). Show the install script:
+74 lines, the server's own key in `WEFT_AGENT_TOKEN`, the refusal still above it. Untick Previews on `srv_a` and
+Save: "Saved: srv_a takes production apps and builds.", and `$W servers list` says it takes prod, build; tick it
+again. The first run lost the refusal once the script was asked for (the two had one error between them); the
+feature holds that now. Nothing scrolls sideways at 390 px. Last run 3 December 2026.
+
 ## Not run here, and why
 
 The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against

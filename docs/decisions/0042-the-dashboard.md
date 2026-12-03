@@ -76,6 +76,11 @@ and what makes it safe and easy for an agent in a browser to drive?
   does.
 - **What the API writes between backticks is code on the page** (`Words` in `web/ui`): its messages name
   commands and values that way (`weft members add monalisa`, `9LIVES`), and every `Notice` reads them so.
+- **A team's servers have a page of their own** (`/servers/`), since they belong to the team, not to a project:
+  connect one over SSH, add the key Weft made for it (shown again on its row until it is installed, from
+  `servers.list`'s `add_key`), install over SSH or copy the install script (asked for, since it holds the
+  server's own key), and set what each takes. The list reads itself again every five seconds, so a server just
+  installed comes online without a reload; its forms load after the list (`next/dynamic`), as tabs do.
 
 ## Consequences
 
