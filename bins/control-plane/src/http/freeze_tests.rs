@@ -1,0 +1,60 @@
+//! When each project's apps freeze, as `projects.update` sets it and routers are told (decision 0051).
+
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+
+use super::tests::{AGENT_TOKEN, authed, call, project_with_builds};
+
+/// Each host in the routing table, with when its app freezes.
+fn freezes(table: &Value) -> Vec<(String, Option<u64>)> {
+    let routes = table["routes"].as_array().unwrap();
+    routes
+        .iter()
+        .map(|r| (r["host"].as_str().unwrap().to_owned(), r["freeze_after_seconds"].as_u64()))
+        .collect()
+}
+
+#[tokio::test]
+async fn tells_routers_when_each_environment_freezes_and_custom_domains_freeze_with_production() {
+    let (app, _) = project_with_builds(&[("main", true), ("feature/login", true)]).await;
+    let added = json!({"domain": "shop.example.com"});
+    let (status, _) = authed(&app, Method::POST, "/v1/projects/shop/domains", Some(added)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let change = json!({"freeze_previews": "never", "freeze_production": "30"});
+    let (status, shop) = authed(&app, Method::PUT, "/v1/projects/shop", Some(change)).await;
+    assert_eq!(status, StatusCode::OK, "{shop}");
+    assert_eq!(
+        shop["freeze"],
+        json!({"previews": "never", "production": "30", "production_after_minutes": 30})
+    );
+    let (_, table) = call(&app, Method::GET, "/v1/agent/routes", None, Some(AGENT_TOKEN)).await;
+    let expected = [
+        ("shop.weft.test", Some(1800)),
+        ("feature-login--shop.preview.test", None),
+        // Production's own build, at its branch's preview name: one process, so production's policy holds.
+        ("main--shop.preview.test", Some(1800)),
+        // A custom domain with no limit would keep production on: the router freezes an app only when every
+        // host it answers on lets it.
+        ("shop.example.com", Some(1800)),
+    ];
+    let expected: Vec<(String, Option<u64>)> = expected.iter().map(|(h, s)| ((*h).to_owned(), *s)).collect();
+    assert_eq!(freezes(&table), expected);
+}
+
+#[tokio::test]
+async fn refuses_a_freeze_it_cannot_read_and_moves_nothing() {
+    let (app, _) = project_with_builds(&[("main", true)]).await;
+    let change = json!({"root_directory": "web", "freeze_previews": "0"});
+    let (status, refused) = authed(&app, Method::PUT, "/v1/projects/shop", Some(change)).await;
+    assert_eq!(
+        (status, refused["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_input")),
+        "{refused}"
+    );
+    let (_, shop) = authed(&app, Method::GET, "/v1/projects/shop", None).await;
+    assert_eq!(shop["root_directory"], Value::Null, "the root directory did not move either");
+    assert_eq!(
+        shop["freeze"],
+        json!({"previews": "default", "production": "default", "previews_after_minutes": 15})
+    );
+}

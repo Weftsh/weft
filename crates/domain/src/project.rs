@@ -113,6 +113,8 @@ pub struct Project {
     pub root: Option<RootDirectory>,
     /// Who may open its previews, and its production when protected (decision 0019).
     pub access: crate::access::AccessPolicy,
+    /// When its previews and its production freeze once idle (decision 0051).
+    pub freeze: crate::freeze::FreezePolicy,
     pub created_at: Timestamp,
 }
 

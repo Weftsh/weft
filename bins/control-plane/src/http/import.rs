@@ -67,7 +67,7 @@ pub(super) async fn vercel<S: Stores>(
         }
     }
     Ok(Json(ImportReport {
-        project: ProjectView::of(&project, &state.domains.platform),
+        project: ProjectView::of(&project, &state.domains.platform, state.freeze_previews_after),
         created,
         variables,
         domains,

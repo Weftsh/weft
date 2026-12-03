@@ -2,7 +2,9 @@
 
 use std::future::Future;
 
-use weft_domain::{AccessPolicy, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId};
+use weft_domain::{
+    AccessPolicy, FreezePolicy, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProjectStoreError {
@@ -26,6 +28,8 @@ pub enum ProjectStoreError {
 ///   project exists.
 /// - `set_access` changes who may open the project's previews (its team members, GitHub organisations,
 ///   teams and users) and whether production is protected too, and says whether the project exists.
+/// - `set_freeze` changes when the project's previews and production freeze, and says whether the project
+///   exists.
 pub trait ProjectStore: Send + Sync {
     fn create(&self, project: Project) -> impl Future<Output = Result<(), ProjectStoreError>> + Send;
 
@@ -64,5 +68,11 @@ pub trait ProjectStore: Send + Sync {
         &self,
         project: &ProjectId,
         access: &AccessPolicy,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
+    fn set_freeze(
+        &self,
+        project: &ProjectId,
+        freeze: FreezePolicy,
     ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
 }

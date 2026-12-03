@@ -1,7 +1,8 @@
 //! The `ProjectStore` contract: `weft_testkit::project_store_contract!((store, guard))`.
 
 use weft_domain::{
-    AccessPolicy, Grantee, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId, Timestamp,
+    AccessPolicy, FreezeAfter, FreezePolicy, Grantee, Project, ProjectId, ProjectSlug, RepoRef,
+    RootDirectory, TeamId, Timestamp,
 };
 use weft_ports::{ProjectStore, ProjectStoreError};
 
@@ -13,6 +14,7 @@ pub fn project(id: &str, team: &str, name: &str) -> Project {
         repo: RepoRef::parse(&format!("acme/{name}")).unwrap(),
         root: None,
         access: AccessPolicy::default(),
+        freeze: weft_domain::FreezePolicy::default(),
         created_at: Timestamp::from_millis(1),
     }
 }
@@ -119,6 +121,22 @@ pub async fn keeps_who_may_open_a_project(store: &impl ProjectStore) {
     assert!(!store.set_access(&ProjectId::parse("prj_9").unwrap(), &policy).await.unwrap());
 }
 
+pub async fn keeps_when_a_projects_apps_freeze(store: &impl ProjectStore) {
+    let mut shop = project("prj_1", "team_a", "shop");
+    shop.freeze.production = FreezeAfter::Minutes(45);
+    store.create(shop.clone()).await.unwrap();
+    let found = store.find(&team("team_a"), &slug("shop")).await.unwrap().unwrap();
+    assert_eq!(found.freeze, shop.freeze, "kept as created");
+    let policy = FreezePolicy { previews: FreezeAfter::Never, production: FreezeAfter::Minutes(10_080) };
+    assert!(store.set_freeze(&shop.id, policy).await.unwrap());
+    assert_eq!(store.by_id(&shop.id).await.unwrap().unwrap().freeze, policy);
+    assert!(store.set_freeze(&shop.id, FreezePolicy::default()).await.unwrap());
+    let back = store.list(&team("team_a")).await.unwrap();
+    assert_eq!(back[0].freeze, FreezePolicy::default(), "back to the platform's default");
+    assert_eq!(back[0].access, AccessPolicy::default(), "and nothing else changed");
+    assert!(!store.set_freeze(&ProjectId::parse("prj_9").unwrap(), policy).await.unwrap());
+}
+
 #[macro_export]
 macro_rules! project_store_contract {
     (async $make:expr, $run:path) => {
@@ -132,7 +150,8 @@ macro_rules! project_store_contract {
                 lists_only_the_teams_projects_sorted_by_name,
                 lists_every_teams_projects_sorted_by_name,
                 changes_a_projects_root_directory,
-                keeps_who_may_open_a_project);
+                keeps_who_may_open_a_project,
+                keeps_when_a_projects_apps_freeze);
         }
     };
     ($make:expr) => {
@@ -146,7 +165,8 @@ macro_rules! project_store_contract {
                 lists_only_the_teams_projects_sorted_by_name,
                 lists_every_teams_projects_sorted_by_name,
                 changes_a_projects_root_directory,
-                keeps_who_may_open_a_project);
+                keeps_who_may_open_a_project,
+                keeps_when_a_projects_apps_freeze);
         }
     };
 }

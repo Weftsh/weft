@@ -17,7 +17,7 @@ Feature: Moving from Vercel
     When I run `weft import vercel storefront` with the Vercel token "vercel-token"
     Then the command succeeds
     And it prints "Imported storefront from Vercel"
-    And `weft projects get storefront` shows "root  apps/web"
+    And `weft projects get storefront` shows "root    apps/web"
     And `weft env pull storefront --environment production` prints "DATABASE_URL=postgres://db.internal/shop"
     And `weft env pull storefront --environment preview` prints "API_URL=https://staging.example.com"
     And `weft domains list storefront` shows "www.storefront.com"

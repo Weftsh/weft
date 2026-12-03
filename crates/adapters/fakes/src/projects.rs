@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::{AccessPolicy, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId};
+use weft_domain::{
+    AccessPolicy, FreezePolicy, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId,
+};
 use weft_ports::{ProjectStore, ProjectStoreError};
 
 use crate::lock;
@@ -68,6 +70,13 @@ impl ProjectStore for MemoryProjects {
         let mut projects = lock(&self.0);
         let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
         found.access = access.clone();
+        Ok(true)
+    }
+
+    async fn set_freeze(&self, project: &ProjectId, freeze: FreezePolicy) -> Result<bool, ProjectStoreError> {
+        let mut projects = lock(&self.0);
+        let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
+        found.freeze = freeze;
         Ok(true)
     }
 }

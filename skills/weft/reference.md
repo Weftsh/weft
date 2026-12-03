@@ -265,7 +265,7 @@ Show one project and its URL.
 
 ## `weft projects update`
 
-Change a project's settings; they apply from its next deploy.
+Change a project's settings: where it lives applies from its next deploy, when it freezes at once.
 
 - HTTP: `PUT /v1/projects/{name}`
 - MCP tool: `update_project`
@@ -275,6 +275,8 @@ Change a project's settings; they apply from its next deploy.
 | --- | --- | --- |
 | `name` | required | The project's name |
 | `root_directory` | optional | Where in the repository the project lives, such as web/site; empty for the repository's root |
+| `freeze_previews` | optional | When its previews freeze once nobody opens them: idle minutes (1 to 10080), never, or default (the platform's) |
+| `freeze_production` | optional | When production freezes once nobody opens it: idle minutes (1 to 10080), never, or default (never) |
 
 ## `weft deploy`
 

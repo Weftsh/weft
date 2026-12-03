@@ -1,4 +1,5 @@
-//! `projects.create`, `projects.list`, `projects.get`, `projects.update`.
+//! `projects.create`, `projects.list`, `projects.get`, `projects.update` (its root directory, and when its apps
+//! freeze: decision 0051).
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
@@ -20,7 +21,10 @@ pub(super) async fn create<S: Stores>(
     let Json(input) = body?;
     let new = NewProject { name: input.name, repo: input.repo, root_directory: input.root_directory };
     let project = state.projects().create(&team, &new).await?;
-    Ok((StatusCode::CREATED, Json(ProjectView::of(&project, &state.domains.platform))))
+    Ok((
+        StatusCode::CREATED,
+        Json(ProjectView::of(&project, &state.domains.platform, state.freeze_previews_after)),
+    ))
 }
 
 pub(super) async fn list<S: Stores>(
@@ -47,16 +51,27 @@ pub(super) async fn update<S: Stores>(
     body: Result<Json<UpdateProject>, JsonRejection>,
 ) -> Result<Json<ProjectView>, Failure> {
     let Json(input) = body?;
-    let project = match input.root_directory {
-        Some(root) => state.projects().set_root(&team, &name, &root).await?,
-        None => state.projects().get(&team, &name).await?,
+    let projects = state.projects();
+    let (previews, production) = (input.freeze_previews.as_deref(), input.freeze_production.as_deref());
+    // A freeze that cannot be read is refused before anything is changed, the root directory included.
+    for setting in [previews, production].into_iter().flatten() {
+        weft_domain::FreezeAfter::parse(setting).map_err(weft_application::ProjectError::from)?;
+    }
+    let mut project = match input.root_directory {
+        Some(root) => projects.set_root(&team, &name, &root).await?,
+        None => projects.get(&team, &name).await?,
     };
+    if previews.is_some() || production.is_some() {
+        project = projects.set_freeze(&team, &name, previews, production).await?;
+    }
     Ok(Json(one(&state, project).await?))
 }
 
 async fn one<S: Stores>(state: &AppState<S>, project: Project) -> Result<ProjectView, Failure> {
     let mut views = standing(state, std::slice::from_ref(&project)).await?;
-    Ok(views.pop().unwrap_or_else(|| ProjectView::of(&project, &state.domains.platform)))
+    Ok(views
+        .pop()
+        .unwrap_or_else(|| ProjectView::of(&project, &state.domains.platform, state.freeze_previews_after)))
 }
 
 /// The views of `projects`, each with where it stands: the deployment production serves, and the newest when it is
@@ -67,7 +82,7 @@ async fn standing<S: Stores>(state: &AppState<S>, projects: &[Project]) -> Resul
     let mut views = Vec::with_capacity(projects.len());
     for (project, stands) in projects.iter().zip(stands) {
         let serving = stands.production.as_ref().map(|r| r.id.clone());
-        let mut view = ProjectView::of(project, &state.domains.platform);
+        let mut view = ProjectView::of(project, &state.domains.platform, state.freeze_previews_after);
         view.production =
             stands.production.as_ref().map(|r| DeploymentView::of(project, r, true, &state.domains));
         if let Some(newest) = stands.newest.filter(|r| Some(&r.id) != serving.as_ref()) {

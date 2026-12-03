@@ -281,7 +281,25 @@ pub(crate) fn json_error(error: &ApiError) -> String {
 
 fn details(project: &ProjectView) -> String {
     let root = project.root_directory.as_deref().unwrap_or("(the repository's root)");
-    format!("  repo  {}\n  root  {root}\n  url   {}", project.repo, project.url)
+    let mut lines = format!("  repo    {}\n  root    {root}\n  url     {}", project.repo, project.url);
+    // A control plane older than decision 0051 does not say.
+    if let Some(freeze) = &project.freeze {
+        let previews = idle("previews", freeze.previews_after_minutes, &freeze.previews);
+        let production = idle("production", freeze.production_after_minutes, &freeze.production);
+        lines.push_str(&format!("\n  freeze  {previews}; {production}"));
+    }
+    lines
+}
+
+/// When `what` freezes, in words: "previews after 15 idle minutes (default)", "production stays on".
+fn idle(what: &str, minutes: Option<u64>, setting: &str) -> String {
+    let when = match minutes {
+        Some(1) => format!("{what} after 1 idle minute"),
+        Some(minutes) => format!("{what} after {minutes} idle minutes"),
+        None if what == "previews" => "previews stay on".to_owned(),
+        None => format!("{what} stays on"),
+    };
+    if setting == "default" { format!("{when} (default)") } else { when }
 }
 
 fn connected(server: &ServerConnected) -> String {

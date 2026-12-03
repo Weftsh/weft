@@ -74,8 +74,14 @@ pub(super) async fn table_for<S: Stores>(
                 continue;
             }
             let production = name.environment == EnvTarget::Production;
+            // Production's build also answers at its branch's preview name: one process, so it freezes as
+            // production does, whatever the project says of previews (decision 0051).
+            let live = list.production.as_ref() == Some(&name.revision);
+            let freezes_as = if live { EnvTarget::Production } else { name.environment };
+            let freeze_after_seconds = project.freeze.after_seconds(freezes_as, state.freeze_previews_after);
             if production {
-                live_of.insert(project.id.clone(), name.revision.clone());
+                // Its custom domains freeze it no sooner and no later than its own name does.
+                live_of.insert(project.id.clone(), (name.revision.clone(), freeze_after_seconds));
             }
             routes.push(HostRoute {
                 host: name.host,
@@ -86,20 +92,20 @@ pub(super) async fn table_for<S: Stores>(
                 } else {
                     RouteEnvironment::Preview
                 },
-                freeze_after_seconds: if production { None } else { state.freeze_previews_after },
+                freeze_after_seconds,
             });
         }
     }
     let domains = state.custom_domains.all().await.map_err(unavailable)?;
     for (domain, project) in domains {
         // A project with nothing in production yet answers nowhere, on its domains as on its own host.
-        if let Some(live) = live_of.get(&project) {
+        if let Some((live, freeze_after_seconds)) = live_of.get(&project) {
             routes.push(HostRoute {
                 host: domain.to_string(),
                 project: project.to_string(),
                 revision: live.to_string(),
                 environment: RouteEnvironment::Production,
-                freeze_after_seconds: None,
+                freeze_after_seconds: *freeze_after_seconds,
             });
         }
     }

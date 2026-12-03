@@ -40,6 +40,7 @@ impl World {
             repo: RepoRef::parse(&format!("acme/{name}")).unwrap(),
             root: None,
             access: AccessPolicy::default(),
+            freeze: weft_domain::FreezePolicy::default(),
             created_at: Timestamp::from_millis(0),
         }))
         .unwrap();

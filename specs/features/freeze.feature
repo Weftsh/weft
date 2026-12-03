@@ -1,6 +1,7 @@
 Feature: Idle previews freeze, and wake on the next request
   A preview nobody has opened for a while is frozen, so one small server holds many side projects; the next
-  request wakes it and is answered, and production stays on (decision 0017). While apps run as plain
+  request wakes it and is answered, and production stays on (decision 0017). Each project can say otherwise for
+  its previews and for production: idle minutes, never, or the default (decision 0051). While apps run as plain
   processes, frozen means stopped, and woken means started again from the build.
 
   Background:
@@ -36,3 +37,34 @@ Feature: Idle previews freeze, and wake on the next request
     When nobody opens anything on the server for 16 minutes
     And the server refreshes its routes
     Then the server runs no process for shop
+
+  Scenario: A project keeps its previews on
+    Given I ran `weft projects update shop --freeze-previews never`
+    And the server refreshes its routes
+    When nobody opens anything on the server for 120 minutes
+    Then the server runs one process for shop
+
+  Scenario: A project freezes its previews sooner than the platform does
+    Given I ran `weft projects update shop --freeze-previews 5`
+    And the server refreshes its routes
+    When nobody opens anything on the server for 6 minutes
+    Then the server runs no process for shop
+
+  Scenario: A project lets production freeze, and the next visitor wakes it
+    Given I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft projects update shop --freeze-production 30`
+    And the server refreshes its routes
+    When nobody opens anything on the server for 31 minutes
+    Then the server runs no process for shop
+    And the router on that server answers "shop.weft.test/" with "Hello from the app at /"
+    And the server runs one process for shop
+
+  Scenario: A project says when its apps freeze, and a value it cannot read changes nothing
+    When I run `weft projects update shop --freeze-previews 30 --freeze-production soon`
+    Then the command fails with exit code 3
+    And it says "`soon` is not a number of idle minutes from 1 to 10080, `never` or `default`"
+    When I run `weft projects get shop`
+    Then it prints "freeze  previews after 15 idle minutes (default); production stays on (default)"
+    When I run `weft projects update shop --freeze-previews 30`
+    Then it prints "freeze  previews after 30 idle minutes; production stays on (default)"

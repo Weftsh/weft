@@ -41,6 +41,7 @@ fn project() -> Project {
         repo: RepoRef::parse("acme/shop").unwrap(),
         root: None,
         access: weft_domain::AccessPolicy::default(),
+        freeze: weft_domain::FreezePolicy::default(),
         created_at: Timestamp::from_millis(0),
     }
 }

@@ -1,7 +1,7 @@
 //! Projects on the wire.
 
 use serde::{Deserialize, Serialize};
-use weft_domain::{Project, production_host};
+use weft_domain::{EnvTarget, Project, production_host};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateProject {
@@ -13,12 +13,18 @@ pub struct CreateProject {
     pub root_directory: Option<String>,
 }
 
-/// A change to a project's settings: each field given is changed, from the next deploy.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A change to a project's settings: each field given is changed, the root directory from the next deploy.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdateProject {
     /// Where in the repository the project lives; empty for the repository's root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root_directory: Option<String>,
+    /// When its previews freeze once idle: minutes (1 to 10080), `never`, or `default` (decision 0051).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freeze_previews: Option<String>,
+    /// When production freezes once idle: minutes (1 to 10080), `never`, or `default` (never).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freeze_production: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +37,10 @@ pub struct ProjectView {
     pub root_directory: Option<String>,
     /// Where production is served.
     pub url: String,
+    /// When its previews and production freeze once nobody opens them; absent from a control plane older than
+    /// decision 0051.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freeze: Option<FreezeView>,
     /// Milliseconds since the Unix epoch.
     pub created_at: u64,
     /// The deployment production serves, once one has been promoted (`projects.list`, `projects.get`).
@@ -42,14 +52,34 @@ pub struct ProjectView {
     pub newest: Option<crate::DeploymentView>,
 }
 
+/// When a project's apps freeze, as it stands: each environment's setting (minutes, `never` or `default`), and
+/// what that comes to in idle minutes on this platform, absent when it stays on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FreezeView {
+    pub previews: String,
+    pub production: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previews_after_minutes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub production_after_minutes: Option<u64>,
+}
+
 impl ProjectView {
-    pub fn of(project: &Project, platform_domain: &str) -> Self {
+    /// `previews_default` is the platform's for previews, in idle seconds (`None`: previews stay on).
+    pub fn of(project: &Project, platform_domain: &str, previews_default: Option<u64>) -> Self {
+        let policy = &project.freeze;
         Self {
             id: project.id.to_string(),
             name: project.name.to_string(),
             repo: project.repo.to_string(),
             root_directory: project.root.as_ref().map(ToString::to_string),
             url: format!("https://{}", production_host(&project.name, platform_domain)),
+            freeze: Some(FreezeView {
+                previews: policy.previews.to_string(),
+                production: policy.production.to_string(),
+                previews_after_minutes: policy.after_minutes(EnvTarget::Preview, previews_default),
+                production_after_minutes: policy.after_minutes(EnvTarget::Production, previews_default),
+            }),
             created_at: project.created_at.as_millis(),
             production: None,
             newest: None,

@@ -146,3 +146,7 @@ mod held_claim_tests;
 
 #[cfg(test)]
 mod dashboard_tests;
+
+#[cfg(test)]
+#[path = "freeze_tests.rs"]
+mod freeze_tests;

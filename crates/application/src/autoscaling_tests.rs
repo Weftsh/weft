@@ -177,6 +177,7 @@ impl World {
             repo: RepoRef::parse("acme/shop").unwrap(),
             root: None,
             access: weft_domain::AccessPolicy::default(),
+            freeze: weft_domain::FreezePolicy::default(),
             created_at: self.clock.now(),
         };
         block_on(self.projects.create(created)).unwrap();

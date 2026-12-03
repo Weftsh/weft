@@ -15,6 +15,8 @@ pub enum ProjectError {
     InvalidRoot(#[from] RootDirectoryError),
     #[error("{0}")]
     InvalidGrantee(#[from] weft_domain::GranteeError),
+    #[error("{0}")]
+    InvalidFreeze(#[from] weft_domain::FreezeAfterError),
     #[error("{0} is taken: a project's name is its address on the platform, so pick another")]
     NameTaken(ProjectSlug),
     #[error("no project called {0}")]
@@ -63,6 +65,7 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             repo,
             root,
             access: weft_domain::AccessPolicy::default(),
+            freeze: weft_domain::FreezePolicy::default(),
             created_at: self.clock.now(),
         };
         self.store.create(project.clone()).await?;
@@ -117,6 +120,26 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
         let mut project = self.get(team, name).await?;
         change(&mut project.access);
         if !self.store.set_access(&project.id, &project.access).await? {
+            return Err(ProjectError::NotFound(name.to_owned()));
+        }
+        Ok(project)
+    }
+
+    /// Changes when the project's previews and production freeze (decision 0051): each given as idle minutes,
+    /// `never` or `default`, and each left out kept. Nothing changes unless both read.
+    pub async fn set_freeze(
+        &self,
+        team: &TeamId,
+        name: &str,
+        previews: Option<&str>,
+        production: Option<&str>,
+    ) -> Result<Project, ProjectError> {
+        let previews = previews.map(weft_domain::FreezeAfter::parse).transpose()?;
+        let production = production.map(weft_domain::FreezeAfter::parse).transpose()?;
+        let mut project = self.get(team, name).await?;
+        project.freeze.previews = previews.unwrap_or(project.freeze.previews);
+        project.freeze.production = production.unwrap_or(project.freeze.production);
+        if !self.store.set_freeze(&project.id, project.freeze).await? {
             return Err(ProjectError::NotFound(name.to_owned()));
         }
         Ok(project)
@@ -228,5 +251,35 @@ mod tests {
             block_on(world.projects().set_root(&team(), "nothing", "web")),
             Err(ProjectError::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn changes_when_one_environment_freezes_and_keeps_the_other() {
+        use weft_domain::{FreezeAfter, FreezePolicy};
+        let world = World::new();
+        block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();
+        let on = block_on(world.projects().set_freeze(&team(), "shop", None, Some("30"))).unwrap();
+        assert_eq!(
+            on.freeze,
+            FreezePolicy { previews: FreezeAfter::Default, production: FreezeAfter::Minutes(30) }
+        );
+        let both = block_on(world.projects().set_freeze(&team(), "shop", Some("never"), None)).unwrap();
+        assert_eq!(
+            both.freeze,
+            FreezePolicy { previews: FreezeAfter::Never, production: FreezeAfter::Minutes(30) }
+        );
+        assert_eq!(block_on(world.projects().get(&team(), "shop")).unwrap().freeze, both.freeze);
+    }
+
+    #[test]
+    fn refuses_a_freeze_it_cannot_read_and_changes_nothing() {
+        let world = World::new();
+        block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();
+        let refused = block_on(world.projects().set_freeze(&team(), "shop", Some("5"), Some("soon")));
+        assert!(matches!(refused, Err(ProjectError::InvalidFreeze(_))), "{refused:?}");
+        let kept = block_on(world.projects().get(&team(), "shop")).unwrap();
+        assert_eq!(kept.freeze, weft_domain::FreezePolicy::default(), "not even the previews' half");
+        let missing = block_on(world.projects().set_freeze(&team(), "nope", Some("5"), None));
+        assert_eq!(missing, Err(ProjectError::NotFound("nope".to_owned())));
     }
 }

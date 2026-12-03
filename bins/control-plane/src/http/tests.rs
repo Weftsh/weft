@@ -14,7 +14,7 @@ use crate::config::Config;
 use crate::state::InMemory;
 
 pub(super) const TOKEN: &str = "test-token-test-token-test-token-0";
-const AGENT_TOKEN: &str = "agent-token-agent-token-agent-token";
+pub(super) const AGENT_TOKEN: &str = "agent-token-agent-token-agent-token";
 
 type State = AppState<InMemory>;
 
@@ -89,7 +89,12 @@ pub(super) async fn call(
     (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
 
-async fn authed(app: &Router, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+pub(super) async fn authed(
+    app: &Router,
+    method: Method,
+    path: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
     call(app, method, path, body, Some(TOKEN)).await
 }
 
@@ -99,10 +104,10 @@ async fn creates_a_project_and_serves_it_back() {
     let (status, created) =
         authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "Acme/Shop"}))).await;
     assert_eq!(status, StatusCode::CREATED);
-    assert_eq!(
-        created,
-        json!({"id": "prj_1", "name": "shop", "repo": "acme/shop", "url": "https://shop.weft.test", "created_at": 1000})
-    );
+    let mut shop = json!({"id": "prj_1", "name": "shop", "repo": "acme/shop", "created_at": 1000});
+    shop["url"] = json!("https://shop.weft.test");
+    shop["freeze"] = json!({"previews": "default", "production": "default", "previews_after_minutes": 15});
+    assert_eq!(created, shop);
     assert_eq!(authed(&app, Method::GET, "/v1/projects/shop", None).await, (StatusCode::OK, created.clone()));
     assert_eq!(authed(&app, Method::GET, "/v1/projects", None).await, (StatusCode::OK, json!([created])));
 }
@@ -181,7 +186,7 @@ fn compares_tokens_without_short_circuiting_on_length_alone() {
 }
 
 /// A project with one finished build per entry: (branch, succeeded). Returns the app and the revision ids.
-async fn project_with_builds(builds: &[(&str, bool)]) -> (Router, Vec<String>) {
+pub(super) async fn project_with_builds(builds: &[(&str, bool)]) -> (Router, Vec<String>) {
     let state = state();
     let app = router(state.clone());
     authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
@@ -376,11 +381,9 @@ async fn tells_routers_which_build_serves_each_host() {
             {"host": "shop.weft.test", "project": "prj_1", "revision": ids[0], "environment": "production"},
             {"host": "feature-login--shop.preview.test", "project": "prj_1", "revision": ids[1], "environment": "preview",
              "freeze_after_seconds": 900},
-            {"host": "main--shop.preview.test", "project": "prj_1", "revision": ids[0], "environment": "preview",
-             "freeze_after_seconds": 900}
+            {"host": "main--shop.preview.test", "project": "prj_1", "revision": ids[0], "environment": "preview"}
         ])
     );
-    // Previews freeze when idle (decision 0017); production never does, so it carries no limit.
 }
 
 #[tokio::test]

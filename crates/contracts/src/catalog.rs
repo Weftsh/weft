@@ -31,6 +31,21 @@ const ROOT_DIRECTORY: Input = Input {
     flag: false,
 };
 
+const FREEZE_PREVIEWS: Input = Input {
+    name: "freeze_previews",
+    summary: "When its previews freeze once nobody opens them: idle minutes (1 to 10080), never, or default (the \
+              platform's)",
+    required: false,
+    flag: false,
+};
+
+const FREEZE_PRODUCTION: Input = Input {
+    name: "freeze_production",
+    summary: "When production freezes once nobody opens it: idle minutes (1 to 10080), never, or default (never)",
+    required: false,
+    flag: false,
+};
+
 pub const OPERATIONS: &[Operation] = &[
     catalog_access::SHOW,
     catalog_access::ALLOW,
@@ -137,8 +152,8 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}",
         cli: &["projects", "update"],
         mcp_tool: "update_project",
-        summary: "Change a project's settings; they apply from its next deploy",
-        inputs: &[PROJECT, ROOT_DIRECTORY],
+        summary: "Change a project's settings: where it lives applies from its next deploy, when it freezes at once",
+        inputs: &[PROJECT, ROOT_DIRECTORY, FREEZE_PREVIEWS, FREEZE_PRODUCTION],
     },
     Operation {
         id: "deployments.create",

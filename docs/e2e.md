@@ -64,6 +64,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 27 | A build output with middleware: a redirect, a 401 without a member's cookie, a page given the member's name with the middleware's cookie, a rewrite to a prerendered page, an edge function, a visitor's forged header and function name overruled; the matcher Next.js writes, with a look-ahead, calling the middleware on pages and not on assets; a single-page app's `/((?!api/).*)` | 2026-12-03 | Pass (decisions 0048, 0049), after a fix to the repo (an `overrides` entry, as Next.js writes, for `/about`) |
 | 28 | Where a server is reached: srv_a says the address it reaches the control plane from, a second agent the address it is given, a name given in its place refused; both in `weft servers list`, its JSON and Postgres | 2026-12-03 | Pass (decision 0050) |
 | 29 | App names in DNS: the control plane answers for its domains on :5353; every app's production and preview names resolve to srv_a, a new branch's 42 ms after its deploy is ready; a name nothing runs at is NXDOMAIN, example.com REFUSED; NS and SOA at each domain; bad settings stop it at start. Through a Cloudflare stand-in: every name a DNS-only record with Weft's comment, the owner's record untouched, a stale one removed, a refused token explained. Through Route 53 (moto): each name marked by a TXT record, a stale one removed, a name the owner holds left to them without holding back the rest | 2026-12-03 | Pass (decision 0050) |
+| 30 | When each project's apps freeze: `projects update --freeze-previews/--freeze-production` from the CLI and MCP, shown by `projects get`; production allowed to freeze after a minute froze in 75 s and a visitor woke it (200 in 0.17 s); a production with a cron each minute stays on; `never` and `default` reach the router's table | 2026-12-03 | Pass (decision 0051), after one fix |
 
 ### 1. A static site
 
@@ -742,6 +743,22 @@ says "names: DNS is unavailable right now: Route 53: io: Connection refused", an
 holds the secret key or session token. It will not start with Route 53's key and `WEFT_CLOUDFLARE_TOKEN` ("are both
 set ... so keep one"), with a key id and no secret ("go together"), or with `WEFT_ROUTE53_API_URL` holding a path.
 moto takes any key, so a refused one is held by `weft-adapter-route53`'s tests, not here. Last run 3 December 2026.
+
+### 30. When each project's apps freeze
+
+`$W projects get shop` says "freeze  previews after 15 idle minutes (default); production stays on (default)".
+`$W projects update shop --freeze-previews 1 --freeze-production 2` says "previews after 1 idle minute; production
+after 2 idle minutes", and the router's `routes.json` gives shop's preview names 60 and its production 120 within a
+second. shop's production never froze: its `vercel.json` has a cron each minute, and a cron's request keeps it
+busy, as it should. edge (a web process, no cron) with `--freeze-production 1` did not freeze either, the first
+time: its production build also answers at its branch's preview name, which carried the preview default of 900 s,
+and the router freezes an app only after the longest limit of its hosts. Fixed (decision 0051): every host of
+production's build carries production's limit. Run again, edge's production was in `frozen.json` 75 s later, and
+`r edge.weft.localhost /` woke it and was answered 200 in 0.17 s. `--freeze-previews never` gives every preview
+of shop no limit; `--freeze-production default` gives production none. Through `weft mcp`, `update_project` with
+`freeze_previews: "5"` answered the project with `"previews_after_minutes": 5`, and `freeze_production:
+"forever"` was an error saying "`forever` is not a number of idle minutes from 1 to 10080, `never` or `default`".
+Last run 3 December 2026.
 
 ## Not run here, and why
 

@@ -38,15 +38,15 @@ Feature: Projects
   Scenario: A project in a monorepo deploys from its root directory
     When I run `weft projects create site --repo acme/monorepo --root-directory web/site`
     Then the command succeeds
-    And it prints "root  web/site"
+    And it prints "root    web/site"
 
   Scenario: The root directory is changed for the next deploy, or cleared
     Given I ran `weft projects create site --repo acme/monorepo`
     When I run `weft projects update site --root-directory apps/web/`
     Then the command succeeds
-    And it prints "root  apps/web"
+    And it prints "root    apps/web"
     When I run `weft projects update site --root-directory ""`
-    Then it prints "root  (the repository's root)"
+    Then it prints "root    (the repository's root)"
 
   Scenario: A root directory that leaves the repository is refused
     When I run `weft projects create site --repo acme/monorepo --root-directory ../elsewhere`

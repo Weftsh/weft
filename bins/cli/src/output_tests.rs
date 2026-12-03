@@ -1,4 +1,4 @@
-use weft_contracts::{DeploymentStatus, DeploymentView, ServerView};
+use weft_contracts::{DeploymentStatus, DeploymentView, FreezeView, ServerView};
 
 use super::*;
 
@@ -9,6 +9,12 @@ fn project(name: &str) -> ProjectView {
         repo: format!("acme/{name}"),
         root_directory: None,
         url: format!("https://{name}.weft.test"),
+        freeze: Some(FreezeView {
+            previews: "default".to_owned(),
+            production: "default".to_owned(),
+            previews_after_minutes: Some(15),
+            production_after_minutes: None,
+        }),
         created_at: 1,
         production: None,
         newest: None,
@@ -19,7 +25,27 @@ fn project(name: &str) -> ProjectView {
 fn prints_a_created_project_with_its_url() {
     assert_eq!(
         text(&Done::Created(project("shop"))),
-        "Created shop\n  repo  acme/shop\n  root  (the repository's root)\n  url   https://shop.weft.test"
+        "Created shop\n  repo    acme/shop\n  root    (the repository's root)\n  url     https://shop.weft.test\n  \
+         freeze  previews after 15 idle minutes (default); production stays on (default)"
+    );
+}
+
+#[test]
+fn says_when_a_projects_apps_freeze() {
+    let mut shop = project("shop");
+    shop.freeze = Some(FreezeView {
+        previews: "never".to_owned(),
+        production: "1".to_owned(),
+        previews_after_minutes: None,
+        production_after_minutes: Some(1),
+    });
+    let printed = text(&Done::Updated(shop.clone()));
+    assert!(printed.ends_with("freeze  previews stay on; production after 1 idle minute"), "{printed}");
+    shop.freeze = None;
+    let older: ProjectView = serde_json::from_str(&serde_json::to_string(&shop).unwrap()).unwrap();
+    assert!(
+        !text(&Done::Updated(older)).contains("freeze"),
+        "a control plane that does not say is not guessed at"
     );
 }
 

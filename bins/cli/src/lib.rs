@@ -176,6 +176,22 @@ fn serve_mcp(
     }
 }
 
+fn execute_projects(client: &Client, command: ProjectsCommand) -> Result<Done, ApiError> {
+    match command {
+        ProjectsCommand::Create { name, repo, root_directory } => {
+            client.post("/v1/projects", &CreateProject { name, repo, root_directory }).map(Done::Created)
+        }
+        ProjectsCommand::Update { name, root_directory, freeze_previews, freeze_production } => {
+            let update = UpdateProject { root_directory, freeze_previews, freeze_production };
+            client.put(&format!("/v1/projects/{}", segment(&name)), &update).map(Done::Updated)
+        }
+        ProjectsCommand::List => client.get("/v1/projects").map(Done::Projects),
+        ProjectsCommand::Get { name } => {
+            client.get(&format!("/v1/projects/{}", segment(&name))).map(Done::Project)
+        }
+    }
+}
+
 fn execute(
     cli: Cli,
     env: &impl Fn(&str) -> Option<String>,
@@ -220,16 +236,7 @@ fn execute(
             let project = named(project)?;
             client.get(&logs_path(&project, lines, after)).map(|view| Done::Logs(project, view))
         }
-        Command::Projects(ProjectsCommand::Create { name, repo, root_directory }) => {
-            client.post("/v1/projects", &CreateProject { name, repo, root_directory }).map(Done::Created)
-        }
-        Command::Projects(ProjectsCommand::Update { name, root_directory }) => client
-            .put(&format!("/v1/projects/{}", segment(&name)), &UpdateProject { root_directory })
-            .map(Done::Updated),
-        Command::Projects(ProjectsCommand::List) => client.get("/v1/projects").map(Done::Projects),
-        Command::Projects(ProjectsCommand::Get { name }) => {
-            client.get(&format!("/v1/projects/{}", segment(&name))).map(Done::Project)
-        }
+        Command::Projects(command) => execute_projects(&client, command),
         Command::Deploy { project, branch, commit, dry_run } => {
             let project = named(project)?;
             let path = format!("/v1/projects/{}/deployments", segment(&project));

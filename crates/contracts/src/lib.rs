@@ -62,8 +62,8 @@ pub use preview::{
     PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,
 };
 pub use projects::{
-    ConnectServer, CreateProject, InstallScript, LabelServer, ProjectView, ServerConnected, ServerInstalled,
-    ServerView, UpdateProject,
+    ConnectServer, CreateProject, FreezeView, InstallScript, LabelServer, ProjectView, ServerConnected,
+    ServerInstalled, ServerView, UpdateProject,
 };
 pub use share::{CreateShareLink, LONGEST_SHARE_DAYS, SHARE_COOKIE, SHARE_PATH, ShareLink, ShareLinkView};
 pub use storage::{AgentBucket, AgentStorage, ConnectStorage, StoragePolicy, StorageStatus, StorageView};

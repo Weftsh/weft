@@ -42,7 +42,7 @@ export interface Inputs {
   "import.vercel": { vercel_project: string; vercel_token: string; vercel_team?: string; name?: string };
   "projects.list": Record<string, never>;
   "projects.get": { name: string };
-  "projects.update": { name: string; root_directory?: string };
+  "projects.update": { name: string; root_directory?: string; freeze_previews?: string; freeze_production?: string };
   "deployments.create": { name: string; branch?: string; commit?: string; dry_run?: boolean };
   "deployments.list": { name: string };
   "deployments.promote": { name: string; id: string };
@@ -97,7 +97,7 @@ export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, .
   "import.vercel": ["POST", "/v1/import/vercel", "vercel_project", "vercel_token", "vercel_team?", "name?"],
   "projects.list": ["GET", "/v1/projects"],
   "projects.get": ["GET", "/v1/projects/{name}", "name"],
-  "projects.update": ["PUT", "/v1/projects/{name}", "name", "root_directory?"],
+  "projects.update": ["PUT", "/v1/projects/{name}", "name", "root_directory?", "freeze_previews?", "freeze_production?"],
   "deployments.create": ["POST", "/v1/projects/{name}/deployments", "name", "branch?", "commit?", "dry_run?"],
   "deployments.list": ["GET", "/v1/projects/{name}/deployments", "name"],
   "deployments.promote": ["POST", "/v1/projects/{name}/deployments/{id}/promote", "name", "id"],
@@ -149,7 +149,7 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "import.vercel": { id: "import.vercel", method: "POST", path: "/v1/import/vercel", summary: "Move a project from Vercel: its repository, root directory, variables and domains; what cannot carry over is named", inputs: [{ name: "vercel_project", summary: "The Vercel project's name or id", required: true, flag: false }, { name: "vercel_token", summary: "A Vercel token that can read the project, used for this import and never kept", required: true, flag: false }, { name: "vercel_team", summary: "The Vercel team the project is under, if any", required: false, flag: false }, { name: "name", summary: "The Weft project to make or add to [default: Vercel's name]", required: false, flag: false }] },
   "projects.list": { id: "projects.list", method: "GET", path: "/v1/projects", summary: "List the team's projects", inputs: [] },
   "projects.get": { id: "projects.get", method: "GET", path: "/v1/projects/{name}", summary: "Show one project and its URL", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
-  "projects.update": { id: "projects.update", method: "PUT", path: "/v1/projects/{name}", summary: "Change a project's settings; they apply from its next deploy", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "root_directory", summary: "Where in the repository the project lives, such as web/site; empty for the repository's root", required: false, flag: false }] },
+  "projects.update": { id: "projects.update", method: "PUT", path: "/v1/projects/{name}", summary: "Change a project's settings: where it lives applies from its next deploy, when it freezes at once", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "root_directory", summary: "Where in the repository the project lives, such as web/site; empty for the repository's root", required: false, flag: false }, { name: "freeze_previews", summary: "When its previews freeze once nobody opens them: idle minutes (1 to 10080), never, or default (the platform's)", required: false, flag: false }, { name: "freeze_production", summary: "When production freezes once nobody opens it: idle minutes (1 to 10080), never, or default (never)", required: false, flag: false }] },
   "deployments.create": { id: "deployments.create", method: "POST", path: "/v1/projects/{name}/deployments", summary: "Deploy a branch of a project; production's branch goes live when its build is ready, unless a newer deploy is live or production was rolled back", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "branch", summary: "The branch to deploy (default: the production branch)", required: false, flag: false }, { name: "commit", summary: "The commit to deploy, by its full id (default: the branch's latest)", required: false, flag: false }, { name: "dry_run", summary: "Say what would happen, and change nothing", required: false, flag: true }] },
   "deployments.list": { id: "deployments.list", method: "GET", path: "/v1/projects/{name}/deployments", summary: "List a project's deployments, newest first, with the one production serves", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
   "deployments.promote": { id: "deployments.promote", method: "POST", path: "/v1/projects/{name}/deployments/{id}/promote", summary: "Point production at a ready deployment, without rebuilding", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "id", summary: "The deployment's id", required: true, flag: false }] },

@@ -21,6 +21,7 @@ pub mod custom_domain;
 pub mod deploy_spec;
 pub mod dns;
 pub mod env;
+pub mod freeze;
 pub mod git_ref;
 pub mod github;
 pub mod github_app;
@@ -91,6 +92,7 @@ pub use deploy_spec::{
 };
 pub use dns::{RECORD_TTL_SECONDS, Zone, ZoneChange, wanted_zone, zone_changes};
 pub use env::{EnvError, EnvName, EnvTarget, MAX_ENV_VALUE_LEN, check_env_value};
+pub use freeze::{FreezeAfter, FreezeAfterError, FreezePolicy, MAX_IDLE_MINUTES};
 pub use git_ref::{RefError, check_branch, check_commit};
 pub use github::{GitHubLogin, GitHubUser, LoginError};
 pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused, RepoToken, may_link};

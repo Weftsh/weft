@@ -1,4 +1,7 @@
-use weft_domain::{AccessPolicy, Grantee, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId};
+use weft_domain::{
+    AccessPolicy, FreezeAfter, FreezePolicy, Grantee, Project, ProjectId, ProjectSlug, RepoRef,
+    RootDirectory, TeamId,
+};
 use weft_ports::{ProjectStore, ProjectStoreError};
 
 use crate::{PgStores, corrupt, is_unique_violation, millis, timestamp};
@@ -6,11 +9,13 @@ use crate::{PgStores, corrupt, is_unique_violation, millis, timestamp};
 /// The columns a project is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
     () => {
-        "id, team, name, repo, created_at, root_directory, access_grantees, protect_production"
+        "id, team, name, repo, created_at, root_directory, access_grantees, protect_production, \
+         freeze_previews_minutes, freeze_production_minutes"
     };
 }
 
-type Row = (String, String, String, String, i64, Option<String>, Option<String>, bool);
+type Row =
+    (String, String, String, String, i64, Option<String>, Option<String>, bool, Option<i32>, Option<i32>);
 
 /// A policy as kept: who it lets in, as people name them, space-separated; `None` for the default.
 fn access(grantees: Option<&str>, protect_production: bool) -> Result<AccessPolicy, String> {
@@ -26,9 +31,13 @@ fn access(grantees: Option<&str>, protect_production: bool) -> Result<AccessPoli
 }
 
 fn project(
-    (id, team, name, repo, created_at, root, grantees, protect_production): Row,
+    (id, team, name, repo, created_at, root, grantees, protect_production, previews, production): Row,
 ) -> Result<Project, ProjectStoreError> {
     let bad = |e: &dyn std::fmt::Display| ProjectStoreError::Unavailable(corrupt("projects", e));
+    let after = |minutes: Option<i32>| -> Result<FreezeAfter, ProjectStoreError> {
+        let minutes = minutes.map(u32::try_from).transpose().map_err(|e| bad(&e))?;
+        Ok(FreezeAfter::from_stored(minutes))
+    };
     Ok(Project {
         id: ProjectId::parse(&id).map_err(|e| bad(&e))?,
         team: TeamId::parse(&team).map_err(|e| bad(&e))?,
@@ -36,6 +45,7 @@ fn project(
         repo: RepoRef::parse(&repo).map_err(|e| bad(&e))?,
         root: RootDirectory::parse(&root.unwrap_or_default()).map_err(|e| bad(&e))?,
         access: access(grantees.as_deref(), protect_production).map_err(|e| bad(&e))?,
+        freeze: FreezePolicy { previews: after(previews)?, production: after(production)? },
         created_at: timestamp(created_at),
     })
 }
@@ -48,7 +58,8 @@ impl ProjectStore for PgStores {
     async fn create(&self, project: Project) -> Result<(), ProjectStoreError> {
         let inserted = sqlx::query(
             "INSERT INTO projects (id, team, name, repo, created_at, root_directory, access_grantees, \
-             protect_production) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+             protect_production, freeze_previews_minutes, freeze_production_minutes) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
         .bind(project.id.as_str())
         .bind(project.team.as_str())
@@ -58,6 +69,8 @@ impl ProjectStore for PgStores {
         .bind(project.root.as_ref().map(RootDirectory::as_str))
         .bind(grantees(&project.access))
         .bind(project.access.protect_production)
+        .bind(stored(project.freeze.previews))
+        .bind(stored(project.freeze.production))
         .execute(&self.pool)
         .await;
         match inserted {
@@ -157,6 +170,24 @@ impl ProjectStore for PgStores {
                 .map_err(unavailable)?;
         Ok(updated.rows_affected() > 0)
     }
+
+    async fn set_freeze(&self, project: &ProjectId, freeze: FreezePolicy) -> Result<bool, ProjectStoreError> {
+        let updated = sqlx::query(
+            "UPDATE projects SET freeze_previews_minutes = $2, freeze_production_minutes = $3 WHERE id = $1",
+        )
+        .bind(project.as_str())
+        .bind(stored(freeze.previews))
+        .bind(stored(freeze.production))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(updated.rows_affected() > 0)
+    }
+}
+
+/// When an environment freezes, as kept: a week of minutes fits an `integer` many times over.
+fn stored(after: FreezeAfter) -> Option<i32> {
+    after.stored().map(|minutes| i32::try_from(minutes).unwrap_or(i32::MAX))
 }
 
 /// Who `access` lets in, as kept.
