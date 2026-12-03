@@ -98,6 +98,8 @@ pub(crate) struct Weft {
     pub(crate) running: Option<crate::steps::held::Running>,
     /// Servers played through the agent API: id and memory.
     pub(crate) other_servers: Vec<(String, u64)>,
+    /// The control plane answering DNS for its domains, and its names loop, when a scenario has them.
+    pub(crate) dns: Option<crate::steps::names::Answering>,
     /// What the last of them was given when it asked for work.
     pub(crate) claimed: Option<weft_contracts::Claimed>,
     /// The server the autoscaler added, by id.

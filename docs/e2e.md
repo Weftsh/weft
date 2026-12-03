@@ -10,7 +10,7 @@ core flows, what each should show, and when each last ran. A change to a flow ru
 ```sh
 cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli
 tools/e2e/repos.sh            # three git repositories: acme/site (static), acme/shop (a Node server with a cron), acme/edge (a build output with middleware)
-tools/e2e/up.sh               # Postgres on :55432, a GitHub stand-in (sign-in, the App, git) on :4701, control plane on :4700, agent srv_a, router on :8080
+tools/e2e/up.sh               # Postgres on :55432, a GitHub stand-in (sign-in, the App, git) on :4701, control plane on :4700 (answering DNS on :5353), agent srv_a, router on :8080
 source tools/e2e/env.sh       # $W is the CLI with the operator's token; r HOST PATH asks srv_a's router; ready PROJECT waits
 tools/e2e/down.sh             # afterwards: stops Weft and the apps its agents ran (they outlive the agent, decision 0034)
 tools/e2e/down.sh --wipe      # the same, and stops Postgres and removes its data and $WEFT_E2E: the next up.sh starts from nothing
@@ -63,6 +63,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 26 | Apps in containers: the shop app as `nobody`, seeing only its own build, held to production's memory, CPU and processes; a preview held to less, raised in place when promoted | 2026-12-03 | Pass, after two fixes (a root folder the app could not read under the agent's umask, Node installed outside `/usr` not found) |
 | 27 | A build output with middleware: a redirect, a 401 without a member's cookie, a page given the member's name with the middleware's cookie, a rewrite to a prerendered page, an edge function, a visitor's forged header and function name overruled; the matcher Next.js writes, with a look-ahead, calling the middleware on pages and not on assets; a single-page app's `/((?!api/).*)` | 2026-12-03 | Pass (decisions 0048, 0049), after a fix to the repo (an `overrides` entry, as Next.js writes, for `/about`) |
 | 28 | Where a server is reached: srv_a says the address it reaches the control plane from, a second agent the address it is given, a name given in its place refused; both in `weft servers list`, its JSON and Postgres | 2026-12-03 | Pass (decision 0050) |
+| 29 | App names in DNS: the control plane answers for its domains on :5353; every app's production and preview names resolve to srv_a, a new branch's 42 ms after its deploy is ready; a name nothing runs at is NXDOMAIN, example.com REFUSED; NS and SOA at each domain; bad settings stop it at start | 2026-12-03 | Pass (decision 0050) |
 
 ### 1. A static site
 
@@ -695,6 +696,22 @@ any server has one: srv_a's `127.0.0.1`. A second agent, srv_b, started as `up.s
 IPv6 address, not `server.example.com`". The migration that adds the column ran on the stack's existing Postgres.
 srv_b, stopped, goes offline and is never chosen for an app (placement takes online servers only). Last run
 3 December 2026.
+
+### 29. App names in DNS
+
+`up.sh` starts the control plane with `WEFT_DNS_LISTEN=127.0.0.1:5353 WEFT_DNS_PRIVATE_ADDRESSES=1` (everything
+here is at 127.0.0.1, a private address). Its log says "app names under weft.localhost and preview.weft.localhost
+are answered at 127.0.0.1:5353 over UDP and TCP; name servers: 127.0.0.1; private addresses are published too",
+then a line for each name its first pass published: `names: shop.weft.localhost → 127.0.0.1` and every preview.
+`node tools/e2e/resolve.mjs NAME` asks it as a resolver does (Node's own, c-ares): `shop.weft.localhost`, in any
+letter case, and `main--shop.preview.weft.localhost` answer `127.0.0.1`; `spa.weft.localhost` (spa has nothing in
+production), `nothing.weft.localhost` and `a.shop.weft.localhost` answer `ENOTFOUND`; `example.com` `EREFUSED`;
+`weft.localhost NS` names the name server, `preview.weft.localhost SOA` gives its SOA (hostmaster at the domain,
+60 s for a name that is not there), and `weft.localhost` itself `ENODATA`. A branch pushed to acme/shop and
+deployed (`$W deploy shop --branch dns-check`) resolved 42 ms after `$W deployments list shop` showed it ready: the
+loop is woken by the build's report, not its 30-second timer. The control plane will not start with
+`WEFT_DNS_NAMESERVERS=ns1.weft.localhost` (a name inside its own domain), `WEFT_DNS_LISTEN=5399` (no address) or
+a port already taken, and says which. Last run 3 December 2026.
 
 ## Not run here, and why
 

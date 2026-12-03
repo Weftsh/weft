@@ -50,7 +50,12 @@ control plane need to know, and how does it keep the records true?
   resolver to ask again over TCP; TCP takes 256 connections at once, each closed after 10 s without a whole
   question. A name server may not be named inside a domain it serves: its address would have to be glue only
   a registrar can hold, so the operator names it elsewhere (the control plane's own host by default).
-- The loop on the control plane, then Cloudflare and Route 53, follow, each in its own commit.
+- The loop (the fourth): with `WEFT_DNS_LISTEN` set, the control plane runs the name server and a pass at
+  once, then one every 30 s and one whenever anything changes, here or, through the change feed, on another
+  control plane, so a new branch's name resolves within moments of its deploy going live. The control plane's
+  own host is the name server unless `WEFT_DNS_NAMESERVERS` names others; `WEFT_DNS_PRIVATE_ADDRESSES=1`
+  publishes private addresses too, for a network of the operator's own.
+- Cloudflare and Route 53 follow, each in its own commit.
 
 ## What this leaves for later
 

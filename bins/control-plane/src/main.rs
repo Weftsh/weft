@@ -6,6 +6,7 @@ use weft_adapter_fakes::{
     MemoryProjects, MemoryServers,
 };
 use weft_adapter_github::{GitHubAppClient, GitHubOAuth};
+use weft_adapter_nameserver::{Authority, NameServer};
 use weft_adapter_postgres::PgStores;
 use weft_adapter_system::{RandomIds, SystemClock};
 use weft_adapter_vercel::VercelApi;
@@ -162,6 +163,8 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
         eprintln!("servers' agents call in with their own keys; set WEFT_AGENT_TOKEN to start one by hand");
     }
     tokio::spawn(weft_control_plane::autoscaler::run(state.clone()));
+    // Answers until the control plane stops.
+    let _names = answer_names(&state, config).await?;
     let changes = state.changes.clone();
     let stopping = async move {
         shutdown().await;
@@ -169,6 +172,43 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
     };
     axum::serve(listener, router(state)).with_graceful_shutdown(stopping).await?;
     Ok(())
+}
+
+/// Weft's own name server for its domains, and the loop that keeps its zone, when `WEFT_DNS_LISTEN` is set
+/// (decision 0050).
+async fn answer_names<S: Stores>(
+    state: &AppState<S>,
+    config: &Config,
+) -> anyhow::Result<Option<weft_adapter_nameserver::Serving>> {
+    let settings =
+        weft_control_plane::names::Settings::from_env(|key| std::env::var(key).ok(), &config.public_url)
+            .map_err(anyhow::Error::msg)?;
+    let domains = [config.platform_domain.as_str(), config.previews_domain.as_str()];
+    let Some(settings) = settings else {
+        eprintln!(
+            "app names are not published: set WEFT_DNS_LISTEN to answer for {} and {} here",
+            domains[0], domains[1]
+        );
+        return Ok(None);
+    };
+    let nameservers: Vec<&str> = settings.nameservers.iter().map(String::as_str).collect();
+    let authority =
+        Authority::new(&domains, &nameservers).map_err(|e| anyhow::anyhow!("WEFT_DNS_NAMESERVERS: {e}"))?;
+    let server = NameServer::new(authority);
+    let serving = server
+        .serve(settings.listen)
+        .await
+        .map_err(|e| anyhow::anyhow!("WEFT_DNS_LISTEN {}: {e}", settings.listen))?;
+    eprintln!(
+        "app names under {} and {} are answered at {} over UDP and TCP; name servers: {}{}",
+        domains[0],
+        domains[1],
+        serving.address,
+        settings.nameservers.join(", "),
+        if settings.private { "; private addresses are published too" } else { "" }
+    );
+    tokio::spawn(weft_control_plane::names::run(state.clone(), server, settings.private));
+    Ok(Some(serving))
 }
 
 async fn shutdown() {

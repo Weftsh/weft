@@ -43,7 +43,7 @@ fn the_repository_has_this_vercel_json(world: &mut Weft, step: &cucumber::gherki
 }
 
 #[given("a server is connected")]
-async fn a_server_is_connected(world: &mut Weft) {
+pub(super) async fn a_server_is_connected(world: &mut Weft) {
     connect_a_server(world, None).await;
 }
 

@@ -72,8 +72,14 @@ report their server's memory; `WEFT_MEMORY_MB` on an agent offers apps less than
 takes production apps, previews and builds until you say otherwise: `weft servers label srv_2 preview` keeps
 production off it. It also shows where each server is reached: its agent reports the address its route to the
 control plane leaves from, which on most servers is their public one, or `WEFT_PUBLIC_ADDRESS` on a server
-behind NAT. That is where Weft points the names of the apps it serves, once a control plane publishes DNS
-(decision 0050: the zone and how it is kept are built; the publishers are on their way).
+behind NAT. That is where Weft points the names of the apps it serves (decision 0050). Set
+`WEFT_DNS_LISTEN=0.0.0.0:53` on the control plane and it answers DNS for the platform and previews domains
+itself: each app's production name and each branch's preview name resolve to the server that runs it as soon
+as a deploy goes live, and stop resolving once nothing runs there. Point the domains' NS records at your
+control planes, named by `WEFT_DNS_NAMESERVERS` (comma-separated; the host of `WEFT_PUBLIC_URL` by default,
+and never a name inside the domains themselves). Only public addresses are published, unless
+`WEFT_DNS_PRIVATE_ADDRESSES=1` on a network of your own. It answers for nothing else and looks nothing up for
+anyone. `node tools/e2e/resolve.mjs shop.weft.localhost` asks it as a resolver would.
 
 To let Weft create servers in your own cloud account instead (decision 0021):
 `HCLOUD_TOKEN=... weft clouds connect hetzner --region fsn1 --max-servers 3` (or `digitalocean` with

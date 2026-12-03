@@ -42,21 +42,31 @@ impl<T: ChangeFeed> Announce for T {
     }
 }
 
-/// Each team's counter, made when a claim first waits on it.
-#[derive(Default)]
-struct Counters(Mutex<HashMap<TeamId, watch::Sender<u64>>>);
+/// Each team's counter, made when a claim first waits on it, and one that moves with every change of anyone's.
+struct Counters {
+    teams: Mutex<HashMap<TeamId, watch::Sender<u64>>>,
+    /// For what looks at every team at once: the names loop (decision 0050).
+    everything: watch::Sender<u64>,
+}
+
+impl Default for Counters {
+    fn default() -> Self {
+        Self { teams: Mutex::default(), everything: watch::Sender::new(0) }
+    }
+}
 
 impl Counters {
     fn subscribe(&self, team: &TeamId) -> watch::Receiver<u64> {
-        let mut teams = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut teams = self.teams.lock().unwrap_or_else(PoisonError::into_inner);
         // Counters nobody waits on any more go, so the map holds only teams with a claim held.
         teams.retain(|_, counter| counter.receiver_count() > 0);
         teams.entry(team.clone()).or_insert_with(|| watch::channel(0).0).subscribe()
     }
 
     fn heard(&self, heard: &Heard) {
-        let teams = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let bump = |counter: &watch::Sender<u64>| counter.send_modify(|n| *n = n.wrapping_add(1));
+        bump(&self.everything);
+        let teams = self.teams.lock().unwrap_or_else(PoisonError::into_inner);
         match heard {
             Heard::Team(team) => teams.get(team).into_iter().for_each(bump),
             Heard::Everyone => teams.values().for_each(bump),
@@ -101,6 +111,11 @@ impl Changes {
         self.counters.subscribe(team)
     }
 
+    /// The counter of every team's changes, to wait on. Subscribe before reading what the wait is about.
+    pub fn subscribe_all(&self) -> watch::Receiver<u64> {
+        self.counters.everything.subscribe()
+    }
+
     /// The control plane is stopping: every held claim is answered now, and none is held again.
     pub fn close(&self) {
         self.closing.store(true, Ordering::SeqCst);
@@ -113,7 +128,7 @@ impl Changes {
 
     /// How many claims of `team`'s servers are held here now.
     pub fn held(&self, team: &TeamId) -> usize {
-        let teams = self.counters.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let teams = self.counters.teams.lock().unwrap_or_else(PoisonError::into_inner);
         teams.get(team).map_or(0, watch::Sender::receiver_count)
     }
 
@@ -162,6 +177,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_change_of_any_team_here_or_on_another_control_plane_moves_the_counter_of_everything() {
+        let store = MemoryChangeFeed::default();
+        let (here, there) =
+            (Changes::shared(store.clone()).await.unwrap(), Changes::shared(store).await.unwrap());
+        let mut everything = here.subscribe_all();
+        here.announce(Some(&team("team_shop"))).await;
+        assert!(everything.has_changed().unwrap(), "a team nobody waits on still moves it");
+        everything.mark_unchanged();
+        there.announce(Some(&team("team_blog"))).await;
+        assert!(everything.has_changed().unwrap(), "heard from the other control plane");
+    }
+
+    #[tokio::test]
     async fn stopping_wakes_every_held_claim() {
         let changes = Changes::default();
         let waiting = changes.subscribe(&team("team_shop"));
@@ -174,7 +202,7 @@ mod tests {
         let changes = Changes::default();
         drop(changes.subscribe(&team("team_shop")));
         let _blog = changes.subscribe(&team("team_blog"));
-        let teams = changes.counters.0.lock().unwrap();
+        let teams = changes.counters.teams.lock().unwrap();
         assert_eq!(teams.keys().cloned().collect::<Vec<_>>(), [team("team_blog")]);
     }
 }

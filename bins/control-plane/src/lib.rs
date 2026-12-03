@@ -12,6 +12,7 @@ mod github_app;
 mod http;
 mod idempotency;
 mod importer;
+pub mod names;
 mod pull_requests;
 mod scopes;
 mod shell;
