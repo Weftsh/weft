@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use weft_domain::RepoRef;
+use weft_domain::{RepoRef, RepoToken};
 use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec, Source, SourceError};
 
 use crate::lock;
@@ -16,6 +16,8 @@ pub struct FixtureSource {
     commits: Arc<Mutex<Vec<Commit>>>,
     /// While set, every fetch fails as a network that cannot reach the repository's host would.
     unreachable: Arc<AtomicBool>,
+    /// The token a private repository is read with: any other, or none, finds nothing, as GitHub answers.
+    private: Arc<Mutex<Option<String>>>,
 }
 
 /// A commit's id, and the repository's files in it (path and text).
@@ -23,7 +25,12 @@ type Commit = (String, Vec<(String, String)>);
 
 impl FixtureSource {
     pub fn new(repo: &str, files: &[(&str, &str)]) -> Self {
-        let source = Self { repo: repo.to_owned(), commits: Arc::default(), unreachable: Arc::default() };
+        let source = Self {
+            repo: repo.to_owned(),
+            commits: Arc::default(),
+            unreachable: Arc::default(),
+            private: Arc::default(),
+        };
         source.commit(files);
         source
     }
@@ -35,6 +42,11 @@ impl FixtureSource {
         let files = files.iter().map(|(p, t)| ((*p).to_owned(), (*t).to_owned())).collect();
         commits.push((id.clone(), files));
         id
+    }
+
+    /// Makes the repository private: from now on only `token` reads it.
+    pub fn make_private(&self, token: &str) {
+        *lock(&self.private) = Some(token.to_owned());
     }
 
     /// Whether a fetch can reach the repository: a scenario's outage, and its end.
@@ -56,13 +68,18 @@ impl Source for FixtureSource {
         repo: &RepoRef,
         branch: &str,
         commit: Option<&str>,
+        token: Option<&RepoToken>,
         into: &Path,
     ) -> Result<String, SourceError> {
         let missing = || SourceError::NotFound(format!("{repo} at {}", commit.unwrap_or(branch)));
         if self.unreachable.load(Ordering::SeqCst) {
             return Err(SourceError::Failed(format!("could not reach the host of {repo}")));
         }
-        if repo.to_string() != self.repo {
+        let readable = match &*lock(&self.private) {
+            Some(needed) => token.is_some_and(|t| t.reveal() == needed),
+            None => true,
+        };
+        if repo.to_string() != self.repo || !readable {
             return Err(missing());
         }
         let commits = lock(&self.commits);

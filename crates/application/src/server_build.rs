@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
-use weft_domain::{ConfigKind, DeploySpec, RepoRef, RootDirectory};
+use weft_domain::{ConfigKind, DeploySpec, RepoRef, RepoToken, RootDirectory};
 use weft_ports::{CommandRunner, CommandSpec, ConfigSource, FrameworkDetector, RepoFiles, Source};
 
 use crate::deploy_config::resolve_deploy;
@@ -20,6 +20,8 @@ pub struct BuildRequest<'a> {
     pub repo: &'a RepoRef,
     pub branch: &'a str,
     pub commit: Option<&'a str>,
+    /// What a private repository is read with (decision 0045).
+    pub token: Option<&'a RepoToken>,
     /// An empty directory to build in.
     pub workdir: &'a Path,
     /// Where in the repository the project lives: its config is read, and its commands run, there.
@@ -56,7 +58,7 @@ impl std::fmt::Debug for BuildTools<'_> {
 }
 
 pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOutcome {
-    match tools.source.fetch(request.repo, request.branch, request.commit, request.workdir) {
+    match tools.source.fetch(request.repo, request.branch, request.commit, request.token, request.workdir) {
         Ok(commit) => BuildOutcome { commit: Some(commit), ..build_fetched(request, tools) },
         Err(error) => BuildOutcome { result: Err(error.to_string()), spec: None, commit: None },
     }

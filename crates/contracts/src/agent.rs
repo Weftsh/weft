@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use weft_domain::{Job, JobKind};
+use weft_domain::{Job, JobKind, RepoToken};
 
 use crate::operations::Method;
 
@@ -98,6 +98,11 @@ pub enum Work {
         /// Whether this is the production branch's build, which starts as many replicas as production runs.
         #[serde(default)]
         production: bool,
+        /// What a private repository is read with: a token GitHub gave for this repository alone, for an hour,
+        /// through the team's installation of Weft's GitHub App (decision 0045). Absent, it is cloned as anyone
+        /// would. `Debug` never shows it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<RepoToken>,
     },
 }
 
@@ -121,9 +126,18 @@ impl AssignedJob {
                 env,
                 root: root.as_ref().map(ToString::to_string),
                 production: branch == production_branch,
+                token: None,
             },
         };
         Self { id: job.id.to_string(), work, lease_seconds }
+    }
+
+    /// The job, with the token its repository is read with.
+    #[must_use]
+    pub fn with_token(mut self, given: Option<RepoToken>) -> Self {
+        let Work::Build { token, .. } = &mut self.work;
+        *token = given;
+        self
     }
 }
 
@@ -231,4 +245,44 @@ fn one_or_many<'de, D: serde::Deserializer<'de>>(
             OneOrMany::Many(addresses) => (key, addresses),
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use weft_domain::{JobId, Lease, ProjectId, RepoRef, RevisionId, Timestamp};
+
+    use super::*;
+
+    fn job() -> Job {
+        let kind = JobKind::Build {
+            project: ProjectId::parse("prj_secret").unwrap(),
+            revision: RevisionId::parse("rev_1").unwrap(),
+            repo: RepoRef::parse("acme/secret").unwrap(),
+            branch: "main".to_owned(),
+            commit: None,
+            root: None,
+            again: None,
+        };
+        Job {
+            id: JobId::parse("job_1").unwrap(),
+            kind,
+            lease: Lease::new(3, 10),
+            created_at: Timestamp::from_millis(0),
+        }
+    }
+
+    #[test]
+    fn a_jobs_token_goes_to_the_server_and_never_into_debug() {
+        let token = RepoToken::new("ghs_reads-acme-secret", Timestamp::from_millis(1_796_295_600_000));
+        let assigned = AssignedJob::of(&job(), 60, BTreeMap::new(), "main").with_token(Some(token));
+        let wire = serde_json::to_value(&assigned).unwrap();
+        assert_eq!(
+            wire["work"]["token"],
+            serde_json::json!({ "token": "ghs_reads-acme-secret", "expires_at": 1_796_295_600_000_u64 })
+        );
+        assert_eq!(serde_json::from_value::<AssignedJob>(wire).unwrap(), assigned);
+        assert!(!format!("{assigned:?}").contains("ghs_"), "{assigned:?}");
+        let anonymous = serde_json::to_value(AssignedJob::of(&job(), 60, BTreeMap::new(), "main")).unwrap();
+        assert!(anonymous["work"].get("token").is_none(), "{anonymous}");
+    }
 }

@@ -1,9 +1,14 @@
-//! Fetches code with the `git` command line: only the one commit a build needs, never the history.
+//! Fetches code with the `git` command line: only the one commit a build needs, never the history. A private
+//! repository is read with the token GitHub gave for it (decision 0045), handed to git in its environment as an
+//! `Authorization` header for the repository's host alone: never on a command line, where any process could
+//! read it, and never in `.git/config`, which the build can.
 
 use std::path::Path;
 use std::process::Command;
 
-use weft_domain::RepoRef;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use weft_domain::{RepoRef, RepoToken};
 use weft_ports::{Source, SourceError};
 
 /// Clones `<base>/<owner>/<name>.git`. `base` is `https://github.com` in production.
@@ -28,9 +33,12 @@ impl Source for GitSource {
         repo: &RepoRef,
         branch: &str,
         commit: Option<&str>,
+        token: Option<&RepoToken>,
         into: &Path,
     ) -> Result<String, SourceError> {
         let url = format!("{}/{}/{}.git", self.base, repo.owner(), repo.name());
+        let env = token.map(|t| self.with_token(t)).unwrap_or_default();
+        let git = |args: &[&str]| git_output(args, &env).map(|_| ());
         // `--` before the repository and the commit: whatever they say, git never reads them as options.
         let into_text = into.to_string_lossy().into_owned();
         match commit {
@@ -59,21 +67,36 @@ impl Source for GitSource {
             }
             other => other,
         })?;
-        let head = git_output(&["-C", &into_text, "rev-parse", "HEAD"])?;
+        let head = git_output(&["-C", &into_text, "rev-parse", "HEAD"], &[])?;
         Ok(head.trim().to_owned())
     }
 }
 
-fn git(args: &[&str]) -> Result<(), SourceError> {
-    git_output(args).map(|_| ())
+impl GitSource {
+    /// Git's settings, as environment variables, that send `token` to this source's host and nowhere else: the
+    /// header is scoped to the host's URL, and redirects, which could lead elsewhere, are not followed.
+    fn with_token(&self, token: &RepoToken) -> Vec<(String, String)> {
+        let basic = STANDARD.encode(format!("x-access-token:{}", token.reveal()));
+        [
+            ("GIT_CONFIG_COUNT", "2".to_owned()),
+            ("GIT_CONFIG_KEY_0", format!("http.{}/.extraheader", self.base)),
+            ("GIT_CONFIG_VALUE_0", format!("Authorization: Basic {basic}")),
+            ("GIT_CONFIG_KEY_1", "http.followRedirects".to_owned()),
+            ("GIT_CONFIG_VALUE_1", "false".to_owned()),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v))
+        .collect()
+    }
 }
 
-/// Runs git, and returns what it printed.
-fn git_output(args: &[&str]) -> Result<String, SourceError> {
+/// Runs git with `env` added to its environment, and returns what it printed.
+fn git_output(args: &[&str], env: &[(String, String)]) -> Result<String, SourceError> {
     // Never wait for a password prompt: a private repository without credentials fails at once.
     let output = Command::new("git")
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
+        .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .output()
         .map_err(|e| SourceError::Failed(format!("git could not start: {e}")))?;
     if output.status.success() {
@@ -94,13 +117,17 @@ fn git_output(args: &[&str]) -> Result<String, SourceError> {
 }
 
 #[cfg(test)]
+#[path = "http_tests.rs"]
+mod http_tests;
+
+#[cfg(test)]
 mod tests {
     use weft_testkit::TempDir;
 
     use super::*;
 
     /// A bare repository at `<dir>/acme/shop.git` with one commit on `main`; returns that commit.
-    fn upstream(dir: &Path) -> String {
+    pub(super) fn upstream(dir: &Path) -> String {
         let work = dir.join("work");
         std::fs::create_dir_all(&work).unwrap();
         let run = |args: &[&str], at: &Path| {
@@ -135,7 +162,7 @@ mod tests {
         let dir = TempDir::new("git-branch");
         let sha = upstream(dir.path());
         let into = dir.path().join("checkout");
-        assert_eq!(source(&dir).fetch(&shop(), "main", None, &into).unwrap(), sha);
+        assert_eq!(source(&dir).fetch(&shop(), "main", None, None, &into).unwrap(), sha);
         assert!(into.join("vercel.json").is_file());
     }
 
@@ -144,7 +171,7 @@ mod tests {
         let dir = TempDir::new("git-commit");
         let sha = upstream(dir.path());
         let into = dir.path().join("checkout");
-        assert_eq!(source(&dir).fetch(&shop(), "main", Some(&sha), &into).unwrap(), sha);
+        assert_eq!(source(&dir).fetch(&shop(), "main", Some(&sha), None, &into).unwrap(), sha);
         assert!(into.join("vercel.json").is_file());
     }
 
@@ -152,10 +179,10 @@ mod tests {
     fn says_when_the_branch_or_repository_is_not_there() {
         let dir = TempDir::new("git-missing");
         upstream(dir.path());
-        let missing_branch = source(&dir).fetch(&shop(), "nope", None, &dir.path().join("a"));
+        let missing_branch = source(&dir).fetch(&shop(), "nope", None, None, &dir.path().join("a"));
         assert!(matches!(missing_branch, Err(SourceError::NotFound(_))), "{missing_branch:?}");
         let other = RepoRef::parse("acme/other").unwrap();
-        let missing_repo = source(&dir).fetch(&other, "main", None, &dir.path().join("b"));
+        let missing_repo = source(&dir).fetch(&other, "main", None, None, &dir.path().join("b"));
         assert!(
             matches!(missing_repo, Err(SourceError::NotFound(ref m)) if m == "acme/other at main"),
             "{missing_repo:?}"
@@ -168,8 +195,8 @@ mod tests {
         upstream(dir.path());
         let marker = dir.path().join("pwned");
         let attack = format!("--upload-pack=touch {}", marker.display());
-        let by_commit = source(&dir).fetch(&shop(), "main", Some(&attack), &dir.path().join("a"));
-        let by_branch = source(&dir).fetch(&shop(), &attack, None, &dir.path().join("b"));
+        let by_commit = source(&dir).fetch(&shop(), "main", Some(&attack), None, &dir.path().join("a"));
+        let by_branch = source(&dir).fetch(&shop(), &attack, None, None, &dir.path().join("b"));
         assert!(!marker.exists(), "git ran the injected command");
         assert!(by_commit.is_err() && by_branch.is_err(), "{by_commit:?} {by_branch:?}");
     }

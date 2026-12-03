@@ -283,7 +283,7 @@ impl Agent {
         warnings: &mut Vec<String>,
         built: &mut Option<String>,
     ) -> Result<(), String> {
-        let Work::Build { project, revision, repo, branch, commit, env, root, production } = &job.work;
+        let Work::Build { project, revision, repo, branch, commit, env, root, production, token } = &job.work;
         let repo = RepoRef::parse(repo).map_err(|e| e.to_string())?;
         let root = RootDirectory::parse(root.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
         let builds = self.config.data_dir.join("builds").join(project);
@@ -301,6 +301,7 @@ impl Agent {
             repo: &repo,
             branch,
             commit: commit.as_deref(),
+            token: token.as_ref(),
             workdir: &workdir,
             root: root.as_ref(),
             timeout: self.config.build_timeout,

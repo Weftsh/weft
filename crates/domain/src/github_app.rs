@@ -47,9 +47,11 @@ impl Installation {
 }
 
 /// A token GitHub gave for reading one repository's contents, until `expires_at`: what a server clones a private
-/// repository with. It is never printed: `Debug` hides it, and only `reveal` hands it to git.
-#[derive(Clone, PartialEq, Eq)]
+/// repository with. It is never printed: `Debug` hides it, and only `reveal` hands it to git. It goes to the
+/// server with its job, as `{"token", "expires_at"}`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepoToken {
+    #[serde(rename = "token")]
     secret: String,
     pub expires_at: Timestamp,
 }
