@@ -5,8 +5,9 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, State};
 use std::time::Duration;
 
+use weft_application::AppKeys;
 use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, MAX_HOLD_SECONDS, Report};
-use weft_domain::{EnvTarget, JobId, JobKind, RevisionStatus, ServerId, TeamId};
+use weft_domain::{AppKey, EnvTarget, JobId, JobKind, RevisionStatus, ServerId, TeamId};
 use weft_ports::ServerStore;
 
 use super::agent_caller::AgentCaller;
@@ -49,20 +50,21 @@ pub(super) async fn claim<S: Stores>(
     }
 }
 
-/// One of the team's builds for `server`, with its variables, if there is one to hand it.
+/// One of the team's builds for `server`, with its variables and those Weft gives every app, if there is one to
+/// hand it.
 async fn claim_one<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     server: &ServerId,
 ) -> Result<Option<AssignedJob>, Failure> {
-    let ours: std::collections::BTreeSet<_> =
-        state.projects().list(team).await?.into_iter().map(|p| p.id).collect();
-    let Some(job) = state.builds().claim(server, team, |project| ours.contains(project)).await? else {
+    let names: std::collections::BTreeMap<_, _> =
+        state.projects().list(team).await?.into_iter().map(|p| (p.id, p.name)).collect();
+    let Some(job) = state.builds().claim(server, team, |project| names.contains_key(project)).await? else {
         return Ok(None);
     };
     let JobKind::Build { project, revision, repo, branch, .. } = &job.kind;
     let target = EnvTarget::for_branch(branch, PRODUCTION_BRANCH);
-    let env = match state.env_vars().values(project, target).await {
+    let mut env = match state.env_vars().values(project, target).await {
         Ok(env) => env,
         Err(error) => {
             // A build without its variables would go live misconfigured: it fails, saying which one.
@@ -70,6 +72,11 @@ async fn claim_one<S: Stores>(
             return Ok(None);
         }
     };
+    // And the app's own key, where the API is and its project's name (decision 0057).
+    if let Some(name) = names.get(project) {
+        let key = AppKey { team: team.clone(), project: name.clone(), environment: target };
+        AppKeys { auth: state.app_keys.as_ref() }.give(&mut env, &key, &state.public_url);
+    }
     let lease_seconds = state.build_policy.lease.as_secs();
     // A private repository is read with a token for it alone, from the team's own installation (decision 0045).
     let token = super::github_app::token_for_build(state, team, project, revision.as_str(), repo).await;

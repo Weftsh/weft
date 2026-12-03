@@ -17,6 +17,8 @@ pub enum AccountError {
     Token(#[from] TokenError),
     #[error("an agent token cannot make tokens: a person's token or the operator's can")]
     AgentsCannotMakeTokens,
+    #[error("an app's key (WEFT_TOKEN) cannot make tokens: a person's token or the operator's can")]
+    AppsCannotMakeTokens,
     #[error("accounts are unavailable right now: {0}")]
     Unavailable(String),
 }

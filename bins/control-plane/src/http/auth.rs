@@ -1,11 +1,11 @@
-//! Who is asking: a bearer token (the operator's, a member's personal token, or an agent token), or a browser's
-//! sign-in session (decision 0042). The caller and the team it acts for go with the request.
+//! Who is asking: a bearer token (the operator's, a member's personal token, an agent token, or an app's own key),
+//! or a browser's sign-in session (decision 0042). The caller and the team it acts for go with the request.
 
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use weft_application::SessionCaller;
+use weft_application::{AppKeys, SessionCaller};
 use weft_contracts::ErrorCode;
 use weft_domain::{Caller, TeamId};
 
@@ -46,6 +46,10 @@ pub(super) async fn require_token<S: Stores>(
 async fn by_token<S: Stores>(state: &AppState<S>, token: &str) -> Result<(TeamId, Caller), Response> {
     if same(token.as_bytes(), state.token.as_bytes()) {
         return Ok((TeamId::first(), Caller::Operator));
+    }
+    // An app's own key is known by its signature alone; what it may do is held further in.
+    if let Some(key) = (AppKeys { auth: state.app_keys.as_ref() }).check(token) {
+        return Ok((key.team.clone(), Caller::App(key)));
     }
     match state.accounts().caller_for(token).await {
         Ok(Some(found)) => Ok(found),

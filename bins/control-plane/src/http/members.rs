@@ -4,7 +4,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::{Extension, Json};
-use weft_contracts::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
+use weft_contracts::{AddMember, ErrorCode, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
 use weft_domain::Caller;
 
 use super::Team;
@@ -52,6 +52,10 @@ pub(super) async fn whoami<S: Stores>(
             let tokens = state.accounts().tokens(&team).await?;
             let agent = tokens.iter().find(|token| token.id == id).map(super::tokens::view);
             WhoAmI { login: of.map(|login| login.to_string()), operator: false, agent }
+        }
+        // Held off before it gets here; said again so no change there can make an app's key say it is someone.
+        Caller::App(_) => {
+            return Err(Failure::new(ErrorCode::Forbidden, weft_domain::AppRefused::NotForApps.to_string()));
         }
     }))
 }

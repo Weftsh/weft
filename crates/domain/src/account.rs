@@ -1,6 +1,7 @@
 //! The team's members, and what proves who is calling (decision 0013).
 
 use crate::agent_token::AgentScope;
+use crate::app_key::AppKey;
 use crate::github::{GitHubLogin, GitHubUser};
 use crate::ids::TeamId;
 use crate::time::Timestamp;
@@ -58,26 +59,53 @@ pub enum Caller {
         of: Option<GitHubLogin>,
         scope: AgentScope,
     },
+    /// An app's own key (`WEFT_TOKEN`, decision 0057): its team, project and environment.
+    App(AppKey),
 }
 
 impl Caller {
-    /// Whose idempotency keys a request's are: the operator's, a member's, or one agent token's.
+    /// Whose idempotency keys a request's are: the operator's, a member's, one agent token's, or one environment's
+    /// app's.
     pub fn identity(&self) -> String {
         match self {
             Self::Operator => "operator".to_owned(),
             Self::Member(login) => format!("member:{login}"),
             Self::Agent { id, .. } => format!("agent:{id}"),
+            // Its team too: two teams may each have a project of the same name.
+            Self::App(key) => format!("app:{}:{}:{}", key.team, key.project, key.environment.as_str()),
         }
     }
 
-    /// How the activity log names who made a change: a login, the operator's token, or an agent token and
-    /// whose it is.
+    /// How the activity log names who made a change: a login, the operator's token, an agent token and whose it
+    /// is, or a project's app.
     pub fn named(&self) -> String {
         match self {
             Self::Operator => "the operator's token".to_owned(),
             Self::Member(login) => login.to_string(),
             Self::Agent { id, name, of: Some(login), .. } => format!("agent token {name} ({id}) of {login}"),
             Self::Agent { id, name, of: None, .. } => format!("agent token {name} ({id}) of the operator"),
+            Self::App(key) => format!("{}'s app ({})", key.project, key.environment.as_str()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::env::EnvTarget;
+    use crate::names::ProjectSlug;
+
+    fn app(team: &str, project: &str, environment: EnvTarget) -> Caller {
+        let (team, project) = (TeamId::parse(team).unwrap(), ProjectSlug::parse(project).unwrap());
+        Caller::App(AppKey { team, project, environment })
+    }
+
+    #[test]
+    fn keeps_apps_idempotency_keys_apart_by_team_project_and_environment() {
+        let shop = app("team_a", "shop", EnvTarget::Production).identity();
+        assert_ne!(shop, app("team_b", "shop", EnvTarget::Production).identity(), "another team's shop");
+        assert_ne!(shop, app("team_a", "blog", EnvTarget::Production).identity());
+        assert_ne!(shop, app("team_a", "shop", EnvTarget::Preview).identity());
+        assert_eq!(app("team_a", "shop", EnvTarget::Preview).named(), "shop's app (preview)");
     }
 }

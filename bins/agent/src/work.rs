@@ -7,7 +7,7 @@ use weft_adapter_config_procfile::Procfile;
 use weft_adapter_config_vercel::{BuildOutputApi, FUNCTION_HOST, VercelJson};
 use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
-use weft_application::{BuildRequest, BuildTools, redact, run_build};
+use weft_application::{BuildRequest, BuildTools, redact, run_build, secrets};
 use weft_contracts::{AssignedJob, Work};
 use weft_domain::{ConfigKind, DeploySpec, RepoRef, RootDirectory};
 use weft_ports::{ConfigSource, RepoFiles};
@@ -40,7 +40,7 @@ impl Agent {
                 self.apps.build_logs.finish(project, revision);
                 done
             });
-        done.map_err(|reason| redact(&reason, env.values().map(String::as_str)))
+        done.map_err(|reason| redact(&reason, secrets(env)))
     }
 
     fn build_and_launch(&self, job: &AssignedJob, log: &Path, worked: &mut Worked) -> Result<(), String> {

@@ -2,7 +2,9 @@
 //! control plane, read by `weft logs` and the MCP tool; and each build's output, kept with its deployment and
 //! read by `weft deployments logs`.
 
-use weft_domain::{ProjectId, RevisionId};
+use std::collections::BTreeMap;
+
+use weft_domain::{PLAIN_VARIABLES, ProjectId, RevisionId};
 use weft_ports::{KEPT_BUILD_LINES, LogLine, LogStore, LogStoreError, NewLogLine};
 
 /// Values shorter than this are not redacted: a variable set to `1` or `true` would blank half the log.
@@ -20,6 +22,12 @@ pub fn redact<'a>(text: &str, values: impl IntoIterator<Item = &'a str>) -> Stri
     let mut values: Vec<&str> = values.into_iter().filter(|v| v.len() >= SHORTEST_REDACTED).collect();
     values.sort_by_key(|v| std::cmp::Reverse(v.len()));
     values.iter().fold(text.to_owned(), |text, value| text.replace(value, "[redacted]"))
+}
+
+/// The values of a build's variables that are secrets: all of them but those the platform gives that are no
+/// secret (where the API is, the project's name), which a log may show.
+pub fn secrets(env: &BTreeMap<String, String>) -> impl Iterator<Item = &str> {
+    env.iter().filter(|(name, _)| !PLAIN_VARIABLES.contains(&name.as_str())).map(|(_, value)| value.as_str())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -105,6 +113,22 @@ mod tests {
             "connecting to [redacted] (password [redacted]), retry 1"
         );
         assert_eq!(redact("nothing secret", values), "nothing secret");
+    }
+
+    #[test]
+    fn redacts_an_apps_key_and_leaves_where_the_api_is_and_its_projects_name() {
+        let env = BTreeMap::from([
+            ("WEFT_TOKEN".to_owned(), "wak1.team_a.storefront.production.00ab".to_owned()),
+            ("WEFT_API_URL".to_owned(), "https://cp.example.com".to_owned()),
+            ("WEFT_PROJECT".to_owned(), "storefront".to_owned()),
+            ("SESSION_SECRET".to_owned(), "correct horse".to_owned()),
+        ]);
+        let line = "storefront queued at https://cp.example.com with wak1.team_a.storefront.production.00ab";
+        assert_eq!(
+            redact(line, secrets(&env)),
+            "storefront queued at https://cp.example.com with [redacted]"
+        );
+        assert_eq!(redact("correct horse", secrets(&env)), "[redacted]");
     }
 
     #[test]

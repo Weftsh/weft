@@ -17,6 +17,15 @@ pub struct AppKey {
 /// The first part of every key, so a key is known by sight and told apart from a server's (`wsa1`).
 const KIND: &str = "wak1";
 
+/// The variables every build and app is given beside its project's own: its key, where the control plane's API
+/// is, and which project it is; the names the CLI reads. `WEFT_*` names are the platform's, so no variable of a
+/// project's own can take one.
+pub const KEY_VARIABLE: &str = "WEFT_TOKEN";
+pub const API_VARIABLE: &str = "WEFT_API_URL";
+pub const PROJECT_VARIABLE: &str = "WEFT_PROJECT";
+/// Of those, the ones whose values are no secret, and so are left in logs.
+pub const PLAIN_VARIABLES: [&str; 2] = [API_VARIABLE, PROJECT_VARIABLE];
+
 /// What an app key was asked to do, as its operation reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppAsks<'a> {

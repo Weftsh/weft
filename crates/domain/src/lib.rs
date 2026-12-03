@@ -79,7 +79,9 @@ pub use agent_token::{
 };
 pub use alias::{AliasError, ProductionAlias, RevisionStatus};
 pub use analytics::{ATTRIBUTION, Captured, funnel};
-pub use app_key::{AppAsks, AppKey, AppRefused};
+pub use app_key::{
+    API_VARIABLE, AppAsks, AppKey, AppRefused, KEY_VARIABLE, PLAIN_VARIABLES, PROJECT_VARIABLE,
+};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, explain, still_valid};
 pub use background_job::{
     BackgroundJob, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState, JobInputError,

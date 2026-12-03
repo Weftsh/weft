@@ -93,11 +93,17 @@ fn a_token_the_operator_makes_is_the_operators() {
 }
 
 #[test]
-fn an_agent_or_someone_off_the_team_cannot_make_a_token() {
+fn an_agent_an_app_or_someone_off_the_team_cannot_make_a_token() {
     let world = World::new();
     let (token, _) = world.make(&Caller::Operator, claude()).unwrap();
     let agent = world.caller(&token).unwrap();
     assert_eq!(world.make(&agent, claude()), Err(AccountError::AgentsCannotMakeTokens));
+    let app = Caller::App(weft_domain::AppKey {
+        team: weft_domain::TeamId::first(),
+        project: weft_domain::ProjectSlug::parse("shop").unwrap(),
+        environment: weft_domain::EnvTarget::Production,
+    });
+    assert_eq!(world.make(&app, claude()), Err(AccountError::AppsCannotMakeTokens));
     let mallory = GitHubLogin::parse("mallory").unwrap();
     assert_eq!(
         world.make(&Caller::Member(mallory.clone()), claude()),

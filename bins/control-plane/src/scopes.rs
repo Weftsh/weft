@@ -1,4 +1,5 @@
-//! Holds an agent token to its scope (decision 0030), in front of every API route. What a request needs comes
+//! Holds an agent token to its scope (decision 0030), and an app's own key to what it may do (decision 0057), in
+//! front of every API route. What a request needs comes
 //! from its operation's `Guard` in the contract, read with the request's own project, branch or environments;
 //! whether the token reaches that is the domain's rule (`weft_domain::allows`). People's and the operator's
 //! tokens pass straight through.
@@ -9,7 +10,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::Value;
 use weft_contracts::{ErrorCode, Guard, operation_at};
-use weft_domain::{Caller, EnvTarget, Needs, Reach, Refused, TokenScope, allows};
+use weft_domain::{AppRefused, Caller, EnvTarget, Needs, Reach, Refused, TokenScope, allows};
 
 use crate::http::Failure;
 use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
@@ -22,8 +23,13 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
     request: Request,
     next: Next,
 ) -> Response {
-    let Some(Caller::Agent { scope, .. }) = request.extensions().get::<Caller>().cloned() else {
-        return next.run(request).await;
+    let scope = match request.extensions().get::<Caller>() {
+        Some(Caller::Agent { scope, .. }) => scope.clone(),
+        // An app's own key may ask for none of the operations here (decision 0057).
+        Some(Caller::App(_)) => {
+            return Failure::new(ErrorCode::Forbidden, AppRefused::NotForApps.to_string()).into_response();
+        }
+        _ => return next.run(request).await,
     };
     let guard = request
         .extensions()

@@ -88,6 +88,8 @@ pub struct AppState<S: Stores> {
     pub agent_token: Option<String>,
     /// Signs and checks each server's own key (decision 0041).
     pub server_keys: Arc<dyn MessageAuth>,
+    /// Signs and checks each app's own key, `WEFT_TOKEN` (decision 0057).
+    pub app_keys: Arc<dyn MessageAuth>,
     pub build_policy: BuildPolicy,
     /// What held claims wait on, and how a change is made known (decision 0043).
     pub changes: crate::changes::Changes,
@@ -162,6 +164,7 @@ impl<S: Stores> AppState<S> {
             token: config.token.clone(),
             agent_token: config.agent_token.clone(),
             server_keys: Arc::new(HmacSha256::ephemeral()),
+            app_keys: Arc::new(HmacSha256::ephemeral()),
             build_policy: BuildPolicy::default(),
             changes: crate::changes::Changes::default(),
         }
@@ -311,6 +314,7 @@ impl<S: Stores> Clone for AppState<S> {
             token: self.token.clone(),
             agent_token: self.agent_token.clone(),
             server_keys: Arc::clone(&self.server_keys),
+            app_keys: Arc::clone(&self.app_keys),
             build_policy: self.build_policy,
             changes: self.changes.clone(),
         }

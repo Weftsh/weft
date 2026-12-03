@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::PoisonError;
 
-use weft_application::redact;
+use weft_application::{redact, secrets};
 use weft_contracts::AgentLogLine;
 
 use super::{Apps, split_id};
@@ -27,7 +27,7 @@ impl Apps {
         let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner).clone();
         for note in &mut notes {
             let env = self.env(&note.project, &note.revision);
-            note.text = redact(&note.text, env.values().map(String::as_str));
+            note.text = redact(&note.text, secrets(&env));
         }
         let mut collected =
             Collected { notes: notes.len(), lines: notes, reached: BTreeMap::new(), builds_done: Vec::new() };
@@ -41,7 +41,7 @@ impl Apps {
                     revision: revision.to_owned(),
                     process: process.to_owned(),
                     at: now_ms,
-                    text: redact(line, env.values().map(String::as_str)),
+                    text: redact(line, secrets(&env)),
                 });
             }
             collected.reached.insert(id, next);

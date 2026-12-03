@@ -76,6 +76,7 @@ pub(crate) async fn capture_operations<S: Stores>(
         Caller::Operator => "operator",
         Caller::Member(_) => "member",
         Caller::Agent { .. } => "agent",
+        Caller::App(_) => "app",
     };
     let who = caller.named();
     let path = request.uri().path().to_owned();

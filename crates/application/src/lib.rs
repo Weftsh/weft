@@ -2,6 +2,7 @@
 
 pub mod accounts;
 pub mod agent_tokens;
+pub mod app_keys;
 pub mod autoscaling;
 pub mod builds;
 pub mod bypass;
@@ -37,6 +38,7 @@ pub mod uptime;
 
 pub use accounts::{AccountError, Accounts, SessionCaller};
 pub use agent_tokens::NewAgentToken;
+pub use app_keys::AppKeys;
 pub use autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling, pool_of};
 pub use builds::{BuildError, BuildPolicy, Builds, DeployPlan};
 pub use bypass::{Bypass, BypassError};
@@ -51,7 +53,7 @@ pub use github_app::{AppError, AppRepositories, GitHubApps};
 pub use idempotency::{Begun, Idempotency, IdempotencyError};
 pub use import_plan::{ImportPlan, PlannedVariable, plan_import};
 pub use install::{InstallSettings, UnsafeSetting, install_script};
-pub use logs::{Logs, LogsError, redact};
+pub use logs::{Logs, LogsError, redact, secrets};
 pub use metrics::{DEFAULT_MINUTES, MAX_ROWS_PER_BATCH, Metrics, MetricsError, Minute};
 pub use names::{Names, NamesError, Pass};
 pub use not_run_yet::note_what_is_not_run_yet;

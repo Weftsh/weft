@@ -18,6 +18,8 @@ use weft_control_plane::{AppState, Config, InMemory, Postgres, Stores, router};
 
 /// What servers' keys are signed for, so their key is derived apart from every other (decision 0041).
 const SERVER_KEYS: &str = "weft server keys v1";
+/// And apps' keys, apart from servers' (decision 0057).
+const APP_KEYS: &str = "weft app keys v1";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -141,7 +143,9 @@ fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
         _ => state,
     };
     let state = match config.secret_key.as_deref() {
-        Some(key) => state.with_server_keys(HmacSha256::derived_from(key, SERVER_KEYS)),
+        Some(key) => state
+            .with_server_keys(HmacSha256::derived_from(key, SERVER_KEYS))
+            .with_app_keys(HmacSha256::derived_from(key, APP_KEYS)),
         None => state,
     };
     let state = match &config.github_webhook_secret {

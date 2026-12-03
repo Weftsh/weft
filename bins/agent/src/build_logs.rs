@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use weft_application::redact;
+use weft_application::{redact, secrets};
 use weft_contracts::AgentLogLine;
 use weft_ports::BUILD_PROCESS;
 
@@ -84,7 +84,7 @@ impl BuildLogs {
                     revision: building.revision.clone(),
                     process: BUILD_PROCESS.to_owned(),
                     at: now_ms,
-                    text: redact(line, building.env.values().map(String::as_str)),
+                    text: redact(line, secrets(&building.env)),
                 });
             }
             let end = std::fs::metadata(&building.path).map_or(0, |m| m.len());

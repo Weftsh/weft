@@ -156,6 +156,8 @@ mod held_claim_tests;
 mod dashboard_tests;
 
 #[cfg(test)]
+mod app_key_tests;
+#[cfg(test)]
 #[path = "firewall_tests.rs"]
 mod firewall_tests;
 #[cfg(test)]

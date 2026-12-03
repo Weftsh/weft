@@ -25,6 +25,13 @@ impl<S: Stores> AppState<S> {
         self
     }
 
+    /// Signs apps' keys with `keys` instead of a key that lives as long as this process.
+    #[must_use]
+    pub fn with_app_keys(mut self, keys: impl MessageAuth + 'static) -> Self {
+        self.app_keys = Arc::new(keys);
+        self
+    }
+
     /// Turns on GitHub's webhook, checking deliveries with `auth` (the webhook secret).
     #[must_use]
     pub fn with_github_webhook(mut self, auth: impl MessageAuth + 'static) -> Self {

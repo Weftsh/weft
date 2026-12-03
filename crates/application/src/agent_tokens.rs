@@ -34,6 +34,7 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
             Caller::Member(login) if self.is_member(team, login).await? => Some(login.clone()),
             Caller::Member(login) => return Err(AccountError::NotAMember(login.clone())),
             Caller::Agent { .. } => return Err(AccountError::AgentsCannotMakeTokens),
+            Caller::App(_) => return Err(AccountError::AppsCannotMakeTokens),
         };
         check_token_name(&new.name)?;
         let reach = new.reach.as_deref().map_or(Ok(Reach::Previews), Reach::parse)?;
