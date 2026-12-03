@@ -40,7 +40,8 @@ pub(crate) fn execute(
 pub(crate) fn text(said: Said, status: &StorageStatus) -> String {
     match (said, &status.bucket) {
         (Said::Disconnected, _) => {
-            "Disconnected the bucket. What is in it stays there.".to_owned()
+            "Disconnected the bucket: servers keep new builds on their own disk. What is in it stays there."
+                .to_owned()
         }
         (_, None) => {
             "No bucket is connected: each server keeps its builds on its own disk, so an app moves to another \
@@ -55,9 +56,12 @@ pub(crate) fn text(said: Said, status: &StorageStatus) -> String {
             };
             let first = match said {
                 Said::Connected => {
-                    format!("Connected {place}: writing, reading and deleting all worked.")
+                    format!(
+                        "Connected {place}: writing, reading and deleting all worked. Servers keep each build \
+                         they make there from now on."
+                    )
                 }
-                _ => format!("The team's bucket is {place}."),
+                _ => format!("Servers keep their builds in {place}."),
             };
             format!(
                 "{first}\n  endpoint     {}\n  region       {}\n  access key   {}",

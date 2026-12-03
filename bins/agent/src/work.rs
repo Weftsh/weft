@@ -1,0 +1,117 @@
+//! A build job: the revision's build taken from the team's bucket when it is kept there (`shelf`), or made here
+//! from its commit; then its deploy spec saved beside it, its variables kept, and its processes started.
+
+use std::path::Path;
+
+use weft_adapter_config_procfile::Procfile;
+use weft_adapter_config_vercel::{BuildOutputApi, FUNCTION_HOST, VercelJson};
+use weft_adapter_frameworks::PackageJson;
+use weft_adapter_fs::FsRepo;
+use weft_application::{BuildRequest, BuildTools, run_build};
+use weft_contracts::{AssignedJob, Work};
+use weft_domain::{ConfigKind, DeploySpec, RepoRef, RootDirectory};
+use weft_ports::{ConfigSource, RepoFiles};
+
+use crate::Agent;
+
+const CONFIGS: [&dyn ConfigSource; 3] = [&BuildOutputApi, &VercelJson, &Procfile];
+
+/// What runs a build's Node functions (decision 0023), written beside a build that has some.
+const FUNCTION_HOST_SCRIPT: &str = include_str!("function-host.mjs");
+
+/// What a build job leaves for the report, and for keeping the build afterwards.
+#[derive(Debug, Default)]
+pub(crate) struct Worked {
+    pub(crate) warnings: Vec<String>,
+    /// The commit built, which the report carries.
+    pub(crate) built: Option<String>,
+    /// Built here rather than taken from the team's bucket: what is kept there once it is live.
+    pub(crate) fresh: bool,
+}
+
+impl Agent {
+    pub(crate) fn work(&self, job: &AssignedJob, worked: &mut Worked) -> Result<(), String> {
+        let Work::Build { project, revision, env, production, .. } = &job.work;
+        let builds = self.config.data_dir.join("builds").join(project);
+        let workdir = builds.join(revision);
+        fresh(&workdir).map_err(|e| format!("cannot prepare {}: {e}", workdir.display()))?;
+        let spec = match self.restore(project, revision, &workdir) {
+            Some(restored) => {
+                worked.built = restored.commit;
+                restored.spec
+            }
+            None => {
+                worked.fresh = true;
+                self.build_here(job, &workdir, worked)?
+            }
+        };
+        let saved = serde_json::to_vec_pretty(&spec).map_err(|e| e.to_string()).and_then(|json| {
+            std::fs::write(builds.join(format!("{revision}.deploy.json")), json).map_err(|e| e.to_string())
+        });
+        saved.map_err(|e| format!("built, but could not save its deploy spec: {e}"))?;
+        self.apps.save_env(project, revision, env)?;
+        let replicas = self.apps.replicas_of_live(self.last_routes().as_ref(), project, *production);
+        self.apps.launch(project, revision, &spec, replicas)
+    }
+
+    /// Clones the job's commit into `workdir` and builds it there.
+    fn build_here(
+        &self,
+        job: &AssignedJob,
+        workdir: &Path,
+        worked: &mut Worked,
+    ) -> Result<DeploySpec, String> {
+        let Work::Build { repo, branch, commit, env, root, token, .. } = &job.work;
+        let repo = RepoRef::parse(repo).map_err(|e| e.to_string())?;
+        let root = RootDirectory::parse(root.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
+        let open = |dir: &Path| -> Box<dyn RepoFiles> { Box::new(FsRepo::new(dir)) };
+        let tools = BuildTools {
+            source: &*self.source,
+            runner: &*self.runner,
+            open: &open,
+            configs: &CONFIGS,
+            detector: &PackageJson,
+        };
+        let request = BuildRequest {
+            repo: &repo,
+            branch,
+            commit: commit.as_deref(),
+            token: token.as_ref(),
+            workdir,
+            root: root.as_ref(),
+            timeout: self.config.build_timeout,
+            env,
+        };
+        let outcome = run_build(&request, &tools);
+        worked.built.clone_from(&outcome.commit);
+        if let Some(spec) = &outcome.spec {
+            let warnings = spec.warnings.iter().map(|w| format!("{}: {}: {}", w.file, w.key, w.message));
+            worked.warnings.extend(warnings);
+        }
+        outcome.result?;
+        let spec = outcome.spec.unwrap_or_else(|| DeploySpec::empty(ConfigKind::Detected));
+        if spec.output.as_ref().is_some_and(|output| !output.functions.is_empty()) {
+            let dir = spec
+                .root()
+                .ok()
+                .flatten()
+                .map_or_else(|| workdir.to_path_buf(), |root| workdir.join(root.as_str()));
+            let host = dir.join(FUNCTION_HOST);
+            let written = host
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(&host, FUNCTION_HOST_SCRIPT));
+            written.map_err(|e| format!("built, but could not write the function host: {e}"))?;
+        }
+        Ok(spec)
+    }
+}
+
+/// An empty directory at `path`, whatever was there before.
+pub(crate) fn fresh(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    std::fs::create_dir_all(path)
+}

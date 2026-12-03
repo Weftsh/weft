@@ -14,6 +14,7 @@ fn a_bucket(world: &mut Weft, name: String, key: String, secret: String) {
 }
 
 #[given(regex = r"^the bucket's policy refuses to (write|read|delete)$")]
+#[when(regex = r"^the bucket's policy refuses to (write|read|delete)$")]
 fn the_policy_refuses(world: &mut Weft, operation: String) {
     let bucket = world.bucket.as_ref().expect("no bucket in this scenario");
     bucket.deny(match operation.as_str() {
@@ -41,4 +42,25 @@ async fn the_bucket_is_empty(world: &mut Weft, _name: String) {
     // A policy that refuses listing would hide what is there: look as the owner would.
     let left = bucket.list("").await.unwrap_or_default();
     assert!(left.is_empty(), "the check left {left:?}");
+}
+
+/// The agent keeps a build on a thread of its own once it is live: wait, a while at most, for it to arrive.
+#[given(regex = r#"^the bucket "(.+)" comes to hold (\S+)'s build$"#)]
+#[then(regex = r#"^the bucket "(.+)" comes to hold (\S+)'s build$"#)]
+async fn comes_to_hold_the_build(world: &mut Weft, _name: String, project: String) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let id = state.projects().get(&weft_domain::TeamId::first(), &project).await.unwrap().id;
+    let bucket = std::sync::Arc::clone(world.bucket.as_ref().expect("no bucket in this scenario"));
+    let prefix = format!("images/{id}/");
+    for _ in 0..500 {
+        if bucket
+            .list(&prefix)
+            .await
+            .is_ok_and(|kept| kept.iter().any(|key| key.as_str().ends_with(".tar.gz")))
+        {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("no build of {project} reached the bucket under {prefix}");
 }

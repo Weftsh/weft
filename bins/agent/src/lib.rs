@@ -9,29 +9,25 @@
 
 mod app_ports;
 mod apps;
+mod archive;
 mod client;
 pub mod config;
 mod crons;
 mod held;
 mod missing;
+mod shelf;
 mod socket;
+mod work;
 
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use weft_adapter_config_procfile::Procfile;
-use weft_adapter_config_vercel::{BuildOutputApi, FUNCTION_HOST, VercelJson};
-use weft_adapter_frameworks::PackageJson;
-use weft_adapter_fs::FsRepo;
 use weft_adapter_git::GitSource;
 use weft_adapter_process::{ProcessRuntime, ShellRunner};
 use weft_adapter_system::SystemClock;
-use weft_application::{BuildRequest, BuildTools, run_build};
-use weft_contracts::{AgentLogLine, ApiError, AssignedJob, ErrorCode, RoutingTable, Work};
-use weft_domain::{ConfigKind, DeploySpec, RepoRef, RootDirectory};
-use weft_ports::{CommandRunner, ConfigSource, RepoFiles, Runtime, Source};
+use weft_contracts::{AgentLogLine, ApiError, AssignedJob, ErrorCode, RoutingTable};
+use weft_ports::{CommandRunner, Runtime, Source};
 
 use crate::apps::Apps;
 use crate::client::Client;
@@ -69,6 +65,10 @@ pub struct Agent {
     working: Mutex<()>,
     /// Held while log lines are collected and sent, so two threads never send the same lines.
     shipping: Mutex<()>,
+    /// Opens the team's bucket from what the control plane hands over (`shelf`).
+    buckets: shelf::Opener,
+    /// Held while a build is packed and sent to the team's bucket, one at a time.
+    keeping: Arc<Mutex<()>>,
 }
 
 impl std::fmt::Debug for Agent {
@@ -76,11 +76,6 @@ impl std::fmt::Debug for Agent {
         f.debug_struct("Agent").field("config", &self.config).finish_non_exhaustive()
     }
 }
-
-const CONFIGS: [&dyn ConfigSource; 3] = [&BuildOutputApi, &VercelJson, &Procfile];
-
-/// What runs a build's Node functions (decision 0023), written beside a build that has some.
-const FUNCTION_HOST_SCRIPT: &str = include_str!("function-host.mjs");
 
 impl Agent {
     pub fn new(
@@ -101,7 +96,19 @@ impl Agent {
         ));
         let crons = Arc::new(Crons::new(config.data_dir.clone(), &config.router));
         let (etag, working, shipping) = (Mutex::default(), Mutex::default(), Mutex::default());
-        Self { config, client, source, runner, apps, crons, etag, working, shipping }
+        let (buckets, keeping) = (Box::new(shelf::s3) as shelf::Opener, Arc::default());
+        Self { config, client, source, runner, apps, crons, etag, working, shipping, buckets, keeping }
+    }
+
+    /// The same agent, opening the team's bucket with `open` instead of over S3 (tests keep it in memory).
+    #[must_use]
+    pub fn with_buckets<T: weft_ports::ObjectStore + 'static>(
+        mut self,
+        open: impl Fn(&weft_contracts::AgentBucket) -> Result<T, String> + Send + Sync + 'static,
+    ) -> Self {
+        self.buckets =
+            Box::new(move |bucket| open(bucket).map(|store| Arc::new(store) as Arc<dyn shelf::Shelf>));
+        self
     }
 
     /// The same agent, telling time by `clock` (tests move time instead of waiting).
@@ -152,18 +159,23 @@ impl Agent {
         let _working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
         let lost = AtomicBool::new(false);
         let finished = AtomicBool::new(false);
-        let (outcome, warnings, built) = std::thread::scope(|scope| {
+        let (outcome, worked) = std::thread::scope(|scope| {
             scope.spawn(|| self.keep_renewing(&job, &finished, &lost));
-            let (mut warnings, mut built) = (Vec::new(), None);
-            let outcome = self.work(&job, &mut warnings, &mut built);
+            let mut worked = work::Worked::default();
+            let outcome = self.work(&job, &mut worked);
             finished.store(true, Ordering::SeqCst);
-            (outcome, warnings, built)
+            (outcome, worked)
         });
         if lost.load(Ordering::SeqCst) {
             return Ok(Turn::Worked(Done { job: job.id, outcome, reported: false }));
         }
-        match self.client.report(&job.id, &outcome, warnings, built) {
+        let fresh = outcome.is_ok() && worked.fresh;
+        match self.client.report(&job.id, &outcome, worked.warnings, worked.built.clone()) {
             Ok(()) => {
+                // A build made here is kept in the team's bucket, once it is live, for any server that lacks it.
+                if fresh {
+                    self.keep(&job, worked.built);
+                }
                 // A ready build may have gone live: tell the router now rather than on the next turn, and
                 // stop what it replaced.
                 self.sync()?;
@@ -277,65 +289,6 @@ impl Agent {
 
     /// Builds and launches the job's revision. `warnings` gets what its configuration asked for that Weft
     /// did not do, and `built` the commit it built, whether or not the build then succeeds.
-    fn work(
-        &self,
-        job: &AssignedJob,
-        warnings: &mut Vec<String>,
-        built: &mut Option<String>,
-    ) -> Result<(), String> {
-        let Work::Build { project, revision, repo, branch, commit, env, root, production, token } = &job.work;
-        let repo = RepoRef::parse(repo).map_err(|e| e.to_string())?;
-        let root = RootDirectory::parse(root.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
-        let builds = self.config.data_dir.join("builds").join(project);
-        let workdir = builds.join(revision);
-        fresh(&workdir).map_err(|e| format!("cannot prepare {}: {e}", workdir.display()))?;
-        let open = |dir: &Path| -> Box<dyn RepoFiles> { Box::new(FsRepo::new(dir)) };
-        let tools = BuildTools {
-            source: &*self.source,
-            runner: &*self.runner,
-            open: &open,
-            configs: &CONFIGS,
-            detector: &PackageJson,
-        };
-        let request = BuildRequest {
-            repo: &repo,
-            branch,
-            commit: commit.as_deref(),
-            token: token.as_ref(),
-            workdir: &workdir,
-            root: root.as_ref(),
-            timeout: self.config.build_timeout,
-            env,
-        };
-        let outcome = run_build(&request, &tools);
-        built.clone_from(&outcome.commit);
-        if let Some(spec) = &outcome.spec {
-            warnings.extend(spec.warnings.iter().map(|w| format!("{}: {}: {}", w.file, w.key, w.message)));
-        }
-        outcome.result?;
-        let spec = outcome.spec.unwrap_or_else(|| DeploySpec::empty(ConfigKind::Detected));
-        if spec.output.as_ref().is_some_and(|output| !output.functions.is_empty()) {
-            let dir = spec
-                .root()
-                .ok()
-                .flatten()
-                .map_or_else(|| workdir.clone(), |root| workdir.join(root.as_str()));
-            let host = dir.join(FUNCTION_HOST);
-            let written = host
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::write(&host, FUNCTION_HOST_SCRIPT));
-            written.map_err(|e| format!("built, but could not write the function host: {e}"))?;
-        }
-        let saved = serde_json::to_vec_pretty(&spec).map_err(|e| e.to_string()).and_then(|json| {
-            std::fs::write(builds.join(format!("{revision}.deploy.json")), json).map_err(|e| e.to_string())
-        });
-        saved.map_err(|e| format!("built, but could not save its deploy spec: {e}"))?;
-        self.apps.save_env(project, revision, env)?;
-        let replicas = self.apps.replicas_of_live(self.last_routes().as_ref(), project, *production);
-        self.apps.launch(project, revision, &spec, replicas)
-    }
-
     /// Renews the lease every third of its length until the work is done, or the lease is lost.
     fn keep_renewing(&self, job: &AssignedJob, finished: &AtomicBool, lost: &AtomicBool) {
         let every =
@@ -370,15 +323,6 @@ fn pause(length: Duration, stop: &AtomicBool) {
     while started.elapsed() < length && !stop.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(50).min(length));
     }
-}
-
-/// An empty directory at `path`, whatever was there before.
-fn fresh(path: &Path) -> std::io::Result<()> {
-    match std::fs::remove_dir_all(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
-    std::fs::create_dir_all(path)
 }
 
 fn describe(done: &Done) -> String {

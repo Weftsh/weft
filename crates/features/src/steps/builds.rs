@@ -114,8 +114,21 @@ async fn connect_a_server(world: &mut Weft, authority: Option<Arc<weft_adapter_f
     let runtime = ProcessRuntime::new(data.path().join("run")).unwrap();
     let clock = Arc::new(ManualClock::at(0));
     world.server_clock = Some(Arc::clone(&clock));
-    let agent =
+    let mut agent =
         Agent::new(config, Box::new(source), Box::new(ShellRunner), Box::new(runtime)).with_clock(clock);
+    // The team's bucket, if it connects one, is in memory: the agent opens it with what the control plane hands it.
+    if let Some(buckets) = world.buckets.clone() {
+        agent = agent.with_buckets(move |bucket| {
+            let place = weft_domain::BucketPlace::parse(
+                &bucket.endpoint,
+                &bucket.region,
+                &bucket.bucket,
+                Some(&bucket.prefix),
+            )
+            .map_err(|e| e.to_string())?;
+            weft_ports::Buckets::open(&*buckets, &place, &bucket.access_key_id, &bucket.secret_access_key)
+        });
+    }
     agent.listen().unwrap();
     // It reports how busy each app is, as the router's own loop does every second (decision 0035).
     let reporting = Arc::clone(&router_state);

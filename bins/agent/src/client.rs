@@ -3,7 +3,8 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use weft_contracts::{
-    AgentHello, AgentLogLine, ApiError, Claimed, ErrorCode, LogBatch, MissingBuild, Report, RoutingTable,
+    AgentHello, AgentLogLine, AgentStorage, ApiError, Claimed, ErrorCode, LogBatch, MissingBuild, Report,
+    RoutingTable,
 };
 
 pub(crate) struct Client {
@@ -115,6 +116,12 @@ impl Client {
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
         Ok((self.read(response)?, etag))
+    }
+
+    /// The team's bucket, if it connected one (decision 0046).
+    pub(crate) fn storage(&self) -> Result<AgentStorage, ApiError> {
+        let url = format!("{}/v1/agent/storage", self.base);
+        self.read(self.agent.get(&url).header("Authorization", &self.bearer()).call())
     }
 
     fn bearer(&self) -> String {

@@ -124,3 +124,26 @@ async fn another_teams_key_naming_this_teams_server_is_turned_away() {
     let servers = state.servers().list(&TeamId::first()).await.unwrap();
     assert_eq!((servers[0].0.agent_version.as_str(), servers[0].0.memory_mb), ("0.1.0", Some(2048)));
 }
+
+/// A server is handed its own team's bucket, secret and all, to keep builds in (decision 0046); another team's
+/// server gets none of it, and nothing without a key does.
+#[tokio::test]
+async fn only_the_teams_own_servers_are_handed_its_bucket() {
+    let buckets = std::sync::Arc::new(weft_adapter_fakes::FakeBuckets::default());
+    buckets.make("acme-weft", "AKIAACME", "s3cr3t-acme");
+    let state = state().with_buckets(buckets);
+    let app = router(state.clone());
+    let bucket = json!({"endpoint": "https://s3.eu-central-1.amazonaws.com", "region": "eu-central-1",
+        "bucket": "acme-weft", "access_key_id": "AKIAACME", "secret_access_key": "s3cr3t-acme"});
+    assert_eq!(call(&app, Method::PUT, "/v1/storage", Some(bucket), Some(TOKEN)).await.0, StatusCode::OK);
+    let ours = key_for(&state, "team_default", "srv_1");
+    let (status, handed) = call(&app, Method::GET, "/v1/agent/storage", None, Some(&ours)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(handed["bucket"]["bucket"], "acme-weft");
+    assert_eq!(handed["bucket"]["prefix"], "weft");
+    assert_eq!(handed["bucket"]["secret_access_key"], "s3cr3t-acme");
+    let theirs = key_for(&state, "team_other", "srv_9");
+    let (status, handed) = call(&app, Method::GET, "/v1/agent/storage", None, Some(&theirs)).await;
+    assert_eq!((status, &handed["bucket"]), (StatusCode::OK, &Value::Null), "{handed}");
+    assert_eq!(call(&app, Method::GET, "/v1/agent/storage", None, None).await.0, StatusCode::UNAUTHORIZED);
+}

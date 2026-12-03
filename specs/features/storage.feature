@@ -13,7 +13,7 @@ Feature: Bring your own S3
     And it prints "Connected acme-weft/weft/: writing, reading and deleting all worked"
     And the bucket "acme-weft" is empty
     When I run `weft storage show`
-    Then it prints "The team's bucket is acme-weft/weft/"
+    Then it prints "Servers keep their builds in acme-weft/weft/"
     And it prints "AKIAACME"
     And it does not print "s3cr3t-acme"
 
@@ -48,6 +48,39 @@ Feature: Bring your own S3
     Given a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
     And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
     When I run `weft storage disconnect`
-    Then it prints "Disconnected the bucket. What is in it stays there."
+    Then it prints "Disconnected the bucket: servers keep new builds on their own disk. What is in it stays there."
     When I run `weft storage show`
     Then it prints "No bucket is connected"
+
+  Scenario: A server that lost its builds takes them from the bucket, and builds nothing
+    Given a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
+    And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop is an app that answers "v1"
+    And a server is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    Then the bucket "acme-weft" comes to hold shop's build
+    When the repository acme/shop cannot be reached
+    And the server starts again with a new data folder
+    And the server takes its next job
+    Then the router on that server answers "shop.weft.test/" with "v1 at /"
+    And shop still has one deployment, and production serves it
+    When I run `weft logs shop`
+    Then it prints "took the build from the team's bucket"
+
+  Scenario: A bucket the server cannot read is passed over, and the app is built again
+    Given a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
+    And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop is an app that answers "v1"
+    And a server is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And the bucket "acme-weft" comes to hold shop's build
+    When the bucket's policy refuses to read
+    And the server starts again with a new data folder
+    And the server takes its next job
+    Then the router on that server answers "shop.weft.test/" with "v1 at /"
+    When I run `weft logs shop`
+    Then it prints "could not take the build from the team's bucket"

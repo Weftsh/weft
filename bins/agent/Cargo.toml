@@ -1,6 +1,6 @@
 [package]
 name = "weft-agent"
-description = "The agent on each customer server: dials out to the control plane, claims build jobs under leases and runs them (with a host for a build output's Node functions), keeps the routed apps' processes running, with as many replicas of each web process as the router's load report wants, replaced without dropping a request; builds again, from the same commit, any routed revision it has no build for; and freezes and wakes them as the router asks"
+description = "The agent on each customer server: dials out to the control plane, claims build jobs under leases and runs them (with a host for a build output's Node functions), keeps the routed apps' processes running, with as many replicas of each web process as the router's load report wants, replaced without dropping a request; keeps every build it makes in the team's own bucket when it has one, and takes any routed revision it has no build for from there, or builds it again from the same commit; and freezes and wakes them as the router asks"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,8 +13,10 @@ doctest = false
 [dependencies]
 anyhow.workspace = true
 ctrlc.workspace = true
+flate2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tar.workspace = true
 thiserror.workspace = true
 ureq.workspace = true
 weft-adapter-config-procfile.workspace = true
@@ -23,6 +25,7 @@ weft-adapter-frameworks.workspace = true
 weft-adapter-fs.workspace = true
 weft-adapter-git.workspace = true
 weft-adapter-process.workspace = true
+weft-adapter-s3.workspace = true
 weft-adapter-system.workspace = true
 weft-application.workspace = true
 weft-contracts.workspace = true

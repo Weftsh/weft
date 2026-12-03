@@ -130,8 +130,10 @@ AWS_SECRET_ACCESS_KEY=... cargo run -p weft-cli -- storage connect --endpoint ht
 cargo run -p weft-cli -- storage show                                       # the place and the key's id, never the secret
 ```
 
-Servers do not keep their builds there yet; that is next. A control plane checks only buckets at public
-addresses unless `WEFT_STORAGE_PRIVATE_ENDPOINTS=1` (a self-hosted one whose MinIO is on its own network).
+Each server then keeps every build it makes in the bucket, and a server that lacks one (a new disk, an app moved
+to it) takes it from there instead of building again; variables stay with the control plane. A control plane checks
+only buckets at public addresses unless `WEFT_STORAGE_PRIVATE_ENDPOINTS=1` (a self-hosted one whose MinIO is on its
+own network).
 
 Configuration and secrets are environment variables, set for production, previews or both, kept encrypted,
 and given to builds and apps from the next deploy (decision 0006):

@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use weft_adapter_fakes::{FixtureSource, ManualClock, MemoryRuntime, ScriptedRunner};
+use weft_domain::{ConfigKind, DeploySpec};
 use weft_ports::{ProcessStatus, Runtime};
 use weft_testkit::TempDir;
 

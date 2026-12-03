@@ -46,6 +46,17 @@ without being pointed at its own network?
   disconnecting forgets it and leaves what is in it where it is.
 - **The hosted control plane checks public addresses only.** A self-hosted control plane whose MinIO is on its own
   network sets `WEFT_STORAGE_PRIVATE_ENDPOINTS=1`; the hosted one never does.
+- **Servers keep their builds there, and take them back.** Each server's agent asks for its team's bucket with
+  every build job (`GET /v1/agent/storage`, which only that team's servers are answered for, secret and all), so a
+  bucket connected, changed or disconnected counts from the next job. A build made on a server is packed, once it is
+  live, into `images/<project>/<revision>.tar.gz`: a gzipped tar of `weft.json` (the commit and the deploy spec it
+  followed) and the checkout under `build/`, without `.git`, with its modes and links kept. A server asked to build a
+  revision again (a new data folder, an app placed on it, decision 0036) unpacks that instead of cloning and
+  building, so it runs the very build that was deployed, and the repository need not be reachable. The revision's
+  variables still come with its job from the control plane, sealed there; they are never put in the bucket. A bucket
+  the server cannot read is passed over with a line in the app's log, and the revision is built from its commit as
+  before. Unpacking writes nothing outside the build's folder: an entry that climbs out is not written, and an
+  archive whose `build` or `weft.json` is a link is refused.
 
 ## Checked
 
@@ -57,6 +68,10 @@ without being pointed at its own network?
 - Against moto, a local S3: put, get, a listing of 1,005 keys across two pages, a get after delete (nothing), and
   a second delete (done). moto checks no signature on a URL-signed request, and MinIO could not be run in this
   sandbox, so a real provider's check of the signature waits for the on-demand contract job.
+- By hand, the e2e stack (e2e flow 25): a deploy of shop left `weft/images/<project>/<revision>.tar.gz` in a moto
+  bucket; with srv_a's data folder removed and the repository gone from the GitHub stand-in, srv_a served shop again
+  (`shop v1 greeting=hello`), its log saying it took the build from the bucket and nothing was cloned or built. The
+  archive held `weft.json` and the checkout, no `.git`, and not the variable's value.
 - By hand, the real control plane and `weft` against moto: connect, show (no secret, as text or `--json`), a bucket
   that is not there, an endpoint with no scheme, no secret given, a piped secret with a prefix, disconnect twice; the
   probe gone after each check. Restarted without `WEFT_STORAGE_PRIVATE_ENDPOINTS`, `127.0.0.1` and
@@ -64,8 +79,10 @@ without being pointed at its own network?
 
 ## Consequences
 
-- Servers do not use the bucket yet: builds and snapshots move to it in the next steps, and until then a server
-  that lacks a build makes it again from the commit (decision 0036).
+- A build is kept once it is live, on a thread of its own, so going live waits for nothing; a server that loses
+  its folder in the seconds before that builds the revision again from its commit. Snapshots of frozen apps do not
+  go to the bucket yet. Kept builds are never removed: a lifecycle rule on the bucket's `images/` prefix is the
+  owner's way to age them out until Weft does.
 - Large objects (a build, a snapshot) move with `put_file` and `get_file`, which stream between a local file and
   the bucket and never hold the object in memory: 50 MB each way through the adapter against moto peaked at 9.6 MB
   of memory. A download is written beside its file and renamed into place once whole. One PUT carries up to 5 GB,
