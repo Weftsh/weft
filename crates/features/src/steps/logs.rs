@@ -42,6 +42,17 @@ fn an_app_that_prints_a_variable(world: &mut Weft, repo: String, variable: Strin
         Some((repo, printing_app(&format!(r#"print("connecting to " + os.environ["{variable}"])"#))));
 }
 
+#[given(regex = r"^the repository (\S+) is an app that prints its (\S+) variable and stops$")]
+fn an_app_that_prints_a_variable_and_stops(world: &mut Weft, repo: String, variable: String) {
+    let server =
+        format!("import os\nprint(\"connecting to \" + os.environ[\"{variable}\"])\nraise SystemExit(1)\n");
+    let files = vec![
+        ("Procfile".to_owned(), "web: python3 -u server.py\n".to_owned()),
+        ("server.py".to_owned(), server),
+    ];
+    world.repository = Some((repo, files));
+}
+
 #[when(expr = "the router on that server is asked for {string}")]
 async fn the_router_is_asked(world: &mut Weft, url: String) {
     assert_eq!(through_the_router(world, &url).await.0, 200);

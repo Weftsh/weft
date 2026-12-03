@@ -66,7 +66,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 29 | App names in DNS: the control plane answers for its domains on :5353; every app's production and preview names resolve to srv_a, a new branch's 42 ms after its deploy is ready; a name nothing runs at is NXDOMAIN, example.com REFUSED; NS and SOA at each domain; bad settings stop it at start. Through a Cloudflare stand-in: every name a DNS-only record with Weft's comment, the owner's record untouched, a stale one removed, a refused token explained. Through Route 53 (moto): each name marked by a TXT record, a stale one removed, a name the owner holds left to them without holding back the rest | 2026-12-03 | Pass (decision 0050) |
 | 30 | When each project's apps freeze: `projects update --freeze-previews/--freeze-production` from the CLI and MCP, shown by `projects get`; production allowed to freeze after a minute froze in 75 s and a visitor woke it (200 in 0.17 s); a production with a cron each minute stays on; `never` and `default` reach the router's table; the dashboard's Settings tab says it and changes it, and routers follow in 0.21 s | 2026-12-03 | Pass (decision 0051), after one fix |
 | 31 | A frozen app's snapshot: the counter app frozen after a minute idle and woken by a request, keeping its count where the agent can snapshot it (0.14 s), started afresh with a line in its logs where it cannot; a snapshot taken by one agent restored by the next after the whole stack restarts; an agent stopped mid-checkpoint leaves nothing that is restored | 2026-12-03 | Pass (decision 0052), after two fixes found here (Node's io_uring, the cgroup mount on a systemd host); the snapshot path with a scratch build, as this sandbox's root cannot save a `nobody` app |
-| 32 | A build's output: a noisy failing build on a branch of `acme/counter` followed live with `weft logs --follow` (its lines arriving a second at a time as it ran), read whole afterwards with `weft deployments logs` from its `$ npm install` on, its newest lines, after a line, as JSON, through the MCP tool `get_build_log`; a variable's value redacted there; an unknown deployment refused; an earlier build's log still there | 2026-12-03 | Pass (decision 0053); it found that a failed deployment's `error` showed a variable's value |
+| 32 | A build's output: a noisy failing build on a branch of `acme/counter` followed live with `weft logs --follow` (its lines arriving a second at a time as it ran), read whole afterwards with `weft deployments logs` from its `$ npm install` on, its newest lines, after a line, as JSON, through the MCP tool `get_build_log`; a variable's value redacted there; an unknown deployment refused; an earlier build's log still there | 2026-12-03 | Pass (decision 0053), after a fix: a failed deployment's `error` showed a variable's value |
 
 ### 1. A static site
 
@@ -829,7 +829,11 @@ build as it runs. `weft mcp`'s `tools/call` of `get_build_log` with `lines: 3` a
 its schema takes `name` and `id`, and `after` and `lines`. A second deploy of the branch left the first build's
 log readable by its id. `hunter2` was in neither log, but it was in the failed deployment's `error` in
 `$W deployments list counter --json`: the end of a failed build's output went to the control plane unredacted, as
-did an app's that stopped before it listened. Fixed in the next commit, with scenarios that try both.
+did an app's that stopped before it listened. The agent now redacts why a job failed, and its own notes, as it
+redacts their lines. Run again with that fix, with a branch `stops` whose Procfile is
+`web: echo connecting to $SECRET_URL; exit 1`: both deployments failed, `noisy`'s error ending "connecting to
+[redacted]", "Error: the build ran out of pages", and `stops`'s "the web process exited before listening on its
+PORT:", "connecting to [redacted]"; `hunter2` was in neither.
 
 ## Not run here, and why
 

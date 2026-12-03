@@ -21,10 +21,14 @@ pub(crate) struct Collected {
 
 impl Apps {
     /// What every process printed since it was last sent, line by line, with the revision's variables'
-    /// values redacted. A line still being written waits for the next turn.
+    /// values redacted, as the agent's own notes are. A line still being written waits for the next turn.
     pub(crate) fn collect_logs(&self, now_ms: u64) -> Collected {
         let sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        for note in &mut notes {
+            let env = self.env(&note.project, &note.revision);
+            note.text = redact(&note.text, env.values().map(String::as_str));
+        }
         let mut collected =
             Collected { notes: notes.len(), lines: notes, reached: BTreeMap::new(), builds_done: Vec::new() };
         for (id, _) in self.runtime.processes() {

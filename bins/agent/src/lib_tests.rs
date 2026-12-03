@@ -188,6 +188,29 @@ fn says_in_the_projects_logs_why_an_app_could_not_be_woken() {
 }
 
 #[test]
+fn redacts_variables_values_from_the_agents_own_notes() {
+    let data = TempDir::new("agent-notes-redacted");
+    let agent = stranded(&data, Arc::new(MemoryRuntime::default()));
+    std::fs::create_dir_all(data.path().join("builds/prj_1")).unwrap();
+    let env = std::collections::BTreeMap::from([(
+        "DATABASE_URL".to_owned(),
+        "postgres://admin:hunter2@db".to_owned(),
+    )]);
+    agent.apps.save_env("prj_1", "rev_9", &env).unwrap();
+    let said = "GET /api/sync answered 500: postgres://admin:hunter2@db refused";
+    let note = weft_contracts::AgentLogLine {
+        project: "prj_1".to_owned(),
+        revision: "rev_9".to_owned(),
+        process: "cron".to_owned(),
+        at: 0,
+        text: said.to_owned(),
+    };
+    agent.apps.notes().lock().unwrap().push(note);
+    let lines = agent.apps.collect_logs(0).lines;
+    assert_eq!(lines[0].text, "GET /api/sync answered 500: [redacted] refused");
+}
+
+#[test]
 fn a_dropped_agent_lets_go_of_its_apps_while_its_socket_still_listens() {
     let data = TempDir::new("agent-dropped");
     let runtime = Arc::new(MemoryRuntime::default());

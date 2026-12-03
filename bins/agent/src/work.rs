@@ -7,7 +7,7 @@ use weft_adapter_config_procfile::Procfile;
 use weft_adapter_config_vercel::{BuildOutputApi, FUNCTION_HOST, VercelJson};
 use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
-use weft_application::{BuildRequest, BuildTools, run_build};
+use weft_application::{BuildRequest, BuildTools, redact, run_build};
 use weft_contracts::{AssignedJob, Work};
 use weft_domain::{ConfigKind, DeploySpec, RepoRef, RootDirectory};
 use weft_ports::{ConfigSource, RepoFiles};
@@ -30,13 +30,17 @@ pub(crate) struct Worked {
 }
 
 impl Agent {
-    /// A build job, its output logged beside it and sent on as it is printed (decision 0053).
+    /// A build job, its output logged beside it and sent on as it is printed (decision 0053). Why it failed is
+    /// redacted as its log is: it ends with what the build or the app printed, and it is kept on the deployment.
     pub(crate) fn work(&self, job: &AssignedJob, worked: &mut Worked) -> Result<(), String> {
         let Work::Build { project, revision, env, .. } = &job.work;
-        let log = self.apps.build_logs.start(&self.config.data_dir, project, revision, env)?;
-        let done = self.build_and_launch(job, &log, worked);
-        self.apps.build_logs.finish(project, revision);
-        done
+        let done =
+            self.apps.build_logs.start(&self.config.data_dir, project, revision, env).and_then(|log| {
+                let done = self.build_and_launch(job, &log, worked);
+                self.apps.build_logs.finish(project, revision);
+                done
+            });
+        done.map_err(|reason| redact(&reason, env.values().map(String::as_str)))
     }
 
     fn build_and_launch(&self, job: &AssignedJob, log: &Path, worked: &mut Worked) -> Result<(), String> {

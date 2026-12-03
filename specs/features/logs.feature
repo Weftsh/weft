@@ -58,3 +58,20 @@ Feature: Logs
     And the latest deployment's build log does not show "hunter2"
     And `weft logs shop` does not show "hunter2"
 
+  Scenario: A failed build's error does not show variables' values
+    Given the repository acme/shop builds with "echo connecting to $DATABASE_URL; exit 1"
+    And a server is connected
+    And I ran `weft env set shop DATABASE_URL postgres://admin:hunter2@db/shop`
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then `weft deployments list shop` says "connecting to [redacted]"
+    And `weft deployments list shop` does not say "hunter2"
+
+  Scenario: An app that stops before it listens does not show variables' values in its error
+    Given the repository acme/shop is an app that prints its DATABASE_URL variable and stops
+    And a server is connected
+    And I ran `weft env set shop DATABASE_URL postgres://admin:hunter2@db/shop`
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then `weft deployments list shop` says "connecting to [redacted]"
+    And `weft deployments list shop` does not say "hunter2"
