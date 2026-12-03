@@ -7,7 +7,7 @@
 
 import { call, type ImportReport } from "@weft/sdk";
 import { Button, Card, Notice, TextField, Words } from "@weft/ui";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 
 import { projectHref } from "./links.ts";
 import { asApiError } from "./use-operation.ts";
@@ -44,7 +44,8 @@ function Report({ from, report }: { from: string; report: ImportReport }) {
   );
 }
 
-export function ImportVercel({ onImported }: { onImported: () => void }) {
+/** `other`: the way to make a project another way instead, beside the heading. */
+export function ImportVercel({ onImported, other }: { onImported: () => void; other?: ReactNode }) {
   const [error, setError] = useState<string>();
   const [done, setDone] = useState<{ from: string; report: ImportReport }>();
   const [pending, setPending] = useState(false);
@@ -78,7 +79,7 @@ export function ImportVercel({ onImported }: { onImported: () => void }) {
   }
 
   return (
-    <Card title="Import from Vercel">
+    <Card title="Import from Vercel" actions={other}>
       <form onSubmit={submit} aria-label="Import from Vercel" className="grid gap-4">
         <p className="text-sm text-muted-foreground">
           Its repository, root directory, variables for production and previews, and custom domains.

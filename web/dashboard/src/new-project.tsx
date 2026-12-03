@@ -5,13 +5,14 @@
 
 import { call } from "@weft/sdk";
 import { Button, Card, Notice, TextField } from "@weft/ui";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 
 import { asApiError } from "./use-operation.ts";
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
 
-export function NewProject({ onMade }: { onMade: () => void }) {
+/** `other`: the way to make one another way instead, beside the heading. */
+export function NewProject({ onMade, other }: { onMade: () => void; other?: ReactNode }) {
   const [error, setError] = useState<string>();
   const [made, setMade] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -38,8 +39,8 @@ export function NewProject({ onMade }: { onMade: () => void }) {
   }
 
   return (
-    <Card title="New project">
-      <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+    <Card title="From a GitHub repository" actions={other}>
+      <form onSubmit={submit} aria-label="New project" className="grid gap-4 sm:grid-cols-2">
         <TextField
           name="name"
           label="Name"

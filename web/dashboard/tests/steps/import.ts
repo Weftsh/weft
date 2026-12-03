@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { asOperator, test } from "./fixtures.ts";
+import { asOperator, reveal, test } from "./fixtures.ts";
 
 const { When, Then } = createBdd(test);
 
@@ -15,6 +15,9 @@ let token = "";
 
 async function importFromVercel(page: Page, project: string, into: string, secret: string): Promise<void> {
   token = secret;
+  await reveal(page, "New project");
+  const instead = page.getByRole("button", { name: "Import from Vercel instead" });
+  if (await instead.isVisible()) await instead.click();
   const form = page.getByRole("form", { name: "Import from Vercel" });
   await form.getByRole("textbox", { name: "Vercel project" }).fill(project);
   await form.getByRole("textbox", { name: "Vercel token" }).fill(secret);

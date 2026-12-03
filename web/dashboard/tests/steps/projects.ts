@@ -3,11 +3,12 @@
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { asOperator, test } from "./fixtures.ts";
+import { asOperator, reveal, test } from "./fixtures.ts";
 
 const { When, Then } = createBdd(test);
 
 When("I make a project {string} from {string}", async ({ page }, name: string, repo: string) => {
+  await reveal(page, "New project");
   await page.getByLabel("Name").fill(name);
   await page.getByLabel("GitHub repository").fill(repo);
   await page.getByRole("button", { name: "Make project" }).click();

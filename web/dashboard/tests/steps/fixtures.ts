@@ -2,7 +2,7 @@
 // playwright.config.ts), and calls to the API as the operator, for what a scenario's Given sets up and its Then
 // checks behind the page.
 
-import type { APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { test } from "playwright-bdd";
 
 export const URL = process.env.WEFT_TEST_URL ?? "";
@@ -59,4 +59,11 @@ export async function buildEverything(request: APIRequestContext): Promise<numbe
     if (!done.ok()) throw new Error(`report answered ${done.status()}: ${await done.text()}`);
     built += 1;
   }
+}
+
+/** Opens the form a page's action button (`Reveal`) offers, unless it is open already: "New project". */
+export async function reveal(page: Page, action: string): Promise<void> {
+  const button = page.getByRole("button", { name: action, exact: true });
+  if ((await button.getAttribute("aria-expanded")) === "false") await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
 }
