@@ -1,5 +1,5 @@
 //! `ImageFetcher` over hyper and rustls (decision 0026): remote images for `/_vercel/image`, fetched only from
-//! public addresses.
+//! public addresses; and `UptimeProbe` (decision 0055, `uptime.rs`), production checked from outside the same way.
 //!
 //! The connector's resolver looks each name up once and hands the connector only its public addresses, so
 //! the connection goes to an address that was checked: a name that answers differently on a second lookup
@@ -80,16 +80,22 @@ impl HttpImages {
     /// Lets exactly `trusted` through as well: for tests against a server on this machine.
     pub fn trusting(trusted: Vec<IpAddr>) -> io::Result<Self> {
         let trusted: Arc<[IpAddr]> = trusted.into();
-        let mut http = HttpConnector::new_with_resolver(PublicOnly { trusted: Arc::clone(&trusted) });
-        http.enforce_http(false);
-        http.set_connect_timeout(Some(TIME_LIMIT));
-        let https = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_provider_and_native_roots(Arc::new(rustls::crypto::ring::default_provider()))?
-            .https_or_http()
-            .enable_http1()
-            .wrap_connector(http);
-        Ok(Self { client: Client::builder(TokioExecutor::new()).build(https), trusted })
+        Ok(Self { client: client(&trusted, TIME_LIMIT)?, trusted })
     }
+}
+
+/// A client over HTTPS (or HTTP) with the system's certificate authorities, that connects only to public
+/// addresses and `trusted`, giving up on a connection after `connect_within`.
+fn client(trusted: &Arc<[IpAddr]>, connect_within: Duration) -> io::Result<Client<Connector, Empty<Bytes>>> {
+    let mut http = HttpConnector::new_with_resolver(PublicOnly { trusted: Arc::clone(trusted) });
+    http.enforce_http(false);
+    http.set_connect_timeout(Some(connect_within));
+    let https = hyper_rustls::HttpsConnectorBuilder::new()
+        .with_provider_and_native_roots(Arc::new(rustls::crypto::ring::default_provider()))?
+        .https_or_http()
+        .enable_http1()
+        .wrap_connector(http);
+    Ok(Client::builder(TokioExecutor::new()).build(https))
 }
 
 /// Whether the resolver refused the name: somewhere in the error's sources.
@@ -142,6 +148,9 @@ impl ImageFetcher for HttpImages {
             .map_err(|_| unreachable("it took too long".to_owned()))?
     }
 }
+
+mod uptime;
+pub use uptime::HttpProbe;
 
 #[cfg(test)]
 #[path = "tests.rs"]

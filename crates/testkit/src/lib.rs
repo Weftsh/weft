@@ -39,6 +39,7 @@ pub mod signatures;
 pub mod ssh_keys;
 pub mod storage_store;
 pub mod tokens;
+pub mod uptime_probe;
 pub mod uptime_store;
 
 pub use run::{TempDir, block_on};

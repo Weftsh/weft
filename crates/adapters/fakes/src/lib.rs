@@ -40,6 +40,7 @@ mod ssh_keys;
 mod storage;
 mod tokens;
 mod uptime;
+mod uptime_probe;
 
 pub use accounts::MemoryAccounts;
 pub use activity::MemoryActivity;
@@ -78,6 +79,7 @@ pub use ssh_keys::TestSshKeys;
 pub use storage::{FakeBuckets, MemoryStorage};
 pub use tokens::TestTokens;
 pub use uptime::MemoryUptime;
+pub use uptime_probe::CannedProbe;
 
 /// A poisoned lock means another test thread panicked; the data is still usable for a fake.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

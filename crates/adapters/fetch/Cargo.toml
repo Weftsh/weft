@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-fetch"
-description = "ImageFetcher over hyper and rustls: remote images from the hosts a deployment allows, each name resolved once and fetched only from public addresses, within a size and a time limit, following no redirects"
+description = "ImageFetcher over hyper and rustls: remote images from the hosts a deployment allows, each name resolved once and fetched only from public addresses, within a size and a time limit, following no redirects; and UptimeProbe: production checked from outside once a minute the same way, by its head alone, within ten seconds"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
