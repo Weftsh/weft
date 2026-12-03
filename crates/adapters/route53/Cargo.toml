@@ -1,0 +1,27 @@
+[package]
+name = "weft-adapter-route53"
+description = "Dns over Amazon Route 53's API, its requests signed here with SigV4 (hmac, sha2) and its answers read with xmlparser: Weft's names published in the operator's own hosted zones, each one Weft keeps marked by a TXT record beside it, every other record left as it is"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+hmac.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+ureq.workspace = true
+weft-domain.workspace = true
+weft-ports.workspace = true
+xmlparser.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+weft-testkit.workspace = true
+
+[lints]
+workspace = true

@@ -93,6 +93,7 @@
     "posthog-rs",
     "bollard",
     "containerd-client",
+    "xmlparser",
     "hickory-proto"
   ],
   "crates": {
@@ -131,6 +132,7 @@
     "weft-adapter-images": "adapter",
     "weft-adapter-nameserver": "adapter",
     "weft-adapter-posthog": "adapter",
+    "weft-adapter-route53": "adapter",
     "weft-adapter-ssh": "adapter",
     "weft-adapter-system": "adapter",
     "weft-adapter-vercel": "adapter",

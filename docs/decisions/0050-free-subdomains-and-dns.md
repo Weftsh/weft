@@ -66,7 +66,16 @@ control plane need to know, and how does it keep the records true?
   `WEFT_DNS_LISTEN` (one or the other, never both: names live in one place). Passes that call a provider's API
   are at least two seconds apart, so a burst of changes stays well inside Cloudflare's 1,200 calls in five
   minutes; the control plane's own name server needs no such gap.
-- Route 53 follows, in its own commit.
+- Route 53 (the seventh, `weft-adapter-route53`), for an operator whose domains are Route 53 hosted zones:
+  each domain's public zone is found by its name or its nearest parent's. Route 53 has no comments on records,
+  so Weft marks each name it keeps as external-dns does, with a TXT record beside its A and AAAA records, and
+  changes a name's records and its mark in one change batch, which Route 53 applies whole or not at all. A name
+  where the owner has an A, AAAA, TXT or CNAME record of their own is refused, never taken over. Requests are
+  signed here with SigV4 (hmac and sha2, held to signatures botocore makes), and answers read with xmlparser:
+  no AWS SDK. The key needs `route53:ListHostedZonesByName`, `route53:ListResourceRecordSets` and
+  `route53:ChangeResourceRecordSets`. A change Route 53 refuses because the name moved meanwhile, or a
+  throttled call, waits for the next pass.
+- The control plane publishes there in the next commit.
 
 ## What this leaves for later
 
