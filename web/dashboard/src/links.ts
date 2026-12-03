@@ -6,6 +6,7 @@ export const TABS = [
   { id: "variables", label: "Variables" },
   { id: "domains", label: "Domains" },
   { id: "logs", label: "Logs" },
+  { id: "metrics", label: "Metrics" },
   { id: "access", label: "Access" },
   { id: "settings", label: "Settings" },
 ] as const;
@@ -21,6 +22,12 @@ export function projectHref(name: string, tab?: Tab): string {
   const query = new URLSearchParams({ name });
   if (tab) query.set("tab", tab);
   return `/project/?${query.toString()}`;
+}
+
+/** A project's metrics, looking back over `hours` (the last hour, when left out). */
+export function metricsHref(name: string, hours?: number): string {
+  const href = projectHref(name, "metrics");
+  return hours === undefined || hours === 1 ? href : `${href}&hours=${hours}`;
 }
 
 /** The team's servers. */

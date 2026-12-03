@@ -1,7 +1,7 @@
 "use client";
 
 // A project's page: its name, repository and production address, and a tab for each thing a member drives
-// (deployments, variables, domains, logs, access, settings). Which project and tab are in the query string. Deployments,
+// (deployments, variables, domains, logs, metrics, access, settings). Which project and tab are in the query string. Deployments,
 // the tab most visits are for, comes with the page; every other tab's code loads when it is opened, so the page
 // stays within its JavaScript budget however many tabs there are (decision 0042).
 
@@ -12,7 +12,7 @@ import { useSearchParams } from "next/navigation";
 import { Deployments } from "./deployments.tsx";
 import { isTab, projectHref, TABS, type Tab } from "./links.ts";
 import { Shell } from "./session.tsx";
-import { Access, Domains, Logs, Settings, Variables } from "./tab-code.ts";
+import { Access, Domains, Logs, Metrics, Settings, Variables } from "./tab-code.ts";
 import { useOperation } from "./use-operation.ts";
 
 function Header({ project }: { project: Project }) {
@@ -40,7 +40,7 @@ function Header({ project }: { project: Project }) {
   );
 }
 
-function Opened({ name, tab }: { name: string; tab: Tab }) {
+function Opened({ name, tab, hours }: { name: string; tab: Tab; hours: string | null }) {
   const project = useOperation("projects.get", { name });
   if (project.error) return <Notice tone="error">{project.error.message}</Notice>;
   if (!project.data) {
@@ -59,6 +59,7 @@ function Opened({ name, tab }: { name: string; tab: Tab }) {
       {tab === "variables" ? <Variables project={project.data} /> : null}
       {tab === "domains" ? <Domains project={project.data} /> : null}
       {tab === "logs" ? <Logs project={project.data} /> : null}
+      {tab === "metrics" ? <Metrics project={project.data} hours={hours} /> : null}
       {tab === "access" ? <Access project={project.data} /> : null}
       {tab === "settings" ? <Settings project={project.data} onChanged={project.reload} /> : null}
     </div>
@@ -72,7 +73,7 @@ export function ProjectPage() {
   const tab: Tab = isTab(asked) ? asked : "deployments";
   return (
     <Shell>
-      {() => (name ? <Opened key={name} name={name} tab={tab} /> : <Notice tone="error">Say which project: /project/?name=…</Notice>)}
+      {() => (name ? <Opened key={name} name={name} tab={tab} hours={query.get("hours")} /> : <Notice tone="error">Say which project: /project/?name=…</Notice>)}
     </Shell>
   );
 }

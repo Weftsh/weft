@@ -34,6 +34,11 @@ does the control plane keep?
   deployments' summed, or one deployment's (`--deployment`), the last hour unless asked for more, oldest first.
   Counts, bytes, CPU and memory add up across deployments and servers; a minute's p50 and p95 are the highest of
   theirs, which is exact for an app on one server (every app in v1, decision 0024).
+- **Shown on the project's Metrics tab** in the dashboard: four figures for the period (requests and the bytes
+  sent, the share answered 5xx, the slowest minute's p95, the newest memory and the CPU used), requests per bar
+  stacked by how they were answered over the slowest answers' p95, on one time axis (two charts, never two
+  scales on one), and every minute in a table, over the last hour, six hours or day (60, 72 or 96 bars), read
+  again every 20 seconds. Its colours are checked for colour-blind separation and contrast in both themes.
 - **Kept a day**: rows older than 24 hours before the project's newest are deleted as new ones are written
   (`KEPT_METRIC_MINUTES`).
 

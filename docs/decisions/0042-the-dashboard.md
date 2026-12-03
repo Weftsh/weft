@@ -96,6 +96,9 @@ and what makes it safe and easy for an agent in a browser to drive?
 - **Logs follow by asking again.** The Logs tab reads the newest lines (`logs.get` with no `after`), then, while
   following, what came after the last line it has (`after=next`), every two seconds: the API's paging, no stream
   or socket of its own. Pausing stops asking; resuming asks from where it stopped, so nothing is skipped.
+- **Metrics read again every 20 seconds** (`metrics.get` for the period in the address), the agent's own pace
+  of sending minutes (decision 0054); a period's read is in the page's preload like any tab's, and the code
+  that draws it loads with the tab.
 - **Removing something asks for its name to be typed** (`Confirm` in `web/ui`), and its button carries
   `data-agent-confirm`, so a browser agent leaves it to a person. A value typed in (a variable's) is marked
   `data-agent-secret` and never shown again: the page lists names and where each applies, as `weft env list`

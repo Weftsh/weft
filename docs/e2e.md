@@ -67,7 +67,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 30 | When each project's apps freeze: `projects update --freeze-previews/--freeze-production` from the CLI and MCP, shown by `projects get`; production allowed to freeze after a minute froze in 75 s and a visitor woke it (200 in 0.17 s); a production with a cron each minute stays on; `never` and `default` reach the router's table; the dashboard's Settings tab says it and changes it, and routers follow in 0.21 s | 2026-12-03 | Pass (decision 0051), after one fix |
 | 31 | A frozen app's snapshot: the counter app frozen after a minute idle and woken by a request, keeping its count where the agent can snapshot it (0.14 s), started afresh with a line in its logs where it cannot; a snapshot taken by one agent restored by the next after the whole stack restarts; an agent stopped mid-checkpoint leaves nothing that is restored | 2026-12-03 | Pass (decision 0052), after two fixes found here (Node's io_uring, the cgroup mount on a systemd host); the snapshot path with a scratch build, as this sandbox's root cannot save a `nobody` app |
 | 32 | A build's output: a noisy failing build on a branch of `acme/counter` followed live with `weft logs --follow` (its lines arriving a second at a time as it ran), read whole afterwards with `weft deployments logs` from its `$ npm install` on, its newest lines, after a line, as JSON, through the MCP tool `get_build_log` and on its row in the dashboard; a variable's value redacted there; an unknown deployment refused; an earlier build's log still there | 2026-12-03 | Pass (decision 0053), after a fix: a failed deployment's `error` showed a variable's value |
-| 33 | What each app did, by the minute: requests through the router counted in its `load.json` within a second, none for a host no app answers; after the agent's turn, `weft metrics` showing them by status class (a preview's refusals as 4xx), p50 and p95, bytes, and the container's CPU and memory, in a minute with no requests too; `--json`, `--deployment` and the MCP tool `get_metrics` | 2026-12-03 | Pass (decision 0054) |
+| 33 | What each app did, by the minute: requests through the router counted in its `load.json` within a second, none for a host no app answers; after the agent's turn, `weft metrics` showing them by status class (a preview's refusals as 4xx), p50 and p95, bytes, and the container's CPU and memory, in a minute with no requests too; `--json`, `--deployment` and the MCP tool `get_metrics`; the dashboard's Metrics tab over an hour, six and 24, its bars and table matching the CLI | 2026-12-03 | Pass (decision 0054), after a fix (bars a pixel wide on a phone) |
 
 ### 1. A static site
 
@@ -859,7 +859,15 @@ agent's turn, `weft metrics counter` said "counter, the last 5 minutes: 18 reque
 container's cgroup, its page cache included); the preview's two refusals counted as 4xx; a minute with no
 requests still showed the app's CPU and memory. `--json` gave the same minutes with `cpu_ms` and `memory_mb`;
 `--deployment` narrowed to one deployment, and a failed one said "Nothing counted for counter in the last 3
-minutes". `weft mcp`'s `tools/call` of `get_metrics` answered the same minutes. Last run 3 December 2026.
+minutes". `weft mcp`'s `tools/call` of `get_metrics` answered the same minutes.
+
+With the dashboard built, four minutes of traffic (2 to 9 requests a second to `counter.weft.localhost`, and now and
+then one to its preview, refused 401), then `counter`'s Metrics tab signed in as octocat: 731 requests, 41 KB sent,
+server errors "none" (28 4xx, the preview's refusals), the slowest minute's p95 42 ms (an earlier run's), 39 MB and
+587 ms of CPU from the container's cgroup; the chart's bars matched `weft metrics counter` minute by minute
+(pointing at 20:08 said "196 requests, 9 4xx · p95 1.1 ms", as the CLI did), the table listed every minute with
+its CPU and memory, and 6 and 24 hours drew 72 and 96 bars. Looked at at desktop and phone widths, light and dark;
+at 24 hours a phone's bars were a pixel wide until the gaps between them narrowed there. Last run 3 December 2026.
 
 ## Not run here, and why
 

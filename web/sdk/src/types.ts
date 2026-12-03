@@ -253,6 +253,32 @@ export interface StoragePolicy {
   readonly elsewhere: readonly string[];
 }
 
+/** `MinuteView`: one minute of a project, summed across its deployments and servers (decision 0054). */
+export interface MinuteView {
+  /** When it began. */
+  readonly at: number;
+  readonly requests: number;
+  /** Answered 1xx or 2xx. */
+  readonly ok: number;
+  readonly redirects: number;
+  readonly client_errors: number;
+  readonly server_errors: number;
+  /** Half the answers' heads were ready within this many microseconds. */
+  readonly p50_us: number;
+  /** 95 in 100 were ready within this many. */
+  readonly p95_us: number;
+  readonly bytes_out: number;
+  /** CPU time the apps used, in milliseconds; absent where the runtime cannot tell. */
+  readonly cpu_ms?: number;
+  /** The most memory they held at once, in megabytes; absent where the runtime cannot tell. */
+  readonly memory_mb?: number;
+}
+
+/** `MetricsView`: the minutes something was counted in, oldest first. */
+export interface MetricsView {
+  readonly minutes: readonly MinuteView[];
+}
+
 interface Known {
   "projects.list": readonly Project[];
   "projects.get": Project;
@@ -270,6 +296,7 @@ interface Known {
   "domains.add": Domain;
   "domains.remove": { readonly domain: string; readonly removed: boolean };
   "logs.get": LogView;
+  "metrics.get": MetricsView;
   "auth.whoami": WhoAmI;
   "members.list": { readonly members: readonly Member[] };
   "members.add": { readonly login: string; readonly added: boolean };

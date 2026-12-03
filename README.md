@@ -202,8 +202,8 @@ the dashboard, which follows a build while it runs.
 What each app did is counted by the minute where it runs (decision 0054): the router counts every request by how
 it was answered, how long the answer took and the bytes it sent, the agent adds the CPU and memory the app's
 processes used and sends each minute as it goes, and the control plane keeps a day of them:
-`cargo run -p weft-cli -- metrics hello` (the last hour; `--minutes`, `--deployment <id>`, `--json`), or the
-`get_metrics` MCP tool.
+`cargo run -p weft-cli -- metrics hello` (the last hour; `--minutes`, `--deployment <id>`, `--json`), the
+`get_metrics` MCP tool, or the project's Metrics tab in the dashboard, which charts the last hour, six hours or day.
 
 A repository needs no deploy config. Weft reads `package.json` and the lockfile, picks the package manager
 (npm, pnpm, Yarn or Bun) and the framework (Next.js, Astro, SvelteKit, React Router, Nuxt, Remix, Vite, Gatsby,

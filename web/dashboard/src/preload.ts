@@ -12,14 +12,16 @@ import {
   Domains,
   Logs,
   Members,
+  Metrics,
   NewProject,
   Settings,
   Tokens,
   Variables,
 } from "./tab-code.ts";
+import { metricsRead } from "./metrics-periods.ts";
 import { preload } from "./use-operation.ts";
 
-function project(name: string, asked: string | null): void {
+function project(name: string, asked: string | null, hours: string | null): void {
   preload("projects.get", { name });
   switch (isTab(asked) ? asked : "deployments") {
     case "deployments":
@@ -35,6 +37,10 @@ function project(name: string, asked: string | null): void {
       break;
     case "logs":
       Logs.preload();
+      break;
+    case "metrics":
+      preload("metrics.get", metricsRead(name, hours));
+      Metrics.preload();
       break;
     case "access":
       preload("access.show", { name });
@@ -74,6 +80,7 @@ export function tabsOf(url: URL): void {
     Variables.preload();
     Domains.preload();
     Logs.preload();
+    Metrics.preload();
     Access.preload();
     Settings.preload();
   } else if (url.pathname === "/team/") {
@@ -92,7 +99,7 @@ export function preloadFor(url: URL): void {
       break;
     case "/project/": {
       const name = query.get("name");
-      if (name) project(name, query.get("tab"));
+      if (name) project(name, query.get("tab"), query.get("hours"));
       break;
     }
     case "/servers/":

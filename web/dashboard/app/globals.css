@@ -19,6 +19,9 @@
   --color-good: var(--good);
   --color-busy: var(--busy);
   --color-ring: var(--ring);
+  --color-chart-answered: var(--chart-answered);
+  --color-chart-client: var(--chart-client);
+  --color-chart-server: var(--chart-server);
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
@@ -40,6 +43,10 @@
   --good: #4b522c;
   --busy: #7d5200;
   --ring: #c96442;
+  /* The metrics chart's series (decision 0054), checked for colour-blind separation and contrast on the card. */
+  --chart-answered: #2e7cc4;
+  --chart-client: #c27c0a;
+  --chart-server: #cc2f2f;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -60,6 +67,9 @@
     --good: #b8c287;
     --busy: #e8bd66;
     --ring: #e08a68;
+    --chart-answered: #4b95dc;
+    --chart-client: #b8951c;
+    --chart-server: #cf3b45;
   }
 }
 
