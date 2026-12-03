@@ -68,6 +68,37 @@ pub fn holds_a_running_process_to_new_limits_without_stopping_it(runtime: &impl 
     runtime.stop("prj_1.rev_1.web").unwrap();
 }
 
+/// A runtime that snapshots takes a running process away and brings it back as it was, and only as the same
+/// process; one that cannot says why and leaves the process running.
+pub fn snapshots_a_process_or_says_why_not(runtime: &impl Runtime) {
+    let dir = TempDir::new("runtime-contract");
+    let images = TempDir::new("runtime-contract-images");
+    let image = images.path().join("prj_1.rev_1.web");
+    let spec = long_running("prj_1.rev_1.web", &dir);
+    let running = [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)];
+    runtime.start(&spec).unwrap();
+    match runtime.snapshots() {
+        Err(why) => {
+            assert!(!why.is_empty(), "says why not");
+            assert!(runtime.checkpoint(&spec.id, &image).is_err());
+            assert_eq!(runtime.processes(), running, "left as it was");
+            assert!(runtime.restore(&spec, &image).is_err());
+        }
+        Ok(()) => {
+            std::fs::create_dir_all(&image).unwrap();
+            runtime.checkpoint(&spec.id, &image).unwrap();
+            assert!(runtime.processes().is_empty(), "a snapshotted process is not running");
+            let mut changed = spec.clone();
+            changed.env.push(("GREETING".to_owned(), "changed".to_owned()));
+            assert!(runtime.restore(&changed, &image).is_err(), "restored into another process");
+            assert!(runtime.processes().is_empty());
+            runtime.restore(&spec, &image).unwrap();
+            assert_eq!(runtime.processes(), running);
+        }
+    }
+    runtime.stop("prj_1.rev_1.web").unwrap();
+}
+
 pub fn has_no_output_for_a_process_it_does_not_know(runtime: &impl Runtime) {
     assert_eq!(runtime.output_tail("prj_9.rev_9.web"), "");
     assert_eq!(runtime.read_output("prj_9.rev_9.web", 0), (String::new(), 0));
@@ -108,6 +139,12 @@ macro_rules! runtime_contract {
             fn has_no_output_for_a_process_it_does_not_know() {
                 let (runtime, _guard) = $make;
                 $crate::runtime::has_no_output_for_a_process_it_does_not_know(&runtime);
+            }
+
+            #[test]
+            fn snapshots_a_process_or_says_why_not() {
+                let (runtime, _guard) = $make;
+                $crate::runtime::snapshots_a_process_or_says_why_not(&runtime);
             }
 
             #[test]

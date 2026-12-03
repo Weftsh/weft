@@ -5,7 +5,7 @@
 //! server's system files, and is held to its limits. A runtime over plain processes serves laptops and tests,
 //! and holds nothing.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use weft_domain::AppLimits;
@@ -46,6 +46,10 @@ pub enum RuntimeError {
     Stop { id: String, reason: String },
     #[error("could not change the limits of `{id}`: {reason}")]
     Limit { id: String, reason: String },
+    #[error("could not snapshot `{id}`: {reason}")]
+    Snapshot { id: String, reason: String },
+    #[error("could not restore `{id}`: {reason}")]
+    Restore { id: String, reason: String },
 }
 
 pub trait Runtime {
@@ -74,6 +78,30 @@ pub trait Runtime {
     /// an agent stopping for an upgrade does, so its apps keep serving. A runtime whose processes outlive it
     /// anyway (containers) has nothing to do.
     fn hand_over(&self);
+
+    /// Whether this runtime can snapshot processes on this server, and why not when it cannot: said once as
+    /// the agent starts. A runtime that never can keeps this answer.
+    fn snapshots(&self) -> Result<(), String> {
+        Err("this runtime does not snapshot processes".to_owned())
+    }
+
+    /// Stops a running process with its whole state (its memory, its open files, the socket it listens on)
+    /// saved in `image`, a folder on this server, and forgets it, for `restore` to take it up where it was:
+    /// a freeze that keeps what an app had in memory. A runtime that cannot says why and leaves the process as
+    /// it was, for the caller to stop.
+    fn checkpoint(&self, id: &str, image: &Path) -> Result<(), RuntimeError> {
+        let _ = image;
+        Err(RuntimeError::Snapshot { id: id.to_owned(), reason: self.snapshots().err().unwrap_or_default() })
+    }
+
+    /// Runs again, from `image`, the process `checkpoint` saved there, held to `spec`'s limits as they are
+    /// now. Fails, running nothing, when the image is not of the process as `spec` describes it (another
+    /// command, other folders or variables) or cannot be restored (its port taken meanwhile): the caller then
+    /// starts it afresh.
+    fn restore(&self, spec: &ProcessSpec, image: &Path) -> Result<(), RuntimeError> {
+        let _ = image;
+        Err(RuntimeError::Restore { id: spec.id.clone(), reason: self.snapshots().err().unwrap_or_default() })
+    }
 }
 
 /// A shared runtime is a runtime, so a test can keep a handle on what it hands over.
@@ -104,5 +132,17 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
 
     fn hand_over(&self) {
         (**self).hand_over();
+    }
+
+    fn snapshots(&self) -> Result<(), String> {
+        (**self).snapshots()
+    }
+
+    fn checkpoint(&self, id: &str, image: &Path) -> Result<(), RuntimeError> {
+        (**self).checkpoint(id, image)
+    }
+
+    fn restore(&self, spec: &ProcessSpec, image: &Path) -> Result<(), RuntimeError> {
+        (**self).restore(spec, image)
     }
 }

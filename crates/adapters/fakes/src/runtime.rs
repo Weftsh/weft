@@ -1,6 +1,8 @@
-//! A runtime that runs nothing: it remembers what it was asked to start, and tests make processes exit.
+//! A runtime that runs nothing: it remembers what it was asked to start, and tests make processes exit. It
+//! keeps snapshots in memory, so they go with it, as a server's would with its disk.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use weft_domain::AppLimits;
@@ -12,6 +14,12 @@ use crate::lock;
 pub struct MemoryRuntime {
     processes: Mutex<BTreeMap<String, (ProcessSpec, ProcessStatus)>>,
     output: Mutex<BTreeMap<String, String>>,
+    /// Each snapshot by its image folder: the process as it was started.
+    snapshots: Mutex<BTreeMap<PathBuf, ProcessSpec>>,
+    /// Why it cannot snapshot, when a test says it cannot.
+    unable: Mutex<Option<String>>,
+    /// Why the next restores fail, when a test says they do.
+    refusing: Mutex<Option<String>>,
 }
 
 impl MemoryRuntime {
@@ -26,6 +34,21 @@ impl MemoryRuntime {
     /// Makes a running process print something.
     pub fn print(&self, id: &str, text: &str) {
         lock(&self.output).entry(id.to_owned()).or_default().push_str(text);
+    }
+
+    /// Makes it a runtime that cannot snapshot, as one on a server without CRIU.
+    pub fn cannot_snapshot(&self, why: &str) {
+        *lock(&self.unable) = Some(why.to_owned());
+    }
+
+    /// Makes every restore from now on fail, as one whose port was taken meanwhile does.
+    pub fn refuse_restores(&self, why: &str) {
+        *lock(&self.refusing) = Some(why.to_owned());
+    }
+
+    /// The image folders it holds a snapshot in.
+    pub fn images(&self) -> Vec<PathBuf> {
+        lock(&self.snapshots).keys().cloned().collect()
     }
 
     /// How a process was started, while the runtime knows it.
@@ -74,6 +97,41 @@ impl Runtime for MemoryRuntime {
 
     /// Its processes are only records, kept as they are.
     fn hand_over(&self) {}
+
+    fn snapshots(&self) -> Result<(), String> {
+        lock(&self.unable).clone().map_or(Ok(()), Err)
+    }
+
+    fn checkpoint(&self, id: &str, image: &Path) -> Result<(), RuntimeError> {
+        let refused = |reason: String| RuntimeError::Snapshot { id: id.to_owned(), reason };
+        self.snapshots().map_err(refused)?;
+        let mut processes = lock(&self.processes);
+        let Some((spec, ProcessStatus::Running)) = processes.get(id) else {
+            return Err(refused("it is not running".to_owned()));
+        };
+        lock(&self.snapshots).insert(image.to_path_buf(), spec.clone());
+        processes.remove(id);
+        Ok(())
+    }
+
+    fn restore(&self, spec: &ProcessSpec, image: &Path) -> Result<(), RuntimeError> {
+        let refused = |reason: String| RuntimeError::Restore { id: spec.id.clone(), reason };
+        self.snapshots().map_err(refused)?;
+        if let Some(why) = lock(&self.refusing).clone() {
+            return Err(refused(why));
+        }
+        let saved = lock(&self.snapshots).get(image).cloned();
+        let Some(saved) = saved else { return Err(refused(format!("no snapshot in {}", image.display()))) };
+        if (ProcessSpec { limits: spec.limits, ..saved }) != *spec {
+            return Err(refused("the snapshot is of the process as it was started another way".to_owned()));
+        }
+        let mut processes = lock(&self.processes);
+        if matches!(processes.get(&spec.id), Some((_, ProcessStatus::Running))) {
+            return Err(refused("it is running already".to_owned()));
+        }
+        processes.insert(spec.id.clone(), (spec.clone(), ProcessStatus::Running));
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -81,6 +139,18 @@ mod tests {
     use super::*;
 
     weft_testkit::runtime_contract!((MemoryRuntime::default(), ()));
+
+    mod unable {
+        use super::*;
+
+        fn unable() -> MemoryRuntime {
+            let runtime = MemoryRuntime::default();
+            runtime.cannot_snapshot("CRIU is not installed");
+            runtime
+        }
+
+        weft_testkit::runtime_contract!((unable(), ()));
+    }
 
     #[test]
     fn replaces_a_process_that_exited() {
