@@ -42,8 +42,15 @@ control plane need to know, and how does it keep the records true?
   corrects, and nothing else goes wrong. A pass reads the zone each time rather than trusting what it wrote,
   because an answer lost after a write would otherwise leave a removed app's name pointing at its old server
   for good (`NamesMC.must-fail-cached.cfg`).
-- The loop and the publishers (the control plane answering DNS itself, then Cloudflare and Route 53) follow,
-  each in its own commit.
+- Weft's own name server (the third, `weft-adapter-nameserver`): the zone in memory, answered over UDP and TCP
+  on one port with hickory-proto reading and writing the messages. It is an authority and nothing else:
+  Weft's domains get A and AAAA records (60 s), SOA and NS at each domain itself, NXDOMAIN or an empty answer
+  with the SOA otherwise; any other name is REFUSED and nothing is ever looked up for anyone, so it cannot be
+  used to resolve or to amplify. Answers over UDP stay within 1232 bytes and go out truncated beyond, for the
+  resolver to ask again over TCP; TCP takes 256 connections at once, each closed after 10 s without a whole
+  question. A name server may not be named inside a domain it serves: its address would have to be glue only
+  a registrar can hold, so the operator names it elsewhere (the control plane's own host by default).
+- The loop on the control plane, then Cloudflare and Route 53, follow, each in its own commit.
 
 ## What this leaves for later
 

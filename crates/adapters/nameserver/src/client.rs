@@ -1,0 +1,68 @@
+//! Asking a name server, as a resolver would: what Weft's own tests and its operators' checks use to see a
+//! name resolve.
+
+use std::io;
+use std::net::{IpAddr, SocketAddr};
+use std::time::Duration;
+
+use hickory_proto::op::{Message, Query, ResponseCode};
+use hickory_proto::rr::{Name, RData, RecordType};
+use tokio::net::UdpSocket;
+
+/// How long a question waits for its answer.
+const WAIT: Duration = Duration::from_secs(2);
+
+/// What a name server said of a name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answered {
+    /// It exists, at these addresses: IPv4 first, then IPv6. None when it holds no address.
+    Addresses(Vec<IpAddr>),
+    /// No such name (NXDOMAIN).
+    NoSuchName,
+    /// The server does not answer for it (REFUSED).
+    Refused,
+    /// Any other answer, by its code.
+    Other(String),
+}
+
+/// Asks the name server at `server` for `name`'s IPv4, then IPv6, addresses over UDP.
+pub async fn ask(server: SocketAddr, name: &str) -> io::Result<Answered> {
+    let mut addresses = Vec::new();
+    for kind in [RecordType::A, RecordType::AAAA] {
+        let reply = exchange(server, name, kind).await?;
+        match reply.metadata.response_code {
+            ResponseCode::NoError => {}
+            ResponseCode::NXDomain => return Ok(Answered::NoSuchName),
+            ResponseCode::Refused => return Ok(Answered::Refused),
+            other => return Ok(Answered::Other(other.to_string())),
+        }
+        addresses.extend(reply.answers.iter().filter_map(|record| match &record.data {
+            RData::A(a) => Some(IpAddr::V4(a.0)),
+            RData::AAAA(aaaa) => Some(IpAddr::V6(aaaa.0)),
+            _ => None,
+        }));
+    }
+    Ok(Answered::Addresses(addresses))
+}
+
+/// One question and its answer, checked to be the answer to it.
+pub(crate) async fn exchange(server: SocketAddr, name: &str, kind: RecordType) -> io::Result<Message> {
+    let name = Name::from_ascii(name).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    let mut query = Message::query();
+    query.add_query(Query::query(name, kind));
+    let bytes = query.to_vec().map_err(io::Error::other)?;
+    let local: SocketAddr = if server.is_ipv4() { ([0, 0, 0, 0], 0).into() } else { ([0_u16; 8], 0).into() };
+    let socket = UdpSocket::bind(local).await?;
+    socket.connect(server).await?;
+    socket.send(&bytes).await?;
+    let mut buffer = vec![0_u8; 4096];
+    let length = tokio::time::timeout(WAIT, socket.recv(&mut buffer))
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, format!("{server} did not answer")))??;
+    let reply = Message::from_vec(buffer.get(..length).unwrap_or_default())
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    if reply.metadata.id != query.metadata.id {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "an answer to another question"));
+    }
+    Ok(reply)
+}

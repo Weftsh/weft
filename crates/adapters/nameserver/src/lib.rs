@@ -1,0 +1,117 @@
+//! `weft-adapter-nameserver`: `Dns` as Weft's own name server (decision 0050). The control plane holds the
+//! zone in memory and answers for Weft's domains over UDP and TCP, so a Weft with no DNS provider still gives
+//! every app a name that resolves: the operator points the domains' NS records at the control planes. Each
+//! control plane keeps its own copy of the zone, brought to where apps run by its own reconcile loop.
+//!
+//! hickory-proto reads and writes DNS messages; the sockets and what is answered are here.
+
+mod answer;
+mod authority;
+mod client;
+mod serve;
+
+use std::collections::BTreeSet;
+use std::net::IpAddr;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
+
+use weft_domain::Zone;
+use weft_ports::{Dns, DnsError};
+
+pub use authority::{Authority, AuthorityError};
+pub use client::{Answered, ask};
+pub use serve::Serving;
+
+use answer::{Snapshot, Transport};
+
+/// The zone and what it is the authority for. Clones share one zone.
+#[derive(Debug, Clone)]
+pub struct NameServer {
+    inner: Arc<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    authority: Authority,
+    zone: RwLock<Zone>,
+    /// Moves with every change, for the SOA.
+    serial: AtomicU32,
+}
+
+impl NameServer {
+    /// A name server for `authority`'s domains with nothing in its zone yet.
+    pub fn new(authority: Authority) -> Self {
+        let inner = Inner { authority, zone: RwLock::default(), serial: AtomicU32::new(1) };
+        Self { inner: Arc::new(inner) }
+    }
+
+    fn answer(&self, request: &[u8], transport: Transport) -> Option<Vec<u8>> {
+        let zone = self.inner.zone.read().unwrap_or_else(PoisonError::into_inner);
+        let snapshot = Snapshot { zone: &zone, serial: self.inner.serial.load(Ordering::SeqCst) };
+        answer::answer(request, &self.inner.authority, &snapshot, transport)
+    }
+}
+
+impl Dns for NameServer {
+    async fn published(&self) -> Result<Zone, DnsError> {
+        Ok(self.inner.zone.read().unwrap_or_else(PoisonError::into_inner).clone())
+    }
+
+    /// Refuses a name outside the domains it answers for: it would never be asked for one.
+    async fn publish(&self, name: &str, addresses: &BTreeSet<IpAddr>) -> Result<(), DnsError> {
+        let name = authority::lowercase(name);
+        if self.inner.authority.domain_of(&name).is_none_or(|domain| domain.text == name) {
+            return Err(DnsError::Refused(format!(
+                "{name} is not a name in a domain this server answers for"
+            )));
+        }
+        let mut zone = self.inner.zone.write().unwrap_or_else(PoisonError::into_inner);
+        let changed = if addresses.is_empty() {
+            zone.remove(&name).is_some()
+        } else {
+            zone.insert(name, addresses.clone()).as_ref() != Some(addresses)
+        };
+        if changed {
+            self.inner.serial.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn weft_test() -> NameServer {
+        NameServer::new(Authority::new(&["weft.test"], &["ns1.example.net"]).unwrap())
+    }
+
+    weft_testkit::dns_contract!((weft_test(), ()));
+
+    #[test]
+    fn refuses_to_publish_a_name_it_would_never_be_asked_for() {
+        let server = weft_test();
+        let at = BTreeSet::from(["198.51.100.7".parse().unwrap()]);
+        for name in ["shop.example.com", "weft.test", "notweft.test"] {
+            let refused = weft_testkit::block_on(server.publish(name, &at));
+            assert!(matches!(refused, Err(DnsError::Refused(_))), "{name}");
+        }
+        assert!(weft_testkit::block_on(server.published()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn moves_the_serial_only_when_the_zone_changes() {
+        let server = weft_test();
+        let at = BTreeSet::from(["198.51.100.7".parse().unwrap()]);
+        let serial = || server.inner.serial.load(Ordering::SeqCst);
+        weft_testkit::block_on(server.publish("Shop.weft.test.", &at)).unwrap();
+        assert_eq!(serial(), 2);
+        weft_testkit::block_on(server.publish("shop.weft.test", &at)).unwrap();
+        weft_testkit::block_on(server.publish("gone.weft.test", &BTreeSet::new())).unwrap();
+        assert_eq!(serial(), 2, "the same addresses, and a removal of nothing, change nothing");
+        assert_eq!(
+            weft_testkit::block_on(server.published()).unwrap().into_keys().collect::<Vec<_>>(),
+            ["shop.weft.test"]
+        );
+    }
+}

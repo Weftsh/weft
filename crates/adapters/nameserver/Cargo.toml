@@ -1,0 +1,24 @@
+[package]
+name = "weft-adapter-nameserver"
+description = "Dns as Weft's own name server (hickory-proto): the zone held in memory and answered over UDP and TCP, authoritative for Weft's domains alone, refusing everything else and never recursing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+hickory-proto.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "sync", "time"] }
+weft-domain.workspace = true
+weft-ports.workspace = true
+
+[dev-dependencies]
+weft-testkit.workspace = true
+
+[lints]
+workspace = true

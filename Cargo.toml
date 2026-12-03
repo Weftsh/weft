@@ -21,6 +21,7 @@ members = [
   "crates/adapters/cloud",
   "crates/adapters/fetch",
   "crates/adapters/images",
+  "crates/adapters/nameserver",
   "crates/adapters/posthog",
   "crates/adapters/s3",
   "crates/adapters/ssh",
@@ -86,6 +87,7 @@ http-body-util = "0.1"
 flate2 = "1.1"
 tar = { version = "0.4", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+hickory-proto = { version = "0.26", default-features = false, features = ["std"] }
 hyper = { version = "1", default-features = false, features = ["server", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "http1", "tokio"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["ring", "http1", "native-tokio", "tls12"] }

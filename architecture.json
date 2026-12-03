@@ -92,7 +92,8 @@
     "async-stripe",
     "posthog-rs",
     "bollard",
-    "containerd-client"
+    "containerd-client",
+    "hickory-proto"
   ],
   "crates": {
     "weft-domain": "domain",
@@ -127,6 +128,7 @@
     "weft-adapter-cloud": "adapter",
     "weft-adapter-fetch": "adapter",
     "weft-adapter-images": "adapter",
+    "weft-adapter-nameserver": "adapter",
     "weft-adapter-posthog": "adapter",
     "weft-adapter-ssh": "adapter",
     "weft-adapter-system": "adapter",
