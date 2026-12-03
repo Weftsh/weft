@@ -1,6 +1,7 @@
 //! The `Runtime` contract: `weft_testkit::runtime_contract!(make())`, where `make()` returns
 //! `(runtime, guard)`. Commands are plain `sh`, which every runtime can run.
 
+use weft_domain::{AppLimits, EnvTarget};
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime};
 
 use crate::TempDir;
@@ -10,8 +11,10 @@ pub fn long_running(id: &str, dir: &TempDir) -> ProcessSpec {
     ProcessSpec {
         id: id.to_owned(),
         command: "sleep 60".to_owned(),
+        build: dir.path().to_path_buf(),
         dir: dir.path().to_path_buf(),
         env: vec![("GREETING".to_owned(), "hello".to_owned())],
+        limits: AppLimits::for_environment(EnvTarget::Preview),
     }
 }
 
@@ -56,6 +59,15 @@ pub fn keeps_processes_apart_and_lists_them_by_id(runtime: &impl Runtime) {
     }
 }
 
+pub fn holds_a_running_process_to_new_limits_without_stopping_it(runtime: &impl Runtime) {
+    let dir = TempDir::new("runtime-contract");
+    runtime.start(&long_running("prj_1.rev_1.web", &dir)).unwrap();
+    runtime.limit("prj_1.rev_1.web", AppLimits::for_environment(EnvTarget::Production)).unwrap();
+    assert_eq!(runtime.processes(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
+    runtime.limit("prj_9.rev_9.web", AppLimits::for_environment(EnvTarget::Production)).unwrap();
+    runtime.stop("prj_1.rev_1.web").unwrap();
+}
+
 pub fn has_no_output_for_a_process_it_does_not_know(runtime: &impl Runtime) {
     assert_eq!(runtime.output_tail("prj_9.rev_9.web"), "");
     assert_eq!(runtime.read_output("prj_9.rev_9.web", 0), (String::new(), 0));
@@ -84,6 +96,12 @@ macro_rules! runtime_contract {
             fn stops_a_process_and_forgets_it() {
                 let (runtime, _guard) = $make;
                 $crate::runtime::stops_a_process_and_forgets_it(&runtime);
+            }
+
+            #[test]
+            fn holds_a_running_process_to_new_limits_without_stopping_it() {
+                let (runtime, _guard) = $make;
+                $crate::runtime::holds_a_running_process_to_new_limits_without_stopping_it(&runtime);
             }
 
             #[test]

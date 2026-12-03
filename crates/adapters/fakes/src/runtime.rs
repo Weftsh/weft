@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use weft_domain::AppLimits;
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError};
 
 use crate::lock;
@@ -38,6 +39,13 @@ impl Runtime for MemoryRuntime {
         let mut processes = lock(&self.processes);
         if !matches!(processes.get(&spec.id), Some((_, ProcessStatus::Running))) {
             processes.insert(spec.id.clone(), (spec.clone(), ProcessStatus::Running));
+        }
+        Ok(())
+    }
+
+    fn limit(&self, id: &str, limits: AppLimits) -> Result<(), RuntimeError> {
+        if let Some((spec, ProcessStatus::Running)) = lock(&self.processes).get_mut(id) {
+            spec.limits = limits;
         }
         Ok(())
     }

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use weft_contracts::{RouteEnvironment, RouterLoad, RoutingTable, Upstreams};
-use weft_domain::{EnvTarget, Need, Timestamp, fewer_would_do, replicas_for};
+use weft_domain::{Need, Timestamp, fewer_would_do, replicas_for};
 
 use super::Apps;
 
@@ -81,7 +81,7 @@ impl Apps {
             let state =
                 states.entry(key.clone()).or_insert(ReplicaState { count: 1, ..ReplicaState::default() });
             let peak = load.peaks.get(key).copied().unwrap_or(0);
-            let need = Need::for_environment(environment_of(table, key)).memory_mb;
+            let need = Need::for_environment(super::limits::environment_of(table, key)).memory_mb;
             let fits = available.map_or(u32::MAX, |mb| {
                 state.count.saturating_add(u32::try_from(mb / need).unwrap_or(u32::MAX))
             });
@@ -165,15 +165,6 @@ impl Apps {
             other != id && other_key == key && published.get(other).copied().unwrap_or(0) <= loaded
         })
     }
-}
-
-/// The app's environment: production when any route to it is production's.
-fn environment_of(table: &RoutingTable, key: &str) -> EnvTarget {
-    let production = table.routes.iter().any(|route| {
-        Upstreams::key(&route.project, &route.revision) == key
-            && route.environment == RouteEnvironment::Production
-    });
-    if production { EnvTarget::Production } else { EnvTarget::Preview }
 }
 
 /// Memory free for more replicas, as Linux counts it (`MemAvailable`); unknown elsewhere.

@@ -11,6 +11,7 @@ publish = false
 doctest = false
 
 [dependencies]
+weft-domain.workspace = true
 weft-ports.workspace = true
 
 [dev-dependencies]

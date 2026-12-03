@@ -195,3 +195,30 @@ fn a_dropped_agent_lets_go_of_its_apps_while_its_socket_still_listens() {
     // The runtime stops what it runs when it is dropped: held by the listener, every app would outlive us.
     assert_eq!(Arc::strong_count(&runtime), 1, "the socket's listener still holds the apps");
 }
+
+#[test]
+fn a_preview_promoted_to_production_is_held_to_productions_limits_without_a_restart() {
+    use weft_domain::{AppLimits, EnvTarget};
+    let data = TempDir::new("agent-limits");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let agent = stranded(&data, Arc::clone(&runtime));
+    let routes = |environments: &[&str]| {
+        let routes: Vec<_> = environments
+            .iter()
+            .map(|e| json!({"host": format!("{e}.weft.test"), "project": "prj_1", "revision": "rev_1", "environment": e}))
+            .collect();
+        std::fs::write(data.path().join("routes.json"), json!({ "routes": routes }).to_string()).unwrap();
+    };
+    let limits = || runtime.spec("prj_1.rev_1.worker").map(|spec| spec.limits);
+    routes(&["preview"]);
+    let _ = agent.run_once();
+    assert_eq!(limits(), Some(AppLimits::for_environment(EnvTarget::Preview)));
+    routes(&["preview", "production"]);
+    let _ = agent.run_once();
+    assert_eq!(limits(), Some(AppLimits::for_environment(EnvTarget::Production)));
+    assert!(running(&runtime), "raised in place, not restarted");
+    // Production moves elsewhere: lowering what a running process may use could stop it, so it keeps its limits.
+    routes(&["preview"]);
+    let _ = agent.run_once();
+    assert_eq!(limits(), Some(AppLimits::for_environment(EnvTarget::Production)));
+}

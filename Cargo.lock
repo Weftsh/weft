@@ -4464,6 +4464,7 @@ dependencies = [
 name = "weft-adapter-process"
 version = "0.0.0"
 dependencies = [
+ "weft-domain",
  "weft-ports",
  "weft-testkit",
 ]

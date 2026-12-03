@@ -51,7 +51,7 @@ impl Agent {
         saved.map_err(|e| format!("built, but could not save its deploy spec: {e}"))?;
         self.apps.save_env(project, revision, env)?;
         let replicas = self.apps.replicas_of_live(self.last_routes().as_ref(), project, *production);
-        self.apps.launch(project, revision, &spec, replicas)
+        self.apps.launch(project, revision, &spec, replicas, *production)
     }
 
     /// Clones the job's commit into `workdir` and builds it there.

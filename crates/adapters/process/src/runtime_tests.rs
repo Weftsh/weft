@@ -11,8 +11,10 @@ fn spec(id: &str, command: &str, dir: &TempDir) -> ProcessSpec {
     ProcessSpec {
         id: id.to_owned(),
         command: command.to_owned(),
+        build: dir.path().to_path_buf(),
         dir: dir.path().to_path_buf(),
         env: vec![("GREETING".to_owned(), "hello".to_owned())],
+        limits: weft_domain::AppLimits::for_environment(weft_domain::EnvTarget::Preview),
     }
 }
 

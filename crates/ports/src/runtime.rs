@@ -1,11 +1,14 @@
 //! Keeping a revision's long-running processes (its `web` and `worker` services) running on this server.
 //!
 //! The runtime starts and stops processes by id and says which are running; what should run, and when,
-//! is the agent's decision. Containers (containerd) are the production runtime; a runtime over plain
-//! processes serves laptops and tests.
+//! is the agent's decision. Containers are the production runtime: each process sees its own build and the
+//! server's system files, and is held to its limits. A runtime over plain processes serves laptops and tests,
+//! and holds nothing.
 
 use std::path::PathBuf;
 use std::sync::Arc;
+
+use weft_domain::AppLimits;
 
 /// One process to run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,10 +17,15 @@ pub struct ProcessSpec {
     pub id: String,
     /// A shell command, as the repository wrote it.
     pub command: String,
-    /// Where it runs: the revision's build.
+    /// The revision's build, which the process may read and write: in a container, the one folder of the
+    /// server's it is given, at the same path.
+    pub build: PathBuf,
+    /// Where it runs: the build, or the folder in it the project's root directory names.
     pub dir: PathBuf,
     /// Its whole environment, beyond what the runtime itself needs (`PATH`, `HOME`).
     pub env: Vec<(String, String)>,
+    /// What it may use of the server, which a runtime that holds processes to limits enforces.
+    pub limits: AppLimits,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +44,8 @@ pub enum RuntimeError {
     Start { id: String, reason: String },
     #[error("could not stop `{id}`: {reason}")]
     Stop { id: String, reason: String },
+    #[error("could not change the limits of `{id}`: {reason}")]
+    Limit { id: String, reason: String },
 }
 
 pub trait Runtime {
@@ -44,6 +54,10 @@ pub trait Runtime {
 
     /// Stops the process and everything it started, and forgets it. An unknown id is not an error.
     fn stop(&self, id: &str) -> Result<(), RuntimeError>;
+
+    /// Holds a running process to new limits without restarting it: a preview promoted to production gets
+    /// production's. A runtime that holds nothing, or an id it does not run, has nothing to do.
+    fn limit(&self, id: &str, limits: AppLimits) -> Result<(), RuntimeError>;
 
     /// Every process it has started and not stopped, running or exited, sorted by id.
     fn processes(&self) -> Vec<(String, ProcessStatus)>;
@@ -70,6 +84,10 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
 
     fn stop(&self, id: &str) -> Result<(), RuntimeError> {
         (**self).stop(id)
+    }
+
+    fn limit(&self, id: &str, limits: AppLimits) -> Result<(), RuntimeError> {
+        (**self).limit(id, limits)
     }
 
     fn processes(&self) -> Vec<(String, ProcessStatus)> {

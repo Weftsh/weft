@@ -1,6 +1,6 @@
 //! A `Runtime` over plain processes, for laptops and tests: each process is `sh -c <command>` in its own
-//! process group, with a clean environment and its output in `<dir>/<id>.log`. Containers (containerd)
-//! are the production runtime; this one isolates nothing and limits nothing.
+//! process group, with a clean environment and its output in `<dir>/<id>.log`. Containers
+//! (`weft-adapter-runc`) are the production runtime; this one isolates nothing and limits nothing.
 //!
 //! Dropping the runtime stops its processes, unless it handed them over first (`hand_over`, as an agent stopping
 //! for an upgrade does): then they keep serving, and the next runtime in the same `dir` takes them over from
@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use weft_domain::AppLimits;
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError};
 
 use crate::TAIL_BYTES;
@@ -116,6 +117,11 @@ impl Runtime for ProcessRuntime {
             .spawn(spec)
             .map_err(|e| RuntimeError::Start { id: spec.id.clone(), reason: e.to_string() })?;
         processes.insert(spec.id.clone(), child);
+        Ok(())
+    }
+
+    /// Plain processes are held to nothing.
+    fn limit(&self, _id: &str, _limits: AppLimits) -> Result<(), RuntimeError> {
         Ok(())
     }
 

@@ -26,6 +26,8 @@ use weft_ports::{Clock, ProcessSpec, ProcessStatus, Runtime};
 
 #[path = "freezing.rs"]
 mod freezing;
+#[path = "limits.rs"]
+mod limits;
 #[path = "remembered.rs"]
 mod remembered;
 #[path = "replicas.rs"]
@@ -39,6 +41,7 @@ use replicas::{Published, ReplicaState, Retiring};
 use restarts::Crashes;
 
 use freezing::FrozenApps;
+use limits::Held;
 
 pub(crate) struct Apps {
     data_dir: PathBuf,
@@ -67,6 +70,8 @@ pub(crate) struct Apps {
     published: Mutex<Published>,
     /// The generation of the last upstreams written.
     generation: Mutex<u64>,
+    /// What each app's processes are held to.
+    held: Held,
 }
 
 /// Lines the agent writes into a project's logs, from any thread.
@@ -93,6 +98,7 @@ impl Apps {
             retiring: Mutex::default(),
             published: Mutex::default(),
             generation: Mutex::new(0),
+            held: Held::default(),
             clock,
             crashes: Mutex::default(),
             notes: Notes::default(),
@@ -132,15 +138,18 @@ impl Apps {
     /// all of them are stopped and the reason is the build's failure.
     /// `replicas` of its web process, each healthy before the build counts as ready: as many as the revision it
     /// replaces runs, so a rolling deploy meets the same load with the same capacity.
+    /// `production` says whose limits they are held to until the routing table says.
     pub(crate) fn launch(
         &self,
         project: &str,
         revision: &str,
         spec: &DeploySpec,
         replicas: u32,
+        production: bool,
     ) -> Result<(), String> {
         let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
         let key = Upstreams::key(project, revision);
+        self.held.launched(key.clone(), production);
         self.replica_states().insert(key, ReplicaState { count: replicas.max(1), ..ReplicaState::default() });
         let wanted = wanted_processes([(project, revision, spec)], |_, _| replicas.max(1));
         for process in &wanted {
@@ -183,6 +192,15 @@ impl Apps {
             wanted_processes(specs.iter().map(|(p, r, spec)| (*p, *r, spec)), |p, r| self.replicas_of(p, r));
         let actual = self.runtime.processes();
         let plan = plan_processes(&wanted, &actual);
+        let raised = self.held.follow(table, &keys);
+        for process in wanted.iter().filter(|w| !plan.start.contains(&w.id)) {
+            let key = Upstreams::key(&process.project, &process.revision);
+            if raised.contains(&key)
+                && let Err(e) = self.runtime.limit(&process.id, self.held.limits(&key))
+            {
+                problems.push(e.to_string());
+            }
+        }
         // Out of service the way `specs/tla/Replicas.tla` holds safe: unpublished, then stopped once drained.
         for id in &plan.stop {
             self.retire(id, &routed_keys, load.as_ref());
@@ -259,7 +277,9 @@ impl Apps {
             id: process.id.clone(),
             command: process.service.command.clone(),
             dir: root.map_or_else(|| checkout.clone(), |root| checkout.join(root.as_str())),
+            build: checkout,
             env: env.into_iter().collect(),
+            limits: self.held.limits(&Upstreams::key(&process.project, &process.revision)),
         };
         self.runtime.start(&spec).map_err(|e| e.to_string())?;
         // A started process begins a new output.
