@@ -28,6 +28,9 @@ pub struct Config {
     pub memory_mb: Option<u64>,
     /// What apps run in (`WEFT_RUNTIME`, decision 0047).
     pub runtime: RuntimeChoice,
+    /// Where the server is reached from the internet (`WEFT_PUBLIC_ADDRESS`), for a server behind NAT; `None`
+    /// tells the control plane the address its route to the control plane leaves from (decision 0050).
+    pub public_address: Option<std::net::IpAddr>,
 }
 
 /// What apps run in.
@@ -53,6 +56,8 @@ pub enum ConfigError {
     BadMemory,
     #[error("WEFT_RUNTIME is `containers` or `processes`, not `{0}`")]
     BadRuntime(String),
+    #[error("WEFT_PUBLIC_ADDRESS is an IPv4 or IPv6 address, not `{0}`")]
+    BadAddress(String),
 }
 
 impl Config {
@@ -85,6 +90,10 @@ impl Config {
                 Some("processes") => RuntimeChoice::Processes,
                 Some(other) => return Err(ConfigError::BadRuntime(other.to_owned())),
             },
+            public_address: get("WEFT_PUBLIC_ADDRESS")
+                .filter(|v| !v.is_empty())
+                .map(|text| text.trim().parse().map_err(|_| ConfigError::BadAddress(text)))
+                .transpose()?,
         })
     }
 }
@@ -146,5 +155,20 @@ mod tests {
         assert_eq!(with("containers"), Ok(RuntimeChoice::Containers));
         assert_eq!(with("processes"), Ok(RuntimeChoice::Processes));
         assert_eq!(with("docker"), Err(ConfigError::BadRuntime("docker".to_owned())));
+    }
+
+    #[test]
+    fn takes_the_public_address_it_is_given_and_refuses_a_name() {
+        let base =
+            [("WEFT_CONTROL_PLANE", "http://cp"), ("WEFT_AGENT_TOKEN", "t"), ("WEFT_SERVER_ID", "srv_1")];
+        let with = |address: &str| {
+            let mut pairs = base.to_vec();
+            pairs.push(("WEFT_PUBLIC_ADDRESS", address));
+            Config::from_env(env(&pairs))
+        };
+        assert_eq!(Config::from_env(env(&base)).map(|c| c.public_address), Ok(None));
+        assert_eq!(with("203.0.113.7").map(|c| c.public_address), Ok(Some("203.0.113.7".parse().unwrap())));
+        assert_eq!(with("2001:db8::7").map(|c| c.public_address), Ok(Some("2001:db8::7".parse().unwrap())));
+        assert_eq!(with("server.example.com"), Err(ConfigError::BadAddress("server.example.com".to_owned())));
     }
 }

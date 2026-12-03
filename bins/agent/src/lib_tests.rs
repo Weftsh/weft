@@ -35,6 +35,7 @@ fn stranded(data: &TempDir, runtime: Arc<MemoryRuntime>) -> Agent {
         router: "http://127.0.0.1:1".to_owned(),
         memory_mb: None,
         runtime: config::RuntimeChoice::Processes,
+        public_address: None,
     };
     Agent::new(
         config,

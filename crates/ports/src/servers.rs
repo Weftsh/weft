@@ -5,7 +5,8 @@ use std::future::Future;
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
+    AgentReport, Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId,
+    Timestamp,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -17,7 +18,7 @@ pub enum ServerStoreError {
 /// Servers, by id, each a team's (decision 0041).
 ///
 /// - `seen` records an agent's call for a server of `team`: a new server is added as that team's, a known
-///   one of that team gets its version, memory and last contact updated (its first contact is kept). A known
+///   one of that team gets its version, memory, address and last contact updated (its first contact is kept). A known
 ///   server of another team is left as it is, and `seen` says `false`: an agent never takes over another
 ///   team's server.
 /// - `list` returns a team's servers, sorted by id.
@@ -43,8 +44,7 @@ pub trait ServerStore: Send + Sync {
         &self,
         server: &ServerId,
         team: &TeamId,
-        agent_version: &str,
-        memory_mb: Option<u64>,
+        report: &AgentReport,
         now: Timestamp,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 

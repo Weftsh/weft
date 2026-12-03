@@ -62,6 +62,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 25 | Builds kept in the team's bucket: a deploy leaves the build in a moto bucket; the server loses its data folder and the repository is gone, and it serves the app again from the bucket, with its variables, building nothing | 2026-12-03 | Pass |
 | 26 | Apps in containers: the shop app as `nobody`, seeing only its own build, held to production's memory, CPU and processes; a preview held to less, raised in place when promoted | 2026-12-03 | Pass, after two fixes (a root folder the app could not read under the agent's umask, Node installed outside `/usr` not found) |
 | 27 | A build output with middleware: a redirect, a 401 without a member's cookie, a page given the member's name with the middleware's cookie, a rewrite to a prerendered page, an edge function, a visitor's forged header and function name overruled; the matcher Next.js writes, with a look-ahead, calling the middleware on pages and not on assets; a single-page app's `/((?!api/).*)` | 2026-12-03 | Pass (decisions 0048, 0049), after a fix to the repo (an `overrides` entry, as Next.js writes, for `/about`) |
+| 28 | Where a server is reached: srv_a says the address it reaches the control plane from, a second agent the address it is given, a name given in its place refused; both in `weft servers list`, its JSON and Postgres | 2026-12-03 | Pass (decision 0050) |
 
 ### 1. A static site
 
@@ -681,6 +682,18 @@ heard of the new production host (flow 22 times that at 0.02 s).
 
 The first run's `/about` reached the Node function: the build wrote `about.html` with no `overrides` entry, which
 the Build Output API serves only at `/about.html`. The repository now has one, as Next.js writes. Last run
+3 December 2026.
+
+### 28. Where a server is reached
+
+The agent says where it is reached as it calls in (decision 0050): `WEFT_PUBLIC_ADDRESS` when given, or else
+the address its own machine reaches the control plane from. `$W servers list` shows an `ADDRESS` column once
+any server has one: srv_a's `127.0.0.1`. A second agent, srv_b, started as `up.sh` starts srv_a but with
+`WEFT_PUBLIC_ADDRESS=2001:db8::b`, is listed with `2001:db8::b`; `$W servers list --json` carries both as
+`address`, and `psql -c "select id, address from servers"` has them as the API does. Given
+`WEFT_PUBLIC_ADDRESS=server.example.com`, the agent stops before calling in: "WEFT_PUBLIC_ADDRESS is an IPv4 or
+IPv6 address, not `server.example.com`". The migration that adds the column ran on the stack's existing Postgres.
+srv_b, stopped, goes offline and is never chosen for an app (placement takes online servers only). Last run
 3 December 2026.
 
 ## Not run here, and why

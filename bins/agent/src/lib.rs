@@ -7,6 +7,7 @@
 //! lease is gone (another server took the job over), the result is not reported, since the control plane
 //! would refuse it (`specs/tla/JobLease.tla`).
 
+mod address;
 mod app_ports;
 mod apps;
 mod archive;
@@ -87,8 +88,9 @@ impl Agent {
     ) -> Self {
         let memory_mb = config.memory_mb.or_else(client::memory_on_this_server);
         let folder = missing::folder_id(&config.data_dir);
-        let client =
-            Client::new(&config.control_plane, &config.token, config.server.as_str(), memory_mb, folder);
+        let address = config.public_address.or_else(|| address::towards(&config.control_plane));
+        let server = config.server.as_str();
+        let client = Client::new(&config.control_plane, &config.token, server, memory_mb, address, folder);
         let apps = Arc::new(Apps::new(
             config.data_dir.clone(),
             runtime,

@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, SshTarget, Standing, TeamId, Timestamp,
+    AgentReport, Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, SshTarget, Standing,
+    TeamId, Timestamp,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
@@ -20,7 +21,7 @@ macro_rules! connection_columns {
 }
 
 /// A server as `list` reads it: id, team, agent version, first and last call, memory, standing, labels.
-type ServerRow = (String, String, String, i64, i64, Option<i64>, String, Option<String>);
+type ServerRow = (String, String, String, i64, i64, Option<i64>, String, Option<String>, Option<String>);
 
 type ConnectionRow = (String, String, String, String, i32, String, Vec<u8>, Option<String>, i64);
 
@@ -46,21 +47,22 @@ impl ServerStore for PgStores {
         &self,
         server: &ServerId,
         team: &TeamId,
-        agent_version: &str,
-        memory_mb: Option<u64>,
+        report: &AgentReport,
         now: Timestamp,
     ) -> Result<bool, ServerStoreError> {
         let done = sqlx::query(
-            "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb) \
-             VALUES ($1, $2, $3, $4, $4, $5) \
+            "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb, address) \
+             VALUES ($1, $2, $3, $4, $4, $5, $6) \
              ON CONFLICT (id) DO UPDATE SET agent_version = EXCLUDED.agent_version, \
-             last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb WHERE servers.team = EXCLUDED.team",
+             last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb, address = EXCLUDED.address \
+             WHERE servers.team = EXCLUDED.team",
         )
         .bind(server.as_str())
         .bind(team.as_str())
-        .bind(agent_version)
+        .bind(&report.agent_version)
         .bind(millis(now))
-        .bind(memory_mb.map(megabytes))
+        .bind(report.memory_mb.map(megabytes))
+        .bind(report.address.map(|a| a.to_string()))
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -69,15 +71,15 @@ impl ServerStore for PgStores {
 
     async fn list(&self, team: &TeamId) -> Result<Vec<ServerRecord>, ServerStoreError> {
         let rows: Vec<ServerRow> = sqlx::query_as(
-            "SELECT id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels FROM servers \
-             WHERE team = $1 ORDER BY id",
+            "SELECT id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address \
+             FROM servers WHERE team = $1 ORDER BY id",
         )
         .bind(team.as_str())
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
         rows.into_iter()
-            .map(|(id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels)| {
+            .map(|(id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address)| {
                 let labels = match labels {
                     None => ServerLabel::every(),
                     Some(text) => ServerLabel::parse_set(&text)
@@ -92,6 +94,7 @@ impl ServerStore for PgStores {
                     first_seen: timestamp(first_seen),
                     last_seen: timestamp(last_seen),
                     memory_mb: memory_mb.and_then(|mb| u64::try_from(mb).ok()),
+                    address: address.and_then(|a| a.parse().ok()),
                     standing,
                     labels,
                 })

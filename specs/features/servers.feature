@@ -13,6 +13,11 @@ Feature: Servers
     And it prints "srv_1"
     And it prints "online"
 
+  Scenario: A connected server shows where it is reached, which is where its apps' names will point
+    When I run `weft servers list`
+    Then it prints "ADDRESS"
+    And it prints "127.0.0.1"
+
   Scenario: A server whose agent stops calling shows as offline
     When two minutes pass
     And I run `weft servers list`

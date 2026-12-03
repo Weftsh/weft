@@ -5,7 +5,8 @@ use weft_adapter_fakes::{
     SequentialIds, TestSealer,
 };
 use weft_domain::{
-    CloudKind, JobId, JobKind, Lease, Project, ProjectSlug, RepoRef, RevisionId, ServerId, Standing, TeamId,
+    AgentReport, CloudKind, JobId, JobKind, Lease, Project, ProjectSlug, RepoRef, RevisionId, ServerId,
+    Standing, TeamId,
 };
 use weft_ports::ProjectStore;
 use weft_testkit::block_on;
@@ -44,8 +45,7 @@ impl World {
         block_on(world.servers.seen(
             &id("srv_own"),
             &TeamId::first(),
-            "0.1.0",
-            Some(memory_mb),
+            &AgentReport::new("0.1.0", Some(memory_mb)),
             world.clock.now(),
         ))
         .unwrap();
@@ -145,9 +145,20 @@ fn holds_at_the_accounts_limit_and_says_so_once() {
     // Past the cooldown, the new server has called in, with no room either; the team's own calls on.
     world.clock.advance(Duration::from_secs(600));
     let made = block_on(world.clouds.servers(&world.team)).unwrap().remove(0);
-    block_on(world.servers.seen(&made.id, &TeamId::first(), "0.1.0", Some(512), world.clock.now())).unwrap();
-    block_on(world.servers.seen(&id("srv_own"), &TeamId::first(), "0.1.0", Some(1024), world.clock.now()))
-        .unwrap();
+    block_on(world.servers.seen(
+        &made.id,
+        &TeamId::first(),
+        &AgentReport::new("0.1.0", Some(512)),
+        world.clock.now(),
+    ))
+    .unwrap();
+    block_on(world.servers.seen(
+        &id("srv_own"),
+        &TeamId::first(),
+        &AgentReport::new("0.1.0", Some(1024)),
+        world.clock.now(),
+    ))
+    .unwrap();
     world.place("prj_2", 900);
     let held = world.tick().expect("it says it is held");
     assert_eq!((held.what.as_str(), held.done), ("held at the limit of 1 servers in hetzner", false));
@@ -222,8 +233,13 @@ impl World {
             &test_release(),
         ))
         .unwrap();
-        block_on(self.servers.seen(&server.id, &TeamId::first(), "0.1.0", Some(memory_mb), self.clock.now()))
-            .unwrap();
+        block_on(self.servers.seen(
+            &server.id,
+            &TeamId::first(),
+            &AgentReport::new("0.1.0", Some(memory_mb)),
+            self.clock.now(),
+        ))
+        .unwrap();
         server
     }
 
@@ -320,7 +336,13 @@ fn keeps_a_server_whose_agent_calls_in_however_late() {
     let (made, _) =
         block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
     world.clock.advance(weft_domain::BOOT_DEADLINE);
-    block_on(world.servers.seen(&made.id, &TeamId::first(), "0.1.0", Some(4096), world.clock.now())).unwrap();
+    block_on(world.servers.seen(
+        &made.id,
+        &TeamId::first(),
+        &AgentReport::new("0.1.0", Some(4096)),
+        world.clock.now(),
+    ))
+    .unwrap();
     let next = world.tick();
     assert!(next.as_ref().is_none_or(|e| !e.what.starts_with("gave up")), "{next:?}");
     assert_eq!(world.machines(), 1);

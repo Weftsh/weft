@@ -13,6 +13,8 @@ pub(crate) struct Client {
     server: String,
     /// What it tells the control plane its server has, for placement.
     memory_mb: Option<u64>,
+    /// Where it tells the control plane its server is reached, for DNS.
+    address: Option<std::net::IpAddr>,
     /// The id of its data folder (`missing`).
     folder: Option<String>,
     agent: ureq::Agent,
@@ -33,6 +35,7 @@ impl Client {
         token: &str,
         server: &str,
         memory_mb: Option<u64>,
+        address: Option<std::net::IpAddr>,
         folder: Option<String>,
     ) -> Self {
         // A call that outlasts the longest hold by this much is given up on, so a control plane that stopped
@@ -44,7 +47,7 @@ impl Client {
             .build()
             .into();
         let (base, token, server) = (base.to_owned(), token.to_owned(), server.to_owned());
-        Self { base, token, server, memory_mb, folder, agent }
+        Self { base, token, server, memory_mb, address, folder, agent }
     }
 
     /// Who is calling, with the memory placement weighs (decision 0024).
@@ -53,6 +56,7 @@ impl Client {
             server: self.server.clone(),
             version: Some(env!("CARGO_PKG_VERSION").to_owned()),
             memory_mb: self.memory_mb,
+            address: self.address,
             folder: self.folder.clone(),
             missing: Vec::new(),
             wait_seconds: None,

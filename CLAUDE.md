@@ -167,6 +167,10 @@ down gets paid for again.
   (which binds port 0 too) took it first, the health check took that router for the app, and requests went
   to it. Apps' ports now come from outside the kernel's ephemeral range, chosen at random
   (`bins/agent/src/app_ports.rs`). A 404 or a wrong answer that names another app points here.
+- In the cloud sandbox, downloading a third-party server and running it (MinIO, workerd) is refused by the
+  permission checker, twice each. Do not retry: use a stand-in (moto, `tools/e2e/*.mjs`) or ask the maintainer.
+- `cargo xtask check` refuses `std::net` in the domain, ports, application and contracts, even for a plain
+  address type: use `core::net::IpAddr`, which is the same type with no sockets behind it.
 
 ## Map
 

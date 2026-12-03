@@ -3,6 +3,8 @@
 use std::time::Duration;
 
 use std::collections::BTreeSet;
+// `core::net` holds addresses alone, no sockets: the domain does no I/O with it.
+use core::net::IpAddr;
 
 use crate::ids::{ServerId, TeamId};
 use crate::placement::ServerLabel;
@@ -24,10 +26,29 @@ pub struct ServerRecord {
     pub last_seen: Timestamp,
     /// The server's memory, as its agent last said; `None` from an agent that cannot tell.
     pub memory_mb: Option<u64>,
+    /// Where it is reached, as its agent last said: where DNS points its apps' names (decision 0050).
+    pub address: Option<IpAddr>,
     /// Whether apps may be placed on it (decision 0025). Its agent's calls never change this.
     pub standing: Standing,
     /// What it takes: `prod`, `preview`, `build`. Every one until the team says otherwise.
     pub labels: BTreeSet<ServerLabel>,
+}
+
+/// What an agent says of its server each time it calls.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentReport {
+    pub agent_version: String,
+    /// The server's memory; `None` from an agent that cannot tell.
+    pub memory_mb: Option<u64>,
+    /// The server's public address; `None` from an agent that cannot tell.
+    pub address: Option<IpAddr>,
+}
+
+impl AgentReport {
+    /// An agent that says its version and memory, and not where it is.
+    pub fn new(agent_version: &str, memory_mb: Option<u64>) -> Self {
+        Self { agent_version: agent_version.to_owned(), memory_mb, address: None }
+    }
 }
 
 /// Where a server stands in the pool, as the autoscaler (or a person removing it) leaves it.
@@ -82,6 +103,7 @@ mod tests {
             first_seen: Timestamp::from_millis(0),
             last_seen: Timestamp::from_millis(10_000),
             memory_mb: None,
+            address: None,
             standing: Standing::Active,
             labels: ServerLabel::every(),
         };

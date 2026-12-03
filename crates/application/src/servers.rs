@@ -1,6 +1,6 @@
 //! Which servers are connected: every agent call counts as a heartbeat.
 
-use weft_domain::{Connection, LabelError, ServerId, ServerLabel, ServerRecord, TeamId};
+use weft_domain::{AgentReport, Connection, LabelError, ServerId, ServerLabel, ServerRecord, TeamId};
 use weft_ports::{Clock, ServerStore, ServerStoreError};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -20,16 +20,15 @@ pub struct Servers<'a, S, C: ?Sized> {
 }
 
 impl<S: ServerStore, C: Clock + ?Sized> Servers<'_, S, C> {
-    /// Records that `server`'s agent, acting for `team`, called, running `agent_version`, on a server with
-    /// `memory_mb` (if it can tell). `false`: the server is another team's, and nothing was recorded.
+    /// Records that `server`'s agent, acting for `team`, called, and what it said of its server. `false`: the
+    /// server is another team's, and nothing was recorded.
     pub async fn heartbeat(
         &self,
         server: &ServerId,
         team: &TeamId,
-        agent_version: &str,
-        memory_mb: Option<u64>,
+        report: &AgentReport,
     ) -> Result<bool, ServerStoreError> {
-        self.store.seen(server, team, agent_version, memory_mb, self.clock.now()).await
+        self.store.seen(server, team, report, self.clock.now()).await
     }
 
     /// Sets what `server` takes (`prod`, `preview`, `build`, comma or space separated): placement puts
@@ -74,7 +73,12 @@ mod tests {
         let (store, clock, team) = (MemoryServers::default(), ManualClock::at(0), TeamId::first());
         let servers = Servers { store: &store, clock: &clock };
         assert!(
-            block_on(servers.heartbeat(&ServerId::parse("srv_1").unwrap(), &team, "0.1.0", None)).unwrap()
+            block_on(servers.heartbeat(
+                &ServerId::parse("srv_1").unwrap(),
+                &team,
+                &AgentReport::new("0.1.0", None)
+            ))
+            .unwrap()
         );
         assert_eq!(block_on(servers.list(&team)).unwrap()[0].1, Connection::Online);
         clock.advance(Duration::from_secs(61));
@@ -85,7 +89,12 @@ mod tests {
     fn labels_a_server_that_called_in_with_what_placement_reads() {
         let (store, clock, team) = (MemoryServers::default(), ManualClock::at(0), TeamId::first());
         let servers = Servers { store: &store, clock: &clock };
-        block_on(servers.heartbeat(&ServerId::parse("srv_1").unwrap(), &team, "0.1.0", None)).unwrap();
+        block_on(servers.heartbeat(
+            &ServerId::parse("srv_1").unwrap(),
+            &team,
+            &AgentReport::new("0.1.0", None),
+        ))
+        .unwrap();
         block_on(servers.label(&team, "srv_1", "prod build")).unwrap();
         assert_eq!(block_on(servers.list(&team)).unwrap()[0].0.labels.len(), 2);
         let unknown = block_on(servers.label(&team, "srv_1", "gpu"));
@@ -101,9 +110,9 @@ mod tests {
         let (store, clock, team) = (MemoryServers::default(), ManualClock::at(0), TeamId::first());
         let servers = Servers { store: &store, clock: &clock };
         let id = ServerId::parse("srv_1").unwrap();
-        assert!(block_on(servers.heartbeat(&id, &team, "0.1.0", Some(1024))).unwrap());
+        assert!(block_on(servers.heartbeat(&id, &team, &AgentReport::new("0.1.0", Some(1024)))).unwrap());
         let other = TeamId::parse("team_other").unwrap();
-        assert!(!block_on(servers.heartbeat(&id, &other, "6.6.6", None)).unwrap());
+        assert!(!block_on(servers.heartbeat(&id, &other, &AgentReport::new("6.6.6", None))).unwrap());
         assert!(block_on(servers.list(&other)).unwrap().is_empty());
         assert_eq!(block_on(servers.list(&team)).unwrap()[0].0.agent_version, "0.1.0");
     }

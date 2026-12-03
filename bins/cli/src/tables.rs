@@ -25,13 +25,18 @@ pub(crate) fn servers(list: &[ServerView], now: u64) -> String {
     let id_width = list.iter().map(|s| s.id.len()).max().unwrap_or(0).max(2);
     let version_width = list.iter().map(|s| s.agent_version.len()).max().unwrap_or(0).max(5);
     let status_width = list.iter().map(|s| s.status.len()).max().unwrap_or(0).max(6);
-    // The memory column appears once some agent says how much it has, the host one once some server was
-    // connected over SSH.
+    // The address column appears once some agent says where its server is, the memory one once some agent
+    // says how much it has, the host one once some server was connected over SSH.
+    let address_width = list.iter().filter_map(|s| s.address.as_ref()).map(String::len).max().unwrap_or(0);
+    let address_width = if address_width > 0 { address_width.max(7) } else { 0 };
     let memory_width = list.iter().map(|s| memory(s).len()).max().unwrap_or(0);
     let memory_width = if memory_width > 0 { memory_width.max(6) } else { 0 };
     let hosts = list.iter().any(|s| s.host.is_some());
     let mut header =
         format!("{:<id_width$}  {:<version_width$}  {:<status_width$}  LAST SEEN", "ID", "AGENT", "STATUS");
+    if address_width > 0 {
+        header = format!("{header}  {:<address_width$}", "ADDRESS");
+    }
     if memory_width > 0 {
         header = format!("{header}  {:<memory_width$}", "MEMORY");
     }
@@ -44,9 +49,13 @@ pub(crate) fn servers(list: &[ServerView], now: u64) -> String {
             _ => format!("{}h ago", ago / 3600),
         };
         let host = s.host.as_deref().unwrap_or("");
+        let address = match address_width {
+            0 => String::new(),
+            _ => format!("{:<address_width$}  ", s.address.as_deref().unwrap_or("")),
+        };
         let memory = if memory_width > 0 { format!("{:<memory_width$}  ", memory(s)) } else { String::new() };
         let row = format!(
-            "{:<id_width$}  {:<version_width$}  {:<status_width$}  {when:<9}  {memory}{host}",
+            "{:<id_width$}  {:<version_width$}  {:<status_width$}  {when:<9}  {address}{memory}{host}",
             s.id, s.agent_version, s.status
         );
         let row = row.trim_end().to_owned();

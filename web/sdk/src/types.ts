@@ -101,6 +101,8 @@ export interface Server {
   readonly first_seen: number;
   readonly last_seen: number;
   readonly memory_mb?: number;
+  /** Its public address, as its agent last said: where DNS points the names of its apps. */
+  readonly address?: string;
   readonly reserved_mb: number;
   /** Left out when there are none, as `labels` is. */
   readonly apps?: readonly string[];

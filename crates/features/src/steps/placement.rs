@@ -43,6 +43,7 @@ pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
         server: server.to_owned(),
         version: Some("0.1.0".to_owned()),
         memory_mb,
+        address: None,
         folder: None,
         missing: Vec::new(),
         wait_seconds: None,

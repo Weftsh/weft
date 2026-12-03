@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{
-    EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId,
-    Timestamp,
+    AgentReport, EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, ServerRecord,
+    Standing, TeamId, Timestamp,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
@@ -26,27 +26,28 @@ impl ServerStore for MemoryServers {
         &self,
         server: &ServerId,
         team: &TeamId,
-        agent_version: &str,
-        memory_mb: Option<u64>,
+        report: &AgentReport,
         now: Timestamp,
     ) -> Result<bool, ServerStoreError> {
         let mut servers = lock(&self.0);
         let record = servers.entry(server.clone()).or_insert_with(|| ServerRecord {
             id: server.clone(),
             team: team.clone(),
-            agent_version: agent_version.to_owned(),
+            agent_version: report.agent_version.clone(),
             first_seen: now,
             last_seen: now,
-            memory_mb,
+            memory_mb: report.memory_mb,
+            address: report.address,
             standing: Standing::Active,
             labels: ServerLabel::every(),
         });
         if &record.team != team {
             return Ok(false);
         }
-        record.agent_version = agent_version.to_owned();
+        record.agent_version.clone_from(&report.agent_version);
         record.last_seen = now;
-        record.memory_mb = memory_mb;
+        record.memory_mb = report.memory_mb;
+        record.address = report.address;
         Ok(true)
     }
 
@@ -147,6 +148,7 @@ impl ServerStore for MemoryServers {
             first_seen: now,
             last_seen: Timestamp::from_millis(0),
             memory_mb: None,
+            address: None,
             standing: Standing::Retired,
             labels: ServerLabel::every(),
         };

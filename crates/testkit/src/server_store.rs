@@ -1,8 +1,8 @@
 //! The `ServerStore` contract: `weft_testkit::server_store_contract!((store, guard))`.
 
 use weft_domain::{
-    EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, SshTarget, Standing, TeamId,
-    Timestamp,
+    AgentReport, EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, SshTarget,
+    Standing, TeamId, Timestamp,
 };
 use weft_ports::ServerStore;
 
@@ -20,7 +20,10 @@ fn team(id: &str) -> TeamId {
 }
 
 pub async fn adds_a_new_server_on_its_first_call(store: &impl ServerStore) {
-    store.seen(&server("srv_1"), &ours(), "0.1.0", Some(2048), Timestamp::from_millis(5)).await.unwrap();
+    store
+        .seen(&server("srv_1"), &ours(), &AgentReport::new("0.1.0", Some(2048)), Timestamp::from_millis(5))
+        .await
+        .unwrap();
     let all = store.list(&ours()).await.unwrap();
     assert_eq!(all.len(), 1);
     assert_eq!((all[0].first_seen.as_millis(), all[0].last_seen.as_millis()), (5, 5));
@@ -32,30 +35,67 @@ pub async fn adds_a_new_server_on_its_first_call(store: &impl ServerStore) {
 /// is told so, never sees it, and cannot label it.
 pub async fn keeps_each_server_its_teams_and_refuses_another_teams_agent(store: &impl ServerStore) {
     let at = Timestamp::from_millis;
-    assert!(store.seen(&server("srv_1"), &ours(), "0.1.0", Some(2048), at(5)).await.unwrap());
-    assert!(!store.seen(&server("srv_1"), &team("team_b"), "6.6.6", None, at(9)).await.unwrap());
+    assert!(
+        store.seen(&server("srv_1"), &ours(), &AgentReport::new("0.1.0", Some(2048)), at(5)).await.unwrap()
+    );
+    assert!(
+        !store
+            .seen(&server("srv_1"), &team("team_b"), &AgentReport::new("6.6.6", None), at(9))
+            .await
+            .unwrap()
+    );
     let record = store.list(&ours()).await.unwrap().remove(0);
     assert_eq!((record.agent_version.as_str(), record.last_seen.as_millis()), ("0.1.0", 5), "unchanged");
     assert!(store.list(&team("team_b")).await.unwrap().is_empty());
     let previews = ServerLabel::parse_set("preview").unwrap();
     assert!(!store.label(&team("team_b"), &server("srv_1"), previews).await.unwrap());
-    assert!(store.seen(&server("srv_2"), &team("team_b"), "0.1.0", None, at(6)).await.unwrap());
+    assert!(
+        store.seen(&server("srv_2"), &team("team_b"), &AgentReport::new("0.1.0", None), at(6)).await.unwrap()
+    );
     let theirs: Vec<String> =
         store.list(&team("team_b")).await.unwrap().iter().map(|r| r.id.to_string()).collect();
     assert_eq!(theirs, ["srv_2"]);
 }
 
 pub async fn keeps_the_first_contact_and_updates_the_rest(store: &impl ServerStore) {
-    store.seen(&server("srv_1"), &ours(), "0.1.0", Some(2048), Timestamp::from_millis(5)).await.unwrap();
-    store.seen(&server("srv_1"), &ours(), "0.2.0", None, Timestamp::from_millis(9)).await.unwrap();
+    store
+        .seen(&server("srv_1"), &ours(), &AgentReport::new("0.1.0", Some(2048)), Timestamp::from_millis(5))
+        .await
+        .unwrap();
+    store
+        .seen(&server("srv_1"), &ours(), &AgentReport::new("0.2.0", None), Timestamp::from_millis(9))
+        .await
+        .unwrap();
     let record = store.list(&ours()).await.unwrap().remove(0);
     assert_eq!((record.first_seen.as_millis(), record.last_seen.as_millis()), (5, 9));
     assert_eq!((record.agent_version.as_str(), record.memory_mb), ("0.2.0", None));
 }
 
+/// Where a server is reached is what its agent said last: an agent that moved says so, and one that cannot
+/// tell any more leaves none (DNS then points nothing at it, decision 0050).
+pub async fn keeps_the_address_its_agent_said_last(store: &impl ServerStore) {
+    let at = |address: Option<&str>| AgentReport {
+        address: address.map(|a| a.parse().unwrap()),
+        ..AgentReport::new("0.1.0", None)
+    };
+    store.seen(&server("srv_1"), &ours(), &at(Some("203.0.113.7")), Timestamp::from_millis(5)).await.unwrap();
+    assert_eq!(store_address(store).await.as_deref(), Some("203.0.113.7"));
+    store.seen(&server("srv_1"), &ours(), &at(Some("2001:db8::7")), Timestamp::from_millis(6)).await.unwrap();
+    assert_eq!(store_address(store).await.as_deref(), Some("2001:db8::7"));
+    store.seen(&server("srv_1"), &ours(), &at(None), Timestamp::from_millis(7)).await.unwrap();
+    assert_eq!(store_address(store).await, None);
+}
+
+async fn store_address(store: &impl ServerStore) -> Option<String> {
+    store.list(&ours()).await.unwrap().remove(0).address.map(|a| a.to_string())
+}
+
 pub async fn lists_servers_by_id(store: &impl ServerStore) {
     for id in ["srv_b", "srv_a", "srv_c"] {
-        store.seen(&server(id), &ours(), "0.1.0", None, Timestamp::from_millis(1)).await.unwrap();
+        store
+            .seen(&server(id), &ours(), &AgentReport::new("0.1.0", None), Timestamp::from_millis(1))
+            .await
+            .unwrap();
     }
     let ids: Vec<String> = store.list(&ours()).await.unwrap().iter().map(|r| r.id.to_string()).collect();
     assert_eq!(ids, ["srv_a", "srv_b", "srv_c"]);
@@ -124,7 +164,10 @@ pub async fn keeps_the_first_placement_of_an_app_and_says_which_won(store: &impl
 }
 
 async fn seen(store: &impl ServerStore, id: &str) {
-    store.seen(&server(id), &ours(), "0.1.0", Some(1024), Timestamp::from_millis(1)).await.unwrap();
+    store
+        .seen(&server(id), &ours(), &AgentReport::new("0.1.0", Some(1024)), Timestamp::from_millis(1))
+        .await
+        .unwrap();
 }
 
 /// `Autoscaler.tla`'s `Place`: an app is placed only on a server that stands active, so a placement and a
@@ -165,7 +208,12 @@ pub async fn drains_and_undrains_only_as_the_autoscaler_model_allows(store: &imp
 pub async fn keeps_one_server_active_in_each_teams_pool(store: &impl ServerStore) {
     seen(store, "srv_a").await;
     store
-        .seen(&server("srv_b"), &team("team_b"), "0.1.0", Some(1024), Timestamp::from_millis(1))
+        .seen(
+            &server("srv_b"),
+            &team("team_b"),
+            &AgentReport::new("0.1.0", Some(1024)),
+            Timestamp::from_millis(1),
+        )
         .await
         .unwrap();
     let a = server("srv_a");
@@ -203,7 +251,10 @@ pub async fn buries_only_a_server_with_no_record(store: &impl ServerStore) {
     );
     assert!(store.bury(&quiet, &ours(), Timestamp::from_millis(5_000)).await.unwrap());
     assert!(!store.bury(&quiet, &ours(), Timestamp::from_millis(6_000)).await.unwrap(), "once");
-    store.seen(&quiet, &ours(), "0.1.0", Some(2048), Timestamp::from_millis(7_000)).await.unwrap();
+    store
+        .seen(&quiet, &ours(), &AgentReport::new("0.1.0", Some(2048)), Timestamp::from_millis(7_000))
+        .await
+        .unwrap();
     let standings: Vec<(String, Standing)> =
         store.list(&ours()).await.unwrap().iter().map(|r| (r.id.to_string(), r.standing)).collect();
     assert_eq!(
@@ -239,6 +290,7 @@ macro_rules! server_store_contract {
             $crate::__contract_cases!(server_store; async $make, $run; adds_a_new_server_on_its_first_call,
                 keeps_each_server_its_teams_and_refuses_another_teams_agent,
                 keeps_the_first_contact_and_updates_the_rest,
+                keeps_the_address_its_agent_said_last,
                 lists_servers_by_id,
                 keeps_connections_until_asked_for,
                 pins_the_host_key_a_server_first_presented,
@@ -258,6 +310,7 @@ macro_rules! server_store_contract {
             $crate::__contract_cases!(server_store; sync $make; adds_a_new_server_on_its_first_call,
                 keeps_each_server_its_teams_and_refuses_another_teams_agent,
                 keeps_the_first_contact_and_updates_the_rest,
+                keeps_the_address_its_agent_said_last,
                 lists_servers_by_id,
                 keeps_connections_until_asked_for,
                 pins_the_host_key_a_server_first_presented,

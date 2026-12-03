@@ -70,7 +70,9 @@ free memory when it is first built, and is built and served only there from then
 `weft servers list` shows each server's memory, what its apps set aside, and which apps it holds. Agents
 report their server's memory; `WEFT_MEMORY_MB` on an agent offers apps less than the whole server. A server
 takes production apps, previews and builds until you say otherwise: `weft servers label srv_2 preview` keeps
-production off it.
+production off it. It also shows where each server is reached: its agent reports the address its route to the
+control plane leaves from, which on most servers is their public one, or `WEFT_PUBLIC_ADDRESS` on a server
+behind NAT. That is where DNS points the names of the apps it serves (decision 0050).
 
 To let Weft create servers in your own cloud account instead (decision 0021):
 `HCLOUD_TOKEN=... weft clouds connect hetzner --region fsn1 --max-servers 3` (or `digitalocean` with

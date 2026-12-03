@@ -104,6 +104,7 @@ async fn connect_a_server(world: &mut Weft, authority: Option<Arc<weft_adapter_f
         router: router_url,
         memory_mb: world.server_memory_mb,
         runtime: weft_agent::config::RuntimeChoice::Processes,
+        public_address: world.server_address,
     };
     // A server that starts again fetches from the repository as it is now, commits and all.
     let source = world.source.clone().unwrap_or_else(|| {

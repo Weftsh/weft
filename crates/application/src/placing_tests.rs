@@ -1,6 +1,7 @@
 use weft_adapter_fakes::{ManualClock, MemoryServers};
 use weft_domain::{
-    JobId, Lease, Placement, RepoRef, RevisionId, ServerConnection, ServerRecord, Standing, TeamId, Timestamp,
+    AgentReport, JobId, Lease, Placement, RepoRef, RevisionId, ServerConnection, ServerRecord, Standing,
+    TeamId, Timestamp,
 };
 use weft_testkit::block_on;
 
@@ -42,8 +43,10 @@ fn placing<'a, S: ServerStore>(store: &'a S, clock: &'a ManualClock) -> Placing<
 #[test]
 fn places_a_waiting_app_on_the_server_with_the_most_free_memory_and_only_there() {
     let (store, clock) = (MemoryServers::default(), ManualClock::at(0));
-    block_on(store.seen(&server("srv_small"), &team(), "0.1.0", Some(2048), clock.now())).unwrap();
-    block_on(store.seen(&server("srv_big"), &team(), "0.1.0", Some(8192), clock.now())).unwrap();
+    block_on(store.seen(&server("srv_small"), &team(), &AgentReport::new("0.1.0", Some(2048)), clock.now()))
+        .unwrap();
+    block_on(store.seen(&server("srv_big"), &team(), &AgentReport::new("0.1.0", Some(8192)), clock.now()))
+        .unwrap();
     let waiting = [build("prj_1", "main"), build("prj_1", "feature/x")];
     let small = block_on(placing(&store, &clock).apps_for(&server("srv_small"), &team(), &waiting)).unwrap();
     assert!(small.is_empty(), "the bigger server is the better place: {small:?}");
@@ -58,13 +61,15 @@ fn places_a_waiting_app_on_the_server_with_the_most_free_memory_and_only_there()
 #[test]
 fn keeps_building_an_app_where_it_was_placed_when_another_server_has_more_room() {
     let (store, clock) = (MemoryServers::default(), ManualClock::at(0));
-    block_on(store.seen(&server("srv_a"), &team(), "0.1.0", Some(1024), clock.now())).unwrap();
+    block_on(store.seen(&server("srv_a"), &team(), &AgentReport::new("0.1.0", Some(1024)), clock.now()))
+        .unwrap();
     let waiting = [build("prj_1", "main")];
     assert_eq!(
         block_on(placing(&store, &clock).apps_for(&server("srv_a"), &team(), &waiting)).unwrap().len(),
         1
     );
-    block_on(store.seen(&server("srv_b"), &team(), "0.1.0", Some(65_536), clock.now())).unwrap();
+    block_on(store.seen(&server("srv_b"), &team(), &AgentReport::new("0.1.0", Some(65_536)), clock.now()))
+        .unwrap();
     assert!(
         block_on(placing(&store, &clock).apps_for(&server("srv_b"), &team(), &waiting)).unwrap().is_empty()
     );
@@ -79,9 +84,16 @@ fn keeps_building_an_app_where_it_was_placed_when_another_server_has_more_room()
 #[test]
 fn places_an_app_on_its_own_teams_server_however_much_room_another_teams_has() {
     let (store, clock) = (MemoryServers::default(), ManualClock::at(0));
-    block_on(store.seen(&server("srv_ours"), &team(), "0.1.0", Some(1024), clock.now())).unwrap();
+    block_on(store.seen(&server("srv_ours"), &team(), &AgentReport::new("0.1.0", Some(1024)), clock.now()))
+        .unwrap();
     let other = TeamId::parse("team_other").unwrap();
-    block_on(store.seen(&server("srv_theirs"), &other, "0.1.0", Some(65_536), clock.now())).unwrap();
+    block_on(store.seen(
+        &server("srv_theirs"),
+        &other,
+        &AgentReport::new("0.1.0", Some(65_536)),
+        clock.now(),
+    ))
+    .unwrap();
     let waiting = [build("prj_1", "main")];
     let planned = block_on(placing(&store, &clock).server_for(
         &team(),
@@ -99,7 +111,8 @@ fn places_an_app_on_its_own_teams_server_however_much_room_another_teams_has() {
 #[test]
 fn leaves_an_app_alone_when_no_server_has_room_for_it() {
     let (store, clock) = (MemoryServers::default(), ManualClock::at(0));
-    block_on(store.seen(&server("srv_tiny"), &team(), "0.1.0", Some(128), clock.now())).unwrap();
+    block_on(store.seen(&server("srv_tiny"), &team(), &AgentReport::new("0.1.0", Some(128)), clock.now()))
+        .unwrap();
     let mine =
         block_on(placing(&store, &clock).apps_for(&server("srv_tiny"), &team(), &[build("prj_1", "main")]));
     assert!(mine.unwrap().is_empty());
@@ -115,11 +128,10 @@ impl ServerStore for ReadBeforeAnotherPlaced {
         &self,
         s: &ServerId,
         team: &TeamId,
-        v: &str,
-        m: Option<u64>,
+        report: &AgentReport,
         t: Timestamp,
     ) -> Result<bool, ServerStoreError> {
-        self.0.seen(s, team, v, m, t).await
+        self.0.seen(s, team, report, t).await
     }
     async fn list(&self, team: &TeamId) -> Result<Vec<ServerRecord>, ServerStoreError> {
         self.0.list(team).await

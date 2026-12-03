@@ -108,9 +108,13 @@ async fn heartbeat<S: Stores>(
         Some(_) => !state.servers.list(team).await.map_err(unavailable)?.iter().any(|r| &r.id == server),
         None => false,
     };
-    let version = hello.version.as_deref().unwrap_or("unknown");
+    let report = weft_domain::AgentReport {
+        agent_version: hello.version.clone().unwrap_or_else(|| "unknown".to_owned()),
+        memory_mb: hello.memory_mb,
+        address: hello.address,
+    };
     // A server is the team's whose agent first called for it: another team's agent naming it is turned away.
-    if !state.servers().heartbeat(server, team, version, hello.memory_mb).await.map_err(unavailable)? {
+    if !state.servers().heartbeat(server, team, &report).await.map_err(unavailable)? {
         let why = format!("{server} is another team's server: this agent cannot act for it");
         return Err(Failure::new(weft_contracts::ErrorCode::Forbidden, why));
     }

@@ -97,6 +97,7 @@ fn shows_each_server_with_how_long_ago_it_called() {
         first_seen: 0,
         last_seen,
         memory_mb: None,
+        address: None,
         reserved_mb: 0,
         apps: Vec::new(),
         labels: Vec::new(),
@@ -118,6 +119,30 @@ fn shows_each_server_with_how_long_ago_it_called() {
     assert_eq!(
         printed,
         "ID     AGENT  STATUS  LAST SEEN  MEMORY\nsrv_1  0.1.0  online  5s ago     768/3936 MB\n    shop, shop previews\nsrv_2  0.1.0  online  5s ago     0/1983 MB\n    takes preview"
+    );
+}
+
+#[test]
+fn shows_where_each_server_is_once_one_says() {
+    let server = |id: &str, address: Option<&str>| ServerView {
+        id: id.to_owned(),
+        agent_version: "0.1.0".to_owned(),
+        status: "online".to_owned(),
+        host: None,
+        first_seen: 0,
+        last_seen: 95_000,
+        memory_mb: Some(1983),
+        address: address.map(str::to_owned),
+        reserved_mb: 0,
+        apps: Vec::new(),
+        labels: Vec::new(),
+        add_key: None,
+    };
+    let printed =
+        text(&Done::Servers(vec![server("srv_1", Some("203.0.113.7")), server("srv_2", None)], 100_000));
+    assert_eq!(
+        printed,
+        "ID     AGENT  STATUS  LAST SEEN  ADDRESS      MEMORY\nsrv_1  0.1.0  online  5s ago     203.0.113.7  0/1983 MB\nsrv_2  0.1.0  online  5s ago                  0/1983 MB"
     );
 }
 

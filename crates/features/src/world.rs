@@ -90,6 +90,8 @@ pub(crate) struct Weft {
     pub(crate) ssh: Option<weft_adapter_fakes::FakeServers>,
     /// The memory the scenario's real agent reports, when the scenario gives one.
     pub(crate) server_memory_mb: Option<u64>,
+    /// The public address the connected server's agent is told it has (`WEFT_PUBLIC_ADDRESS`).
+    pub(crate) server_address: Option<std::net::IpAddr>,
     /// How long the scenario's real agent waits between claims a control plane answers at once.
     pub(crate) server_poll: Option<std::time::Duration>,
     /// The scenario's real agent running on its own, as on a server, until the scenario ends.

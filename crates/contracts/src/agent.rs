@@ -30,6 +30,10 @@ pub struct AgentHello {
     /// The server's memory, which placement weighs (decision 0024); absent from an agent that cannot tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
+    /// The server's public address, which DNS points its apps' names at (decision 0050); absent from an agent
+    /// that cannot tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<core::net::IpAddr>,
     /// The id of the agent's data folder, made when the folder was: a server that loses its folder has a new one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,

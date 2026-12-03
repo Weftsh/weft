@@ -1,5 +1,5 @@
 use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, MemoryServers, SequentialIds};
-use weft_domain::{ProjectId, ProjectSlug, RepoRef, RevisionStatus, TeamId, Timestamp};
+use weft_domain::{AgentReport, ProjectId, ProjectSlug, RepoRef, RevisionStatus, TeamId, Timestamp};
 use weft_ports::{DeploymentStore, ServerStore};
 use weft_testkit::block_on;
 
@@ -233,8 +233,13 @@ fn a_plan_says_where_a_deploy_would_go_and_queues_and_places_nothing() {
     let nowhere = block_on(world.builds().plan(&project(), "feature/x", None)).unwrap();
     assert_eq!(nowhere.environment, EnvTarget::Preview);
     assert_eq!(nowhere.server, Err(NoPlacement::NoServerWithLabel("preview".to_owned())));
-    block_on(world.servers.seen(&server("s1"), &TeamId::first(), "0.1.0", Some(2048), world.clock.now()))
-        .unwrap();
+    block_on(world.servers.seen(
+        &server("s1"),
+        &TeamId::first(),
+        &AgentReport::new("0.1.0", Some(2048)),
+        world.clock.now(),
+    ))
+    .unwrap();
     let plan = block_on(world.builds().plan(&project(), "feature/x", None)).unwrap();
     assert_eq!((plan.server, plan.replaces), (Ok(server("s1")), None));
     assert!(block_on(world.servers.placements()).unwrap().is_empty(), "a plan places nothing");
