@@ -27,6 +27,7 @@ pub mod images;
 pub mod job;
 pub mod lifecycle;
 pub mod names;
+pub mod negotiation;
 pub mod never_served;
 pub mod placement;
 pub mod preset;

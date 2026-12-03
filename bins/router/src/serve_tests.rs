@@ -8,7 +8,7 @@ use super::*;
 use crate::router;
 
 /// A data directory as the agent leaves it: routes.json, one production build and its deploy spec.
-fn data() -> TempDir {
+pub(super) fn data() -> TempDir {
     let dir = TempDir::new("router");
     let routes = json!({"routes": [
         {"host": "shop.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production"},

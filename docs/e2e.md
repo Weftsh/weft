@@ -445,7 +445,11 @@ through Postgres as fast. Cut every connection (`select pg_terminate_backend(pid
 slower. A deploy made after a rollback goes "Ready" and is not served until promoted (decision 0040).
 `node tools/bench/http.mjs` times the API and the router themselves: on the same stack `GET /v1/projects` was p50
 0.5 ms (8,600 a second at 32 at once) and a static page through the router p50 0.2 ms (12,000 a second). An idle
-agent used 0.2% of a CPU. `node web/dashboard/scripts/visit-timing.mjs` (add `slow` for 1.6 Mbps and 150 ms) times
+agent used 0.2% of a CPU. A page of the site over 1 KB (commit a long `public/index.html` and deploy it) comes back from
+`r site.weft.localhost / -H "Accept-Encoding: gzip" -D -` with `content-encoding: gzip`, `vary: Accept-Encoding`,
+an `etag` and `cache-control: public, max-age=0, must-revalidate`; the same request with `If-None-Match` set to that
+tag is a `304` of no body (decision 0044): 5,057 bytes went as 122, and the gzipped path ran as fast as the plain one.
+`node web/dashboard/scripts/visit-timing.mjs` (add `slow` for 1.6 Mbps and 150 ms) times
 the dashboard's first visit and two after it: 157 KB, 336 ms to the load event (1.2 s on the slow link), then about
 1 KB each, a `304`; with the build's compressed copies removed it was 573 KB and 714 ms (3.3 s). Last run 3
 December 2026.

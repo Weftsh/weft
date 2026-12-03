@@ -20,6 +20,7 @@
 
 pub mod config;
 mod files;
+mod gzip;
 pub mod https;
 mod images;
 pub mod lifecycle;

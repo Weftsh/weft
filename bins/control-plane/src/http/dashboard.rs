@@ -10,6 +10,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Response};
 use weft_contracts::ErrorCode;
+use weft_domain::negotiation::{file_tag, has_already, takes_encoding};
 
 use super::Failure;
 use super::pages::page;
@@ -72,8 +73,12 @@ async fn file(root: &Path, relative: &str, asked: &HeaderMap) -> Option<Response
     if COPIES.iter().any(|(extension, _)| on_disk.extension().is_some_and(|e| e == *extension)) {
         return None;
     }
+    let accepts: Vec<&str> =
+        asked.get_all(header::ACCEPT_ENCODING).iter().filter_map(|v| v.to_str().ok()).collect();
     let mut sent = None;
-    for (extension, encoding) in COPIES.iter().filter(|(_, encoding)| takes(asked, encoding)) {
+    for (extension, encoding) in
+        COPIES.iter().filter(|(_, encoding)| takes_encoding(accepts.iter().copied(), encoding))
+    {
         let copy = on_disk.with_file_name(format!("{}.{extension}", on_disk.file_name()?.to_str()?));
         if let Some(found) = metadata(&copy).await {
             sent = Some((copy, found, Some(*encoding)));
@@ -92,13 +97,12 @@ async fn file(root: &Path, relative: &str, asked: &HeaderMap) -> Option<Response
     if let Some(encoding) = encoding {
         headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static(encoding));
     }
-    let tag = tag(&found, encoding);
-    let unchanged = asked.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()).is_some_and(|names| {
-        names
-            .split(',')
-            .map(|name| name.trim().trim_start_matches("W/"))
-            .any(|name| name == tag || name == "*")
-    });
+    let written = found.modified().ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
+    let tag = file_tag(found.len(), written.map_or(0, |since| since.as_nanos()), encoding);
+    let unchanged = asked
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|names| has_already(names, &tag));
     if let Ok(value) = HeaderValue::from_str(&tag) {
         headers.insert(header::ETAG, value);
     }
@@ -111,29 +115,6 @@ async fn file(root: &Path, relative: &str, asked: &HeaderMap) -> Option<Response
 
 async fn metadata(path: &Path) -> Option<std::fs::Metadata> {
     tokio::fs::metadata(path).await.ok().filter(std::fs::Metadata::is_file)
-}
-
-/// Whether the browser's `Accept-Encoding` takes `encoding` (named, and not with `q=0`).
-fn takes(asked: &HeaderMap, encoding: &str) -> bool {
-    let items = asked.get_all(header::ACCEPT_ENCODING).iter().filter_map(|v| v.to_str().ok());
-    items.flat_map(|value| value.split(',')).any(|item| {
-        let mut parts = item.split(';').map(str::trim);
-        let named = parts.next().is_some_and(|name| name.eq_ignore_ascii_case(encoding));
-        named
-            && parts
-                .all(|part| part.strip_prefix("q=").is_none_or(|q| q.parse::<f32>().is_ok_and(|q| q > 0.0)))
-    })
-}
-
-/// A tag for the bytes a file holds now, from its size and when it was written, and for the copy it is: cheap
-/// to make (no read), and new with every release, which writes every file again.
-fn tag(found: &std::fs::Metadata, encoding: Option<&str>) -> String {
-    let written = found
-        .modified()
-        .ok()
-        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |since| since.as_nanos());
-    format!("\"{:x}-{written:x}{}\"", found.len(), encoding.map(|e| format!("-{e}")).unwrap_or_default())
 }
 
 fn headers(file: &Path, immutable: bool) -> HeaderMap {

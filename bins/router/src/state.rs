@@ -84,6 +84,8 @@ pub struct RouterState {
     pub(crate) fetcher: Option<Arc<dyn crate::remote_images::FetchImages>>,
     /// Requests in flight at each app's replicas, and how busy each app was (decision 0035).
     pub(crate) load: Arc<crate::load::Load>,
+    /// Gzipped copies of the builds' text files, made as they are first sent.
+    pub(crate) gzipped: crate::gzip::Gzipped,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -111,6 +113,7 @@ impl RouterState {
             images: Arc::new(weft_adapter_images::RasterImages),
             fetcher: None,
             load: Arc::default(),
+            gzipped: crate::gzip::Gzipped::default(),
         }
     }
 

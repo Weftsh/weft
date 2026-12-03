@@ -143,7 +143,7 @@ fn finish(response: &mut Response, headers: Vec<(String, String)>, set_cookies: 
 
 /// What answers a request once the routes have had their say.
 pub(crate) struct Target<'a> {
-    state: &'a RouterState,
+    pub(crate) state: &'a RouterState,
     route: &'a HostRoute,
     /// The request, counted as matched to the route's app until it is sent to a replica.
     matched: &'a Matched,
@@ -160,9 +160,10 @@ impl Target<'_> {
     async fn respond(&self, path: &str, query: Option<&str>, request: Request) -> Response {
         let readable = matches!(*request.method(), Method::GET | Method::HEAD);
         if let Some(found) = self.site.filter(|_| readable).and_then(|site| site.resolve(path))
-            && let Ok(bytes) = tokio::fs::read(&found).await
+            && let Some(sent) =
+                self.state.gzipped.file(&found, files::content_type(&found), request.headers()).await
         {
-            return ([(header::CONTENT_TYPE, files::content_type(&found))], bytes).into_response();
+            return sent;
         }
         if !self.app {
             return not_found(self.site).await;
@@ -305,3 +306,7 @@ mod share_tests;
 #[cfg(test)]
 #[path = "serve_output_tests.rs"]
 mod output_tests;
+
+#[cfg(test)]
+#[path = "serve_gzip_tests.rs"]
+mod gzip_tests;

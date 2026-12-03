@@ -3,7 +3,7 @@
 //! port), a redirect, or a status.
 
 use axum::extract::Request;
-use axum::http::{HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use weft_domain::{OutputOutcome, OutputRoutes};
 
@@ -32,7 +32,7 @@ pub(crate) async fn answer(
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::PERMANENT_REDIRECT);
             (status, [(header::LOCATION, location)]).into_response()
         }
-        OutputOutcome::Static(file) => file_at(target, routes, &file).await,
+        OutputOutcome::Static(file) => file_at(target, routes, &file, request.headers()).await,
         OutputOutcome::Function(_) if !target.app => {
             text(StatusCode::BAD_GATEWAY, "This build's functions are not running.")
         }
@@ -53,15 +53,13 @@ pub(crate) async fn answer(
 }
 
 /// The file at `file` under `static/`, with the content type its override gives it, if any.
-async fn file_at(target: &Target<'_>, routes: &OutputRoutes, file: &str) -> Response {
-    let found = target.site.and_then(|site| site.resolve(file));
-    let Some(bytes) = found.as_ref().and_then(|found| std::fs::read(found).ok()) else {
+async fn file_at(target: &Target<'_>, routes: &OutputRoutes, file: &str, asked: &HeaderMap) -> Response {
+    let Some(found) = target.site.and_then(|site| site.resolve(file)) else {
         return not_found(target.site).await;
     };
-    let kind = match (routes.content_type(file), &found) {
-        (Some(kind), _) => kind.to_owned(),
-        (None, Some(found)) => files::content_type(found).to_owned(),
-        (None, None) => "application/octet-stream".to_owned(),
-    };
-    ([(header::CONTENT_TYPE, kind)], bytes).into_response()
+    let kind = routes.content_type(file).unwrap_or_else(|| files::content_type(&found));
+    match target.state.gzipped.file(&found, kind, asked).await {
+        Some(sent) => sent,
+        None => not_found(target.site).await,
+    }
 }
