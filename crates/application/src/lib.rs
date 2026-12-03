@@ -29,7 +29,7 @@ mod server_upkeep;
 pub mod servers;
 pub mod storage_check;
 
-pub use accounts::{AccountError, Accounts};
+pub use accounts::{AccountError, Accounts, SessionCaller};
 pub use agent_tokens::NewAgentToken;
 pub use autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling, pool_of};
 pub use builds::{BuildError, BuildPolicy, Builds, DeployPlan};

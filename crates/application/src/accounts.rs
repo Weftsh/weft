@@ -29,6 +29,17 @@ impl From<AccountStoreError> for AccountError {
     }
 }
 
+/// Who a browser's session is on the API (decision 0042).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionCaller {
+    /// Not signed in: the session is unknown, has run out, or was signed out.
+    SignedOut,
+    /// Signed in with GitHub as someone who is on no team yet.
+    OnNoTeam(GitHubLogin),
+    /// A member, acting for this team.
+    Member(TeamId, Caller),
+}
+
 /// The ports these use cases need.
 #[derive(Debug)]
 pub struct Accounts<'a, S, T: ?Sized, C: ?Sized, I: ?Sized> {
@@ -86,12 +97,14 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
     }
 
     /// Who a browser's session acts as on the API (decision 0042): the member it names, for the team they joined
-    /// first, as `weft login`'s token does. Nobody once they are on no team, or the session is over.
-    pub async fn session_caller(&self, token: &str) -> Result<Option<(TeamId, Caller)>, AccountError> {
-        let Some(session) = self.signed_in(token).await? else { return Ok(None) };
+    /// first, as `weft login`'s token does; or why it acts for nobody (on no team, or the session is over).
+    pub async fn session_caller(&self, token: &str) -> Result<SessionCaller, AccountError> {
+        let Some(session) = self.signed_in(token).await? else { return Ok(SessionCaller::SignedOut) };
         let login = session.user.login;
-        let first = self.store.teams_of(&login).await?.into_iter().next();
-        Ok(first.map(|team| (team, Caller::Member(login))))
+        Ok(match self.store.teams_of(&login).await?.into_iter().next() {
+            Some(team) => SessionCaller::Member(team, Caller::Member(login)),
+            None => SessionCaller::OnNoTeam(login),
+        })
     }
 
     /// Signs a browser out: its session stops working at once, wherever its cookie is kept.
@@ -210,16 +223,23 @@ mod tests {
     fn a_session_acts_for_its_members_first_team_until_they_leave_it_or_sign_out() {
         let world = World::new();
         let cookie = block_on(world.accounts().sign_in(octocat())).unwrap();
-        assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(None), "on no team yet");
+        let on_no_team = SessionCaller::OnNoTeam(octocat().login);
+        assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(on_no_team), "on no team yet");
         let other = TeamId::parse("team_b").unwrap();
         block_on(world.accounts().add_member(&team(), "octocat")).unwrap();
         block_on(world.accounts().add_member(&other, "octocat")).unwrap();
         let member = Caller::Member(octocat().login);
-        assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(Some((team(), member.clone()))));
+        assert_eq!(
+            block_on(world.accounts().session_caller(&cookie)),
+            Ok(SessionCaller::Member(team(), member.clone()))
+        );
         block_on(world.accounts().remove_member(&team(), "octocat")).unwrap();
-        assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(Some((other, member))));
+        assert_eq!(
+            block_on(world.accounts().session_caller(&cookie)),
+            Ok(SessionCaller::Member(other, member))
+        );
         block_on(world.accounts().sign_out(&cookie)).unwrap();
-        assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(None));
+        assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(SessionCaller::SignedOut));
         assert_eq!(block_on(world.accounts().signed_in(&cookie)), Ok(None));
     }
 

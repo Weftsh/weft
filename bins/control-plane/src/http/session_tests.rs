@@ -124,11 +124,14 @@ async fn a_session_acts_for_nobody_once_its_person_is_on_no_team_or_has_signed_o
     let app = router(state);
     let stranger_jar = cookie(&stranger);
     let refused = send(&app, Method::GET, "/v1/projects", &[(header::COOKIE, &stranger_jar)], None).await;
-    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
-    assert!(refused.json()["message"].as_str().unwrap().contains("weft members add"));
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "signed in, so known, but a member of nothing");
+    assert!(refused.json()["message"].as_str().unwrap().contains("weft members add monalisa"));
+    let me = send(&app, Method::GET, "/v1/me", &[(header::COOKIE, &stranger_jar)], None).await;
+    assert_eq!(me.status, StatusCode::FORBIDDEN, "the dashboard tells this apart from signed out");
     let made_up =
         send(&app, Method::GET, "/v1/projects", &[(header::COOKIE, "weft_session=wbt_made_up")], None).await;
     assert_eq!(made_up.status, StatusCode::UNAUTHORIZED);
+    assert!(made_up.json()["message"].as_str().unwrap().contains("sign in with GitHub"));
 
     let jar = cookie(&session);
     let elsewhere = send(

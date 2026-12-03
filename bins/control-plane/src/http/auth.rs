@@ -5,6 +5,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use weft_application::SessionCaller;
 use weft_contracts::ErrorCode;
 use weft_domain::{Caller, TeamId};
 
@@ -64,11 +65,19 @@ async fn by_session<S: Stores>(
         .into_response());
     }
     match state.accounts().session_caller(session).await {
-        Ok(Some(found)) => Ok(found),
-        Ok(None) => Err(Failure::new(
+        Ok(SessionCaller::Member(team, caller)) => Ok((team, caller)),
+        Ok(SessionCaller::SignedOut) => Err(Failure::new(
             ErrorCode::Unauthorized,
-            "this browser is not signed in as a member of a team: sign in with GitHub again, or ask a member to \
-             add you with `weft members add <login>`",
+            "this browser is not signed in: sign in with GitHub again",
+        )
+        .into_response()),
+        // Signed in, but not a member: who they are is known, what they may do is nothing (403, not 401).
+        Ok(SessionCaller::OnNoTeam(login)) => Err(Failure::new(
+            ErrorCode::Forbidden,
+            format!(
+                "signed in with GitHub as {login}, who is not a member of a team yet: ask a member to add you \
+                 with `weft members add {login}`"
+            ),
         )
         .into_response()),
         Err(error) => Err(Failure::from(error).into_response()),
