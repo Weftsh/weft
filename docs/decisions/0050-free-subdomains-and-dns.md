@@ -62,6 +62,10 @@ control plane need to know, and how does it keep the records true?
   touched, and a name moving between servers gets its new record before the old one goes. The token needs
   Zone → DNS → Edit on those zones and nothing else. A record another control plane made or removed a moment
   before is taken as done, not as an error.
+- The control plane publishes there (the sixth) when given `WEFT_CLOUDFLARE_TOKEN` in place of
+  `WEFT_DNS_LISTEN` (one or the other, never both: names live in one place). Passes that call a provider's API
+  are at least two seconds apart, so a burst of changes stays well inside Cloudflare's 1,200 calls in five
+  minutes; the control plane's own name server needs no such gap.
 - Route 53 follows, in its own commit.
 
 ## What this leaves for later

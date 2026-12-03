@@ -79,7 +79,10 @@ as a deploy goes live, and stop resolving once nothing runs there. Point the dom
 control planes, named by `WEFT_DNS_NAMESERVERS` (comma-separated; the host of `WEFT_PUBLIC_URL` by default,
 and never a name inside the domains themselves). Only public addresses are published, unless
 `WEFT_DNS_PRIVATE_ADDRESSES=1` on a network of your own. It answers for nothing else and looks nothing up for
-anyone. `node tools/e2e/resolve.mjs shop.weft.localhost` asks it as a resolver would.
+anyone. `node tools/e2e/resolve.mjs shop.weft.localhost` asks it as a resolver would. If your domains are
+Cloudflare zones, set `WEFT_CLOUDFLARE_TOKEN` instead (an API token with Zone → DNS → Edit on them, and nothing
+more): the same names go into those zones as DNS-only records whose comment says Weft keeps them, and Weft
+never touches a record without that comment.
 
 To let Weft create servers in your own cloud account instead (decision 0021):
 `HCLOUD_TOKEN=... weft clouds connect hetzner --region fsn1 --max-servers 3` (or `digitalocean` with

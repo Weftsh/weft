@@ -1,5 +1,6 @@
 //! `weft-control-plane`: serve the API until interrupted.
 
+use weft_adapter_cloudflare::Cloudflare;
 use weft_adapter_crypto::{Ed25519Signer, HmacSha256, XChaChaSealer};
 use weft_adapter_fakes::{
     MemoryAccounts, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs,
@@ -11,6 +12,7 @@ use weft_adapter_postgres::PgStores;
 use weft_adapter_system::{RandomIds, SystemClock};
 use weft_adapter_vercel::VercelApi;
 use weft_control_plane::changes::Changes;
+use weft_control_plane::names::{self, Publisher, Settings};
 use weft_control_plane::{AppState, Config, InMemory, Postgres, Stores, router};
 
 /// What servers' keys are signed for, so their key is derived apart from every other (decision 0041).
@@ -164,7 +166,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
     }
     tokio::spawn(weft_control_plane::autoscaler::run(state.clone()));
     // Answers until the control plane stops.
-    let _names = answer_names(&state, config).await?;
+    let _names = publish_names(&state, config).await?;
     let changes = state.changes.clone();
     let stopping = async move {
         shutdown().await;
@@ -174,41 +176,53 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
     Ok(())
 }
 
-/// Weft's own name server for its domains, and the loop that keeps its zone, when `WEFT_DNS_LISTEN` is set
-/// (decision 0050).
-async fn answer_names<S: Stores>(
+/// Weft's names in DNS, where the operator says (decision 0050): answered by the control plane itself
+/// (`WEFT_DNS_LISTEN`) or published in their Cloudflare zones (`WEFT_CLOUDFLARE_TOKEN`), with the loop that
+/// keeps them where apps run. What answers, when the control plane does, is kept until it stops.
+async fn publish_names<S: Stores>(
     state: &AppState<S>,
     config: &Config,
 ) -> anyhow::Result<Option<weft_adapter_nameserver::Serving>> {
     let settings =
-        weft_control_plane::names::Settings::from_env(|key| std::env::var(key).ok(), &config.public_url)
-            .map_err(anyhow::Error::msg)?;
+        Settings::from_env(|key| std::env::var(key).ok(), &config.public_url).map_err(anyhow::Error::msg)?;
     let domains = [config.platform_domain.as_str(), config.previews_domain.as_str()];
     let Some(settings) = settings else {
         eprintln!(
-            "app names are not published: set WEFT_DNS_LISTEN to answer for {} and {} here",
+            "app names are not published: set WEFT_DNS_LISTEN to answer for {} and {} here, or WEFT_CLOUDFLARE_TOKEN \
+             to publish them in their Cloudflare zones",
             domains[0], domains[1]
         );
         return Ok(None);
     };
-    let nameservers: Vec<&str> = settings.nameservers.iter().map(String::as_str).collect();
-    let authority =
-        Authority::new(&domains, &nameservers).map_err(|e| anyhow::anyhow!("WEFT_DNS_NAMESERVERS: {e}"))?;
-    let server = NameServer::new(authority);
-    let serving = server
-        .serve(settings.listen)
-        .await
-        .map_err(|e| anyhow::anyhow!("WEFT_DNS_LISTEN {}: {e}", settings.listen))?;
-    eprintln!(
-        "app names under {} and {} are answered at {} over UDP and TCP; name servers: {}{}",
-        domains[0],
-        domains[1],
-        serving.address,
-        settings.nameservers.join(", "),
-        if settings.private { "; private addresses are published too" } else { "" }
-    );
-    tokio::spawn(weft_control_plane::names::run(state.clone(), server, settings.private));
-    Ok(Some(serving))
+    let (settle, private) = (settings.settle(), settings.private);
+    let also = if private { "; private addresses are published too" } else { "" };
+    match settings.publisher {
+        Publisher::Answer { listen, nameservers } => {
+            let named: Vec<&str> = nameservers.iter().map(String::as_str).collect();
+            let authority =
+                Authority::new(&domains, &named).map_err(|e| anyhow::anyhow!("WEFT_DNS_NAMESERVERS: {e}"))?;
+            let server = NameServer::new(authority);
+            let serving =
+                server.serve(listen).await.map_err(|e| anyhow::anyhow!("WEFT_DNS_LISTEN {listen}: {e}"))?;
+            eprintln!(
+                "app names under {} and {} are answered at {} over UDP and TCP; name servers: {}{also}",
+                domains[0],
+                domains[1],
+                serving.address,
+                nameservers.join(", ")
+            );
+            tokio::spawn(names::run(state.clone(), server, private, settle));
+            Ok(Some(serving))
+        }
+        Publisher::Cloudflare { token, api } => {
+            eprintln!(
+                "app names under {} and {} are published in their Cloudflare zones{also}",
+                domains[0], domains[1]
+            );
+            tokio::spawn(names::run(state.clone(), Cloudflare::at(&api, &token, &domains), private, settle));
+            Ok(None)
+        }
+    }
 }
 
 async fn shutdown() {

@@ -63,7 +63,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 26 | Apps in containers: the shop app as `nobody`, seeing only its own build, held to production's memory, CPU and processes; a preview held to less, raised in place when promoted | 2026-12-03 | Pass, after two fixes (a root folder the app could not read under the agent's umask, Node installed outside `/usr` not found) |
 | 27 | A build output with middleware: a redirect, a 401 without a member's cookie, a page given the member's name with the middleware's cookie, a rewrite to a prerendered page, an edge function, a visitor's forged header and function name overruled; the matcher Next.js writes, with a look-ahead, calling the middleware on pages and not on assets; a single-page app's `/((?!api/).*)` | 2026-12-03 | Pass (decisions 0048, 0049), after a fix to the repo (an `overrides` entry, as Next.js writes, for `/about`) |
 | 28 | Where a server is reached: srv_a says the address it reaches the control plane from, a second agent the address it is given, a name given in its place refused; both in `weft servers list`, its JSON and Postgres | 2026-12-03 | Pass (decision 0050) |
-| 29 | App names in DNS: the control plane answers for its domains on :5353; every app's production and preview names resolve to srv_a, a new branch's 42 ms after its deploy is ready; a name nothing runs at is NXDOMAIN, example.com REFUSED; NS and SOA at each domain; bad settings stop it at start | 2026-12-03 | Pass (decision 0050) |
+| 29 | App names in DNS: the control plane answers for its domains on :5353; every app's production and preview names resolve to srv_a, a new branch's 42 ms after its deploy is ready; a name nothing runs at is NXDOMAIN, example.com REFUSED; NS and SOA at each domain; bad settings stop it at start. Through a Cloudflare stand-in: every name a DNS-only record with Weft's comment, the owner's record untouched, a stale one removed, a refused token explained | 2026-12-03 | Pass (decision 0050) |
 
 ### 1. A static site
 
@@ -712,6 +712,20 @@ deployed (`$W deploy shop --branch dns-check`) resolved 42 ms after `$W deployme
 loop is woken by the build's report, not its 30-second timer. The control plane will not start with
 `WEFT_DNS_NAMESERVERS=ns1.weft.localhost` (a name inside its own domain), `WEFT_DNS_LISTEN=5399` (no address) or
 a port already taken, and says which. Last run 3 December 2026.
+
+Through Cloudflare: `WEFT_E2E_DNS=cloudflare tools/e2e/up.sh` starts a stand-in for Cloudflare's API
+(`tools/e2e/cloudflare.mjs`, with the zone `weft.localhost` and an owner's `www` record in it) and gives the
+control plane `WEFT_CLOUDFLARE_TOKEN` in place of `WEFT_DNS_LISTEN`; its log says "app names under weft.localhost
+and preview.weft.localhost are published in their Cloudflare zones". `curl :4704/__records` then lists every
+app's production and preview name as an A record at 127.0.0.1, TTL 60, not proxied, with Weft's comment, and the
+owner's `www` record as it was. A branch deployed (`$W deploy shop --branch cf-check`) had its record 972 ms after
+it was ready (passes that call an API are two seconds apart at least); a record with Weft's comment planted at
+`gone.weft.localhost` was removed by the next 30-second pass ("names: gone.weft.localhost removed"). A control
+plane with a token the stand-in refuses logs "Cloudflare refused the token: Authentication error (10000). It needs
+Zone → DNS → Edit on the zones that hold Weft's domains"; one whose platform domain no zone holds says "Cloudflare
+has no zone holding apps.example.net that this token can see"; neither log holds the token. It will not start
+with both `WEFT_DNS_LISTEN` and `WEFT_CLOUDFLARE_TOKEN`, or with `WEFT_CLOUDFLARE_API_URL=api.cloudflare.com`.
+Last run 3 December 2026.
 
 ## Not run here, and why
 

@@ -30,7 +30,8 @@ async fn the_control_plane_answers_dns(world: &mut Weft) {
         Authority::new(&[&state.domains.platform, &state.domains.previews], &["ns1.example.net"]).unwrap();
     let server = NameServer::new(authority);
     let serving = server.serve(([127, 0, 0, 1], 0).into()).await.unwrap();
-    let publishing = tokio::spawn(weft_control_plane::names::run(state, server.clone(), false));
+    let publishing =
+        tokio::spawn(weft_control_plane::names::run(state, server.clone(), false, std::time::Duration::ZERO));
     world.dns = Some(Answering { server, serving, publishing });
 }
 

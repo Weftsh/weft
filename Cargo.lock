@@ -4692,6 +4692,7 @@ dependencies = [
  "tokio",
  "tower",
  "weft-adapter-cloud",
+ "weft-adapter-cloudflare",
  "weft-adapter-crypto",
  "weft-adapter-fakes",
  "weft-adapter-github",

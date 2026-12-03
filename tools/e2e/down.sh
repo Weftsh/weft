@@ -12,6 +12,7 @@ pkill -f "$BIN/weft-" 2>/dev/null
 pkill -f "$ROOT/tools/e2e/github.mjs" 2>/dev/null
 pkill -f "$ROOT/tools/e2e/cloud.mjs" 2>/dev/null
 pkill -f "$ROOT/tools/e2e/vercel.mjs" 2>/dev/null
+pkill -f "$ROOT/tools/e2e/cloudflare.mjs" 2>/dev/null
 # Apps in containers (decision 0047): deleted with their cgroups.
 for state in "$E"/data-*/containers/state; do
   [ -d "$state" ] || continue

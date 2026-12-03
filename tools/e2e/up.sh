@@ -1,6 +1,7 @@
 #!/bin/bash
-# The whole stack on one machine, as real processes: Postgres, GitHub, Hetzner and Vercel stand-ins, control plane,
-# agent (srv_a), router; and the dashboard when it has been built (pnpm --dir web/dashboard build).
+# The whole stack on one machine, as real processes: Postgres, GitHub, Hetzner and Vercel stand-ins (and Cloudflare's
+# when asked for), control plane, agent (srv_a), router; and the dashboard when it has been built
+# (pnpm --dir web/dashboard build).
 # Tokens are made here and kept in files only this user can read; nothing secret goes on a command line.
 set -u
 E=${WEFT_E2E:-/tmp/weft-e2e}; mkdir -p $E
@@ -9,7 +10,8 @@ BIN=$ROOT/target/${WEFT_E2E_PROFILE:-debug}
 PG=/tmp/weft-e2e-pg
 cd $E
 pkill -f "$BIN/weft-" 2>/dev/null; pkill -f "$ROOT/tools/e2e/github.mjs" 2>/dev/null
-pkill -f "$ROOT/tools/e2e/cloud.mjs" 2>/dev/null; pkill -f "$ROOT/tools/e2e/vercel.mjs" 2>/dev/null; sleep 0.5
+pkill -f "$ROOT/tools/e2e/cloud.mjs" 2>/dev/null; pkill -f "$ROOT/tools/e2e/vercel.mjs" 2>/dev/null
+pkill -f "$ROOT/tools/e2e/cloudflare.mjs" 2>/dev/null; sleep 0.5
 umask 077
 [ -f token ] || openssl rand -hex 32 > token
 [ -f agent-token ] || openssl rand -hex 32 > agent-token
@@ -24,7 +26,7 @@ fi
 export WEFT_TOKEN=$(cat token) WEFT_AGENT_TOKEN=$(cat agent-token) WEFT_SECRET_KEY=$(cat secret-key) \
   WEFT_GITHUB_WEBHOOK_SECRET=$(cat webhook-secret)
 export WEFT_DATABASE_URL=postgres://weft@127.0.0.1:55432/postgres WEFT_LISTEN=127.0.0.1:4700 \
-  WEFT_FREEZE_PREVIEWS_AFTER=${FREEZE_MINUTES:-15} WEFT_DNS_LISTEN=127.0.0.1:5353 WEFT_DNS_PRIVATE_ADDRESSES=1
+  WEFT_FREEZE_PREVIEWS_AFTER=${FREEZE_MINUTES:-15} WEFT_DNS_PRIVATE_ADDRESSES=1
 # Signing in with GitHub goes to the stand-in (tools/e2e/github.mjs), which takes any login typed in. It plays
 # Weft's GitHub App too (tools/e2e/github-app.mjs), with a key made here, and serves the repositories in $E/git over
 # HTTP, as GitHub does: one the App was installed on is private, read only with the App's token. octocat is an
@@ -41,6 +43,15 @@ export WEFT_HETZNER_API_URL=http://127.0.0.1:4702
 # Imports from Vercel read its stand-in (tools/e2e/vercel.mjs), which any token but one starting `bad` may read.
 nohup node $ROOT/tools/e2e/vercel.mjs 4703 > vercel.log 2>&1 &
 export WEFT_VERCEL_API_URL=http://127.0.0.1:4703
+# App names in DNS (decision 0050): the control plane answers for them on :5353, or, with WEFT_E2E_DNS=cloudflare,
+# publishes them in the Cloudflare stand-in (tools/e2e/cloudflare.mjs), whose records GET :4704/__records lists.
+if [ "${WEFT_E2E_DNS:-answer}" = cloudflare ]; then
+  nohup node $ROOT/tools/e2e/cloudflare.mjs 4704 > cloudflare.log 2>&1 &
+  for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4704/__records && break; sleep 0.2; done
+  export WEFT_CLOUDFLARE_TOKEN=stand-in WEFT_CLOUDFLARE_API_URL=http://127.0.0.1:4704/client/v4
+else
+  export WEFT_DNS_LISTEN=127.0.0.1:5353
+fi
 [ -d $ROOT/web/dashboard/out ] && export WEFT_DASHBOARD_DIR=$ROOT/web/dashboard/out
 nohup $BIN/weft-control-plane > cp.log 2>&1 &
 for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz && break; sleep 0.2; done
@@ -53,4 +64,5 @@ mkdir -p data-a
   exec nohup $BIN/weft-agent) >> agent-a.log 2>&1 &
 WEFT_DATA_DIR=$E/data-a WEFT_ROUTER_LISTEN=127.0.0.1:8080 nohup $BIN/weft-router > router-a.log 2>&1 &
 sleep 1
-echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080, GitHub :4701, Hetzner :4702, Vercel :4703"
+DNS="DNS :5353"; [ "${WEFT_E2E_DNS:-answer}" = cloudflare ] && DNS="Cloudflare :4704"
+echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080, GitHub :4701, Hetzner :4702, Vercel :4703, $DNS"
