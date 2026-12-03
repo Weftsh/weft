@@ -16,6 +16,20 @@ Feature: The dashboard: signing in and projects
     Then I see the project "shop"
     And I see "octocat"
 
+  Scenario: Each project says at a glance whether it is up, and what is under way since
+    Given octocat is a member of the team
+    And the team has a project "up-live" from "acme/up-live"
+    And "up-live" has two ready deployments of "main"
+    And "up-live" is building "feature/login"
+    And the team has a project "up-new" from "acme/up-new"
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then the project "up-live" says "Live"
+    And the project "up-live" says "Building feature/login"
+    And the project "up-new" says "Not deployed yet"
+    When a server builds every waiting deployment
+    Then the project "up-live" no longer says "Building feature/login"
+
   Scenario: Someone on no team is told how to join one
     When I open the dashboard
     And I sign in with GitHub as "monalisa"

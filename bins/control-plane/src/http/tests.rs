@@ -223,6 +223,43 @@ async fn lists_deployments_and_marks_the_one_production_serves() {
 }
 
 #[tokio::test]
+async fn lists_projects_with_what_production_serves_and_the_build_after_it() {
+    let (app, ids) = project_with_builds(&[("main", true), ("main", false)]).await;
+    let (_, list) = authed(&app, Method::GET, "/v1/projects", None).await;
+    assert_eq!(list[0]["production"]["id"], ids[0].as_str());
+    assert_eq!(list[0]["production"]["url"], "https://shop.weft.test");
+    assert_eq!(
+        (list[0]["newest"]["id"].as_str(), list[0]["newest"]["status"].as_str()),
+        (Some(ids[1].as_str()), Some("failed"))
+    );
+    let (_, one) = authed(&app, Method::GET, "/v1/projects/shop", None).await;
+    assert_eq!(one["production"], list[0]["production"]);
+    assert_eq!(one["newest"], list[0]["newest"]);
+}
+
+#[tokio::test]
+async fn says_nothing_of_a_newest_build_when_production_serves_it() {
+    let (app, _) = project_with_builds(&[("main", true)]).await;
+    let (_, list) = authed(&app, Method::GET, "/v1/projects", None).await;
+    assert!(list[0]["production"].is_object());
+    assert!(list[0].get("newest").is_none(), "{list}");
+    let (app, _) = project_with_builds(&[]).await;
+    let (_, list) = authed(&app, Method::GET, "/v1/projects", None).await;
+    assert!(list[0].get("production").is_none() && list[0].get("newest").is_none(), "{list}");
+}
+
+#[tokio::test]
+async fn says_why_a_build_waits_when_no_server_can_take_it() {
+    let (app, _) = project_with_builds(&[]).await;
+    authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    let (_, list) = authed(&app, Method::GET, "/v1/projects/shop/deployments", None).await;
+    let why = list[0]["waits"].as_str().unwrap_or_default();
+    assert!(why.starts_with("no server has the label `prod`"), "{list}");
+    let (_, projects) = authed(&app, Method::GET, "/v1/projects", None).await;
+    assert_eq!(projects[0]["newest"]["waits"], list[0]["waits"]);
+}
+
+#[tokio::test]
 async fn promotes_and_rolls_back_without_rebuilding() {
     let (app, ids) = project_with_builds(&[("main", true), ("main", true)]).await;
     let (status, live) = authed(&app, Method::POST, "/v1/projects/shop/rollback", None).await;

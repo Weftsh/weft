@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use weft_contracts::{DeployPlan, DeploymentView, StartDeploy, url_of};
-use weft_domain::{EnvTarget, Project, RevisionId};
+use weft_domain::{EnvTarget, Project, Revision, RevisionId, RevisionStatus};
 
 use super::Team;
 use super::failure::Failure;
@@ -103,16 +103,29 @@ async fn live<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Json<
 
 async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<DeploymentView>, Failure> {
     let list = state.deployments().list(&project.id).await?;
-    Ok(list
-        .revisions
-        .iter()
-        .map(|r| {
-            let production = list.production.as_ref() == Some(&r.id);
-            let mut view = DeploymentView::of(project, r, production, &state.domains);
-            view.rolled_back = production && list.rolled_back;
-            view
-        })
-        .collect())
+    let mut views = Vec::with_capacity(list.revisions.len());
+    for r in &list.revisions {
+        let production = list.production.as_ref() == Some(&r.id);
+        let mut view = DeploymentView::of(project, r, production, &state.domains);
+        view.rolled_back = production && list.rolled_back;
+        view.waits = waits(state, project, r).await?;
+        views.push(view);
+    }
+    Ok(views)
+}
+
+/// Why `revision` has not started building, when it is waiting and no server can take it now: what placement
+/// says, as a dry run of a deploy would (`deployments.create` with `dry_run`).
+pub(super) async fn waits<S: Stores>(
+    state: &AppState<S>,
+    project: &Project,
+    revision: &Revision,
+) -> Result<Option<String>, Failure> {
+    if revision.status != RevisionStatus::Building {
+        return Ok(None);
+    }
+    let plan = state.builds().plan(project, &revision.branch, None).await?;
+    Ok(plan.server.err().map(|why| why.to_string()))
 }
 
 fn unknown(id: &str) -> Failure {

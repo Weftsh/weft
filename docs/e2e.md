@@ -47,7 +47,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 15 | Replicas: a spike adds them on the same server, light traffic spreads over them, a deploy under load drops nothing, calm removes them one a minute | 2026-12-02 | Pass, after a fix (decision 0035) |
 | 16 | A server's own key: the agent it installs builds and serves as that server, and no other; a changed key is refused; keys outlive a restart | 2026-12-02 | Pass (decision 0041) |
 | 17 | Two teams on one control plane: each sees and changes only its own projects, tokens, members, servers, cloud accounts and activity log, and its apps go only to its own servers; a name one has is taken for the other; a push deploys both teams' projects of its repository | 2026-12-02 | Pass (decision 0041) |
-| 18 | The dashboard: sign in with GitHub, see and make projects (the CLI sees them too), a taken name refused in words; a project's page: deploy, watch the real agent build it, roll back, promote, a branch that does not exist fails in words; sign out; someone on no team told how to join; variables: set one for production only from the browser, the app gets it on the next deploy, the page and the CLI never show its value, removed after typing its name; domains: one added from the browser is served by the router, and refused once removed; logs: a request's line arrives while the page is open, Pause holds it back, Resume catches up; a browser's agent (WebMCP) sets a variable in one call without seeing its value, and is told to ask a person when it tries to remove one | 2026-12-03 | Pass, after six fixes (an icon, fields misaligned, times read as seconds, "set now", backticks shown as written, a button 2 px off its input) |
+| 18 | The dashboard: sign in with GitHub, see and make projects (the CLI sees them too), each row saying whether its app is live, building or failed, a taken name refused in words; a project's page: deploy, watch the real agent build it, roll back, promote, a branch that does not exist fails in words; sign out; someone on no team told how to join; variables: set one for production only from the browser, the app gets it on the next deploy, the page and the CLI never show its value, removed after typing its name; domains: one added from the browser is served by the router, and refused once removed; logs: a request's line arrives while the page is open, Pause holds it back, Resume catches up; a browser's agent (WebMCP) sets a variable in one call without seeing its value, and is told to ask a person when it tries to remove one | 2026-12-03 | Pass, after six fixes (an icon, fields misaligned, times read as seconds, "set now", backticks shown as written, a button 2 px off its input) |
 | 19 | A cloud account, through a Hetzner stand-in: a refused token, connect, dry-run, servers made up to the limit and no further, disconnecting refused while they run, destroyed, disconnected | 2026-12-03 | Pass |
 | 20 | Importing from Vercel, through a Vercel stand-in: a refused token, a project that is not there, one linked to no repository, then a project made with its repository, variables and custom domain, each thing left behind named; deployed, the app reads the imported variable on its URL and on the domain | 2026-12-03 | Pass |
 | 21 | Open sign-up: someone new signs in on a control plane open to sign-up, gets a team of their own, makes a project, connects a server of their own, and deploys to a live URL served by that server alone; the first team and theirs never see each other's projects, servers or activity; two tabs signing in at once make one team | 2026-12-03 | Pass |
@@ -237,6 +237,21 @@ in again, and the old cookie is 401 on `/v1/projects`. Sign in as `monalisa` (on
 members add monalisa`". The only failed responses the page saw were `/v1/me`'s 401 while signed out and the
 409; the first run found a 404 for an icon the page asks for, now `app/icon.svg`. Look at it at desktop and
 phone widths, light and dark.
+
+Each row of the projects page says whether the app is up. With `blog` deployed, `docs` deployed from a branch
+that does not exist (`$W deploy docs --branch nope`), `site` live with a failed `nope` after it, and the agent
+stopped (`pkill -f target/release/weft-agent`) while `api` makes its first deploy and `shop` builds
+`feature-chat`: api "Building · main, its first deploy" (an amber dot that pulses), blog "Live · main@e501db0 ·
+13 seconds ago" with its address, docs "Failed · nope", shop "Live" with a "Building feature-chat" chip, site
+"Live" with "nope failed", web "Not deployed yet · acme/site" and no address (an address that serves nothing earns
+no place). `$W projects list --json` carries the same `production` and `newest`. Start the agent again
+(`tools/e2e/up.sh`): within three seconds, with nobody reloading, api turns "Live" and shop's chip goes. The first
+run found `web`, deployed with srv_a's 2,048 MB all set aside, saying "Building" with a pulsing dot for as long as
+anyone watched: nothing could take it, and nothing said so. Every waiting deployment now carries why (`waits`, what
+a dry run says): api and web read "Waiting for a server · no server labelled `prod` has 512 MB free (the most free
+is 0 MB)" with a still dot, shop's chip "feature-chat waits for a server" (previews need 256 MB), the project page
+says the same under the row, and `$W deployments list web` adds "waiting for a server: …" under it. api had been
+waiting, not building, all along. Last run 3 December 2026.
 
 Then a project's page, from a fresh stack (`tools/e2e/down.sh --wipe`, then `$W deploy site`). Open `site` from
 the list (`/project/?name=site`): its production deployment is first, "Ready", "Production", with its commit and

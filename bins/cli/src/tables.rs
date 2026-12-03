@@ -79,6 +79,9 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         {
             row.push_str(&format!("\n    {}", reason.trim()));
         }
+        if let Some(why) = &d.waits {
+            row.push_str(&format!("\n    waiting for a server: {why}"));
+        }
         for warning in &d.warnings {
             row.push_str(&format!("\n    warning: {warning}"));
         }

@@ -1,44 +1,72 @@
 "use client";
 
-// The home page: the team's projects, each a row that opens it, and "New project", which opens a form to make one
-// from a GitHub repository or to bring one over from Vercel (its code loaded only when asked for).
+// The home page: the team's projects, each a row that says whether it is up and opens it, and "New project", which
+// opens a form to make one from a GitHub repository or to bring one over from Vercel (its code loaded only when asked
+// for). The list is read again every few seconds while a build is under way, so a row moves on by itself.
 
 import type { Project } from "@weft/sdk";
-import { Button, Card, Notice, Words } from "@weft/ui";
-import { useState } from "react";
+import { Badge, Button, Card, Notice, Words } from "@weft/ui";
+import { useEffect, useState } from "react";
 
 import { projectHref } from "./links.ts";
 import { later } from "./later.tsx";
 import { NewProject } from "./new-project.tsx";
 import { Reveal } from "./reveal.tsx";
 import { Shell } from "./session.tsx";
+import { type Standing, standingOf } from "./standing.ts";
 import { useOperation, type Read } from "./use-operation.ts";
 
 const ImportVercel = later(() => import("./import-vercel.tsx").then((m) => m.ImportVercel));
 
+const DOT: Record<Standing["tone"], string> = {
+  good: "bg-good",
+  busy: "bg-busy animate-pulse motion-reduce:animate-none",
+  waits: "bg-busy",
+  bad: "bg-danger",
+  neutral: "border border-muted-foreground/60",
+};
+
+const STATE: Record<Standing["tone"], string> = {
+  good: "text-good",
+  busy: "text-busy",
+  waits: "text-busy",
+  bad: "text-danger",
+  neutral: "text-foreground",
+};
+
 function ProjectRow({ project }: { project: Project }) {
-  // The whole row opens the project (its name's link stretches over it); production's address is a link of its own.
+  // What the row is for: is the app up, and is anything under way or broken since. The whole row opens the project
+  // (its name's link stretches over it); production's address, once it serves, is a link of its own.
+  const standing = standingOf(project);
   return (
-    <li className="relative flex flex-col gap-1 px-4 py-3 hover:bg-muted/60 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-      <div className="min-w-0">
-        <a
-          href={projectHref(project.name)}
-          className="block truncate font-mono text-sm font-semibold after:absolute after:inset-0 after:content-['']"
-        >
-          {project.name}
-        </a>
-        <p className="truncate text-sm text-muted-foreground">
-          {project.repo}
-          {project.root_directory ? ` · ${project.root_directory}` : ""}
-        </p>
+    <li className="relative flex gap-3 px-4 py-3 hover:bg-muted/60">
+      <span aria-hidden="true" className={`mt-1.5 size-2.5 shrink-0 rounded-full ${DOT[standing.tone]}`} />
+      <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div className="min-w-0">
+          <a
+            href={projectHref(project.name)}
+            className="block truncate font-mono text-sm font-semibold after:absolute after:inset-0 after:content-['']"
+          >
+            {project.name}
+          </a>
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+            <span>
+              <span className={`font-medium ${STATE[standing.tone]}`}>{standing.state}</span> ·{" "}
+              <Words text={standing.detail} />
+            </span>
+            {standing.since ? <Badge tone={standing.since.tone}>{standing.since.text}</Badge> : null}
+          </p>
+        </div>
+        {project.production ? (
+          <a
+            href={project.url}
+            className="relative truncate text-sm text-accent underline-offset-4 hover:underline"
+            aria-label={`${project.name} in production: ${project.url}`}
+          >
+            {project.url.replace(/^https?:\/\//, "")} ↗
+          </a>
+        ) : null}
       </div>
-      <a
-        href={project.url}
-        className="relative truncate text-sm text-accent underline-offset-4 hover:underline"
-        aria-label={`${project.name} in production: ${project.url}`}
-      >
-        {project.url.replace(/^https?:\/\//, "")} ↗
-      </a>
     </li>
   );
 }
@@ -91,6 +119,14 @@ function NewOrImported({ onMade }: { onMade: () => void }) {
 
 function Projects() {
   const projects = useOperation("projects.list", {});
+  const { data, reload } = projects;
+  // A build waiting for a server is read again too: it starts once a server has room.
+  const building = data?.some((project) => project.newest?.status === "building") ?? false;
+  useEffect(() => {
+    if (!building) return;
+    const next = setTimeout(reload, 3000);
+    return () => clearTimeout(next);
+  }, [building, data, reload]);
   return (
     <div className="grid gap-6">
       <Reveal

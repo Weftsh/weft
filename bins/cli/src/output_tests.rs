@@ -10,6 +10,8 @@ fn project(name: &str) -> ProjectView {
         root_directory: None,
         url: format!("https://{name}.weft.test"),
         created_at: 1,
+        production: None,
+        newest: None,
     }
 }
 
@@ -47,7 +49,21 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
         rolled_back: false,
         url: format!("https://{id}.test"),
         created_at: 1,
+        waits: None,
     }
+}
+
+#[test]
+fn says_why_a_build_waits_for_a_server() {
+    let mut waiting = deployment("rev_1", "main", DeploymentStatus::Building, false);
+    waiting.waits = Some("no server labelled `prod` has 512 MB free (the most free is 0 MB)".to_owned());
+    let printed = text(&Done::Deployments(vec![waiting]));
+    assert!(
+        printed.ends_with(
+            "\n    waiting for a server: no server labelled `prod` has 512 MB free (the most free is 0 MB)"
+        ),
+        "{printed}"
+    );
 }
 
 #[test]

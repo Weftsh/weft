@@ -78,6 +78,9 @@ pub struct DeploymentView {
     /// The branch's preview URL; production's URL when `production` is true.
     pub url: String,
     pub created_at: u64,
+    /// On a build no server can take yet, why it waits: no server has the room, or takes its kind, or is online.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits: Option<String>,
 }
 
 /// The domains URLs are built on.
@@ -100,6 +103,7 @@ impl DeploymentView {
             rolled_back: false,
             url: url_of(project, &revision.branch, production, domains),
             created_at: revision.created_at.as_millis(),
+            waits: None,
         }
     }
 }

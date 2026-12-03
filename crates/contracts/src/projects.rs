@@ -33,6 +33,13 @@ pub struct ProjectView {
     pub url: String,
     /// Milliseconds since the Unix epoch.
     pub created_at: u64,
+    /// The deployment production serves, once one has been promoted (`projects.list`, `projects.get`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub production: Option<crate::DeploymentView>,
+    /// The newest deployment, of any branch, when production does not serve it: a build under way, one that
+    /// failed, or a preview.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newest: Option<crate::DeploymentView>,
 }
 
 impl ProjectView {
@@ -44,6 +51,8 @@ impl ProjectView {
             root_directory: project.root.as_ref().map(ToString::to_string),
             url: format!("https://{}", production_host(&project.name, platform_domain)),
             created_at: project.created_at.as_millis(),
+            production: None,
+            newest: None,
         }
     }
 }

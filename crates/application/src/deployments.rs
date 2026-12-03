@@ -7,7 +7,7 @@ use weft_domain::{
     AliasError, Project, ProjectId, RefError, Revision, RevisionId, RevisionStatus, StatusChangeRefused,
     check_branch, check_commit,
 };
-use weft_ports::{Clock, DeploymentStore, DeploymentStoreError, Ids};
+use weft_ports::{Clock, DeploymentStore, DeploymentStoreError, Ids, Standing};
 
 /// How many times an alias change is tried before giving up on a busy alias.
 const ATTEMPTS: usize = 3;
@@ -203,6 +203,11 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             production: alias.current().cloned(),
             rolled_back: alias.rolled_back(),
         })
+    }
+
+    /// Where each of `projects` stands: its newest revision and the one production serves, in the order asked.
+    pub async fn standing(&self, projects: &[ProjectId]) -> Result<Vec<Standing>, DeployError> {
+        Ok(self.store.standing(projects).await?)
     }
 
     pub(crate) async fn find(

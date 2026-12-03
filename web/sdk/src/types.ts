@@ -14,6 +14,10 @@ export interface Project {
   /** Production's address. */
   readonly url: string;
   readonly created_at: number;
+  /** The deployment production serves, once one has been promoted. */
+  readonly production?: Deployment;
+  /** The newest deployment when production does not serve it: a build under way, one that failed, or a preview. */
+  readonly newest?: Deployment;
 }
 
 /** `DeploymentStatus` */
