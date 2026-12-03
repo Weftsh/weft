@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 pub struct ActivityView {
     /// When, in milliseconds since the epoch.
     pub at: u64,
-    /// Who acted: `autoscaler`.
+    /// Who acted: `autoscaler`, or `weft` for what uptime checks found.
     pub by: String,
     pub what: String,
     pub why: String,

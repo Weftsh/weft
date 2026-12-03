@@ -205,6 +205,14 @@ processes used and sends each minute as it goes, and the control plane keeps a d
 `cargo run -p weft-cli -- metrics hello` (the last hour; `--minutes`, `--deployment <id>`, `--json`), the
 `get_metrics` MCP tool, or the project's Metrics tab in the dashboard, which charts the last hour, six hours or day.
 
+Each production is checked from outside once a minute, as a visitor reaches it (decision 0055): an answer under
+500 is up, and two checks in a row without one are down. Going down and coming back are each written once to the
+team's activity log (`weft activity`). `cargo run -p weft-cli -- uptime hello` (or the `get_uptime` MCP tool) says
+whether production is up and since when, the share of the last day's checks it answered, its outages of the last
+30 days and the last hour's checks. A frozen production is answered for by its router and not woken. A control
+plane that shares a machine or a private network with its servers sends every check to one address instead:
+`WEFT_UPTIME_VIA=http://127.0.0.1:8080`.
+
 A repository needs no deploy config. Weft reads `package.json` and the lockfile, picks the package manager
 (npm, pnpm, Yarn or Bun) and the framework (Next.js, Astro, SvelteKit, React Router, Nuxt, Remix, Vite, Gatsby,
 Create React App, or a Node server with a `start` script), then installs, builds and serves it with that

@@ -1,5 +1,5 @@
-//! A project's variables, custom domains, bypass tokens and metrics: `weft env`, `weft domains`, `weft bypass`
-//! and `weft metrics`.
+//! A project's variables, custom domains, bypass tokens, metrics and uptime: `weft env`, `weft domains`,
+//! `weft bypass`, `weft metrics` and `weft uptime`.
 
 use std::io::BufRead;
 use std::path::Path;
@@ -84,6 +84,12 @@ pub(crate) fn metrics(
     client
         .get(&format!("/v1/projects/{}/metrics?minutes={minutes}{only}", segment(&project)))
         .map(|view| Done::Metrics(project, minutes, view))
+}
+
+pub(crate) fn uptime(client: &Client, project: String) -> Result<Done, ApiError> {
+    client
+        .get(&format!("/v1/projects/{}/uptime", segment(&project)))
+        .map(|view| Done::Uptime(project, crate::now_millis(), view))
 }
 
 pub(crate) fn build_log(

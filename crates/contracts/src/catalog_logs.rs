@@ -1,5 +1,5 @@
-//! What a project's processes printed (decision 0008), each build's output (decision 0053), and what its apps did
-//! by the minute (decision 0054).
+//! What a project's processes printed (decision 0008), each build's output (decision 0053), what its apps did
+//! by the minute (decision 0054), and whether its production answers (decision 0055).
 
 use crate::operations::{Guard, Input, Method, Operation};
 
@@ -81,4 +81,17 @@ pub(crate) const METRICS: Operation = Operation {
             flag: false,
         },
     ],
+};
+
+pub(crate) const UPTIME: Operation = Operation {
+    id: "uptime.get",
+    guard: Guard::Read,
+    method: Method::Get,
+    path: "/v1/projects/{name}/uptime",
+    cli: &["uptime"],
+    mcp_tool: "get_uptime",
+    summary: "Read whether a project's production is up and since when, as Weft's checks from outside find it \
+              once a minute: the share of the last day's checks it answered, its outages of the last 30 days and \
+              the last hour's checks",
+    inputs: &[PROJECT],
 };

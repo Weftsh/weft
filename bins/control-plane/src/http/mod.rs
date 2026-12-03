@@ -30,6 +30,7 @@ mod sign_in;
 mod storage;
 mod team;
 mod tokens;
+mod uptime;
 
 use axum::Router;
 use axum::middleware;
@@ -57,6 +58,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/env/values/{environment}", get(env::pull::<S>))
         .route("/v1/projects/{name}/logs", get(logs::get::<S>))
         .route("/v1/projects/{name}/metrics", get(metrics::get::<S>))
+        .route("/v1/projects/{name}/uptime", get(uptime::get::<S>))
         .route("/v1/projects/{name}/bypass-tokens", post(bypass::create::<S>).get(bypass::list::<S>))
         .route("/v1/projects/{name}/bypass-tokens/{id}", axum::routing::delete(bypass::revoke::<S>))
         .route("/v1/projects/{name}/domains", post(domains::add::<S>).get(domains::list::<S>))
@@ -161,3 +163,5 @@ mod build_log_tests;
 mod deployment_tests;
 #[cfg(test)]
 mod metrics_tests;
+#[cfg(test)]
+mod uptime_tests;

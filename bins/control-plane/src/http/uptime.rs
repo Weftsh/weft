@@ -1,0 +1,69 @@
+//! `uptime.get` (decision 0055): whether a project's production is up and since when, how much of the last day's
+//! checks it answered, its outages and the last hour's checks.
+
+use std::time::Duration;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use weft_application::{UptimeError, UptimeReport};
+use weft_contracts::{CheckView, OutageView, UptimeView};
+use weft_domain::{Check, Found, Outage, Timestamp};
+use weft_ports::Clock;
+
+use super::Team;
+use super::failure::Failure;
+use crate::state::{AppState, Stores};
+
+/// How far back the checks shown go: the share answered covers the whole day kept.
+const SHOWN: Duration = Duration::from_secs(3_600);
+
+pub(super) async fn get<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+    Path(name): Path<String>,
+) -> Result<Json<UptimeView>, Failure> {
+    let project = state.projects().get(&team, &name).await?;
+    let report = state.uptime().read(&project).await.map_err(|UptimeError::Unavailable(why)| {
+        Failure::new(
+            weft_contracts::ErrorCode::Unavailable,
+            format!("uptime cannot be read right now: {why}"),
+        )
+    })?;
+    Ok(Json(view(report, state.clock.now())))
+}
+
+fn view(report: UptimeReport, now: Timestamp) -> UptimeView {
+    let UptimeReport { url, record, answered: (answered, checked) } = report;
+    let shown_from = now.minus(SHOWN);
+    UptimeView {
+        url,
+        status: record.standing.as_ref().map(|s| s.status.as_str().to_owned()),
+        since: record.standing.as_ref().map(|s| s.since.as_millis()),
+        answered: answered as u64,
+        checked: checked as u64,
+        checks: record.checks.iter().filter(|c| c.at > shown_from).map(check).collect(),
+        outages: record.outages.iter().map(outage).collect(),
+    }
+}
+
+fn check(check: &Check) -> CheckView {
+    let (status, why) = match &check.found {
+        Found::Answered { status, .. } => (Some(*status), None),
+        Found::Failed { why, .. } => (None, Some(why.clone())),
+    };
+    CheckView {
+        at: check.at.as_millis(),
+        up: check.found.is_up(),
+        status,
+        why,
+        took_ms: check.found.took_ms(),
+    }
+}
+
+fn outage(outage: &Outage) -> OutageView {
+    OutageView {
+        started: outage.started.as_millis(),
+        ended: outage.ended.map(Timestamp::as_millis),
+        reason: outage.reason.clone(),
+    }
+}

@@ -4,7 +4,7 @@ use weft_contracts::{
     BypassCreated, BypassList, BypassRevoked, DeployPlan, DeploymentView, DomainList, DomainRemoved,
     DomainView, EnvChanged, EnvList, EnvValues, ImportReport, InstallScript, LogView, MemberAdded,
     MemberList, MemberRemoved, MetricsView, ProjectView, ServerConnected, ServerInstalled, ServerView,
-    TokenCreated, TokenRevoked, TokenView, WhoAmI,
+    TokenCreated, TokenRevoked, TokenView, UptimeView, WhoAmI,
 };
 
 /// What a command produced, for `output` to print.
@@ -32,6 +32,8 @@ pub(crate) enum Done {
     BuildLog(String, LogView),
     /// A project's minutes, and how many minutes back were asked for.
     Metrics(String, u64, MetricsView),
+    /// A project's uptime, and the time now (milliseconds since the epoch) for "ago".
+    Uptime(String, u64, UptimeView),
     DomainAdded(String, DomainView),
     Domains(String, DomainList),
     DomainRemoved(String, DomainRemoved),

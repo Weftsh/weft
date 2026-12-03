@@ -279,6 +279,45 @@ export interface MetricsView {
   readonly minutes: readonly MinuteView[];
 }
 
+/** `CheckView`: one check of production from outside (decision 0055). */
+export interface UptimeCheck {
+  /** When it was made, in milliseconds since the Unix epoch. */
+  readonly at: number;
+  /** Whether it found production up: an answer under 500. */
+  readonly up: boolean;
+  /** The answer's status; absent if no answer came. */
+  readonly status?: number;
+  /** Why no answer came; absent if one did. */
+  readonly why?: string;
+  readonly took_ms: number;
+}
+
+/** `OutageView`: a time production was down. */
+export interface Outage {
+  /** The first of the failed checks that made it down. */
+  readonly started: number;
+  /** The check that found it up again; absent while it lasts. */
+  readonly ended?: number;
+  /** What the check that made it down found: a status, or why no answer came. */
+  readonly reason: string;
+}
+
+/** `UptimeView`: whether production is up and since when, as Weft's checks once a minute find it. */
+export interface UptimeView {
+  /** Where production is checked; absent while there is no production. */
+  readonly url?: string;
+  /** Absent before the first check. */
+  readonly status?: "up" | "down";
+  readonly since?: number;
+  /** How many of the last 24 hours' checks found it up, of how many. */
+  readonly answered: number;
+  readonly checked: number;
+  /** The last hour's checks, oldest first. */
+  readonly checks: readonly UptimeCheck[];
+  /** The last 30 days' outages, oldest first; the last may still be going on. */
+  readonly outages: readonly Outage[];
+}
+
 interface Known {
   "projects.list": readonly Project[];
   "projects.get": Project;
@@ -297,6 +336,7 @@ interface Known {
   "domains.remove": { readonly domain: string; readonly removed: boolean };
   "logs.get": LogView;
   "metrics.get": MetricsView;
+  "uptime.get": UptimeView;
   "auth.whoami": WhoAmI;
   "members.list": { readonly members: readonly Member[] };
   "members.add": { readonly login: string; readonly added: boolean };

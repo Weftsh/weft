@@ -52,7 +52,7 @@ pub struct UptimeReport {
 }
 
 #[derive(Debug)]
-pub struct Uptime<'a, P, D, U, C> {
+pub struct Uptime<'a, P, D, U, C: ?Sized> {
     pub projects: &'a P,
     pub deployments: &'a D,
     pub store: &'a U,
@@ -66,7 +66,7 @@ where
     P: ProjectStore,
     D: DeploymentStore,
     U: UptimeStore,
-    C: Clock,
+    C: Clock + ?Sized,
 {
     /// Where `project`'s production is checked.
     pub fn url(&self, project: &Project) -> String {

@@ -10,10 +10,7 @@ use weft_application::{
 };
 use weft_contracts::Domains;
 use weft_domain::{CloudKind, TeamId};
-use weft_ports::{
-    Clock, ComputeProvider, GitHubSignIn, Ids, Importer, MessageAuth, PullRequests, RemoteShell, Sealer,
-    Signer, SshKeys, Tokens,
-};
+use weft_ports::{Clock, Ids, MessageAuth, Sealer, Signer, SshKeys, Tokens};
 
 use crate::cloud::Cloud;
 use crate::config::Config;
@@ -45,6 +42,8 @@ pub struct AppState<S: Stores> {
     pub storage: Arc<S::Storage>,
     /// What each app did by the minute (decision 0054).
     pub metrics: Arc<S::Metrics>,
+    /// Each production's uptime checks and outages (decision 0055).
+    pub uptime: Arc<S::Uptime>,
     pub buckets: crate::buckets::Opener,
     /// The providers servers are created with, one per kind.
     pub providers: Vec<(CloudKind, Cloud)>,
@@ -117,6 +116,7 @@ impl<S: Stores> AppState<S> {
             idempotency,
             storage,
             metrics,
+            uptime,
         ) = stores;
         Self {
             projects: Arc::new(projects),
@@ -133,6 +133,7 @@ impl<S: Stores> AppState<S> {
             idempotency: Arc::new(idempotency),
             storage: Arc::new(storage),
             metrics: Arc::new(metrics),
+            uptime: Arc::new(uptime),
             buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
             providers: crate::cloud::providers(&config.cloud_apis),
             tokens: Arc::new(RandomTokens),
@@ -164,77 +165,6 @@ impl<S: Stores> AppState<S> {
             build_policy: BuildPolicy::default(),
             changes: crate::changes::Changes::default(),
         }
-    }
-
-    /// Shares changes with the other control planes on the store through `changes` (decision 0043).
-    #[must_use]
-    pub fn with_changes(mut self, changes: crate::changes::Changes) -> Self {
-        self.changes = changes;
-        self
-    }
-
-    /// Signs servers' keys with `keys` instead of a key that lives as long as this process.
-    #[must_use]
-    pub fn with_server_keys(mut self, keys: impl MessageAuth + 'static) -> Self {
-        self.server_keys = Arc::new(keys);
-        self
-    }
-
-    /// Turns on GitHub's webhook, checking deliveries with `auth` (the webhook secret).
-    #[must_use]
-    pub fn with_github_webhook(mut self, auth: impl MessageAuth + 'static) -> Self {
-        self.github_webhook = Some(Arc::new(auth));
-        self
-    }
-
-    /// Turns on signing in with GitHub, through `github`.
-    #[must_use]
-    pub fn with_github(mut self, github: impl GitHubSignIn + 'static) -> Self {
-        self.github = Some(Arc::new(github));
-        self
-    }
-
-    /// Signs preview grants with `signer` instead of a key that lives as long as this process.
-    #[must_use]
-    pub fn with_signer(mut self, signer: impl Signer + 'static) -> Self {
-        self.signer = Arc::new(signer);
-        self
-    }
-
-    /// Comments each pull request's preview link through `pull_requests` (decision 0032).
-    #[must_use]
-    pub fn with_pull_requests(mut self, pull_requests: impl PullRequests + 'static) -> Self {
-        self.pull_requests = Some(Arc::new(pull_requests));
-        self
-    }
-
-    /// Imports projects from another host through `importer`.
-    #[must_use]
-    pub fn with_importer(mut self, importer: impl Importer + 'static) -> Self {
-        self.importer = Some(Arc::new(importer));
-        self
-    }
-
-    /// Sends product analytics to `analytics` (decision 0028).
-    #[must_use]
-    pub fn with_analytics(mut self, analytics: impl weft_ports::Analytics + 'static) -> Self {
-        self.analytics = Some(Arc::new(analytics));
-        self
-    }
-
-    /// Reaches servers over SSH through `shell` instead of SSH itself.
-    #[must_use]
-    pub fn with_shell(mut self, shell: impl RemoteShell + 'static) -> Self {
-        self.shell = Shell(Arc::new(shell));
-        self
-    }
-
-    /// Creates `kind`'s servers with `provider` instead of the real cloud.
-    #[must_use]
-    pub fn with_cloud(mut self, kind: CloudKind, provider: impl ComputeProvider + 'static) -> Self {
-        self.providers.retain(|(k, _)| *k != kind);
-        self.providers.push((kind, Cloud::new(provider)));
-        self
     }
 
     /// The provider for `kind`.
@@ -355,6 +285,7 @@ impl<S: Stores> Clone for AppState<S> {
             idempotency: Arc::clone(&self.idempotency),
             storage: Arc::clone(&self.storage),
             metrics: Arc::clone(&self.metrics),
+            uptime: Arc::clone(&self.uptime),
             buckets: self.buckets.clone(),
             providers: self.providers.clone(),
             tokens: Arc::clone(&self.tokens),

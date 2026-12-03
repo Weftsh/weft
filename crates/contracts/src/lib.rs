@@ -33,6 +33,7 @@ pub mod share;
 pub mod storage;
 pub mod tokens;
 pub mod typescript;
+pub mod uptime;
 pub mod wake;
 
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction};
@@ -71,4 +72,5 @@ pub use projects::{
 pub use share::{CreateShareLink, LONGEST_SHARE_DAYS, SHARE_COOKIE, SHARE_PATH, ShareLink, ShareLinkView};
 pub use storage::{AgentBucket, AgentStorage, ConnectStorage, StoragePolicy, StorageStatus, StorageView};
 pub use tokens::{CreateToken, TokenCreated, TokenRevoked, TokenView};
+pub use uptime::{CheckView, OutageView, UptimeView};
 pub use wake::{AGENT_SOCKET, AgentAnswer, AgentCommand};

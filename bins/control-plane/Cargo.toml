@@ -1,6 +1,6 @@
 [package]
 name = "weft-control-plane"
-description = "The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents), taking a token or a browser's sign-in session, and the dashboard's files; the autoscaler looking at the pool every half minute, product analytics when given a PostHog key, a comment with its preview's link on each pull request when given a GitHub token, private repositories read through Weft's GitHub App when given one, each team's own bucket, checked before it is kept and handed to the team's servers, and Weft's names in DNS, kept to where apps run: answered by a name server of its own when given an address to listen on, or published in the operator's Cloudflare or Route 53 zones when given a token or a key. Never runs customer code"
+description = "The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents), taking a token or a browser's sign-in session, and the dashboard's files; the autoscaler looking at the pool every half minute, each production checked from outside once a minute, product analytics when given a PostHog key, a comment with its preview's link on each pull request when given a GitHub token, private repositories read through Weft's GitHub App when given one, each team's own bucket, checked before it is kept and handed to the team's servers, and Weft's names in DNS, kept to where apps run: answered by a name server of its own when given an address to listen on, or published in the operator's Cloudflare or Route 53 zones when given a token or a key. Never runs customer code"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,6 +21,7 @@ weft-adapter-cloud.workspace = true
 weft-adapter-cloudflare.workspace = true
 weft-adapter-crypto.workspace = true
 weft-adapter-fakes.workspace = true
+weft-adapter-fetch.workspace = true
 weft-adapter-github.workspace = true
 weft-adapter-nameserver.workspace = true
 weft-adapter-posthog.workspace = true

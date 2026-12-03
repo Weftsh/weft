@@ -47,6 +47,7 @@ async fn main() -> anyhow::Result<()> {
                 s.clone(),
                 s.clone(),
                 s.clone(),
+                s.clone(),
                 s,
             );
             // Claims held here hear of changes made on the other control planes on this database (decision 0043).
@@ -79,6 +80,7 @@ async fn main() -> anyhow::Result<()> {
                 weft_adapter_fakes::MemoryIdempotency::default(),
                 weft_adapter_fakes::MemoryStorage::default(),
                 weft_adapter_fakes::MemoryMetrics::default(),
+                weft_adapter_fakes::MemoryUptime::default(),
             );
             let state = AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config);
             let state = with_weft_app(state, &config, weft_adapter_fakes::MemoryInstallations::default())?;
@@ -168,6 +170,9 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
         eprintln!("servers' agents call in with their own keys; set WEFT_AGENT_TOKEN to start one by hand");
     }
     tokio::spawn(weft_control_plane::autoscaler::run(state.clone()));
+    let probe = weft_control_plane::uptime::probe(std::env::var("WEFT_UPTIME_VIA").ok().as_deref())
+        .map_err(anyhow::Error::msg)?;
+    tokio::spawn(weft_control_plane::uptime::run(state.clone(), probe));
     // Answers until the control plane stops.
     let _names = publish_names(&state, config).await?;
     let changes = state.changes.clone();

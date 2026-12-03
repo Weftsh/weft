@@ -18,7 +18,9 @@ mod pull_requests;
 mod scopes;
 mod shell;
 pub mod state;
+mod state_with;
 mod stores;
+pub mod uptime;
 
 pub use config::{CloudApis, Config};
 pub use http::router;

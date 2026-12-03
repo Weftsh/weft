@@ -4710,6 +4710,7 @@ dependencies = [
  "weft-adapter-cloudflare",
  "weft-adapter-crypto",
  "weft-adapter-fakes",
+ "weft-adapter-fetch",
  "weft-adapter-github",
  "weft-adapter-nameserver",
  "weft-adapter-postgres",

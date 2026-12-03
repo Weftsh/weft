@@ -23,6 +23,7 @@ mod secret;
 mod storage;
 mod tables;
 mod tokens;
+mod uptime;
 
 use std::io::{BufRead, Write};
 
@@ -247,6 +248,7 @@ fn execute(
         Command::Metrics { project, deployment, minutes } => {
             project_commands::metrics(&client, named(project)?, deployment.as_deref(), minutes)
         }
+        Command::Uptime { project } => project_commands::uptime(&client, named(project)?),
         Command::Projects(command) => execute_projects(&client, command),
         Command::Deploy { project, branch, commit, dry_run } => {
             let project = named(project)?;

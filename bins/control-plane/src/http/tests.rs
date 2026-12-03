@@ -58,6 +58,7 @@ pub(super) fn state() -> State {
         weft_adapter_fakes::MemoryIdempotency::default(),
         weft_adapter_fakes::MemoryStorage::default(),
         weft_adapter_fakes::MemoryMetrics::default(),
+        weft_adapter_fakes::MemoryUptime::default(),
     );
     AppState::new(stores, SequentialIds::default(), ManualClock::at(1_000), TestSealer::default(), &config)
 }

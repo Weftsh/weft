@@ -504,6 +504,18 @@ Read what a project's apps did by the minute: requests by how they were answered
 | `deployment` | optional | Only this deployment's minutes (its id) |
 | `minutes` | optional | How many minutes back, the one in progress included (default 60, at most 1440) |
 
+## `weft uptime`
+
+Read whether a project's production is up and since when, as Weft's checks from outside find it once a minute: the share of the last day's checks it answered, its outages of the last 30 days and the last hour's checks.
+
+- HTTP: `GET /v1/projects/{name}/uptime`
+- MCP tool: `get_uptime`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
 ## `weft whoami`
 
 Say who the API takes you to be: a member's GitHub login, or the operator's token.

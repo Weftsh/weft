@@ -102,6 +102,11 @@ pub enum Command {
         #[arg(long, default_value_t = 60)]
         minutes: u64,
     },
+    /// Say whether a project's production is up and since when, its outages and its newest checks
+    Uptime {
+        /// The project's name [default: the one `weft link` linked this folder to]
+        project: Option<String>,
+    },
     /// Make, list and revoke tokens that open a project's protected previews from CI and agents
     #[command(subcommand)]
     Bypass(BypassCommand),

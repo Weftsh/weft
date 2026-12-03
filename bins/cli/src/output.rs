@@ -169,6 +169,21 @@ pub(crate) fn text(done: &Done) -> String {
         Done::EnvList(_, list) => env_table(list),
         Done::EnvChanged(project, changed) => crate::changes::env_changed(project, changed),
         Done::EnvValues(project, values) => dotenv(project, values),
+        Done::Logs(..) | Done::BuildLog(..) | Done::Metrics(..) | Done::Uptime(..) => observed(done),
+        Done::DomainAdded(..)
+        | Done::Domains(..)
+        | Done::DomainRemoved(..)
+        | Done::BypassCreated(..)
+        | Done::BypassList(..)
+        | Done::BypassRevoked(..) => domains_and_bypass(done),
+        Done::Storage(said, status) => crate::storage::text(*said, status),
+        Done::StoragePolicy(policy) => crate::storage::policy_text(policy),
+    }
+}
+
+/// What a project's apps printed and did, and whether its production answers.
+fn observed(done: &Done) -> String {
+    match done {
         Done::Logs(project, view) if view.lines.is_empty() => {
             format!("Nothing in {project}'s logs yet: its processes have printed nothing a server has sent.")
         }
@@ -179,14 +194,8 @@ pub(crate) fn text(done: &Done) -> String {
         ),
         Done::BuildLog(_, view) => view.lines.iter().map(build_line).collect::<Vec<_>>().join("\n"),
         Done::Metrics(project, minutes, view) => crate::metrics::text(project, *minutes, view),
-        Done::DomainAdded(..)
-        | Done::Domains(..)
-        | Done::DomainRemoved(..)
-        | Done::BypassCreated(..)
-        | Done::BypassList(..)
-        | Done::BypassRevoked(..) => domains_and_bypass(done),
-        Done::Storage(said, status) => crate::storage::text(*said, status),
-        Done::StoragePolicy(policy) => crate::storage::policy_text(policy),
+        Done::Uptime(project, now, view) => crate::uptime::text(project, view, *now),
+        _ => String::new(),
     }
 }
 
@@ -247,6 +256,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::EnvValues(_, values) => serde_json::to_string_pretty(values),
         Done::Logs(_, view) | Done::BuildLog(_, view) => serde_json::to_string_pretty(view),
         Done::Metrics(_, _, view) => serde_json::to_string_pretty(view),
+        Done::Uptime(_, _, view) => serde_json::to_string_pretty(view),
         Done::DomainAdded(_, d) => serde_json::to_string_pretty(d),
         Done::Domains(_, list) => serde_json::to_string_pretty(list),
         Done::DomainRemoved(_, r) => serde_json::to_string_pretty(r),
