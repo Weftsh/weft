@@ -30,6 +30,8 @@ struct Agent {
     said: Arc<Mutex<Vec<String>>>,
     wake_takes: Duration,
     wake_fails: bool,
+    /// It restarted: no router has said hello to it since, so it does nothing a router asks until one does.
+    unheard: Arc<Mutex<bool>>,
 }
 
 impl Agent {
@@ -42,6 +44,11 @@ impl Agent {
 
     fn said(&self) -> Vec<String> {
         self.said.lock().unwrap().clone()
+    }
+
+    /// Restarts, as an upgrade does: the apps keep running, and it has heard no hello.
+    fn restart(&self) {
+        *self.unheard.lock().unwrap() = true;
     }
 }
 
@@ -57,8 +64,13 @@ impl AgentLink for Agent {
                 AgentCommand::Wake { app, .. } => format!("wake {app}"),
             };
             self.said.lock().unwrap().push(line);
+            let unheard = std::mem::replace(&mut *self.unheard.lock().unwrap(), false);
             match command {
                 AgentCommand::Hello { .. } => Ok(AgentAnswer::Hello { frozen: self.frozen.clone() }),
+                _ if unheard => {
+                    *self.unheard.lock().unwrap() = true;
+                    Ok(AgentAnswer::Unheard)
+                }
                 AgentCommand::Freeze { .. } => {
                     self.upstreams(&["prj_1/rev_0"]);
                     Ok(AgentAnswer::Done)
@@ -115,6 +127,7 @@ async fn server(frozen: &[&str]) -> (TempDir, Agent) {
         said: Arc::default(),
         wake_takes: Duration::ZERO,
         wake_fails: false,
+        unheard: Arc::default(),
     };
     let running: Vec<&str> =
         ["prj_1/rev_0", "prj_1/rev_1"].into_iter().filter(|app| !frozen.contains(app)).collect();
@@ -171,6 +184,24 @@ async fn freezes_an_app_idle_past_its_limit_and_never_one_without_a_limit() {
     let answer = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", false)).await.unwrap();
     assert_eq!(text(answer).await.0, StatusCode::OK);
     assert_eq!(agent.said(), ["hello", "freeze prj_1/rev_1", "wake prj_1/rev_1"]);
+}
+
+#[tokio::test]
+async fn says_hello_again_to_an_agent_that_restarted_and_then_its_freeze_and_wake_are_done() {
+    let (dir, agent) = server(&[]).await;
+    let clock = Arc::new(ManualClock::at(0));
+    let state = state(&dir, &agent, &clock);
+    state.say_hello().await;
+    state.freeze_idle_apps().await;
+    agent.restart();
+    clock.advance(Duration::from_secs(60));
+    state.freeze_idle_apps().await;
+    assert_eq!(agent.said(), ["hello", "freeze prj_1/rev_1", "hello", "freeze prj_1/rev_1"]);
+    // Frozen at the agent, so its check finds it asleep; and a visitor wakes it through an agent restarted again.
+    agent.restart();
+    let answer = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", false)).await.unwrap();
+    assert_eq!(text(answer).await, (StatusCode::OK, "hello from the app".to_owned()));
+    assert_eq!(agent.said()[4..], ["wake prj_1/rev_1", "hello", "wake prj_1/rev_1"]);
 }
 
 #[tokio::test]

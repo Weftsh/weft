@@ -46,7 +46,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 9 | A second server: a new app placed by free memory, routed only where it runs | 2026-12-02 | Pass |
 | 10 | An agent over MCP with a previews-only token: deploy, retry with the same key, read, refused production | 2026-12-02 | Pass |
 | 11 | Connect a server over SSH; the install's preflight says what to change | 2026-12-02 | Pass (the install itself needs systemd) |
-| 12 | The agent restarts (an upgrade) and every app keeps serving | 2026-12-03 | Pass, in containers (decision 0034) |
+| 12 | The agent restarts (an upgrade) and every app keeps serving; it freezes and wakes them as before | 2026-12-03 | Pass, in containers (decision 0034), after a fix: a restarted agent refused every freeze and wake |
 | 13 | `weft link` and `weft dev` in a checkout | 2026-12-02 | Pass |
 | 14 | A server that lost its builds (a new data folder) builds its apps again, from the commits they were deployed at, and one that failed in the next round | 2026-12-02 | Pass, after two fixes (decisions 0036 and 0039) |
 | 15 | Replicas: a spike adds them on the same server, light traffic spreads over them, a deploy under load drops nothing, calm removes them one a minute | 2026-12-02 | Pass, after a fix (decision 0035) |
@@ -165,6 +165,14 @@ every request answers, and the app is the same process before and after (`pgrep 
 Count the project's log lines, restart the agent with no traffic, and count again: the same number. On the
 last run all 200 requests answered 200. The first run of this flow failed: a clean stop stopped every app (502
 until the agent was back), and systemd's default `KillMode` would have killed them anyway (decision 0034).
+
+Then freeze and wake through the restarted agent: with `counter`'s production allowed to freeze after a minute
+(`$W projects update counter --freeze-production 1`), restart the agent, leave counter idle, and it freezes (its
+container gone, in the agent's `frozen.json`); restart the agent again and a visit wakes it (200 in 0.39 s). Until
+3 December 2026 neither happened: the restarted agent had heard no hello and refused every freeze and wake as from
+a router that was gone, so the router took counter for frozen while it ran (uptime checks found it "asleep") and
+answered its visitors 503 "could not be started" until the router itself restarted. The agent now answers such a
+command `unheard`, and the router says hello again and asks once more (`specs/tla/FreezeWake.tla`, `HeardAgain`).
 
 ### 13. `weft link` and `weft dev`
 

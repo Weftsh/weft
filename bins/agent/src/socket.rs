@@ -70,8 +70,11 @@ pub(crate) fn carry_out(apps: &Apps, boot: &RwLock<Option<String>>, command: Age
         AgentCommand::Wake { boot, app } => (boot, app, false),
     };
     let current = boot.read().unwrap_or_else(PoisonError::into_inner);
-    if current.as_deref() != Some(sent_by.as_str()) {
-        return AgentAnswer::Stale;
+    match current.as_deref() {
+        Some(heard) if heard == sent_by => {}
+        Some(_) => return AgentAnswer::Stale,
+        // Restarted: no router has said hello since. It does nothing, and says so, for the router to say hello.
+        None => return AgentAnswer::Unheard,
     }
     let done = if freeze { apps.freeze(&app) } else { apps.wake(&app) };
     drop(current);

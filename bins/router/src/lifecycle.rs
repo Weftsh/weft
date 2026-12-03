@@ -176,24 +176,40 @@ impl Lifecycle {
     pub async fn hello(&self) {
         loop {
             match self.link.send(AgentCommand::Hello { boot: self.boot.clone() }).await {
-                Ok(AgentAnswer::Hello { frozen }) => {
-                    let frozen: BTreeSet<String> = frozen.into_iter().collect();
-                    let mut apps = self.lock();
-                    for (key, app) in &mut apps.apps {
-                        let event =
-                            if frozen.contains(key) { ModeEvent::HelloFrozen } else { ModeEvent::Hello };
-                        go(app, event);
-                    }
-                    apps.frozen_at_hello = Some(frozen);
-                    drop(apps);
-                    self.changed.notify_waiters();
-                    return;
-                }
+                Ok(AgentAnswer::Hello { frozen }) => return self.heard(frozen),
                 Ok(other) => eprintln!("the agent answered a hello with {other:?}; asking again"),
                 Err(reason) => eprintln!("{reason}; asking again"),
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
+    }
+
+    /// The agent answered this router's hello with the apps frozen now: apps still starting open, or stay
+    /// frozen. An app the router already serves keeps its mode (the table has no hello from it).
+    fn heard(&self, frozen: Vec<String>) {
+        let frozen: BTreeSet<String> = frozen.into_iter().collect();
+        let mut apps = self.lock();
+        for (key, app) in &mut apps.apps {
+            go(app, if frozen.contains(key) { ModeEvent::HelloFrozen } else { ModeEvent::Hello });
+        }
+        apps.frozen_at_hello = Some(frozen);
+        drop(apps);
+        self.changed.notify_waiters();
+    }
+
+    /// Sends a freeze or wake. An agent that restarted has heard no hello since and does nothing until it
+    /// has: the router says hello again and sends the command once more (`SayAgain` in
+    /// `specs/tla/FreezeWake.tla`), or it would refuse every command until the router restarted.
+    async fn command(&self, command: AgentCommand) -> Result<AgentAnswer, String> {
+        let answer = self.link.send(command.clone()).await;
+        if answer != Ok(AgentAnswer::Unheard) {
+            return answer;
+        }
+        match self.link.send(AgentCommand::Hello { boot: self.boot.clone() }).await? {
+            AgentAnswer::Hello { frozen } => self.heard(frozen),
+            other => return Err(format!("the agent answered a hello with {other:?}")),
+        }
+        self.link.send(command).await
     }
 
     /// Waits until `key` is open (waking it if it is frozen), up to `wait`.
@@ -278,7 +294,7 @@ impl Lifecycle {
 
     /// Asks the agent to wake `key`; what was held goes on, or learns it failed.
     async fn wake(self: Arc<Self>, key: String) {
-        let answer = self.link.send(AgentCommand::Wake { boot: self.boot.clone(), app: key.clone() }).await;
+        let answer = self.command(AgentCommand::Wake { boot: self.boot.clone(), app: key.clone() }).await;
         let mut apps = self.lock();
         if let Some(app) = apps.apps.get_mut(&key) {
             app.busy = false;
@@ -318,10 +334,12 @@ impl Lifecycle {
         };
         for key in idle {
             let answer =
-                self.link.send(AgentCommand::Freeze { boot: self.boot.clone(), app: key.clone() }).await;
-            if let Ok(AgentAnswer::Failed { reason }) | Err(reason) = &answer {
-                // Still marked frozen: the next request wakes it, which finds it running.
-                eprintln!("freezing {key}: {reason}");
+                self.command(AgentCommand::Freeze { boot: self.boot.clone(), app: key.clone() }).await;
+            // Anything but done leaves it marked frozen: the next request wakes it, which finds it running.
+            match answer {
+                Ok(AgentAnswer::Done) => {}
+                Ok(AgentAnswer::Failed { reason }) | Err(reason) => eprintln!("freezing {key}: {reason}"),
+                Ok(other) => eprintln!("freezing {key}: the agent answered {other:?}"),
             }
             if let Some(app) = self.lock().apps.get_mut(&key) {
                 app.busy = false;

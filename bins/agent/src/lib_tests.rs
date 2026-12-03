@@ -151,7 +151,11 @@ fn ignores_a_command_from_a_router_that_has_restarted_since() {
     let _ = agent.run_once();
     let boot = std::sync::RwLock::new(None);
     let freeze = r#"{"command":"freeze","boot":"b1","app":"prj_1/rev_1"}"#;
-    assert_eq!(command(&agent, &boot, freeze), AgentAnswer::Stale, "nothing before a hello");
+    assert_eq!(
+        command(&agent, &boot, freeze),
+        AgentAnswer::Unheard,
+        "nothing before a hello, and it says so"
+    );
     command(&agent, &boot, r#"{"command":"hello","boot":"b1"}"#);
     command(&agent, &boot, r#"{"command":"hello","boot":"b2"}"#);
     assert_eq!(command(&agent, &boot, freeze), AgentAnswer::Stale);

@@ -1,7 +1,8 @@
 //! What the router and the agent beside it say to each other about freezing and waking apps (decision 0017):
 //! one JSON object per line, over the Unix socket `<data>/agent.sock`. Every command carries the router's
-//! boot; the agent ignores a freeze or wake from a boot older than the last hello it answered
-//! (`specs/tla/FreezeWake.tla`).
+//! boot; the agent ignores a freeze or wake from a boot older than the last hello it answered, and one that
+//! reaches it before any hello since it started (it restarted) is answered `unheard`, for the router to say hello
+//! again and ask once more (`specs/tla/FreezeWake.tla`).
 
 use serde::{Deserialize, Serialize};
 
@@ -32,6 +33,9 @@ pub enum AgentAnswer {
     Done,
     /// A command of a router boot that is gone: nothing was done.
     Stale,
+    /// No router has said hello to this agent since it started (it restarted): nothing was done. The router says
+    /// hello again, then sends the command once more.
+    Unheard,
     Failed {
         reason: String,
     },
@@ -49,5 +53,6 @@ mod tests {
         assert_eq!(serde_json::from_str::<AgentCommand>(&line).unwrap(), wake);
         let answer: AgentAnswer = serde_json::from_str(r#"{"answer":"hello","frozen":["p/r"]}"#).unwrap();
         assert_eq!(answer, AgentAnswer::Hello { frozen: vec!["p/r".to_owned()] });
+        assert_eq!(serde_json::to_string(&AgentAnswer::Unheard).unwrap(), r#"{"answer":"unheard"}"#);
     }
 }
