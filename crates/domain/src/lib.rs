@@ -21,6 +21,7 @@ pub mod custom_domain;
 pub mod deploy_spec;
 pub mod dns;
 pub mod env;
+pub mod firewall;
 pub mod freeze;
 pub mod git_ref;
 pub mod github;
@@ -30,6 +31,7 @@ pub mod hostname;
 pub mod idempotency;
 pub mod ids;
 pub mod images;
+pub mod ip_net;
 pub mod job;
 pub mod lifecycle;
 pub mod limits;
@@ -94,6 +96,10 @@ pub use deploy_spec::{
 };
 pub use dns::{RECORD_TTL_SECONDS, Zone, ZoneChange, wanted_zone, zone_changes};
 pub use env::{EnvError, EnvName, EnvTarget, MAX_ENV_VALUE_LEN, check_env_value};
+pub use firewall::{
+    Firewall, FirewallChange, FirewallError, IpAction, IpRule, MAX_IP_RULES, MAX_LIMIT_REQUESTS,
+    MAX_LIMIT_SECONDS, RateLimit, client_address,
+};
 pub use freeze::{FreezeAfter, FreezeAfterError, FreezePolicy, MAX_IDLE_MINUTES};
 pub use git_ref::{RefError, check_branch, check_commit};
 pub use github::{GitHubLogin, GitHubUser, LoginError};
@@ -106,6 +112,7 @@ pub use images::{
     DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource, answer_format,
     image_request,
 };
+pub use ip_net::{IpNet, IpNetError, canonical, rate_key};
 pub use job::{Job, JobKind, JobState, Lease, LeaseError, REBUILD_ROUND, Rebuild};
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
