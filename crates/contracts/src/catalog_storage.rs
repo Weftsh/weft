@@ -68,3 +68,23 @@ pub(crate) const DISCONNECT: Operation = Operation {
     summary: "Forget the team's bucket: servers keep new objects on disk, and what is in the bucket stays there",
     inputs: &[],
 };
+
+pub(crate) const POLICY: Operation = Operation {
+    id: "storage.policy",
+    guard: Guard::Team,
+    method: Method::Get,
+    path: "/v1/storage/policy",
+    cli: &["storage", "policy"],
+    mcp_tool: "storage_policy",
+    summary: "The least-privilege policy for the key Weft is given: write, read, delete and list under the prefix, \
+              and nothing else; as an IAM policy for AWS S3 and MinIO, and in R2's, Spaces' and B2's words",
+    inputs: &[
+        Input { name: "bucket", summary: "The bucket's name", required: true, flag: false },
+        Input {
+            name: "prefix",
+            summary: "Where in the bucket Weft keeps its objects: weft unless given; empty for the bucket's root",
+            required: false,
+            flag: false,
+        },
+    ],
+};

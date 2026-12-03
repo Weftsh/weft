@@ -39,6 +39,17 @@ pub struct StorageStatus {
     pub bucket: Option<StorageView>,
 }
 
+/// `storage.policy`: what the key Weft is given needs, and nothing more.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoragePolicy {
+    pub bucket: String,
+    pub prefix: String,
+    /// The IAM policy as JSON text, for AWS S3 and MinIO.
+    pub iam: String,
+    /// The same key on providers that scope keys their own way: R2, Spaces, B2.
+    pub elsewhere: Vec<String>,
+}
+
 /// What an agent is handed for its team's bucket (`GET /v1/agent/storage`): where it is, under which prefix, and
 /// the key that opens it. `None` keeps everything on the server's disk.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

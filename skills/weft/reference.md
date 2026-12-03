@@ -201,6 +201,19 @@ Forget the team's bucket: servers keep new objects on disk, and what is in the b
 - MCP tool: `disconnect_storage`
 - Token: a person's or the operator's; never an agent token
 
+## `weft storage policy`
+
+The least-privilege policy for the key Weft is given: write, read, delete and list under the prefix, and nothing else; as an IAM policy for AWS S3 and MinIO, and in R2's, Spaces' and B2's words.
+
+- HTTP: `GET /v1/storage/policy`
+- MCP tool: `storage_policy`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `bucket` | required | The bucket's name |
+| `prefix` | optional | Where in the bucket Weft keeps its objects: weft unless given; empty for the bucket's root |
+
 ## `weft projects create`
 
 Create a project that deploys a GitHub repository.

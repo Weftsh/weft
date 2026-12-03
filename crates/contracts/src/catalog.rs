@@ -49,6 +49,7 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_storage::CONNECT,
     catalog_storage::SHOW,
     catalog_storage::DISCONNECT,
+    catalog_storage::POLICY,
     Operation {
         id: "projects.create",
         guard: Guard::Team,

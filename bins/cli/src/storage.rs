@@ -2,7 +2,7 @@
 
 use std::io::BufRead;
 
-use weft_contracts::{ApiError, ConnectStorage, StorageStatus};
+use weft_contracts::{ApiError, ConnectStorage, StoragePolicy, StorageStatus};
 
 use crate::Done;
 use crate::args::StorageCommand;
@@ -34,7 +34,27 @@ pub(crate) fn execute(
         StorageCommand::Disconnect => {
             client.delete("/v1/storage").map(|status| Done::Storage(Said::Disconnected, status))
         }
+        StorageCommand::Policy { bucket, prefix } => {
+            let prefix = prefix.map(|p| format!("&prefix={}", crate::segment(&p))).unwrap_or_default();
+            let path = format!("/v1/storage/policy?bucket={}{prefix}", crate::segment(&bucket));
+            client.get(&path).map(Done::StoragePolicy)
+        }
     }
+}
+
+/// The policy, ready to paste, then how to make the same key where IAM policies are not taken.
+pub(crate) fn policy_text(policy: &StoragePolicy) -> String {
+    let place = if policy.prefix.is_empty() {
+        format!("{} (the whole bucket)", policy.bucket)
+    } else {
+        format!("{}/{}/", policy.bucket, policy.prefix)
+    };
+    let elsewhere: String = policy.elsewhere.iter().map(|line| format!("\n  {line}")).collect();
+    format!(
+        "The key Weft is given needs to write, read, delete and list in {place}, and nothing else. On AWS S3 or \
+         MinIO, attach this policy to it:\n\n{}\n\nElsewhere:{elsewhere}",
+        policy.iam
+    )
 }
 
 pub(crate) fn text(said: Said, status: &StorageStatus) -> String {

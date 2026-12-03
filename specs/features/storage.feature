@@ -44,6 +44,16 @@ Feature: Bring your own S3
     Then the command fails with exit code 3
     And it says "is not an S3 endpoint"
 
+  Scenario: The policy for the key reaches only Weft's prefix, and a prefix that climbs out is refused
+    When I run `weft storage policy --bucket acme-weft`
+    Then the command succeeds
+    And it prints "arn:aws:s3:::acme-weft/weft/*"
+    And it prints "s3:DeleteObject"
+    And it prints "Backblaze B2: an application key for acme-weft, with the file name prefix weft/"
+    When I run `weft storage policy --bucket acme-weft --prefix ../up`
+    Then the command fails with exit code 3
+    And it says "is not a prefix"
+
   Scenario: Disconnecting forgets the bucket, and what is in it stays there
     Given a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
     And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"

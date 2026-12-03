@@ -125,6 +125,7 @@ decision 0046). The control plane writes, reads and deletes a test object first 
 naming the permission to add; the secret is sealed and never shown again:
 
 ```sh
+cargo run -p weft-cli -- storage policy --bucket acme-weft                  # the key's least-privilege policy, to paste
 AWS_SECRET_ACCESS_KEY=... cargo run -p weft-cli -- storage connect --endpoint https://s3.eu-central-1.amazonaws.com \
   --region eu-central-1 --bucket acme-weft --access-key-id AKIA...          # objects under weft/ unless --prefix
 cargo run -p weft-cli -- storage show                                       # the place and the key's id, never the secret

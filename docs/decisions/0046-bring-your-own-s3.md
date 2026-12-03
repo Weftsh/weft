@@ -42,6 +42,12 @@ without being pointed at its own network?
   not delete leaves the probe behind, which is the one thing the check cannot clean up. The secret is then sealed
   with the team, endpoint, bucket and access key as its context, so a sealed secret moved to another team or
   another bucket does not open. No read gives it back: `weft storage show` names the place and the key's id only.
+- **Weft writes the key's policy.** `weft storage policy --bucket <name>` (`GET /v1/storage/policy`, the
+  `storage_policy` tool, and the dashboard beside its form) gives the least-privilege IAM policy for the key, which
+  AWS S3 and MinIO take as it is: put, get and delete on `<bucket>/<prefix>/*`, and listing the bucket only under
+  the prefix; nothing on any other bucket, and nothing that changes the bucket itself. R2, Spaces and B2 scope a key
+  their own way, so for them it says which kind of key to make. The bucket and prefix are held to S3's rules
+  before they go into the text, so a name cannot add a statement of its own.
 - **One bucket per team.** It is the team's, like its servers (decision 0041); connecting again replaces it, and
   disconnecting forgets it and leaves what is in it where it is.
 - **The hosted control plane checks public addresses only.** A self-hosted control plane whose MinIO is on its own
@@ -72,6 +78,11 @@ without being pointed at its own network?
   bucket; with srv_a's data folder removed and the repository gone from the GitHub stand-in, srv_a served shop again
   (`shop v1 greeting=hello`), its log saying it took the build from the bucket and nothing was cloned or built. The
   archive held `weft.json` and the checkout, no `.git`, and not the variable's value.
+- The policy, written by the real control plane for `weft storage policy`, is accepted by moto's IAM policy
+  validator, with a prefix and without. Attached to a user in moto with IAM enforced, its key could put, get and
+  delete under `weft/`, and was refused a put outside the prefix, a listing of the whole bucket, a put in another
+  bucket and deleting the bucket. moto refused its listing under the prefix too, because it evaluates no `s3:prefix`
+  condition (it knows only `sts:ExternalId`); the condition is the one AWS documents for listing one folder.
 - By hand, the real control plane and `weft` against moto: connect, show (no secret, as text or `--json`), a bucket
   that is not there, an endpoint with no scheme, no secret given, a piped secret with a prefix, disconnect twice; the
   probe gone after each check. Restarted without `WEFT_STORAGE_PRIVATE_ENDPOINTS`, `127.0.0.1` and

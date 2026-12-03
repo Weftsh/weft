@@ -102,4 +102,14 @@ pub enum StorageCommand {
     Show,
     /// Forget the team's bucket: servers keep new objects on disk, and what is in the bucket stays there
     Disconnect,
+    /// Print the least-privilege policy for the key Weft is given: write, read, delete and list under the prefix,
+    /// and nothing else
+    Policy {
+        /// The bucket's name
+        #[arg(long)]
+        bucket: String,
+        /// Where in the bucket Weft keeps its objects [default: weft]; "" for the bucket's root
+        #[arg(long)]
+        prefix: Option<String>,
+    },
 }

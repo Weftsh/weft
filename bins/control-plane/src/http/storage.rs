@@ -1,13 +1,16 @@
 //! `storage.connect`, `storage.show` and `storage.disconnect` (decision 0046): the team's own bucket, checked
 //! before it is kept, shown without its secret, and forgotten; and the same bucket, with its secret, for the
-//! team's own servers, which keep their builds in it.
+//! team's own servers, which keep their builds in it. `storage.policy` writes the least-privilege policy for the key.
 
 use axum::Extension;
 use axum::Json;
-use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use weft_contracts::{AgentBucket, AgentStorage, ConnectStorage, ErrorCode, StorageStatus, StorageView};
-use weft_domain::{BucketPlace, StorageConnection};
+use axum::extract::{Query, State};
+use serde::Deserialize;
+use weft_contracts::{
+    AgentBucket, AgentStorage, ConnectStorage, ErrorCode, StoragePolicy, StorageStatus, StorageView,
+};
+use weft_domain::{BucketPlace, BucketPolicy, StorageConnection};
 
 use super::Team;
 use super::agent_caller::AgentCaller;
@@ -59,6 +62,27 @@ pub(super) async fn disconnect<S: Stores>(
         ));
     }
     Ok(Json(StorageStatus { bucket: None }))
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct PolicyQuery {
+    bucket: Option<String>,
+    prefix: Option<String>,
+}
+
+pub(super) async fn policy(
+    Team(_): Team,
+    Query(query): Query<PolicyQuery>,
+) -> Result<Json<StoragePolicy>, Failure> {
+    let bucket = query.bucket.unwrap_or_default();
+    let policy = BucketPolicy::for_bucket(&bucket, query.prefix.as_deref())
+        .map_err(|e| Failure::new(ErrorCode::InvalidInput, e.to_string()))?;
+    Ok(Json(StoragePolicy {
+        bucket: policy.bucket,
+        prefix: policy.prefix,
+        iam: policy.iam,
+        elsewhere: policy.elsewhere,
+    }))
 }
 
 /// The calling server's team's bucket, secret and all: what its agent needs to keep builds there. Only a server

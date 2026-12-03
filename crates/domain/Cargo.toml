@@ -1,6 +1,6 @@
 [package]
 name = "weft-domain"
-description = "Entities and rules with no I/O: names and hostnames, ids, the app lifecycle table, the production alias, placement, a server's phases from reservation to removal, how many replicas an app runs, preview access, who may link a GitHub App installation, what an agent token reaches, and routing (vercel.json's and the Build Output API's), image requests and remote image patterns, analytics events, bucket keys, and HTTP's rules for what a browser takes and already has"
+description = "Entities and rules with no I/O: names and hostnames, ids, the app lifecycle table, the production alias, placement, a server's phases from reservation to removal, how many replicas an app runs, preview access, who may link a GitHub App installation, what an agent token reaches, and routing (vercel.json's and the Build Output API's), image requests and remote image patterns, analytics events, bucket keys and the least-privilege policy for a bucket's key, and HTTP's rules for what a browser takes and already has"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

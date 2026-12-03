@@ -66,6 +66,6 @@ pub use projects::{
     ServerView, UpdateProject,
 };
 pub use share::{CreateShareLink, LONGEST_SHARE_DAYS, SHARE_COOKIE, SHARE_PATH, ShareLink, ShareLinkView};
-pub use storage::{AgentBucket, AgentStorage, ConnectStorage, StorageStatus, StorageView};
+pub use storage::{AgentBucket, AgentStorage, ConnectStorage, StoragePolicy, StorageStatus, StorageView};
 pub use tokens::{CreateToken, TokenCreated, TokenRevoked, TokenView};
 pub use wake::{AGENT_SOCKET, AgentAnswer, AgentCommand};

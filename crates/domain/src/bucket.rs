@@ -122,7 +122,7 @@ fn valid_endpoint(endpoint: &str) -> bool {
     port_ok && !host.is_empty() && host.len() <= 253 && labels_ok
 }
 
-fn valid_bucket(bucket: &str) -> bool {
+pub(crate) fn valid_bucket(bucket: &str) -> bool {
     let edge = |c: Option<char>| c.is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
     (3..=63).contains(&bucket.len())
         && edge(bucket.chars().next())
@@ -131,7 +131,7 @@ fn valid_bucket(bucket: &str) -> bool {
         && bucket.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-')
 }
 
-fn valid_prefix(prefix: &str) -> bool {
+pub(crate) fn valid_prefix(prefix: &str) -> bool {
     prefix.is_empty()
         || (prefix.len() <= 200
             && prefix.split('/').all(|segment| {

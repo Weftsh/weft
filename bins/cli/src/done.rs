@@ -62,4 +62,6 @@ pub(crate) enum Done {
     GitHubRepos(weft_contracts::GitHubRepositories),
     /// The team's bucket after `storage connect`, `show` or `disconnect`, and which it was.
     Storage(crate::storage::Said, weft_contracts::StorageStatus),
+    /// The policy a bucket's key needs (`storage policy`).
+    StoragePolicy(weft_contracts::StoragePolicy),
 }
