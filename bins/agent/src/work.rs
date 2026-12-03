@@ -30,7 +30,16 @@ pub(crate) struct Worked {
 }
 
 impl Agent {
+    /// A build job, its output logged beside it and sent on as it is printed (decision 0053).
     pub(crate) fn work(&self, job: &AssignedJob, worked: &mut Worked) -> Result<(), String> {
+        let Work::Build { project, revision, env, .. } = &job.work;
+        let log = self.apps.build_logs.start(&self.config.data_dir, project, revision, env)?;
+        let done = self.build_and_launch(job, &log, worked);
+        self.apps.build_logs.finish(project, revision);
+        done
+    }
+
+    fn build_and_launch(&self, job: &AssignedJob, log: &Path, worked: &mut Worked) -> Result<(), String> {
         let Work::Build { project, revision, env, production, .. } = &job.work;
         let builds = self.config.data_dir.join("builds").join(project);
         let workdir = builds.join(revision);
@@ -42,7 +51,7 @@ impl Agent {
             }
             None => {
                 worked.fresh = true;
-                self.build_here(job, &workdir, worked)?
+                self.build_here(job, &workdir, log, worked)?
             }
         };
         let saved = serde_json::to_vec_pretty(&spec).map_err(|e| e.to_string()).and_then(|json| {
@@ -59,6 +68,7 @@ impl Agent {
         &self,
         job: &AssignedJob,
         workdir: &Path,
+        log: &Path,
         worked: &mut Worked,
     ) -> Result<DeploySpec, String> {
         let Work::Build { repo, branch, commit, env, root, token, .. } = &job.work;
@@ -81,6 +91,7 @@ impl Agent {
             root: root.as_ref(),
             timeout: self.config.build_timeout,
             env,
+            log: Some(log),
         };
         let outcome = run_build(&request, &tools);
         worked.built.clone_from(&outcome.commit);

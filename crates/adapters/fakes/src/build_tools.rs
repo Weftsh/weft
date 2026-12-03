@@ -106,6 +106,7 @@ pub struct ScriptedRunner {
     ran: Mutex<Vec<String>>,
     env: Mutex<Vec<Vec<(String, String)>>>,
     dirs: Mutex<Vec<std::path::PathBuf>>,
+    outputs: Mutex<Vec<Option<std::path::PathBuf>>>,
     failing: Mutex<Vec<(String, String)>>,
 }
 
@@ -129,6 +130,11 @@ impl ScriptedRunner {
     pub fn dirs(&self) -> Vec<std::path::PathBuf> {
         lock(&self.dirs).clone()
     }
+
+    /// The log each command was to print to, in order.
+    pub fn outputs(&self) -> Vec<Option<std::path::PathBuf>> {
+        lock(&self.outputs).clone()
+    }
 }
 
 impl CommandRunner for ScriptedRunner {
@@ -136,6 +142,7 @@ impl CommandRunner for ScriptedRunner {
         lock(&self.ran).push(spec.command.to_owned());
         lock(&self.env).push(spec.env.to_vec());
         lock(&self.dirs).push(spec.dir.to_path_buf());
+        lock(&self.outputs).push(spec.output.map(std::path::Path::to_path_buf));
         let failure =
             lock(&self.failing).iter().find(|(needle, _)| spec.command.contains(needle.as_str())).cloned();
         Ok(match failure {

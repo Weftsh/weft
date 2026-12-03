@@ -60,3 +60,31 @@ async fn the_logs_hide(world: &mut Weft, command: String, text: String) {
     assert_eq!(outcome.code, 0, "{outcome:?}");
     assert!(!outcome.stdout.contains(&text), "{text} is in the logs: {}", outcome.stdout);
 }
+
+/// `weft deployments logs shop <id>` for the newest deployment.
+async fn latest_build_log(world: &mut Weft) -> String {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let project = state.projects().get(&weft_domain::TeamId::first(), "shop").await.unwrap();
+    let latest = state.deployments().list(&project.id).await.unwrap().revisions.remove(0);
+    let outcome = weft(world, &format!("weft deployments logs shop {}", latest.id), TOKEN).await;
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    outcome.stdout
+}
+
+#[then(expr = "the latest deployment's build log shows {string}")]
+async fn the_build_log_shows(world: &mut Weft, text: String) {
+    let log = latest_build_log(world).await;
+    assert!(log.contains(&text), "{text:?} is not in the build log:\n{log}");
+}
+
+#[then(expr = "the latest deployment's build log does not show {string}")]
+async fn the_build_log_hides(world: &mut Weft, text: String) {
+    let log = latest_build_log(world).await;
+    assert!(!log.contains(&text), "{text:?} is in the build log:\n{log}");
+}
+
+#[then(expr = "`weft deployments list shop` does not say {string}")]
+async fn the_list_does_not_say(world: &mut Weft, text: String) {
+    let outcome = weft(world, "weft deployments list shop", TOKEN).await;
+    assert!(!outcome.stdout.contains(&text), "{}", outcome.stdout);
+}

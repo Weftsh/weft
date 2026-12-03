@@ -31,6 +31,8 @@ pub struct BuildRequest<'a> {
     /// The project's variables for the environment this build is for. They win over the config file's own
     /// build environment.
     pub env: &'a BTreeMap<String, String>,
+    /// The file each command's output is added to as it is printed: the build's log (decision 0053).
+    pub log: Option<&'a Path>,
 }
 
 /// How a build went: the outcome to report, the configuration it followed (with its warnings), and the commit
@@ -103,7 +105,8 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOut
             .cloned()
             .collect();
     for command in &commands {
-        let run = CommandSpec { command, dir: &dir, env: &env, timeout: request.timeout };
+        let run =
+            CommandSpec { command, dir: &dir, env: &env, timeout: request.timeout, output: request.log };
         let outcome = match tools.runner.run(&run) {
             Ok(outcome) => outcome,
             Err(error) => return failed(error.to_string(), Some(spec)),

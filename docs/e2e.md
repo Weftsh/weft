@@ -66,6 +66,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 29 | App names in DNS: the control plane answers for its domains on :5353; every app's production and preview names resolve to srv_a, a new branch's 42 ms after its deploy is ready; a name nothing runs at is NXDOMAIN, example.com REFUSED; NS and SOA at each domain; bad settings stop it at start. Through a Cloudflare stand-in: every name a DNS-only record with Weft's comment, the owner's record untouched, a stale one removed, a refused token explained. Through Route 53 (moto): each name marked by a TXT record, a stale one removed, a name the owner holds left to them without holding back the rest | 2026-12-03 | Pass (decision 0050) |
 | 30 | When each project's apps freeze: `projects update --freeze-previews/--freeze-production` from the CLI and MCP, shown by `projects get`; production allowed to freeze after a minute froze in 75 s and a visitor woke it (200 in 0.17 s); a production with a cron each minute stays on; `never` and `default` reach the router's table; the dashboard's Settings tab says it and changes it, and routers follow in 0.21 s | 2026-12-03 | Pass (decision 0051), after one fix |
 | 31 | A frozen app's snapshot: the counter app frozen after a minute idle and woken by a request, keeping its count where the agent can snapshot it (0.14 s), started afresh with a line in its logs where it cannot; a snapshot taken by one agent restored by the next after the whole stack restarts; an agent stopped mid-checkpoint leaves nothing that is restored | 2026-12-03 | Pass (decision 0052), after two fixes found here (Node's io_uring, the cgroup mount on a systemd host); the snapshot path with a scratch build, as this sandbox's root cannot save a `nobody` app |
+| 32 | A build's output: a noisy failing build on a branch of `acme/counter` followed live with `weft logs --follow` (its lines arriving a second at a time as it ran), read whole afterwards with `weft deployments logs` from its `$ npm install` on, its newest lines, after a line, as JSON, through the MCP tool `get_build_log`; a variable's value redacted there; an unknown deployment refused; an earlier build's log still there | 2026-12-03 | Pass (decision 0053); it found that a failed deployment's `error` showed a variable's value |
 
 ### 1. A static site
 
@@ -801,6 +802,34 @@ afresh (`1`), and the next reconcile removed the image, as `specs/tla/Snapshots.
 The adapter's snapshot tests run on CI's runner with real CRIU, apps as `nobody`; there they found what this
 sandbox could not show (its mounts are private and its kernel has no configfs): a container's mounts are private,
 and `/sys` is shown without what the server mounts under it. Last run 3 December 2026.
+
+### 32. A build's output
+
+On a branch of `acme/counter`, a build that prints, slowly, then fails, with a preview variable it prints:
+
+```sh
+$W projects create counter --repo acme/counter
+cd $E/work/counter && git checkout -b noisy && cat > vercel.json <<'J'
+{ "buildCommand": "echo 'npm warn deprecated left-pad@1.3.0'; for n in $(seq 1 40); do echo compiling page $n; sleep 0.1; done; echo connecting to $SECRET_URL; echo 'Error: the build ran out of pages' >&2; exit 1" }
+J
+git add -A && git commit -qm noisy && git push -q $E/git/acme/counter.git noisy && cd -
+printf 'postgres://admin:hunter2@db/counter' | $W env set counter SECRET_URL --environment preview
+$W logs counter --follow > follow.txt &      # while it builds
+$W deploy counter --branch noisy && ready counter
+ID=$($W deployments list counter --json | python3 -c "import sys,json; print(json.load(sys.stdin)[0]['id'])")
+$W deployments logs counter $ID              # 49 lines: "$ npm install" and its output, "$ echo 'npm warn ...", every page,
+                                             # "connecting to [redacted]", "Error: the build ran out of pages"
+$W deployments logs counter $ID --lines 2    # the last two
+$W deployments logs counter $ID --after <seq> --json   # what came after a line, and `next`
+$W deployments logs counter rev_nothere      # "error: no deployment rev_nothere in this project", exit 5
+```
+
+Counted each second while it built, `follow.txt` had 11, 21, 31, 41, then 49 `build` lines: the stream follows a
+build as it runs. `weft mcp`'s `tools/call` of `get_build_log` with `lines: 3` answered the last three, redacted;
+its schema takes `name` and `id`, and `after` and `lines`. A second deploy of the branch left the first build's
+log readable by its id. `hunter2` was in neither log, but it was in the failed deployment's `error` in
+`$W deployments list counter --json`: the end of a failed build's output went to the control plane unredacted, as
+did an app's that stopped before it listened. Fixed in the next commit, with scenarios that try both.
 
 ## Not run here, and why
 

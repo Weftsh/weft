@@ -1,6 +1,6 @@
 # 0053: A build's output streams into its project's logs and is kept with its deployment
 
-Date: 2026-12-03. Status: accepted; the store first, then the agent and the operation.
+Date: 2026-12-03. Status: accepted.
 
 ## Question
 

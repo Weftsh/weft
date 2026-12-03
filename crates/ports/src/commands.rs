@@ -10,6 +10,9 @@ pub struct CommandSpec<'a> {
     pub dir: &'a Path,
     pub env: &'a [(String, String)],
     pub timeout: Duration,
+    /// A file to add everything the command prints to as it prints it, after a line naming the command
+    /// (`$ <command>`): a build's log, which the agent sends on as it grows (decision 0053).
+    pub output: Option<&'a Path>,
 }
 
 /// How a command ended. `output_tail` is the end of its combined output, for a failure a person can read.

@@ -9,6 +9,9 @@ use super::*;
 
 const CONFIGS: [&dyn ConfigSource; 2] = [&VercelJson, &Procfile];
 
+/// Where the builds here are logged.
+const LOG: &str = "/data/builds/prj_shop/rev_1.build.log";
+
 /// Reads the checkout from disk, as the agent does, through the fake's files written there.
 fn open(dir: &Path) -> Box<dyn RepoFiles> {
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
@@ -53,11 +56,22 @@ fn build_full(
         root,
         timeout: Duration::from_secs(60),
         env,
+        log: Some(Path::new(LOG)),
     };
     run_build(
         &request,
         &BuildTools { source, runner, open: &open, configs: &CONFIGS, detector: &PackageJson },
     )
+}
+
+#[test]
+fn logs_every_command_of_a_build_in_one_place() {
+    let config = r#"{"installCommand": "npm ci", "buildCommand": "npm run build"}"#;
+    let source = FixtureSource::new("acme/shop", &[("vercel.json", config)]);
+    let runner = ScriptedRunner::default();
+    assert_eq!(build(&source, &runner).result, Ok(()));
+    assert_eq!(runner.ran(), ["npm ci", "npm run build"]);
+    assert_eq!(runner.outputs(), [Some(LOG.into()), Some(LOG.into())]);
 }
 
 #[test]
@@ -230,6 +244,7 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
         root: None,
         timeout: Duration::from_secs(60),
         env: &env,
+        log: None,
     };
     let runner = ScriptedRunner::default();
     let tools = BuildTools {

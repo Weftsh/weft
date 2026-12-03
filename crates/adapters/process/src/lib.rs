@@ -9,9 +9,11 @@ mod runtime;
 
 pub use runtime::ProcessRuntime;
 
-use std::io::Read;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom, Write};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -71,8 +73,12 @@ impl CommandRunner for ShellRunner {
         let mut child = command
             .spawn()
             .map_err(|e| CommandError { command: spec.command.to_owned(), reason: e.to_string() })?;
+        let log = spec.output.map(|path| open_log(path, spec.command)).transpose().map_err(|e| {
+            let _ = child.kill();
+            CommandError { command: spec.command.to_owned(), reason: format!("cannot write its log: {e}") }
+        })?;
         let tail = Arc::new(Mutex::new(Vec::new()));
-        let reader = child.stdout.take().map(|out| collect(out, Arc::clone(&tail)));
+        let reader = child.stdout.take().map(|out| collect(out, Arc::clone(&tail), log));
         let (status, timed_out) = wait(&mut child, spec.timeout)
             .map_err(|e| CommandError { command: spec.command.to_owned(), reason: e.to_string() })?;
         if let Some(reader) = reader {
@@ -119,19 +125,55 @@ fn kill_group(child: &mut Child) -> std::io::Result<()> {
 }
 
 /// Reads the pipe to its end, keeping the last `TAIL_BYTES`.
-fn collect(mut pipe: impl Read + Send + 'static, tail: Arc<Mutex<Vec<u8>>>) -> JoinHandle<()> {
+/// Opens a command's log to add to, and names the command in it.
+fn open_log(path: &Path, command: &str) -> std::io::Result<File> {
+    let mut log = File::options().create(true).append(true).open(path)?;
+    log.write_all(format!("$ {command}\n").as_bytes())?;
+    Ok(log)
+}
+
+/// Reads what a command prints, keeping its end in `tail` and adding all of it to `log` as it comes.
+fn collect(
+    mut pipe: impl Read + Send + 'static,
+    tail: Arc<Mutex<Vec<u8>>>,
+    mut log: Option<File>,
+) -> JoinHandle<()> {
     std::thread::spawn(move || {
         let mut chunk = [0u8; 1024];
         while let Ok(read) = pipe.read(&mut chunk) {
             if read == 0 {
                 break;
             }
+            let chunk = chunk.get(..read).unwrap_or_default();
+            // A log that cannot be written to stops being written to; the build and its tail go on.
+            if log.as_mut().is_some_and(|file| file.write_all(chunk).is_err()) {
+                log = None;
+            }
             let mut kept = tail.lock().unwrap_or_else(PoisonError::into_inner);
-            kept.extend_from_slice(chunk.get(..read).unwrap_or_default());
+            kept.extend_from_slice(chunk);
             let excess = kept.len().saturating_sub(TAIL_BYTES);
             kept.drain(..excess);
         }
     })
+}
+
+/// What was added to the file at `path` from byte `from` on, in whole lines, and where the next read starts: at
+/// most a megabyte a read, so a flood is read over several. A file shorter than `from` was started again, and is
+/// read from its start.
+pub fn read_whole_lines(path: &Path, from: u64) -> (String, u64) {
+    let Ok(mut file) = File::open(path) else { return (String::new(), from) };
+    let end = file.metadata().map_or(0, |m| m.len());
+    let start = if from > end { 0 } else { from };
+    let mut bytes = Vec::new();
+    let read =
+        file.seek(SeekFrom::Start(start)).and_then(|_| (&mut file).take(1 << 20).read_to_end(&mut bytes));
+    if read.is_err() {
+        return (String::new(), start);
+    }
+    let whole = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |last| last + 1);
+    let whole = if whole == 0 && bytes.len() == 1 << 20 { bytes.len() } else { whole };
+    bytes.truncate(whole);
+    (String::from_utf8_lossy(&bytes).into_owned(), start + bytes.len() as u64)
 }
 
 #[cfg(test)]
@@ -143,7 +185,7 @@ mod tests {
     fn run(command: &str, timeout: Duration) -> CommandOutcome {
         let dir = TempDir::new("shell");
         let env = [("GREETING".to_owned(), "hello".to_owned())];
-        ShellRunner.run(&CommandSpec { command, dir: dir.path(), env: &env, timeout }).unwrap()
+        ShellRunner.run(&CommandSpec { command, dir: dir.path(), env: &env, timeout, output: None }).unwrap()
     }
 
     #[test]
@@ -199,5 +241,49 @@ mod tests {
         let outcome = run("seq 1 20000", Duration::from_secs(5));
         assert!(outcome.output_tail.len() <= TAIL_BYTES);
         assert!(outcome.output_tail.ends_with("20000"));
+    }
+
+    #[test]
+    fn adds_what_a_command_prints_to_its_log_as_it_prints_it() {
+        let dir = TempDir::new("shell-log");
+        let log = dir.path().join("build.log");
+        std::fs::write(&log, "$ npm install\nadded 1 package\n").unwrap();
+        let command = "echo started; echo warned >&2; while [ ! -f go ]; do sleep 0.05; done; echo done";
+        let spec = CommandSpec {
+            command,
+            dir: dir.path(),
+            env: &[],
+            timeout: Duration::from_secs(10),
+            output: Some(&log),
+        };
+        std::thread::scope(|scope| {
+            let running = scope.spawn(|| ShellRunner.run(&spec).unwrap());
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !std::fs::read_to_string(&log).unwrap().contains("warned") {
+                assert!(Instant::now() < deadline, "nothing reached the log while the command ran");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            std::fs::write(dir.path().join("go"), "").unwrap();
+            assert!(running.join().unwrap().succeeded);
+        });
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            format!("$ npm install\nadded 1 package\n$ {command}\nstarted\nwarned\ndone\n")
+        );
+    }
+
+    #[test]
+    fn reads_a_log_a_whole_line_at_a_time() {
+        let dir = TempDir::new("shell-read");
+        let log = dir.path().join("build.log");
+        std::fs::write(&log, "one\ntw").unwrap();
+        let (read, next) = read_whole_lines(&log, 0);
+        assert_eq!((read.as_str(), next), ("one\n", 4));
+        std::fs::write(&log, "one\ntwo\n").unwrap();
+        assert_eq!(read_whole_lines(&log, next), ("two\n".to_owned(), 8));
+        // Started again, shorter: read from its start.
+        std::fs::write(&log, "new\n").unwrap();
+        assert_eq!(read_whole_lines(&log, 8), ("new\n".to_owned(), 4));
+        assert_eq!(read_whole_lines(&dir.path().join("missing.log"), 3), (String::new(), 3));
     }
 }

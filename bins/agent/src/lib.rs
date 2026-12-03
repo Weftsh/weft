@@ -169,6 +169,8 @@ impl Agent {
             finished.store(true, Ordering::SeqCst);
             (outcome, worked)
         });
+        // The rest of the build's log goes before its outcome, so a failed build has all of its output in place.
+        self.ship_logs();
         if lost.load(Ordering::SeqCst) {
             return Ok(Turn::Worked(Done { job: job.id, outcome, reported: false }));
         }

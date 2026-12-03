@@ -23,6 +23,8 @@ use weft_contracts::{AgentLogLine, RoutingTable, Upstreams};
 use weft_domain::{DeploySpec, Timestamp};
 use weft_ports::{Clock, ProcessStatus, Runtime};
 
+#[path = "build_logs.rs"]
+pub(crate) mod build_logs;
 #[path = "freezing.rs"]
 mod freezing;
 #[path = "limits.rs"]
@@ -78,6 +80,8 @@ pub(crate) struct Apps {
     generation: Mutex<u64>,
     /// What each app's processes are held to.
     held: Held,
+    /// The builds whose logs are being sent.
+    pub(crate) build_logs: build_logs::BuildLogs,
 }
 
 /// Lines the agent writes into a project's logs, from any thread.
@@ -109,6 +113,7 @@ impl Apps {
             clock,
             crashes: Mutex::default(),
             notes: Notes::default(),
+            build_logs: build_logs::BuildLogs::default(),
         }
     }
 

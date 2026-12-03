@@ -1,5 +1,5 @@
 //! Sending what each process printed to the control plane, line by line, with the revision's variables' values
-//! redacted, and how far each process's output reached.
+//! redacted, and how far each process's output reached; builds' logs with them (`build_logs`).
 
 use std::collections::BTreeMap;
 use std::sync::PoisonError;
@@ -15,6 +15,8 @@ pub(crate) struct Collected {
     reached: BTreeMap<String, u64>,
     /// How many of the agent's own notes are among the lines.
     notes: usize,
+    /// The builds whose logs will all have been sent once these lines are.
+    builds_done: Vec<String>,
 }
 
 impl Apps {
@@ -23,7 +25,8 @@ impl Apps {
     pub(crate) fn collect_logs(&self, now_ms: u64) -> Collected {
         let sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let mut collected = Collected { notes: notes.len(), lines: notes, reached: BTreeMap::new() };
+        let mut collected =
+            Collected { notes: notes.len(), lines: notes, reached: BTreeMap::new(), builds_done: Vec::new() };
         for (id, _) in self.runtime.processes() {
             let Some((project, revision, process)) = split_id(&id) else { continue };
             let (text, next) = self.runtime.read_output(&id, sent.get(&id).copied().unwrap_or(0));
@@ -39,12 +42,17 @@ impl Apps {
             }
             collected.reached.insert(id, next);
         }
+        let builds = self.build_logs.collect(&sent, now_ms);
+        collected.lines.extend(builds.lines);
+        collected.reached.extend(builds.reached);
+        collected.builds_done = builds.done;
         collected
     }
 
     /// Records that collected lines reached the control plane; forgets processes that are gone.
     pub(crate) fn sent(&self, collected: Collected) {
         *self.sent.lock().unwrap_or_else(PoisonError::into_inner) = collected.reached;
+        self.build_logs.forget(&collected.builds_done);
         self.remember();
         let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner);
         let taken = collected.notes.min(notes.len());

@@ -174,20 +174,7 @@ impl Runtime for ProcessRuntime {
         if !self.known(id) {
             return (String::new(), from);
         }
-        let Ok(mut file) = File::open(self.log(id)) else { return (String::new(), from) };
-        let end = file.metadata().map_or(0, |m| m.len());
-        let start = if from > end { 0 } else { from };
-        // At most a megabyte a read, cut at the last whole line, so a flood is read over several turns.
-        let mut bytes = Vec::new();
-        let read =
-            file.seek(SeekFrom::Start(start)).and_then(|_| (&mut file).take(1 << 20).read_to_end(&mut bytes));
-        if read.is_err() {
-            return (String::new(), start);
-        }
-        let whole = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |last| last + 1);
-        let whole = if whole == 0 && bytes.len() == 1 << 20 { bytes.len() } else { whole };
-        bytes.truncate(whole);
-        (String::from_utf8_lossy(&bytes).into_owned(), start + bytes.len() as u64)
+        crate::read_whole_lines(&self.log(id), from)
     }
 
     fn hand_over(&self) {

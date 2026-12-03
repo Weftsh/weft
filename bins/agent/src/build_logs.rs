@@ -1,0 +1,168 @@
+//! Builds' logs on their way to the control plane (decision 0053). The command runner adds what each build
+//! command prints to a file beside the build, `<data>/builds/<project>/<revision>.build.log`; the thread that
+//! sends the apps' output sends that file's new lines too, as the process `build`, redacted with the build's
+//! variables, while the build runs and until all of it has gone once it has ended.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+use weft_application::redact;
+use weft_contracts::AgentLogLine;
+use weft_ports::BUILD_PROCESS;
+
+#[derive(Debug, Default)]
+pub(crate) struct BuildLogs {
+    /// Each build whose log is still being sent, by `build:<project>.<revision>`.
+    building: Mutex<BTreeMap<String, Building>>,
+}
+
+#[derive(Debug)]
+struct Building {
+    project: String,
+    revision: String,
+    path: PathBuf,
+    env: BTreeMap<String, String>,
+    finished: bool,
+}
+
+/// New lines from the builds' logs, how far each log they reach once sent, and the builds whose logs will all
+/// have gone then.
+#[derive(Debug, Default)]
+pub(crate) struct BuildLines {
+    pub(crate) lines: Vec<AgentLogLine>,
+    pub(crate) reached: BTreeMap<String, u64>,
+    pub(crate) done: Vec<String>,
+}
+
+/// What a build's log goes by in what the agent has sent: never a process's id, which has no `:`.
+pub(crate) fn key(project: &str, revision: &str) -> String {
+    format!("build:{project}.{revision}")
+}
+
+impl BuildLogs {
+    /// A build starting: its log, started afresh, to be sent as it grows. A build run again (its job retried
+    /// here) starts its log again; what the control plane has of the first run stays there.
+    pub(crate) fn start(
+        &self,
+        data_dir: &Path,
+        project: &str,
+        revision: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Result<PathBuf, String> {
+        let path = data_dir.join("builds").join(project).join(format!("{revision}.build.log"));
+        let made =
+            path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, ""));
+        made.map_err(|e| format!("cannot start the build's log at {}: {e}", path.display()))?;
+        let building = Building {
+            project: project.to_owned(),
+            revision: revision.to_owned(),
+            path: path.clone(),
+            env: env.clone(),
+            finished: false,
+        };
+        self.lock().insert(key(project, revision), building);
+        Ok(path)
+    }
+
+    /// A build that has ended: its log grows no more, and is forgotten once all of it has been sent.
+    pub(crate) fn finish(&self, project: &str, revision: &str) {
+        if let Some(building) = self.lock().get_mut(&key(project, revision)) {
+            building.finished = true;
+        }
+    }
+
+    /// Every build log's lines from where `sent` says it was sent to, whole lines only, redacted.
+    pub(crate) fn collect(&self, sent: &BTreeMap<String, u64>, now_ms: u64) -> BuildLines {
+        let mut collected = BuildLines::default();
+        for (key, building) in self.lock().iter() {
+            let (text, next) =
+                weft_adapter_process::read_whole_lines(&building.path, sent.get(key).copied().unwrap_or(0));
+            for line in text.lines() {
+                collected.lines.push(AgentLogLine {
+                    project: building.project.clone(),
+                    revision: building.revision.clone(),
+                    process: BUILD_PROCESS.to_owned(),
+                    at: now_ms,
+                    text: redact(line, building.env.values().map(String::as_str)),
+                });
+            }
+            let end = std::fs::metadata(&building.path).map_or(0, |m| m.len());
+            if building.finished && next >= end {
+                collected.done.push(key.clone());
+            }
+            collected.reached.insert(key.clone(), next);
+        }
+        collected
+    }
+
+    /// Forgets builds whose logs have all been sent.
+    pub(crate) fn forget(&self, done: &[String]) {
+        let mut building = self.lock();
+        for key in done {
+            building.remove(key);
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Building>> {
+        self.building.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use weft_testkit::TempDir;
+
+    fn texts(lines: &[AgentLogLine]) -> Vec<&str> {
+        lines.iter().map(|l| l.text.as_str()).collect()
+    }
+
+    #[test]
+    fn sends_a_builds_log_as_it_grows_redacted_until_all_of_it_has_gone() {
+        let data = TempDir::new("agent-build-logs");
+        let logs = BuildLogs::default();
+        let env = BTreeMap::from([("DATABASE_URL".to_owned(), "postgres://admin:hunter2@db".to_owned())]);
+        let path = logs.start(data.path(), "prj_1", "rev_1", &env).unwrap();
+        std::fs::write(&path, "$ npm ci\nusing postgres://admin:hunter2@db\nhalf a li").unwrap();
+        let first = logs.collect(&BTreeMap::new(), 7);
+        assert_eq!(texts(&first.lines), ["$ npm ci", "using [redacted]"]);
+        assert_eq!(
+            (first.lines[0].process.as_str(), first.lines[0].revision.as_str(), first.lines[0].at),
+            ("build", "rev_1", 7)
+        );
+        assert!(first.done.is_empty(), "the build is still running");
+        std::fs::write(&path, "$ npm ci\nusing postgres://admin:hunter2@db\nhalf a line\nbuilt\n").unwrap();
+        logs.finish("prj_1", "rev_1");
+        let second = logs.collect(&first.reached, 8);
+        assert_eq!(texts(&second.lines), ["half a line", "built"]);
+        assert_eq!(second.done, [key("prj_1", "rev_1")]);
+        logs.forget(&second.done);
+        assert!(logs.collect(&second.reached, 9).reached.is_empty(), "forgotten once all of it was sent");
+    }
+
+    #[test]
+    fn keeps_a_finished_builds_log_until_the_rest_of_it_is_read() {
+        let data = TempDir::new("agent-build-logs-rest");
+        let logs = BuildLogs::default();
+        let path = logs.start(data.path(), "prj_1", "rev_1", &BTreeMap::new()).unwrap();
+        std::fs::write(&path, "one\ntwo\n").unwrap();
+        logs.finish("prj_1", "rev_1");
+        let sent_some = BTreeMap::from([(key("prj_1", "rev_1"), 0)]);
+        let collected = logs.collect(&sent_some, 1);
+        assert_eq!(collected.done.len(), 1, "read to its end this time");
+        // Not sent after all (the control plane was away): read again from where it was, and kept until then.
+        let again = logs.collect(&sent_some, 2);
+        assert_eq!(texts(&again.lines), ["one", "two"]);
+    }
+
+    #[test]
+    fn starts_a_build_run_again_with_an_empty_log() {
+        let data = TempDir::new("agent-build-logs-again");
+        let logs = BuildLogs::default();
+        let path = logs.start(data.path(), "prj_1", "rev_1", &BTreeMap::new()).unwrap();
+        std::fs::write(&path, "first run\n").unwrap();
+        logs.start(data.path(), "prj_1", "rev_1", &BTreeMap::new()).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
+    }
+}
