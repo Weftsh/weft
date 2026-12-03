@@ -50,7 +50,11 @@ what does a team own, and how does an agent prove which server, and which team, 
 - **Open sign-up.** On a control plane started with `WEFT_OPEN_SIGN_UP=1` (the hosted one), someone who
   signs in with GitHub and is in no team gets a team of their own, named for their login, as its first
   member. Two sign-ins at once make one team. Without it (self-host's default) only people a member adds
-  may sign in, as before.
+  may sign in, as before. The team's id is `team_gh_<login>`: the same for every request that signs someone
+  up, so requests at once add them to one team, and under a prefix no other team has (a GitHub user called
+  `default` does not join `team_default`). Sign-up happens on any request that finds someone signed in on no
+  team, not only at GitHub's callback, so someone removed from every team gets theirs back on their next
+  request rather than being stuck on none for the rest of their session (`specs/tla/SignUp.tla`).
 
 The first step, the server keys, lands first: until each server has a key of its own, a second team would
 share the first team's builds. The second, the team of each request, follows: every token carries its team,
@@ -64,7 +68,8 @@ team naming it is refused. The fourth, cloud accounts and the activity log, is d
 account per provider, its sealed token opens only for that team and provider, and the autoscaler looks at
 each team's pool on its own, weighing only that team's waiting apps and writing in that team's log
 (`specs/tla/ServerLifecycle.tla`: a pass for one team that settles and destroys another's servers forgets a
-machine still billed, `must-fail-crossteam`). Open sign-up is the step left.
+machine still billed, `must-fail-crossteam`). The fifth, open sign-up, is done too
+(`specs/features/sign-up.feature`, `specs/tla/SignUp.tla`), so every step of this decision has landed.
 
 ## Consequences
 

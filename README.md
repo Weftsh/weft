@@ -200,7 +200,10 @@ operator's token: `cargo run -p weft-cli -- members add <login>`. On GitHub Ente
 `WEFT_GITHUB_URL` and `WEFT_GITHUB_API_URL` (`https://github.example.com` and `.../api/v3`) as well. A member
 then runs `weft login`, signs in in the browser, and the CLI keeps a token of their own (in
 `~/.config/weft/credentials.json`). Anyone can sign in with GitHub, but only members get a token, and removing a
-member stops their token on its next use.
+member stops their token on its next use. A control plane open to everyone, as the hosted one is, sets
+`WEFT_OPEN_SIGN_UP=1`: then someone who signs in and is on no team gets a team of their own, named for their login,
+as its first member, and connects their own servers to it (decision 0041). Without it, only people a member adds may
+act.
 
 A browser signed in with GitHub uses the API with its session, as the dashboard does (decision 0042): a member's
 session acts for their team, a change it asks for must come from the control plane's own pages (another site's

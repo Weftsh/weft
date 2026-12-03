@@ -13,15 +13,20 @@ use crate::world::{AGENT_TOKEN, Outcome, TOKEN, WEBHOOK_SECRET, Weft};
 
 #[given("the control plane is running")]
 async fn the_control_plane_is_running(world: &mut Weft) {
-    start_control_plane(world, false).await;
+    start_control_plane(world, false, false).await;
 }
 
 #[given("the control plane is running with GitHub sign-in")]
 async fn the_control_plane_is_running_with_sign_in(world: &mut Weft) {
-    start_control_plane(world, true).await;
+    start_control_plane(world, true, false).await;
 }
 
-async fn start_control_plane(world: &mut Weft, sign_in: bool) {
+#[given("the control plane is running with GitHub sign-in, open to sign-up")]
+async fn the_control_plane_is_open_to_sign_up(world: &mut Weft) {
+    start_control_plane(world, true, true).await;
+}
+
+async fn start_control_plane(world: &mut Weft, sign_in: bool, open_sign_up: bool) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let config = Config {
@@ -43,6 +48,7 @@ async fn start_control_plane(world: &mut Weft, sign_in: bool) {
         dashboard_dir: None,
         cloud_apis: weft_control_plane::CloudApis::default(),
         vercel_api: None,
+        open_sign_up,
         github_urls: weft_control_plane::config::GitHubUrls::github_com(),
     };
     let stores = (

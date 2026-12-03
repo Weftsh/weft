@@ -56,6 +56,9 @@ pub struct Config {
     /// Where Vercel's API is for imports: its own, unless `WEFT_VERCEL_API_URL` names another (a stand-in for the
     /// browser tests and docs/e2e.md).
     pub vercel_api: Option<String>,
+    /// Whether anyone who signs in with GitHub and is on no team gets a team of their own (`WEFT_OPEN_SIGN_UP=1`,
+    /// the hosted control plane; decision 0041). Off, only people a member adds may act (self-host's default).
+    pub open_sign_up: bool,
 }
 
 /// A PostHog project: where, and its key (public by design: it can send events, not read them).
@@ -109,6 +112,19 @@ pub enum ConfigError {
     BadGitHubUrl(&'static str),
     #[error("{0} must be an http:// or https:// URL, such as https://api.hetzner.cloud")]
     BadApiUrl(&'static str),
+    #[error(
+        "WEFT_OPEN_SIGN_UP `{0}` is not 1 (anyone signing in with GitHub gets a team) or 0 (only people members add)"
+    )]
+    BadOpenSignUp(String),
+}
+
+/// `WEFT_OPEN_SIGN_UP`: off unless it says on.
+fn open_sign_up(value: Option<&str>) -> Result<bool, ConfigError> {
+    match value.map(str::trim) {
+        None | Some("" | "0" | "false") => Ok(false),
+        Some("1" | "true") => Ok(true),
+        Some(other) => Err(ConfigError::BadOpenSignUp(other.to_owned())),
+    }
 }
 
 /// A vendor's API at another address, when `name` is set.
@@ -255,6 +271,7 @@ impl Config {
             dashboard_dir: get("WEFT_DASHBOARD_DIR").filter(|dir| !dir.is_empty()).map(Into::into),
             cloud_apis: cloud_apis(&get)?,
             vercel_api: api_url(&get, "WEFT_VERCEL_API_URL")?,
+            open_sign_up: open_sign_up(get("WEFT_OPEN_SIGN_UP").as_deref())?,
             posthog: get("WEFT_POSTHOG_KEY").filter(|key| !key.is_empty()).map(|key| PostHogSettings {
                 host: get("WEFT_POSTHOG_HOST").unwrap_or_else(|| "https://us.i.posthog.com".to_owned()),
                 key,
@@ -264,118 +281,5 @@ impl Config {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
-        let pairs: Vec<(String, String)> =
-            pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
-        move |key| pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
-    }
-
-    #[test]
-    fn starts_on_localhost_with_a_token() {
-        let config = Config::from_env(env(&[("WEFT_TOKEN", &"t".repeat(32))])).unwrap();
-        assert_eq!(config.listen.to_string(), "127.0.0.1:4700");
-        assert_eq!(config.platform_domain, "weft.localhost");
-        assert_eq!(config.database_url, None);
-    }
-
-    #[test]
-    fn keeps_its_data_in_postgres_when_given_one() {
-        let token = "t".repeat(32);
-        let url = "postgres://weft@127.0.0.1/weft";
-        let key = "ab".repeat(32);
-        let with = [("WEFT_TOKEN", token.as_str()), ("WEFT_DATABASE_URL", url), ("WEFT_SECRET_KEY", &key)];
-        let config = Config::from_env(env(&with)).unwrap();
-        assert_eq!(config.database_url.as_deref(), Some(url));
-        let keyless = Config::from_env(env(&[("WEFT_TOKEN", &token), ("WEFT_DATABASE_URL", url)]));
-        assert_eq!(keyless, Err(ConfigError::MissingSecretKey));
-        let mysql = Config::from_env(env(&[("WEFT_TOKEN", &token), ("WEFT_DATABASE_URL", "mysql://x/y")]));
-        assert_eq!(mysql, Err(ConfigError::BadDatabaseUrl));
-    }
-
-    #[test]
-    fn refuses_to_start_without_a_strong_token() {
-        assert_eq!(Config::from_env(env(&[])), Err(ConfigError::MissingToken));
-        assert_eq!(Config::from_env(env(&[("WEFT_TOKEN", "short")])), Err(ConfigError::ShortToken));
-        let bad = Config::from_env(env(&[("WEFT_TOKEN", &"t".repeat(32)), ("WEFT_LISTEN", "nope")]));
-        assert_eq!(bad, Err(ConfigError::BadListen("nope".to_owned())));
-    }
-
-    #[test]
-    fn signs_people_in_with_a_whole_github_app_only() {
-        let token = "t".repeat(32);
-        let both = [
-            ("WEFT_TOKEN", token.as_str()),
-            ("WEFT_GITHUB_CLIENT_ID", "Iv1.x"),
-            ("WEFT_GITHUB_CLIENT_SECRET", "s"),
-        ];
-        let config = Config::from_env(env(&both)).unwrap();
-        assert_eq!(config.github_app.map(|app| app.client_id).as_deref(), Some("Iv1.x"));
-        assert_eq!(config.public_url, "http://127.0.0.1:4700");
-        let half = [("WEFT_TOKEN", token.as_str()), ("WEFT_GITHUB_CLIENT_ID", "Iv1.x")];
-        assert_eq!(Config::from_env(env(&half)), Err(ConfigError::HalfAGitHubApp));
-        let ftp = [("WEFT_TOKEN", token.as_str()), ("WEFT_PUBLIC_URL", "ftp://x")];
-        assert_eq!(Config::from_env(env(&ftp)), Err(ConfigError::BadPublicUrl));
-    }
-
-    #[test]
-    fn signs_in_with_github_com_unless_told_of_another_github() {
-        let token = "t".repeat(32);
-        let config = Config::from_env(env(&[("WEFT_TOKEN", &token)])).unwrap();
-        assert_eq!(config.github_urls, GitHubUrls::github_com());
-        let enterprise = [
-            ("WEFT_TOKEN", token.as_str()),
-            ("WEFT_GITHUB_URL", "https://github.acme.example/"),
-            ("WEFT_GITHUB_API_URL", "https://github.acme.example/api/v3"),
-        ];
-        let urls = Config::from_env(env(&enterprise)).unwrap().github_urls;
-        assert_eq!(
-            (urls.web.as_str(), urls.api.as_str()),
-            ("https://github.acme.example", "https://github.acme.example/api/v3")
-        );
-        let bad = [("WEFT_TOKEN", token.as_str()), ("WEFT_GITHUB_API_URL", "github.acme.example")];
-        assert_eq!(Config::from_env(env(&bad)), Err(ConfigError::BadGitHubUrl("WEFT_GITHUB_API_URL")));
-    }
-
-    #[test]
-    fn creates_servers_through_each_providers_own_api_unless_told_of_another() {
-        let token = "t".repeat(32);
-        let config = Config::from_env(env(&[("WEFT_TOKEN", &token)])).unwrap();
-        assert_eq!(config.cloud_apis, CloudApis::default());
-        let stand_in = [("WEFT_TOKEN", token.as_str()), ("WEFT_HETZNER_API_URL", "http://127.0.0.1:4702/")];
-        let apis = Config::from_env(env(&stand_in)).unwrap().cloud_apis;
-        assert_eq!(apis.hetzner.as_deref(), Some("http://127.0.0.1:4702"));
-        assert_eq!((apis.digitalocean, apis.vultr), (None, None));
-        let bad = [("WEFT_TOKEN", token.as_str()), ("WEFT_VULTR_API_URL", "api.vultr.com")];
-        assert_eq!(Config::from_env(env(&bad)), Err(ConfigError::BadApiUrl("WEFT_VULTR_API_URL")));
-    }
-
-    #[test]
-    fn imports_through_vercels_own_api_unless_told_of_another() {
-        let token = "t".repeat(32);
-        assert_eq!(Config::from_env(env(&[("WEFT_TOKEN", &token)])).unwrap().vercel_api, None);
-        let stand_in = [("WEFT_TOKEN", token.as_str()), ("WEFT_VERCEL_API_URL", "http://127.0.0.1:4703/")];
-        let config = Config::from_env(env(&stand_in)).unwrap();
-        assert_eq!(config.vercel_api.as_deref(), Some("http://127.0.0.1:4703"));
-        let bad = [("WEFT_TOKEN", token.as_str()), ("WEFT_VERCEL_API_URL", "api.vercel.com")];
-        assert_eq!(Config::from_env(env(&bad)), Err(ConfigError::BadApiUrl("WEFT_VERCEL_API_URL")));
-    }
-
-    #[test]
-    fn freezes_previews_after_fifteen_idle_minutes_unless_told_otherwise() {
-        let token = "t".repeat(32);
-        let with = |value: &str| {
-            Config::from_env(env(&[("WEFT_TOKEN", &token), ("WEFT_FREEZE_PREVIEWS_AFTER", value)]))
-        };
-        assert_eq!(
-            Config::from_env(env(&[("WEFT_TOKEN", &token)])).unwrap().freeze_previews_after,
-            Some(900)
-        );
-        assert_eq!(with("5").unwrap().freeze_previews_after, Some(300));
-        assert_eq!(with("never").unwrap().freeze_previews_after, None);
-        assert_eq!(with("0").unwrap().freeze_previews_after, None);
-        assert_eq!(with("soon"), Err(ConfigError::BadFreezeAfter("soon".to_owned())));
-    }
-}
+#[path = "config_tests.rs"]
+mod tests;

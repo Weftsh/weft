@@ -68,6 +68,8 @@ pub struct AppState<S: Stores> {
     pub release_version: String,
     /// How long a preview may sit idle before its server freezes it, in seconds; `None` keeps previews on.
     pub freeze_previews_after: Option<u64>,
+    /// Whether someone who signs in with GitHub on no team gets a team of their own (decision 0041).
+    pub open_sign_up: bool,
     /// Where browsers reach this control plane, without a trailing slash.
     pub public_url: String,
     /// The dashboard's built files (decision 0042), served at every path the API does not answer.
@@ -132,6 +134,7 @@ impl<S: Stores> AppState<S> {
             releases_url: config.releases_url.clone(),
             release_version: config.release_version.clone(),
             freeze_previews_after: config.freeze_previews_after,
+            open_sign_up: config.open_sign_up,
             public_url: config.public_url.clone(),
             dashboard: config.dashboard_dir.clone(),
             ids: Arc::new(ids),
@@ -222,7 +225,13 @@ impl<S: Stores> AppState<S> {
     }
 
     pub fn accounts(&self) -> Accounts<'_, S::Accounts, dyn Tokens, dyn Clock, dyn Ids> {
-        Accounts { store: &self.accounts, tokens: &*self.tokens, clock: &*self.clock, ids: &*self.ids }
+        Accounts {
+            store: &self.accounts,
+            tokens: &*self.tokens,
+            clock: &*self.clock,
+            ids: &*self.ids,
+            open_sign_up: self.open_sign_up,
+        }
     }
 
     pub fn projects(&self) -> Projects<'_, S::Projects, dyn Ids, dyn Clock> {
@@ -335,6 +344,7 @@ impl<S: Stores> Clone for AppState<S> {
             releases_url: self.releases_url.clone(),
             release_version: self.release_version.clone(),
             freeze_previews_after: self.freeze_previews_after,
+            open_sign_up: self.open_sign_up,
             public_url: self.public_url.clone(),
             dashboard: self.dashboard.clone(),
             ids: Arc::clone(&self.ids),

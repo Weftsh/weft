@@ -47,6 +47,9 @@ pub struct Accounts<'a, S, T: ?Sized, C: ?Sized, I: ?Sized> {
     pub tokens: &'a T,
     pub clock: &'a C,
     pub ids: &'a I,
+    /// Whether someone signed in with GitHub and on no team gets a team of their own (decision 0041,
+    /// `WEFT_OPEN_SIGN_UP`); otherwise only people a member adds act.
+    pub open_sign_up: bool,
 }
 
 impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Accounts<'_, S, T, C, I> {
@@ -78,6 +81,22 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
         Ok(self.store.teams_of(login).await?)
     }
 
+    /// The team someone signed in with GitHub acts for: the first they joined. Open to sign-up, someone on no team
+    /// is made the first member of a team of their own, named for their login, so requests that ask at once add
+    /// them to the same team, and someone removed from every team gets theirs on their next request
+    /// (`specs/tla/SignUp.tla`). Closed, someone on no team acts for none.
+    pub async fn team_of(&self, login: &GitHubLogin) -> Result<Option<TeamId>, AccountError> {
+        if let Some(team) = self.store.teams_of(login).await?.into_iter().next() {
+            return Ok(Some(team));
+        }
+        if !self.open_sign_up {
+            return Ok(None);
+        }
+        let own = TeamId::own(login);
+        self.store.add_member(&own, Member { login: login.clone(), added_at: self.clock.now() }).await?;
+        Ok(Some(own))
+    }
+
     pub async fn is_member(&self, team: &TeamId, login: &GitHubLogin) -> Result<bool, AccountError> {
         Ok(self.store.members(team).await?.iter().any(|m| m.login == *login))
     }
@@ -101,7 +120,7 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
     pub async fn session_caller(&self, token: &str) -> Result<SessionCaller, AccountError> {
         let Some(session) = self.signed_in(token).await? else { return Ok(SessionCaller::SignedOut) };
         let login = session.user.login;
-        Ok(match self.store.teams_of(&login).await?.into_iter().next() {
+        Ok(match self.team_of(&login).await? {
             Some(team) => SessionCaller::Member(team, Caller::Member(login)),
             None => SessionCaller::OnNoTeam(login),
         })
@@ -147,6 +166,7 @@ mod tests {
         tokens: TestTokens,
         clock: ManualClock,
         ids: SequentialIds,
+        open_sign_up: bool,
     }
 
     impl World {
@@ -156,11 +176,22 @@ mod tests {
                 tokens: TestTokens::default(),
                 clock: ManualClock::at(1_000),
                 ids: SequentialIds::default(),
+                open_sign_up: false,
             }
         }
 
+        fn open_to_sign_up() -> Self {
+            Self { open_sign_up: true, ..Self::new() }
+        }
+
         fn accounts(&self) -> Accounts<'_, MemoryAccounts, TestTokens, ManualClock, SequentialIds> {
-            Accounts { store: &self.store, tokens: &self.tokens, clock: &self.clock, ids: &self.ids }
+            Accounts {
+                store: &self.store,
+                tokens: &self.tokens,
+                clock: &self.clock,
+                ids: &self.ids,
+                open_sign_up: self.open_sign_up,
+            }
         }
     }
 
@@ -241,6 +272,40 @@ mod tests {
         block_on(world.accounts().sign_out(&cookie)).unwrap();
         assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(SessionCaller::SignedOut));
         assert_eq!(block_on(world.accounts().signed_in(&cookie)), Ok(None));
+    }
+
+    #[test]
+    fn open_to_sign_up_someone_on_no_team_gets_one_of_their_own_once_however_often_they_ask() {
+        let world = World::open_to_sign_up();
+        let cookie = block_on(world.accounts().sign_in(octocat())).unwrap();
+        let own = TeamId::own(&octocat().login);
+        let member = SessionCaller::Member(own.clone(), Caller::Member(octocat().login));
+        assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(member.clone()));
+        assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(member));
+        assert_eq!(block_on(world.accounts().team_of(&octocat().login)), Ok(Some(own.clone())));
+        assert_eq!(block_on(world.accounts().teams_of(&octocat().login)), Ok(vec![own.clone()]));
+        let members = block_on(world.accounts().members(&own)).unwrap();
+        assert_eq!(members.iter().map(|m| m.login.as_str()).collect::<Vec<_>>(), ["octocat"]);
+    }
+
+    #[test]
+    fn open_to_sign_up_a_member_acts_for_their_team_and_gets_no_other() {
+        let world = World::open_to_sign_up();
+        block_on(world.accounts().add_member(&team(), "octocat")).unwrap();
+        assert_eq!(block_on(world.accounts().team_of(&octocat().login)), Ok(Some(team())));
+        assert_eq!(block_on(world.accounts().teams_of(&octocat().login)), Ok(vec![team()]));
+        // Removed from every team, they get a team of their own on their next request, not the one they left.
+        block_on(world.accounts().remove_member(&team(), "octocat")).unwrap();
+        let own = TeamId::own(&octocat().login);
+        assert_eq!(block_on(world.accounts().team_of(&octocat().login)), Ok(Some(own)));
+        assert!(!block_on(world.accounts().is_member(&team(), &octocat().login)).unwrap());
+    }
+
+    #[test]
+    fn closed_to_sign_up_someone_on_no_team_stays_on_none() {
+        let world = World::new();
+        assert_eq!(block_on(world.accounts().team_of(&octocat().login)), Ok(None));
+        assert_eq!(block_on(world.accounts().teams_of(&octocat().login)), Ok(vec![]));
     }
 
     #[test]

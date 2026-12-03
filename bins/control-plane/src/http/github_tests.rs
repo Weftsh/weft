@@ -38,6 +38,7 @@ async fn state() -> AppState<InMemory> {
         dashboard_dir: None,
         cloud_apis: crate::config::CloudApis::default(),
         vercel_api: None,
+        open_sign_up: false,
         github_urls: crate::config::GitHubUrls::github_com(),
     };
     let stores = (

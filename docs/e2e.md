@@ -47,6 +47,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 18 | The dashboard: sign in with GitHub, see and make projects (the CLI sees them too), a taken name refused in words; a project's page: deploy, watch the real agent build it, roll back, promote, a branch that does not exist fails in words; sign out; someone on no team told how to join; variables: set one for production only from the browser, the app gets it on the next deploy, the page and the CLI never show its value, removed after typing its name; domains: one added from the browser is served by the router, and refused once removed; logs: a request's line arrives while the page is open, Pause holds it back, Resume catches up; a browser's agent (WebMCP) sets a variable in one call without seeing its value, and is told to ask a person when it tries to remove one | 2026-12-03 | Pass, after six fixes (an icon, fields misaligned, times read as seconds, "set now", backticks shown as written, a button 2 px off its input) |
 | 19 | A cloud account, through a Hetzner stand-in: a refused token, connect, dry-run, servers made up to the limit and no further, disconnecting refused while they run, destroyed, disconnected | 2026-12-03 | Pass |
 | 20 | Importing from Vercel, through a Vercel stand-in: a refused token, a project that is not there, one linked to no repository, then a project made with its repository, variables and custom domain, each thing left behind named; deployed, the app reads the imported variable on its URL and on the domain | 2026-12-03 | Pass |
+| 21 | Open sign-up: someone new signs in on a control plane open to sign-up, gets a team of their own, makes a project, connects a server of their own, and deploys to a live URL served by that server alone; the first team and theirs never see each other's projects, servers or activity; two tabs signing in at once make one team | 2026-12-03 | Pass |
 
 ### 1. A static site
 
@@ -404,6 +405,20 @@ set on Vercel's dashboard (add it to `vercel.json`), `API_SECRET` (sensitive: `w
 API_SECRET`), `DEBUG` (development only), `storefront.vercel.app` and the branch domain `staging.storefront.example`.
 A second import said "into the project it already had". Deployed, both addresses answered `shop v1
 greeting=from-vercel path=/cart`, and the activity log listed both imports and the deploy. Last run 3 December 2026.
+
+### 21. Open sign-up
+
+From a fresh stack open to sign-up: `tools/e2e/down.sh --wipe`, then `WEFT_OPEN_SIGN_UP=1 tools/e2e/up.sh` and
+`tools/e2e/repos.sh`. In Chrome, sign in at `http://127.0.0.1:4700/` as `monalisa`, whom nobody added: the Projects
+page says "No projects yet" (not that she is on no team), and the Team page lists her alone, "you". Make `mona-site`
+from `acme/site`: `$W projects list` (the operator's, the first team) does not have it. On the Servers page connect
+`127.0.0.1`, user `deploy`, port `2222`, and show its install script: its key is `wsa1.team_gh_monalisa.<id>.…`, and
+`$W servers list` does not have the server. Start an agent as `<id>` with that key in its environment and a router
+on :8081 (as flow 16 does): the row comes online, and a deploy of `mona-site` from her page is claimed and built by
+that agent alone and goes "Ready"; `curl -H "Host: mona-site.weft.localhost" 127.0.0.1:8081` answers "site v1", and
+the first team's router on :8080 answers 404 for it. `$W activity` lists nothing of hers. Two tabs signing in as
+`hubot2` at once leave one row for him in `members` (`team_gh_hubot2`). Her servers page has no sideways scroll at
+390 px. Last run 3 December 2026.
 
 ## Not run here, and why
 

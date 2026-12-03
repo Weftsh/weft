@@ -33,4 +33,5 @@ mod rebuild;
 mod replicas;
 mod routing;
 mod sign_in;
+mod sign_up;
 mod storage;

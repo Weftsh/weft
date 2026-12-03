@@ -56,6 +56,13 @@ impl TeamId {
     pub fn first() -> Self {
         Self("team_default".to_owned())
     }
+
+    /// The team open sign-up makes for `login` (decision 0041, `specs/tla/SignUp.tla`): named for the login, so
+    /// every request that signs them up names the same team, under a prefix no other team has. A GitHub login is
+    /// at most 39 lowercase letters, digits and hyphens, so the name is always an id.
+    pub fn own(login: &crate::GitHubLogin) -> Self {
+        Self(format!("team_gh_{}", login.as_str()))
+    }
 }
 
 fn is_id(value: &str) -> bool {
@@ -74,5 +81,16 @@ mod tests {
         assert!(RevisionId::parse("").is_err());
         assert!(RevisionId::parse("Rev 1").is_err());
         assert!(RevisionId::parse(&"a".repeat(65)).is_err());
+    }
+
+    #[test]
+    fn a_persons_own_team_is_named_for_their_login_and_is_never_the_first_team() {
+        let login = |text: &str| crate::GitHubLogin::parse(text).unwrap();
+        assert_eq!(TeamId::own(&login("MonaLisa")).as_str(), "team_gh_monalisa");
+        assert_eq!(TeamId::own(&login("monalisa")), TeamId::own(&login("MonaLisa")));
+        // A GitHub user called `default` signs up into a team of their own, not the operator's.
+        assert_ne!(TeamId::own(&login("default")), TeamId::first());
+        let longest = login(&"a".repeat(39));
+        assert_eq!(TeamId::parse(TeamId::own(&longest).as_str()), Ok(TeamId::own(&longest)));
     }
 }

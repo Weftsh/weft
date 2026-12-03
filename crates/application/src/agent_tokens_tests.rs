@@ -27,7 +27,13 @@ impl World {
     }
 
     fn accounts(&self) -> Accounts<'_, MemoryAccounts, TestTokens, ManualClock, SequentialIds> {
-        Accounts { store: &self.store, tokens: &self.tokens, clock: &self.clock, ids: &self.ids }
+        Accounts {
+            store: &self.store,
+            tokens: &self.tokens,
+            clock: &self.clock,
+            ids: &self.ids,
+            open_sign_up: false,
+        }
     }
 
     fn make(&self, by: &Caller, new: NewAgentToken) -> Result<(String, ApiToken), AccountError> {

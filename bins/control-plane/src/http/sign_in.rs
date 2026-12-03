@@ -194,7 +194,7 @@ pub(super) async fn signed_in<S: Stores>(State(state): State<AppState<S>>, heade
         return Html(page("Not signed in", body)).into_response();
     };
     let login = session.user.login;
-    let member = !state.accounts().teams_of(&login).await.unwrap_or_default().is_empty();
+    let member = state.accounts().team_of(&login).await.ok().flatten().is_some();
     let status = if member {
         "You are a member of a team: the CLI signs in with <code>weft login</code>.".to_owned()
     } else {

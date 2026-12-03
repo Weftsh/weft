@@ -24,9 +24,8 @@ impl<S: Send + Sync> FromRequestParts<S> for Team {
     }
 }
 
-/// The team a person signed in with GitHub acts for: the first they joined, or the first team for someone on
-/// none yet (whose token the membership check then refuses).
+/// The team a person signed in with GitHub acts for: the first they joined, or, open to sign-up, a team of their
+/// own (decision 0041); else the first team for someone on none yet (whose token the membership check then refuses).
 pub(super) async fn team_of<S: Stores>(state: &AppState<S>, login: &GitHubLogin) -> TeamId {
-    let teams = state.accounts().teams_of(login).await.unwrap_or_default();
-    teams.into_iter().next().unwrap_or_else(TeamId::first)
+    state.accounts().team_of(login).await.ok().flatten().unwrap_or_else(TeamId::first)
 }
