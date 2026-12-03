@@ -1,6 +1,7 @@
 // What the API answers, typed by hand for what the dashboard reads (decision 0042: the features, which run
 // against the real control plane, catch a type that drifts). Each mirrors a type in `crates/contracts`; an
-// operation not listed in `Known` answers `unknown` until the dashboard reads it.
+// operation not listed in `Known` answers `unknown` until the dashboard reads it. Every time (`created_at`, `at`, ...) is
+// milliseconds since the Unix epoch, as `Date.now()` is.
 
 import type { OperationId } from "./operations.ts";
 

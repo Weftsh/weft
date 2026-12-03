@@ -12,6 +12,8 @@ import { defineBddConfig } from "playwright-bdd";
 const CONTROL_PLANE = 4710;
 const GITHUB = 4711;
 process.env.WEFT_TEST_TOKEN ??= randomBytes(32).toString("hex");
+// The key the steps use to play a server's agent, through the agent API.
+process.env.WEFT_TEST_AGENT_TOKEN ??= randomBytes(32).toString("hex");
 process.env.WEFT_TEST_URL = `http://127.0.0.1:${CONTROL_PLANE}`;
 
 const testDir = defineBddConfig({
@@ -46,6 +48,7 @@ export default defineConfig({
       reuseExistingServer: false,
       env: {
         WEFT_TOKEN: process.env.WEFT_TEST_TOKEN,
+        WEFT_AGENT_TOKEN: process.env.WEFT_TEST_AGENT_TOKEN,
         WEFT_LISTEN: `127.0.0.1:${CONTROL_PLANE}`,
         WEFT_PUBLIC_URL: process.env.WEFT_TEST_URL,
         WEFT_DASHBOARD_DIR: "out",

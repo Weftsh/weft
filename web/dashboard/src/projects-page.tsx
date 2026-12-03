@@ -5,6 +5,7 @@
 import type { Project } from "@weft/sdk";
 import { Card, Notice } from "@weft/ui";
 
+import { projectHref } from "./links.ts";
 import { NewProject } from "./new-project.tsx";
 import { Shell } from "./session.tsx";
 import { useOperation, type Read } from "./use-operation.ts";
@@ -13,7 +14,9 @@ function ProjectRow({ project }: { project: Project }) {
   return (
     <li className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <div className="min-w-0">
-        <p className="truncate font-mono text-sm font-medium">{project.name}</p>
+        <a href={projectHref(project.name)} className="block truncate font-mono text-sm font-medium hover:underline">
+          {project.name}
+        </a>
         <p className="truncate text-sm text-muted-foreground">
           {project.repo}
           {project.root_directory ? ` · ${project.root_directory}` : ""}

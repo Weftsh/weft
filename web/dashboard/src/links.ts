@@ -1,0 +1,19 @@
+// Where each page is. View state lives in the query string (decision 0042), so every link here can be
+// bookmarked, shared and reloaded.
+
+export const TABS = [
+  { id: "deployments", label: "Deployments" },
+] as const;
+
+export type Tab = (typeof TABS)[number]["id"];
+
+export function isTab(value: string | null): value is Tab {
+  return TABS.some((tab) => tab.id === value);
+}
+
+/** A project's page, on one of its tabs (the first, deployments, when left out). */
+export function projectHref(name: string, tab?: Tab): string {
+  const query = new URLSearchParams({ name });
+  if (tab) query.set("tab", tab);
+  return `/project/?${query.toString()}`;
+}

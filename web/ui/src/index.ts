@@ -6,3 +6,4 @@ export { Button, buttonClass, type ButtonProps, type ButtonVariant } from "./but
 export { Card, Notice } from "./card.tsx";
 export { cx } from "./cx.ts";
 export { inputClass, TextField, type TextFieldProps } from "./field.tsx";
+export { TabLinks, type TabLink } from "./tabs.tsx";

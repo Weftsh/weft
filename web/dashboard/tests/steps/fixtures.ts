@@ -7,6 +7,8 @@ import { test } from "playwright-bdd";
 
 export const URL = process.env.WEFT_TEST_URL ?? "";
 const TOKEN = process.env.WEFT_TEST_TOKEN ?? "";
+const AGENT_TOKEN = process.env.WEFT_TEST_AGENT_TOKEN ?? "";
+const SERVER = "srv_browser";
 
 export { test };
 
@@ -28,4 +30,26 @@ export async function asOperator(
   }
   const text = await response.text();
   return text ? (JSON.parse(text) as unknown) : null;
+}
+
+interface Claimed {
+  readonly job?: { readonly id: string };
+}
+
+/** Plays a server's agent: claims every waiting build and reports it built, at a made-up commit. */
+export async function buildEverything(request: APIRequestContext): Promise<number> {
+  const headers = { authorization: `Bearer ${AGENT_TOKEN}` };
+  let built = 0;
+  for (;;) {
+    const hello = { server: SERVER, memory_mb: 8192 };
+    const claim = await request.post(`${URL}/v1/agent/claim`, { headers, data: hello });
+    if (!claim.ok()) throw new Error(`claim answered ${claim.status()}: ${await claim.text()}`);
+    const { job } = (await claim.json()) as Claimed;
+    if (!job) return built;
+    const commit = (built + 1).toString(16).padStart(40, "a");
+    const report = { server: SERVER, succeeded: true, commit };
+    const done = await request.post(`${URL}/v1/agent/jobs/${job.id}/report`, { headers, data: report });
+    if (!done.ok()) throw new Error(`report answered ${done.status()}: ${await done.text()}`);
+    built += 1;
+  }
 }

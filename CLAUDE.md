@@ -138,6 +138,10 @@ down gets paid for again.
   while the push's own run is still on its way is cancelled by it (`concurrency`), which is fine.
 - `if let Some(x) = mutex.lock().remove(..) { mutex.lock()… }` hangs: the scrutinee's guard lives to the end
   of the `if let` block. Take the value out first (`let x = mutex.lock().remove(..);`), then match on it.
+- The e2e stack would not start ("could not open file global/pg_filenode.map", then "Address already in use"
+  on :55432): `/tmp/weft-e2e-pg` had been removed while its Postgres ran, which kept the port with no files.
+  Start from nothing with `tools/e2e/down.sh --wipe`, which stops Postgres before removing both folders. Removing
+  only `/tmp/weft-e2e` keeps Postgres's data but makes a new `WEFT_SECRET_KEY`, so sealed variables stop opening.
 - A scenario's router answered "No app is deployed at shop.weft.test" for a request bound for its own app,
   on CI only: the agent chose the app's port by binding port 0 and letting it go, another scenario's router
   (which binds port 0 too) took it first, the health check took that router for the app, and requests went
