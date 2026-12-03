@@ -175,20 +175,52 @@ fn an_app_that_uses_more_memory_than_it_may_is_stopped() {
     assert!(said.contains("tail ended with 137"), "killed for its memory: {said}");
 }
 
+/// What a shell does once a fork is refused differs (dash stops, bash tries again for a while), so this waits for
+/// the refusal in the app's output and reads the count from the kernel, rather than waiting for the app to end.
 #[test]
 fn a_fork_bomb_stays_inside_its_app() {
     let fixture = fixture();
-    let said = output_of(&fixture, "i=0; while [ $i -lt 300 ]; do sleep 30 & i=$((i+1)); done; echo spawned");
-    assert!(said.to_lowercase().contains("fork"), "the 257th process was refused: {said}");
+    let runtime = fixture.runtime();
+    let build = build(&fixture, "rev_1");
+    let bomb = "i=0; while [ $i -lt 300 ]; do sleep 30 & i=$((i+1)); done; echo spawned; wait";
+    runtime.start(&spec("prj_1.rev_1.web", bomb, &build)).unwrap();
+    let said = || runtime.read_output("prj_1.rev_1.web", 0).0;
+    let processes = || cgroup(&fixture, "prj_1.rev_1.web", "pids", "pids.current", "pids.current");
+    let started = Instant::now();
+    while !said().to_lowercase().contains("fork") {
+        let report = || {
+            let limit = cgroup(&fixture, "prj_1.rev_1.web", "pids", "pids.max", "pids.max");
+            format!(
+                "it said {:?}; {:?} processes of {limit:?}; {:?}",
+                said(),
+                processes(),
+                runtime.processes()
+            )
+        };
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "the 257th process was never refused: {}",
+            report()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let held = processes().and_then(|count| count.parse::<u32>().ok());
+    assert!(held.is_some_and(|count| count <= 256), "at most 256 processes in its cgroup, not {held:?}");
+}
+
+/// A file of a container's cgroup, as the kernel keeps it: `v1` under the controller's own hierarchy, `v2` in the
+/// unified one.
+fn cgroup(fixture: &Fixture, id: &str, controller: &str, v1: &str, v2: &str) -> Option<String> {
+    let group = format!("{}/{id}", fixture.cgroups.trim_start_matches('/'));
+    let v1 = Path::new("/sys/fs/cgroup").join(controller).join(&group).join(v1);
+    let v2 = Path::new("/sys/fs/cgroup").join(&group).join(v2);
+    let text = std::fs::read_to_string(v1).or_else(|_| std::fs::read_to_string(v2)).ok()?;
+    Some(text.trim().to_owned())
 }
 
 /// The memory limit of a container, as the kernel holds it (cgroup v1 or v2).
 fn memory_limit(fixture: &Fixture, id: &str) -> Option<u64> {
-    let group = format!("{}/{id}", fixture.cgroups.trim_start_matches('/'));
-    let v1 = Path::new("/sys/fs/cgroup/memory").join(&group).join("memory.limit_in_bytes");
-    let v2 = Path::new("/sys/fs/cgroup").join(&group).join("memory.max");
-    let text = std::fs::read_to_string(v1).or_else(|_| std::fs::read_to_string(v2)).ok()?;
-    text.trim().parse().ok()
+    cgroup(fixture, id, "memory", "memory.limit_in_bytes", "memory.max")?.parse().ok()
 }
 
 #[test]
