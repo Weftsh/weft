@@ -308,6 +308,15 @@ stream show oldest at the top, with each line's time, process (`web`, `cron`) an
 two). Pause, request `?from=dashboard-paused`: eight seconds later the page still lacks it; Resume, and it arrives.
 `$W logs shop` shows the same lines. The Add domain button sat 2 px below its input; it is level now.
 
+The two tabs as redesigned, on `shop` with production live. Variables leads with its list; "Set a variable" opens
+the form in place (open at first while there are none). Each row says where it applies in one phrase ("Production
+and previews", or "Production only" as the exception) and when it was set. Set `GREETING` to `hej`: its row, and
+`LATE_KEY` set from the CLI a minute before, carry "Production gets it on its next deploy", and that is true:
+`r shop.weft.localhost /` still says `greeting=hello`, since a deploy keeps the variables it was built with. `$W
+deploy shop`: production says `greeting=hej`, and on a reload both chips are gone. Domains, with none yet, shows its
+form open at first and "No custom domains yet: shop answers on shop.weft.localhost" under it; add `www.shop.test`
+and it is listed, and `r www.shop.test /` answers from production. Last run 3 December 2026.
+
 Then a browser's AI agent. No browser here offers WebMCP yet, so a Playwright script plays one: it gives the page a
 `document.modelContext` that keeps the tools registered with it (as `agents.feature`'s steps do) and calls them.
 Signed in as hubot on shop's Variables tab, the page registers `act`, `query` and `snapshot`. One `act` (Name

@@ -7,6 +7,7 @@ import { call, type Domain, type Project } from "@weft/sdk";
 import { Button, Card, Confirm, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { Reveal } from "./reveal.tsx";
 import { asApiError, useOperation } from "./use-operation.ts";
 
 function AddDomain({ name, onAdded }: { name: string; onAdded: () => void }) {
@@ -86,37 +87,40 @@ export function Domains({ project }: { project: Project }) {
   const list = useOperation("domains.list", { name: project.name });
   const domains = list.data?.domains;
   return (
-    <div className="grid gap-6">
-      <Card title="Add a domain">
-        <AddDomain name={project.name} onAdded={list.reload} />
-      </Card>
-      <section aria-labelledby="domains-heading" className="grid gap-3">
-        <h2 id="domains-heading" className="text-base font-semibold">
-          Domains
-        </h2>
-        {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
-        {!domains && !list.error ? (
-          <p aria-busy="true" className="text-sm text-muted-foreground">
-            Loading domains…
-          </p>
-        ) : null}
-        {domains?.length === 0 ? (
-          <Card>
-            <p className="text-sm">
-              <Words
-                text={`No custom domains yet: ${project.name} answers on ${project.url.replace(/^https?:\/\//, "")}. Add one above, or run \`weft domains add ${project.name} www.example.com\`.`}
-              />
-            </p>
-          </Card>
-        ) : null}
-        {domains?.length ? (
-          <ul aria-label="Domains" className="divide-y divide-border rounded-lg border border-border bg-card">
-            {domains.map((domain) => (
-              <Row key={domain.domain} project={project.name} domain={domain} onRemoved={list.reload} />
-            ))}
-          </ul>
-        ) : null}
-      </section>
-    </div>
+    <section aria-labelledby="domains-heading" className="grid gap-3">
+      <Reveal
+        heading={
+          <h2 id="domains-heading" className="text-base font-semibold">
+            Domains
+          </h2>
+        }
+        action="Add a domain"
+        openAtFirst={domains?.length === 0}
+      >
+        <Card>
+          <AddDomain name={project.name} onAdded={list.reload} />
+        </Card>
+      </Reveal>
+      {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
+      {!domains && !list.error ? (
+        <p aria-busy="true" className="text-sm text-muted-foreground">
+          Loading domains…
+        </p>
+      ) : null}
+      {domains?.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          <Words
+            text={`No custom domains yet: ${project.name} answers on ${project.url.replace(/^https?:\/\//, "")}. Add one above, or run \`weft domains add ${project.name} www.example.com\`.`}
+          />
+        </p>
+      ) : null}
+      {domains?.length ? (
+        <ul aria-label="Domains" className="divide-y divide-border rounded-lg border border-border bg-card">
+          {domains.map((domain) => (
+            <Row key={domain.domain} project={project.name} domain={domain} onRemoved={list.reload} />
+          ))}
+        </ul>
+      ) : null}
+    </section>
   );
 }

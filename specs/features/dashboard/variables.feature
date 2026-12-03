@@ -1,7 +1,8 @@
 @browser
 Feature: The dashboard: a project's variables
   A member sets and removes a project's environment variables from its page, as `weft env set` and `weft env
-  unset` do. A value goes in and is never shown again: the page lists names and where each applies. Removing a
+  unset` do. A value goes in and is never shown again: the page lists names and where each applies, and says when
+  production was deployed before a variable was set, since a deploy keeps the variables it was built with. Removing a
   variable cannot be undone, so it asks for the variable's name to be typed, and a browser agent leaves it to a
   person (decision 0042).
 
@@ -15,6 +16,16 @@ Feature: The dashboard: a project's variables
     Then I see the variable "API_URL" set for "production" only
     And the page does not show "https://api.example.com"
     And the API has "API_URL" on "vars" for production only
+
+  Scenario: A variable set since production's deploy says production does not have it yet
+    Given the team has a project "vars-late" from "acme/vars"
+    And "vars-late" has two ready deployments of "main"
+    And the team has a project "vars-late" with a variable "LATE_KEY"
+    When I open the variables of "vars-late" signed in as "octocat"
+    Then the variable "LATE_KEY" says "Production gets it on its next deploy"
+    When "vars-late" deploys "main" again, and it is built
+    And I reload the page
+    Then the variable "LATE_KEY" no longer says "Production gets it on its next deploy"
 
   Scenario: Removing a variable asks for its name to be typed, and then it is gone
     Given the team has a project "vars-gone" with a variable "OLD_KEY"

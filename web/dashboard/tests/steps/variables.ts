@@ -3,7 +3,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { asOperator, test } from "./fixtures.ts";
+import { asOperator, buildEverything, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -23,6 +23,7 @@ Given("the team has a project {string} with a variable {string}", async ({ reque
 });
 
 When("I set {string} to {string} for production only", async ({ page }, key: string, value: string) => {
+  await reveal(page, "Set a variable");
   await page.getByLabel("Name").fill(key);
   await page.getByLabel("Value").fill(value);
   await page.getByRole("checkbox", { name: "Previews" }).click();
@@ -51,5 +52,20 @@ Then("the API has no variable {string} on {string}", async ({ request }, key: st
 });
 
 Then("the value field is marked secret for browser agents", async ({ page }) => {
+  await reveal(page, "Set a variable");
   await expect(page.getByLabel("Value")).toHaveAttribute("data-agent-secret", "");
+});
+
+When("{string} deploys {string} again, and it is built", async ({ request }, name: string, branch: string) => {
+  await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch });
+  await buildEverything(request);
+});
+
+Then("the variable {string} says {string}", async ({ page }, key: string, words: string) => {
+  await expect(row(page, key).getByText(words)).toBeVisible();
+});
+
+Then("the variable {string} no longer says {string}", async ({ page }, key: string, words: string) => {
+  await expect(row(page, key)).toBeVisible();
+  await expect(row(page, key).getByText(words)).toHaveCount(0);
 });

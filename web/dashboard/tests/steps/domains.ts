@@ -3,7 +3,7 @@
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { asOperator, test } from "./fixtures.ts";
+import { asOperator, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -20,8 +20,9 @@ Given("the team has a project {string} with the domain {string}", async ({ reque
 });
 
 When("I add the domain {string}", async ({ page }, domain: string) => {
+  await reveal(page, "Add a domain");
   await page.getByRole("textbox", { name: "Domain", exact: true }).fill(domain);
-  await page.getByRole("button", { name: "Add domain" }).click();
+  await page.getByRole("button", { name: "Add domain", exact: true }).click();
 });
 
 Then("I see the domain {string}", async ({ page }, domain: string) => {
