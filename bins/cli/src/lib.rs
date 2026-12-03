@@ -17,6 +17,7 @@ mod output;
 mod project_commands;
 mod reference;
 mod secret;
+mod storage;
 mod tables;
 mod tokens;
 
@@ -197,6 +198,7 @@ fn execute(
         Command::Import(command) => execute_import(&client, command, env, input),
         Command::Access(command) => access::execute(&client, command),
         Command::Clouds(command) => clouds::execute(&client, command, env, input),
+        Command::Storage(command) => storage::execute(&client, command, env, input),
         Command::Activity => client.get("/v1/activity").map(Done::Activity),
         Command::Github(GithubCommand::Repos) => client.get("/v1/github/repositories").map(Done::GitHubRepos),
         Command::Servers(command) => execute_servers(&client, command),

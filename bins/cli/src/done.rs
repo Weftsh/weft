@@ -60,4 +60,6 @@ pub(crate) enum Done {
     CloudScaling(weft_contracts::CloudView),
     Activity(Vec<weft_contracts::ActivityView>),
     GitHubRepos(weft_contracts::GitHubRepositories),
+    /// The team's bucket after `storage connect`, `show` or `disconnect`, and which it was.
+    Storage(crate::storage::Said, weft_contracts::StorageStatus),
 }

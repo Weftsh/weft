@@ -138,3 +138,17 @@ fn clones_through_weft_s_github_app_only_when_all_of_it_is_set() {
     assert_eq!(Config::from_env(env(&without_key)), Err(ConfigError::HalfAWeftApp));
     assert_eq!(Config::from_env(env(&[("WEFT_TOKEN", token.as_str())])).unwrap().weft_app, None);
 }
+
+#[test]
+fn checks_only_public_buckets_unless_told_private_ones_are_allowed() {
+    let token = "a".repeat(64);
+    let with = |value: &str| {
+        Config::from_env(env(&[("WEFT_TOKEN", &token), ("WEFT_STORAGE_PRIVATE_ENDPOINTS", value)]))
+    };
+    assert!(!Config::from_env(env(&[("WEFT_TOKEN", &token)])).unwrap().private_buckets);
+    assert!(with("1").unwrap().private_buckets);
+    assert_eq!(
+        with("maybe"),
+        Err(ConfigError::BadSwitch("WEFT_STORAGE_PRIVATE_ENDPOINTS", "maybe".to_owned()))
+    );
+}

@@ -41,6 +41,9 @@ pub struct AppState<S: Stores> {
     pub activity: Arc<S::Activity>,
     /// Idempotency keys and the answers given under them (decision 0031).
     pub idempotency: Arc<S::Idempotency>,
+    /// Each team's own bucket, and how one is opened to be checked (decision 0046).
+    pub storage: Arc<S::Storage>,
+    pub buckets: crate::buckets::Opener,
     /// The providers servers are created with, one per kind.
     pub providers: Vec<(CloudKind, Cloud)>,
     /// Issues bypass tokens and digests them: SHA-256 everywhere, since routers check the same digests.
@@ -110,6 +113,7 @@ impl<S: Stores> AppState<S> {
             clouds,
             activity,
             idempotency,
+            storage,
         ) = stores;
         Self {
             projects: Arc::new(projects),
@@ -124,6 +128,8 @@ impl<S: Stores> AppState<S> {
             clouds: Arc::new(clouds),
             activity: Arc::new(activity),
             idempotency: Arc::new(idempotency),
+            storage: Arc::new(storage),
+            buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
             providers: crate::cloud::providers(&config.cloud_apis),
             tokens: Arc::new(RandomTokens),
             sealer: Arc::new(sealer),
@@ -343,6 +349,8 @@ impl<S: Stores> Clone for AppState<S> {
             clouds: Arc::clone(&self.clouds),
             activity: Arc::clone(&self.activity),
             idempotency: Arc::clone(&self.idempotency),
+            storage: Arc::clone(&self.storage),
+            buckets: self.buckets.clone(),
             providers: self.providers.clone(),
             tokens: Arc::clone(&self.tokens),
             sealer: Arc::clone(&self.sealer),

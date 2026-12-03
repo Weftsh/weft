@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use weft_application::{
     AccountError, BuildError, BypassError, CloudError, ConnectError, DeployError, DomainsError, EnvVarError,
-    InstallError, LogsError, ProjectError,
+    InstallError, LogsError, ProjectError, StorageError,
 };
 use weft_contracts::{ApiError, ErrorCode};
 use weft_domain::AliasError;
@@ -79,6 +79,18 @@ impl From<CloudError> for Failure {
             | CloudError::TokenDoesNotOpen
             | CloudError::Unanswered { .. }
             | CloudError::Unavailable(_) => ErrorCode::Unavailable,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
+impl From<StorageError> for Failure {
+    fn from(error: StorageError) -> Self {
+        let code = match &error {
+            StorageError::Invalid(_) | StorageError::Unaddressable(_) | StorageError::Check(_) => {
+                ErrorCode::InvalidInput
+            }
+            StorageError::Unavailable(_) | StorageError::Sealed => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
     }

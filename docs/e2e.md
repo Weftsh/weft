@@ -52,6 +52,8 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 20 | Importing from Vercel, through a Vercel stand-in: a refused token, a project that is not there, one linked to no repository, then a project made with its repository, variables and custom domain, each thing left behind named; deployed, the app reads the imported variable on its URL and on the domain | 2026-12-03 | Pass |
 | 21 | Open sign-up: someone new signs in on a control plane open to sign-up, gets a team of their own, makes a project, connects a server of their own, and deploys to a live URL served by that server alone; the first team and theirs never see each other's projects, servers or activity; two tabs signing in at once make one team | 2026-12-03 | Pass |
 | 22 | Held claims, timed on release builds: from `weft deploy` to served (static, Node), a promote and a rollback at the router, made on this control plane and on a second one sharing its Postgres (also once every Postgres connection was cut), a request's line in `weft logs`; the dashboard's first and later visits on a throttled link, and moving between its pages signed in | 2026-12-03 | Pass (decisions 0042, 0043): 0.08 s, 0.5 s, 0.02 s, 0.02 s, 0.8 s; 336 ms, then 1 KB; a project 130 ms, a tab 100 ms, back 48 ms |
+| 23 | A private repository, through Weft's GitHub App: installed by an admin of the account through sign-in, linked to their team alone, refused for a member who is not an admin; builds clone with a token for that one repository that no log keeps; a push from an installation no team linked deploys nothing; uninstalled, a deploy says what to do; the dashboard offers the App's repositories as you type | 2026-12-03 | Pass, after two fixes (a refusal page that led nowhere, a failure that did not say what to do) |
+| 24 | Your own bucket, against moto: connect, show without the secret, a bucket that is not there, a bad endpoint, no secret, a piped secret with a prefix, disconnect twice, the probe gone after each check; without `WEFT_STORAGE_PRIVATE_ENDPOINTS`, private addresses refused | 2026-12-03 | Pass |
 
 ### 1. A static site
 
@@ -570,6 +572,26 @@ and `acme/site` (each "private") as you type, and the line under it reads "The r
 are offered as you type. Install it on more", linking to the stand-in's install page; nothing scrolls sideways at
 390 px. The first run's refusal page led nowhere and the failure only said "this server may
 not read it"; both now say what to do. Last run 3 December 2026.
+
+### 24. Your own bucket, against moto
+
+moto (`pip install 'moto[server]'`, then `moto_server -p 5056`) stands in for S3; it checks no signature on a
+URL-signed request, which is why the adapter's signatures were checked against botocore's instead (decision
+0046). Make a bucket `hand-weft` in it with boto3, then start a control plane with
+`WEFT_STORAGE_PRIVATE_ENDPOINTS=1` (moto is on 127.0.0.1) and point `weft` at it.
+
+`$W storage show` says no bucket is connected and that servers keep builds on their own disk. `AWS_SECRET_ACCESS_KEY=x
+$W storage connect --endpoint http://127.0.0.1:5056 --region us-east-1 --bucket hand-weft --access-key-id x` says
+"Connected hand-weft/weft/: writing, reading and deleting all worked" with the endpoint, region and key id, and a
+listing of the bucket finds nothing: the probe was deleted. `$W storage show --json` has the place and
+`access_key_id`, and no secret. `--bucket not-there` exits 3 with "404 NoSuchBucket: The specified bucket does not
+exist"; `--endpoint s3.amazonaws.com` exits 3 with "is not an S3 endpoint" and an example; with
+`AWS_SECRET_ACCESS_KEY` unset and nothing piped it exits 3 with "no secret access key: set AWS_SECRET_ACCESS_KEY, or
+pipe it in (never on the command line)"; `echo x | $W storage connect ... --prefix apps/weft` connects
+`hand-weft/apps/weft/`. `$W storage disconnect` says what is in the bucket stays there; again, it exits 5, "no
+bucket is connected". Restarted without the switch, `--endpoint http://127.0.0.1:5056` and
+`--endpoint http://169.254.169.254` both exit 3: "the endpoint is not at a public address". The sandbox's shell
+has an `AWS_SECRET_ACCESS_KEY` of its own, so "no secret" has to be run with `env -u`. Last run 3 December 2026.
 
 ## Not run here, and why
 

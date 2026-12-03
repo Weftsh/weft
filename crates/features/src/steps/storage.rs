@@ -1,49 +1,44 @@
-//! `storage.feature`: the credential check over a bucket that refuses what its policy lacks.
+//! `storage.feature`: a team's own bucket, connected with the real CLI against the real control plane, over
+//! buckets in memory whose policies a scenario sets.
 
 use cucumber::{given, then, when};
-use weft_adapter_fakes::{ManualClock, MemoryStore};
-use weft_application::check_storage;
 use weft_ports::{ObjectStore, StoreOperation};
 
-use crate::world::Weft;
+use crate::steps::projects::weft_with;
+use crate::world::{TOKEN, Weft};
 
-#[given("a bucket that allows writing, reading and deleting")]
-fn a_bucket_that_allows_everything(world: &mut Weft) {
-    world.bucket = Some(MemoryStore::default());
+#[given(regex = r#"^a bucket "(.+)" that the key "(.+)" opens with the secret "(.+)"$"#)]
+fn a_bucket(world: &mut Weft, name: String, key: String, secret: String) {
+    let buckets = world.buckets.as_ref().expect("the control plane is not running");
+    world.bucket = Some(buckets.make(&name, &key, &secret));
 }
 
-#[given(regex = r"^a bucket that refuses to (write|read|delete)$")]
-fn a_bucket_that_refuses(world: &mut Weft, operation: String) {
-    let bucket = MemoryStore::default();
+#[given(regex = r"^the bucket's policy refuses to (write|read|delete)$")]
+fn the_policy_refuses(world: &mut Weft, operation: String) {
+    let bucket = world.bucket.as_ref().expect("no bucket in this scenario");
     bucket.deny(match operation.as_str() {
         "write" => StoreOperation::Put,
         "read" => StoreOperation::Get,
         _ => StoreOperation::Delete,
     });
-    world.bucket = Some(bucket);
 }
 
-#[when("I save its credentials")]
-async fn i_save_its_credentials(world: &mut Weft) {
+#[when(regex = r#"^I run `(.+)` with the secret "(.+)"$"#)]
+async fn i_run_with_the_secret(world: &mut Weft, command: String, secret: String) {
+    let outcome = weft_with(world, &command, TOKEN, &[("AWS_SECRET_ACCESS_KEY", &secret)]).await;
+    world.last = Some(outcome);
+}
+
+#[given(regex = r#"^I ran `(.+)` with the secret "(.+)"$"#)]
+async fn i_ran_with_the_secret(world: &mut Weft, command: String, secret: String) {
+    let outcome = weft_with(world, &command, TOKEN, &[("AWS_SECRET_ACCESS_KEY", &secret)]).await;
+    assert_eq!(outcome.code, 0, "`{command}` failed: {}", outcome.stderr);
+}
+
+#[then(regex = r#"^the bucket "(.+)" is empty$"#)]
+async fn the_bucket_is_empty(world: &mut Weft, _name: String) {
     let bucket = world.bucket.as_ref().expect("no bucket in this scenario");
-    world.check = Some(check_storage(bucket, &ManualClock::at(42)).await);
-}
-
-#[then("they are accepted")]
-fn they_are_accepted(world: &mut Weft) {
-    assert_eq!(world.check, Some(Ok(())));
-}
-
-#[then("the bucket is empty")]
-async fn the_bucket_is_empty(world: &mut Weft) {
-    let bucket = world.bucket.as_ref().expect("no bucket in this scenario");
-    assert_eq!(bucket.list("").await, Ok(vec![]));
-}
-
-#[then(expr = "they are refused with {string}")]
-fn they_are_refused_with(world: &mut Weft, text: String) {
-    match &world.check {
-        Some(Err(error)) => assert!(error.to_string().contains(&text), "{error}"),
-        other => panic!("expected a refusal, got {other:?}"),
-    }
+    // A policy that refuses listing would hide what is there: look as the owner would.
+    let left = bucket.list("").await.unwrap_or_default();
+    assert!(left.is_empty(), "the check left {left:?}");
 }

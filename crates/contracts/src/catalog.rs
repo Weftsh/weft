@@ -3,7 +3,8 @@
 
 use crate::operations::{Guard, Input, Method, Operation};
 use crate::{
-    catalog_access, catalog_clouds, catalog_github, catalog_members, catalog_servers, catalog_tokens,
+    catalog_access, catalog_clouds, catalog_github, catalog_members, catalog_servers, catalog_storage,
+    catalog_tokens,
 };
 
 const ENV_KEY: Input = Input {
@@ -45,6 +46,9 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_clouds::CREATE_SERVER,
     catalog_clouds::DESTROY_SERVER,
     catalog_github::REPOSITORIES,
+    catalog_storage::CONNECT,
+    catalog_storage::SHOW,
+    catalog_storage::DISCONNECT,
     Operation {
         id: "projects.create",
         guard: Guard::Team,

@@ -168,6 +168,39 @@ The repositories Weft's GitHub App reads for the team, private ones included, an
 - MCP tool: `list_github_repositories`
 - Token: a person's or the operator's; never an agent token
 
+## `weft storage connect`
+
+Connect the team's own S3-compatible bucket: a write, read and delete test runs first, and a refusal names the permission the key lacks.
+
+- HTTP: `PUT /v1/storage`
+- MCP tool: `connect_storage`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `endpoint` | required | The bucket's S3 endpoint, such as https://s3.eu-central-1.amazonaws.com, https://fra1.digitaloceanspaces.com or https://<account>.r2.cloudflarestorage.com |
+| `region` | required | The bucket's region, such as eu-central-1, fra1, or auto for R2 |
+| `bucket` | required | The bucket's name |
+| `prefix` | optional | Where in the bucket Weft keeps its objects: weft unless given; empty for the bucket's root |
+| `access_key_id` | required | The access key's id, allowed to write, read, delete and list under the prefix |
+| `secret_access_key` | required | The access key's secret (the CLI reads AWS_SECRET_ACCESS_KEY, or asks) |
+
+## `weft storage show`
+
+Show the team's connected bucket, never its secret, or say that servers keep everything on disk.
+
+- HTTP: `GET /v1/storage`
+- MCP tool: `show_storage`
+- Token: a person's or the operator's; never an agent token
+
+## `weft storage disconnect`
+
+Forget the team's bucket: servers keep new objects on disk, and what is in the bucket stays there.
+
+- HTTP: `DELETE /v1/storage`
+- MCP tool: `disconnect_storage`
+- Token: a person's or the operator's; never an agent token
+
 ## `weft projects create`
 
 Create a project that deploys a GitHub repository.

@@ -34,6 +34,18 @@ without being pointed at its own network?
   (`weft_adapter_fetch::is_public`), so a bucket endpoint can never make the hosted control plane call
   `169.254.169.254` or anything else on its own network. Agents run on the customer's servers and reach whatever
   those servers reach.
+- **A bucket is checked before it is kept, and kept sealed.** `weft storage connect` (`PUT /v1/storage`, the
+  `connect_storage` tool) takes the endpoint, region, bucket and prefix (`weft` unless given; empty for the whole
+  bucket), each checked as typed, and the access key's id and secret: the CLI reads the secret from
+  `AWS_SECRET_ACCESS_KEY` or a pipe, never a flag. The control plane writes a probe under `cache/`, reads it back
+  and deletes it, and keeps nothing unless all three worked; a refusal names the permission to add. A key that may
+  not delete leaves the probe behind, which is the one thing the check cannot clean up. The secret is then sealed
+  with the team, endpoint, bucket and access key as its context, so a sealed secret moved to another team or
+  another bucket does not open. No read gives it back: `weft storage show` names the place and the key's id only.
+- **One bucket per team.** It is the team's, like its servers (decision 0041); connecting again replaces it, and
+  disconnecting forgets it and leaves what is in it where it is.
+- **The hosted control plane checks public addresses only.** A self-hosted control plane whose MinIO is on its own
+  network sets `WEFT_STORAGE_PRIVATE_ENDPOINTS=1`; the hosted one never does.
 
 ## Checked
 
@@ -45,8 +57,14 @@ without being pointed at its own network?
 - Against moto, a local S3: put, get, a listing of 1,005 keys across two pages, a get after delete (nothing), and
   a second delete (done). moto checks no signature on a URL-signed request, and MinIO could not be run in this
   sandbox, so a real provider's check of the signature waits for the on-demand contract job.
+- By hand, the real control plane and `weft` against moto: connect, show (no secret, as text or `--json`), a bucket
+  that is not there, an endpoint with no scheme, no secret given, a piped secret with a prefix, disconnect twice; the
+  probe gone after each check. Restarted without `WEFT_STORAGE_PRIVATE_ENDPOINTS`, `127.0.0.1` and
+  `169.254.169.254` are refused as "not at a public address" (e2e flow 24).
 
 ## Consequences
 
+- Servers do not use the bucket yet: builds and snapshots move to it in the next steps, and until then a server
+  that lacks a build makes it again from the commit (decision 0036).
 - Streaming large objects (multipart upload) is not done yet: a request may take 30 minutes, and an object is
   held in memory, as the port's `Vec<u8>` already asks. Snapshots, when they land, may need a streaming port.

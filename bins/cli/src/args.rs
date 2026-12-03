@@ -3,7 +3,7 @@
 
 use clap::{Parser, Subcommand};
 
-pub use crate::args_servers::{CloudsCommand, ServersCommand};
+pub use crate::args_servers::{CloudsCommand, ServersCommand, StorageCommand};
 pub use crate::tokens::TokensCommand;
 
 #[derive(Debug, Parser)]
@@ -137,6 +137,9 @@ pub enum Command {
     /// Connect DigitalOcean, Hetzner or Vultr accounts so Weft can create servers in them
     #[command(subcommand)]
     Clouds(CloudsCommand),
+    /// The team's own S3 bucket: where builds and snapshots are kept, so an app moves between servers
+    #[command(subcommand)]
+    Storage(StorageCommand),
     /// What the platform did on its own, or would have done, and why: every autoscaling action
     Activity,
     /// Weft's GitHub App: the repositories it reads for the team, private ones included

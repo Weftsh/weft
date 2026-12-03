@@ -1,0 +1,70 @@
+//! A team's own bucket on the wire (decision 0046).
+
+use serde::{Deserialize, Serialize};
+
+/// `storage.connect`'s input. The secret is read from `AWS_SECRET_ACCESS_KEY` by the CLI, never from a flag.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectStorage {
+    pub endpoint: String,
+    pub region: String,
+    pub bucket: String,
+    /// `weft` when left out; empty for the bucket's root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
+    pub access_key_id: String,
+    pub secret_access_key: String,
+}
+
+impl std::fmt::Debug for ConnectStorage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectStorage").field("bucket", &self.bucket).finish_non_exhaustive()
+    }
+}
+
+/// A connected bucket, never its secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageView {
+    pub endpoint: String,
+    pub region: String,
+    pub bucket: String,
+    pub prefix: String,
+    pub access_key_id: String,
+    /// When it was connected, in milliseconds since the epoch.
+    pub connected_at: u64,
+}
+
+/// `storage.show` and `storage.disconnect`: the team's bucket, or none (every server keeps its objects on disk).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageStatus {
+    pub bucket: Option<StorageView>,
+}
+
+/// What an agent is handed for its team's bucket (`GET /v1/agent/storage`): where it is, under which prefix, and
+/// the key that opens it. `None` keeps everything on the server's disk.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentStorage {
+    pub bucket: Option<AgentBucket>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentBucket {
+    pub endpoint: String,
+    pub region: String,
+    pub bucket: String,
+    pub prefix: String,
+    pub access_key_id: String,
+    pub secret_access_key: String,
+}
+
+impl std::fmt::Debug for AgentStorage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let bucket = self.bucket.as_ref().map(|b| (&b.endpoint, &b.bucket, &b.prefix));
+        f.debug_struct("AgentStorage").field("bucket", &bucket).finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for AgentBucket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AgentBucket").field("bucket", &self.bucket).finish_non_exhaustive()
+    }
+}

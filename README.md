@@ -120,6 +120,19 @@ account, or on an organisation they are an admin of, comes back through sign-in,
 their team's alone: `weft github repos` lists what it covers. Each build then clones with a token GitHub gives for
 that one repository, read-only, for an hour, and a push the App delivers deploys only that team's projects.
 
+A team can connect its own S3-compatible bucket (AWS S3, DigitalOcean Spaces, Cloudflare R2, Backblaze B2, MinIO;
+decision 0046). The control plane writes, reads and deletes a test object first and keeps nothing if one fails,
+naming the permission to add; the secret is sealed and never shown again:
+
+```sh
+AWS_SECRET_ACCESS_KEY=... cargo run -p weft-cli -- storage connect --endpoint https://s3.eu-central-1.amazonaws.com \
+  --region eu-central-1 --bucket acme-weft --access-key-id AKIA...          # objects under weft/ unless --prefix
+cargo run -p weft-cli -- storage show                                       # the place and the key's id, never the secret
+```
+
+Servers do not keep their builds there yet; that is next. A control plane checks only buckets at public
+addresses unless `WEFT_STORAGE_PRIVATE_ENDPOINTS=1` (a self-hosted one whose MinIO is on its own network).
+
 Configuration and secrets are environment variables, set for production, previews or both, kept encrypted,
 and given to builds and apps from the next deploy (decision 0006):
 

@@ -174,6 +174,7 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::BypassCreated(..)
         | Done::BypassList(..)
         | Done::BypassRevoked(..) => domains_and_bypass(done),
+        Done::Storage(said, status) => crate::storage::text(*said, status),
     }
 }
 
@@ -233,6 +234,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::BypassCreated(_, created) => serde_json::to_string_pretty(created),
         Done::BypassList(_, list) => serde_json::to_string_pretty(list),
         Done::BypassRevoked(_, r) => serde_json::to_string_pretty(r),
+        Done::Storage(_, status) => serde_json::to_string_pretty(status),
     };
     value.unwrap_or_else(|error| format!("{{\"code\":\"internal\",\"message\":\"{error}\"}}"))
 }

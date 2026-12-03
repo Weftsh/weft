@@ -26,6 +26,7 @@ mod projects;
 mod routing_table;
 mod servers;
 mod sign_in;
+mod storage;
 mod team;
 mod tokens;
 
@@ -67,6 +68,10 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/clouds/{provider}/scaling", put(clouds::scaling::<S>))
         .route("/v1/activity", get(clouds::activity::<S>))
         .route("/v1/github/repositories", get(github_app::repositories::<S>))
+        .route(
+            "/v1/storage",
+            get(storage::show::<S>).put(storage::connect::<S>).delete(storage::disconnect::<S>),
+        )
         .route("/v1/clouds/{provider}/servers", post(clouds::create_server::<S>))
         .route("/v1/me", get(members::whoami::<S>))
         .route("/v1/import/vercel", post(import::vercel::<S>))

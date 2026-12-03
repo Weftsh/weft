@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use weft_adapter_fakes::MemoryStore;
 use weft_agent::{Agent, Done};
-use weft_application::StorageCheckError;
 use weft_domain::{AccessPolicy, AppState, DeploySpec, Resolution, RouterAction};
 use weft_ports::ConfigError;
 use weft_testkit::TempDir;
@@ -103,8 +102,9 @@ pub(crate) struct Weft {
     pub(crate) made_by_autoscaler: Option<String>,
     /// What the server's last turn did: `Some(None)` when there was nothing to do.
     pub(crate) done: Option<Option<Done>>,
-    pub(crate) bucket: Option<MemoryStore>,
-    pub(crate) check: Option<Result<(), StorageCheckError>>,
+    /// The scenario's buckets, which the control plane opens (decision 0046), and the one it made last.
+    pub(crate) buckets: Option<Arc<weft_adapter_fakes::FakeBuckets>>,
+    pub(crate) bucket: Option<Arc<MemoryStore>>,
     pub(crate) policy: Option<AccessPolicy>,
     pub(crate) app: Option<AppState>,
     pub(crate) action: Option<RouterAction>,

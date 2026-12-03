@@ -3,7 +3,8 @@
 // are matched against the operation's route in the contract, so every write the API offers has its words; a test
 // holds that. Entries the autoscaler writes are sentences already and pass through.
 
-import { OPERATIONS, type OperationId } from "@weft/sdk";
+// `ROUTES`, not `OPERATIONS`: every page shows the log's words, and needs each route, not each summary.
+import { ROUTES, type OperationId } from "@weft/sdk";
 
 type Named = Readonly<Record<string, string>>;
 
@@ -15,6 +16,8 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "clouds.connect": () => "connected a cloud account",
   "clouds.disconnect": (p) => `disconnected ${p.provider}`,
   "clouds.scaling": (p) => `changed autoscaling in ${p.provider}`,
+  "storage.connect": () => "connected the team's bucket",
+  "storage.disconnect": () => "disconnected the team's bucket",
   "servers.label": (p) => `changed what ${p.id} takes`,
   "servers.create": (p) => `made a server in ${p.provider}`,
   "servers.destroy": (p) => `destroyed ${p.id}`,
@@ -54,7 +57,7 @@ export function named(route: string, path: string): Named | undefined {
 }
 
 function isOperation(id: string): id is OperationId {
-  return Object.hasOwn(OPERATIONS, id);
+  return Object.hasOwn(ROUTES, id);
 }
 
 /** The entry's `what` as a sentence's predicate: "rolled site back". Anything it cannot read passes through. */
@@ -62,7 +65,7 @@ export function said(what: string): string {
   const [id = "", path = ""] = what.split(" ");
   if (!isOperation(id)) return what;
   const say = SAYS[id];
-  const names = named(OPERATIONS[id].path, path);
+  const names = named(ROUTES[id][1], path);
   return say && names ? say(names) : what;
 }
 
@@ -87,7 +90,5 @@ export function runs<T extends { by: string; what: string; why: string; done: bo
 
 /** The operations that change something, which the log records: each must have its words (a test holds it). */
 export function unsaid(): string[] {
-  return Object.values(OPERATIONS)
-    .filter((operation) => operation.method !== "GET" && !SAYS[operation.id])
-    .map((operation) => operation.id);
+  return (Object.keys(ROUTES) as OperationId[]).filter((id) => ROUTES[id][0] !== "GET" && !SAYS[id]);
 }

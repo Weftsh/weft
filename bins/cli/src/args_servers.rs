@@ -75,3 +75,31 @@ pub enum CloudsCommand {
         mode: String,
     },
 }
+
+#[derive(Debug, Subcommand)]
+pub enum StorageCommand {
+    /// Connect the team's own S3-compatible bucket (AWS S3, DigitalOcean Spaces, Cloudflare R2, Backblaze B2,
+    /// MinIO). A write, read and delete test runs first. The secret comes from AWS_SECRET_ACCESS_KEY or is piped
+    /// in, never a flag
+    Connect {
+        /// The bucket's S3 endpoint, such as https://s3.eu-central-1.amazonaws.com
+        #[arg(long)]
+        endpoint: String,
+        /// The bucket's region, such as eu-central-1, fra1, or auto for R2
+        #[arg(long)]
+        region: String,
+        /// The bucket's name
+        #[arg(long)]
+        bucket: String,
+        /// Where in the bucket Weft keeps its objects [default: weft]; "" for the bucket's root
+        #[arg(long)]
+        prefix: Option<String>,
+        /// The access key's id
+        #[arg(long)]
+        access_key_id: String,
+    },
+    /// Show the team's bucket, never its secret
+    Show,
+    /// Forget the team's bucket: servers keep new objects on disk, and what is in the bucket stays there
+    Disconnect,
+}

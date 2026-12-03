@@ -63,6 +63,10 @@ pub struct Config {
     /// Whether anyone who signs in with GitHub and is on no team gets a team of their own (`WEFT_OPEN_SIGN_UP=1`,
     /// the hosted control plane; decision 0041). Off, only people a member adds may act (self-host's default).
     pub open_sign_up: bool,
+    /// Whether a team's bucket may be at a private address (`WEFT_STORAGE_PRIVATE_ENDPOINTS=1`: a self-hosted
+    /// MinIO on the operator's own network). Off, the control plane checks only buckets on the public internet,
+    /// so a bucket's endpoint can never point it at its own network (decision 0046).
+    pub private_buckets: bool,
 }
 
 /// A PostHog project: where, and its key (public by design: it can send events, not read them).
@@ -132,6 +136,17 @@ pub enum ConfigError {
         "WEFT_OPEN_SIGN_UP `{0}` is not 1 (anyone signing in with GitHub gets a team) or 0 (only people members add)"
     )]
     BadOpenSignUp(String),
+    #[error("{0} `{1}` is not 1 (on) or 0 (off)")]
+    BadSwitch(&'static str, String),
+}
+
+/// A switch that is off unless it says on.
+fn switch(name: &'static str, value: Option<&str>) -> Result<bool, ConfigError> {
+    match value.map(str::trim) {
+        None | Some("" | "0" | "false") => Ok(false),
+        Some("1" | "true") => Ok(true),
+        Some(other) => Err(ConfigError::BadSwitch(name, other.to_owned())),
+    }
 }
 
 /// `WEFT_OPEN_SIGN_UP`: off unless it says on.
@@ -221,8 +236,8 @@ impl Config {
     /// `WEFT_DATABASE_URL`, `WEFT_SECRET_KEY`, `WEFT_GITHUB_WEBHOOK_SECRET`, `WEFT_PUBLIC_URL`,
     /// `WEFT_GITHUB_CLIENT_ID`, `WEFT_GITHUB_CLIENT_SECRET`, `WEFT_GITHUB_APP_ID`, `WEFT_GITHUB_APP_SLUG`,
     /// `WEFT_GITHUB_APP_KEY`, `WEFT_RELEASES_URL`, `WEFT_RELEASE_VERSION`,
-    /// `WEFT_FREEZE_PREVIEWS_AFTER`, `WEFT_DASHBOARD_DIR`, `WEFT_GITHUB_URL`, `WEFT_GITHUB_API_URL` and each
-    /// `WEFT_<PROVIDER>_API_URL` through `get`.
+    /// `WEFT_FREEZE_PREVIEWS_AFTER`, `WEFT_DASHBOARD_DIR`, `WEFT_GITHUB_URL`, `WEFT_GITHUB_API_URL`,
+    /// `WEFT_STORAGE_PRIVATE_ENDPOINTS` and each `WEFT_<PROVIDER>_API_URL` through `get`.
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let listen_text = get("WEFT_LISTEN").unwrap_or_else(|| Self::DEFAULT_LISTEN.to_owned());
         let listen = listen_text.parse().map_err(|_| ConfigError::BadListen(listen_text))?;
@@ -257,23 +272,7 @@ impl Config {
         if !(public_url.starts_with("http://") || public_url.starts_with("https://")) {
             return Err(ConfigError::BadPublicUrl);
         }
-        let github_app = match (
-            get("WEFT_GITHUB_CLIENT_ID").filter(|s| !s.is_empty()),
-            get("WEFT_GITHUB_CLIENT_SECRET").filter(|s| !s.is_empty()),
-        ) {
-            (Some(client_id), Some(client_secret)) => Some(GitHubApp { client_id, client_secret }),
-            (None, None) => None,
-            _ => return Err(ConfigError::HalfAGitHubApp),
-        };
-        let weft_app = match (
-            get("WEFT_GITHUB_APP_ID").filter(|s| !s.is_empty()),
-            get("WEFT_GITHUB_APP_SLUG").filter(|s| !s.is_empty()),
-            get("WEFT_GITHUB_APP_KEY").filter(|s| !s.is_empty()),
-        ) {
-            (Some(id), Some(slug), Some(key)) => Some(WeftApp { id, slug, key_path: key.into() }),
-            (None, None, None) => None,
-            _ => return Err(ConfigError::HalfAWeftApp),
-        };
+        let (github_app, weft_app) = (github_app(&get)?, weft_app(&get)?);
         Ok(Self {
             listen,
             platform_domain,
@@ -299,11 +298,40 @@ impl Config {
             cloud_apis: cloud_apis(&get)?,
             vercel_api: api_url(&get, "WEFT_VERCEL_API_URL")?,
             open_sign_up: open_sign_up(get("WEFT_OPEN_SIGN_UP").as_deref())?,
+            private_buckets: switch(
+                "WEFT_STORAGE_PRIVATE_ENDPOINTS",
+                get("WEFT_STORAGE_PRIVATE_ENDPOINTS").as_deref(),
+            )?,
             posthog: get("WEFT_POSTHOG_KEY").filter(|key| !key.is_empty()).map(|key| PostHogSettings {
                 host: get("WEFT_POSTHOG_HOST").unwrap_or_else(|| "https://us.i.posthog.com".to_owned()),
                 key,
             }),
         })
+    }
+}
+
+/// The OAuth app people sign in with: both of its settings, or neither.
+fn github_app(get: &impl Fn(&str) -> Option<String>) -> Result<Option<GitHubApp>, ConfigError> {
+    match (
+        get("WEFT_GITHUB_CLIENT_ID").filter(|s| !s.is_empty()),
+        get("WEFT_GITHUB_CLIENT_SECRET").filter(|s| !s.is_empty()),
+    ) {
+        (Some(client_id), Some(client_secret)) => Ok(Some(GitHubApp { client_id, client_secret })),
+        (None, None) => Ok(None),
+        _ => Err(ConfigError::HalfAGitHubApp),
+    }
+}
+
+/// Weft's GitHub App, which reads private repositories: all three of its settings, or none.
+fn weft_app(get: &impl Fn(&str) -> Option<String>) -> Result<Option<WeftApp>, ConfigError> {
+    match (
+        get("WEFT_GITHUB_APP_ID").filter(|s| !s.is_empty()),
+        get("WEFT_GITHUB_APP_SLUG").filter(|s| !s.is_empty()),
+        get("WEFT_GITHUB_APP_KEY").filter(|s| !s.is_empty()),
+    ) {
+        (Some(id), Some(slug), Some(key)) => Ok(Some(WeftApp { id, slug, key_path: key.into() })),
+        (None, None, None) => Ok(None),
+        _ => Err(ConfigError::HalfAWeftApp),
     }
 }
 

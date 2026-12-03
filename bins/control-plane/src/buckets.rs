@@ -1,0 +1,93 @@
+//! Each team's own bucket as the control plane opens it (decision 0046): over S3, held to public addresses unless
+//! the operator allows private ones, or in memory for tests; and the `Storage` use case over the team's store.
+
+use std::sync::Arc;
+
+use weft_adapter_fakes::{FakeBuckets, MemoryStore};
+use weft_adapter_s3::{S3Location, S3Store};
+use weft_application::Storage;
+use weft_domain::{BucketPlace, ObjectKey, TeamId};
+use weft_ports::{Buckets, Clock, ObjectStore, Sealer, StoreError};
+
+use crate::state::{AppState, Stores};
+
+/// How buckets are opened.
+#[derive(Debug, Clone)]
+pub enum Opener {
+    /// Over the S3 API; `private` also reaches addresses that are not on the public internet.
+    S3 { private: bool },
+    /// In memory, for tests.
+    Fake(Arc<FakeBuckets>),
+}
+
+/// A bucket as opened.
+#[derive(Debug)]
+pub enum Opened {
+    S3(Box<S3Store>),
+    Fake(Arc<MemoryStore>),
+}
+
+impl Buckets for Opener {
+    type Store = Opened;
+
+    fn open(&self, place: &BucketPlace, access_key: &str, secret: &str) -> Result<Opened, String> {
+        match self {
+            Self::S3 { private } => {
+                let location = S3Location {
+                    endpoint: place.endpoint.clone(),
+                    region: place.region.clone(),
+                    bucket: place.bucket.clone(),
+                };
+                let store =
+                    S3Store::new(&location, access_key, secret, &place.prefix).map_err(|e| e.to_string())?;
+                let store = if *private { store } else { store.only_to(weft_adapter_fetch::is_public) };
+                Ok(Opened::S3(Box::new(store)))
+            }
+            Self::Fake(buckets) => buckets.open(place, access_key, secret).map(Opened::Fake),
+        }
+    }
+}
+
+impl ObjectStore for Opened {
+    async fn put(&self, key: &ObjectKey, bytes: Vec<u8>) -> Result<(), StoreError> {
+        match self {
+            Self::S3(store) => store.put(key, bytes).await,
+            Self::Fake(store) => store.put(key, bytes).await,
+        }
+    }
+
+    async fn get(&self, key: &ObjectKey) -> Result<Option<Vec<u8>>, StoreError> {
+        match self {
+            Self::S3(store) => store.get(key).await,
+            Self::Fake(store) => store.get(key).await,
+        }
+    }
+
+    async fn delete(&self, key: &ObjectKey) -> Result<(), StoreError> {
+        match self {
+            Self::S3(store) => store.delete(key).await,
+            Self::Fake(store) => store.delete(key).await,
+        }
+    }
+
+    async fn list(&self, prefix: &str) -> Result<Vec<ObjectKey>, StoreError> {
+        match self {
+            Self::S3(store) => store.list(prefix).await,
+            Self::Fake(store) => store.list(prefix).await,
+        }
+    }
+}
+
+impl<S: Stores> AppState<S> {
+    /// `team`'s own bucket (decision 0046).
+    pub fn storage<'a>(&'a self, team: &'a TeamId) -> Storage<'a, S::Storage, dyn Sealer, dyn Clock> {
+        Storage { team, store: &self.storage, sealer: &*self.sealer, clock: &*self.clock }
+    }
+
+    /// Opens buckets from `buckets`, in memory, instead of over S3.
+    #[must_use]
+    pub fn with_buckets(mut self, buckets: Arc<FakeBuckets>) -> Self {
+        self.buckets = Opener::Fake(buckets);
+        self
+    }
+}

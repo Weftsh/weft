@@ -34,6 +34,9 @@ export interface Inputs {
   "servers.create": { provider: string };
   "servers.destroy": { id: string };
   "github.repositories": Record<string, never>;
+  "storage.connect": { endpoint: string; region: string; bucket: string; prefix?: string; access_key_id: string; secret_access_key: string };
+  "storage.show": Record<string, never>;
+  "storage.disconnect": Record<string, never>;
   "projects.create": { name: string; repo: string; root_directory?: string };
   "import.vercel": { vercel_project: string; vercel_token: string; vercel_team?: string; name?: string };
   "projects.list": Record<string, never>;
@@ -85,6 +88,9 @@ export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, .
   "servers.create": ["POST", "/v1/clouds/{provider}/servers", "provider"],
   "servers.destroy": ["DELETE", "/v1/servers/{id}", "id"],
   "github.repositories": ["GET", "/v1/github/repositories"],
+  "storage.connect": ["PUT", "/v1/storage", "endpoint", "region", "bucket", "prefix?", "access_key_id", "secret_access_key"],
+  "storage.show": ["GET", "/v1/storage"],
+  "storage.disconnect": ["DELETE", "/v1/storage"],
   "projects.create": ["POST", "/v1/projects", "name", "repo", "root_directory?"],
   "import.vercel": ["POST", "/v1/import/vercel", "vercel_project", "vercel_token", "vercel_team?", "name?"],
   "projects.list": ["GET", "/v1/projects"],
@@ -133,6 +139,9 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "servers.create": { id: "servers.create", method: "POST", path: "/v1/clouds/{provider}/servers", summary: "Create a server in a connected cloud account; it installs Weft on its first boot", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }] },
   "servers.destroy": { id: "servers.destroy", method: "DELETE", path: "/v1/servers/{id}", summary: "Destroy a server Weft created in a cloud account", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
   "github.repositories": { id: "github.repositories", method: "GET", path: "/v1/github/repositories", summary: "The repositories Weft's GitHub App reads for the team, private ones included, and the link to install it on more", inputs: [] },
+  "storage.connect": { id: "storage.connect", method: "PUT", path: "/v1/storage", summary: "Connect the team's own S3-compatible bucket: a write, read and delete test runs first, and a refusal names the permission the key lacks", inputs: [{ name: "endpoint", summary: "The bucket's S3 endpoint, such as https://s3.eu-central-1.amazonaws.com, https://fra1.digitaloceanspaces.com or https://<account>.r2.cloudflarestorage.com", required: true, flag: false }, { name: "region", summary: "The bucket's region, such as eu-central-1, fra1, or auto for R2", required: true, flag: false }, { name: "bucket", summary: "The bucket's name", required: true, flag: false }, { name: "prefix", summary: "Where in the bucket Weft keeps its objects: weft unless given; empty for the bucket's root", required: false, flag: false }, { name: "access_key_id", summary: "The access key's id, allowed to write, read, delete and list under the prefix", required: true, flag: false }, { name: "secret_access_key", summary: "The access key's secret (the CLI reads AWS_SECRET_ACCESS_KEY, or asks)", required: true, flag: false }] },
+  "storage.show": { id: "storage.show", method: "GET", path: "/v1/storage", summary: "Show the team's connected bucket, never its secret, or say that servers keep everything on disk", inputs: [] },
+  "storage.disconnect": { id: "storage.disconnect", method: "DELETE", path: "/v1/storage", summary: "Forget the team's bucket: servers keep new objects on disk, and what is in the bucket stays there", inputs: [] },
   "projects.create": { id: "projects.create", method: "POST", path: "/v1/projects", summary: "Create a project that deploys a GitHub repository", inputs: [{ name: "name", summary: "The project's name: lowercase letters, digits, single hyphens", required: true, flag: false }, { name: "repo", summary: "The GitHub repository, as owner/name", required: true, flag: false }, { name: "root_directory", summary: "Where in the repository the project lives, such as web/site; empty for the repository's root", required: false, flag: false }] },
   "import.vercel": { id: "import.vercel", method: "POST", path: "/v1/import/vercel", summary: "Move a project from Vercel: its repository, root directory, variables and domains; what cannot carry over is named", inputs: [{ name: "vercel_project", summary: "The Vercel project's name or id", required: true, flag: false }, { name: "vercel_token", summary: "A Vercel token that can read the project, used for this import and never kept", required: true, flag: false }, { name: "vercel_team", summary: "The Vercel team the project is under, if any", required: false, flag: false }, { name: "name", summary: "The Weft project to make or add to [default: Vercel's name]", required: false, flag: false }] },
   "projects.list": { id: "projects.list", method: "GET", path: "/v1/projects", summary: "List the team's projects", inputs: [] },

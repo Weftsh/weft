@@ -1,6 +1,6 @@
 [package]
 name = "weft-control-plane"
-description = "The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents), taking a token or a browser's sign-in session, and the dashboard's files; the autoscaler looking at the pool every half minute, product analytics when given a PostHog key, a comment with its preview's link on each pull request when given a GitHub token, and private repositories read through Weft's GitHub App when given one. Never runs customer code"
+description = "The control plane: the HTTP API every client uses (dashboard, CLI, MCP, agents), taking a token or a browser's sign-in session, and the dashboard's files; the autoscaler looking at the pool every half minute, product analytics when given a PostHog key, a comment with its preview's link on each pull request when given a GitHub token, private repositories read through Weft's GitHub App when given one, and each team's own bucket, checked before it is kept and handed to the team's servers. Never runs customer code"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,9 +20,11 @@ tokio.workspace = true
 weft-adapter-cloud.workspace = true
 weft-adapter-crypto.workspace = true
 weft-adapter-fakes.workspace = true
+weft-adapter-fetch.workspace = true
 weft-adapter-github.workspace = true
 weft-adapter-posthog.workspace = true
 weft-adapter-postgres.workspace = true
+weft-adapter-s3.workspace = true
 weft-adapter-ssh.workspace = true
 weft-adapter-system.workspace = true
 weft-adapter-vercel.workspace = true

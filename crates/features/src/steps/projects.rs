@@ -29,29 +29,7 @@ async fn the_control_plane_is_open_to_sign_up(world: &mut Weft) {
 pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_sign_up: bool) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let config = Config {
-        listen: address,
-        platform_domain: "weft.test".to_owned(),
-        previews_domain: "preview.test".to_owned(),
-        token: TOKEN.to_owned(),
-        agent_token: Some(AGENT_TOKEN.to_owned()),
-        database_url: None,
-        secret_key: None,
-        github_webhook_secret: Some(WEBHOOK_SECRET.to_owned()),
-        public_url: format!("http://{address}"),
-        github_app: None,
-        weft_app: None,
-        releases_url: "https://releases.weft.test".to_owned(),
-        release_version: "0.1.0".to_owned(),
-        freeze_previews_after: Some(900),
-        posthog: None,
-        github_token: None,
-        dashboard_dir: None,
-        cloud_apis: weft_control_plane::CloudApis::default(),
-        vercel_api: None,
-        open_sign_up,
-        github_urls: weft_control_plane::config::GitHubUrls::github_com(),
-    };
+    let config = config(address, open_sign_up);
     let stores = (
         MemoryProjects::default(),
         MemoryDeployments::default(),
@@ -65,6 +43,7 @@ pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
         weft_adapter_fakes::MemoryClouds::default(),
         weft_adapter_fakes::MemoryActivity::default(),
         weft_adapter_fakes::MemoryIdempotency::default(),
+        weft_adapter_fakes::MemoryStorage::default(),
     );
     let clock = std::sync::Arc::new(ManualClock::at(1_000));
     world.clock = Some(std::sync::Arc::clone(&clock));
@@ -101,10 +80,41 @@ pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
             weft_adapter_fakes::MemoryInstallations::default(),
         );
     }
+    let buckets = std::sync::Arc::new(weft_adapter_fakes::FakeBuckets::default());
+    world.buckets = Some(std::sync::Arc::clone(&buckets));
+    state = state.with_buckets(buckets);
     let app = router(state.clone());
     tokio::spawn(async move { axum::serve(listener, app).await });
     world.api = Some(format!("http://{address}"));
     world.control_plane = Some(state);
+}
+
+/// The control plane's settings for a scenario on `address`.
+fn config(address: std::net::SocketAddr, open_sign_up: bool) -> Config {
+    Config {
+        listen: address,
+        platform_domain: "weft.test".to_owned(),
+        previews_domain: "preview.test".to_owned(),
+        token: TOKEN.to_owned(),
+        agent_token: Some(AGENT_TOKEN.to_owned()),
+        database_url: None,
+        secret_key: None,
+        github_webhook_secret: Some(WEBHOOK_SECRET.to_owned()),
+        public_url: format!("http://{address}"),
+        github_app: None,
+        weft_app: None,
+        releases_url: "https://releases.weft.test".to_owned(),
+        release_version: "0.1.0".to_owned(),
+        freeze_previews_after: Some(900),
+        posthog: None,
+        github_token: None,
+        dashboard_dir: None,
+        cloud_apis: weft_control_plane::CloudApis::default(),
+        vercel_api: None,
+        open_sign_up,
+        private_buckets: false,
+        github_urls: weft_control_plane::config::GitHubUrls::github_com(),
+    }
 }
 
 #[when(regex = r"^I run `(.+)`$")]

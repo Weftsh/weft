@@ -40,6 +40,7 @@ async fn state() -> AppState<InMemory> {
         cloud_apis: crate::config::CloudApis::default(),
         vercel_api: None,
         open_sign_up: false,
+        private_buckets: false,
         github_urls: crate::config::GitHubUrls::github_com(),
     };
     let stores = (
@@ -55,6 +56,7 @@ async fn state() -> AppState<InMemory> {
         weft_adapter_fakes::MemoryClouds::default(),
         weft_adapter_fakes::MemoryActivity::default(),
         weft_adapter_fakes::MemoryIdempotency::default(),
+        weft_adapter_fakes::MemoryStorage::default(),
     );
     let state =
         AppState::new(stores, SequentialIds::default(), ManualClock::at(1), TestSealer::default(), &config)
