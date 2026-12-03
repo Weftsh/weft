@@ -68,6 +68,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 31 | A frozen app's snapshot: the counter app frozen after a minute idle and woken by a request, keeping its count where the agent can snapshot it (0.14 s), started afresh with a line in its logs where it cannot; a snapshot taken by one agent restored by the next after the whole stack restarts; an agent stopped mid-checkpoint leaves nothing that is restored | 2026-12-03 | Pass (decision 0052), after two fixes found here (Node's io_uring, the cgroup mount on a systemd host); the snapshot path with a scratch build, as this sandbox's root cannot save a `nobody` app |
 | 32 | A build's output: a noisy failing build on a branch of `acme/counter` followed live with `weft logs --follow` (its lines arriving a second at a time as it ran), read whole afterwards with `weft deployments logs` from its `$ npm install` on, its newest lines, after a line, as JSON, through the MCP tool `get_build_log` and on its row in the dashboard; a variable's value redacted there; an unknown deployment refused; an earlier build's log still there | 2026-12-03 | Pass (decision 0053), after a fix: a failed deployment's `error` showed a variable's value |
 | 33 | What each app did, by the minute: requests through the router counted in its `load.json` within a second, none for a host no app answers; after the agent's turn, `weft metrics` showing them by status class (a preview's refusals as 4xx), p50 and p95, bytes, and the container's CPU and memory, in a minute with no requests too; `--json`, `--deployment` and the MCP tool `get_metrics`; the dashboard's Metrics tab over an hour, six and 24, its bars and table matching the CLI | 2026-12-03 | Pass (decision 0054), after a fix (bars a pixel wide on a phone) |
+| 34 | Whether production is up: `counter` checked through the router once a minute (`WEFT_UPTIME_VIA`), up; its container killed with the agent stopped, 502 to a visitor, still up after one failed check and down after two, since the first, with one line in `weft activity`; the agent started again, up at the next check, the outage over after 2 minutes and one line more; `--json` and the MCP tool `get_uptime`; frozen, a check answered by the router without waking it; the dashboard's "Up" and "Down since 21:15" beside production's address | 2026-12-03 | Pass (decision 0055), after three fixes: "1 minute ago" for a check seconds old, an activity line that read badly, and a restarted agent refusing every freeze and wake (flow 12) |
 
 ### 1. A static site
 
@@ -876,6 +877,48 @@ server errors "none" (28 4xx, the preview's refusals), the slowest minute's p95 
 (pointing at 20:08 said "196 requests, 9 4xx · p95 1.1 ms", as the CLI did), the table listed every minute with
 its CPU and memory, and 6 and 24 hours drew 72 and 96 bars. Looked at at desktop and phone widths, light and dark;
 at 24 hours a phone's bars were a pixel wide until the gaps between them narrowed there. Last run 3 December 2026.
+
+### 34. Whether production is up
+
+`up.sh` sets `WEFT_UPTIME_VIA=http://127.0.0.1:8080`: every check goes to the router with production's name as its
+host, since `*.weft.localhost` resolves to nothing a check could reach. With `counter`'s `main` in production, in a
+container, the agent root:
+
+```sh
+$W uptime counter            # before the first check: "has not been checked yet: Weft checks ... once a minute"
+sleep 60; $W uptime counter  # "up, since 21:14 UTC"; "21:14  up  200, 2 ms"
+pkill -f target/debug/weft-agent    # nothing restarts the app now (the agent leaves once its held claim ends)
+runc --root $E/data-a/containers/state kill <counter's container> KILL
+r counter.weft.localhost / -o /dev/null -w '%{http_code}\n'      # 502
+sleep 60; $W uptime counter  # one failed check: still up, "21:15  DOWN  502, 0 ms"
+sleep 60; $W uptime counter; $W activity
+# the agent started again as up.sh starts it: it starts counter's container afresh
+sleep 60; $W uptime counter; $W activity; $W uptime counter --json
+```
+
+After one failed check counter was still up; after the second, "counter's production is down, since 21:15 UTC",
+its outage "still down (502)", 1 of 3 checks answered, and the activity log had one line by `weft`: "counter's
+production is down: 502 from https://counter.weft.localhost/", saying why as "2 checks in a row found no answer
+under 500" (reworded since: "got no answer or a server error").
+Started again, the agent ran counter in a new container within seconds; the 21:17 check found it up, the outage
+read "21:15 UTC: down 2 minutes (502)", and the activity log had one line more, "counter's production is back up
+after 2 minutes (https://counter.weft.localhost/ answered 200 in 1 ms)", and no other. `--json` gave the same view,
+and `weft mcp`'s `tools/call` of `get_uptime` (its schema takes `name`) answered it too. The control plane's log
+said `uptime: counter: Down {...}` and `Up { down_for: 120.001s }`, once each.
+
+Signed in as octocat, counter's page said "Down since 21:15" in red beside production's address, and pointing at
+it "Production is down: checks find 502. 1 of 3 checks in the last 24 hours found it up."; once back, "Up". Looked
+at at 1280 and 390 px wide, light and dark: the badge stays beside the address, which wraps under the repository
+on a phone when it must, and nothing scrolls sideways.
+
+With `$W projects update counter --freeze-production 1`, counter froze a minute after its last visit, and a check
+sent by hand (`curl -A Weft-Uptime/1 -H 'Host: counter.weft.localhost' 127.0.0.1:8080/`) got the router's own `200`
+with `x-weft-frozen: 1`; the checks each minute found it up and left it asleep. The first try of this found the
+restarted agent refusing the freeze (flow 12), fixed since.
+
+Three things were fixed on the way: `weft uptime` said "1 minute ago" of a check four seconds old (it says "less
+than a minute ago" now); the activity line said "found no answer under 500"; and the restarted agent above. Last
+run 3 December 2026.
 
 ## Not run here, and why
 

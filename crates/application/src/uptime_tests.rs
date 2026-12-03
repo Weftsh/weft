@@ -161,7 +161,7 @@ fn tells_the_team_once_when_production_goes_down_and_once_when_it_comes_back() {
         world.log(),
         [
             "weft: shop's production is down: no answer within 10 seconds from https://shop.weft.sh/ \
-             (2 checks in a row found no answer under 500)",
+             (2 checks in a row got no answer or a server error)",
             "weft: shop's production is back up after 3 minutes (https://shop.weft.sh/ answered 200 in 12 ms)",
         ]
     );

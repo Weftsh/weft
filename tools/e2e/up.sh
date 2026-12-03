@@ -56,6 +56,9 @@ elif [ "${WEFT_E2E_DNS:-answer}" = cloudflare ]; then
 else
   export WEFT_DNS_LISTEN=127.0.0.1:5353
 fi
+# Uptime checks (decision 0055) go to the router here, with production's name as the host, since *.weft.localhost
+# resolves to nothing a check could reach.
+export WEFT_UPTIME_VIA=http://127.0.0.1:8080
 [ -d $ROOT/web/dashboard/out ] && export WEFT_DASHBOARD_DIR=$ROOT/web/dashboard/out
 nohup $BIN/weft-control-plane > cp.log 2>&1 &
 for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz && break; sleep 0.2; done

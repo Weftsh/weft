@@ -13,11 +13,12 @@ fn clock(at: u64) -> String {
     format!("{:02}:{:02}", of_day / 60, of_day % 60)
 }
 
-/// `1 minute`, `4 minutes`, `2 hours`, `3 days`: whole units, at least a minute.
+/// `less than a minute`, `1 minute`, `4 minutes`, `2 hours`, `3 days`: whole units, rounded down.
 fn span(ms: u64) -> String {
-    let minutes = (ms / 60_000).max(1);
+    let minutes = ms / 60_000;
     let (n, unit) = match minutes {
-        0..120 => (minutes, "minute"),
+        0 => return "less than a minute".to_owned(),
+        1..120 => (minutes, "minute"),
         120..2_880 => (minutes / 60, "hour"),
         _ => (minutes / 1_440, "day"),
     };
@@ -139,6 +140,15 @@ mod tests {
         assert!(text.starts_with("shop's production is down, since 14:00 UTC (2 hours ago)."), "{text}");
         assert!(text.contains("  14:00 UTC, 2 hours ago: still down (could not connect)"), "{text}");
         assert!(text.contains("  14:00  DOWN  could not connect, 3 ms"), "{text}");
+    }
+
+    #[test]
+    fn says_less_than_a_minute_of_what_is_seconds_old() {
+        let text = text("shop", &view("up", TWO, vec![answered(TWO, 200)], vec![]), TWO + 4_000);
+        assert!(
+            text.starts_with("shop's production is up, since 14:00 UTC (less than a minute ago)."),
+            "{text}"
+        );
     }
 
     #[test]

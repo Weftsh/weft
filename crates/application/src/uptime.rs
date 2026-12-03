@@ -123,7 +123,7 @@ fn entry(project: &Project, url: &str, check: &Check, change: &UptimeChange) -> 
     let (what, why) = match change {
         UptimeChange::Down { reason, .. } => (
             format!("{}'s production is down: {reason} from {url}", project.name),
-            format!("{DOWN_AFTER} checks in a row found no answer under 500"),
+            format!("{DOWN_AFTER} checks in a row got no answer or a server error"),
         ),
         UptimeChange::Up { down_for, .. } => (
             format!("{}'s production is back up after {}", project.name, in_minutes(*down_for)),
