@@ -186,13 +186,16 @@ fn checks_that_it_can_make_a_container_and_leaves_none_behind() {
 
 /// What a shell does once a fork is refused differs (dash stops, bash tries again for a while), so this waits for
 /// the refusal in the app's output and reads the count from the kernel, rather than waiting for the app to end.
+/// The app has memory to spare, so its process limit is what stops it: on cgroup v2, where the kernel's own
+/// memory for each process is counted too, a preview's 256 MB runs out first, and each fork near it is slow.
 #[test]
 fn a_fork_bomb_stays_inside_its_app() {
     let fixture = fixture();
     let runtime = fixture.runtime();
     let build = build(&fixture, "rev_1");
-    let bomb = "i=0; while [ $i -lt 300 ]; do sleep 30 & i=$((i+1)); done; echo spawned; wait";
-    runtime.start(&spec("prj_1.rev_1.web", bomb, &build)).unwrap();
+    let bomb = "i=0; while [ $i -lt 100 ]; do sleep 30 & i=$((i+1)); done; echo spawned; wait";
+    let limits = AppLimits { memory_mb: 1024, cpu_millis: 1000, pids: 64 };
+    runtime.start(&ProcessSpec { limits, ..spec("prj_1.rev_1.web", bomb, &build) }).unwrap();
     let said = || runtime.read_output("prj_1.rev_1.web", 0).0;
     let processes = || cgroup(&fixture, "prj_1.rev_1.web", "pids", "pids.current", "pids.current");
     let started = Instant::now();
@@ -208,13 +211,13 @@ fn a_fork_bomb_stays_inside_its_app() {
         };
         assert!(
             started.elapsed() < Duration::from_secs(20),
-            "the 257th process was never refused: {}",
+            "the 65th process was never refused: {}",
             report()
         );
         std::thread::sleep(Duration::from_millis(50));
     }
     let held = processes().and_then(|count| count.parse::<u32>().ok());
-    assert!(held.is_some_and(|count| count <= 256), "at most 256 processes in its cgroup, not {held:?}");
+    assert!(held.is_some_and(|count| count <= 64), "at most 64 processes in its cgroup, not {held:?}");
 }
 
 /// A file of a container's cgroup, as the kernel keeps it: `v1` under the controller's own hierarchy, `v2` in the

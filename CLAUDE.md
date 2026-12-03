@@ -158,6 +158,10 @@ down gets paid for again.
   Suspense fallback on screen for at least 300 ms once it shows one, and `next/dynamic` suspends even for code
   already loaded. Load a page's parts with `later` (`web/dashboard/src/later.tsx`), which draws code it has at once.
   A step that takes about 300 ms more than its requests explain points here.
+- A fork bomb test passed here (cgroup v1) and never finished on GitHub's runners (cgroup v2), twice: v2 counts
+  each process's kernel memory, so a preview's 256 MB ran out before its 256 processes and every fork near it
+  crawled (224 processes in 20 s). Hold a test of one limit to that limit alone, with the others to spare, and
+  have a container test that waits say what the cgroup held (`pids.current`, `memory.current`) when it fails.
 - A scenario's router answered "No app is deployed at shop.weft.test" for a request bound for its own app,
   on CI only: the agent chose the app's port by binding port 0 and letting it go, another scenario's router
   (which binds port 0 too) took it first, the health check took that router for the app, and requests went

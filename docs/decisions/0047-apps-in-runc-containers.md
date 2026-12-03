@@ -69,7 +69,8 @@ memory. What runs an app, what may it see, and what may it use?
 - The adapter's tests make real containers: the runtime contract, and attacks that must fail. An app reading the
   agent's token or another revision's build finds no such file; it sees fewer than eight processes, has no
   capabilities and cannot write to `/usr`; `head -c 600m /dev/zero | tail` in a preview is killed for its memory;
-  300 background processes in a preview are refused after 256; a running app's limit is raised in place; an app
+  100 background processes with a limit of 64 are refused after 64 (with memory to spare: on cgroup v2, which
+  counts the kernel's memory for each process, a preview's 256 MB runs out before its 256 processes); a running app's limit is raised in place; an app
   that traps `TERM` stops in well under the grace period, and its cgroup goes with it.
 - By hand, end to end (docs/e2e.md, flow 26): the shop app built and served in a container as `nobody`, held to
   512 MB, a core and 1024 processes, seeing only its own build; a preview held to 256 MB, half a core and 256,
