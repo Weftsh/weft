@@ -139,6 +139,20 @@ export interface ShareLinkMade {
   readonly expires_at: number;
 }
 
+/** `BypassView`: a token's id and scope (`previews` or `previews-and-production`), never the token. */
+export interface BypassToken {
+  readonly id: string;
+  readonly scope: string;
+  readonly created_at: number;
+}
+
+/** `BypassCreated`: the token itself, this once. */
+export interface BypassMade {
+  readonly id: string;
+  readonly token: string;
+  readonly scope: string;
+}
+
 interface Known {
   "projects.list": readonly Project[];
   "projects.get": Project;
@@ -167,6 +181,9 @@ interface Known {
   "access.deny": Access;
   "access.protect_production": Access;
   "share.create": ShareLinkMade;
+  "bypass.list": { readonly tokens: readonly BypassToken[] };
+  "bypass.create": BypassMade;
+  "bypass.revoke": { readonly id: string; readonly revoked: boolean };
 }
 
 /** What each operation answers. */

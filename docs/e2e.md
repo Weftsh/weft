@@ -303,6 +303,13 @@ preview for 3 days.", and the router answers the link with 303 and a `weft_share
 `$W access show shop` is back to `team-members`. At 390 px the first run left the open tab (Access, the fifth)
 off the edge of its row; the row now scrolls it into view, and a step holds that. Last run 3 December 2026.
 
+On the same tab, Bypass tokens: "shop has no bypass tokens", and the review preview is 401 with no token. Make a
+token: it is shown once (68 characters), `$W bypass list shop` lists its id for `previews`, and `curl` with it in
+`x-weft-protection-bypass` opens the preview (200) within a second or two; the same token with two characters
+changed is 401. After a reload the page lists the id and scope and never the token. Revoke it, typing its id: "shop
+has no bypass tokens", the CLI agrees, and the token is 401 within a second or two. Nothing scrolls sideways at
+390 px. Last run 3 December 2026.
+
 ## Not run here, and why
 
 The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against

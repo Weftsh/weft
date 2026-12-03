@@ -81,6 +81,8 @@ and what makes it safe and easy for an agent in a browser to drive?
   `servers.list`'s `add_key`), install over SSH or copy the install script (asked for, since it holds the
   server's own key), and set what each takes. The list reads itself again every five seconds, so a server just
   installed comes online without a reload; its forms load after the list (`next/dynamic`), as tabs do.
+- **A secret Weft makes is shown once** (a bypass token, a share link): in a `Command` with a Copy button, in
+  the CLI's words, and never again; after a reload the page lists only what `bypass.list` lists, ids and scopes.
 
 ## Consequences
 
