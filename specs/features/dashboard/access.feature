@@ -2,8 +2,9 @@
 Feature: The dashboard: who may open a project's previews
   A project's previews are open to its team's members until a member says otherwise. From the project's Access
   tab a member lets in a GitHub organisation, team or user, or stops letting them in, as `weft access allow` and
-  `weft access deny` do; asks for sign-in on production too; and makes a link that opens a branch's preview for
-  someone without GitHub, as `weft share` does (decisions 0019 and 0020). Each is one line that says how it stands,
+  `weft access deny` do; asks for sign-in on production too; makes a link that opens a branch's preview for
+  someone without GitHub, as `weft share` does (decisions 0019 and 0020); and refuses addresses, lets in only some,
+  and holds each to a rate limit, as `weft firewall` does (decision 0056). Each is one line that says how it stands,
   with the one thing to do about it beside it.
 
   Background:
@@ -58,9 +59,41 @@ Feature: The dashboard: who may open a project's previews
     Then I see "Off: nobody without GitHub can open its previews."
     And the API does not let "share-links" into "gate-share"
 
+  Scenario: A member blocks a range, lets one in, and takes a rule away again, and the API has each
+    Given the team has a project "wall" from "acme/gate"
+    When I open the access of "wall" signed in as "octocat"
+    Then I see "Every address is let in."
+    And the buttons that change the firewall are marked for a person to confirm
+    When I block "203.0.113.0/24"
+    Then I see "Every address but 203.0.113.0/24."
+    When I let in "198.51.100.0/24" alone
+    Then I see "Only 198.51.100.0/24, less 203.0.113.0/24."
+    And the API's firewall of "wall" lets in "198.51.100.0/24"
+    When I take away the rule for "198.51.100.0/24"
+    Then I see "Every address but 203.0.113.0/24."
+
+  Scenario: An address the firewall cannot read is refused, in the API's words
+    Given the team has a project "wall-bad" from "acme/gate"
+    When I open the access of "wall-bad" signed in as "octocat"
+    And I block "203.0.113.7/33"
+    Then I see "has a prefix longer than its address"
+    And I see "Every address is let in."
+
+  Scenario: A member holds each address to a rate limit, and turns it off
+    Given the team has a project "wall-limit" from "acme/gate"
+    When I open the access of "wall-limit" signed in as "octocat"
+    Then I see "Off: an address may send as many requests as it likes."
+    When I hold each address to "100" requests in "60" seconds
+    Then I see "Each address may send 100 requests a minute."
+    And the API's firewall of "wall-limit" holds each address to 100 requests in 60 seconds
+    When I turn the rate limit off
+    Then I see "Off: an address may send as many requests as it likes."
+
   Scenario: The Access tab has nothing axe finds wrong, and nothing scrolls sideways on a phone
     Given the team has a project "gate-look" that lets in "team:acme/design"
+    And "gate-look" blocks "203.0.113.0/24" and lets in "198.51.100.0/24"
     When I open the access of "gate-look" signed in as "octocat"
+    And I open the firewall's addresses and its rate limit
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
     And opened on a phone, the open tab "Access" is in view

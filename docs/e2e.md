@@ -69,7 +69,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 32 | A build's output: a noisy failing build on a branch of `acme/counter` followed live with `weft logs --follow` (its lines arriving a second at a time as it ran), read whole afterwards with `weft deployments logs` from its `$ npm install` on, its newest lines, after a line, as JSON, through the MCP tool `get_build_log` and on its row in the dashboard; a variable's value redacted there; an unknown deployment refused; an earlier build's log still there | 2026-12-03 | Pass (decision 0053), after a fix: a failed deployment's `error` showed a variable's value |
 | 33 | What each app did, by the minute: requests through the router counted in its `load.json` within a second, none for a host no app answers; after the agent's turn, `weft metrics` showing them by status class (a preview's refusals as 4xx), p50 and p95, bytes, and the container's CPU and memory, in a minute with no requests too; `--json`, `--deployment` and the MCP tool `get_metrics`; the dashboard's Metrics tab over an hour, six and 24, its bars and table matching the CLI | 2026-12-03 | Pass (decision 0054), after a fix (bars a pixel wide on a phone) |
 | 34 | Whether production is up: `counter` checked through the router once a minute (`WEFT_UPTIME_VIA`), up; its container killed with the agent stopped, 502 to a visitor, still up after one failed check and down after two, since the first, with one line in `weft activity`; the agent started again, up at the next check, the outage over after 2 minutes and one line more; `--json` and the MCP tool `get_uptime`; frozen, a check answered by the router without waking it; the dashboard's "Up" and "Down since 21:15" beside production's address | 2026-12-03 | Pass (decision 0055), after three fixes: "1 minute ago" for a check seconds old, an activity line that read badly, and a restarted agent refusing every freeze and wake (flow 12) |
-| 35 | Each project's firewall: shop let in one range with one address in it blocked, before its deploy; this machine refused (403) and shop's cron each minute still run through the router with the server's own key (0600, unseen inside the app's container); the router behind a proxy it trusts (`WEFT_TRUSTED_PROXIES`), visitors placed by the rightmost address the proxy did not add, a bad range stopping it at start; a limit of 3 a minute giving the fourth request 429 with `Retry-After: 20` and another address its own; the MCP tool `get_firewall`; each change in `weft activity`; uptime reading the 403 as up | 2026-12-03 | Pass (decision 0056) |
+| 35 | Each project's firewall: shop let in one range with one address in it blocked, before its deploy; this machine refused (403) and shop's cron each minute still run through the router with the server's own key (0600, unseen inside the app's container); the router behind a proxy it trusts (`WEFT_TRUSTED_PROXIES`), visitors placed by the rightmost address the proxy did not add, a bad range stopping it at start; a limit of 3 a minute giving the fourth request 429 with `Retry-After: 20` and another address its own; the MCP tool `get_firewall`; each change in `weft activity`; uptime reading the 403 as up; the dashboard's Access tab saying both and changing them | 2026-12-03 | Pass (decision 0056) |
 
 ### 1. A static site
 
@@ -950,7 +950,13 @@ $W activity | grep firewall; $W uptime shop  # a line for each change by the ope
 The router took each change within 3 seconds, and `weft mcp`'s `tools/call` of `get_firewall` gave the rules and the
 limit as JSON. Uptime's checks come through the router from this machine, so the firewall answered them 403, which
 counts as up (decision 0055). `weft firewall show` indented its rate-limit line differently from its rules, fixed
-here. Last run 3 December 2026.
+here.
+
+Signed in as octocat, shop's Access tab had two rows more: "Addresses: Only 198.51.100.0/24, less 198.51.100.66." and
+"Rate limit: Each address may send 3 requests a minute.", each opening its controls in place (the rules with "Take
+away" beside each, a field with "Block" and "Let in"; requests and seconds with "Set the limit" and "Turn it off").
+Looked at at 1280 and 390 px wide, light and dark, open and closed: nothing scrolls sideways. Last run 3 December
+2026.
 
 ## Not run here, and why
 

@@ -1,7 +1,7 @@
 // Steps for specs/features/dashboard/access.feature: a project's Access tab, who its previews let in, production's
 // sign-in, and share links. Who may open previews and the share link form open from their rows first.
 
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { asOperator, reveal, test } from "./fixtures.ts";
@@ -72,3 +72,75 @@ Then("the link opens the preview of {string} of {string}", async ({ page }, bran
   expect(url.pathname).toBe("/.weft/share");
   expect(url.searchParams.get("link")).toMatch(/^[0-9a-f]+\.[0-9a-f]+$/);
 });
+
+// The firewall's two rows (decision 0056): its addresses and its rate limit, each opened from its row first.
+
+interface FirewallView {
+  readonly rules: readonly { readonly range: string; readonly action: string }[];
+  readonly rate_limit?: { readonly requests: number; readonly per_seconds: number };
+}
+
+const firewall = async (request: Parameters<typeof asOperator>[0], name: string) =>
+  (await asOperator(request, "GET", `/v1/projects/${name}/firewall`)) as FirewallView;
+
+const ADDRESSES = "Change which addresses reach it";
+const RATE_LIMIT = "Change the rate limit";
+
+Given("{string} blocks {string} and lets in {string}", async ({ request }, name: string, blocked: string, allowed: string) => {
+  await asOperator(request, "POST", `/v1/projects/${name}/firewall/block`, { range: blocked });
+  await asOperator(request, "POST", `/v1/projects/${name}/firewall/allow`, { range: allowed });
+});
+
+const addRule = async (page: Page, range: string, button: string) => {
+  await reveal(page, ADDRESSES);
+  const form = page.getByRole("form", { name: "Add a firewall rule" });
+  await form.getByRole("textbox", { name: "Address or range" }).fill(range);
+  await form.getByRole("button", { name: button, exact: true }).click();
+};
+
+When("I block {string}", async ({ page }, range: string) => addRule(page, range, "Block"));
+
+When("I let in {string} alone", async ({ page }, range: string) => addRule(page, range, "Let in"));
+
+When("I take away the rule for {string}", async ({ page }, range: string) => {
+  await reveal(page, ADDRESSES);
+  await page.getByRole("button", { name: `Take away the rule for ${range}` }).click();
+});
+
+When("I hold each address to {string} requests in {string} seconds", async ({ page }, requests: string, per: string) => {
+  await reveal(page, RATE_LIMIT);
+  const form = page.getByRole("form", { name: "Set the rate limit" });
+  await form.getByRole("textbox", { name: "Requests" }).fill(requests);
+  await form.getByRole("textbox", { name: "In seconds" }).fill(per);
+  await form.getByRole("button", { name: "Set the limit" }).click();
+});
+
+When("I turn the rate limit off", async ({ page }) => {
+  await reveal(page, RATE_LIMIT);
+  await page.getByRole("button", { name: "Turn it off" }).click();
+});
+
+When("I open the firewall's addresses and its rate limit", async ({ page }) => {
+  await reveal(page, ADDRESSES);
+  await reveal(page, RATE_LIMIT);
+  await expect(page.getByRole("list", { name: "Firewall rules" })).toBeVisible();
+});
+
+Then("the buttons that change the firewall are marked for a person to confirm", async ({ page }) => {
+  await reveal(page, ADDRESSES);
+  await reveal(page, RATE_LIMIT);
+  for (const name of ["Block", "Let in", "Set the limit"]) {
+    await expect(page.getByRole("button", { name, exact: true })).toHaveAttribute("data-agent-confirm", /\w/);
+  }
+});
+
+Then("the API's firewall of {string} lets in {string}", async ({ request }, name: string, range: string) => {
+  expect((await firewall(request, name)).rules).toContainEqual({ range, action: "allow" });
+});
+
+Then(
+  "the API's firewall of {string} holds each address to {int} requests in {int} seconds",
+  async ({ request }, name: string, requests: number, per: number) => {
+    expect((await firewall(request, name)).rate_limit).toEqual({ requests, per_seconds: per });
+  },
+);

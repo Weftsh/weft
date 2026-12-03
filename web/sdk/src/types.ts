@@ -3,6 +3,7 @@
 // operation not listed in `Known` answers `unknown` until the dashboard reads it. Every time (`created_at`, `at`, ...) is
 // milliseconds since the Unix epoch, as `Date.now()` is.
 
+import type { Access, BypassMade, BypassToken, Firewall, ShareLinkMade } from "./access-types.ts";
 import type { OperationId } from "./operations.ts";
 
 /** `ProjectView` */
@@ -149,34 +150,6 @@ export interface ServerInstalled {
   readonly arch: string;
   readonly warnings: readonly string[];
   readonly log: string;
-}
-
-/** `AccessView`: who a project's previews let in (`team-members`, `org:acme`, `team:acme/design`, `user:octocat`,
- * `share-links`), and whether production asks for sign-in too. */
-export interface Access {
-  readonly project: string;
-  readonly allowed: readonly string[];
-  readonly protect_production: boolean;
-}
-
-/** `ShareLinkView` */
-export interface ShareLinkMade {
-  readonly url: string;
-  readonly expires_at: number;
-}
-
-/** `BypassView`: a token's id and scope (`previews` or `previews-and-production`), never the token. */
-export interface BypassToken {
-  readonly id: string;
-  readonly scope: string;
-  readonly created_at: number;
-}
-
-/** `BypassCreated`: the token itself, this once. */
-export interface BypassMade {
-  readonly id: string;
-  readonly token: string;
-  readonly scope: string;
 }
 
 /** `TokenView`: whose a token is, what it reaches and when it stops, never the token. An agent's has a `name`, a
@@ -360,6 +333,11 @@ interface Known {
   "access.allow": Access;
   "access.deny": Access;
   "access.protect_production": Access;
+  "firewall.show": Firewall;
+  "firewall.block": Firewall;
+  "firewall.allow": Firewall;
+  "firewall.remove": Firewall;
+  "firewall.limit": Firewall;
   "share.create": ShareLinkMade;
   "bypass.list": { readonly tokens: readonly BypassToken[] };
   "bypass.create": BypassMade;

@@ -1,8 +1,9 @@
 "use client";
 
-// A project's Access tab, as `weft access`, `weft share` and `weft bypass` drive it (decisions 0019 and 0020): four
-// lines, each saying how one thing stands and offering the one thing to do about it. Who may open previews and the
-// bypass tokens open their controls in place; production's sign-in and turning share links on happen at once.
+// A project's Access tab, as `weft access`, `weft share`, `weft bypass` and `weft firewall` drive it (decisions 0019,
+// 0020 and 0056): six lines, each saying how one thing stands and offering the one thing to do about it. Who may
+// open previews, the bypass tokens, the firewall's addresses and its rate limit open their controls in place;
+// production's sign-in and turning share links on happen at once.
 
 import type { Project } from "@weft/sdk";
 import { Notice } from "@weft/ui";
@@ -10,6 +11,8 @@ import { Notice } from "@weft/ui";
 import { AccessWho } from "./access-who.tsx";
 import { bypassTokens, previewsOpenTo, production, SHARE_LINKS, shareLinks } from "./access-words.ts";
 import { BypassTokens } from "./bypass-tokens.tsx";
+import { FirewallLimit, FirewallRules } from "./firewall.tsx";
+import { addresses, rateLimit } from "./firewall-words.ts";
 import { Loading } from "./loading.tsx";
 import { ProtectProduction } from "./protect-production.tsx";
 import { Setting } from "./setting.tsx";
@@ -30,6 +33,7 @@ export function Access({ project }: { project: Project }) {
   const name = project.name;
   const access = useOperation("access.show", { name });
   const bypass = useOperation("bypass.list", { name });
+  const firewall = useOperation("firewall.show", { name });
   if (access.error) return <Notice tone="error">{access.error.message}</Notice>;
   if (!access.data) return <Loading />;
   const { allowed, protect_production: protect } = access.data;
@@ -58,6 +62,20 @@ export function Access({ project }: { project: Project }) {
         change={{ words: "Manage", name: "Manage bypass tokens" }}
       >
         <BypassTokens name={name} tokens={tokens ?? []} onChanged={bypass.reload} />
+      </Setting>
+      <Setting
+        label="Addresses"
+        state={firewall.data ? addresses(firewall.data.rules) : firewall.error?.message}
+        change={{ words: "Change", name: "Change which addresses reach it" }}
+      >
+        <FirewallRules name={name} rules={firewall.data?.rules ?? []} onChanged={firewall.reload} />
+      </Setting>
+      <Setting
+        label="Rate limit"
+        state={firewall.data ? rateLimit(firewall.data.rate_limit) : firewall.error?.message}
+        change={{ words: "Change", name: "Change the rate limit" }}
+      >
+        <FirewallLimit name={name} limit={firewall.data?.rate_limit} onChanged={firewall.reload} />
       </Setting>
     </ul>
   );
