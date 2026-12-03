@@ -1,6 +1,6 @@
 [package]
 name = "weft-application"
-description = "Use cases over the domain and ports: projects, deployments (promote, rollback), members and tokens (an agent's held to one project), builds leased to agents and run on servers (and built again, from the same commit, on a server that lacks one), apps placed on the server with the most free memory, the autoscaler adding servers in a connected cloud as apps fill the pool, Weft's names in DNS brought to where apps run, which deploy configuration wins, checking storage credentials, installing Weft on a connected server over SSH"
+description = "Use cases over the domain and ports: projects, deployments (promote, rollback), members and tokens (an agent's held to one project), builds leased to agents and run on servers (and built again, from the same commit, on a server that lacks one), apps placed on the server with the most free memory, the autoscaler adding servers in a connected cloud as apps fill the pool, Weft's names in DNS brought to where apps run, each production checked from outside once a minute and its going down and coming back logged once each, which deploy configuration wins, checking storage credentials, installing Weft on a connected server over SSH"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -32,6 +32,7 @@ mod server_upkeep;
 pub mod servers;
 pub mod storage;
 pub mod storage_check;
+pub mod uptime;
 
 pub use accounts::{AccountError, Accounts, SessionCaller};
 pub use agent_tokens::NewAgentToken;
