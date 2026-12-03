@@ -44,7 +44,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 15 | Replicas: a spike adds them on the same server, light traffic spreads over them, a deploy under load drops nothing, calm removes them one a minute | 2026-12-02 | Pass, after a fix (decision 0035) |
 | 16 | A server's own key: the agent it installs builds and serves as that server, and no other; a changed key is refused; keys outlive a restart | 2026-12-02 | Pass (decision 0041) |
 | 17 | Two teams on one control plane: each sees and changes only its own projects, tokens, members, servers, cloud accounts and activity log, and its apps go only to its own servers; a name one has is taken for the other; a push deploys both teams' projects of its repository | 2026-12-02 | Pass (decision 0041) |
-| 18 | The dashboard: sign in with GitHub, see and make projects (the CLI sees them too), a taken name refused in words; a project's page: deploy, watch the real agent build it, roll back, promote, a branch that does not exist fails in words; sign out; someone on no team told how to join | 2026-12-03 | Pass, after three fixes (an icon, fields misaligned, times read as seconds) |
+| 18 | The dashboard: sign in with GitHub, see and make projects (the CLI sees them too), a taken name refused in words; a project's page: deploy, watch the real agent build it, roll back, promote, a branch that does not exist fails in words; sign out; someone on no team told how to join; variables: set one for production only from the browser, the app gets it on the next deploy, the page and the CLI never show its value, removed after typing its name | 2026-12-03 | Pass, after five fixes (an icon, fields misaligned, times read as seconds, "set now", backticks shown as written) |
 
 ### 1. A static site
 
@@ -240,6 +240,19 @@ deploy, the rollback and the promote. Deploy branch `feature-x`, which `acme/sit
 with "acme/site at feature-x was not found, or this server may not read it". Promote and Roll back carry
 `data-agent-confirm`, so a browser agent leaves them to a person. The first run showed every deployment as made
 "in 57,692 years": the API's times are milliseconds and the page read them as seconds (`src/when.test.ts` now).
+
+Then the Variables tab (`/project/?name=shop&tab=variables`), on `shop`, whose server prints `GREETING`. Set
+`GREETING` to `from-the-dashboard`, unticking Previews: "Set GREETING for production. It applies from the next
+deploy." The row says "GREETING", "Production", "set just now"; the value field is empty again and the value is
+nowhere in the page. `$W env list shop` shows `GREETING  production` and no value. Deploy from the Deployments
+tab: `r shop.weft.localhost /cart` says `greeting=from-the-dashboard`, and `$W activity` credits hubot with the
+`env.set` and the deploy. Remove opens a dialog, "Removes GREETING from every environment of shop: deploys from
+now on run without it. This cannot be undone.", whose Remove stays shut until `GREETING` is typed in full; then
+"No variables yet", `$W env list shop` says shop has none, and after a deploy the app says `greeting=undefined`.
+A name like `9LIVES` is refused under the form with the API's words, `9LIVES` drawn as code. The first run read
+"set now" (Intl's word for the last second; "just now" since, in `src/when.test.ts`) and showed the API's and
+the empty states' backticks as written (`spans` in `web/ui` since, with its tests). Look at it at desktop and
+phone widths, light and dark, with the dialog open.
 
 ## Not run here, and why
 

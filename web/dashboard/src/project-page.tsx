@@ -1,16 +1,29 @@
 "use client";
 
 // A project's page: its name, repository and production address, and a tab for each thing a member drives
-// (deployments now). Which project and tab are in the query string.
+// (deployments, variables). Which project and tab are in the query string. Deployments, the tab most visits are
+// for, comes with the page; every other tab's code loads when it is opened, so the page stays within its
+// JavaScript budget however many tabs there are (decision 0042).
 
 import type { Project } from "@weft/sdk";
 import { Notice, TabLinks } from "@weft/ui";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 
 import { Deployments } from "./deployments.tsx";
 import { isTab, projectHref, TABS, type Tab } from "./links.ts";
 import { Shell } from "./session.tsx";
 import { useOperation } from "./use-operation.ts";
+
+function Loading() {
+  return (
+    <p aria-busy="true" className="text-sm text-muted-foreground">
+      Loading…
+    </p>
+  );
+}
+
+const Variables = dynamic(() => import("./variables.tsx").then((m) => m.Variables), { loading: Loading });
 
 function Header({ project }: { project: Project }) {
   return (
@@ -48,6 +61,7 @@ function Opened({ name, tab }: { name: string; tab: Tab }) {
       <Header project={project.data} />
       <TabLinks label={`${name}'s pages`} tabs={tabs} current={tab} />
       {tab === "deployments" ? <Deployments project={project.data} /> : null}
+      {tab === "variables" ? <Variables project={project.data} /> : null}
     </div>
   );
 }

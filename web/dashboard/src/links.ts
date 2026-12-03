@@ -3,6 +3,7 @@
 
 export const TABS = [
   { id: "deployments", label: "Deployments" },
+  { id: "variables", label: "Variables" },
 ] as const;
 
 export type Tab = (typeof TABS)[number]["id"];

@@ -3,10 +3,12 @@
   "private": true,
   "description": "The dashboard's controls: Vercel Labs' UI SDK for behaviour (focus, keyboard, ARIA, the agent bridge), pinned and wrapped here alone, with shadcn/ui's look in Tailwind (decision 0042)",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts"
   },
   "scripts": {
+    "test": "node --test src/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -18,6 +20,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@types/node": "22.20.7",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "react": "19.3.1",

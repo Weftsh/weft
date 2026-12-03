@@ -41,7 +41,7 @@ export function TextField(props: TextFieldProps) {
       <FieldLabel className="text-sm font-medium text-foreground">{label}</FieldLabel>
       <Input
         {...input}
-        {...(secret ? { "data-agent-secret": "", type: "password" } : {})}
+        {...(secret ? { "data-agent-secret": "", type: "password", autoComplete: "off" } : {})}
         className={inputClass}
         onValueChange={() => onEdit?.()}
       />

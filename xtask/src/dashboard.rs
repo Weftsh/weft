@@ -1,4 +1,4 @@
-//! The dashboard's gate (decision 0042): install from the lockfile; `web/sdk`'s tests and types; `web/ui`'s and the
+//! The dashboard's gate (decision 0042): install from the lockfile; `web/sdk`'s and `web/ui`'s tests and types; the
 //! dashboard's types; the dashboard's static build; then its features (specs/features/dashboard) in a real
 //! browser against the real control plane, which this builds first. Needs pnpm (corepack gives the pinned one)
 //! and a Chrome (`CHROME_PATH`, as the site's gate finds it).
@@ -22,6 +22,7 @@ pub(crate) fn gate(root: &Path, mode: Mode) -> Result {
     let (sdk, ui, dashboard) = (web.join("sdk"), web.join("ui"), web.join("dashboard"));
     pnpm(&sdk, &["run", "test"], &env)?;
     pnpm(&sdk, &["run", "typecheck"], &env)?;
+    pnpm(&ui, &["run", "test"], &env)?;
     pnpm(&ui, &["run", "typecheck"], &env)?;
     pnpm(&dashboard, &["run", "build"], &env)?;
     pnpm(&dashboard, &["run", "typecheck"], &env)?;

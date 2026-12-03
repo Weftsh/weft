@@ -103,6 +103,9 @@ importers:
         specifier: 0.1.0-beta.23
         version: 0.1.0-beta.23(@types/react@19.3.3)(@ui-sdk/core@0.1.0-beta.23)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
+      '@types/node':
+        specifier: 22.20.7
+        version: 22.20.7
       '@types/react':
         specifier: 19.3.3
         version: 19.3.3

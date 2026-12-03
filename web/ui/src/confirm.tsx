@@ -1,0 +1,85 @@
+"use client";
+
+// Asking before something that cannot be undone (decision 0042, rules for browser agents): the dialog says what
+// goes, and its button opens only once the thing's name is typed. The button carries `data-agent-confirm`, so the
+// UI SDK's agent bridge leaves it to a person. The work runs inside the dialog: it stays open, the button pending,
+// until the API answers, and says why when it refuses.
+
+import {
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@ui-sdk/react/alert-dialog";
+import { Field, FieldLabel } from "@ui-sdk/react/field";
+import { Input } from "@ui-sdk/react/input";
+import { useState } from "react";
+
+import { buttonClass } from "./button.tsx";
+import { cx } from "./cx.ts";
+import { inputClass } from "./field.tsx";
+
+export interface ConfirmProps {
+  /** The trigger's text, and its accessible name with `subject`: "Remove" → "Remove API_URL". */
+  readonly verb: string;
+  /** What is about to go, typed to confirm: a variable's or a domain's name. */
+  readonly subject: string;
+  readonly title: string;
+  /** What happens, in a sentence: it is also what a browser agent is told needs a person. */
+  readonly consequence: string;
+  readonly action: () => Promise<unknown>;
+}
+
+export function Confirm({ verb, subject, title, consequence, action }: ConfirmProps) {
+  const [typed, setTyped] = useState("");
+  const ready = typed === subject;
+  return (
+    <AlertDialog pendingAnnouncement={`${verb} ${subject}…`} onOpenChange={(open) => open && setTyped("")}>
+      <AlertDialogTrigger className={buttonClass("ghost", "sm")} aria-label={`${verb} ${subject}`}>
+        {verb}
+      </AlertDialogTrigger>
+      <AlertDialogBackdrop className="fixed inset-0 bg-black/40" />
+      <AlertDialogContent
+        className={cx(
+          "fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4",
+          "rounded-lg border border-border bg-card p-6 text-foreground shadow-lg",
+        )}
+      >
+        <div className="grid gap-2">
+          <AlertDialogTitle className="text-lg font-semibold">{title}</AlertDialogTitle>
+          <AlertDialogDescription className="text-sm text-muted-foreground">{consequence}</AlertDialogDescription>
+        </div>
+        <Field className="grid gap-1.5">
+          <FieldLabel className="text-sm font-medium">
+            Type <span className="font-mono">{subject}</span> to confirm
+          </FieldLabel>
+          <Input className={inputClass} autoComplete="off" spellCheck={false} onValueChange={(value) => setTyped(value)} />
+        </Field>
+        <AlertDialogClose
+          value="confirm"
+          action={action}
+          disabled={!ready}
+          data-agent-confirm={consequence}
+          render={(props, state) => (
+            <div className="grid gap-3">
+              {state.error ? (
+                <p role="alert" className="text-sm text-danger">
+                  {state.error instanceof Error ? state.error.message : String(state.error)}
+                </p>
+              ) : null}
+              <div className="flex flex-wrap justify-end gap-2">
+                <AlertDialogClose className={buttonClass("secondary")}>Cancel</AlertDialogClose>
+                <button {...props} className={buttonClass("danger")}>
+                  {state.pending ? `${verb}…` : `${verb} ${subject}`}
+                </button>
+              </div>
+            </div>
+          )}
+        />
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

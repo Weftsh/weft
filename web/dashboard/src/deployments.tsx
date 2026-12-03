@@ -6,7 +6,7 @@
 // build is running.
 
 import { call, type Deployment, type Project } from "@weft/sdk";
-import { Badge, Button, Card, Notice, type Tone } from "@weft/ui";
+import { Badge, Button, Card, Notice, type Tone, Words } from "@weft/ui";
 import { useEffect, useState } from "react";
 
 import { DeployForm } from "./deploy-form.tsx";
@@ -122,7 +122,9 @@ export function Deployments({ project }: { project: Project }) {
         ) : null}
         {list.data?.length === 0 ? (
           <Card>
-            <p className="text-sm">No deployments yet. Deploy main above, or run `weft deploy {name}`.</p>
+            <p className="text-sm">
+              <Words text={`No deployments yet. Deploy main above, or run \`weft deploy ${name}\`.`} />
+            </p>
           </Card>
         ) : null}
         {list.data?.length ? (

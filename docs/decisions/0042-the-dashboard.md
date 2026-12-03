@@ -18,7 +18,7 @@ and what makes it safe and easy for an agent in a browser to drive?
   process, and the hosted control plane serves it the same way. Hashed assets (`/_next/static/`) are cached
   for a year; pages are revalidated on every visit, so a new release is seen at once. Without the setting,
   `/` says how to turn it on.
-- **View state lives in the URL, in the query string**: `/project/?name=shop&tab=env`. A static export cannot
+- **View state lives in the URL, in the query string**: `/project/?name=shop&tab=variables`. A static export cannot
   know project names in advance, and a query string can be bookmarked, shared and reloaded like a path.
 - **The browser signs in with GitHub, and the API takes its session.** The session cookie the GitHub
   sign-in already sets (`weft_session`, `HttpOnly`, `SameSite=Lax`, decision 0013) is accepted by the API as
@@ -57,6 +57,15 @@ and what makes it safe and easy for an agent in a browser to drive?
   GitHub Enterprise Server too.
 - **Fast by construction**: no request is rendered on a server; a page is a file from the control plane's
   disk and one API call for what it shows; the JavaScript a first visit loads has a budget, held by a test.
+  A project's tabs past the first load their code when opened (`next/dynamic`), so a tab's controls (the
+  confirm dialog, say: 28 KB gzipped) cost nothing on a page that does not show them. `@weft/ui` declares
+  `sideEffects: false`, without which every page took every control from its barrel.
+- **Removing something asks for its name to be typed** (`Confirm` in `web/ui`), and its button carries
+  `data-agent-confirm`, so a browser agent leaves it to a person. A value typed in (a variable's) is marked
+  `data-agent-secret` and never shown again: the page lists names and where each applies, as `weft env list`
+  does.
+- **What the API writes between backticks is code on the page** (`Words` in `web/ui`): its messages name
+  commands and values that way (`weft members add monalisa`, `9LIVES`), and every `Notice` reads them so.
 
 ## Consequences
 

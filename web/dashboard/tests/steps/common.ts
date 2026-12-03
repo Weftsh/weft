@@ -47,6 +47,12 @@ Then("I see {string}", async ({ page }, text: string) => {
   await expect(page.getByText(text).first()).toBeVisible();
 });
 
+Then("the refusal shows {string} as code, as the API wrote it between backticks", async ({ page }, text: string) => {
+  const refusal = page.getByRole("alert").filter({ hasText: text });
+  await expect(refusal.locator("code", { hasText: text })).toBeVisible();
+  await expect(refusal).not.toContainText("`");
+});
+
 Then("axe finds nothing wrong at desktop and phone widths", async ({ page }) => {
   for (const size of [DESKTOP, PHONE]) {
     await page.setViewportSize(size);

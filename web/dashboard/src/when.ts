@@ -11,9 +11,11 @@ const UNITS: readonly [number, Intl.RelativeTimeFormatUnit][] = [
 
 const format = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
-/** How long ago `millis` was, as of `now`: "5 minutes ago", "yesterday". */
+/** How long ago `millis` was, as of `now`: "just now", "5 minutes ago", "yesterday". */
 export function ago(millis: number, now = Date.now()): string {
   let amount = Math.round((millis - now) / 1000);
+  // Intl says "now", which does not read after a verb ("set now"); a server's clock may be a little ahead.
+  if (Math.abs(amount) < 5) return "just now";
   for (const [size, unit] of UNITS) {
     if (Math.abs(amount) < size) return format.format(amount, unit);
     amount = Math.round(amount / size);

@@ -4,7 +4,7 @@
 // page when nobody is signed in (sign in with GitHub) or the person is on no team (how to be added).
 
 import { call, SIGN_OUT_URL, signInUrl, type WhoAmI } from "@weft/sdk";
-import { Button, buttonClass, Card, Notice } from "@weft/ui";
+import { Button, buttonClass, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { asApiError } from "./use-operation.ts";
@@ -102,7 +102,9 @@ export function Shell({ children }: { children: (me: WhoAmI) => ReactNode }) {
         {session.state === "signed-out" ? <SignIn /> : null}
         {session.state === "on-no-team" ? (
           <Card className="mx-auto max-w-lg" title="You are not on a team yet">
-            <p className="text-sm">{session.message}</p>
+            <p className="text-sm">
+              <Words text={session.message} />
+            </p>
             <p className="mt-2 text-sm text-muted-foreground">
               Once you are added, reload this page. Each team has its own servers; nothing is shared between teams.
             </p>

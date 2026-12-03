@@ -3,7 +3,7 @@
 // The home page: the team's projects, and a form to make one.
 
 import type { Project } from "@weft/sdk";
-import { Card, Notice } from "@weft/ui";
+import { Card, Notice, Words } from "@weft/ui";
 
 import { projectHref } from "./links.ts";
 import { NewProject } from "./new-project.tsx";
@@ -45,7 +45,9 @@ function ProjectList({ read }: { read: Read<readonly Project[]> }) {
   if (read.data.length === 0) {
     return (
       <Card>
-        <p className="text-sm">No projects yet. Make the first one below, or with `weft projects create`.</p>
+        <p className="text-sm">
+          <Words text="No projects yet. Make the first one below, or with `weft projects create`." />
+        </p>
       </Card>
     );
   }

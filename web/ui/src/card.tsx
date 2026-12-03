@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { cx } from "./cx.ts";
+import { withWords } from "./words.tsx";
 
 /** A panel on the page: a bordered card with an optional heading and actions on the right. */
 export function Card({
@@ -27,7 +28,10 @@ export function Card({
   );
 }
 
-/** Something the person should read: an error from the API, or a note. Errors are announced as they appear. */
+/**
+ * Something the person should read: an error from the API, or a note. Errors are announced as they appear; text
+ * between backticks, as the API writes commands and names, is drawn as code.
+ */
 export function Notice({ tone = "note", children }: { tone?: "note" | "error"; children: ReactNode }) {
   const error = tone === "error";
   return (
@@ -38,7 +42,7 @@ export function Notice({ tone = "note", children }: { tone?: "note" | "error"; c
         error ? "border-danger/40 bg-danger/10 text-danger" : "border-border bg-muted text-foreground",
       )}
     >
-      {children}
+      {withWords(children)}
     </div>
   );
 }
