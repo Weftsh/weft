@@ -53,7 +53,7 @@ and what makes it safe and easy for an agent in a browser to drive?
   would read as "the person said no"), and the steps before it stay done, so the person finds the dialog open
   with the name typed. The bridge (`bridgeToBrowserAgent` in `web/ui`, 20 KB gzipped) loads only where
   `document.modelContext` exists; it hears controls made before it, so it comes after the first render. Its
-  loader costs every page about a kilobyte, which is why the budget is 210 KB again.
+  loader costs every page about a kilobyte.
 - **Proved in a browser, against the real control plane.** The dashboard's promises are scenarios in
   `specs/features/dashboard/`, tagged `@browser` (which the Rust runner leaves to Playwright), run by
   Playwright through `playwright-bdd` against the real control plane binary (data in memory) and a GitHub
@@ -61,7 +61,10 @@ and what makes it safe and easy for an agent in a browser to drive?
   plane reaches the stand-in through `WEFT_GITHUB_URL` and `WEFT_GITHUB_API_URL`, settings that exist for
   GitHub Enterprise Server too.
 - **Fast by construction**: no request is rendered on a server; a page is a file from the control plane's
-  disk and one API call for what it shows; the JavaScript a first visit loads has a budget, held by a test.
+  disk and one API call for what it shows; the JavaScript a first visit loads has a budget, held by a test
+  (`tests/budget.mjs`, 175 KB gzipped). It counts what a browser with JavaScript modules fetches, which is every
+  browser the dashboard serves: Next's `noModule` polyfills (39 KB) are fetched only by older ones, and counting
+  them had made the budget look full at 210 KB when a page took 172.
   A project's tabs past the first load their code when opened (`next/dynamic`), so a tab's controls (the
   confirm dialog, say: 28 KB gzipped) cost nothing on a page that does not show them. `@weft/ui` declares
   `sideEffects: false`, without which every page took every control from its barrel. The SDK's client reads
