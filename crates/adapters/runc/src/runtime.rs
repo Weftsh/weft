@@ -192,6 +192,7 @@ impl RuncRuntime {
             // The container's `/`: one anyone may pass through, whatever the agent's umask made it.
             .and_then(|()| std::fs::set_permissions(&rootfs, std::fs::Permissions::from_mode(0o755)))
             .and_then(|()| self.links(&rootfs))
+            .and_then(|()| File::create(self.log(&spec.id)).map(drop))
             .and_then(|()| {
                 let user = if self.host.root { owner(&spec.build) } else { (0, 0) };
                 let launch = Launch {
@@ -201,11 +202,14 @@ impl RuncRuntime {
                     user,
                     passed: &self.passed,
                     certificates: &self.certificates,
+                    output: &self.log(&spec.id),
                 };
                 let json = serde_json::to_vec_pretty(&config::config(&launch, &rootfs))?;
                 std::fs::write(bundle.join("config.json"), json)
             })
-            .and_then(|()| File::create(self.log(&spec.id)));
+            // runc gives the container's user its output file (it hands a process its own stdio), which is what
+            // lets the wrapper open it again inside, at `OUTPUT`.
+            .and_then(|()| File::options().append(true).open(self.log(&spec.id)));
         let log = made.map_err(|e| format!("cannot prepare its container: {e}"))?;
         let errors = log.try_clone().map_err(|e| e.to_string())?;
         // Under a umask of 022, whatever the agent's: the folders runc makes for mount points (`/etc`, the

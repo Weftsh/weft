@@ -22,10 +22,14 @@ use crate::host::{Host, Layout};
 /// Set in every container's environment, as the process runtime does.
 pub(crate) const MARK: &str = "WEFT_PROCESS";
 
+/// Where a container sees its own output file, which the agent reads as its log.
+pub(crate) const OUTPUT: &str = "/run/weft/output";
+
 /// The container's first process: runs the app's command (`$1`) and passes `TERM` on to it, which a first
 /// process in a namespace would otherwise not get (the kernel ignores signals it has no handler for). Errors
-/// join the output in one stream, in order.
-const WRAPPER: &str = "exec 2>&1
+/// join the output in one stream, in order, written to the output file as the container sees it, so a
+/// checkpoint finds every file the app has open inside the container.
+const WRAPPER: &str = "exec >>/run/weft/output 2>&1
 trap 'kill -TERM \"$app\" 2>/dev/null' TERM INT
 sh -c \"$1\" &
 app=$!
@@ -55,6 +59,8 @@ pub(crate) struct Launch<'a> {
     pub(crate) passed: &'a [(String, String)],
     /// Certificate files those settings name, shown read-only.
     pub(crate) certificates: &'a [PathBuf],
+    /// Its output file on the server, shown to it at `OUTPUT`.
+    pub(crate) output: &'a Path,
 }
 
 pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
@@ -176,6 +182,7 @@ fn mounts(launch: &Launch<'_>) -> Vec<Value> {
     all.extend(launch.host.etc.iter().map(|path| read_only(path)));
     all.extend(launch.host.tools.iter().map(|path| read_only(path)));
     all.extend(launch.certificates.iter().map(|path| read_only(path)));
+    all.push(json!({"destination": OUTPUT, "type": "bind", "source": launch.output, "options": ["bind", "rw", "nosuid", "nodev", "noexec"]}));
     // Last, so it sits over a `/tmp` it may be in.
     let build = &launch.spec.build;
     all.push(json!({"destination": build, "type": "bind", "source": build, "options": ["rbind", "rw", "nosuid", "nodev"]}));

@@ -43,6 +43,7 @@ fn made(root: bool, cgroup: Option<&str>) -> Value {
         user: if root { (998, 998) } else { (0, 0) },
         passed: &passed,
         certificates: &certificates,
+        output: Path::new("/var/lib/weft/run/prj_1.rev_1.web.log"),
     };
     config(&launch, Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/rootfs"))
 }
@@ -77,15 +78,19 @@ fn shows_the_app_its_own_build_and_nothing_else_of_the_agents() {
 }
 
 #[test]
-fn may_write_only_to_its_build_and_its_own_scratch_space() {
-    let writable: Vec<String> = mounts(&made(true, None))
-        .into_iter()
+fn may_write_only_to_its_build_its_own_scratch_space_and_its_own_output() {
+    let mounts = mounts(&made(true, None));
+    let writable: Vec<&str> = mounts
+        .iter()
         .filter(|(_, _, options)| !options.iter().any(|o| o == "ro"))
-        .map(|(destination, _, _)| destination)
+        .map(|(destination, _, _)| destination.as_str())
         .collect();
+    let build = "/var/lib/weft/builds/prj_1/rev_1";
+    assert_eq!(writable, ["/proc", "/dev", "/dev/pts", "/dev/shm", "/dev/mqueue", "/tmp", OUTPUT, build]);
+    let output = mounts.iter().find(|(destination, _, _)| destination == OUTPUT).unwrap();
     assert_eq!(
-        writable,
-        ["/proc", "/dev", "/dev/pts", "/dev/shm", "/dev/mqueue", "/tmp", "/var/lib/weft/builds/prj_1/rev_1"]
+        output.1, "/var/lib/weft/run/prj_1.rev_1.web.log",
+        "its own output file, and nothing beside it"
     );
 }
 
