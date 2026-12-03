@@ -46,7 +46,7 @@ pub use clouds::{CloudStore, CloudStoreError};
 pub use commands::{CommandError, CommandOutcome, CommandRunner, CommandSpec};
 pub use compute::{ComputeProvider, Machine, NewMachine, ProviderError};
 pub use config::{ConfigError, ConfigSource, FrameworkDetector, RepoFiles};
-pub use deployments::{DeploymentStore, DeploymentStoreError};
+pub use deployments::{DeploymentStore, DeploymentStoreError, Standing};
 pub use domains::{DomainStore, DomainStoreError};
 pub use env::{EnvStore, EnvStoreError, StoredEnv};
 pub use github::{GitHubError, GitHubSignIn};

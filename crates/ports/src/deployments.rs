@@ -14,9 +14,18 @@ pub enum DeploymentStoreError {
     Unavailable(String),
 }
 
+/// Where a project stands: its newest revision, and the one its production serves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Standing {
+    pub project: ProjectId,
+    pub newest: Option<Revision>,
+    pub production: Option<Revision>,
+}
+
 /// Revisions and production aliases.
 ///
 /// - `revisions` lists a project's revisions newest first.
+/// - `standing` answers for many projects at once, in the order asked, what `revisions` and `alias` would.
 /// - `alias` of a project with none yet is an empty alias at version 0.
 /// - `save_alias` is a compare-and-set: it stores `alias` only if the stored alias is still at `read_at`,
 ///   and otherwise answers `Conflict` and changes nothing (`specs/tla/AliasSwap.tla`).
@@ -61,4 +70,26 @@ pub trait DeploymentStore: Send + Sync {
         alias: &ProductionAlias,
         read_at: u64,
     ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
+
+    /// Where each of `projects` stands, for a list of them (`projects.list`). This reads each one's revisions
+    /// and alias in turn; a store that can answer in one read does so instead.
+    fn standing(
+        &self,
+        projects: &[ProjectId],
+    ) -> impl Future<Output = Result<Vec<Standing>, DeploymentStoreError>> + Send {
+        async move {
+            let mut all = Vec::with_capacity(projects.len());
+            for project in projects {
+                let revisions = self.revisions(project).await?;
+                let current = self.alias(project).await?.current().cloned();
+                let production = current.and_then(|id| revisions.iter().find(|r| r.id == id).cloned());
+                all.push(Standing {
+                    project: project.clone(),
+                    newest: revisions.first().cloned(),
+                    production,
+                });
+            }
+            Ok(all)
+        }
+    }
 }

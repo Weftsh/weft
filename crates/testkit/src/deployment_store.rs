@@ -115,6 +115,29 @@ pub async fn keeps_each_projects_alias_apart(store: &impl DeploymentStore) {
     assert_eq!(store.alias(&project("prj_b")).await.unwrap().current(), None);
 }
 
+pub async fn says_where_many_projects_stand_at_once(store: &impl DeploymentStore) {
+    store.add_revision(revision("rev_1", "prj_a", RevisionStatus::Ready, 1)).await.unwrap();
+    store.add_revision(revision("rev_2", "prj_a", RevisionStatus::Building, 2)).await.unwrap();
+    store.add_revision(revision("rev_3", "prj_b", RevisionStatus::Failed, 3)).await.unwrap();
+    let mut alias = ProductionAlias::default();
+    alias.promote(&rev("rev_1"), RevisionStatus::Ready, 0).unwrap();
+    store.save_alias(&project("prj_a"), &alias, 0).await.unwrap();
+    let asked = [project("prj_b"), project("prj_none"), project("prj_a")];
+    let standing = store.standing(&asked).await.unwrap();
+    let projects: Vec<String> = standing.iter().map(|s| s.project.to_string()).collect();
+    assert_eq!(
+        projects,
+        ["prj_b", "prj_none", "prj_a"],
+        "in the order asked, a project with nothing included"
+    );
+    assert_eq!(standing[0].newest, Some(revision("rev_3", "prj_b", RevisionStatus::Failed, 3)));
+    assert_eq!(standing[0].production, None, "nothing promoted");
+    assert_eq!((&standing[1].newest, &standing[1].production), (&None, &None));
+    assert_eq!(standing[2].newest, Some(revision("rev_2", "prj_a", RevisionStatus::Building, 2)));
+    assert_eq!(standing[2].production, Some(revision("rev_1", "prj_a", RevisionStatus::Ready, 1)));
+    assert_eq!(store.standing(&[]).await.unwrap(), Vec::new());
+}
+
 #[macro_export]
 macro_rules! deployment_store_contract {
     (async $make:expr, $run:path) => {
@@ -126,7 +149,8 @@ macro_rules! deployment_store_contract {
                 starts_every_project_with_an_empty_alias,
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
                 keeps_a_rollback_holding_until_something_is_promoted,
-                keeps_each_projects_alias_apart);
+                keeps_each_projects_alias_apart,
+                says_where_many_projects_stand_at_once);
         }
     };
     ($make:expr) => {
@@ -138,7 +162,8 @@ macro_rules! deployment_store_contract {
                 starts_every_project_with_an_empty_alias,
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
                 keeps_a_rollback_holding_until_something_is_promoted,
-                keeps_each_projects_alias_apart);
+                keeps_each_projects_alias_apart,
+                says_where_many_projects_stand_at_once);
         }
     };
 }

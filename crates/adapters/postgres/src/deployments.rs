@@ -1,5 +1,7 @@
+use std::collections::HashMap;
+
 use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus};
-use weft_ports::{DeploymentStore, DeploymentStoreError};
+use weft_ports::{DeploymentStore, DeploymentStoreError, Standing};
 
 use crate::{PgStores, corrupt, millis, timestamp};
 
@@ -8,6 +10,13 @@ type Row = (String, String, String, Option<String>, String, Option<String>, Vec<
 macro_rules! columns {
     () => {
         "id, project, branch, commit_sha, status, failure, warnings, created_at"
+    };
+}
+
+/// The same columns, of `revisions` joined as `r`.
+macro_rules! joined_columns {
+    () => {
+        "r.id, r.project, r.branch, r.commit_sha, r.status, r.failure, r.warnings, r.created_at"
     };
 }
 
@@ -179,5 +188,40 @@ impl DeploymentStore for PgStores {
             return Err(DeploymentStoreError::Conflict);
         }
         Ok(())
+    }
+    /// Two reads whatever the number of projects: each one's newest revision, and the revision its alias serves.
+    async fn standing(&self, projects: &[ProjectId]) -> Result<Vec<Standing>, DeploymentStoreError> {
+        let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
+        let newest: Vec<Row> = sqlx::query_as(concat!(
+            "SELECT DISTINCT ON (project) ",
+            columns!(),
+            " FROM revisions WHERE project = ANY($1) ORDER BY project, seq DESC"
+        ))
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let production: Vec<Row> = sqlx::query_as(concat!(
+            "SELECT ",
+            joined_columns!(),
+            " FROM aliases a JOIN revisions r ON r.project = a.project AND r.id = a.current",
+            " WHERE a.project = ANY($1)"
+        ))
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let by_project = |rows: Vec<Row>| -> Result<HashMap<ProjectId, Revision>, DeploymentStoreError> {
+            rows.into_iter().map(|row| revision(row).map(|r| (r.project.clone(), r))).collect()
+        };
+        let (newest, production) = (by_project(newest)?, by_project(production)?);
+        Ok(projects
+            .iter()
+            .map(|project| Standing {
+                project: project.clone(),
+                newest: newest.get(project).cloned(),
+                production: production.get(project).cloned(),
+            })
+            .collect())
     }
 }
