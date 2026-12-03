@@ -135,6 +135,19 @@ pub(crate) fn needs_node(root: &Path, base: Option<&str>) -> Result<bool> {
     }))
 }
 
+/// Whether the plan for what changed since `base` runs the container tests, so CI installs CRIU only then.
+pub(crate) fn needs_criu(root: &Path, base: Option<&str>) -> Result<bool> {
+    let changed = match base {
+        Some(base) => changed_files(root, base)?,
+        None => None,
+    };
+    let plan = match changed {
+        Some(files) => plan_for(&files, &crate::metadata::workspace_packages(root)?),
+        None => Plan::EVERYTHING,
+    };
+    Ok(plan.rust.has(crate::containers::CRATE))
+}
+
 pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     let global = changed.iter().any(|file| {
         GLOBAL_FILES.contains(&file.as_str()) || GLOBAL_DIRS.iter().any(|dir| file.starts_with(dir))

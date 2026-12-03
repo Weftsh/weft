@@ -44,6 +44,7 @@ fn made(root: bool, cgroup: Option<&str>) -> Value {
         passed: &passed,
         certificates: &certificates,
         output: Path::new("/var/lib/weft/run/prj_1.rev_1.web.log"),
+        criu: Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/criu.conf"),
     };
     config(&launch, Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/rootfs"))
 }
@@ -187,4 +188,12 @@ fn a_rootless_container_maps_its_root_to_the_agents_own_user() {
     assert!(namespaces.contains(&json!({"type": "user"})));
     let open = json!([{"type": "RLIMIT_NOFILE", "hard": 20_000, "soft": 20_000}]);
     assert_eq!(config["process"]["rlimits"], open, "never more than the agent's own hard limit");
+}
+
+#[test]
+fn names_the_file_criu_reads_its_options_from_in_its_bundle() {
+    assert_eq!(
+        made(true, None)["annotations"]["org.criu.config"],
+        "/var/lib/weft/run/bundles/prj_1.rev_1.web/criu.conf"
+    );
 }

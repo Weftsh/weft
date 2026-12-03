@@ -10,7 +10,8 @@ name: CI
 # - the pinned toolchain, dependencies, tools and the TLC jar come from caches saved by main;
 # - the Postgres adapter's tests get a throwaway Postgres from the runner's own binaries (decision 0004);
 # - the web gates (the marketing site, the dashboard) set up Node and pnpm only when a change can reach them,
-#   and use the runner's Google Chrome for their browser tests and Lighthouse.
+#   and use the runner's Google Chrome for their browser tests and Lighthouse;
+# - CRIU is installed only when the container tests run.
 
 on:
   push:
@@ -101,6 +102,17 @@ jobs:
         with:
           path: ${{ env.PNPM_STORE }}
           key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
+      # The container tests snapshot apps with CRIU (decision 0052), which Ubuntu 24.04 has only from CRIU's own
+      # PPA: installed only when the plan runs those tests, as xtask decides from the same lists it plans with.
+      - name: Does this change reach the container tests?
+        id: containers
+        run: echo "runs=$(cargo xtask needs-criu --base "$BASE")" >> "$GITHUB_OUTPUT"
+      - if: steps.containers.outputs.runs == 'true'
+        name: CRIU, from its PPA
+        run: |
+          sudo add-apt-repository -y ppa:criu/ppa
+          sudo apt-get install -y -qq --no-install-recommends criu
+          sudo criu check
       - name: The gates, on what changed
         run: cargo xtask ci --base "$BASE"
       # Like the Rust cache: only main writes it.

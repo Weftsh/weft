@@ -10,5 +10,6 @@ mod config;
 mod host;
 mod log;
 mod runtime;
+mod snapshot;
 
 pub use runtime::RuncRuntime;

@@ -1,0 +1,183 @@
+//! Snapshots of containers, by runc and CRIU (decision 0052): `runc checkpoint` stops a container with its whole
+//! state (memory, open files, the socket it listens on) in an image folder, and `runc restore` runs it again from
+//! there, in the bundle it was made from. Each container's config names a file in its bundle that CRIU reads its
+//! options from (`org.criu.config`), written before each step: established connections are saved and, restored,
+//! closed (the router opens new ones), and a restore uses CRIU's first mount engine, which takes the mounts of a
+//! container with no image of its own as they are.
+//!
+//! It works where the agent is root with the capabilities CRIU needs to read another user's process, and CRIU is
+//! installed and finds what it needs in the kernel (`probe`). Anywhere else it says why not, and the agent stops a
+//! frozen app instead.
+
+use std::fs::File;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use weft_ports::ProcessSpec;
+
+use crate::RuncRuntime;
+use crate::config::fingerprint;
+use crate::log;
+
+/// The file in a container's bundle that CRIU reads its options from.
+pub(crate) const OPTIONS: &str = "criu.conf";
+
+/// What CRIU is told when it saves a container: its established connections too, or it refuses to.
+const SAVING: &str = "tcp-established\n";
+/// What it is told when it restores one: those connections closed, and the mounts taken as they are.
+const RESTORING: &str = "tcp-close\nmntns-compat-mode\n";
+
+/// The capabilities CRIU needs to save another user's process, by their bit in `/proc/<pid>/status`
+/// (`linux/capability.h`): the last is the one a sandbox's root most often lacks, and without it CRIU cannot
+/// read the app's resource limits.
+const NEEDED: [(u32, &str); 4] =
+    [(12, "CAP_NET_ADMIN"), (19, "CAP_SYS_PTRACE"), (21, "CAP_SYS_ADMIN"), (24, "CAP_SYS_RESOURCE")];
+
+/// Whether containers can be snapshotted here, and why not.
+pub(crate) fn probe(root: bool) -> Result<(), String> {
+    if !root {
+        return Err("the agent is not root, which CRIU needs".to_owned());
+    }
+    let status = std::fs::read_to_string("/proc/self/status")
+        .map_err(|e| format!("cannot read the agent's capabilities: {e}"))?;
+    let missing = missing_capabilities(&status)?;
+    if !missing.is_empty() {
+        return Err(format!("the agent lacks {}, which CRIU needs", missing.join(" and ")));
+    }
+    let checked = Command::new("criu").arg("check").stdin(Stdio::null()).output();
+    match checked {
+        Err(_) => Err("CRIU is not installed".to_owned()),
+        Ok(output) if output.status.success() => Ok(()),
+        Ok(output) => {
+            let said = String::from_utf8_lossy(&output.stderr);
+            let said = said.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("it failed");
+            Err(format!("`criu check` says: {}", said.trim()))
+        }
+    }
+}
+
+/// Which of the capabilities CRIU needs a process's `status` says it does not have in effect.
+pub(crate) fn missing_capabilities(status: &str) -> Result<Vec<&'static str>, String> {
+    let effective = status
+        .lines()
+        .find_map(|line| line.strip_prefix("CapEff:"))
+        .and_then(|hex| u64::from_str_radix(hex.trim(), 16).ok())
+        .ok_or("cannot read the agent's capabilities")?;
+    Ok(NEEDED.iter().filter(|(bit, _)| effective & (1 << bit) == 0).map(|(_, name)| *name).collect())
+}
+
+impl RuncRuntime {
+    /// Saves a running container in `image` and stops it. Its bundle and record stay, for `bring_back`.
+    pub(crate) fn save(&self, id: &str, image: &Path) -> Result<(), String> {
+        self.snapshots.clone()?;
+        if !self.known().contains(id) || self.status(id).as_deref() != Some("running") {
+            return Err("it is not running".to_owned());
+        }
+        std::fs::create_dir_all(image)
+            .and_then(|()| std::fs::set_permissions(image, std::fs::Permissions::from_mode(0o700)))
+            .and_then(|()| std::fs::write(self.bundle(id).join(OPTIONS), SAVING))
+            .map_err(|e| format!("cannot prepare its snapshot: {e}"))?;
+        let output = self
+            .runc()
+            .args(["checkpoint", "--image-path"])
+            .arg(image)
+            .arg(id)
+            .output()
+            .map_err(|e| format!("cannot run runc: {e}"))?;
+        if !output.status.success() {
+            return Err(why(&output.stderr, &image.join("dump.log")));
+        }
+        self.known().remove(id);
+        Ok(())
+    }
+
+    /// Runs again, from `image`, the container `save` stopped, held to `spec`'s limits as they are now.
+    pub(crate) fn bring_back(&self, spec: &ProcessSpec, image: &Path) -> Result<(), String> {
+        self.snapshots.clone()?;
+        let id = &spec.id;
+        if !image.join("inventory.img").is_file() {
+            return Err(format!("there is no snapshot in {}", image.display()));
+        }
+        let same = std::fs::read_to_string(self.record(id)).is_ok_and(|was| was == fingerprint(spec));
+        if !same {
+            return Err("its snapshot is of it as it was started another way".to_owned());
+        }
+        if self.status(id).is_some() {
+            return Err("it is running already".to_owned());
+        }
+        let log = self
+            .write_config(spec)
+            .and_then(|()| std::fs::write(self.bundle(id).join(OPTIONS), RESTORING))
+            .and_then(|()| File::options().append(true).open(self.log(id)))
+            .map_err(|e| format!("cannot prepare its restore: {e}"))?;
+        let errors = log.try_clone().map_err(|e| e.to_string())?;
+        // As `make` runs runc: what it makes for mount points must be ones the app's user can pass through.
+        let ran = Command::new("sh")
+            .args(["-c", "umask 022 && exec runc \"$@\"", "runc", "--root"])
+            .arg(self.dir.join("state"))
+            .args(["restore", "--detach", "--image-path"])
+            .arg(image)
+            .arg("--bundle")
+            .arg(self.bundle(id))
+            .arg(id)
+            .stdin(Stdio::null())
+            .stdout(log)
+            .stderr(errors)
+            .status()
+            .map_err(|e| format!("cannot run runc: {e}"))?;
+        if !ran.success() {
+            drop(self.call(["delete", "--force", id]));
+            return Err(why(&[], &image.join("restore.log")));
+        }
+        self.known().insert(id.clone());
+        Ok(())
+    }
+}
+
+/// What went wrong, from CRIU's own log (its errors), or runc's.
+fn why(runc_said: &[u8], criu_log: &Path) -> String {
+    let logged = std::fs::read_to_string(criu_log).unwrap_or_default();
+    let errors: Vec<&str> = logged.lines().filter(|line| line.contains("Error")).take(3).collect();
+    if !errors.is_empty() {
+        return errors.join("\n");
+    }
+    let said = String::from_utf8_lossy(runc_said).trim().to_owned();
+    if said.is_empty() { log::tail(criu_log) } else { said }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_the_capabilities_criu_lacks() {
+        let full = "Name:\tweft-agent\nCapEff:\t000001ffffffffff\nCapBnd:\t000001ffffffffff\n";
+        assert_eq!(missing_capabilities(full), Ok(Vec::new()));
+        // This cloud sandbox's root: everything but CAP_SYS_RESOURCE.
+        let sandbox = "CapInh:\t0000000000000000\nCapEff:\t000001fffeffffff\n";
+        assert_eq!(missing_capabilities(sandbox), Ok(vec!["CAP_SYS_RESOURCE"]));
+        assert_eq!(missing_capabilities("CapEff:\t0000000000000000\n").map(|m| m.len()), Ok(4));
+        assert!(missing_capabilities("Name:\tsomething\n").is_err());
+    }
+
+    #[test]
+    fn says_why_from_criu_s_errors_first() {
+        let dir = weft_testkit::TempDir::new("runc-snapshot-why");
+        let log = dir.path().join("dump.log");
+        std::fs::write(&log, "(00.01) Dumping\n(00.02) Error (criu/cr-dump.c:1): Can't get rlimit\n")
+            .unwrap();
+        assert_eq!(
+            why(b"runc: checkpoint failed", &log),
+            "(00.02) Error (criu/cr-dump.c:1): Can't get rlimit"
+        );
+        assert_eq!(
+            why(b"runc: checkpoint failed", &dir.path().join("missing.log")),
+            "runc: checkpoint failed"
+        );
+    }
+}
+
+#[cfg(test)]
+#[path = "snapshot_tests.rs"]
+mod with_criu;

@@ -27,6 +27,7 @@ cargo xtask <command>
   map          print the crate map; `map --write` rewrites it in CLAUDE.md
   specs        model-check every TLA+ spec in specs/tla (needs Java)
   needs-node   prints whether `ci --base` would run a web gate (true or false): CI sets up Node only then
+  needs-criu   prints whether `ci --base` would run the container tests: CI installs CRIU only then
 ";
 
 pub(crate) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -48,6 +49,8 @@ fn main() -> ExitCode {
         Some("map") => map::run(&root, args.get(1).is_some_and(|flag| flag == "--write")),
         Some("specs") => gates::specs(&root, gates::Mode::Ci),
         Some("needs-node") => affected::needs_node(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
+            .map(|yes| println!("{yes}")),
+        Some("needs-criu") => affected::needs_criu(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
             .map(|yes| println!("{yes}")),
         _ => {
             print!("{HELP}");

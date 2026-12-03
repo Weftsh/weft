@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use weft_domain::AppLimits;
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError};
 
-use crate::config::{self, Launch, NOBODY};
+use crate::config::{self, Launch, NOBODY, fingerprint};
 use crate::host::{Host, Layout};
 use crate::log;
 
@@ -40,7 +40,7 @@ const CERTIFICATE_FILES: [&str; 2] = ["SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"];
 
 #[derive(Debug)]
 pub struct RuncRuntime {
-    dir: PathBuf,
+    pub(crate) dir: PathBuf,
     host: Host,
     /// The cgroup each container's own is made in, when the runtime holds limits (the agent is root).
     cgroups: Option<String>,
@@ -50,6 +50,8 @@ pub struct RuncRuntime {
     known: Mutex<BTreeSet<String>>,
     /// Set by `hand_over`: dropping stops nothing.
     handed_over: AtomicBool,
+    /// Whether CRIU can snapshot containers here, and why not (`snapshot::probe`).
+    pub(crate) snapshots: Result<(), String>,
 }
 
 impl RuncRuntime {
@@ -77,6 +79,7 @@ impl RuncRuntime {
             .collect();
         let certificates = certificates.into_iter().collect();
         let runtime = Self {
+            snapshots: crate::snapshot::probe(host.root),
             cgroups: host.root.then(|| cgroups.trim_end_matches('/').to_owned()),
             host,
             passed,
@@ -124,18 +127,18 @@ impl RuncRuntime {
         ran
     }
 
-    fn known(&self) -> MutexGuard<'_, BTreeSet<String>> {
+    pub(crate) fn known(&self) -> MutexGuard<'_, BTreeSet<String>> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn runc(&self) -> Command {
+    pub(crate) fn runc(&self) -> Command {
         let mut command = Command::new("runc");
         command.arg("--root").arg(self.dir.join("state")).stdin(Stdio::null());
         command
     }
 
     /// Runs runc, answering what it printed, or what it said went wrong.
-    fn call<const N: usize>(&self, args: [&str; N]) -> Result<String, String> {
+    pub(crate) fn call<const N: usize>(&self, args: [&str; N]) -> Result<String, String> {
         let output = self.runc().args(args).output().map_err(|e| format!("cannot run runc: {e}"))?;
         if output.status.success() {
             return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
@@ -143,15 +146,15 @@ impl RuncRuntime {
         Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
     }
 
-    fn bundle(&self, id: &str) -> PathBuf {
+    pub(crate) fn bundle(&self, id: &str) -> PathBuf {
         self.dir.join("bundles").join(id)
     }
 
-    fn log(&self, id: &str) -> PathBuf {
+    pub(crate) fn log(&self, id: &str) -> PathBuf {
         self.dir.join(format!("{id}.log"))
     }
 
-    fn record(&self, id: &str) -> PathBuf {
+    pub(crate) fn record(&self, id: &str) -> PathBuf {
         self.dir.join(format!("{id}.fingerprint"))
     }
 
@@ -165,7 +168,7 @@ impl RuncRuntime {
         Ok(all.unwrap_or_default().iter().filter_map(status).collect())
     }
 
-    fn status(&self, id: &str) -> Option<String> {
+    pub(crate) fn status(&self, id: &str) -> Option<String> {
         let json = self.call(["state", id]).ok()?;
         let state: serde_json::Value = serde_json::from_str(&json).ok()?;
         Some(state.get("status")?.as_str()?.to_owned())
@@ -193,20 +196,7 @@ impl RuncRuntime {
             .and_then(|()| std::fs::set_permissions(&rootfs, std::fs::Permissions::from_mode(0o755)))
             .and_then(|()| self.links(&rootfs))
             .and_then(|()| File::create(self.log(&spec.id)).map(drop))
-            .and_then(|()| {
-                let user = if self.host.root { owner(&spec.build) } else { (0, 0) };
-                let launch = Launch {
-                    spec,
-                    host: &self.host,
-                    cgroup: self.cgroups.as_ref().map(|parent| format!("{parent}/{}", spec.id)),
-                    user,
-                    passed: &self.passed,
-                    certificates: &self.certificates,
-                    output: &self.log(&spec.id),
-                };
-                let json = serde_json::to_vec_pretty(&config::config(&launch, &rootfs))?;
-                std::fs::write(bundle.join("config.json"), json)
-            })
+            .and_then(|()| self.write_config(spec))
             // runc gives the container's user its output file (it hands a process its own stdio), which is what
             // lets the wrapper open it again inside, at `OUTPUT`.
             .and_then(|()| File::options().append(true).open(self.log(&spec.id)));
@@ -231,6 +221,24 @@ impl RuncRuntime {
             return Err(if said.is_empty() { format!("runc exited with {ran}") } else { said });
         }
         std::fs::write(self.record(&spec.id), fingerprint(spec)).map_err(|e| e.to_string())
+    }
+
+    /// Writes the container's `config.json` into its bundle, as `spec` says it runs now.
+    pub(crate) fn write_config(&self, spec: &ProcessSpec) -> std::io::Result<()> {
+        let bundle = self.bundle(&spec.id);
+        let user = if self.host.root { owner(&spec.build) } else { (0, 0) };
+        let launch = Launch {
+            spec,
+            host: &self.host,
+            cgroup: self.cgroups.as_ref().map(|parent| format!("{parent}/{}", spec.id)),
+            user,
+            passed: &self.passed,
+            certificates: &self.certificates,
+            output: &self.log(&spec.id),
+            criu: &bundle.join(crate::snapshot::OPTIONS),
+        };
+        let json = serde_json::to_vec_pretty(&config::config(&launch, &bundle.join("rootfs")))?;
+        std::fs::write(bundle.join("config.json"), json)
     }
 
     /// The links of a merged-`/usr` system (`/bin` to `usr/bin`), made the same in the container's root.
@@ -324,6 +332,18 @@ impl Runtime for RuncRuntime {
     fn hand_over(&self) {
         self.handed_over.store(true, Ordering::SeqCst);
     }
+
+    fn snapshots(&self) -> Result<(), String> {
+        self.snapshots.clone()
+    }
+
+    fn checkpoint(&self, id: &str, image: &Path) -> Result<(), RuntimeError> {
+        self.save(id, image).map_err(|reason| RuntimeError::Snapshot { id: id.to_owned(), reason })
+    }
+
+    fn restore(&self, spec: &ProcessSpec, image: &Path) -> Result<(), RuntimeError> {
+        self.bring_back(spec, image).map_err(|reason| RuntimeError::Restore { id: spec.id.clone(), reason })
+    }
 }
 
 impl Drop for RuncRuntime {
@@ -346,25 +366,6 @@ fn owner(build: &Path) -> (u32, u32) {
     }
 }
 
-/// What a container was started as (its command, folders and variables), as a hash that stays the same across
-/// builds of the agent: FNV-1a, 64 bits. Its limits are not in it: they change in place.
-fn fingerprint(spec: &ProcessSpec) -> String {
-    let mut env = spec.env.clone();
-    env.sort();
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let folders = [spec.dir.to_string_lossy().into_owned(), spec.build.to_string_lossy().into_owned()];
-    let parts = [spec.command.clone()]
-        .into_iter()
-        .chain(folders)
-        .chain(env.into_iter().map(|(k, v)| format!("{k}={v}")));
-    for part in parts {
-        for byte in part.bytes().chain([0]) {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
-        }
-    }
-    format!("{hash:016x}")
-}
-
 #[cfg(test)]
 #[path = "runtime_tests.rs"]
-mod tests;
+pub(crate) mod tests;

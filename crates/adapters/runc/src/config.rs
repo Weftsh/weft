@@ -61,6 +61,8 @@ pub(crate) struct Launch<'a> {
     pub(crate) certificates: &'a [PathBuf],
     /// Its output file on the server, shown to it at `OUTPUT`.
     pub(crate) output: &'a Path,
+    /// The file CRIU reads its options from when the container is snapshotted or restored (`snapshot`).
+    pub(crate) criu: &'a Path,
 }
 
 pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
@@ -120,7 +122,27 @@ pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
         "hostname": "weft",
         "mounts": mounts(launch),
         "linux": linux,
+        "annotations": {"org.criu.config": launch.criu},
     })
+}
+
+/// What a container was started as (its command, folders and variables), as a hash that stays the same across
+/// builds of the agent: FNV-1a, 64 bits. Its limits are not in it: they change in place.
+pub(crate) fn fingerprint(spec: &ProcessSpec) -> String {
+    let mut env = spec.env.clone();
+    env.sort();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let folders = [spec.dir.to_string_lossy().into_owned(), spec.build.to_string_lossy().into_owned()];
+    let parts = [spec.command.clone()]
+        .into_iter()
+        .chain(folders)
+        .chain(env.into_iter().map(|(k, v)| format!("{k}={v}")));
+    for part in parts {
+        for byte in part.bytes().chain([0]) {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    format!("{hash:016x}")
 }
 
 /// What the app may use, as runc reads it (and `runc update` changes it).

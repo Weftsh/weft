@@ -10,14 +10,14 @@ use weft_testkit::TempDir;
 use super::*;
 
 /// A runtime in a folder of its own, with its containers' cgroups under one of their own.
-struct Fixture {
+pub(crate) struct Fixture {
     runtime: Option<RuncRuntime>,
     cgroups: String,
-    dir: TempDir,
+    pub(crate) dir: TempDir,
 }
 
 impl Fixture {
-    fn runtime(&self) -> &RuncRuntime {
+    pub(crate) fn runtime(&self) -> &RuncRuntime {
         self.runtime.as_ref().unwrap()
     }
 }
@@ -34,7 +34,7 @@ impl Drop for Fixture {
     }
 }
 
-fn fixture() -> Fixture {
+pub(crate) fn fixture() -> Fixture {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     assert!(
         Host::probe(Path::new("/var/lib/weft")).root,
@@ -53,7 +53,7 @@ fn contract() -> (RuncRuntime, Fixture) {
 
 weft_testkit::runtime_contract!(contract());
 
-fn spec(id: &str, command: &str, build: &Path) -> ProcessSpec {
+pub(crate) fn spec(id: &str, command: &str, build: &Path) -> ProcessSpec {
     ProcessSpec {
         id: id.to_owned(),
         command: command.to_owned(),
@@ -65,7 +65,7 @@ fn spec(id: &str, command: &str, build: &Path) -> ProcessSpec {
 }
 
 /// A build folder, as the agent keeps them, with one file in it.
-fn build(fixture: &Fixture, revision: &str) -> PathBuf {
+pub(crate) fn build(fixture: &Fixture, revision: &str) -> PathBuf {
     let build = fixture.dir.path().join("builds/prj_1").join(revision);
     std::fs::create_dir_all(&build).unwrap();
     std::fs::write(build.join("index.html"), format!("<h1>{revision}</h1>\n")).unwrap();
@@ -73,7 +73,7 @@ fn build(fixture: &Fixture, revision: &str) -> PathBuf {
 }
 
 /// Waits for `condition`, failing after ten seconds.
-fn eventually(mut condition: impl FnMut() -> bool) {
+pub(crate) fn eventually(mut condition: impl FnMut() -> bool) {
     let started = Instant::now();
     while !condition() {
         assert!(started.elapsed() < Duration::from_secs(10), "never happened");
@@ -231,7 +231,7 @@ fn cgroup(fixture: &Fixture, id: &str, controller: &str, v1: &str, v2: &str) -> 
 }
 
 /// The memory limit of a container, as the kernel holds it (cgroup v1 or v2).
-fn memory_limit(fixture: &Fixture, id: &str) -> Option<u64> {
+pub(crate) fn memory_limit(fixture: &Fixture, id: &str) -> Option<u64> {
     cgroup(fixture, id, "memory", "memory.limit_in_bytes", "memory.max")?.parse().ok()
 }
 

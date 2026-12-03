@@ -151,26 +151,49 @@ fn tests(root: &Path, scope: &Scope, mode: Mode) -> Result {
     let (database, scope) = database_for(scope, mode)?;
     let env: Vec<(&str, &str)> = database.iter().map(|db| (postgres::URL_VAR, db.url.as_str())).collect();
     let (scope, sudo) = containers_for(&scope, mode)?;
+    let leave_out = snapshots_for(scope.has(containers::CRATE) || sudo.is_some(), mode)?;
     let selected = selection(&scope);
     if selected.is_none() && sudo.is_none() {
         return skip("no crate changed");
     }
     if let Some(selected) = selected {
-        nextest(root, &selected, &env, mode)?;
+        nextest(root, &selected, &env, mode, leave_out)?;
     }
     if let Some(sudo) = sudo {
         // The container tests alone run under sudo, each binary as root.
         let variable = containers::runner_variable()?;
-        nextest(root, &["-p".to_owned(), containers::CRATE.to_owned()], &[(variable.as_str(), sudo)], mode)?;
+        let runc = ["-p".to_owned(), containers::CRATE.to_owned()];
+        nextest(root, &runc, &[(variable.as_str(), sudo)], mode, leave_out)?;
     }
     Ok(())
 }
 
-fn nextest(root: &Path, selected: &[String], env: &[(&str, &str)], mode: Mode) -> Result {
+/// Whether to leave out the container tests that snapshot with CRIU, when the container tests run: a laptop that
+/// cannot snapshot leaves them out, loudly; CI fails.
+fn snapshots_for(containers: bool, mode: Mode) -> Result<Option<&'static str>> {
+    if !containers {
+        return Ok(None);
+    }
+    match containers::snapshots() {
+        Ok(()) => Ok(None),
+        Err(why) if mode == Mode::Local => {
+            eprintln!("  SKIPPED {}'s snapshot tests: {why}. CI runs them.", containers::CRATE);
+            Ok(Some(containers::SNAPSHOT_TESTS))
+        }
+        Err(why) => Err(format!("{}'s snapshot tests need CRIU in CI: {why}", containers::CRATE).into()),
+    }
+}
+
+/// Runs the tests of `selected`, leaving out those whose names start with `skip`.
+fn nextest(root: &Path, selected: &[String], env: &[(&str, &str)], mode: Mode, skip: Option<&str>) -> Result {
     let selected: Vec<&str> = selected.iter().map(String::as_str).collect();
+    let filter = skip.map(|prefix| format!("not test(/^{prefix}/)"));
     if has_tool(&cargo(), &["nextest", "--version"]) {
         let mut args = vec!["nextest", "run", "--locked", "--no-tests=pass", "--status-level", "fail"];
         args.extend(&selected);
+        if let Some(filter) = &filter {
+            args.extend(["-E", filter.as_str()]);
+        }
         return run_with(root, &cargo(), &args, env);
     }
     if mode == Mode::Ci {
@@ -181,6 +204,9 @@ fn nextest(root: &Path, selected: &[String], env: &[(&str, &str)], mode: Mode) -
     );
     let mut args = vec!["test", "--locked"];
     args.extend(&selected);
+    if let Some(prefix) = skip {
+        args.extend(["--", "--skip", prefix]);
+    }
     run_with(root, &cargo(), &args, env)
 }
 

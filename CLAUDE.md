@@ -37,7 +37,8 @@ pnpm --dir web/dashboard test   # its features in Chrome against the real contro
 Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, Java 11+ for TLC,
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
 for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
-root: under `sudo -n` when the gates are not root (decision 0047). `weft-features` runs a build output's function host under Node 18 or
+root: under `sudo -n` when the gates are not root (decision 0047), and CRIU for its snapshot tests (from CRIU's PPA on
+Ubuntu 24.04; left out where root lacks the capabilities CRIU needs, decision 0052). `weft-features` runs a build output's function host under Node 18 or
 later (every CI runner has it). The web packages (`web/site`, `web/dashboard`) need Node (pinned in `web/.node-version`),
 pnpm (`corepack enable`; the version is pinned in `web/package.json`) and Google Chrome (`CHROME_PATH`). A local
 `gates` run skips a gate or crate whose tool is missing and says so; CI never skips.
@@ -176,6 +177,11 @@ down gets paid for again.
   address", or use `127.0.0.1`. It stayed red for three pushes because nobody looked: after each push to `main`,
   read its run (`gh api "repos/Weftsh/weft/actions/runs?branch=main&per_page=3" --jq '.workflow_runs[] |
   [.head_sha[0:7], .status, .conclusion] | @tsv'`) before starting the next thing.
+- CRIU would not checkpoint or restore a runc container: "Can't lookup mount" for the app's output, then
+  "mount-v2" remount errors on restore, then "mntns-compat-mode only valid on restore": see
+  [`docs/solutions/criu-and-runc.md`](docs/solutions/criu-and-runc.md). In this cloud sandbox it also says
+  "Can't get rlimit: Operation not permitted" for any app not running as root: its root lacks `CAP_SYS_RESOURCE`,
+  which nothing here can give it.
 - The gates failed with "No space left on device" (Postgres first) while `df` showed room: the session's disk
   allowance was spent, 18 GB of it in `target/debug/build/<crate>/<hash>/`, one folder per build ever made. Free
   it with `find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin +240 -exec rm -rf {} +` (cargo rebuilds
@@ -208,7 +214,7 @@ down gets paid for again.
 | `crates/adapters/posthog` (`weft-adapter-posthog`) | adapter | Analytics over PostHog's capture API: the control plane's events, in batches, by team; only when its operator sets a PostHog key | `weft-domain`, `weft-ports` |
 | `crates/adapters/process` (`weft-adapter-process`) | adapter | CommandRunner and Runtime over `sh -c`: a build's commands with a time limit, and an app's processes on laptops and in tests | `weft-domain`, `weft-ports` |
 | `crates/adapters/route53` (`weft-adapter-route53`) | adapter | Dns over Amazon Route 53's API, its requests signed here with SigV4 (hmac, sha2) and its answers read with xmlparser: Weft's names published in the operator's own hosted zones, each one Weft keeps marked by a TXT record beside it, every other record left as it is | `weft-domain`, `weft-ports` |
-| `crates/adapters/runc` (`weft-adapter-runc`) | adapter | Runtime over runc: each app process in a container that sees the system's programs read-only and its own build, nothing else of the server (not the agent's token, not another app), held to its memory, CPU and process limits in a cgroup | `weft-domain`, `weft-ports` |
+| `crates/adapters/runc` (`weft-adapter-runc`) | adapter | Runtime over runc: each app process in a container that sees the system's programs read-only and its own build, nothing else of the server (not the agent's token, not another app), held to its memory, CPU and process limits in a cgroup, and snapshotted and restored with CRIU where the agent can | `weft-domain`, `weft-ports` |
 | `crates/adapters/s3` (`weft-adapter-s3`) | adapter | ObjectStore over the S3 API (rusty-s3's signing, requests over ureq): a team's own bucket on AWS S3, DigitalOcean Spaces, Cloudflare R2, Backblaze B2 or MinIO, under an optional prefix, each refusal named by the permission it lacks | `weft-domain`, `weft-ports` |
 | `crates/adapters/ssh` (`weft-adapter-ssh`) | adapter | RemoteShell over SSH (russh): runs commands and the install script on a server with its own key, and trusts the host key it first saw | `weft-ports` |
 | `crates/adapters/system` (`weft-adapter-system`) | adapter | Clock and Ids from the operating system: the wall clock, and ids from OS randomness | `weft-domain`, `weft-ports` |
