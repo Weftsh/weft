@@ -2,8 +2,9 @@
 Feature: The dashboard: a project's deployments
   A member opens a project and drives its deployments from its page, as `weft deploy`, `weft promote` and
   `weft rollback` do: deploy a branch, watch its build finish, and move production between ready deployments
-  without rebuilding. Moving production is marked for a person: a browser agent is left to ask (decision 0042).
-  A server's agent is played by the steps, through the agent API, so builds finish when a scenario says.
+  without rebuilding, and read what each build printed, following it while it runs (decision 0053). Moving
+  production is marked for a person: a browser agent is left to ask (decision 0042). A server's agent is played by
+  the steps, through the agent API, so builds print and finish when a scenario says.
 
   Background:
     Given octocat is a member of the team
@@ -19,6 +20,7 @@ Feature: The dashboard: a project's deployments
 
   Scenario: A deploy is building until a server builds it, then serves production
     Given the team has a project "cart" from "acme/cart"
+    And a server is connected
     When I open the project "cart" signed in as "octocat"
     And I deploy the branch "main"
     Then the newest deployment is of "main" and "building"
@@ -57,6 +59,23 @@ Feature: The dashboard: a project's deployments
     Then I see "is not a branch name git allows"
     And the API lists no deployments of "stall"
 
+  Scenario: A deployment's build output is read on its row, and follows the build as it runs
+    Given the team has a project "mill" from "acme/mill"
+    And a server is building a deployment of "mill" that has printed "$ npm ci" then "added 12 packages"
+    When I open the project "mill" signed in as "octocat"
+    And I open the newest deployment's build output
+    Then its build output shows "$ npm ci" then "added 12 packages"
+    When the build prints "Error: the build ran out of pages" and fails
+    Then the newest deployment is of "main" and "failed"
+    And its build output shows "added 12 packages" then "Error: the build ran out of pages"
+
+  Scenario: A deployment with no build output kept says so
+    Given the team has a project "kiln" from "acme/kiln"
+    And "kiln" has two ready deployments of "main"
+    When I open the project "kiln" signed in as "octocat"
+    And I open the newest deployment's build output
+    Then I see "No build output is kept for this deployment"
+
   Scenario: A project that is not the team's is not found
     When I open the project "nowhere" signed in as "octocat"
     Then I see "no project called nowhere"
@@ -64,6 +83,8 @@ Feature: The dashboard: a project's deployments
   Scenario: The project page reads well for everyone, on a desktop and on a phone
     Given the team has a project "market" from "acme/market"
     And "market" has two ready deployments of "main"
+    And a server is building a deployment of "market" that has printed "$ npm ci" then "a-line-with-no-spaces-in-it-that-is-longer-than-a-phone-is-wide-and-must-wrap-rather-than-scroll"
     When I open the project "market" signed in as "octocat"
+    And I open the newest deployment's build output
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone

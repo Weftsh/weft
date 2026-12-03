@@ -1,5 +1,5 @@
-// The code of each tab of a project's page and the team's page, loaded when the tab is first drawn or sooner, when
-// it is about to be (`preload.ts`).
+// The code of each tab of a project's page and the team's page, and of the forms and views below what a visit is
+// for, loaded when first drawn or sooner, when about to be or once the browser is idle (`preload.ts`).
 
 import { later } from "./later.tsx";
 
@@ -12,3 +12,7 @@ export const Settings = later(() => import("./settings.tsx").then((m) => m.Setti
 export const Members = later(() => import("./members.tsx").then((m) => m.Members));
 export const Tokens = later(() => import("./tokens.tsx").then((m) => m.Tokens));
 export const Activity = later(() => import("./activity.tsx").then((m) => m.Activity));
+
+export const DeployForm = later(() => import("./deploy-form.tsx").then((m) => m.DeployForm));
+export const BuildOutput = later(() => import("./build-output.tsx").then((m) => m.Output));
+export const NewProject = later(() => import("./new-project.tsx").then((m) => m.NewProject));

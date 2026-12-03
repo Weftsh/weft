@@ -6,61 +6,14 @@
 
 import { call, type LogLine, type Project } from "@weft/sdk";
 import { Button, Notice, Words } from "@weft/ui";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 
-import { asApiError } from "./use-operation.ts";
+import { useLog, useNewestInView } from "./use-log.ts";
 import { at, clock } from "./when.ts";
 
-const FIRST = 200;
-const EVERY_MS = 2000;
-/** Lines kept on the page; older ones scroll away, as a terminal's do. */
-const KEEP = 2000;
-
-function useLog(name: string, following: boolean) {
-  const [lines, setLines] = useState<readonly LogLine[]>();
-  const [error, setError] = useState<string>();
-  const next = useRef<number>(undefined);
-
-  useEffect(() => {
-    const stop = new AbortController();
-    call("logs.get", { name, lines: String(FIRST) }, { signal: stop.signal }).then(
-      (view) => {
-        next.current = view.next;
-        setLines(view.lines);
-      },
-      (thrown: unknown) => stop.signal.aborted || setError(asApiError(thrown).message),
-    );
-    return () => stop.abort();
-  }, [name]);
-
-  useEffect(() => {
-    if (!following) return;
-    const stop = new AbortController();
-    let reading = false;
-    const read = async () => {
-      if (reading || next.current === undefined) return;
-      reading = true;
-      try {
-        const after = String(next.current);
-        const view = await call("logs.get", { name, after, lines: "1000" }, { signal: stop.signal });
-        next.current = view.next;
-        if (view.lines.length) setLines((was) => [...(was ?? []), ...view.lines].slice(-KEEP));
-        setError(undefined);
-      } catch (thrown) {
-        if (!stop.signal.aborted) setError(asApiError(thrown).message);
-      } finally {
-        reading = false;
-      }
-    };
-    const timer = setInterval(read, EVERY_MS);
-    return () => {
-      clearInterval(timer);
-      stop.abort();
-    };
-  }, [name, following]);
-
-  return { lines, error };
-}
+/** The newest lines the page starts with; then up to this many more at a time. */
+const FIRST = "200";
+const MORE = "1000";
 
 function Line({ line }: { line: LogLine }) {
   return (
@@ -78,15 +31,13 @@ function Line({ line }: { line: LogLine }) {
 
 export function Logs({ project }: { project: Project }) {
   const [following, setFollowing] = useState(true);
-  const { lines, error } = useLog(project.name, following);
-  const box = useRef<HTMLDivElement>(null);
-  const atBottom = useRef(true);
-
-  // Keep the newest line in view, unless the person has scrolled up to read.
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
-  }, [lines]);
+  const name = project.name;
+  const read = (after: number | undefined, signal: AbortSignal) =>
+    after === undefined
+      ? call("logs.get", { name, lines: FIRST }, { signal })
+      : call("logs.get", { name, after: String(after), lines: MORE }, { signal });
+  const { lines, error } = useLog(name, read, following);
+  const { box, onScroll } = useNewestInView(lines);
 
   return (
     <section aria-labelledby="logs-heading" className="grid gap-3">
@@ -124,10 +75,7 @@ export function Logs({ project }: { project: Project }) {
           role="log"
           aria-live="off"
           aria-label={`${project.name}'s log`}
-          onScroll={(event) => {
-            const el = event.currentTarget;
-            atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-          }}
+          onScroll={onScroll}
           className="max-h-[60vh] overflow-auto rounded-lg border border-border bg-card py-2 font-mono text-xs leading-5"
         >
           <ol aria-label="Log lines">

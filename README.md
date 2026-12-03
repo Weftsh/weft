@@ -196,7 +196,8 @@ out; denying `share-links` stops every link at once (decision 0020).
 What every process prints is in one stream, with variables' values redacted (decision 0008), builds included as
 they run: `cargo run -p weft-cli -- logs hello --follow`, or the `get_logs` MCP tool. Each build's output is also
 kept with its deployment, the newest 2,000 lines of each of a project's 50 newest builds (decision 0053):
-`cargo run -p weft-cli -- deployments logs hello <id>`, or `get_build_log`.
+`cargo run -p weft-cli -- deployments logs hello <id>`, `get_build_log`, or "Build output" on the deployment's row in
+the dashboard, which follows a build while it runs.
 
 A repository needs no deploy config. Weft reads `package.json` and the lockfile, picks the package manager
 (npm, pnpm, Yarn or Bun) and the framework (Next.js, Astro, SvelteKit, React Router, Nuxt, Remix, Vite, Gatsby,

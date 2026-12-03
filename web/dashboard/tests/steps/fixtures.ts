@@ -41,26 +41,31 @@ export async function asAgent(request: APIRequestContext, path: string, body: un
   return (await response.json()) as unknown;
 }
 
-interface Claimed {
-  readonly job?: { readonly id: string };
+/** A build job a server has claimed: its id, and the project and deployment it builds. */
+export interface Claimed {
+  readonly id: string;
+  readonly work: { readonly project: string; readonly revision: string };
+}
+
+/** Plays a server's agent claiming the next waiting build, if there is one. */
+export async function claim(request: APIRequestContext): Promise<Claimed | undefined> {
+  const { job } = (await asAgent(request, "/v1/agent/claim", { server: SERVER, memory_mb: 8192 })) as { job?: Claimed };
+  return job;
+}
+
+/** Plays a server's agent reporting how a claimed build went. */
+export async function report(request: APIRequestContext, job: Claimed, how: Record<string, unknown>): Promise<void> {
+  await asAgent(request, `/v1/agent/jobs/${job.id}/report`, { server: SERVER, ...how });
 }
 
 /** Plays a server's agent: claims every waiting build and reports it built, at a made-up commit. */
 export async function buildEverything(request: APIRequestContext): Promise<number> {
-  const headers = { authorization: `Bearer ${AGENT_TOKEN}` };
   let built = 0;
-  for (;;) {
-    const hello = { server: SERVER, memory_mb: 8192 };
-    const claim = await request.post(`${URL}/v1/agent/claim`, { headers, data: hello });
-    if (!claim.ok()) throw new Error(`claim answered ${claim.status()}: ${await claim.text()}`);
-    const { job } = (await claim.json()) as Claimed;
-    if (!job) return built;
-    const commit = (built + 1).toString(16).padStart(40, "a");
-    const report = { server: SERVER, succeeded: true, commit };
-    const done = await request.post(`${URL}/v1/agent/jobs/${job.id}/report`, { headers, data: report });
-    if (!done.ok()) throw new Error(`report answered ${done.status()}: ${await done.text()}`);
+  for (let job = await claim(request); job; job = await claim(request)) {
     built += 1;
+    await report(request, job, { succeeded: true, commit: built.toString(16).padStart(40, "a") });
   }
+  return built;
 }
 
 /** Opens the form a page's action button (`Reveal`) offers, unless it is open already: "New project". */

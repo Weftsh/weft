@@ -22,7 +22,8 @@ build's whole output afterwards, the start of it included. How, and where is it 
   (`KEPT_BUILD_LINES`), for the 50 builds of a project written to last (`KEPT_BUILDS`), apart from the stream's
   5,000 lines, which an app's output soon turns over. A rebuild of the same deployment on another server
   (decision 0029) adds its lines after the first's. Read with `deployments.logs`
-  (`weft deployments logs <project> <id>`, the MCP tool `get_build_log`), all of it in one read.
+  (`weft deployments logs <project> <id>`, the MCP tool `get_build_log`, and "Build output" on the deployment's
+  row in the dashboard, which follows it while it builds), all of it in one read.
 
 ## Why
 

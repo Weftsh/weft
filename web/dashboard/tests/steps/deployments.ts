@@ -1,10 +1,11 @@
-// Steps for specs/features/dashboard/deployments.feature: a project's page, deploying, promoting and rolling back.
-// "A server" is the steps playing an agent through the agent API (`buildEverything`).
+// Steps for specs/features/dashboard/deployments.feature: a project's page, deploying, promoting and rolling back,
+// and reading a build's output. "A server" is the steps playing an agent through the agent API (`buildEverything`):
+// a build prints as an agent sends its lines (`POST /v1/agent/logs`, the process `build`).
 
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { asOperator, buildEverything, reveal, test } from "./fixtures.ts";
+import { asAgent, asOperator, buildEverything, claim, type Claimed, report, reveal, SERVER, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -26,6 +27,53 @@ Given("{string} has two ready deployments of {string}", async ({ request }, name
     await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch });
     await buildEverything(request);
   }
+});
+
+/** The build a server is running in this scenario. */
+let running: Claimed | undefined;
+
+async function printBuild(request: Parameters<typeof asOperator>[0], job: Claimed, texts: readonly string[]) {
+  const { project, revision } = job.work;
+  const lines = texts.map((text) => ({ project, revision, process: "build", at: Date.now(), text }));
+  await asAgent(request, "/v1/agent/logs", { server: SERVER, lines });
+}
+
+const buildOutput = (page: Page) => newest(page).getByRole("log");
+
+// A server that has said hello to the control plane, and built whatever was waiting, as a connected one does.
+Given("a server is connected", async ({ request }) => {
+  await buildEverything(request);
+});
+
+Given(
+  "a server is building a deployment of {string} that has printed {string} then {string}",
+  async ({ request }, name: string, first: string, second: string) => {
+    // Whatever else was waiting first, so the build it claims next is this one.
+    await buildEverything(request);
+    await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch: "main" });
+    running = await claim(request);
+    if (!running) throw new Error("no build was waiting");
+    await printBuild(request, running, [first, second]);
+  },
+);
+
+When("the build prints {string} and fails", async ({ request }, text: string) => {
+  if (!running) throw new Error("no build is running");
+  await printBuild(request, running, [text]);
+  await report(request, running, { succeeded: false, detail: text });
+});
+
+When("I open the newest deployment's build output", async ({ page }) => {
+  await newest(page).getByText("Build output", { exact: true }).click();
+  await expect(newest(page).locator('[aria-busy="true"]')).toHaveCount(0);
+});
+
+Then("its build output shows {string} then {string}", async ({ page }, first: string, second: string) => {
+  await expect(buildOutput(page).getByRole("listitem").filter({ hasText: second })).toBeVisible();
+  const texts = await buildOutput(page).getByRole("listitem").allInnerTexts();
+  const at = (text: string) => texts.findIndex((t) => t.includes(text));
+  expect(at(first)).toBeGreaterThanOrEqual(0);
+  expect(at(second)).toBeGreaterThan(at(first));
 });
 
 When("I open the project {string}", async ({ page }, name: string) => {

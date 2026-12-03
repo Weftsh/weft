@@ -84,6 +84,12 @@ export interface LogLine {
   readonly text: string;
 }
 
+/** `LogView`: lines in the order they were printed, and `next`, to pass as `after` to read what comes after them. */
+export interface LogView {
+  readonly lines: readonly LogLine[];
+  readonly next: number;
+}
+
 /** `WhoAmI` */
 export interface WhoAmI {
   readonly login?: string;
@@ -254,6 +260,7 @@ interface Known {
   "projects.update": Project;
   "deployments.list": readonly Deployment[];
   "deployments.create": Deployment;
+  "deployments.logs": LogView;
   "deployments.promote": Deployment;
   "projects.rollback": Deployment;
   "env.list": { readonly variables: readonly EnvVar[] };
@@ -262,7 +269,7 @@ interface Known {
   "domains.list": { readonly domains: readonly Domain[] };
   "domains.add": Domain;
   "domains.remove": { readonly domain: string; readonly removed: boolean };
-  "logs.get": { readonly lines: readonly LogLine[]; readonly next: number };
+  "logs.get": LogView;
   "auth.whoami": WhoAmI;
   "members.list": { readonly members: readonly Member[] };
   "members.add": { readonly login: string; readonly added: boolean };

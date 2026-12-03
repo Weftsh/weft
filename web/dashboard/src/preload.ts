@@ -4,7 +4,19 @@
 // that misses only costs a read.
 
 import { isTab, isTeamTab } from "./links.ts";
-import { Access, Activity, Domains, Logs, Members, Settings, Tokens, Variables } from "./tab-code.ts";
+import {
+  Access,
+  Activity,
+  BuildOutput,
+  DeployForm,
+  Domains,
+  Logs,
+  Members,
+  NewProject,
+  Settings,
+  Tokens,
+  Variables,
+} from "./tab-code.ts";
 import { preload } from "./use-operation.ts";
 
 function project(name: string, asked: string | null): void {
@@ -52,9 +64,13 @@ function team(asked: string | null): void {
   }
 }
 
-/** The code of every tab of the page at `url`, for once the browser has nothing else to do. */
+/** The code of every tab of the page at `url`, and of its forms, for once the browser has nothing else to do. */
 export function tabsOf(url: URL): void {
-  if (url.pathname === "/project/") {
+  if (url.pathname === "/") {
+    NewProject.preload();
+  } else if (url.pathname === "/project/") {
+    DeployForm.preload();
+    BuildOutput.preload();
     Variables.preload();
     Domains.preload();
     Logs.preload();

@@ -1,7 +1,8 @@
 "use client";
 
-// A project's deployments, newest first: how each build went, which one production serves, and the address of each
-// one an address serves; promote a ready one to production, or roll production back, without rebuilding. Moving
+// A project's deployments, newest first: how each build went (its output a click away), which one production
+// serves, and the address of each one an address serves; promote a ready one to production, or roll production
+// back, without rebuilding. Moving
 // production carries `data-agent-confirm`, so a browser agent leaves it to a person (decision 0042). "Deploy a
 // branch" opens its form above the list (most deploys come from a push or `weft deploy`). The list is read again
 // every two seconds while a build is running.
@@ -10,14 +11,32 @@ import { call, type Deployment, type Project } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState } from "react";
 
-import { DeployForm } from "./deploy-form.tsx";
 import { Reveal } from "./reveal.tsx";
 import { servesAt } from "./serves-at.ts";
+import { BuildOutput, DeployForm } from "./tab-code.ts";
 import { asApiError, useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
 
 const MOVES_PRODUCTION = "Moves production to this deployment, without rebuilding";
 const ROLLS_BACK = "Moves production back to the deployment it served before, and holds it there";
+
+// A build's output is read only once someone opens it: most visits never do. Its code, and the deploy form's
+// (most deploys come from a push or `weft deploy`), come once the page is drawn (`tab-code.ts`).
+function BuildOutputDetails({ name, deployment }: { name: string; deployment: Deployment }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary
+        className="w-fit cursor-pointer text-muted-foreground hover:text-foreground"
+        onPointerEnter={BuildOutput.preload}
+        onFocus={BuildOutput.preload}
+      >
+        Build output
+      </summary>
+      {open ? <BuildOutput name={name} deployment={deployment} /> : null}
+    </details>
+  );
+}
 
 const STATUS: Record<Deployment["status"], { word: string; dot: string; text: string }> = {
   ready: { word: "Ready", dot: "bg-good", text: "text-muted-foreground" },
@@ -40,6 +59,8 @@ function Status({ deployment }: { deployment: Deployment }) {
 }
 
 interface RowProps {
+  /** The project's name. */
+  readonly name: string;
   readonly deployment: Deployment;
   /** The address that serves it, if one does. */
   readonly address?: string;
@@ -51,7 +72,7 @@ interface RowProps {
   };
 }
 
-function Row({ deployment, address, move }: RowProps) {
+function Row({ name, deployment, address, move }: RowProps) {
   return (
     <li className="grid gap-2 px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center sm:gap-4">
       <div className="grid min-w-0 gap-1">
@@ -82,6 +103,7 @@ function Row({ deployment, address, move }: RowProps) {
             {deployment.error}
           </pre>
         ) : null}
+        <BuildOutputDetails name={name} deployment={deployment} />
         {deployment.warnings?.length ? (
           <details className="text-sm">
             <summary className="cursor-pointer text-busy">
@@ -179,6 +201,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
           {data.map((deployment) => (
             <Row
               key={deployment.id}
+              name={name}
               deployment={deployment}
               address={addresses.get(deployment.id)}
               move={moveFrom(deployment)}

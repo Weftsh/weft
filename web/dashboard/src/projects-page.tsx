@@ -10,9 +10,9 @@ import { useEffect, useState } from "react";
 
 import { projectHref } from "./links.ts";
 import { later } from "./later.tsx";
-import { NewProject } from "./new-project.tsx";
 import { Reveal } from "./reveal.tsx";
 import { Shell } from "./session.tsx";
+import { NewProject } from "./tab-code.ts";
 import { type Standing, standingOf } from "./standing.ts";
 import { useOperation, type Read } from "./use-operation.ts";
 
