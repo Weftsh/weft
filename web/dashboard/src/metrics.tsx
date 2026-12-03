@@ -11,8 +11,9 @@ import { useEffect } from "react";
 import { metricsHref } from "./links.ts";
 import { Charts } from "./metrics-chart.tsx";
 import { metricsRead, type Period, periodOf, PERIODS } from "./metrics-periods.ts";
-import { bars, count, cpu, latency, minuteOf, share, size, totals } from "./metrics-words.ts";
+import { bars, count, cpu, latency, share, size, totals } from "./metrics-words.ts";
 import { useOperation } from "./use-operation.ts";
+import { minuteOf } from "./when.ts";
 
 /** How often the tab reads again, in milliseconds. */
 const EVERY_MS = 20_000;

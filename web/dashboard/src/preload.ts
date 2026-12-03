@@ -23,6 +23,7 @@ import { preload } from "./use-operation.ts";
 
 function project(name: string, asked: string | null, hours: string | null): void {
   preload("projects.get", { name });
+  preload("uptime.get", { name });
   switch (isTab(asked) ? asked : "deployments") {
     case "deployments":
       preload("deployments.list", { name });

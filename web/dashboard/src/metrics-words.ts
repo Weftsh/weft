@@ -4,6 +4,7 @@
 import type { MinuteView } from "@weft/sdk";
 
 import type { Period } from "./metrics-periods.ts";
+import { minuteOf } from "./when.ts";
 
 export const MINUTE_MS = 60_000;
 
@@ -115,11 +116,6 @@ export function share(part: number, whole: number): string {
   const percent = (part / whole) * 100;
   if (percent < 0.1) return "under 0.1%";
   return percent < 10 ? `${percent.toFixed(1)}%` : `${Math.round(percent)}%`;
-}
-
-/** The time of day to the minute, "14:05", in the browser's time zone unless given. */
-export function minuteOf(millis: number, timeZone?: string): string {
-  return new Date(millis).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone });
 }
 
 /** A bar's time of day, "14:05", or "14:05–14:10" for a bar of several minutes. */

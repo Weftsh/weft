@@ -32,3 +32,8 @@ export function at(millis: number): string {
 export function clock(millis: number, timeZone?: string): string {
   return new Date(millis).toLocaleTimeString("en-GB", { hour12: false, timeZone });
 }
+
+/** The time of day to the minute, "14:05", in the browser's time zone unless given. */
+export function minuteOf(millis: number, timeZone?: string): string {
+  return new Date(millis).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone });
+}

@@ -101,6 +101,8 @@ export default defineConfig({
         WEFT_VERCEL_API_URL: vercel,
         // The S3 stand-in is on this machine, which a hosted control plane would refuse (decision 0046).
         WEFT_STORAGE_PRIVATE_ENDPOINTS: "1",
+        // Uptime checks (decision 0055) go to a stand-in on this machine, never out to whatever a name resolves to.
+        WEFT_UPTIME_VIA: github,
       },
     },
   ],

@@ -47,9 +47,12 @@ export interface Claimed {
   readonly work: { readonly project: string; readonly revision: string };
 }
 
+/** What the test server says it has: room for every app the whole run places on it, 512 MB a production. */
+const MEMORY_MB = 65_536;
+
 /** Plays a server's agent claiming the next waiting build, if there is one. */
 export async function claim(request: APIRequestContext): Promise<Claimed | undefined> {
-  const { job } = (await asAgent(request, "/v1/agent/claim", { server: SERVER, memory_mb: 8192 })) as { job?: Claimed };
+  const { job } = (await asAgent(request, "/v1/agent/claim", { server: SERVER, memory_mb: MEMORY_MB })) as { job?: Claimed };
   return job;
 }
 

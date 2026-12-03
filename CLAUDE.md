@@ -182,6 +182,10 @@ down gets paid for again.
   [`docs/solutions/criu-and-runc.md`](docs/solutions/criu-and-runc.md). In this cloud sandbox it also says
   "Can't get rlimit: Operation not permitted" for any app not running as root: its root lacks `CAP_SYS_RESOURCE`,
   which nothing here can give it.
+- A dashboard scenario's project read "Not in production yet" after its Given built two deployments, but only in the
+  whole run: every scenario's apps go to the one test server, `srv_browser`, 512 MB a production, and the run had
+  filled it, so new productions waited for room. It claims with room for the whole run (`MEMORY_MB` in
+  `web/dashboard/tests/steps/fixtures.ts`); raise it there when the run outgrows it.
 - The gates failed with "No space left on device" (Postgres first) while `df` showed room: the session's disk
   allowance was spent, 18 GB of it in `target/debug/build/<crate>/<hash>/`, one folder per build ever made. Free
   it with `find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin +240 -exec rm -rf {} +` (cargo rebuilds

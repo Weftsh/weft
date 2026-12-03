@@ -1,19 +1,33 @@
 "use client";
 
-// A project's page: its name, repository and production address, and a tab for each thing a member drives
-// (deployments, variables, domains, logs, metrics, access, settings). Which project and tab are in the query string. Deployments,
-// the tab most visits are for, comes with the page; every other tab's code loads when it is opened, so the page
-// stays within its JavaScript budget however many tabs there are (decision 0042).
+// A project's page: its name, repository and production address, with whether production is up, and a tab for each
+// thing a member drives (deployments, variables, domains, logs, metrics, access, settings). Which project and tab are
+// in the query string. Deployments, the tab most visits are for, comes with the page; every other tab's code loads
+// when it is opened, so the page stays within its JavaScript budget however many tabs there are (decision 0042).
 
 import type { Project } from "@weft/sdk";
-import { Notice, TabLinks } from "@weft/ui";
+import { Badge, Notice, TabLinks } from "@weft/ui";
 import { useSearchParams } from "next/navigation";
 
 import { Deployments } from "./deployments.tsx";
 import { isTab, projectHref, TABS, type Tab } from "./links.ts";
 import { Shell } from "./session.tsx";
 import { Access, Domains, Logs, Metrics, Settings, Variables } from "./tab-code.ts";
+import { standing } from "./uptime-words.ts";
 import { useOperation } from "./use-operation.ts";
+import { minuteOf } from "./when.ts";
+
+/** Whether Weft's checks from outside find production up, beside its address; nothing before the first. */
+function Uptime({ name }: { name: string }) {
+  const uptime = useOperation("uptime.get", { name });
+  const said = uptime.data ? standing(uptime.data, (at) => minuteOf(at)) : undefined;
+  if (!said) return null;
+  return (
+    <span title={said.title}>
+      <Badge tone={said.tone}>{said.text}</Badge>
+    </span>
+  );
+}
 
 function Header({ project }: { project: Project }) {
   // Which code it is, and where production serves it: an address only once one does.
@@ -29,9 +43,12 @@ function Header({ project }: { project: Project }) {
           {project.root_directory ? ` · ${project.root_directory}` : ""}
         </span>
         {project.production ? (
-          <a href={project.url} className="break-all text-accent underline-offset-4 hover:underline">
-            {project.url.replace(/^https?:\/\//, "")} ↗
-          </a>
+          <span className="flex flex-wrap items-center gap-2">
+            <a href={project.url} className="break-all text-accent underline-offset-4 hover:underline">
+              {project.url.replace(/^https?:\/\//, "")} ↗
+            </a>
+            <Uptime name={project.name} />
+          </span>
         ) : (
           <span>Not in production yet</span>
         )}

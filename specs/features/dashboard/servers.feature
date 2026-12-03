@@ -42,7 +42,7 @@ Feature: The dashboard: a team's servers
     And "boxes" has two ready deployments of "main"
     When I open the servers signed in as "octocat"
     Then the server "srv_browser" is "online", running "boxes"
-    And the server "srv_browser" shows how much of its 8,192 MB its apps set aside
+    And the server "srv_browser" shows how much of its 65,536 MB its apps set aside
 
   Scenario: A server with no room for another app says new apps wait for another one
     Given a server "srv_tiny" with 128 MB has called in
