@@ -53,22 +53,30 @@ fn moves_the_servers_on_another_version_and_leaves_those_installed_on_it() {
 }
 
 #[test]
-fn advances_a_stage_only_when_every_server_that_took_it_runs_it() {
+fn advances_a_stage_only_when_every_server_it_reaches_runs_it() {
     let mut rollout = Rollout::new("1.4.0", 0);
-    assert_eq!(rollout.advance(), Err(RolloutError::Waiting { waiting: 0 }), "nobody has it yet");
+    assert_eq!(rollout.advance(&[]), Err(RolloutError::Waiting { waiting: 0 }), "nobody to move");
     let moved = fleet(&rollout, 250);
+    assert_eq!(rollout.advance(&moved), Err(RolloutError::Waiting { waiting: 3 }), "nobody has it yet");
     let canary = take_stage(&mut rollout, &moved);
     assert_eq!(canary.len(), 3);
     rollout.heard(&canary[0], "1.4.0", None);
     rollout.heard(&canary[1], "1.4.0", None);
-    assert_eq!(rollout.advance(), Err(RolloutError::Waiting { waiting: 1 }));
+    assert_eq!(rollout.advance(&moved), Err(RolloutError::Waiting { waiting: 1 }));
     rollout.heard(&canary[2], "1.4.0", None);
-    assert_eq!(rollout.advance(), Ok(Stage::Early));
+    assert_eq!(rollout.advance(&moved), Ok(Stage::Early));
     assert_eq!(
-        take_stage(&mut rollout, &moved).len(),
-        22,
-        "early reaches 25 of 250, three of them already moved"
+        rollout.advance(&moved),
+        Err(RolloutError::Waiting { waiting: 22 }),
+        "early is not passed before the servers it reaches take the release"
     );
+    let early = take_stage(&mut rollout, &moved);
+    assert_eq!(early.len(), 22, "early reaches 25 of 250, three of them already moved");
+    for s in &early {
+        rollout.heard(s, "1.4.0", None);
+    }
+    assert_eq!(rollout.advance(&moved), Ok(Stage::All));
+    assert_eq!(rollout.advance(&moved), Err(RolloutError::Complete));
 }
 
 #[test]
@@ -82,7 +90,7 @@ fn gives_the_answer_again_to_a_server_that_took_it_and_still_runs_the_old_versio
         Some(Instruction::Take),
         "its answer was lost"
     );
-    assert_eq!(rollout.advance(), Err(RolloutError::Waiting { waiting: 1 }));
+    assert_eq!(rollout.advance(&moved), Err(RolloutError::Waiting { waiting: 1 }));
 }
 
 #[test]
@@ -92,7 +100,7 @@ fn halts_when_a_server_goes_back_from_the_release_and_sends_the_others_back() {
     let canary = take_stage(&mut rollout, &moved);
     rollout.heard(&canary[0], "1.4.0", None);
     rollout.heard(&canary[1], "1.3.0", Some(("1.4.0", "it did not start three times")));
-    assert_eq!(rollout.advance(), Err(RolloutError::Halted));
+    assert_eq!(rollout.advance(&moved), Err(RolloutError::Halted));
     let why = rollout.halted_because.clone().unwrap_or_default();
     assert!(why.ends_with("went back from 1.4.0: it did not start three times"), "{why}");
     assert_eq!(rollout.instruction(&canary[0], "1.4.0", &moved), Some(Instruction::GoBack));
@@ -119,7 +127,7 @@ fn stops_everything_with_the_kill_switch() {
     let canary = take_stage(&mut rollout, &moved);
     rollout.heard(&canary[0], "1.4.0", None);
     rollout.kill();
-    assert_eq!(rollout.advance(), Err(RolloutError::Halted));
+    assert_eq!(rollout.advance(&moved), Err(RolloutError::Halted));
     assert_eq!(rollout.halted_because.as_deref(), Some("halted with `weft agents halt`"));
     assert_eq!(rollout.instruction(&canary[0], "1.4.0", &moved), Some(Instruction::GoBack));
     assert_eq!(rollout.instruction(&canary[0], "1.3.0", &moved), None, "back already");
@@ -138,7 +146,7 @@ proptest! {
             match action {
                 0 if rollout.instruction(&s, "good", &moved) == Some(Instruction::Take) => rollout.took(&s, "good", now),
                 1 => rollout.heard(&s, "good", Some(("bad", "it did not start"))),
-                _ => { rollout.overdue(now); let _ = rollout.advance(); }
+                _ => { rollout.overdue(now); let _ = rollout.advance(&moved); }
             }
             prop_assert_eq!(rollout.stage, Stage::Canary);
         }

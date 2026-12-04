@@ -15,8 +15,14 @@
 (* unhealthy. One unhealthy report halts the rollout, as does the kill     *)
 (* switch; servers that took it are then told to go back.                 *)
 (*                                                                         *)
+(* A stage advances once every server it reaches that still calls in has  *)
+(* taken the release and every server that took it is healthy.            *)
+(*                                                                         *)
 (* Naive = TRUE: a stage advances once its servers have the release,       *)
 (* without waiting for their health reports.                               *)
+(* Eager = TRUE: a stage advances once every server that took the release  *)
+(* is healthy, without waiting for the servers it reaches to take it (the *)
+(* previous version, which passed the early stage untried).               *)
 (* NoCas = TRUE: a control plane writes back what it read, changed, even   *)
 (* if another wrote the record since.                                      *)
 (* AnswerFirst = TRUE: a server is told to take the release whether or not *)
@@ -30,6 +36,7 @@ CONSTANTS
     Cohort,     \* Cohort[a]: the first stage (1, 2 or 3) that reaches agent a
     MayVanish,  \* the agents that may stop calling in for good
     Naive,
+    Eager,
     NoCas,
     AnswerFirst
 
@@ -110,11 +117,15 @@ TimeOut(c, a) ==
     /\ Write(c, [s EXCEPT !.health[a] = "unhealthy", !.halted = TRUE])
     /\ UNCHANGED <<bad, version, previous, inbox, gone>>
 
+\* The servers stage s reaches that still call in: what a control plane counts from the servers it hears.
+Reached(s) == {a \in Agents : Cohort[a] <= s.stage /\ ~gone[a]}
+
 Advance(c) ==
     LET s == snap[c] IN
     /\ ~s.halted
     /\ s.stage < 3
     /\ s.taken # {}
+    /\ Eager \/ Reached(s) \subseteq s.taken
     /\ Naive \/ \A a \in s.taken : s.health[a] = "healthy"
     /\ Write(c, [s EXCEPT !.stage = @ + 1])
     /\ UNCHANGED <<bad, version, previous, inbox, gone>>
@@ -197,6 +208,9 @@ TypeOK ==
 
 \* A bad release never passes its current rollout stage: it never leaves the canary.
 BadNeverPassesCanary == bad => rec.stage = 1
+
+\* No stage is passed before every server it reached that still calls in has taken the release.
+NoStageSkipped == \A a \in Agents : (Cohort[a] < rec.stage /\ ~gone[a]) => a \in rec.taken
 
 \* Every server running the release can return to the version it ran before.
 CanAlwaysGoBack == \A a \in Agents : version[a] = "new" => previous[a] = "old"

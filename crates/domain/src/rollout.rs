@@ -1,6 +1,6 @@
 //! Staged agent updates (decision 0069): a signed release reaches the canary (1% of the servers it moves, at
-//! least one), then early (10%, at least one), then all of them, moving on only when every server that took it
-//! has reported healthy. One unhealthy server halts the rollout, as does the kill switch, and halted servers go
+//! least one), then early (10%, at least one), then all of them, moving on only when every server the stage
+//! reaches has taken it and reported healthy. One unhealthy server halts the rollout, as does the kill switch, and halted servers go
 //! back to the version they ran before. `specs/tla/AgentUpdate.tla` models control planes sharing the rollout,
 //! answers on their way, and servers updating, failing, vanishing and going back at once.
 
@@ -77,7 +77,7 @@ pub enum RolloutError {
     Halted,
     #[error("every stage is done")]
     Complete,
-    #[error("{waiting} updated server(s) in this stage have not reported healthy yet")]
+    #[error("{waiting} server(s) in this stage do not run the release yet")]
     Waiting { waiting: usize },
 }
 
@@ -250,14 +250,20 @@ impl Rollout {
         }
     }
 
-    /// Moves to the next stage once every server that took the release has reported healthy.
-    pub fn advance(&mut self) -> Result<Stage, RolloutError> {
+    /// Moves to the next stage once every server the current stage reaches, among those the rollout moves
+    /// (`moves`), has taken the release and reported healthy, as has every other server that took it.
+    pub fn advance(&mut self, moved: &[ServerId]) -> Result<Stage, RolloutError> {
         if self.halted {
             return Err(RolloutError::Halted);
         }
         let next = self.stage.next().ok_or(RolloutError::Complete)?;
-        let waiting = self.taken.values().filter(|t| t.health != Some(Health::Healthy)).count();
-        if waiting > 0 || self.taken.is_empty() {
+        let reached = moved.iter().take(self.stage.reach(moved.len()));
+        let mut counted: Vec<&ServerId> = reached.chain(self.taken.keys()).collect();
+        counted.sort();
+        counted.dedup();
+        let healthy = |s: &&ServerId| self.taken.get(*s).is_some_and(|t| t.health == Some(Health::Healthy));
+        let waiting = counted.iter().filter(|s| !healthy(s)).count();
+        if waiting > 0 || counted.is_empty() {
             return Err(RolloutError::Waiting { waiting });
         }
         self.stage = next;

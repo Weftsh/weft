@@ -40,6 +40,7 @@ impl ServerStore for MemoryServers {
             address: report.address,
             standing: Standing::Active,
             labels: ServerLabel::every(),
+            updates_itself: report.updates_itself,
         });
         if &record.team != team {
             return Ok(false);
@@ -48,6 +49,7 @@ impl ServerStore for MemoryServers {
         record.last_seen = now;
         record.memory_mb = report.memory_mb;
         record.address = report.address;
+        record.updates_itself = report.updates_itself;
         Ok(true)
     }
 
@@ -169,6 +171,7 @@ impl ServerStore for MemoryServers {
             address: None,
             standing: Standing::Retired,
             labels: ServerLabel::every(),
+            updates_itself: false,
         };
         servers.insert(server.clone(), tombstone);
         Ok(true)

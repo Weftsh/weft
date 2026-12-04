@@ -62,6 +62,8 @@ impl Client {
             missing: Vec::new(),
             wait_seconds: None,
             routes: None,
+            updates_itself: false,
+            went_back: None,
         }
     }
 

@@ -32,6 +32,8 @@ pub struct ServerRecord {
     pub standing: Standing,
     /// What it takes: `prod`, `preview`, `build`. Every one until the team says otherwise.
     pub labels: BTreeSet<ServerLabel>,
+    /// Whether its agent said, when it last called, that it can take a release itself (decision 0069).
+    pub updates_itself: bool,
 }
 
 /// What an agent says of its server each time it calls.
@@ -42,12 +44,15 @@ pub struct AgentReport {
     pub memory_mb: Option<u64>,
     /// The server's public address; `None` from an agent that cannot tell.
     pub address: Option<IpAddr>,
+    /// Whether the agent can take a release itself (decision 0069): built with Weft's release key, and run from
+    /// the releases folder. An agent that cannot is moved by installing it again.
+    pub updates_itself: bool,
 }
 
 impl AgentReport {
-    /// An agent that says its version and memory, and not where it is.
+    /// An agent that says its version and memory, not where it is, and that it cannot update itself.
     pub fn new(agent_version: &str, memory_mb: Option<u64>) -> Self {
-        Self { agent_version: agent_version.to_owned(), memory_mb, address: None }
+        Self { agent_version: agent_version.to_owned(), memory_mb, address: None, updates_itself: false }
     }
 }
 
@@ -106,6 +111,7 @@ mod tests {
             address: None,
             standing: Standing::Active,
             labels: ServerLabel::every(),
+            updates_itself: false,
         };
         assert_eq!(record.connection(Timestamp::from_millis(69_999)), Connection::Online);
         assert_eq!(record.connection(Timestamp::from_millis(70_000)), Connection::Offline);

@@ -62,13 +62,13 @@ pub async fn keeps_the_first_contact_and_updates_the_rest(store: &impl ServerSto
         .seen(&server("srv_1"), &ours(), &AgentReport::new("0.1.0", Some(2048)), Timestamp::from_millis(5))
         .await
         .unwrap();
-    store
-        .seen(&server("srv_1"), &ours(), &AgentReport::new("0.2.0", None), Timestamp::from_millis(9))
-        .await
-        .unwrap();
+    assert!(!store.list(&ours()).await.unwrap()[0].updates_itself, "an agent that says nothing does not");
+    let updating = AgentReport { updates_itself: true, ..AgentReport::new("0.2.0", None) };
+    store.seen(&server("srv_1"), &ours(), &updating, Timestamp::from_millis(9)).await.unwrap();
     let record = store.list(&ours()).await.unwrap().remove(0);
     assert_eq!((record.first_seen.as_millis(), record.last_seen.as_millis()), (5, 9));
     assert_eq!((record.agent_version.as_str(), record.memory_mb), ("0.2.0", None));
+    assert!(record.updates_itself, "as its agent said last");
 }
 
 /// Where a server is reached is what its agent said last: an agent that moved says so, and one that cannot

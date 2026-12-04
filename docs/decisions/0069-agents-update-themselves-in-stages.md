@@ -22,9 +22,15 @@ what halts it all?
   control plane is moved the same way.
 - **Stages**: the canary (1% of the servers the rollout moves, at least one), then early (10%, at least one), then
   all. Which servers fall in which stage is fixed by a hash of each server's id, so the same servers go first each
-  time. The servers a rollout moves are those running another version when it first counts them; a server installed
-  on the new version is not moved, and neither is one that has never called in. A stage moves on once every server
-  that took the release has reported healthy, and never while one has not.
+  time. The servers a rollout moves are those that called in within the last ten minutes on another version and
+  said they can update themselves (below), with those that took it; a server installed on the new version is not
+  moved, and neither is one that has gone quiet. A stage moves on once every server it reaches has taken the
+  release and reported healthy, and never while one has not: the canary's health alone never passes the early
+  stage (`NoStageSkipped` in the model, which caught the first version doing that).
+- **Which agents update themselves.** An agent says so in every claim when it was built with Weft's release key
+  and runs from the releases folder; the control plane keeps it with the server. Only those are moved. An agent
+  that cannot (built from source, or installed before this release) keeps its version, and `weft agents rollout`
+  lists it as needing to be installed again, so one such server never stalls or halts a rollout for the rest.
 - **Healthy** is the new agent calling in on the new version, which it does once it has started, read its settings
   and reached the control plane. **Unhealthy** is a server that took the release calling in on its old version
   again (it could not fetch or check the release, or the release would not start: below), or not calling in at all

@@ -121,6 +121,7 @@ async fn heartbeat<S: Stores>(
         agent_version: hello.version.clone().unwrap_or_else(|| "unknown".to_owned()),
         memory_mb: hello.memory_mb,
         address: hello.address,
+        updates_itself: hello.updates_itself,
     };
     // A server is the team's whose agent first called for it: another team's agent naming it is turned away.
     if !state.servers().heartbeat(server, team, &report).await.map_err(unavailable)? {

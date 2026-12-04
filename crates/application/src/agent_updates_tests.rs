@@ -1,0 +1,206 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use weft_adapter_fakes::{ManualClock, MemoryRollouts, MemoryServers};
+use weft_domain::{AgentReport, Instruction, Rollout, ServerId, Stage, TeamId};
+use weft_ports::{RolloutStore, RolloutStoreError, ServerStore};
+use weft_testkit::block_on;
+
+use super::*;
+
+struct World<R = MemoryRollouts> {
+    rollouts: R,
+    servers: MemoryServers,
+    clock: ManualClock,
+}
+
+fn world() -> World {
+    with_store(MemoryRollouts::default())
+}
+
+fn with_store<R>(rollouts: R) -> World<R> {
+    World { rollouts, servers: MemoryServers::default(), clock: ManualClock::at(1_000_000_000) }
+}
+
+fn server(n: usize) -> ServerId {
+    ServerId::parse(&format!("srv_{n}")).unwrap()
+}
+
+impl<R: RolloutStore> World<R> {
+    fn updates(&self) -> AgentUpdates<'_, R, MemoryServers, ManualClock> {
+        AgentUpdates {
+            rollouts: &self.rollouts,
+            servers: &self.servers,
+            clock: &self.clock,
+            release: "1.4.0",
+        }
+    }
+
+    /// `server` claims work on agent `runs`, as the control plane hears it: a heartbeat, then the rollout.
+    fn claim(&self, server: &ServerId, runs: &str, went_back: Option<(&str, &str)>) -> Option<Instruction> {
+        self.claim_as(server, runs, true, went_back)
+    }
+
+    fn claim_as(
+        &self,
+        server: &ServerId,
+        runs: &str,
+        updates_itself: bool,
+        went_back: Option<(&str, &str)>,
+    ) -> Option<Instruction> {
+        let report = AgentReport { updates_itself, ..AgentReport::new(runs, None) };
+        block_on(self.servers.seen(server, &TeamId::first(), &report, self.clock.now())).unwrap();
+        let calling = Calling { server, runs, updates_itself, went_back };
+        block_on(self.updates().heard(calling)).unwrap()
+    }
+
+    /// Every one of `servers` has called in on `runs`, as each did on its last claim.
+    fn called_in(&self, servers: &[ServerId], runs: &str) {
+        for server in servers {
+            let report = AgentReport { updates_itself: true, ..AgentReport::new(runs, None) };
+            block_on(self.servers.seen(server, &TeamId::first(), &report, self.clock.now())).unwrap();
+        }
+    }
+
+    /// Every one of `servers` claims on `runs`; the ones told to take the release.
+    fn every_claim(&self, servers: &[ServerId], runs: &str) -> Vec<ServerId> {
+        servers.iter().filter(|s| self.claim(s, runs, None) == Some(Instruction::Take)).cloned().collect()
+    }
+
+    fn rollout(&self) -> Rollout {
+        block_on(self.updates().overview()).unwrap().rollout.expect("a rollout has started")
+    }
+}
+
+fn fleet(count: usize) -> Vec<ServerId> {
+    (0..count).map(server).collect()
+}
+
+#[test]
+fn tells_the_canary_first_and_the_early_stage_once_the_canary_runs_the_release() {
+    let world = world();
+    let servers = fleet(20);
+    world.called_in(&servers, "1.3.0");
+    let told = world.every_claim(&servers, "1.3.0");
+    assert_eq!(told.len(), 1, "the canary is 1% of 20, at least one");
+    assert_eq!(world.every_claim(&servers, "1.3.0"), told, "told again until it runs it, and nobody else");
+    assert_eq!(world.claim(&told[0], "1.4.0", None), None);
+    assert_eq!(world.rollout().stage, Stage::Early);
+    let early = world.every_claim(&servers, "1.3.0");
+    assert_eq!(early.len(), 1, "early is 10% of 20: the canary and one more");
+    assert_eq!(world.rollout().taken().len(), 2);
+}
+
+#[test]
+fn moves_no_server_installed_on_the_release_nor_one_that_cannot_update_itself() {
+    let world = world();
+    assert_eq!(world.claim(&server(1), "1.4.0", None), None);
+    assert_eq!(world.claim_as(&server(2), "1.3.0", false, None), None);
+    let overview = block_on(world.updates().overview()).unwrap();
+    assert_eq!(overview.rollout, None, "nothing has moved, so nothing was saved");
+    assert!(overview.moved.is_empty());
+    let stuck: Vec<&str> = overview.cannot_update.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(stuck, ["srv_2"], "to be installed again");
+}
+
+#[test]
+fn halts_when_a_server_goes_back_from_the_release_and_sends_back_those_that_took_it() {
+    let world = world();
+    let servers = fleet(300);
+    world.called_in(&servers, "1.3.0");
+    let canary = world.every_claim(&servers, "1.3.0");
+    assert_eq!(canary.len(), 3);
+    assert_eq!(world.claim(&canary[0], "1.4.0", None), None, "healthy");
+    assert_eq!(world.claim(&canary[1], "1.3.0", Some(("1.4.0", "it did not start"))), None);
+    let rollout = world.rollout();
+    assert!(rollout.halted);
+    let why = rollout.halted_because.unwrap_or_default();
+    assert!(why.ends_with("went back from 1.4.0: it did not start"), "{why}");
+    assert_eq!(world.claim(&canary[0], "1.4.0", None), Some(Instruction::GoBack));
+    let never = servers.iter().find(|s| !canary.contains(s)).unwrap();
+    assert_eq!(world.claim(never, "1.3.0", None), None, "a halted release reaches nobody");
+    assert_eq!(world.claim(&canary[0], "1.3.0", None), None, "back, and told nothing more");
+}
+
+#[test]
+fn the_kill_switch_halts_the_rollout_and_sends_back_those_that_took_it() {
+    let world = world();
+    let servers = fleet(20);
+    world.called_in(&servers, "1.3.0");
+    let canary = world.every_claim(&servers, "1.3.0");
+    let overview = block_on(world.updates().halt()).unwrap();
+    let halted = overview.rollout.unwrap();
+    assert_eq!(halted.halted_because.as_deref(), Some("halted with `weft agents halt`"));
+    assert_eq!(world.claim(&canary[0], "1.4.0", None), Some(Instruction::GoBack));
+    assert!(world.every_claim(&servers, "1.3.0").is_empty());
+    assert_eq!(block_on(world.updates().halt()).unwrap().rollout.unwrap(), world.rollout(), "pressed once");
+}
+
+#[test]
+fn halts_a_release_before_any_server_takes_it() {
+    let world = world();
+    assert!(block_on(world.updates().halt()).unwrap().rollout.unwrap().halted);
+    assert!(world.every_claim(&fleet(20), "1.3.0").is_empty());
+}
+
+#[test]
+fn counts_a_server_that_took_the_release_and_went_quiet_for_ten_minutes_as_unhealthy() {
+    let world = world();
+    let servers = fleet(20);
+    world.called_in(&servers, "1.3.0");
+    let canary = world.every_claim(&servers, "1.3.0");
+    world.clock.advance(Duration::from_secs(TAKE_WITHIN_SECONDS));
+    let other = servers.iter().find(|s| !canary.contains(s)).unwrap();
+    assert_eq!(world.claim(other, "1.3.0", None), None);
+    let why = world.rollout().halted_because.unwrap_or_default();
+    assert!(why.contains("has not called in on it within ten minutes"), "{why}");
+}
+
+#[test]
+fn reaches_every_server_at_the_last_stage_and_leaves_a_finished_rollout_alone() {
+    let world = world();
+    let servers = fleet(4);
+    world.called_in(&servers, "1.3.0");
+    for _ in 0..3 {
+        for s in world.every_claim(&servers, "1.3.0") {
+            assert_eq!(world.claim(&s, "1.4.0", None), None);
+        }
+    }
+    let rollout = world.rollout();
+    assert_eq!(rollout.stage, Stage::All);
+    assert_eq!(rollout.taken().len(), 4, "every server took it");
+    assert!(world.every_claim(&servers, "1.4.0").is_empty());
+}
+
+/// A store in which another control plane presses the kill switch between this one's read and its first save.
+struct KilledBetween {
+    inner: MemoryRollouts,
+    killed: AtomicBool,
+}
+
+impl RolloutStore for KilledBetween {
+    async fn current(&self) -> Result<Option<(Rollout, u64)>, RolloutStoreError> {
+        self.inner.current().await
+    }
+
+    async fn save(&self, rollout: &Rollout, revision: Option<u64>) -> Result<Option<u64>, RolloutStoreError> {
+        if !self.killed.swap(true, Ordering::SeqCst) {
+            let stored = self.inner.current().await?.map(|(r, _)| r);
+            let mut theirs =
+                stored.unwrap_or_else(|| Rollout::new(rollout.version.clone(), rollout.started_at));
+            theirs.kill();
+            self.inner.save(&theirs, revision).await?;
+        }
+        self.inner.save(rollout, revision).await
+    }
+}
+
+#[test]
+fn never_tells_a_server_to_take_a_release_another_control_plane_halted_in_the_meantime() {
+    let world =
+        with_store(KilledBetween { inner: MemoryRollouts::default(), killed: AtomicBool::new(false) });
+    assert_eq!(world.claim(&server(1), "1.3.0", None), None, "read again after losing the save: halted");
+    let (stored, _) = block_on(world.rollouts.current()).unwrap().unwrap();
+    assert!(stored.halted);
+    assert!(stored.taken().is_empty(), "the server is not recorded as having taken it, and was not told to");
+}

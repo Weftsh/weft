@@ -2,6 +2,7 @@
 
 pub mod accounts;
 pub mod agent_tokens;
+pub mod agent_updates;
 pub mod app_keys;
 pub mod autoscaling;
 pub mod background_jobs;
@@ -43,6 +44,7 @@ pub mod uptime;
 
 pub use accounts::{AccountError, Accounts, Issued, SessionCaller};
 pub use agent_tokens::NewAgentToken;
+pub use agent_updates::{AgentUpdateError, AgentUpdates, Calling, RolloutOverview, waiting_on};
 pub use app_keys::AppKeys;
 pub use autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling, pool_of};
 pub use background_jobs::{BackgroundJobs, JobsError};

@@ -50,7 +50,7 @@ pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction};
 pub use activity::ActivityView;
 pub use agent::{
     AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, MAX_HOLD_SECONDS, MissingBuild, Report,
-    RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, Upstreams, WEBHOOK_ROUTES, Work,
+    RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, Upstreams, WEBHOOK_ROUTES, WentBack, Work,
 };
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
 pub use blobs::{

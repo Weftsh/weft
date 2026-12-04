@@ -51,6 +51,21 @@ pub struct AgentHello {
     /// answered at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routes: Option<String>,
+    /// The agent can take a release itself (decision 0069): it was built with Weft's release key and runs from
+    /// the releases folder. Only such servers are moved by an agent rollout.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub updates_itself: bool,
+    /// The release this server last went back from, and why: it would not start, or could not be fetched or
+    /// checked. Said on every call until the server next takes a release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub went_back: Option<WentBack>,
+}
+
+/// A release a server tried and went back from, with why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WentBack {
+    pub version: String,
+    pub why: String,
 }
 
 /// The longest a claim is held (decision 0043): a server counts as offline after a minute without one.

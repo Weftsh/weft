@@ -29,6 +29,7 @@ fn record(standing: Standing) -> ServerRecord {
         address: None,
         standing,
         labels: ServerLabel::every(),
+        updates_itself: false,
     }
 }
 

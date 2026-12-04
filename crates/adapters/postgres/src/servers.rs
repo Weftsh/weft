@@ -23,15 +23,17 @@ macro_rules! connection_columns {
 /// The columns a server is read from, in `ServerRow`'s order.
 macro_rules! server_columns {
     () => {
-        "id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address"
+        "id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address, updates_itself"
     };
 }
 
-/// A server as `list` reads it: id, team, agent version, first and last call, memory, standing, labels.
-type ServerRow = (String, String, String, i64, i64, Option<i64>, String, Option<String>, Option<String>);
+/// A server as `list` reads it: id, team, agent version, first and last call, memory, standing, labels,
+/// address, and whether its agent updates itself.
+type ServerRow =
+    (String, String, String, i64, i64, Option<i64>, String, Option<String>, Option<String>, bool);
 
 fn record(
-    (id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address): ServerRow,
+    (id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address, updates_itself): ServerRow,
 ) -> Result<ServerRecord, ServerStoreError> {
     let labels = match labels {
         None => ServerLabel::every(),
@@ -50,6 +52,7 @@ fn record(
         address: address.and_then(|a| a.parse().ok()),
         standing,
         labels,
+        updates_itself,
     })
 }
 
@@ -81,11 +84,11 @@ impl ServerStore for PgStores {
         now: Timestamp,
     ) -> Result<bool, ServerStoreError> {
         let done = sqlx::query(
-            "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb, address) \
-             VALUES ($1, $2, $3, $4, $4, $5, $6) \
+            "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb, address, updates_itself) \
+             VALUES ($1, $2, $3, $4, $4, $5, $6, $7) \
              ON CONFLICT (id) DO UPDATE SET agent_version = EXCLUDED.agent_version, \
-             last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb, address = EXCLUDED.address \
-             WHERE servers.team = EXCLUDED.team",
+             last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb, address = EXCLUDED.address, \
+             updates_itself = EXCLUDED.updates_itself WHERE servers.team = EXCLUDED.team",
         )
         .bind(server.as_str())
         .bind(team.as_str())
@@ -93,6 +96,7 @@ impl ServerStore for PgStores {
         .bind(millis(now))
         .bind(report.memory_mb.map(megabytes))
         .bind(report.address.map(|a| a.to_string()))
+        .bind(report.updates_itself)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;

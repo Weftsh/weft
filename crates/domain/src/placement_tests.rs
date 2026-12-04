@@ -115,6 +115,7 @@ fn record(id: &str, last_seen_ms: u64, memory_mb: Option<u64>) -> ServerRecord {
         address: None,
         standing: crate::server::Standing::Active,
         labels: ServerLabel::every(),
+        updates_itself: false,
     }
 }
 
