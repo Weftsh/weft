@@ -75,6 +75,19 @@ fn logs_every_command_of_a_build_in_one_place() {
 }
 
 #[test]
+fn says_a_time_limit_has_no_function_to_hold_when_the_app_runs_as_a_process() {
+    let config = r#"{"buildCommand": "make", "functions": {"api/*.js": {"maxDuration": 30}}}"#;
+    let source = FixtureSource::new("acme/shop", &[("vercel.json", config)]);
+    let outcome = build(&source, &ScriptedRunner::default());
+    assert_eq!(outcome.result, Ok(()));
+    let warnings = outcome.spec.unwrap().warnings;
+    let said: Vec<(&str, &str)> = warnings.iter().map(|w| (w.key.as_str(), w.message.as_str())).collect();
+    let why = "applies to the functions a build leaves in .vercel/output; this app runs as a process, with no \
+               time limit per request";
+    assert_eq!(said, [("functions", why)]);
+}
+
+#[test]
 fn gives_the_build_the_projects_variables_over_the_config_files() {
     let config = r#"{"buildCommand": "make", "build": {"env": {"API_URL": "from-config", "MODE": "ci"}}}"#;
     let source = FixtureSource::new("acme/shop", &[("vercel.json", config)]);
@@ -215,7 +228,8 @@ fn fails_when_the_root_directory_is_not_in_the_repository() {
 #[test]
 fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
     let config = r#"{"buildCommand": "vite build", "crons": [{"path": "/api/tick", "schedule": "0 * * * *"}],
-        "redirects": [{"source": "/a", "destination": "/b"}]}"#;
+        "redirects": [{"source": "/a", "destination": "/b"}],
+        "functions": {"fn.js": {"maxDuration": 30}, "lib/*.go": {"maxDuration": 5}}}"#;
     let source = FixtureSource::new("acme/shop", &[("vercel.json", config)]);
     let output = r#"{"version": 3, "routes": [{"handle": "filesystem"}, {"src": "/.*", "dest": "/fn"}]}"#;
     let opened = std::cell::Cell::new(0);
@@ -259,9 +273,11 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
     assert_eq!(runner.ran(), ["vite build"]);
     let spec = outcome.spec.unwrap();
     assert_eq!(spec.source, ConfigKind::BuildOutput);
-    assert_eq!(spec.output.unwrap().functions, ["fn"]);
+    let output = spec.output.clone().unwrap();
+    assert_eq!(output.functions, ["fn"]);
+    assert_eq!(output.time_limits.get("fn"), Some(&30), "vercel.json's maxDuration is its time limit");
     assert_eq!(spec.build.build_command.as_deref(), Some("vite build"), "what ran is kept");
     assert_eq!(spec.crons.len(), 1, "vercel.json's crons still run");
     let warned: Vec<&str> = spec.warnings.iter().map(|w| w.key.as_str()).collect();
-    assert_eq!(warned, ["redirects"]);
+    assert_eq!(warned, ["redirects", "functions.lib/*.go"]);
 }

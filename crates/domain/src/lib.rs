@@ -28,6 +28,7 @@ pub mod domain_record;
 pub mod env;
 pub mod firewall;
 pub mod freeze;
+pub mod function_limits;
 pub mod git_ref;
 pub mod github;
 pub mod github_app;

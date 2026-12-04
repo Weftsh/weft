@@ -18,7 +18,7 @@ fn sveltekit() -> MemoryFiles {
         (".vercel/output/static/about.html", "<h1>About</h1>"),
         (
             ".vercel/output/functions/fn.func/.vc-config.json",
-            r#"{"runtime": "nodejs20.x", "handler": "index.js", "launcherType": "Nodejs"}"#,
+            r#"{"runtime": "nodejs20.x", "handler": "index.js", "launcherType": "Nodejs", "maxDuration": 25}"#,
         ),
         (".vercel/output/functions/fn.func/index.js", "export default (req, res) => res.end('hi');"),
         (
@@ -35,6 +35,8 @@ fn reads_the_routes_the_static_files_and_the_node_functions() {
     assert_eq!(spec.build.output_directory.as_deref(), Some(".vercel/output/static"));
     let output = spec.output.clone().unwrap();
     assert_eq!(output.functions, ["api/edge", "fn"], "an edge function is run too");
+    let limits: Vec<(&str, u64)> = output.time_limits.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    assert_eq!(limits, [("fn", 25)], "the time limit its own .vc-config.json sets");
     assert_eq!(spec.web().map(|s| s.command.as_str()), Some(HOST_COMMAND));
     let (routes, skipped) = output.compile();
     assert!(skipped.is_empty());

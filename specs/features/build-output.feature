@@ -2,7 +2,8 @@ Feature: Apps built for Vercel's Build Output API
   A framework's Vercel adapter (SvelteKit's, Astro's, Nuxt's) builds into `.vercel/output`: static files,
   Node and edge functions, and the routes between them. Weft serves that output as it is, on the server that
   built it, and runs the functions there; edge functions run under Node until workerd does, and the deploy
-  says so (decision 0027). Middleware, as Next.js writes it, runs before the routes go on. What it holds that
+  says so (decision 0027). Middleware, as Next.js writes it, runs before the routes go on. A function's time
+  limit, vercel.json's `maxDuration` or its own, holds it as Vercel's does (decision 0067). What it holds that
   Weft does not run yet is named on the deploy.
 
   Background:
@@ -27,6 +28,15 @@ Feature: Apps built for Vercel's Build Output API
     Then the server built it and reported back
     And `weft deployments list shop` says ".vercel/output/config.json: functions/api/geo.func: an edge function: run by Node"
     And the router on that server answers "shop.weft.test/api/geo" with "Edge at /api/geo"
+    And the router on that server answers "shop.weft.test/blog" with "Rendered by the function at /blog"
+
+  Scenario: A function that runs past the time vercel.json gives it is answered 504, and the others go on
+    Given the repository acme/shop is a SvelteKit app built with its Vercel adapter, with a function at "api/stuck" that never answers, given 1 second in vercel.json
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/api/stuck" with status 504
     And the router on that server answers "shop.weft.test/blog" with "Rendered by the function at /blog"
 
   Scenario: Middleware runs before the routes on the paths its matcher names: on with a header, rewritten, or answered

@@ -5,6 +5,8 @@
 //! A route's `middlewarePath` has the router call that function before it goes on (the build's middleware).
 //! What Weft does not run yet (prerender caching, route conditions) is named in a warning.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value};
 use weft_domain::{
     BuildOutput, ConfigKind, DeploySpec, FileOverride, OutputRoute, RouteEntry, Service, ServiceKind,
@@ -18,6 +20,8 @@ const FILE: &str = ".vercel/output/config.json";
 
 /// Where the agent writes the function host, and how it is started.
 pub const FUNCTION_HOST: &str = ".weft/function-host.mjs";
+/// Where the agent writes each function's time limit, beside the host, which reads it as it starts.
+pub const FUNCTION_LIMITS: &str = ".weft/function-limits.json";
 const HOST_COMMAND: &str = "WEFT_FUNCTIONS=.vercel/output/functions exec node .weft/function-host.mjs";
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -92,8 +96,16 @@ fn overrides(value: &Value) -> Result<Vec<FileOverride>, ConfigError> {
     Ok(map.iter().map(|(file, entry)| read(file, entry)).collect())
 }
 
-/// The functions under `dir`, by path, as `<path>.func` names them; edge functions are warned about.
-fn functions(spec: &mut DeploySpec, files: &dyn RepoFiles, dir: &str, prefix: &str, found: &mut Vec<String>) {
+/// What `functions/` holds: each function by path, as `<path>.func` names it, and the time limits their own
+/// `.vc-config.json` files set (`maxDuration`, in seconds).
+#[derive(Default)]
+struct Found {
+    names: Vec<String>,
+    limits: BTreeMap<String, u64>,
+}
+
+/// The functions under `dir`; edge functions are warned about.
+fn functions(spec: &mut DeploySpec, files: &dyn RepoFiles, dir: &str, prefix: &str, found: &mut Found) {
     for name in files.list(dir) {
         let path = format!("{dir}/{name}");
         let Some(function) = name.strip_suffix(".func") else {
@@ -107,6 +119,9 @@ fn functions(spec: &mut DeploySpec, files: &dyn RepoFiles, dir: &str, prefix: &s
         let config = files.read(&format!("{path}/.vc-config.json"));
         let config: Value =
             config.and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or(Value::Null);
+        if let Some(seconds) = config.get("maxDuration").and_then(Value::as_u64).filter(|s| *s > 0) {
+            found.limits.insert(function.clone(), seconds);
+        }
         let runtime = config.get("runtime").and_then(Value::as_str).unwrap_or_default();
         if runtime.starts_with("edge") {
             let at = format!("functions/{function}.func");
@@ -118,7 +133,7 @@ fn functions(spec: &mut DeploySpec, files: &dyn RepoFiles, dir: &str, prefix: &s
             let at = format!("functions/{function}.prerender-config.json");
             spec.warn(FILE, &at, "not cached yet: the function runs on every request");
         }
-        found.push(function);
+        found.names.push(function);
     }
 }
 
@@ -152,14 +167,15 @@ impl ConfigSource for BuildOutputApi {
                 other => spec.warn(FILE, other, "not applied yet"),
             }
         }
-        let mut found = Vec::new();
+        let mut found = Found::default();
         functions(&mut spec, files, &format!("{DIR}/functions"), "", &mut found);
-        if !found.is_empty() {
+        if !found.names.is_empty() {
             let command = HOST_COMMAND.to_owned();
             spec.services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
         }
         spec.build.output_directory = Some(format!("{DIR}/static"));
-        let output = BuildOutput { routes, functions: found, overrides: moved };
+        let output =
+            BuildOutput { routes, functions: found.names, overrides: moved, time_limits: found.limits };
         for route in output.compile().1 {
             spec.warn(FILE, "routes", &format!("left out, as the router cannot read the pattern {route}"));
         }

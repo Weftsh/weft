@@ -16,13 +16,17 @@ enum Extra<'a> {
     Edge(&'a str),
     /// Middleware with a matcher that leaves out the immutable assets, as Next.js writes it (a look-ahead).
     Middleware,
+    /// A Node function at this path that never answers.
+    Stuck(&'a str),
 }
 
 /// `config.json`, with a route to the edge function or the middleware when there is one.
 fn config(extra: Extra<'_>) -> String {
     let (to_edge, middleware) = match extra {
         Extra::Nothing => (String::new(), ""),
-        Extra::Edge(edge) => (format!(r#"{{"src": "^/{edge}$", "dest": "/{edge}"}},"#), ""),
+        Extra::Edge(path) | Extra::Stuck(path) => {
+            (format!(r#"{{"src": "^/{path}$", "dest": "/{path}"}},"#), "")
+        }
         Extra::Middleware => (
             String::new(),
             r#"{"src": "^(?:\\/(_next\\/data\\/[^/]{1,}))?(?:\\/((?!_app\\/immutable|favicon.ico).*))(.json)?[\\/#\\?]?$",
@@ -64,6 +68,9 @@ const MIDDLEWARE: &str = "export default (request) => {
   } });
 };";
 
+/// A Node function that takes the request and never answers it.
+const STUCK: &str = "export default (req, res) => {};";
+
 const FUNCTION: &str = "export default (req, res) => res.end(`Rendered by the function at ${req.url}` +
   (req.headers['x-greeting'] ? `, greeted ${req.headers['x-greeting']}` : ''));";
 
@@ -82,15 +89,16 @@ fn build_script(extra: Extra<'_>) -> String {
          echo '{{\"type\": \"module\"}}' > {out}/functions/fn.func/package.json\n\
          cat > {out}/functions/fn.func/index.js <<'JS'\n{FUNCTION}\nJS\n"
     );
-    let (name, code) = match extra {
+    let (name, code, runtime) = match extra {
         Extra::Nothing => return script,
-        Extra::Edge(edge) => (edge, EDGE),
-        Extra::Middleware => ("_middleware", MIDDLEWARE),
+        Extra::Edge(edge) => (edge, EDGE, "edge"),
+        Extra::Middleware => ("_middleware", MIDDLEWARE, "edge"),
+        Extra::Stuck(path) => (path, STUCK, "nodejs22.x"),
     };
     let dir = format!("{out}/functions/{name}.func");
     script.push_str(&format!(
         "mkdir -p {dir}\n\
-         echo '{{\"runtime\": \"edge\", \"entrypoint\": \"index.js\"}}' > {dir}/.vc-config.json\n\
+         echo '{{\"runtime\": \"{runtime}\", \"entrypoint\": \"index.js\"}}' > {dir}/.vc-config.json\n\
          echo '{{\"type\": \"module\"}}' > {dir}/package.json\n\
          cat > {dir}/index.js <<'JS'\n{code}\nJS\n"
     ));
@@ -109,7 +117,11 @@ fn node_is_there() {
 
 fn adapter_vercel(world: &mut Weft, repo: String, extra: Extra<'_>) {
     node_is_there();
-    let config = serde_json::json!({ "buildCommand": "sh build.sh" }).to_string();
+    let mut config = serde_json::json!({ "buildCommand": "sh build.sh" });
+    if let Extra::Stuck(path) = extra {
+        config["functions"] = serde_json::json!({ format!("{path}.js"): { "maxDuration": 1 } });
+    }
+    let config = config.to_string();
     let files = vec![("vercel.json".to_owned(), config), ("build.sh".to_owned(), build_script(extra))];
     world.repository = Some((repo, files));
 }
@@ -124,6 +136,13 @@ fn a_sveltekit_app(world: &mut Weft, repo: String) {
 )]
 fn a_sveltekit_app_with_an_edge_function(world: &mut Weft, repo: String, edge: String) {
     adapter_vercel(world, repo, Extra::Edge(&edge));
+}
+
+#[given(
+    regex = r#"^the repository (\S+) is a SvelteKit app built with its Vercel adapter, with a function at "([^"]+)" that never answers, given 1 second in vercel.json$"#
+)]
+fn a_sveltekit_app_with_a_stuck_function(world: &mut Weft, repo: String, path: String) {
+    adapter_vercel(world, repo, Extra::Stuck(&path));
 }
 
 #[given(regex = r"^the repository (\S+) is a SvelteKit app built with its Vercel adapter, with middleware$")]

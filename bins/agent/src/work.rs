@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use weft_adapter_config_procfile::Procfile;
-use weft_adapter_config_vercel::{BuildOutputApi, FUNCTION_HOST, PlatformJson, VercelJson};
+use weft_adapter_config_vercel::{BuildOutputApi, FUNCTION_HOST, FUNCTION_LIMITS, PlatformJson, VercelJson};
 use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
 use weft_application::{BuildRequest, BuildTools, redact, run_build, secrets};
@@ -105,17 +105,19 @@ impl Agent {
         }
         outcome.result?;
         let spec = outcome.spec.unwrap_or_else(|| DeploySpec::empty(ConfigKind::Detected));
-        if spec.output.as_ref().is_some_and(|output| !output.functions.is_empty()) {
+        if let Some(output) = spec.output.as_ref().filter(|output| !output.functions.is_empty()) {
             let dir = spec
                 .root()
                 .ok()
                 .flatten()
                 .map_or_else(|| workdir.to_path_buf(), |root| workdir.join(root.as_str()));
             let host = dir.join(FUNCTION_HOST);
+            let limits = serde_json::to_vec(&output.time_limits).unwrap_or_default();
             let written = host
                 .parent()
                 .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::write(&host, FUNCTION_HOST_SCRIPT));
+                .and_then(|()| std::fs::write(&host, FUNCTION_HOST_SCRIPT))
+                .and_then(|()| std::fs::write(dir.join(FUNCTION_LIMITS), limits));
             written.map_err(|e| format!("built, but could not write the function host: {e}"))?;
         }
         Ok(spec)

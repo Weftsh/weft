@@ -23,6 +23,7 @@ fn sveltekit() -> OutputRoutes {
         ],
         functions: vec!["fn".to_owned()],
         overrides: Vec::new(),
+        time_limits: std::collections::BTreeMap::new(),
     };
     let (compiled, skipped) = output.compile();
     assert!(skipped.is_empty(), "{skipped:?}");
@@ -62,6 +63,7 @@ fn redirects_and_fills_in_what_the_source_captured() {
         ],
         functions: Vec::new(),
         overrides: Vec::new(),
+        time_limits: std::collections::BTreeMap::new(),
     };
     let (routes, _) = output.compile();
     let moved = routes.resolve("GET", "/old/hello", |_| false).outcome;
@@ -89,6 +91,7 @@ fn serves_a_prerendered_page_at_the_path_its_override_names() {
             path: Some("about".to_owned()),
             content_type: Some("text/html; charset=utf-8".to_owned()),
         }],
+        time_limits: std::collections::BTreeMap::new(),
     };
     let (routes, _) = output.compile();
     let files = |p: &str| p == "/about.html";
@@ -121,6 +124,7 @@ fn adds_the_hit_phase_headers_only_to_files() {
         ],
         functions: vec!["fn".to_owned()],
         overrides: Vec::new(),
+        time_limits: std::collections::BTreeMap::new(),
     };
     let (routes, _) = output.compile();
     let file = routes.resolve("GET", "/logo.svg", |p| p == "/logo.svg");
@@ -185,6 +189,7 @@ fn real_sveltekit() -> OutputRoutes {
                 content_type: None,
             })
             .to_vec(),
+        time_limits: std::collections::BTreeMap::new(),
     };
     let (routes, skipped) = output.compile();
     assert!(skipped.is_empty(), "{skipped:?}");
@@ -220,6 +225,7 @@ fn with_middleware() -> OutputRoutes {
         ],
         functions: vec!["fn".to_owned(), "_middleware".to_owned()],
         overrides: Vec::new(),
+        time_limits: std::collections::BTreeMap::new(),
     };
     output.compile().0
 }
@@ -281,7 +287,7 @@ fn nextjs(src: &str) -> (OutputRoutes, Vec<String>) {
         ..RouteEntry::default()
     });
     let routes = vec![middleware, OutputRoute::Phase("filesystem".to_owned()), route("/.*", Some("/fn"))];
-    BuildOutput { routes, functions: vec!["fn".to_owned()], overrides: Vec::new() }.compile()
+    BuildOutput { routes, functions: vec!["fn".to_owned()], ..BuildOutput::default() }.compile()
 }
 
 fn calls_the_middleware(routes: &OutputRoutes, path: &str) -> bool {
@@ -313,6 +319,7 @@ fn reads_look_behind_and_fills_named_captures() {
         routes: vec![route(r"^/(?<lang>en|de)/(?<!/de/)(?<page>.+)$", Some("/fn?lang=$lang&page=$page"))],
         functions: vec!["fn".to_owned()],
         overrides: Vec::new(),
+        time_limits: std::collections::BTreeMap::new(),
     };
     let (routes, skipped) = output.compile();
     assert!(skipped.is_empty(), "{skipped:?}");

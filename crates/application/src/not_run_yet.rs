@@ -7,9 +7,6 @@ use weft_domain::DeploySpec;
 pub fn note_what_is_not_run_yet(spec: &mut DeploySpec) {
     let file = spec.source.file();
     let mut notes = Vec::new();
-    if !spec.functions.is_empty() {
-        notes.push(("functions", "read, but not applied yet: the app's processes run without them"));
-    }
     if spec.branches.ignore_command.is_some() {
         notes.push(("ignoreCommand", "read, but not run yet: every deploy builds"));
     }

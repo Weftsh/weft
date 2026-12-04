@@ -133,7 +133,14 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOut
     // Read again: what the build wrote is there now.
     match built_output(tools, &*(tools.open)(&dir), &spec) {
         Ok(Some(output)) => BuildOutcome { result: Ok(()), spec: Some(output), commit: None },
-        Ok(None) => BuildOutcome { result: Ok(()), spec: Some(spec), commit: None },
+        Ok(None) => {
+            if spec.output.is_none() && !spec.functions.is_empty() {
+                let note = "applies to the functions a build leaves in .vercel/output; this app runs as a \
+                            process, with no time limit per request";
+                spec.warn(spec.source.file(), "functions", note);
+            }
+            BuildOutcome { result: Ok(()), spec: Some(spec), commit: None }
+        }
         Err(error) => failed(error.to_string(), Some(spec)),
     }
 }
@@ -173,6 +180,10 @@ fn built_output(
     ];
     for (key, _) in dropped.into_iter().filter(|(_, count)| *count > 0) {
         output.warn(file, key, "not applied: the routes in .vercel/output/config.json decide this build's");
+    }
+    let unnamed = output.output.as_mut().map(|built| built.apply_function_rules(&spec.functions));
+    for pattern in unnamed.unwrap_or_default() {
+        output.warn(file, &format!("functions.{pattern}"), "names none of this build's functions");
     }
     output.warnings.extend(read);
     Ok(Some(output))

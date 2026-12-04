@@ -2,14 +2,36 @@
 // functions run here too, as web-standard handlers, until workerd runs them (decision 0027).
 // The router sends each request with its original path and names the function in `x-weft-function`; the
 // function's module is loaded once from `<WEFT_FUNCTIONS>/<name>.func` and its default export called with
-// Node's request and response, as Vercel calls it.
+// Node's request and response, as Vercel calls it. A function given a time limit (its `maxDuration`, from
+// vercel.json or its own `.vc-config.json`, which the agent writes to `function-limits.json` beside this file) is
+// answered 504 once it runs past it, as Vercel's are (decision 0067).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(process.env.WEFT_FUNCTIONS ?? '.vercel/output/functions');
 const loaded = new Map();
+const limitsFile = path.join(path.dirname(fileURLToPath(import.meta.url)), 'function-limits.json');
+/** Seconds by function name; a build from before decision 0067 has no file, and no limits. */
+const limits = fs.existsSync(limitsFile) ? JSON.parse(fs.readFileSync(limitsFile, 'utf8')) : {};
+
+/** Answers 504 once the function `name` runs past its time limit, if it has one; a response already begun is
+ * cut off, as Vercel cuts it. What the function writes afterwards goes nowhere. */
+function holdToLimit(name, res) {
+  const seconds = Number(limits[name]);
+  if (!(seconds > 0)) return;
+  const timer = setTimeout(() => {
+    console.error(`function ${name} ran past its ${seconds}s time limit (maxDuration)`);
+    if (res.headersSent) {
+      res.destroy();
+    } else {
+      res.writeHead(504, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end(`The function ran past its ${seconds}s time limit.\n`);
+    }
+  }, seconds * 1000);
+  res.on('close', () => clearTimeout(timer));
+}
 
 /** The function named `name`, if it is one of this build's: its handler, and whether it is an edge function. */
 async function load(name) {
@@ -57,6 +79,10 @@ http
   .createServer(async (req, res) => {
     const name = req.headers['x-weft-function'];
     delete req.headers['x-weft-function'];
+    // Node may report a write after the response ended (a function past its limit, still working) as an error
+    // event, and one nobody listens for would stop this host and every function in it.
+    res.on('error', (error) => console.error(`function ${name}: ${error.message}`));
+    holdToLimit(name, res);
     try {
       const found = await load(name);
       if (!found) {

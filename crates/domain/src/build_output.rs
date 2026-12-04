@@ -49,6 +49,10 @@ pub struct BuildOutput {
     /// `config.json`'s `overrides`: a file served at another path, or with another content type.
     #[serde(default)]
     pub overrides: Vec<FileOverride>,
+    /// Each function's time limit in seconds, where it has one: its `.vc-config.json`'s `maxDuration`, or the
+    /// project's `functions` rule's (`function_limits.rs`).
+    #[serde(default)]
+    pub time_limits: std::collections::BTreeMap<String, u64>,
 }
 
 /// One of `overrides`: `about.html` served at `about`, say.

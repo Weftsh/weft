@@ -16,7 +16,7 @@ use serde_json::Value;
 use weft_domain::{ConfigKind, DeploySpec};
 use weft_ports::{ConfigError, ConfigSource, RepoFiles};
 
-pub use crate::build_output::{BuildOutputApi, FUNCTION_HOST};
+pub use crate::build_output::{BuildOutputApi, FUNCTION_HOST, FUNCTION_LIMITS};
 use crate::json::{FILE, boolean, invalid, string};
 pub use crate::platform::PlatformJson;
 

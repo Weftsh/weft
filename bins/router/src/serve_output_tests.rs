@@ -59,6 +59,7 @@ fn spec() -> DeploySpec {
             route("/.*", Some("/fn")),
         ],
         functions: vec!["fn".to_owned()],
+        time_limits: std::collections::BTreeMap::new(),
         overrides: vec![FileOverride {
             file: "about.html".to_owned(),
             path: Some("about".to_owned()),
