@@ -1,6 +1,8 @@
 //! What one app process may use of its server (PRD, "Servers and placement": cgroup limits per app so one app
 //! cannot starve the server; previews get tighter defaults). Memory is what placement sets aside for each
-//! replica (`Need`), so an app can never use more than the scheduler made room for.
+//! replica (`Need`), so an app can never use more than the scheduler made room for. A build is held too, more
+//! loosely (`AppLimits::BUILD`): a framework's build needs more than the app it makes, but one that runs away, or
+//! was written to, still cannot take the whole server.
 
 use crate::env::EnvTarget;
 use crate::placement::{PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB};
@@ -17,6 +19,10 @@ pub struct AppLimits {
 }
 
 impl AppLimits {
+    /// What each of a build's commands may use: room for a large framework's build (Next.js wants about two
+    /// gigabytes, and as many cores as it can get), with a ceiling on each count.
+    pub const BUILD: Self = Self { memory_mb: 3072, cpu_millis: 2000, pids: 4096 };
+
     pub const fn for_environment(environment: EnvTarget) -> Self {
         match environment {
             EnvTarget::Production => Self { memory_mb: PRODUCTION_MEMORY_MB, cpu_millis: 1000, pids: 1024 },
@@ -49,5 +55,14 @@ mod tests {
         assert!(preview.memory_mb < production.memory_mb);
         assert!(preview.cpu_millis < production.cpu_millis);
         assert!(preview.pids < production.pids);
+    }
+
+    #[test]
+    fn a_build_may_use_more_than_a_production_app_on_every_count_but_not_without_bound() {
+        let production = AppLimits::for_environment(EnvTarget::Production);
+        let build = AppLimits::BUILD;
+        assert!(build.memory_mb > production.memory_mb && build.memory_mb <= 4096);
+        assert!(build.cpu_millis > production.cpu_millis && build.cpu_millis <= 4000);
+        assert!(build.pids > production.pids && build.pids <= 8192);
     }
 }

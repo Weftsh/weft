@@ -65,8 +65,67 @@ pub(crate) struct Launch<'a> {
     pub(crate) criu: &'a Path,
 }
 
+impl Launch<'_> {
+    fn common(&self) -> Common<'_> {
+        Common {
+            host: self.host,
+            cgroup: self.cgroup.as_deref(),
+            limits: self.spec.limits,
+            user: self.user,
+            passed: self.passed,
+            certificates: self.certificates,
+        }
+    }
+}
+
+/// What every container is made with, an app's (`Launch`) or a build's (`builds`).
+pub(crate) struct Common<'a> {
+    pub(crate) host: &'a Host,
+    /// Where its limits live, when the runtime holds limits.
+    pub(crate) cgroup: Option<&'a str>,
+    pub(crate) limits: AppLimits,
+    pub(crate) user: (u32, u32),
+    pub(crate) passed: &'a [(String, String)],
+    pub(crate) certificates: &'a [PathBuf],
+}
+
 pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
-    let Launch { spec, host, .. } = launch;
+    let Launch { spec, .. } = launch;
+    let common = launch.common();
+    let mut env = env(&common, &spec.env);
+    env.push(format!("{MARK}={}", spec.id));
+    let args = json!(["sh", "-c", WRAPPER, "weft-app", spec.command]);
+    let mut mounts = mounts(&common, None);
+    mounts.push(json!({"destination": OUTPUT, "type": "bind", "source": launch.output, "options": ["bind", "rw", "nosuid", "nodev", "noexec"]}));
+    // Last, so it sits over a `/tmp` it may be in.
+    mounts.push(writable(&spec.build));
+    let annotations = json!({"org.criu.config": launch.criu});
+    document(&common, process(&common, args, env, &spec.dir), rootfs, mounts, Some(annotations))
+}
+
+/// A container's whole `config.json`, from what it runs (`process`) and what it sees (`mounts`).
+pub(crate) fn document(
+    common: &Common<'_>,
+    process: Map<String, Value>,
+    rootfs: &Path,
+    mounts: Vec<Value>,
+    annotations: Option<Value>,
+) -> Value {
+    let mut document = Map::new();
+    document.insert("ociVersion".to_owned(), json!("1.0.2"));
+    document.insert("process".to_owned(), Value::Object(process));
+    document.insert("root".to_owned(), json!({"path": rootfs, "readonly": true}));
+    document.insert("hostname".to_owned(), json!("weft"));
+    document.insert("mounts".to_owned(), Value::Array(mounts));
+    document.insert("linux".to_owned(), Value::Object(linux(common)));
+    if let Some(annotations) = annotations {
+        document.insert("annotations".to_owned(), annotations);
+    }
+    Value::Object(document)
+}
+
+fn linux(common: &Common<'_>) -> Map<String, Value> {
+    let host = common.host;
     let mut namespaces = vec![json!({"type": "pid"}), json!({"type": "ipc"}), json!({"type": "uts"})];
     namespaces.extend([json!({"type": "mount"}), json!({"type": "cgroup"})]);
     let mut linux = Map::new();
@@ -100,34 +159,31 @@ pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
     // leaves each a replica of one outside the container, which CRIU cannot save.
     linux.insert("rootfsPropagation".to_owned(), json!("rprivate"));
     linux.insert("seccomp".to_owned(), seccomp());
-    if let Some(cgroup) = &launch.cgroup {
+    if let Some(cgroup) = common.cgroup {
         linux.insert("cgroupsPath".to_owned(), json!(cgroup));
-        linux.insert("resources".to_owned(), resources(spec.limits, host.swap));
+        linux.insert("resources".to_owned(), resources(common.limits, host.swap));
     }
+    linux
+}
+
+/// What a container runs, as whom, and with what: no capabilities and no new privileges, whoever it is.
+pub(crate) fn process(common: &Common<'_>, args: Value, env: Vec<String>, cwd: &Path) -> Map<String, Value> {
     let mut process = Map::new();
     process.insert("terminal".to_owned(), json!(false));
-    process.insert("user".to_owned(), json!({"uid": launch.user.0, "gid": launch.user.1}));
-    process.insert("args".to_owned(), json!(["sh", "-c", WRAPPER, "weft-app", spec.command]));
-    process.insert("env".to_owned(), json!(env(spec, host, launch.passed)));
-    process.insert("cwd".to_owned(), json!(spec.dir));
+    process.insert("user".to_owned(), json!({"uid": common.user.0, "gid": common.user.1}));
+    process.insert("args".to_owned(), args);
+    process.insert("env".to_owned(), Value::Array(env.into_iter().map(Value::String).collect()));
+    process.insert("cwd".to_owned(), json!(cwd));
     let none: [&str; 0] = [];
     process.insert(
         "capabilities".to_owned(),
         json!({"bounding": none, "effective": none, "permitted": none, "inheritable": none, "ambient": none}),
     );
     process.insert("noNewPrivileges".to_owned(), json!(true));
-    if let Some(open) = host.open_files.map(|hard| hard.min(OPEN_FILES)) {
+    if let Some(open) = common.host.open_files.map(|hard| hard.min(OPEN_FILES)) {
         process.insert("rlimits".to_owned(), json!([{"type": "RLIMIT_NOFILE", "hard": open, "soft": open}]));
     }
-    json!({
-        "ociVersion": "1.0.2",
-        "process": process,
-        "root": {"path": rootfs, "readonly": true},
-        "hostname": "weft",
-        "mounts": mounts(launch),
-        "linux": linux,
-        "annotations": {"org.criu.config": launch.criu},
-    })
+    process
 }
 
 /// What a container was started as (its command, folders and variables), as a hash that stays the same across
@@ -194,20 +250,34 @@ fn seccomp() -> Value {
     })
 }
 
-fn env(spec: &ProcessSpec, host: &Host, passed: &[(String, String)]) -> Vec<String> {
-    let tools = host.tools.iter().map(|tool| format!("{}:", tool.join("bin").display()));
+/// Its variables: the runtimes' folders first on its `PATH`, `/tmp` its home, the agent's passed settings, then
+/// the ones it was given.
+pub(crate) fn env(common: &Common<'_>, given: &[(String, String)]) -> Vec<String> {
+    let tools = common.host.tools.iter().map(|tool| format!("{}:", tool.join("bin").display()));
     let path = format!("PATH={}{PATH}", tools.collect::<String>());
     let own = [path, "HOME=/tmp".to_owned(), "TMPDIR=/tmp".to_owned()].into_iter();
-    let passed = passed.iter().map(|(k, v)| format!("{k}={v}"));
-    let given = spec.env.iter().map(|(k, v)| format!("{k}={v}"));
-    own.chain(passed).chain(given).chain([format!("{MARK}={}", spec.id)]).collect()
+    let passed = common.passed.iter().map(|(k, v)| format!("{k}={v}"));
+    own.chain(passed).chain(given.iter().map(|(k, v)| format!("{k}={v}"))).collect()
 }
 
-fn mounts(launch: &Launch<'_>) -> Vec<Value> {
+/// A folder of the server's the container may change, at the path it has on the server.
+pub(crate) fn writable(path: &Path) -> Value {
+    json!({"destination": path, "type": "bind", "source": path, "options": ["rbind", "rw", "nosuid", "nodev"]})
+}
+
+/// What every container sees: its own `/proc` and `/dev`, the server's `/sys` read-only, the system's folders,
+/// files of `/etc`, runtimes and certificates read-only, and a `/tmp`: a fresh one in memory, or `tmp`, a folder
+/// on the server's disk.
+pub(crate) fn mounts(common: &Common<'_>, tmp: Option<&Path>) -> Vec<Value> {
+    let host = common.host;
     // Without what the server mounts under it (configfs, debugfs, ...), which CRIU cannot all save; a container
     // in a user namespace must take them too, since the kernel will not show a folder without what covers it.
-    let sys = if launch.host.root { "bind" } else { "rbind" };
+    let sys = if host.root { "bind" } else { "rbind" };
     let read_only = |path: &Path| json!({"destination": path, "type": "bind", "source": path, "options": ["rbind", "ro", "nosuid", "nodev"]});
+    let tmp = tmp.map_or_else(
+        || json!({"destination": "/tmp", "type": "tmpfs", "source": "tmpfs", "options": ["nosuid", "nodev", "mode=1777"]}),
+        |folder| json!({"destination": "/tmp", "type": "bind", "source": folder, "options": ["rbind", "rw", "nosuid", "nodev"]}),
+    );
     let mut all = vec![
         json!({"destination": "/proc", "type": "proc", "source": "proc"}),
         json!({"destination": "/dev", "type": "tmpfs", "source": "tmpfs", "options": ["nosuid", "strictatime", "mode=755", "size=65536k"]}),
@@ -216,20 +286,16 @@ fn mounts(launch: &Launch<'_>) -> Vec<Value> {
         json!({"destination": "/dev/mqueue", "type": "mqueue", "source": "mqueue", "options": ["nosuid", "noexec", "nodev"]}),
         json!({"destination": "/sys", "type": "bind", "source": "/sys", "options": [sys, "nosuid", "noexec", "nodev", "ro"]}),
         json!({"destination": "/sys/fs/cgroup", "type": "cgroup", "source": "cgroup", "options": ["nosuid", "noexec", "nodev", "relatime", "ro"]}),
-        json!({"destination": "/tmp", "type": "tmpfs", "source": "tmpfs", "options": ["nosuid", "nodev", "mode=1777"]}),
+        tmp,
     ];
-    for layout in &launch.host.layout {
+    for layout in &host.layout {
         if let Layout::Folder(path) = layout {
             all.push(read_only(path));
         }
     }
-    all.extend(launch.host.etc.iter().map(|path| read_only(path)));
-    all.extend(launch.host.tools.iter().map(|path| read_only(path)));
-    all.extend(launch.certificates.iter().map(|path| read_only(path)));
-    all.push(json!({"destination": OUTPUT, "type": "bind", "source": launch.output, "options": ["bind", "rw", "nosuid", "nodev", "noexec"]}));
-    // Last, so it sits over a `/tmp` it may be in.
-    let build = &launch.spec.build;
-    all.push(json!({"destination": build, "type": "bind", "source": build, "options": ["rbind", "rw", "nosuid", "nodev"]}));
+    all.extend(host.etc.iter().map(|path| read_only(path)));
+    all.extend(host.tools.iter().map(|path| read_only(path)));
+    all.extend(common.certificates.iter().map(|path| read_only(path)));
     all
 }
 

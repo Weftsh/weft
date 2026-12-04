@@ -1,9 +1,10 @@
 //! Runs a build's commands with `sh -c`, as the repository wrote them, and (`ProcessRuntime`) keeps an app's
 //! processes running the same way on laptops and in tests.
 //!
-//! The commands are the customer's, run on the customer's own server for their own project. Isolation (a
-//! rootless BuildKit sandbox) comes with the builder; this runs them as the agent's unprivileged user, with a
-//! clean environment (`PASSED_THROUGH`): the agent's token is never theirs to read.
+//! The commands are the customer's, run on the customer's own server for their own project, with a clean
+//! environment (`PASSED_THROUGH`): the agent's token is never theirs to read. On a server, the agent runs each one
+//! inside a container of its own (`weft-adapter-runc`'s `BuildContainers`, which hands this runner the line that
+//! starts it as a `wrapper`), so a build sees nothing of the server's but its own checkout.
 
 mod runtime;
 mod usage;
@@ -59,7 +60,7 @@ impl CommandRunner for ShellRunner {
         // (two pipes read by two threads would interleave by chance).
         command
             .arg("-c")
-            .arg(format!("exec 2>&1\n{}", spec.command))
+            .arg(format!("exec 2>&1\n{}", spec.wrapper.unwrap_or(spec.command)))
             .current_dir(spec.dir)
             // A clean environment: the agent's own (its token among it) is not the build's business.
             .env_clear()
@@ -186,7 +187,16 @@ mod tests {
     fn run(command: &str, timeout: Duration) -> CommandOutcome {
         let dir = TempDir::new("shell");
         let env = [("GREETING".to_owned(), "hello".to_owned())];
-        ShellRunner.run(&CommandSpec { command, dir: dir.path(), env: &env, timeout, output: None }).unwrap()
+        let spec = CommandSpec {
+            command,
+            dir: dir.path(),
+            checkout: dir.path(),
+            env: &env,
+            timeout,
+            output: None,
+            wrapper: None,
+        };
+        ShellRunner.run(&spec).unwrap()
     }
 
     #[test]
@@ -253,9 +263,11 @@ mod tests {
         let spec = CommandSpec {
             command,
             dir: dir.path(),
+            checkout: dir.path(),
             env: &[],
             timeout: Duration::from_secs(10),
             output: Some(&log),
+            wrapper: None,
         };
         std::thread::scope(|scope| {
             let running = scope.spawn(|| ShellRunner.run(&spec).unwrap());
@@ -271,6 +283,26 @@ mod tests {
             std::fs::read_to_string(&log).unwrap(),
             format!("$ npm install\nadded 1 package\n$ {command}\nstarted\nwarned\ndone\n")
         );
+    }
+
+    /// A command run inside something else (a container) is still named by the repository's own words, in the
+    /// log and in any error, never by the line that starts the container.
+    #[test]
+    fn runs_a_wrapper_in_its_place_but_names_the_command() {
+        let dir = TempDir::new("shell-wrapper");
+        let log = dir.path().join("build.log");
+        let spec = CommandSpec {
+            command: "npm run build",
+            dir: dir.path(),
+            checkout: dir.path(),
+            env: &[],
+            timeout: Duration::from_secs(5),
+            output: Some(&log),
+            wrapper: Some("echo from the wrapper"),
+        };
+        let outcome = ShellRunner.run(&spec).unwrap();
+        assert_eq!(outcome.output_tail, "from the wrapper");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "$ npm run build\nfrom the wrapper\n");
     }
 
     #[test]

@@ -6,6 +6,8 @@
 //! runc is the OCI runtime containerd itself drives; the PRD's containerd adds images, which apps here do not
 //! use, and nothing a container needs.
 
+mod builds;
+mod cli;
 mod config;
 mod host;
 mod log;
@@ -13,4 +15,5 @@ mod runtime;
 mod snapshot;
 mod usage;
 
+pub use builds::BuildContainers;
 pub use runtime::RuncRuntime;

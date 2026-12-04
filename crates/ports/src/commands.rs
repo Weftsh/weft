@@ -8,11 +8,17 @@ use std::time::Duration;
 pub struct CommandSpec<'a> {
     pub command: &'a str,
     pub dir: &'a Path,
+    /// The whole checkout the command builds, which it may change: `dir` is in it. A runner that holds a build
+    /// apart (a container) shows it this, and nothing else of the server's data.
+    pub checkout: &'a Path,
     pub env: &'a [(String, String)],
     pub timeout: Duration,
     /// A file to add everything the command prints to as it prints it, after a line naming the command
     /// (`$ <command>`): a build's log, which the agent sends on as it grows (decision 0053).
     pub output: Option<&'a Path>,
+    /// A shell line to run in place of `command`, which runs it some other way (in a container of its own); the
+    /// log and any error still name `command`, the repository's own words.
+    pub wrapper: Option<&'a str>,
 }
 
 /// How a command ended. `output_tail` is the end of its combined output, for a failure a person can read.

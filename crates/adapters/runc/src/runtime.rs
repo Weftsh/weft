@@ -16,29 +16,14 @@ use std::time::{Duration, Instant};
 use weft_domain::AppLimits;
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
+use crate::cli;
 use crate::config::{self, Launch, NOBODY, fingerprint};
-use crate::host::{Host, Layout};
+use crate::host::{self, Host};
 use crate::log;
 use crate::usage;
 
 /// How long an app gets to stop after `TERM` before it is killed.
 const GRACE: Duration = Duration::from_secs(5);
-/// What a container gets of the agent's own environment: its locale, and how the server reaches the internet.
-const PASSED: [&str; 10] = [
-    "LANG",
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "NO_PROXY",
-    "http_proxy",
-    "https_proxy",
-    "no_proxy",
-    "SSL_CERT_FILE",
-    "SSL_CERT_DIR",
-    "NODE_EXTRA_CA_CERTS",
-];
-/// Of those, the ones naming a certificate file the container is shown.
-const CERTIFICATE_FILES: [&str; 2] = ["SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"];
-
 #[derive(Debug)]
 pub struct RuncRuntime {
     pub(crate) dir: PathBuf,
@@ -60,25 +45,11 @@ impl RuncRuntime {
     /// cgroups under `cgroups` (`/weft`) when the agent is root. Fails when runc cannot be run here.
     pub fn new(dir: impl Into<PathBuf>, cgroups: &str) -> std::io::Result<Self> {
         let dir = dir.into();
-        let version = Command::new("runc").arg("--version").stdin(Stdio::null()).output();
-        if !version.is_ok_and(|output| output.status.success()) {
-            return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "runc is not installed"));
-        }
-        if !cgroups.starts_with('/') || cgroups.contains("..") {
-            return Err(std::io::Error::other(format!("`{cgroups}` is not a cgroup path")));
-        }
+        cli::usable(cgroups)?;
         std::fs::create_dir_all(dir.join("state"))?;
         std::fs::create_dir_all(dir.join("bundles"))?;
         let host = Host::probe(&dir);
-        let passed: Vec<(String, String)> =
-            PASSED.iter().filter_map(|key| Some(((*key).to_owned(), std::env::var(key).ok()?))).collect();
-        let certificates: BTreeSet<PathBuf> = passed
-            .iter()
-            .filter(|(key, _)| CERTIFICATE_FILES.contains(&key.as_str()))
-            .map(|(_, value)| PathBuf::from(value))
-            .filter(|path| path.is_absolute() && path.is_file())
-            .collect();
-        let certificates = certificates.into_iter().collect();
+        let (passed, certificates) = host::passed();
         let runtime = Self {
             snapshots: crate::snapshot::probe(host.root),
             cgroups: host.root.then(|| cgroups.trim_end_matches('/').to_owned()),
@@ -133,18 +104,12 @@ impl RuncRuntime {
     }
 
     pub(crate) fn runc(&self) -> Command {
-        let mut command = Command::new("runc");
-        command.arg("--root").arg(self.dir.join("state")).stdin(Stdio::null());
-        command
+        cli::runc(&self.dir.join("state"))
     }
 
     /// Runs runc, answering what it printed, or what it said went wrong.
     pub(crate) fn call<const N: usize>(&self, args: [&str; N]) -> Result<String, String> {
-        let output = self.runc().args(args).output().map_err(|e| format!("cannot run runc: {e}"))?;
-        if output.status.success() {
-            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
-        }
-        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+        cli::call(&self.dir.join("state"), &args)
     }
 
     pub(crate) fn bundle(&self, id: &str) -> PathBuf {
@@ -161,12 +126,7 @@ impl RuncRuntime {
 
     /// Every container runc knows here, with its status (`running`, `stopped`, `created`, `paused`).
     fn list(&self) -> Result<BTreeMap<String, String>, String> {
-        let json = self.call(["list", "--format", "json"])?;
-        let all: Option<Vec<serde_json::Value>> = serde_json::from_str(&json).map_err(|e| e.to_string())?;
-        let status = |c: &serde_json::Value| -> Option<(String, String)> {
-            Some((c.get("id")?.as_str()?.to_owned(), c.get("status")?.as_str()?.to_owned()))
-        };
-        Ok(all.unwrap_or_default().iter().filter_map(status).collect())
+        cli::list(&self.dir.join("state"))
     }
 
     pub(crate) fn status(&self, id: &str) -> Option<String> {
@@ -195,7 +155,7 @@ impl RuncRuntime {
             .and_then(|()| std::fs::create_dir_all(&rootfs))
             // The container's `/`: one anyone may pass through, whatever the agent's umask made it.
             .and_then(|()| std::fs::set_permissions(&rootfs, std::fs::Permissions::from_mode(0o755)))
-            .and_then(|()| self.links(&rootfs))
+            .and_then(|()| self.host.link(&rootfs))
             .and_then(|()| File::create(self.log(&spec.id)).map(drop))
             .and_then(|()| self.write_config(spec))
             // runc gives the container's user its output file (it hands a process its own stdio), which is what
@@ -240,17 +200,6 @@ impl RuncRuntime {
         };
         let json = serde_json::to_vec_pretty(&config::config(&launch, &bundle.join("rootfs")))?;
         std::fs::write(bundle.join("config.json"), json)
-    }
-
-    /// The links of a merged-`/usr` system (`/bin` to `usr/bin`), made the same in the container's root.
-    fn links(&self, rootfs: &Path) -> std::io::Result<()> {
-        for layout in &self.host.layout {
-            if let Layout::Link { name, target } = layout {
-                let name = name.strip_prefix("/").unwrap_or(name);
-                std::os::unix::fs::symlink(target, rootfs.join(name))?;
-            }
-        }
-        Ok(())
     }
 
     /// `TERM`, `KILL` after the grace period, then the container is deleted with its cgroup.

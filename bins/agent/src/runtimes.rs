@@ -1,32 +1,80 @@
 //! What a server's apps run in (decision 0047): containers where runc can make them (one is made and removed
 //! as the agent starts, to be sure), each held to its limits when the agent is root, or plain processes of the
-//! agent's user (`WEFT_RUNTIME` chooses). The agent says which as it starts, and why when it is not containers
-//! with limits; and whether a frozen app is snapshotted (decision 0052), and why not.
+//! agent's user (`WEFT_RUNTIME` chooses). Builds run where apps do (decision 0062): each command in a container of
+//! its own beside them, or as a plain process when apps are. The agent says which as it starts, and why when it is
+//! not containers with limits; and whether a frozen app is snapshotted (decision 0052), and why not.
 //!
 //! A server moved from one to the other has its apps started again, once, in the new one: what the other left
 //! running is stopped, so no app runs twice.
 
 use std::path::Path;
 
-use weft_adapter_process::ProcessRuntime;
-use weft_adapter_runc::RuncRuntime;
-use weft_ports::Runtime;
+use weft_adapter_process::{ProcessRuntime, ShellRunner};
+use weft_adapter_runc::{BuildContainers, RuncRuntime};
+use weft_ports::{CommandRunner, Runtime};
 
 use crate::config::{Config, RuntimeChoice};
 
 /// Where every container's cgroup is made, under each hierarchy.
 const CGROUPS: &str = "/weft";
 
-pub(crate) fn chosen(config: &Config) -> std::io::Result<Box<dyn Runtime + Send + Sync>> {
+type Runner = Box<dyn CommandRunner + Send + Sync>;
+
+/// What apps run in, and what builds' commands run in.
+pub(crate) fn chosen(config: &Config) -> std::io::Result<(Box<dyn Runtime + Send + Sync>, Runner)> {
     let runtime = pick(config)?;
     match runtime.snapshots() {
         Ok(()) => eprintln!("frozen apps are snapshotted with CRIU, and woken where they were"),
         Err(why) => eprintln!("frozen apps are stopped, and started afresh when woken: {why}"),
     }
-    Ok(runtime)
+    let runner = if runtime.contained() { builds(config)? } else { plain(&runtime.why_plain) };
+    Ok((runtime.chosen, runner))
 }
 
-fn pick(config: &Config) -> std::io::Result<Box<dyn Runtime + Send + Sync>> {
+/// Builds in containers beside the apps', or as plain processes where runc cannot run one: refused under
+/// `WEFT_RUNTIME=containers`, which promises both.
+fn builds(config: &Config) -> std::io::Result<Runner> {
+    let made = BuildContainers::new(config.data_dir.join("build-containers"), CGROUPS, Box::new(ShellRunner))
+        .and_then(|runner| match runner.check() {
+            Ok(()) => Ok(runner),
+            Err(why) => Err(std::io::Error::other(format!("runc cannot run a build here: {why}"))),
+        });
+    match made {
+        Ok(runner) => {
+            if runner.holds_limits() {
+                eprintln!("builds run in containers, each command held to its limits");
+            } else {
+                eprintln!("builds run in containers, isolated but held to no limits: the agent is not root");
+            }
+            Ok(Box::new(runner))
+        }
+        Err(error) if config.runtime == RuntimeChoice::Either => Ok(plain(&error.to_string())),
+        Err(error) => Err(std::io::Error::new(error.kind(), format!("WEFT_RUNTIME=containers: {error}"))),
+    }
+}
+
+fn plain(why: &str) -> Runner {
+    eprintln!("builds run as plain processes of the agent's user, isolated from nothing: {why}");
+    Box::new(ShellRunner)
+}
+
+/// The runtime chosen, and why apps are not in containers when they are not.
+struct Picked {
+    chosen: Box<dyn Runtime + Send + Sync>,
+    why_plain: String,
+}
+
+impl Picked {
+    fn contained(&self) -> bool {
+        self.why_plain.is_empty()
+    }
+
+    fn snapshots(&self) -> Result<(), String> {
+        self.chosen.snapshots()
+    }
+}
+
+fn pick(config: &Config) -> std::io::Result<Picked> {
     let processes = config.data_dir.join("run");
     let containers = config.data_dir.join("containers");
     if config.runtime == RuntimeChoice::Processes {
@@ -34,7 +82,8 @@ fn pick(config: &Config) -> std::io::Result<Box<dyn Runtime + Send + Sync>> {
         if containers.exists() {
             RuncRuntime::new(&containers, CGROUPS).map(drop).ok();
         }
-        return Ok(Box::new(ProcessRuntime::new(processes)?));
+        let chosen = Box::new(ProcessRuntime::new(processes)?);
+        return Ok(Picked { chosen, why_plain: "WEFT_RUNTIME=processes".to_owned() });
     }
     let made = RuncRuntime::new(&containers, CGROUPS).and_then(|runtime| match runtime.check() {
         Ok(()) => Ok(runtime),
@@ -48,11 +97,11 @@ fn pick(config: &Config) -> std::io::Result<Box<dyn Runtime + Send + Sync>> {
                 eprintln!("apps run in containers, isolated but held to no limits: the agent is not root");
             }
             retire(&processes)?;
-            Ok(Box::new(runtime))
+            Ok(Picked { chosen: Box::new(runtime), why_plain: String::new() })
         }
         Err(error) if config.runtime == RuntimeChoice::Either => {
             eprintln!("apps run as plain processes of the agent's user, isolated from nothing: {error}");
-            Ok(Box::new(ProcessRuntime::new(processes)?))
+            Ok(Picked { chosen: Box::new(ProcessRuntime::new(processes)?), why_plain: error.to_string() })
         }
         Err(error) => Err(std::io::Error::new(error.kind(), format!("WEFT_RUNTIME=containers: {error}"))),
     }

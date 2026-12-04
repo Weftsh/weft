@@ -105,8 +105,15 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOut
             .cloned()
             .collect();
     for command in &commands {
-        let run =
-            CommandSpec { command, dir: &dir, env: &env, timeout: request.timeout, output: request.log };
+        let run = CommandSpec {
+            command,
+            dir: &dir,
+            checkout: request.workdir,
+            env: &env,
+            timeout: request.timeout,
+            output: request.log,
+            wrapper: None,
+        };
         let outcome = match tools.runner.run(&run) {
             Ok(outcome) => outcome,
             Err(error) => return failed(error.to_string(), Some(spec)),

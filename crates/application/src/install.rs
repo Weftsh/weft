@@ -62,7 +62,7 @@ if [ "$(id -u)" -ne 0 ]; then echo "run this as root, or with sudo" >&2; exit 1;
 command -v systemctl >/dev/null || { echo "Weft runs as systemd services, and systemd is not here" >&2; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-# runc: each app runs in a container of its own (decision 0047).
+# runc: each app, and each build command, runs in a container of its own (decisions 0047 and 0062).
 apt-get install -y -qq ca-certificates curl git iproute2 runc >/dev/null
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

@@ -1,0 +1,246 @@
+//! These make real containers, so they run as root: `cargo xtask` runs them under `sudo` when it is not root,
+//! and CI always does. Each test's containers are under a cgroup of their own, removed when it ends.
+
+use std::process::{Command, Stdio};
+use std::sync::atomic::AtomicU32;
+use std::time::Instant;
+
+use weft_testkit::TempDir;
+
+use super::*;
+
+/// Runs a shell line and waits for it: what the agent's own runner (`weft-adapter-process`) does, short of the log
+/// and its own time limit, since an adapter's tests may not use another adapter.
+struct Sh;
+
+impl CommandRunner for Sh {
+    fn run(&self, spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
+        let output = Command::new("sh")
+            .arg("-c")
+            .arg(format!("exec 2>&1\n{}", spec.wrapper.unwrap_or(spec.command)))
+            .current_dir(spec.dir)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .envs(spec.env.iter().map(|(k, v)| (k, v)))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        Ok(CommandOutcome {
+            succeeded: output.status.success(),
+            exit_code: output.status.code(),
+            timed_out: false,
+            output_tail: String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+        })
+    }
+}
+
+struct Fixture {
+    runner: BuildContainers,
+    cgroups: String,
+    dir: TempDir,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        // Each command's cgroup went with its container; the ones above go now, in every hierarchy.
+        let parent = self.cgroups.trim_start_matches('/');
+        let roots = std::fs::read_dir("/sys/fs/cgroup").unwrap().flatten().map(|entry| entry.path());
+        for root in roots.chain([PathBuf::from("/sys/fs/cgroup")]) {
+            drop(std::fs::remove_dir(root.join(parent).join("builds")));
+            drop(std::fs::remove_dir(root.join(parent)));
+        }
+    }
+}
+
+fn fixture() -> Fixture {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    assert!(
+        Host::probe(Path::new("/var/lib/weft")).root,
+        "these tests make containers and run as root: `cargo xtask gates` runs them under sudo"
+    );
+    let cgroups =
+        format!("/weft-tests/builds-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst));
+    let dir = TempDir::new("runc-builds");
+    let runner = BuildContainers::new(dir.path().join("containers"), &cgroups, Box::new(Sh)).unwrap();
+    Fixture { runner, cgroups, dir }
+}
+
+impl Fixture {
+    /// A fresh checkout, as the agent clones one: its files are root's.
+    fn checkout(&self, revision: &str) -> PathBuf {
+        let checkout = self.dir.path().join("builds/prj_1").join(revision);
+        std::fs::create_dir_all(checkout.join("app")).unwrap();
+        std::fs::write(checkout.join("package.json"), "{\"name\":\"shop\"}\n").unwrap();
+        checkout
+    }
+
+    fn run_in(&self, checkout: &Path, command: &str, timeout: Duration) -> CommandOutcome {
+        let env = [("GREETING".to_owned(), "hello".to_owned())];
+        let spec =
+            CommandSpec { command, dir: checkout, checkout, env: &env, timeout, output: None, wrapper: None };
+        self.runner.run(&spec).unwrap()
+    }
+
+    fn run(&self, command: &str) -> CommandOutcome {
+        self.run_in(&self.checkout("rev_1"), command, Duration::from_secs(30))
+    }
+
+    /// Nothing of any command is left: no container, bundle or `/tmp`.
+    fn left(&self) -> Vec<String> {
+        let containers = cli::list(&self.runner.state()).unwrap().into_keys();
+        let folders = ["bundles", "scratch"].into_iter().flat_map(|folder| {
+            std::fs::read_dir(self.runner.dir.join(folder))
+                .unwrap()
+                .flatten()
+                .map(|e| e.path().display().to_string())
+        });
+        containers.chain(folders).collect()
+    }
+}
+
+#[test]
+fn runs_a_command_in_its_checkout_with_its_variables_as_nobody_who_is_given_the_checkout() {
+    let fixture = fixture();
+    let checkout = fixture.checkout("rev_1");
+    let outcome = fixture.run_in(
+        &checkout,
+        "echo \"$GREETING from $(id -u)\"; cat package.json; echo built > app/out.txt; echo kept > \"$HOME/.npmrc\" && cat \"$HOME/.npmrc\"",
+        Duration::from_secs(30),
+    );
+    assert!(outcome.succeeded, "{}", outcome.output_tail);
+    assert_eq!(outcome.output_tail, "hello from 65534\n{\"name\":\"shop\"}\nkept");
+    for made in [checkout.join("app/out.txt"), checkout.join("package.json"), checkout.clone()] {
+        assert_eq!(std::fs::metadata(&made).unwrap().uid(), 65_534, "{}", made.display());
+    }
+    assert_eq!(fixture.left(), Vec::<String>::new());
+}
+
+#[test]
+fn a_build_cannot_read_the_agents_token_another_build_or_the_agents_data() {
+    let fixture = fixture();
+    let token = fixture.dir.path().join("etc-weft/agent.env");
+    std::fs::create_dir_all(token.parent().unwrap()).unwrap();
+    std::fs::write(&token, "WEFT_AGENT_TOKEN=the-agents-own").unwrap();
+    let other = fixture.dir.path().join("builds/prj_2/rev_9");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join(".env"), "SECRET=another-projects").unwrap();
+    let state = fixture.runner.state();
+    let outcome = fixture.run(&format!(
+        "cat {} {}/.env; ls /etc/weft {}; echo done",
+        token.display(),
+        other.display(),
+        state.display()
+    ));
+    let said = outcome.output_tail;
+    assert!(!said.contains("the-agents-own") && !said.contains("another-projects"), "{said}");
+    assert_eq!(said.matches("No such file or directory").count(), 4, "{said}");
+    assert!(said.ends_with("done"), "{said}");
+}
+
+#[test]
+fn a_build_sees_only_its_own_processes_and_has_no_privileges() {
+    let fixture = fixture();
+    let outcome = fixture.run(
+        "ls /proc | grep -c '^[0-9]'; grep CapEff /proc/self/status; touch /usr/weft-was-here 2>/dev/null || echo read-only",
+    );
+    let lines: Vec<&str> = outcome.output_tail.lines().collect();
+    assert!(lines[0].parse::<u32>().unwrap() < 8, "{lines:?}");
+    assert_eq!(lines[1].split_whitespace().nth(1), Some("0000000000000000"));
+    assert_eq!(lines[2], "read-only");
+}
+
+#[test]
+fn stops_a_build_at_its_time_limit_with_everything_it_started() {
+    let fixture = fixture();
+    let started = Instant::now();
+    let outcome =
+        fixture.run_in(&fixture.checkout("rev_1"), "sleep 60 & sleep 60; echo never", Duration::from_secs(1));
+    assert!(outcome.timed_out && !outcome.succeeded, "{outcome:?}");
+    assert!(started.elapsed() < Duration::from_secs(8), "took {:?}", started.elapsed());
+    assert_eq!(fixture.left(), Vec::<String>::new());
+}
+
+#[test]
+fn a_build_that_uses_more_memory_than_it_may_is_stopped_and_says_so() {
+    let mut fixture = fixture();
+    fixture.runner.limits = AppLimits { memory_mb: 64, ..AppLimits::BUILD };
+    let outcome = fixture.run("head -c 400m /dev/zero | tail > /dev/null; exit 1");
+    assert!(!outcome.succeeded && !outcome.timed_out);
+    assert!(
+        outcome.output_tail.ends_with("It used all of the 64 MB of memory a build may use, and was stopped."),
+        "{}",
+        outcome.output_tail
+    );
+    let quiet = fixture.run("exit 3");
+    assert!(!quiet.output_tail.contains("memory"), "a later failure is not put down to memory");
+}
+
+#[test]
+fn gives_the_build_its_checkout_but_never_what_a_link_in_it_points_to() {
+    let fixture = fixture();
+    let outside = fixture.dir.path().join("outside.txt");
+    std::fs::write(&outside, "the server's").unwrap();
+    std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let checkout = fixture.checkout("rev_1");
+    std::os::unix::fs::symlink(&outside, checkout.join("link")).unwrap();
+    let outcome = fixture.run_in(&checkout, "cat link || echo unreadable", Duration::from_secs(30));
+    assert!(outcome.output_tail.ends_with("unreadable"), "{}", outcome.output_tail);
+    assert_eq!(std::fs::metadata(&outside).unwrap().uid(), 0, "what the link points to stays the server's");
+    assert_eq!(std::fs::symlink_metadata(checkout.join("link")).unwrap().uid(), 65_534);
+}
+
+#[test]
+fn refuses_a_folder_outside_its_checkout() {
+    let fixture = fixture();
+    let checkout = fixture.checkout("rev_1");
+    let elsewhere = fixture.dir.path().join("elsewhere");
+    let spec = CommandSpec {
+        command: "true",
+        dir: &elsewhere,
+        checkout: &checkout,
+        env: &[],
+        timeout: Duration::from_secs(5),
+        output: None,
+        wrapper: None,
+    };
+    assert!(fixture.runner.run(&spec).unwrap_err().reason.contains("not in its checkout"));
+}
+
+#[test]
+fn checks_that_it_can_run_a_build_and_leaves_nothing_behind() {
+    let fixture = fixture();
+    assert_eq!(fixture.runner.check(), Ok(()));
+    assert_eq!(fixture.left(), Vec::<String>::new());
+}
+
+#[test]
+fn removes_a_build_an_agent_that_stopped_mid_build_left_running() {
+    let fixture = fixture();
+    let checkout = fixture.checkout("rev_1");
+    let spec = CommandSpec {
+        command: "sleep 60",
+        dir: &checkout,
+        checkout: &checkout,
+        env: &[],
+        timeout: Duration::from_secs(60),
+        output: None,
+        wrapper: None,
+    };
+    let (bundle, _) = fixture.runner.prepare("build-left", &spec, NOBODY).unwrap();
+    let state = fixture.runner.state();
+    let started =
+        cli::runc(&state).args(["run", "--detach", "--bundle"]).arg(&bundle).arg("build-left").status();
+    assert!(started.unwrap().success());
+    assert_eq!(cli::list(&state).unwrap().get("build-left").map(String::as_str), Some("running"));
+    let again = BuildContainers::new(&fixture.runner.dir, &fixture.cgroups, Box::new(Sh)).unwrap();
+    assert_eq!(cli::list(&again.state()).unwrap().len(), 0);
+    assert_eq!(fixture.left(), Vec::<String>::new());
+}
+
+#[test]
+fn keeps_a_builds_output_and_errors_in_the_order_they_were_written() {
+    let fixture = fixture();
+    for _ in 0..20 {
+        assert_eq!(fixture.run("echo one; echo two >&2; echo three").output_tail, "one\ntwo\nthree");
+    }
+}

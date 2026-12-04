@@ -27,7 +27,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use weft_adapter_git::GitSource;
-use weft_adapter_process::ShellRunner;
 use weft_adapter_system::SystemClock;
 use weft_contracts::{AgentLogLine, ApiError, AssignedJob, ErrorCode, RoutingTable};
 use weft_ports::{CommandRunner, Runtime, Source};
@@ -146,12 +145,12 @@ impl Agent {
         socket::listen(&self.apps, &self.config.data_dir.join(weft_contracts::AGENT_SOCKET))
     }
 
-    /// The agent as it runs on a server: code from git, commands through `sh`, apps in containers where runc
-    /// can make them (decision 0047).
+    /// The agent as it runs on a server: code from git, apps in containers where runc can make them (decision
+    /// 0047), and each build command in a container of its own beside them (decision 0062).
     pub fn standard(config: Config) -> std::io::Result<Self> {
         let source = Box::new(GitSource::new(config.git_base.clone()));
-        let runtime = runtimes::chosen(&config)?;
-        Ok(Self::new(config, source, Box::new(ShellRunner), runtime))
+        let (runtime, runner) = runtimes::chosen(&config)?;
+        Ok(Self::new(config, source, runner, runtime))
     }
 
     /// Refreshes the routes and the apps, then claims one job and runs it. `None` when there was nothing

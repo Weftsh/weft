@@ -2,6 +2,7 @@
 //! (limits need it), who it is otherwise (a rootless container maps its root to that user), whether the kernel
 //! counts swap (so the memory limit covers it), and the system's own folders and files a container sees.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// The system's folders a container sees read-only: its programs and their libraries. On a merged-`/usr`
@@ -36,6 +37,35 @@ pub(crate) const ETC: [&str; 18] = [
 /// the system's folders (`/opt/node22`, nvm's, Bun's) is shown to the container read-only, its `bin` first on
 /// the app's `PATH`, so an app runs on the runtime its build used.
 const RUNTIMES: [&str; 3] = ["node", "bun", "deno"];
+
+/// What a container gets of the agent's own environment: its locale, and how the server reaches the internet.
+pub(crate) const PASSED: [&str; 10] = [
+    "LANG",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+];
+/// Of those, the ones naming a certificate file the container is shown.
+pub(crate) const CERTIFICATE_FILES: [&str; 2] = ["SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"];
+
+/// The agent's own values of `PASSED`, and the certificate files they name, which a container is shown.
+pub(crate) fn passed() -> (Vec<(String, String)>, Vec<PathBuf>) {
+    let passed: Vec<(String, String)> =
+        PASSED.iter().filter_map(|key| Some(((*key).to_owned(), std::env::var(key).ok()?))).collect();
+    let certificates: BTreeSet<PathBuf> = passed
+        .iter()
+        .filter(|(key, _)| CERTIFICATE_FILES.contains(&key.as_str()))
+        .map(|(_, value)| PathBuf::from(value))
+        .filter(|path| path.is_absolute() && path.is_file())
+        .collect();
+    (passed, certificates.into_iter().collect())
+}
 
 /// One of `SYSTEM` as this server has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,6 +122,19 @@ impl Host {
             open_files: open_files(&limits),
             tools: tools(&std::env::var("PATH").unwrap_or_default(), private),
         }
+    }
+}
+
+impl Host {
+    /// The links of a merged-`/usr` system (`/bin` to `usr/bin`), made the same in a container's root.
+    pub(crate) fn link(&self, rootfs: &Path) -> std::io::Result<()> {
+        for layout in &self.layout {
+            if let Layout::Link { name, target } = layout {
+                let name = name.strip_prefix("/").unwrap_or(name);
+                std::os::unix::fs::symlink(target, rootfs.join(name))?;
+            }
+        }
+        Ok(())
     }
 }
 

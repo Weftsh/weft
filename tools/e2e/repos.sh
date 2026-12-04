@@ -127,4 +127,27 @@ let count = 0;
 require("http").createServer((req, res) => res.end(`${++count}\n`)).listen(process.env.PORT);
 J
 commit $W v1; git clone -q --bare $W $E/git/acme/counter.git
-echo "repos: acme/site, acme/shop, acme/edge, acme/counter"
+# A build that looks for what it must not see (decision 0062): the agent's token and settings, the agent's data and
+# the server's processes, after installing a package from npm; what it saw is the site it deploys.
+W=$E/work/probe; mkdir -p $W; cd $W; git init -q -b main
+cat > package.json <<'J'
+{ "name": "probe", "private": true, "dependencies": { "left-pad": "1.3.0" }, "scripts": { "build": "sh probe.sh" } }
+J
+echo '{ "outputDirectory": "out" }' > vercel.json
+cat > probe.sh <<J
+mkdir -p out
+seen() { if cat "\$1" >/dev/null 2>&1; then echo "READ \$1"; else echo "cannot read \$1"; fi; }
+{
+  echo "built as uid \$(id -u), in \$(pwd)"
+  node -e 'console.log("left-pad installed:", require("left-pad")("x", 3, "."))'
+  seen $E/agent-token
+  seen /etc/weft/agent.env
+  seen /etc/shadow
+  [ -z "\$PROBE_FILE" ] || seen "\$PROBE_FILE"
+  echo "the agent's data: \$(ls $E/data-a 2>&1)"
+  echo "processes seen: \$(ls /proc | grep -c '^[0-9]')"
+} > out/index.txt 2>&1
+cat out/index.txt
+J
+commit $W v1; git clone -q --bare $W $E/git/acme/probe.git
+echo "repos: acme/site, acme/shop, acme/edge, acme/counter, acme/probe"

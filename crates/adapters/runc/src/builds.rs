@@ -1,0 +1,262 @@
+//! A build's commands, each in a container of its own (decision 0062), made as an app's is (`config`): the
+//! system's programs, a few files of `/etc` and the language runtimes read-only, its own checkout read-write at
+//! the path it has on the server, and a `/tmp` of its own on the server's disk, which is its home too and holds
+//! what a package manager caches. Not `/etc/weft` (the agent's token), not the agent's data, not another build or
+//! app, not the server's other processes; no capabilities and no new privileges. The server's network, which an
+//! install needs. With a cgroup (the agent is root), each command is held to `AppLimits::BUILD`, and runs as
+//! nobody, who is given the checkout first; an agent that is not root runs it in a user namespace of its own user.
+//!
+//! The command itself is run by another `CommandRunner` (the agent's own, `weft-adapter-process`), handed the line
+//! that starts the container as a `wrapper`: that runner writes the log, keeps the tail and names the command as the
+//! repository wrote it. This one stops the container at the command's time limit, with everything in it.
+
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use weft_domain::AppLimits;
+use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec};
+
+use crate::cli::{self, quote};
+use crate::config::{self, Common, NOBODY};
+use crate::host::{self, Host};
+
+/// The container's first process: runs the command (`$1`) and, when it fails in a cgroup that stopped a process
+/// for its memory, says so after its output, naming the limit (`$2`, given only when the build is held to one).
+/// The container sees its own cgroup as `/sys/fs/cgroup`: `memory.events` on cgroup v2, `memory.oom_control` on v1.
+/// Errors join the output first: runc in the foreground copies a container's output and errors through two pipes,
+/// whose lines would otherwise interleave by chance.
+const WRAPPER: &str = "exec 2>&1
+sh -c \"$1\"
+status=$?
+if [ \"$status\" -ne 0 ] && [ -n \"$2\" ] &&
+   grep -qs '^oom_kill [1-9]' /sys/fs/cgroup/memory.events /sys/fs/cgroup/memory/memory.oom_control; then
+  echo \"It used all of the $2 MB of memory a build may use, and was stopped.\"
+fi
+exit \"$status\"";
+
+/// How long past its time limit the runner underneath is given: the container is stopped at the limit, and this
+/// only ends a runner that would otherwise wait for something that will not come.
+const BACKSTOP: Duration = Duration::from_secs(10);
+
+pub struct BuildContainers {
+    /// `state` (what runc knows), `bundles` (each container's `config.json` and empty root) and `scratch` (each
+    /// one's `/tmp`), all removed as each command ends.
+    dir: PathBuf,
+    host: Host,
+    /// The cgroup each command's own is made in, when the agent is root.
+    cgroups: Option<String>,
+    passed: Vec<(String, String)>,
+    certificates: Vec<PathBuf>,
+    pub(crate) limits: AppLimits,
+    inner: Box<dyn CommandRunner + Send + Sync>,
+    next: AtomicU64,
+}
+
+impl std::fmt::Debug for BuildContainers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BuildContainers").field("dir", &self.dir).field("cgroups", &self.cgroups).finish()
+    }
+}
+
+impl BuildContainers {
+    /// Runs each command in a container made in `dir` (created if missing), its cgroup under `<cgroups>/builds`
+    /// when the agent is root, by `inner`. A container an earlier agent left (it stopped mid-build) is removed:
+    /// that build's lease runs out and it is built again. Fails when runc cannot be run here.
+    pub fn new(
+        dir: impl Into<PathBuf>,
+        cgroups: &str,
+        inner: Box<dyn CommandRunner + Send + Sync>,
+    ) -> std::io::Result<Self> {
+        let dir = dir.into();
+        cli::usable(cgroups)?;
+        for folder in ["state", "bundles", "scratch"] {
+            std::fs::create_dir_all(dir.join(folder))?;
+        }
+        let host = Host::probe(&dir);
+        let (passed, certificates) = host::passed();
+        let runner = Self {
+            cgroups: host.root.then(|| format!("{}/builds", cgroups.trim_end_matches('/'))),
+            host,
+            passed,
+            certificates,
+            limits: AppLimits::BUILD,
+            inner,
+            next: AtomicU64::new(0),
+            dir,
+        };
+        for id in cli::list(&runner.state()).unwrap_or_default().into_keys() {
+            drop(cli::call(&runner.state(), &["delete", "--force", &id]));
+        }
+        for folder in ["bundles", "scratch"] {
+            for left in std::fs::read_dir(runner.dir.join(folder))?.flatten() {
+                drop(std::fs::remove_dir_all(left.path()));
+            }
+        }
+        Ok(runner)
+    }
+
+    /// Whether each command is held to its limits: only an agent running as root can.
+    pub fn holds_limits(&self) -> bool {
+        self.cgroups.is_some()
+    }
+
+    /// Runs one command that says a word, in a checkout of its own: whether builds can run in containers here at
+    /// all. Answers why not when they cannot.
+    pub fn check(&self) -> Result<(), String> {
+        let checkout = self.dir.join("check");
+        drop(std::fs::remove_dir_all(&checkout));
+        std::fs::create_dir_all(&checkout)
+            .and_then(|()| std::fs::set_permissions(&checkout, std::fs::Permissions::from_mode(0o755)))
+            .map_err(|e| format!("cannot make its folder: {e}"))?;
+        let spec = CommandSpec {
+            command: "echo weft-check",
+            dir: &checkout,
+            checkout: &checkout,
+            env: &[],
+            timeout: Duration::from_secs(30),
+            output: None,
+            wrapper: None,
+        };
+        let ran = self.run(&spec);
+        drop(std::fs::remove_dir_all(&checkout));
+        match ran {
+            Ok(outcome) if outcome.succeeded && outcome.output_tail == "weft-check" => Ok(()),
+            Ok(outcome) => Err(format!("a test build said {:?}", outcome.output_tail)),
+            Err(error) => Err(error.reason),
+        }
+    }
+
+    fn state(&self) -> PathBuf {
+        self.dir.join("state")
+    }
+
+    /// Its bundle (`config.json` and an empty root) and its `/tmp`, made for `user`.
+    fn prepare(
+        &self,
+        id: &str,
+        spec: &CommandSpec<'_>,
+        user: (u32, u32),
+    ) -> std::io::Result<(PathBuf, PathBuf)> {
+        let bundle = self.dir.join("bundles").join(id);
+        let rootfs = bundle.join("rootfs");
+        let scratch = self.dir.join("scratch").join(id);
+        std::fs::create_dir_all(&rootfs)?;
+        // The container's `/`: one anyone may pass through, whatever the agent's umask made it.
+        std::fs::set_permissions(&rootfs, std::fs::Permissions::from_mode(0o755))?;
+        self.host.link(&rootfs)?;
+        std::fs::create_dir_all(&scratch)?;
+        std::fs::set_permissions(&scratch, std::fs::Permissions::from_mode(0o700))?;
+        if self.host.root {
+            std::os::unix::fs::lchown(&scratch, Some(user.0), Some(user.1))?;
+        }
+        let cgroup = self.cgroups.as_ref().map(|parent| format!("{parent}/{id}"));
+        let common = Common {
+            host: &self.host,
+            cgroup: cgroup.as_deref(),
+            limits: self.limits,
+            user,
+            passed: &self.passed,
+            certificates: &self.certificates,
+        };
+        let json = serde_json::to_vec_pretty(&build_config(&common, spec, &rootfs, &scratch))?;
+        std::fs::write(bundle.join("config.json"), json)?;
+        Ok((bundle, scratch))
+    }
+}
+
+impl CommandRunner for BuildContainers {
+    fn run(&self, spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
+        let error = |reason: String| CommandError { command: spec.command.to_owned(), reason };
+        if !spec.dir.starts_with(spec.checkout) {
+            return Err(error(format!("{} is not in its checkout", spec.dir.display())));
+        }
+        let id = format!("build-{}-{}", std::process::id(), self.next.fetch_add(1, Ordering::SeqCst));
+        // As root: the build is nobody's, and so is the checkout it changes (git made it the agent's). Not root:
+        // the namespace's root, which is the agent's own user.
+        let user = if self.host.root { NOBODY } else { (0, 0) };
+        if self.host.root {
+            own(spec.checkout, user)
+                .map_err(|e| error(format!("cannot give the build its checkout: {e}")))?;
+        }
+        let made = self.prepare(&id, spec, user);
+        let (bundle, scratch) = made.map_err(|e| error(format!("cannot prepare its container: {e}")))?;
+        let line = format!(
+            "exec runc --root {} run --bundle {} {id}",
+            quote(&self.state().to_string_lossy()),
+            quote(&bundle.to_string_lossy())
+        );
+        let outer = CommandSpec {
+            dir: &bundle,
+            checkout: &bundle,
+            env: &[],
+            timeout: spec.timeout.saturating_add(BACKSTOP),
+            wrapper: Some(&line),
+            ..*spec
+        };
+        let (state, named) = (self.state(), id.as_str());
+        let (ran, timed_out) = std::thread::scope(|scope| {
+            let (finished, done) = mpsc::channel::<()>();
+            let watchdog = scope.spawn(move || match done.recv_timeout(spec.timeout) {
+                // Stopping its first process stops every process in its namespace with it.
+                Err(RecvTimeoutError::Timeout) => cli::call(&state, &["kill", named, "KILL"]).is_ok(),
+                _ => false,
+            });
+            let ran = self.inner.run(&outer);
+            drop(finished);
+            (ran, watchdog.join().unwrap_or(false))
+        });
+        drop(cli::call(&self.state(), &["delete", "--force", &id]));
+        drop(std::fs::remove_dir_all(&bundle));
+        drop(std::fs::remove_dir_all(&scratch));
+        let outcome = ran?;
+        Ok(if timed_out {
+            CommandOutcome { succeeded: false, exit_code: None, timed_out: true, ..outcome }
+        } else {
+            outcome
+        })
+    }
+}
+
+/// The container's `config.json`: the command under `WRAPPER`, in its folder, with its variables, seeing the checkout
+/// read-write and `scratch` as its `/tmp`.
+fn build_config(common: &Common<'_>, spec: &CommandSpec<'_>, rootfs: &Path, scratch: &Path) -> Value {
+    let limit = common.cgroup.map(|_| common.limits.memory_mb.to_string()).unwrap_or_default();
+    let args = json!(["sh", "-c", WRAPPER, "weft-build", spec.command, limit]);
+    let process = config::process(common, args, config::env(common, spec.env), spec.dir);
+    let mut mounts = config::mounts(common, Some(scratch));
+    // Last, so it sits over a `/tmp` it may be in.
+    mounts.push(config::writable(spec.checkout));
+    config::document(common, process, rootfs, mounts, None)
+}
+
+/// Gives `checkout` and everything in it to `user`, unless it is theirs already (a fresh clone is the agent's, and
+/// the walk changes the checkout itself last). A link is changed itself and never followed: a repository's link to
+/// a file of the server's gives the build nothing of it.
+fn own(checkout: &Path, user: (u32, u32)) -> std::io::Result<()> {
+    let top = std::fs::symlink_metadata(checkout)?;
+    if (top.uid(), top.gid()) == user {
+        return Ok(());
+    }
+    give(checkout, user)
+}
+
+fn give(path: &Path, user: (u32, u32)) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.is_dir() {
+        for entry in std::fs::read_dir(path)? {
+            give(&entry?.path(), user)?;
+        }
+    }
+    if (meta.uid(), meta.gid()) != user {
+        std::os::unix::fs::lchown(path, Some(user.0), Some(user.1))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "builds_tests.rs"]
+mod tests;
