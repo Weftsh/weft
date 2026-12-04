@@ -86,6 +86,8 @@ pub(crate) struct Apps {
     pub(crate) build_logs: build_logs::BuildLogs,
     /// What each app did by the minute, and what of it was sent (decision 0054).
     minutes: Mutex<minutes::Ledger>,
+    /// Keeps apps.json, one save at a time.
+    keeper: remembered::Keeper,
 }
 
 /// Lines the agent writes into a project's logs, from any thread.
@@ -119,6 +121,7 @@ impl Apps {
             notes: Notes::default(),
             build_logs: build_logs::BuildLogs::default(),
             minutes: Mutex::default(),
+            keeper: remembered::Keeper::default(),
         }
     }
 
@@ -287,12 +290,12 @@ impl Apps {
 
     /// Keeps the ports and how far output was sent, for the next agent here.
     fn remember(&self) {
-        let remembered = remembered::Remembered {
+        let snapshot = || remembered::Remembered {
             listening: self.listening().clone(),
             sent: self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone(),
             replicas: self.replica_states().clone(),
         };
-        if let Err(reason) = remembered::save(&self.data_dir, &remembered) {
+        if let Err(reason) = self.keeper.save(&self.data_dir, snapshot) {
             eprintln!("{reason}");
         }
     }

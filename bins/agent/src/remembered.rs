@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
@@ -30,8 +31,23 @@ pub(crate) fn load(data_dir: &Path) -> Remembered {
         .unwrap_or_default()
 }
 
+/// Keeps apps.json for an agent whose threads all remember (the log shipper, replicas, starts, the hand-over),
+/// one at a time: two saves at once wrote the same temporary file, so one found it gone, or renamed it while the
+/// other was half-way through writing it, and the next agent read nothing.
+#[derive(Debug, Default)]
+pub(crate) struct Keeper(Mutex<()>);
+
+impl Keeper {
+    /// Keeps what `snapshot` gives, written whole or not at all. The snapshot is taken in this save's turn, so
+    /// one taken earlier never lands after one taken later.
+    pub(crate) fn save(&self, data_dir: &Path, snapshot: impl FnOnce() -> Remembered) -> Result<(), String> {
+        let _turn = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        save(data_dir, &snapshot())
+    }
+}
+
 /// Keeps `remembered`, written whole or not at all.
-pub(crate) fn save(data_dir: &Path, remembered: &Remembered) -> Result<(), String> {
+fn save(data_dir: &Path, remembered: &Remembered) -> Result<(), String> {
     let written = serde_json::to_vec(remembered).map_err(std::io::Error::other).and_then(|json| {
         std::fs::create_dir_all(data_dir)?;
         let temp = data_dir.join(".apps.json.tmp");
@@ -40,3 +56,7 @@ pub(crate) fn save(data_dir: &Path, remembered: &Remembered) -> Result<(), Strin
     });
     written.map_err(|e| format!("cannot keep apps.json: {e}"))
 }
+
+#[cfg(test)]
+#[path = "remembered_tests.rs"]
+mod tests;
