@@ -43,6 +43,9 @@ fn says_where_the_preview_is_and_how_its_build_stands() {
     }
     let failed = revision(RevisionStatus::Failed, Some("npm run build exited 1\nmore output"));
     assert!(comment_body(&note(&project, Some(&failed))).contains("| Failed: npm run build exited 1 |"));
+    let skipped = revision(RevisionStatus::Skipped, Some("`git diff --quiet HEAD^ HEAD` exited 0"));
+    let body = comment_body(&note(&project, Some(&skipped)));
+    assert!(body.contains("| Skipped: `git diff --quiet HEAD^ HEAD` exited 0 |"), "{body}");
     assert!(comment_body(&note(&project, None)).contains("| Waiting for its first build |"));
 }
 

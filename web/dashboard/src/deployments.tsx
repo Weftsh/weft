@@ -42,6 +42,7 @@ const STATUS: Record<Deployment["status"], { word: string; dot: string; text: st
   ready: { word: "Ready", dot: "bg-good", text: "text-muted-foreground" },
   building: { word: "Building", dot: "bg-busy animate-pulse motion-reduce:animate-none", text: "text-busy" },
   failed: { word: "Failed", dot: "bg-danger", text: "text-danger" },
+  skipped: { word: "Skipped", dot: "bg-muted-foreground", text: "text-muted-foreground" },
 };
 
 const WAITING = { word: "Waiting for a server", dot: "bg-busy", text: "text-busy" };
@@ -96,6 +97,11 @@ function Row({ name, deployment, address, move }: RowProps) {
         {deployment.status === "building" && deployment.waits ? (
           <p className="text-sm text-muted-foreground">
             <Words text={deployment.waits} />
+          </p>
+        ) : null}
+        {deployment.skipped ? (
+          <p className="text-sm text-muted-foreground">
+            <Words text={deployment.skipped} />
           </p>
         ) : null}
         {deployment.error ? (

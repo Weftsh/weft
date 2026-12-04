@@ -81,6 +81,7 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
             DeploymentStatus::Building => "building",
             DeploymentStatus::Ready => "ready",
             DeploymentStatus::Failed => "failed",
+            DeploymentStatus::Skipped => "skipped",
         };
         let live = if d.production { "*" } else { " " };
         let mut row =
@@ -92,6 +93,9 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         }
         if let Some(why) = &d.waits {
             row.push_str(&format!("\n    waiting for a server: {why}"));
+        }
+        if let Some(why) = &d.skipped {
+            row.push_str(&format!("\n    skipped: {why}"));
         }
         for warning in &d.warnings {
             row.push_str(&format!("\n    warning: {warning}"));

@@ -4,7 +4,8 @@
 (* (decision 0040; crates/application/src/deployments.rs, `finish`). Each  *)
 (* deploy of the production branch is a revision, numbered in the order   *)
 (* the store keeps them (higher is newer). Builds finish in any order,     *)
-(* ready or failed. The control plane that hears a build finish ready     *)
+(* ready, failed, or skipped by the project's own rules (decision 0068).  *)
+(* The control plane that hears a build finish ready                       *)
 (* reads the alias and decides whether it goes live, then applies that     *)
 (* with a compare-and-set on the alias's version, reading again on a       *)
 (* conflict. A person rolls back (to the revision production served        *)
@@ -29,7 +30,7 @@ CONSTANTS
 
 VARIABLES
     deployed,     \* deploys made so far: revisions 1..deployed
-    status,       \* status[r]: "none", "building", "ready" or "failed"
+    status,       \* status[r]: "none", "building", "ready", "failed" or "skipped"
     current,      \* the revision production serves, or 0
     previous,     \* earlier revisions, oldest first, at most Keep of them
     pinned,       \* production was rolled back, and nothing has been promoted since
@@ -54,7 +55,7 @@ Ready(r) == r \in Revs /\ status[r] = "ready"
 
 TypeOK ==
     /\ deployed \in 0..MaxDeploys
-    /\ status \in [Revs -> {"none", "building", "ready", "failed"}]
+    /\ status \in [Revs -> {"none", "building", "ready", "failed", "skipped"}]
     /\ current \in 0..MaxDeploys
     /\ pinned \in BOOLEAN
     /\ auto \in [Revs -> {"idle", "due", "read"}]
@@ -87,13 +88,14 @@ Deploy ==
     /\ status' = [status EXCEPT ![deployed + 1] = "building"]
     /\ UNCHANGED <<current, previous, pinned, version, auto, autoRead, seen, person, acts, wentBack, overrode>>
 
-\* A build finishes; a ready one is due its promotion, which the control plane that heard it carries out.
+\* A build finishes; a ready one is due its promotion, which the control plane that heard it carries out. One
+\* that failed, or that the project's rules skipped, is due nothing.
 Finish(r) ==
     /\ status[r] = "building"
     /\ \/ /\ status' = [status EXCEPT ![r] = "ready"]
           /\ auto' = [auto EXCEPT ![r] = "due"]
           /\ seen' = [seen EXCEPT ![r] = current]
-       \/ /\ status' = [status EXCEPT ![r] = "failed"]
+       \/ /\ \E ending \in {"failed", "skipped"} : status' = [status EXCEPT ![r] = ending]
           /\ UNCHANGED <<auto, seen>>
     /\ UNCHANGED <<deployed, current, previous, pinned, version, autoRead, person, acts, wentBack, overrode>>
 

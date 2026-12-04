@@ -40,6 +40,13 @@ test("a project production has never served says so: its first build under way, 
   assert.deepEqual([failed.tone, failed.state, failed.detail], ["bad", "Failed", "main · 1 hour ago"]);
   const preview = standingOf({ ...project, newest: deployment("docs", "ready") }, NOW);
   assert.deepEqual([preview.tone, preview.state], ["neutral", "Not in production yet"]);
+  const skipped = standingOf({ ...project, newest: deployment("docs", "skipped", "abcdef0") }, NOW);
+  assert.deepEqual([skipped.tone, skipped.state, skipped.detail], ["neutral", "Not in production yet", "docs@abcdef0 was skipped"]);
+});
+
+test("a live project whose newest push was skipped has nothing to say since: production is as it was", () => {
+  const production = { ...deployment("main", "ready"), production: true };
+  assert.equal(standingOf({ ...project, production, newest: deployment("docs", "skipped") }, NOW).since, undefined);
 });
 
 test("a project never deployed names its repository, the one thing that tells it apart", () => {

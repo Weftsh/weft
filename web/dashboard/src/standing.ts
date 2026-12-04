@@ -49,6 +49,9 @@ export function standingOf(project: Project, now = Date.now()): Standing {
   if (newest?.status === "failed") {
     return { tone: "bad", state: "Failed", detail: `${source(newest)} · ${ago(newest.created_at, now)}` };
   }
+  if (newest?.status === "skipped") {
+    return { tone: "neutral", state: "Not in production yet", detail: `${source(newest)} was skipped` };
+  }
   if (newest) {
     return { tone: "neutral", state: "Not in production yet", detail: `a preview of ${newest.branch} is ready` };
   }

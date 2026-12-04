@@ -29,6 +29,7 @@ fn status_text(status: RevisionStatus) -> &'static str {
         RevisionStatus::Building => "building",
         RevisionStatus::Ready => "ready",
         RevisionStatus::Failed => "failed",
+        RevisionStatus::Skipped => "skipped",
     }
 }
 
@@ -46,6 +47,7 @@ fn revision(
             "building" => RevisionStatus::Building,
             "ready" => RevisionStatus::Ready,
             "failed" => RevisionStatus::Failed,
+            "skipped" => RevisionStatus::Skipped,
             other => return Err(bad(&format!("status `{other}`"))),
         },
         failure,

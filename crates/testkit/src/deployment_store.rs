@@ -40,6 +40,7 @@ pub async fn records_how_a_build_finished(store: &impl DeploymentStore) {
     let branch_tip = Revision { commit: None, ..revision("rev_1", "prj_a", RevisionStatus::Building, 1) };
     store.add_revision(branch_tip).await.unwrap();
     store.add_revision(revision("rev_2", "prj_a", RevisionStatus::Building, 2)).await.unwrap();
+    store.add_revision(revision("rev_3", "prj_a", RevisionStatus::Building, 3)).await.unwrap();
     let warnings = vec!["vercel.json: regions: ignored".to_owned(), "vercel.json: crons: not run".to_owned()];
     let built = Some("a".repeat(40));
     store
@@ -73,6 +74,21 @@ pub async fn records_how_a_build_finished(store: &impl DeploymentStore) {
     assert_eq!(again.commit, built, "and never replaced");
     let failed = store.revision(&project("prj_a"), &rev("rev_2")).await.unwrap().unwrap();
     assert_eq!((failed.status, failed.failure, failed.warnings), (RevisionStatus::Failed, why, Vec::new()));
+    // Skipped by the project's own rules (decision 0068), with what skipped it.
+    let skipped = Some("vercel.json's git.deploymentEnabled turns off deploys of `docs`".to_owned());
+    store
+        .set_status(
+            &project("prj_a"),
+            &rev("rev_3"),
+            RevisionStatus::Skipped,
+            skipped.clone(),
+            Vec::new(),
+            None,
+        )
+        .await
+        .unwrap();
+    let found = store.revision(&project("prj_a"), &rev("rev_3")).await.unwrap().unwrap();
+    assert_eq!((found.status, found.failure), (RevisionStatus::Skipped, skipped));
     let missing = store
         .set_status(&project("prj_a"), &rev("rev_9"), RevisionStatus::Ready, None, Vec::new(), None)
         .await;

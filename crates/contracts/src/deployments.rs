@@ -44,6 +44,8 @@ pub enum DeploymentStatus {
     Building,
     Ready,
     Failed,
+    /// Not built: a push the project's own rules turned away (decision 0068).
+    Skipped,
 }
 
 impl From<RevisionStatus> for DeploymentStatus {
@@ -52,6 +54,7 @@ impl From<RevisionStatus> for DeploymentStatus {
             RevisionStatus::Building => Self::Building,
             RevisionStatus::Ready => Self::Ready,
             RevisionStatus::Failed => Self::Failed,
+            RevisionStatus::Skipped => Self::Skipped,
         }
     }
 }
@@ -66,6 +69,9 @@ pub struct DeploymentView {
     /// Why the build failed, when it did: the command, how it ended, the end of its output.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// What skipped it, when the project's own rules did: `git.deploymentEnabled` or `ignoreCommand`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<String>,
     /// What its configuration asked for that Weft did not do, one line each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
@@ -97,7 +103,8 @@ impl DeploymentView {
             branch: revision.branch.clone(),
             commit: revision.commit.clone(),
             status: revision.status.into(),
-            error: revision.failure.clone(),
+            error: revision.failure.clone().filter(|_| revision.status != RevisionStatus::Skipped),
+            skipped: revision.failure.clone().filter(|_| revision.status == RevisionStatus::Skipped),
             warnings: revision.warnings.clone(),
             production,
             rolled_back: false,

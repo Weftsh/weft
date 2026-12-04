@@ -17,7 +17,8 @@ pub struct Revision {
     /// The commit, when known (a deploy from a folder has none).
     pub commit: Option<String>,
     pub status: RevisionStatus,
-    /// Why the build failed, in the words a person needs to fix it (the end of its output).
+    /// Why the build failed, in the words a person needs to fix it (the end of its output); on a skipped one,
+    /// what skipped it.
     pub failure: Option<String>,
     /// What its configuration asked for that Weft did not do, one line each (`vercel.json: regions: ...`).
     pub warnings: Vec<String>,
@@ -32,10 +33,10 @@ pub struct StatusChangeRefused {
 }
 
 impl RevisionStatus {
-    /// A build finishes once: `Building` becomes `Ready` or `Failed`, and nothing changes after that.
+    /// A build finishes once: `Building` becomes `Ready`, `Failed` or `Skipped`, and nothing changes after that.
     pub fn finish(self, to: Self) -> Result<Self, StatusChangeRefused> {
         match (self, to) {
-            (Self::Building, Self::Ready | Self::Failed) => Ok(to),
+            (Self::Building, Self::Ready | Self::Failed | Self::Skipped) => Ok(to),
             _ => Err(StatusChangeRefused { from: self, to }),
         }
     }
@@ -51,6 +52,9 @@ mod tests {
         assert_eq!(RevisionStatus::Building.finish(RevisionStatus::Failed), Ok(RevisionStatus::Failed));
         assert!(RevisionStatus::Ready.finish(RevisionStatus::Failed).is_err());
         assert!(RevisionStatus::Failed.finish(RevisionStatus::Ready).is_err());
+        assert_eq!(RevisionStatus::Building.finish(RevisionStatus::Skipped), Ok(RevisionStatus::Skipped));
+        assert!(RevisionStatus::Skipped.finish(RevisionStatus::Ready).is_err());
+        assert!(RevisionStatus::Ready.finish(RevisionStatus::Skipped).is_err());
         assert!(RevisionStatus::Building.finish(RevisionStatus::Building).is_err());
     }
 }

@@ -19,6 +19,9 @@ pub enum RevisionStatus {
     Building,
     Ready,
     Failed,
+    /// Not built: a push the project's own rules turned away (`git.deploymentEnabled`, `ignoreCommand`;
+    /// decision 0068). It never takes traffic, and what served before goes on serving.
+    Skipped,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

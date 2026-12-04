@@ -31,6 +31,10 @@ pub fn comment_body(note: &PreviewNote<'_>) -> String {
             let first = why.and_then(|why| why.lines().next()).unwrap_or("the build failed");
             format!("Failed: {}", first.replace('|', "\\|"))
         }
+        Some((RevisionStatus::Skipped, why)) => {
+            let first = why.and_then(|why| why.lines().next()).unwrap_or("the project's rules skipped it");
+            format!("Skipped: {}", first.replace('|', "\\|"))
+        }
     };
     let deployment = note.latest.map_or_else(String::new, |r| match r.commit.as_deref() {
         Some(commit) => format!("`{}` at `{}`", r.id, commit.get(..7).unwrap_or(commit)),

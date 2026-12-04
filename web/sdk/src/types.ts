@@ -39,7 +39,7 @@ export interface Freeze {
 }
 
 /** `DeploymentStatus` */
-export type DeploymentStatus = "building" | "ready" | "failed";
+export type DeploymentStatus = "building" | "ready" | "failed" | "skipped";
 
 /** `DeploymentView` */
 export interface Deployment {
@@ -48,6 +48,8 @@ export interface Deployment {
   readonly commit?: string;
   readonly status: DeploymentStatus;
   readonly error?: string;
+  /** What skipped it, when the project's own rules did (decision 0068). */
+  readonly skipped?: string;
   readonly warnings?: readonly string[];
   /** Whether production serves it now. */
   readonly production: boolean;

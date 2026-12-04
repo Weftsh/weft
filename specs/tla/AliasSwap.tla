@@ -22,7 +22,7 @@ CONSTANTS
     Naive
 
 VARIABLES
-    status,     \* status[r]: "building", "ready" or "failed"
+    status,     \* status[r]: "building", "ready", "failed" or "skipped" (decision 0068)
     image,      \* image[r]: the revision's image is in the bucket
     current,    \* the revision production serves, or None
     previous,   \* earlier revisions, oldest first, at most Keep of them
@@ -53,7 +53,7 @@ Init ==
 Build(r) ==
     /\ status[r] = "building"
     /\ \/ status' = [status EXCEPT ![r] = "ready"] /\ image' = [image EXCEPT ![r] = TRUE]
-       \/ status' = [status EXCEPT ![r] = "failed"] /\ UNCHANGED image
+       \/ \E ending \in {"failed", "skipped"} : status' = [status EXCEPT ![r] = ending] /\ UNCHANGED image
     /\ UNCHANGED <<current, previous, version, intent, gcSeen>>
 
 ReadPromote(a, r) ==
@@ -113,7 +113,7 @@ Spec == Init /\ [][Next]_vars
 
 -----------------------------------------------------------------------------
 TypeOK ==
-    /\ status \in [Revisions -> {"building", "ready", "failed"}]
+    /\ status \in [Revisions -> {"building", "ready", "failed", "skipped"}]
     /\ image \in [Revisions -> BOOLEAN]
     /\ current \in Revisions \cup {None}
     /\ Len(previous) <= Keep

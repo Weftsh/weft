@@ -83,6 +83,7 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
         commit: None,
         status,
         error: None,
+        skipped: None,
         warnings: Vec::new(),
         production,
         rolled_back: false,
@@ -200,6 +201,19 @@ fn says_why_a_deployment_failed_under_it() {
     let printed = text(&Done::Deployments(vec![failed]));
     assert!(
         printed.ends_with("failed    https://rev_3.test\n    Error: Cannot find module 'react'"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn says_what_skipped_a_deployment_under_it() {
+    let mut skipped = deployment("rev_4", "docs", DeploymentStatus::Skipped, false);
+    skipped.skipped = Some("vercel.json's git.deploymentEnabled turns off deploys of `docs`".into());
+    let printed = text(&Done::Deployments(vec![skipped]));
+    assert!(
+        printed.ends_with(
+            "skipped   https://rev_4.test\n    skipped: vercel.json's git.deploymentEnabled turns off deploys of `docs`"
+        ),
         "{printed}"
     );
 }
