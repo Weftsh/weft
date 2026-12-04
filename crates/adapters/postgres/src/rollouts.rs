@@ -1,0 +1,142 @@
+//! The agent rollout (decision 0069): one row with a revision, saved by compare-and-set in one transaction with
+//! the rows of the servers that took its release. The `UPDATE ... WHERE revision = $n` takes the row's lock, so
+//! a second save from the same read waits for the first, then finds the revision moved on and changes nothing.
+
+use std::collections::BTreeMap;
+
+use weft_domain::{Health, Rollout, ServerId, Stage, Taken};
+use weft_ports::{RolloutStore, RolloutStoreError};
+
+use crate::{PgStores, corrupt};
+
+fn unavailable(error: impl std::fmt::Display) -> RolloutStoreError {
+    RolloutStoreError::Unavailable(error.to_string())
+}
+
+fn bad(what: impl std::fmt::Display) -> RolloutStoreError {
+    unavailable(corrupt("agent_rollouts", what))
+}
+
+fn signed(n: u64) -> Result<i64, RolloutStoreError> {
+    i64::try_from(n).map_err(|_| unavailable("a time beyond what Postgres keeps"))
+}
+
+fn unsigned(n: i64) -> Result<u64, RolloutStoreError> {
+    u64::try_from(n).map_err(|_| bad(format!("time {n}")))
+}
+
+type HeadRow = (i64, String, String, bool, Option<String>, i64);
+type ServerRow = (String, String, i64, Option<String>, Option<String>);
+
+/// Each column of the servers that took the release, for one `UNNEST`.
+#[derive(Default)]
+struct Columns<'a> {
+    servers: Vec<&'a str>,
+    previous: Vec<&'a str>,
+    at: Vec<i64>,
+    health: Vec<Option<&'static str>>,
+    detail: Vec<Option<&'a str>>,
+}
+
+impl<'a> Columns<'a> {
+    fn of(taken: &'a BTreeMap<ServerId, Taken>) -> Result<Self, RolloutStoreError> {
+        let mut columns = Self::default();
+        for (server, t) in taken {
+            columns.servers.push(server.as_str());
+            columns.previous.push(&t.previous);
+            columns.at.push(signed(t.at)?);
+            columns.health.push(t.health.map(Health::as_str));
+            columns.detail.push(t.detail.as_deref());
+        }
+        Ok(columns)
+    }
+}
+
+impl RolloutStore for PgStores {
+    async fn current(&self) -> Result<Option<(Rollout, u64)>, RolloutStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let head: Option<HeadRow> = sqlx::query_as(
+            "SELECT revision, version, stage, halted, halted_because, started_at FROM agent_rollouts WHERE id = 1",
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let Some((revision, version, stage, halted, halted_because, started_at)) = head else {
+            return Ok(None);
+        };
+        let rows: Vec<ServerRow> = sqlx::query_as(
+            "SELECT server, previous, taken_at, health, detail FROM agent_rollout_servers ORDER BY server",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
+        let mut taken = BTreeMap::new();
+        for (server, previous, at, health, detail) in rows {
+            let health = match health {
+                None => None,
+                Some(h) => Some(Health::parse(&h).ok_or_else(|| bad(format!("health {h}")))?),
+            };
+            let server = ServerId::parse(&server).map_err(bad)?;
+            taken.insert(server, Taken { previous, at: unsigned(at)?, health, detail });
+        }
+        let stage = Stage::parse(&stage).ok_or_else(|| bad(format!("stage {stage}")))?;
+        let rollout =
+            Rollout::from_parts(version, stage, halted, halted_because, unsigned(started_at)?, taken);
+        Ok(Some((rollout, unsigned(revision)?)))
+    }
+
+    async fn save(&self, rollout: &Rollout, revision: Option<u64>) -> Result<Option<u64>, RolloutStoreError> {
+        let Columns { servers, previous, at, health, detail } = Columns::of(rollout.taken())?;
+        let started_at = signed(rollout.started_at)?;
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let saved: Option<i64> = match revision {
+            None => sqlx::query_scalar(
+                "INSERT INTO agent_rollouts (id, revision, version, stage, halted, halted_because, started_at) \
+                 VALUES (1, 1, $1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING RETURNING revision",
+            ),
+            Some(_) => sqlx::query_scalar(
+                "UPDATE agent_rollouts SET revision = revision + 1, version = $1, stage = $2, halted = $3, \
+                 halted_because = $4, started_at = $5 WHERE id = 1 AND revision = $6 RETURNING revision",
+            ),
+        }
+        .bind(&rollout.version)
+        .bind(rollout.stage.as_str())
+        .bind(rollout.halted)
+        .bind(rollout.halted_because.as_deref())
+        .bind(started_at)
+        .bind(revision.map(signed).transpose()?)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let Some(saved) = saved else {
+            // Another save came first: let go of anything locked before saying so.
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(None);
+        };
+        sqlx::query("DELETE FROM agent_rollout_servers WHERE NOT (server = ANY($1::text[]))")
+            .bind(&servers)
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        sqlx::query(
+            "INSERT INTO agent_rollout_servers (server, previous, taken_at, health, detail) \
+             SELECT * FROM UNNEST($1::text[], $2::text[], $3::bigint[], $4::text[], $5::text[]) \
+             ON CONFLICT (server) DO UPDATE SET previous = EXCLUDED.previous, taken_at = EXCLUDED.taken_at, \
+             health = EXCLUDED.health, detail = EXCLUDED.detail \
+             WHERE (agent_rollout_servers.previous, agent_rollout_servers.taken_at, agent_rollout_servers.health, \
+             agent_rollout_servers.detail) IS DISTINCT FROM \
+             (EXCLUDED.previous, EXCLUDED.taken_at, EXCLUDED.health, EXCLUDED.detail)",
+        )
+        .bind(&servers)
+        .bind(&previous)
+        .bind(&at)
+        .bind(&health)
+        .bind(&detail)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(Some(unsigned(saved)?))
+    }
+}

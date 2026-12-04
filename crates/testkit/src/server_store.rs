@@ -101,6 +101,21 @@ pub async fn lists_servers_by_id(store: &impl ServerStore) {
     assert_eq!(ids, ["srv_a", "srv_b", "srv_c"]);
 }
 
+pub async fn lists_every_teams_servers_that_called_in_lately(store: &impl ServerStore) {
+    let call = |id: &'static str, of: &'static str, version: &'static str, at: u64| async move {
+        let report = AgentReport::new(version, None);
+        store.seen(&server(id), &team(of), &report, Timestamp::from_millis(at)).await.unwrap();
+    };
+    call("srv_b", "team_b", "1.3.0", 9_000).await;
+    call("srv_a", "team_a", "1.4.0", 8_000).await;
+    call("srv_quiet", "team_a", "1.3.0", 1_000).await;
+    assert!(store.bury(&server("srv_gone"), &ours(), Timestamp::from_millis(9_000)).await.unwrap());
+    let fleet = store.fleet(Timestamp::from_millis(5_000)).await.unwrap();
+    let seen: Vec<(String, String)> =
+        fleet.iter().map(|r| (r.id.to_string(), r.agent_version.clone())).collect();
+    assert_eq!(seen, [("srv_a".into(), "1.4.0".into()), ("srv_b".into(), "1.3.0".into())]);
+}
+
 fn connection(id: &str, host: &str) -> ServerConnection {
     ServerConnection {
         id: server(id),
@@ -329,6 +344,7 @@ macro_rules! server_store_contract {
                 keeps_the_first_contact_and_updates_the_rest,
                 keeps_the_address_its_agent_said_last,
                 lists_servers_by_id,
+                lists_every_teams_servers_that_called_in_lately,
                 keeps_connections_until_asked_for,
                 forgets_a_connection_for_its_own_team_alone,
                 pins_the_host_key_a_server_first_presented,
@@ -351,6 +367,7 @@ macro_rules! server_store_contract {
                 keeps_the_first_contact_and_updates_the_rest,
                 keeps_the_address_its_agent_said_last,
                 lists_servers_by_id,
+                lists_every_teams_servers_that_called_in_lately,
                 keeps_connections_until_asked_for,
                 forgets_a_connection_for_its_own_team_alone,
                 pins_the_host_key_a_server_first_presented,

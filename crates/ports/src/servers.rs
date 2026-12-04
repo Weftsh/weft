@@ -21,7 +21,9 @@ pub enum ServerStoreError {
 ///   one of that team gets its version, memory, address and last contact updated (its first contact is kept). A known
 ///   server of another team is left as it is, and `seen` says `false`: an agent never takes over another
 ///   team's server.
-/// - `list` returns a team's servers, sorted by id.
+/// - `list` returns a team's servers, sorted by id. `fleet` returns every team's servers that called in at
+///   `since` or later and are not retired, sorted by id: what an agent rollout counts (decision 0069), and only the
+///   operator's.
 /// - `connect` keeps a server connected over SSH but not installed yet (decision 0016), as its team's;
 ///   `connections` lists a team's by id, and `connection` finds one of a team's; `disconnect` forgets one of a
 ///   team's, the key Weft made for it with it, and says whether there was one.
@@ -53,6 +55,11 @@ pub trait ServerStore: Send + Sync {
 
     fn list(&self, team: &TeamId)
     -> impl Future<Output = Result<Vec<ServerRecord>, ServerStoreError>> + Send;
+
+    fn fleet(
+        &self,
+        since: Timestamp,
+    ) -> impl Future<Output = Result<Vec<ServerRecord>, ServerStoreError>> + Send;
 
     fn connect(
         &self,

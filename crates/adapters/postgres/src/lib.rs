@@ -21,6 +21,7 @@ mod metrics;
 mod migrate;
 mod pool;
 mod projects;
+mod rollouts;
 mod servers;
 mod storage;
 mod uptime;

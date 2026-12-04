@@ -138,6 +138,9 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     async fn list(&self, team: &TeamId) -> Result<Vec<ServerRecord>, ServerStoreError> {
         self.0.list(team).await
     }
+    async fn fleet(&self, since: Timestamp) -> Result<Vec<ServerRecord>, ServerStoreError> {
+        self.0.fleet(since).await
+    }
     async fn connect(&self, c: ServerConnection) -> Result<(), ServerStoreError> {
         self.0.connect(c).await
     }

@@ -20,8 +20,38 @@ macro_rules! connection_columns {
     };
 }
 
+/// The columns a server is read from, in `ServerRow`'s order.
+macro_rules! server_columns {
+    () => {
+        "id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address"
+    };
+}
+
 /// A server as `list` reads it: id, team, agent version, first and last call, memory, standing, labels.
 type ServerRow = (String, String, String, i64, i64, Option<i64>, String, Option<String>, Option<String>);
+
+fn record(
+    (id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address): ServerRow,
+) -> Result<ServerRecord, ServerStoreError> {
+    let labels = match labels {
+        None => ServerLabel::every(),
+        Some(text) => ServerLabel::parse_set(&text)
+            .map_err(|e| unavailable(corrupt("servers", format!("labels: {e}"))))?,
+    };
+    let standing = Standing::parse(&standing)
+        .ok_or_else(|| unavailable(corrupt("servers", format!("standing {standing}"))))?;
+    Ok(ServerRecord {
+        id: ServerId::parse(&id).map_err(|e| unavailable(corrupt("servers", e)))?,
+        team: TeamId::parse(&team).map_err(|e| unavailable(corrupt("servers", e)))?,
+        agent_version,
+        first_seen: timestamp(first_seen),
+        last_seen: timestamp(last_seen),
+        memory_mb: memory_mb.and_then(|mb| u64::try_from(mb).ok()),
+        address: address.and_then(|a| a.parse().ok()),
+        standing,
+        labels,
+    })
+}
 
 type ConnectionRow = (String, String, String, String, i32, String, Vec<u8>, Option<String>, i64);
 
@@ -70,36 +100,30 @@ impl ServerStore for PgStores {
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<ServerRecord>, ServerStoreError> {
-        let rows: Vec<ServerRow> = sqlx::query_as(
-            "SELECT id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address \
-             FROM servers WHERE team = $1 ORDER BY id",
-        )
+        let rows: Vec<ServerRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            server_columns!(),
+            " FROM servers WHERE team = $1 ORDER BY id"
+        ))
         .bind(team.as_str())
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter()
-            .map(|(id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address)| {
-                let labels = match labels {
-                    None => ServerLabel::every(),
-                    Some(text) => ServerLabel::parse_set(&text)
-                        .map_err(|e| unavailable(corrupt("servers", format!("labels: {e}"))))?,
-                };
-                let standing = Standing::parse(&standing)
-                    .ok_or_else(|| unavailable(corrupt("servers", format!("standing {standing}"))))?;
-                Ok(ServerRecord {
-                    id: ServerId::parse(&id).map_err(|e| unavailable(corrupt("servers", e)))?,
-                    team: TeamId::parse(&team).map_err(|e| unavailable(corrupt("servers", e)))?,
-                    agent_version,
-                    first_seen: timestamp(first_seen),
-                    last_seen: timestamp(last_seen),
-                    memory_mb: memory_mb.and_then(|mb| u64::try_from(mb).ok()),
-                    address: address.and_then(|a| a.parse().ok()),
-                    standing,
-                    labels,
-                })
-            })
-            .collect()
+        rows.into_iter().map(record).collect()
+    }
+
+    async fn fleet(&self, since: Timestamp) -> Result<Vec<ServerRecord>, ServerStoreError> {
+        let rows: Vec<ServerRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            server_columns!(),
+            " FROM servers WHERE last_seen >= $1 AND standing <> $2 ORDER BY id"
+        ))
+        .bind(millis(since))
+        .bind(Standing::Retired.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter().map(record).collect()
     }
 
     async fn retired(&self, server: &ServerId) -> Result<bool, ServerStoreError> {

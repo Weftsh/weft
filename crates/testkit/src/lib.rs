@@ -33,6 +33,7 @@ pub mod object_store;
 pub mod project_store;
 pub mod pull_requests;
 pub mod remote_shell;
+pub mod rollout_store;
 mod run;
 pub mod runtime;
 pub mod sealer;

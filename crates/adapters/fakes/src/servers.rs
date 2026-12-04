@@ -55,6 +55,14 @@ impl ServerStore for MemoryServers {
         Ok(lock(&self.0).values().filter(|s| &s.team == team).cloned().collect())
     }
 
+    async fn fleet(&self, since: Timestamp) -> Result<Vec<ServerRecord>, ServerStoreError> {
+        Ok(lock(&self.0)
+            .values()
+            .filter(|s| s.last_seen >= since && s.standing != Standing::Retired)
+            .cloned()
+            .collect())
+    }
+
     async fn retired(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
         Ok(lock(&self.0).get(server).is_some_and(|s| s.standing == Standing::Retired))
     }

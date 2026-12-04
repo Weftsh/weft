@@ -144,3 +144,15 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn stages_and_health_are_stored_by_name_and_read_back() {
+    for stage in [Stage::Canary, Stage::Early, Stage::All] {
+        assert_eq!(Stage::parse(stage.as_str()), Some(stage));
+    }
+    for health in [Health::Healthy, Health::Unhealthy] {
+        assert_eq!(Health::parse(health.as_str()), Some(health));
+    }
+    assert_eq!(Stage::parse("half"), None);
+    assert_eq!(Health::parse("fine"), None);
+}

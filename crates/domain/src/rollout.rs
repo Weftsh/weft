@@ -58,6 +58,19 @@ pub enum Health {
     Unhealthy,
 }
 
+impl Health {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Healthy => "healthy",
+            Self::Unhealthy => "unhealthy",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        [Self::Healthy, Self::Unhealthy].into_iter().find(|health| health.as_str() == s)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RolloutError {
     #[error("the rollout is halted")]

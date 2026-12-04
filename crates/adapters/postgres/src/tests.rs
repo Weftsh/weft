@@ -53,6 +53,7 @@ weft_testkit::activity_store_contract!(async fresh(), run);
 weft_testkit::idempotency_store_contract!(async fresh(), run);
 weft_testkit::installation_store_contract!(async fresh(), run);
 weft_testkit::storage_store_contract!(async fresh(), run);
+weft_testkit::rollout_store_contract!(async fresh(), run);
 weft_testkit::change_feed_contract!(async two_feeds(), run);
 
 /// Two control planes' change feeds on one fresh database.
