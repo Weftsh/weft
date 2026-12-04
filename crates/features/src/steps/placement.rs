@@ -14,7 +14,7 @@ async fn a_server_of_a_size(world: &mut Weft, memory_mb: u64) {
 }
 
 /// One call to the control plane's agent API, as `server`'s agent makes it.
-async fn agent_call(
+pub(super) async fn agent_call(
     world: &Weft,
     method: &'static str,
     path: String,

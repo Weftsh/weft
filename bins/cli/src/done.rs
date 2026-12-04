@@ -87,6 +87,8 @@ pub(crate) enum Done {
     Storage(crate::storage::Said, weft_contracts::StorageStatus),
     /// The policy a bucket's key needs (`storage policy`).
     StoragePolicy(weft_contracts::StoragePolicy),
+    /// The agent rollout after `agents rollout` or `agents halt`, and when it was asked, in seconds.
+    Rollout(weft_contracts::RolloutView, u64),
 }
 
 /// Which of a project's settings a `projects update` asked to change.

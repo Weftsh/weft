@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use weft_adapter_crypto::{Ed25519Signer, Ed25519SshKeys, HmacSha256, RandomTokens};
 use weft_adapter_ssh::SshShell;
 use weft_application::{
-    Accounts, Autoscaling, BuildPolicy, Builds, Bypass, Clouds, Connect, Deployments, DomainRecords,
-    Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, Projects, Removal, Servers,
+    Accounts, AgentUpdates, Autoscaling, BuildPolicy, Builds, Bypass, Clouds, Connect, Deployments,
+    DomainRecords, Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, Projects, Removal, Servers,
 };
 use weft_contracts::Domains;
 use weft_domain::{CloudKind, TeamId};
@@ -44,6 +44,8 @@ pub struct AppState<S: Stores> {
     pub uptime: Arc<S::Uptime>,
     /// Each project's background jobs (decision 0057).
     pub background_jobs: Arc<S::BackgroundJobs>,
+    /// The agent rollout (decision 0069).
+    pub rollouts: Arc<S::Rollouts>,
     pub buckets: crate::buckets::Opener,
     /// The providers servers are created with, one per kind.
     pub providers: Vec<(CloudKind, Cloud)>,
@@ -125,6 +127,7 @@ impl<S: Stores> AppState<S> {
             metrics,
             uptime,
             background_jobs,
+            rollouts,
         ) = stores;
         Self {
             projects: Arc::new(projects),
@@ -143,6 +146,7 @@ impl<S: Stores> AppState<S> {
             metrics: Arc::new(metrics),
             uptime: Arc::new(uptime),
             background_jobs: Arc::new(background_jobs),
+            rollouts: Arc::new(rollouts),
             buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
             providers: crate::cloud::providers(&config.cloud_apis),
             tokens: Arc::new(RandomTokens),
@@ -263,6 +267,16 @@ impl<S: Stores> AppState<S> {
         Servers { store: &self.servers, clock: &*self.clock }
     }
 
+    /// Each server's agent moved to `WEFT_RELEASE_VERSION` in stages (decision 0069).
+    pub fn agent_updates(&self) -> AgentUpdates<'_, S::Rollouts, S::Servers, dyn Clock> {
+        AgentUpdates {
+            rollouts: &self.rollouts,
+            servers: &self.servers,
+            clock: &*self.clock,
+            release: &self.release_version,
+        }
+    }
+
     /// `team`'s pool (decision 0041).
     pub fn autoscaling<'a>(&'a self, team: &'a TeamId) -> AutoscalingOf<'a, S> {
         Autoscaling {
@@ -310,6 +324,7 @@ impl<S: Stores> Clone for AppState<S> {
             metrics: Arc::clone(&self.metrics),
             uptime: Arc::clone(&self.uptime),
             background_jobs: Arc::clone(&self.background_jobs),
+            rollouts: Arc::clone(&self.rollouts),
             buckets: self.buckets.clone(),
             providers: self.providers.clone(),
             tokens: Arc::clone(&self.tokens),

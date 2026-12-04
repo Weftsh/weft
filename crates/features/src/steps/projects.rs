@@ -29,7 +29,10 @@ async fn the_control_plane_is_open_to_sign_up(world: &mut Weft) {
 pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_sign_up: bool) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let config = config(address, open_sign_up);
+    let mut config = config(address, open_sign_up);
+    if let Some(release) = &world.release {
+        config.release_version.clone_from(release);
+    }
     let stores = (
         MemoryProjects::default(),
         MemoryDeployments::default(),
@@ -47,6 +50,7 @@ pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
         weft_adapter_fakes::MemoryMetrics::default(),
         weft_adapter_fakes::MemoryUptime::default(),
         weft_adapter_fakes::MemoryBackgroundJobs::default(),
+        weft_adapter_fakes::MemoryRollouts::default(),
     );
     let clock = std::sync::Arc::new(ManualClock::at(1_000));
     world.clock = Some(std::sync::Arc::clone(&clock));

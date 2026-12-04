@@ -185,6 +185,9 @@ pub struct Claimed {
     /// A held claim answered early because the agent's routing table has moved: read it again, and claim again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub changed: bool,
+    /// Move the agent to a release, or back from one (decision 0069): given with no job, so the agent is idle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update: Option<crate::agents::Update>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

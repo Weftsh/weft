@@ -120,6 +120,10 @@ pub(crate) struct Weft {
     pub(crate) traffic: Option<Traffic>,
     /// Weft's GitHub App in memory, and what its scenario keeps.
     pub(crate) github_app: Option<crate::steps::github_app::AppScenario>,
+    /// The release the control plane names, when a scenario gives one (`WEFT_RELEASE_VERSION`).
+    pub(crate) release: Option<String>,
+    /// Servers played through the agent API as the rollout moves them, and what it told them.
+    pub(crate) fleet: Option<crate::steps::agent_updates::Fleet>,
 }
 
 /// Requests that keep arriving: the flag that stops them, and what they were answered.

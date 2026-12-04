@@ -47,6 +47,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "servers.remove": (p) => `removed ${p.id}`,
   "tokens.create": () => "made a token",
   "tokens.revoke": (p) => `revoked ${p.id}`,
+  "agents.halt": () => "halted the agent rollout",
 };
 
 /** The names a path gives its route's placeholders: `…/projects/{name}` and `…/projects/site` give `name: site`. */

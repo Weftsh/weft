@@ -67,6 +67,22 @@ A link that opens a branch's preview for someone without GitHub, until it runs o
 | `branch` | optional | The branch whose preview it opens [default: the project's production branch] |
 | `days` | optional | How many days it lasts, up to 30 [default: 7] |
 
+## `weft agents rollout`
+
+Show the agent release servers are moving to: its stage, each server that took it and how it went, and the servers that must be installed again to move.
+
+- HTTP: `GET /v1/agents/rollout`
+- MCP tool: `agent_rollout`
+- Token: the operator's own, the control plane's `WEFT_TOKEN`; never a person's or an agent's
+
+## `weft agents halt`
+
+The kill switch: no server takes the agent release from now on, and those that did go back to the version they ran before.
+
+- HTTP: `POST /v1/agents/rollout/halt`
+- MCP tool: `halt_agent_rollout`
+- Token: the operator's own, the control plane's `WEFT_TOKEN`; never a person's or an agent's
+
 ## `weft blobs put`
 
 A URL to PUT a file to, in the team's own bucket, for 15 minutes: the file goes straight there, never through Weft, and replaces any file at that path.

@@ -1,0 +1,63 @@
+//! The agent rollout on the wire (decision 0069): what a claim is told beside its job, and the operator's view.
+
+use serde::{Deserialize, Serialize};
+
+/// What a server is told to do with its agent, in the answer to a claim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum Update {
+    /// Take this release: fetch it from `releases`, check it against Weft's key, and move to it.
+    Take { version: String, releases: String },
+    /// Go back to the version it ran before.
+    GoBack,
+}
+
+/// `agents.rollout` and `agents.halt`: the release the control plane names, and its rollout once one started.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RolloutView {
+    /// The release servers are moved to (`WEFT_RELEASE_VERSION`).
+    pub release: String,
+    /// `canary`, `early` or `all`; none before any server has been moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
+    #[serde(default)]
+    pub halted: bool,
+    /// Why it halted: the kill switch, or what the first unhealthy server said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub halted_because: Option<String>,
+    /// When it started, in seconds since the epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<u64>,
+    /// Why the stage does not move on yet, if it does not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<String>,
+    /// How many servers the rollout moves, those that took it included.
+    pub moving: usize,
+    /// Each server that took the release.
+    #[serde(default)]
+    pub took: Vec<TookView>,
+    /// Servers on another version whose agents cannot take a release themselves: installed again, they move.
+    #[serde(default)]
+    pub cannot_update: Vec<StuckView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TookView {
+    pub server: String,
+    /// The version it ran before, and goes back to.
+    pub previous: String,
+    /// When it took it, in seconds since the epoch.
+    pub at: u64,
+    /// `healthy` or `unhealthy`; none until it calls in on the release or is counted as unhealthy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StuckView {
+    pub server: String,
+    pub team: String,
+    pub version: String,
+}

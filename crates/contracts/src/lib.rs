@@ -6,10 +6,12 @@ pub mod access;
 pub mod activity;
 pub mod agent;
 pub mod agent_jobs;
+pub mod agents;
 pub mod blobs;
 pub mod bypass;
 pub mod catalog;
 mod catalog_access;
+mod catalog_agents;
 mod catalog_blobs;
 mod catalog_clouds;
 mod catalog_firewall;
@@ -53,6 +55,7 @@ pub use agent::{
     RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, Upstreams, WEBHOOK_ROUTES, WentBack, Work,
 };
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
+pub use agents::{RolloutView, StuckView, TookView, Update};
 pub use blobs::{
     BlobList, BlobListQuery, BlobPathQuery, BlobRemoved, BlobUrlQuery, BlobView, SignedBlob, UploadBlob,
 };

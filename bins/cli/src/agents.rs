@@ -1,0 +1,94 @@
+//! `weft agents` (decision 0069): where the rollout of the control plane's release to every server's agent
+//! stands, and its kill switch. The operator's alone: the control plane refuses any other token.
+
+use weft_contracts::{ApiError, RolloutView, TookView};
+
+use crate::Done;
+use crate::args::AgentsCommand;
+use crate::client::Client;
+
+pub(crate) fn execute(client: &Client, command: AgentsCommand) -> Result<Done, ApiError> {
+    match command {
+        AgentsCommand::Rollout => client.get("/v1/agents/rollout").map(|view| Done::Rollout(view, now())),
+        AgentsCommand::Halt => client
+            .post("/v1/agents/rollout/halt", &serde_json::json!({}))
+            .map(|view| Done::Rollout(view, now())),
+    }
+}
+
+fn now() -> u64 {
+    crate::now_millis() / 1000
+}
+
+/// The rollout in words: its stage or why it halted, what holds it, each server that took the release, and the
+/// servers to install again. `now` is in seconds since the epoch.
+pub(crate) fn text(view: &RolloutView, now: u64) -> String {
+    let mut lines = vec![headline(view)];
+    if let Some(waiting) = view.waiting.as_deref().filter(|_| !view.halted) {
+        lines.push(format!("Waiting: {waiting}."));
+    }
+    if !view.took.is_empty() {
+        lines.push(String::new());
+        let rows: Vec<Vec<String>> = view.took.iter().map(|t| took(t, &view.release, now)).collect();
+        lines.push(crate::tables::columns(&["SERVER", "FROM", "TOOK IT", "HEALTH"], &rows));
+    }
+    if !view.cannot_update.is_empty() {
+        lines.push(String::new());
+        lines.push(format!(
+            "{} server(s) cannot update themselves: install Weft on them again to move them to {}.",
+            view.cannot_update.len(),
+            view.release
+        ));
+        let rows: Vec<Vec<String>> = view
+            .cannot_update
+            .iter()
+            .map(|s| vec![s.server.clone(), s.team.clone(), s.version.clone()])
+            .collect();
+        lines.push(crate::tables::columns(&["SERVER", "TEAM", "AGENT"], &rows));
+    }
+    lines.join("\n")
+}
+
+fn headline(view: &RolloutView) -> String {
+    let release = &view.release;
+    if view.halted {
+        let why = view.halted_because.as_deref().unwrap_or("halted");
+        return format!(
+            "{release} is halted ({why}). No server takes it from now on, and those that did go back to the \
+             version they ran before."
+        );
+    }
+    let Some(stage) = view.stage.as_deref() else {
+        return match view.moving {
+            0 => format!("Every server that calls in runs {release}, or cannot update itself."),
+            n => format!(
+                "No server has moved to {release} yet: {n} will, the canary first, as they claim work."
+            ),
+        };
+    };
+    let healthy = view.took.iter().filter(|t| t.health.as_deref() == Some("healthy")).count();
+    let reach = match stage {
+        "canary" => "the canary (1% of servers, at least one)",
+        "early" => "the early stage (10% of servers, at least one)",
+        _ => "every server",
+    };
+    format!("{release} reaches {reach}: {healthy} of {} server(s) run it.", view.moving)
+}
+
+fn took(t: &TookView, release: &str, now: u64) -> Vec<String> {
+    let health = match (t.health.as_deref(), t.detail.as_deref()) {
+        (Some(h), Some(detail)) => format!("{h}: {detail}"),
+        (Some(h), None) => h.to_owned(),
+        (None, _) => format!("not on {release} yet"),
+    };
+    vec![t.server.clone(), t.previous.clone(), ago(now.saturating_sub(t.at)), health]
+}
+
+fn ago(seconds: u64) -> String {
+    match seconds {
+        0..=59 => format!("{seconds}s ago"),
+        60..=3599 => format!("{}m ago", seconds / 60),
+        3600..=86_399 => format!("{}h ago", seconds / 3600),
+        _ => format!("{}d ago", seconds / 86_400),
+    }
+}

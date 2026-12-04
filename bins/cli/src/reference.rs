@@ -68,6 +68,9 @@ const fn needs(guard: Guard) -> &'static str {
     match guard {
         Guard::Anyone => "any",
         Guard::Team => "a person's or the operator's; never an agent token",
+        Guard::Operator => {
+            "the operator's own, the control plane's `WEFT_TOKEN`; never a person's or an agent's"
+        }
         Guard::Read => "any that reaches the project, an agent token for its previews included",
         Guard::Production => "one that reaches the project's production",
         Guard::Branch => "one that reaches the project; production's for the production branch",

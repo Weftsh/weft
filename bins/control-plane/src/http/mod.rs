@@ -5,6 +5,7 @@
 mod access;
 mod agent;
 mod agent_caller;
+mod agent_updates;
 mod auth;
 mod blobs;
 mod bypass;
@@ -54,6 +55,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/access/production", put(access::protect_production::<S>))
         .route("/v1/projects/{name}/share", post(access::share::<S>))
         .merge(firewall::routes::<S>().merge(jobs::routes::<S>()).merge(blobs::routes::<S>()))
+        .merge(agent_updates::routes::<S>())
         .route("/v1/projects/{name}/deployments", post(deployments::start::<S>).get(deployments::list::<S>))
         .route("/v1/projects/{name}/deployments/{id}/promote", post(deployments::promote::<S>))
         .route("/v1/projects/{name}/deployments/{id}/logs", get(logs::build::<S>))
@@ -113,24 +115,27 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(), agent_caller::require_agent::<S>));
     // GitHub's deliveries carry no token: their signature is their credential, checked in the handler.
     let webhooks = Router::new().route("/v1/webhooks/github", post(github::deliver::<S>));
-    // Pages for a browser: their credential is the session cookie they set.
-    let pages = Router::new()
+    Router::new()
+        .route("/healthz", get(|| async { "ok" }))
+        .merge(api)
+        .merge(agents)
+        .merge(webhooks)
+        .merge(pages::<S>())
+        // Everything else is the dashboard's (decision 0042), or the API's "no such operation".
+        .fallback(dashboard::serve::<S>)
+        .with_state(state)
+}
+
+/// Pages for a browser: their credential is the session cookie they set.
+fn pages<S: Stores>() -> Router<AppState<S>> {
+    Router::new()
         .route("/v1/auth/github", get(sign_in::start::<S>))
         .route("/v1/auth/github/callback", get(sign_in::callback::<S>))
         .route(github_app::INSTALLED, get(github_app::installed::<S>))
         .route(sign_in::SIGNED_IN, get(sign_in::signed_in::<S>))
         .route("/v1/auth/sign-out", post(sign_in::sign_out::<S>))
         .route("/v1/auth/cli", get(cli_login::confirm::<S>).post(cli_login::grant::<S>))
-        .route(weft_contracts::SIGN_IN_PATH, get(preview_sign_in::sign_in::<S>));
-    Router::new()
-        .route("/healthz", get(|| async { "ok" }))
-        .merge(api)
-        .merge(agents)
-        .merge(webhooks)
-        .merge(pages)
-        // Everything else is the dashboard's (decision 0042), or the API's "no such operation".
-        .fallback(dashboard::serve::<S>)
-        .with_state(state)
+        .route(weft_contracts::SIGN_IN_PATH, get(preview_sign_in::sign_in::<S>))
 }
 
 /// Compares in time that depends only on the length, so a token cannot be guessed byte by byte.
@@ -178,6 +183,8 @@ mod jobs_tests;
 #[path = "production_branch_tests.rs"]
 mod production_branch_tests;
 
+#[cfg(test)]
+mod agent_updates_tests;
 #[cfg(test)]
 mod build_log_tests;
 #[cfg(test)]

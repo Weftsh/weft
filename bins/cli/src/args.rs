@@ -8,7 +8,7 @@ pub use crate::args_deployments::DeploymentsCommand;
 pub use crate::args_firewall::FirewallCommand;
 pub use crate::args_jobs::JobsCommand;
 pub use crate::args_project::{BypassCommand, DomainsCommand, EnvCommand};
-pub use crate::args_servers::{CloudsCommand, ServersCommand, StorageCommand};
+pub use crate::args_servers::{AgentsCommand, CloudsCommand, ServersCommand, StorageCommand};
 pub use crate::tokens::TokensCommand;
 
 #[derive(Debug, Parser)]
@@ -122,6 +122,9 @@ pub enum Command {
     /// List the servers whose agents have connected
     #[command(subcommand)]
     Servers(ServersCommand),
+    /// The operator's: move every server's agent to the control plane's release in stages, or halt it
+    #[command(subcommand)]
+    Agents(AgentsCommand),
     /// Serve every operation as an MCP tool over stdin and stdout, for coding agents
     Mcp,
     /// Link this folder to a project, so commands here may leave it out; unnamed, the one of its GitHub remote

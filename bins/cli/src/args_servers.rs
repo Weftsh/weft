@@ -2,6 +2,15 @@
 
 use clap::Subcommand;
 
+/// `weft agents`: the operator's alone.
+#[derive(Debug, Clone, Copy, Subcommand)]
+pub enum AgentsCommand {
+    /// Where the rollout of the control plane's release to every server's agent stands, stage by stage
+    Rollout,
+    /// The kill switch: no server takes the release from now on, and those that took it go back
+    Halt,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum ServersCommand {
     /// List the servers whose agents have connected, and whether each is online

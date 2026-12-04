@@ -2,6 +2,7 @@
 //! streams), so tests drive it exactly as a shell would.
 
 mod access;
+mod agents;
 mod args;
 mod args_blobs;
 mod args_deployments;
@@ -218,14 +219,9 @@ fn execute(
         Command::Activity => client.get("/v1/activity").map(Done::Activity),
         Command::Github(GithubCommand::Repos) => client.get("/v1/github/repositories").map(Done::GitHubRepos),
         Command::Servers(command) => execute_servers(&client, command),
+        Command::Agents(command) => agents::execute(&client, command),
         Command::Share { project, branch, days } => access::share(&client, &project, branch, days),
-        Command::Members(MembersCommand::Add { login }) => {
-            client.post("/v1/members", &AddMember { login }).map(Done::MemberAdded)
-        }
-        Command::Members(MembersCommand::List) => client.get("/v1/members").map(Done::Members),
-        Command::Members(MembersCommand::Remove { login }) => {
-            client.delete(&format!("/v1/members/{}", segment(&login))).map(Done::MemberRemoved)
-        }
+        Command::Members(command) => execute_members(&client, command),
         Command::Login { .. } | Command::Logout => {
             Err(ApiError::new(ErrorCode::Internal, "`weft login` and `weft logout` are handled by run"))
         }
@@ -325,6 +321,18 @@ fn follow_logs(
 }
 
 /// `weft servers`: the servers apps run on.
+fn execute_members(client: &Client, command: MembersCommand) -> Result<Done, ApiError> {
+    match command {
+        MembersCommand::Add { login } => {
+            client.post("/v1/members", &AddMember { login }).map(Done::MemberAdded)
+        }
+        MembersCommand::List => client.get("/v1/members").map(Done::Members),
+        MembersCommand::Remove { login } => {
+            client.delete(&format!("/v1/members/{}", segment(&login))).map(Done::MemberRemoved)
+        }
+    }
+}
+
 fn execute_servers(client: &Client, command: ServersCommand) -> Result<Done, ApiError> {
     match command {
         ServersCommand::List => client.get("/v1/servers").map(|s| Done::Servers(s, now_millis())),

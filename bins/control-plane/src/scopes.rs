@@ -2,7 +2,8 @@
 //! front of every API route. What a request needs comes
 //! from its operation's `Guard` in the contract, read with the request's own project, branch or environments;
 //! whether the token reaches that is the domain's rule (`weft_domain::allows`). People's and the operator's
-//! tokens pass straight through.
+//! tokens pass straight through, but for the control plane's own operations (`Guard::Operator`), which only the
+//! operator's token reaches.
 
 use axum::body::{Body, Bytes};
 use axum::extract::{FromRequestParts, MatchedPath, RawPathParams, Request, State};
@@ -15,6 +16,10 @@ use weft_domain::{AppAsks, Caller, EnvTarget, Needs, Reach, TokenScope, allows};
 use crate::http::{Failure, Team};
 use crate::state::{AppState, Stores};
 
+/// Why anyone but the operator is refused the control plane's own operations.
+pub(crate) const ONLY_THE_OPERATOR: &str = "only the control plane's operator, with its own token, may do this: \
+     it spans every team's servers";
+
 /// The most of a body read to see what it asks for: far more than any request to the API needs.
 const LONGEST_BODY: usize = 1 << 20;
 
@@ -23,17 +28,21 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
     request: Request,
     next: Next,
 ) -> Response {
-    let held = match request.extensions().get::<Caller>() {
-        Some(Caller::Agent { scope, .. }) => Held::Agent(scope.clone()),
-        Some(Caller::App(key)) => Held::App(key.clone()),
-        _ => return next.run(request).await,
-    };
-    let team = request.extensions().get::<Team>().map(|team| team.0.clone());
     let guard = request
         .extensions()
         .get::<MatchedPath>()
         .and_then(|path| operation_at(request.method().as_str(), path.as_str()))
         .map(|op| op.guard);
+    let caller = request.extensions().get::<Caller>();
+    if guard == Some(Guard::Operator) && !matches!(caller, Some(Caller::Operator)) {
+        return Failure::new(ErrorCode::Forbidden, ONLY_THE_OPERATOR).into_response();
+    }
+    let held = match caller {
+        Some(Caller::Agent { scope, .. }) => Held::Agent(scope.clone()),
+        Some(Caller::App(key)) => Held::App(key.clone()),
+        _ => return next.run(request).await,
+    };
+    let team = request.extensions().get::<Team>().map(|team| team.0.clone());
     let (mut parts, body) = request.into_parts();
     let params = match RawPathParams::from_request_parts(&mut parts, &()).await {
         Ok(params) => params,
@@ -98,7 +107,7 @@ struct Asked<'a> {
 fn needs(guard: Guard, project: Option<String>, asked: Asked<'_>, body: &Bytes) -> Needs {
     let reach = match guard {
         Guard::Anyone => return Needs::Nothing,
-        Guard::Team => return Needs::Team,
+        Guard::Team | Guard::Operator => return Needs::Team,
         Guard::Read => Reach::Previews,
         Guard::Production | Guard::Jobs | Guard::Blobs => Reach::Production,
         Guard::Branch => {

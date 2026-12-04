@@ -25,6 +25,8 @@ export interface Inputs {
   "access.deny": { name: string; who: string };
   "access.protect_production": { name: string; protect: string };
   "share.create": { name: string; branch?: string; days?: string };
+  "agents.rollout": Record<string, never>;
+  "agents.halt": Record<string, never>;
   "blobs.upload": { name: string; path: string };
   "blobs.url": { name: string; path: string; expires?: string };
   "blobs.list": { name: string; prefix?: string };
@@ -95,6 +97,8 @@ export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, .
   "access.deny": ["POST", "/v1/projects/{name}/access/deny", "name", "who"],
   "access.protect_production": ["PUT", "/v1/projects/{name}/access/production", "name", "protect"],
   "share.create": ["POST", "/v1/projects/{name}/share", "name", "branch?", "days?"],
+  "agents.rollout": ["GET", "/v1/agents/rollout"],
+  "agents.halt": ["POST", "/v1/agents/rollout/halt"],
   "blobs.upload": ["POST", "/v1/projects/{name}/blobs", "name", "path"],
   "blobs.url": ["GET", "/v1/projects/{name}/blobs/url", "name", "path", "expires?"],
   "blobs.list": ["GET", "/v1/projects/{name}/blobs", "name", "prefix?"],
@@ -162,6 +166,8 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "access.deny": { id: "access.deny", method: "POST", path: "/v1/projects/{name}/access/deny", summary: "Stop letting someone into a project's previews; whoever is signed in is checked on their next request", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "who", summary: "team-members, org:<org>, team:<org>/<team>, user:<login> (as GitHub names them) or share-links", required: true, flag: false }] },
   "access.protect_production": { id: "access.protect_production", method: "PUT", path: "/v1/projects/{name}/access/production", summary: "Ask for sign-in on production too (on), or leave production public (off)", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "protect", summary: "on or off", required: true, flag: false }] },
   "share.create": { id: "share.create", method: "POST", path: "/v1/projects/{name}/share", summary: "A link that opens a branch's preview for someone without GitHub, until it runs out", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "branch", summary: "The branch whose preview it opens [default: the project's production branch]", required: false, flag: false }, { name: "days", summary: "How many days it lasts, up to 30 [default: 7]", required: false, flag: false }] },
+  "agents.rollout": { id: "agents.rollout", method: "GET", path: "/v1/agents/rollout", summary: "Show the agent release servers are moving to: its stage, each server that took it and how it went, and the servers that must be installed again to move", inputs: [] },
+  "agents.halt": { id: "agents.halt", method: "POST", path: "/v1/agents/rollout/halt", summary: "The kill switch: no server takes the agent release from now on, and those that did go back to the version they ran before", inputs: [] },
   "blobs.upload": { id: "blobs.upload", method: "POST", path: "/v1/projects/{name}/blobs", summary: "A URL to PUT a file to, in the team's own bucket, for 15 minutes: the file goes straight there, never through Weft, and replaces any file at that path", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "path", summary: "Where the file is within the project: letters, digits, `.`, `_`, `-` and `=`, in parts separated by `/`, such as avatars/ada.png", required: true, flag: false }] },
   "blobs.url": { id: "blobs.url", method: "GET", path: "/v1/projects/{name}/blobs/url", summary: "A URL anyone holding it can GET a file from, straight from the team's own bucket, until it expires", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "path", summary: "Where the file is within the project: letters, digits, `.`, `_`, `-` and `=`, in parts separated by `/`, such as avatars/ada.png", required: true, flag: false }, { name: "expires", summary: "Seconds the URL lasts, 1 to 604800 (7 days) [default: 3600]", required: false, flag: false }] },
   "blobs.list": { id: "blobs.list", method: "GET", path: "/v1/projects/{name}/blobs", summary: "A project's files, by path, with their sizes and when each was written: the first thousand", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "prefix", summary: "List only the paths that start with this, such as avatars/ [default: every path]", required: false, flag: false }] },

@@ -27,10 +27,14 @@ pub(super) async fn claim<S: Stores>(
     let server = agent.as_server(&hello.server)?;
     let mut changes = state.changes.subscribe(&agent.team);
     heartbeat(&state, &agent.team, &server, &hello).await?;
+    // Moving the agent comes before any work: it is told with no job, so it is idle when it acts (decision 0069).
+    if let Some(update) = super::agent_updates::update_for(&state, &server, &hello).await {
+        return Ok(Json(Claimed { job: None, changed: false, update: Some(update) }));
+    }
     rebuild_missing(&state, &agent.team, &server, &hello).await?;
     let hold = hello.wait_seconds.map(|seconds| Duration::from_secs(seconds.min(MAX_HOLD_SECONDS)));
     let until = tokio::time::Instant::now() + hold.unwrap_or_default();
-    let answer = |job, changed| Ok(Json(Claimed { job, changed }));
+    let answer = |job, changed| Ok(Json(Claimed { job, changed, update: None }));
     loop {
         if let Some(job) = claim_one(&state, &agent.team, &server).await? {
             return answer(Some(job), false);

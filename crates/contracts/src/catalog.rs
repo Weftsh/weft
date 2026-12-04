@@ -3,8 +3,9 @@
 
 use crate::operations::{Guard, Input, Method, Operation};
 use crate::{
-    catalog_access, catalog_blobs, catalog_clouds, catalog_firewall, catalog_github, catalog_jobs,
-    catalog_logs, catalog_members, catalog_projects, catalog_servers, catalog_storage, catalog_tokens,
+    catalog_access, catalog_agents, catalog_blobs, catalog_clouds, catalog_firewall, catalog_github,
+    catalog_jobs, catalog_logs, catalog_members, catalog_projects, catalog_servers, catalog_storage,
+    catalog_tokens,
 };
 
 const ENV_KEY: Input = Input {
@@ -30,6 +31,8 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_access::DENY,
     catalog_access::PROTECT_PRODUCTION,
     catalog_access::SHARE,
+    catalog_agents::ROLLOUT,
+    catalog_agents::HALT,
     catalog_blobs::UPLOAD,
     catalog_blobs::URL,
     catalog_blobs::LIST,

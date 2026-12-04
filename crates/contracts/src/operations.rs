@@ -85,6 +85,9 @@ pub enum Guard {
     /// A project's blobs: production's files, so production's, and an app's own production key may ask too, for its
     /// own project (decision 0058).
     Blobs,
+    /// The control plane's own: the operator's token alone, as it spans every team (the agent rollout, decision
+    /// 0069).
+    Operator,
 }
 
 impl Operation {
