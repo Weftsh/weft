@@ -1,8 +1,10 @@
-//! The script that installs Weft on a connected server (decision 0016), as text, so what it does is tested
-//! and the same for every server. It runs as root, on Ubuntu or Debian, and it is fed on standard input:
+//! The script that installs Weft on a connected server (decisions 0016 and 0060), as text, so what it does is
+//! tested and the same for every server. It runs as root, on Ubuntu or Debian, and it is fed on standard input:
 //! the agent's token is inside it, never on a command line where `ps` would show it. Its body is one function,
 //! called with standard input closed, so bash has read all of it before any of it runs, and nothing it runs
-//! (apt, dpkg) can swallow the rest of it.
+//! (apt, dpkg) can swallow the rest of it. It checks the release against its `SHA256SUMS`, gives the router 80
+//! and 443 or the next free ports when another program holds them (kept for every later install), and restarts
+//! both services, so a reinstall puts a new release to work at once.
 
 use weft_domain::ServerId;
 
@@ -13,7 +15,8 @@ pub struct InstallSettings<'a> {
     /// Where the agent calls: the control plane's public address.
     pub control_plane: &'a str,
     pub agent_token: &'a str,
-    /// Where releases are downloaded from: `<releases>/v<version>/weft-<version>-<target>.tar.gz`.
+    /// Where releases are downloaded from: `<releases>/v<version>/weft-<version>-<target>.tar.gz`, beside the
+    /// release's `SHA256SUMS`.
     pub releases: &'a str,
     pub version: &'a str,
 }
@@ -28,9 +31,28 @@ fn plain(value: &str) -> bool {
 }
 
 const SCRIPT: &str = r#"#!/bin/bash
-# Installs Weft's agent and router on this server (decision 0016). Runs as root, on Ubuntu or Debian.
+# Installs Weft's agent and router on this server (decisions 0016 and 0060). Runs as root, on Ubuntu or Debian.
 set -euo pipefail
 install_weft() {
+# ports: begin
+# Which program listens on TCP port $1: nothing when it is free.
+port_holder() {
+  local line name
+  line="$(ss -Htlnp "sport = :$1" 2>/dev/null | head -n 1)"
+  [ -n "$line" ] || return 0
+  name="$(printf '%s\n' "$line" | sed -n 's/.*users:(("\([^"]*\)".*/\1/p')"
+  echo "${name:-another program}"
+}
+# The port the router takes for $1: $1 when it is free, else the first free one from $2, saying why.
+router_port() {
+  local holder port="$2"
+  holder="$(port_holder "$1")"
+  if [ -z "$holder" ]; then echo "$1"; return; fi
+  while [ -n "$(port_holder "$port")" ]; do port=$((port + 1)); done
+  echo "port $1 is held by $holder, so Weft's router takes $port instead" >&2
+  echo "$port"
+}
+# ports: end
 case "$(uname -m)" in
   x86_64|amd64) target=x86_64-unknown-linux-musl ;;
   aarch64|arm64) target=aarch64-unknown-linux-musl ;;
@@ -41,26 +63,49 @@ command -v systemctl >/dev/null || { echo "Weft runs as systemd services, and sy
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 # runc: each app runs in a container of its own (decision 0047).
-apt-get install -y -qq ca-certificates curl git runc >/dev/null
+apt-get install -y -qq ca-certificates curl git iproute2 runc >/dev/null
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-curl -fsSL "{releases}/v{version}/weft-{version}-$target.tar.gz" -o "$tmp/weft.tar.gz"
-tar -xzf "$tmp/weft.tar.gz" -C "$tmp"
+release="{releases}/v{version}"
+archive="weft-{version}-$target.tar.gz"
+curl -fsSL "$release/$archive" -o "$tmp/$archive"
+curl -fsSL "$release/SHA256SUMS" -o "$tmp/SHA256SUMS"
+expected="$(awk -v name="$archive" '$2 == name || $2 == "*" name { print $1 }' "$tmp/SHA256SUMS")"
+actual="$(sha256sum "$tmp/$archive" | cut -d ' ' -f 1)"
+if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+  echo "$archive does not match $release/SHA256SUMS: nothing was installed" >&2
+  exit 1
+fi
+tar -xzf "$tmp/$archive" -C "$tmp"
 install -m 0755 "$tmp/weft-agent" "$tmp/weft-router" /usr/local/bin/
 id weft >/dev/null 2>&1 || useradd --system --home-dir /var/lib/weft --shell /usr/sbin/nologin weft
 install -d -o weft -g weft -m 0750 /var/lib/weft
 install -d -o root -g weft -m 0750 /etc/weft
+# The router's ports: those an earlier install chose, else 80 and 443, or the next free ones.
+http_port=""
+https_port=""
+if [ -f /etc/weft/router.env ]; then
+  http_port="$(sed -n 's/^WEFT_ROUTER_LISTEN=.*:\([0-9][0-9]*\)$/\1/p' /etc/weft/router.env)"
+  https_port="$(sed -n 's/^WEFT_ROUTER_TLS_LISTEN=.*:\([0-9][0-9]*\)$/\1/p' /etc/weft/router.env)"
+fi
+[ -n "$http_port" ] || http_port="$(router_port 80 8080)"
+[ -n "$https_port" ] || https_port="$(router_port 443 8443)"
 umask 077
 cat > /etc/weft/agent.env <<'WEFT_SETTINGS'
 WEFT_CONTROL_PLANE={control_plane}
 WEFT_SERVER_ID={server}
 WEFT_AGENT_TOKEN={agent_token}
 WEFT_DATA_DIR=/var/lib/weft
-WEFT_ROUTER_URL=http://127.0.0.1:80
 WEFT_SETTINGS
+echo "WEFT_ROUTER_URL=http://127.0.0.1:$http_port" >> /etc/weft/agent.env
 chown root:weft /etc/weft/agent.env
 chmod 0640 /etc/weft/agent.env
 umask 022
+cat > /etc/weft/router.env <<WEFT_PORTS
+WEFT_DATA_DIR=/var/lib/weft
+WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
+WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
+WEFT_PORTS
 cat > /etc/systemd/system/weft-agent.service <<'WEFT_UNIT'
 [Unit]
 Description=Weft agent: builds and runs this server's apps
@@ -88,7 +133,7 @@ Wants=network-online.target
 
 [Service]
 User=weft
-Environment=WEFT_DATA_DIR=/var/lib/weft WEFT_ROUTER_LISTEN=0.0.0.0:80 WEFT_ROUTER_TLS_LISTEN=0.0.0.0:443
+EnvironmentFile=/etc/weft/router.env
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 ExecStart=/usr/local/bin/weft-router
 Restart=always
@@ -98,8 +143,15 @@ RestartSec=2
 WantedBy=multi-user.target
 WEFT_UNIT
 systemctl daemon-reload
-systemctl enable --now weft-agent weft-router
+systemctl enable weft-agent weft-router >/dev/null 2>&1
+# A new release takes over at once: the agent's apps keep serving through its restart (KillMode=process).
+systemctl restart weft-agent weft-router
 echo "Weft is installed: this server's agent calls {control_plane} as {server}"
+if [ "$http_port" != 80 ] || [ "$https_port" != 443 ]; then
+  echo "Weft's router listens on $http_port for HTTP and $https_port for HTTPS: send the names Weft serves there"
+  echo "from whatever holds ports 80 and 443 (/.well-known/acme-challenge/ too, which HTTPS certificates need),"
+  echo "or free 80 and 443, remove /etc/weft/router.env and run this again."
+fi
 }
 install_weft </dev/null
 "#;
@@ -125,76 +177,5 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn settings<'a>(server: &'a ServerId, token: &'a str) -> InstallSettings<'a> {
-        InstallSettings {
-            server,
-            control_plane: "https://cp.example.com/",
-            agent_token: token,
-            releases: "https://github.com/weftsh/weft/releases/download",
-            version: "0.1.0",
-        }
-    }
-
-    #[test]
-    fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
-        let server = ServerId::parse("srv_abc").unwrap();
-        let script = install_script(&settings(&server, "a-token-of-at-least-thirty-two-chars")).unwrap();
-        assert!(
-            script.contains(
-                "https://github.com/weftsh/weft/releases/download/v0.1.0/weft-0.1.0-$target.tar.gz"
-            )
-        );
-        assert!(script.contains("WEFT_CONTROL_PLANE=https://cp.example.com\n"));
-        assert!(script.contains("WEFT_SERVER_ID=srv_abc\n"));
-        assert!(script.contains("chmod 0640 /etc/weft/agent.env"));
-        assert!(
-            script.contains("apt-get install -y -qq ca-certificates curl git runc"),
-            "apps run in containers"
-        );
-        assert!(script.contains("AmbientCapabilities=CAP_NET_BIND_SERVICE"));
-        assert!(
-            script.contains("WEFT_ROUTER_TLS_LISTEN=0.0.0.0:443"),
-            "HTTPS, with certificates issued here"
-        );
-        assert!(script.contains("systemctl enable --now weft-agent weft-router"));
-        // Restarting the agent (an upgrade) signals it alone, so the apps it runs keep serving.
-        let agent_unit = script.split("weft-agent.service").nth(1).unwrap_or_default();
-        let agent_unit = agent_unit.split("WEFT_UNIT").nth(1).unwrap_or_default();
-        assert!(agent_unit.contains("KillMode=process"), "{agent_unit}");
-        for placeholder in ["{releases}", "{version}", "{control_plane}", "{server}", "{agent_token}"] {
-            assert!(!script.contains(placeholder), "{placeholder} is left in");
-        }
-    }
-
-    #[test]
-    fn carries_secrets_inside_the_script_never_as_arguments() {
-        let server = ServerId::parse("srv_abc").unwrap();
-        let script = install_script(&settings(&server, "a-token-of-at-least-thirty-two-chars")).unwrap();
-        let line = script.lines().find(|l| l.contains("a-token-of-at-least")).unwrap();
-        assert_eq!(
-            line, "WEFT_AGENT_TOKEN=a-token-of-at-least-thirty-two-chars",
-            "only inside the quoted heredoc"
-        );
-    }
-
-    #[test]
-    fn is_read_whole_before_any_of_it_runs() {
-        let server = ServerId::parse("srv_abc").unwrap();
-        let script = install_script(&settings(&server, "a-token-of-at-least-thirty-two-chars")).unwrap();
-        let lines: Vec<&str> = script.lines().collect();
-        let opens = lines.iter().position(|l| *l == "install_weft() {").unwrap();
-        assert!(lines[..opens].iter().all(|l| l.starts_with('#') || l.starts_with("set ")), "{script}");
-        assert_eq!(lines[lines.len() - 2..], ["}", "install_weft </dev/null"]);
-    }
-
-    #[test]
-    fn refuses_a_setting_that_could_break_out_of_the_script() {
-        let server = ServerId::parse("srv_abc").unwrap();
-        for token in ["x\nrm -rf /", "x WEFT_SETTINGS", "$(reboot)", "'quoted'"] {
-            assert!(install_script(&settings(&server, token)).is_err(), "{token:?}");
-        }
-    }
-}
+#[path = "install_tests.rs"]
+mod tests;

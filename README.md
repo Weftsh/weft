@@ -69,7 +69,10 @@ of its own (the private half sealed, never shown) and prints the line that adds 
 Then `weft servers install <id>` connects over SSH with that key, checks the server (Ubuntu 22.04+ or Debian 12+
 on x86-64 or arm64, systemd, root or passwordless sudo, for now: decision 0016) and installs nothing on one that
 fails, saying what to change. On one that passes it runs the install script as root: the agent and router as
-systemd services (the router on port 80), and the agent dials out. The server's own SSH key is kept the first
+systemd services, from a release it checks against the release's `SHA256SUMS`, and the agent dials out. The router
+takes ports 80 and 443, or, when another program holds one, the next free port from 8080 or 8443, saying which
+program and what to forward to it; a reinstall keeps the ports chosen and restarts both, so a new release takes
+over at once (decision 0060). The server's own SSH key is kept the first
 time, and a server that presents another later is sent nothing. `weft servers install-script <id> | ssh
 root@<host> bash` does the same by hand. Each server's agent gets a key of its own, naming its team and itself,
 signed by the control plane: it acts as that server and no other, and sees only its own team's work (decision
@@ -79,7 +82,8 @@ signed by the control plane: it acts as that server and no other, and sees only 
 refuses it everything else (decisions 0057 and 0058). Both kinds are signed under keys derived from `WEFT_SECRET_KEY`, so they last
 as long as it does. `WEFT_AGENT_TOKEN` is the operator's own, for an agent started by hand as above, and is never written
 onto a server. It downloads a release, which the hand-started
-Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` to use your own builds.
+Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` to use your own builds, with a
+`SHA256SUMS` beside them (`sha256sum -- * > SHA256SUMS`).
 
 With several servers, each app (a project's production, or its previews) is placed on the one with the most
 free memory when it is first built, and is built and served only there from then on (decision 0024).

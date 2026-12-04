@@ -89,7 +89,7 @@ fn ran_as_root(world: &mut Weft, host: String) {
     assert_eq!(scripts.len(), 1, "{scripts:?}");
     let (command, script) = &scripts[0];
     assert_eq!(command, "bash -s 2>&1");
-    assert!(script.contains("WEFT_SERVER_ID=srv_1\n") && script.contains("systemctl enable --now"));
+    assert!(script.contains("WEFT_SERVER_ID=srv_1\n") && script.contains("systemctl restart weft-agent"));
 }
 
 #[then(regex = r"^the server at (\S+) ran the install script with sudo$")]

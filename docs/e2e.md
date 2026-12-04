@@ -75,6 +75,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 38 | Who opened the app: shop's preview signed into by octocat in Chromium through the GitHub stand-in, the app checking the router's `x-weft-identity` with the `WEFT_IDENTITY_KEY` it was given and Node's own crypto ("octocat, checked, for 60 s", again on the next request); monalisa refused by the control plane before any grant; a bypass token with a forged header, and production with one and with two, all "nobody"; the key 0600 in the data directory, the JWK alone in the app's environment and nothing of the data directory but its own build inside its container; no log holding a header | 2026-12-04 | Pass (decision 0059) |
 | 39 | The access log: shop's preview signed into by octocat in Chromium, monalisa refused at sign-in, a program with no token, one with a bypass token that is not shop's and three with shop's (with `?token=` in the path); each minute in `weft logs shop` from `access` 3 to 6 s after it ended, a line per person or credential and address with its count, monalisa's from the control plane as it happened, no path and nothing for production; a minute kept on disk while the agent was paused and sent within a second of it going on, the file gone; the same lines through `weft mcp`'s `get_logs` and on the dashboard's Logs tab at 1280 and 390 px wide, nothing scrolling sideways | 2026-12-04 | Pass (decision 0059) |
 | 40 | Installing the CLI from a release: the four binaries built as a static musl release with `WEFT_VERSION=0.1.0-rc.1` (`weft --version` says it), packed as the Release workflow packs them (packing again gives the same bytes), with `SHA256SUMS` and the version-stamped `install.sh`, served over HTTP; `curl ... install.sh \| sh` installing `weft 0.1.0-rc.1` into `~/.local/bin` and saying it is not on the `PATH`; the archive changed by one byte refused, nothing installed | 2026-12-04 | Pass (decision 0060) |
+| 41 | The install script on a server, under a stand-in for systemd (`tools/e2e/systemctl`): with python3 holding port 80, the router given 8081 (8080 being the stack's) and 443, saying which program held 80 and what to forward; the agent and router running as `weft`, the router binding 443 through its ambient capability, the agent telling the router's port to itself and calling in as `0.1.0-rc.1`; installed again with 80 free, the ports kept and both services restarted; a release whose agent archive changed by one byte refused, the installed agent untouched | 2026-12-04 | Pass (decision 0060) |
 
 ### 1. A static site
 
@@ -1123,6 +1124,31 @@ then that the folder is not on the `PATH` and how to add it). With one byte of t
 match its SHA256SUMS (48db9c..., not 22edcc...): nothing was installed`, exited 1 and made no folder. Last run 4
 December 2026.
 
+### 41. The install script on a server
+
+The release of flow 40, rebuilt with the new script and served on :4799, a control plane in memory on :4790 told
+to send servers there (`WEFT_RELEASES_URL=http://127.0.0.1:4799`), and python3 serving on port 80 as an existing
+web server would. `tools/e2e/systemctl` stands in for systemd, which this sandbox lacks: it starts each unit as its
+`User`, with its environment files and its ambient capabilities (through `setpriv`).
+
+```sh
+weft --json servers connect 127.0.0.1                     # srv_e2rp5shbmm8cvt9m
+weft servers install-script srv_e2rp5shbmm8cvt9m | PATH=$STAND_IN:$PATH bash
+weft servers list
+pkill -f "http.server 80 "; weft servers install-script srv_e2rp5shbmm8cvt9m | PATH=$STAND_IN:$PATH bash
+# one byte of weft-0.1.0-rc.1-x86_64-unknown-linux-musl.tar.gz changed
+weft servers install-script srv_e2rp5shbmm8cvt9m | PATH=$STAND_IN:$PATH bash
+```
+
+The first install took 11 s and said `port 80 is held by python3, so Weft's router takes 8081 instead` (8080 is the
+stack's router), then that the router listens on 8081 and 443 and what to forward to it, `/.well-known/acme-challenge/`
+included. `ss` showed `weft-router` on 0.0.0.0:8081 and 0.0.0.0:443, both processes ran as `weft`, `router.env`
+held the two ports, `agent.env` (0640, root:weft) told the agent `WEFT_ROUTER_URL=http://127.0.0.1:8081`, and
+`weft servers list` showed the server online with agent `0.1.0-rc.1`. With port 80 freed, the second install kept
+8081 and 443 and restarted both (new process ids). With the agent archive changed it said `weft-0.1.0-rc.1-...tar.gz
+does not match http://127.0.0.1:4799/v0.1.0-rc.1/SHA256SUMS: nothing was installed`, exited 1, and the installed
+`weft-agent` kept its time. Last run 4 December 2026.
+
 ## Not run here, and why
 
 The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against
@@ -1137,7 +1163,8 @@ stand-ins and wait for a run on a real machine:
   Hetzner or Vultr account. Weft's side of the calls runs against a stand-in (flow 19).
 - Importing from Vercel's own API: needs a Vercel token. Weft's side of the calls runs against a stand-in (flow 20).
 - Certificates over ACME: needs an ACME server the sandbox may reach.
-- The install over SSH to the end: needs a server with systemd.
+- The install over SSH to the end, with systemd itself: needs a server with systemd (flow 41 runs the install script
+  to the end under a stand-in).
 - The Release workflow itself, its arm64 and macOS builds, the SBOM and the attestations: need GitHub's runners and a
   release to make (flow 40 makes the x86-64 Linux one here).
 - A frozen app snapshotted as `nobody`, as it is on a server: this sandbox's root lacks `CAP_SYS_RESOURCE`, which

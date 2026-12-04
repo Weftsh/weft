@@ -1,0 +1,70 @@
+#!/bin/bash
+# A stand-in for systemctl, for the cloud sandbox, which has no systemd (docs/e2e.md, flow 41): put its folder first
+# on the PATH of an install script and it starts each unit in /etc/systemd/system as systemd would, closely enough
+# for Weft's own units: as the unit's User, with its EnvironmentFile and Environment, its AmbientCapabilities given
+# through setpriv, its output in /var/log/<unit>.log, and on stop or restart its main process alone signalled when
+# KillMode=process (as the agent's is), else its whole process group. daemon-reload does nothing; enable records
+# nothing; is-active says whether the unit's process lives.
+set -euo pipefail
+RUN=/run/weft-systemctl
+mkdir -p "$RUN"
+
+field() { sed -n "s/^$2=//p" "/etc/systemd/system/$1.service" | tail -n 1; }
+
+alive() { [ -f "$RUN/$1.pid" ] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/null; }
+
+start() {
+  local unit="$1" file user exec caps env_file line
+  file="/etc/systemd/system/$unit.service"
+  [ -f "$file" ] || { echo "systemctl stand-in: no $file" >&2; return 1; }
+  alive "$unit" && return 0
+  user="$(field "$unit" User)"
+  exec="$(field "$unit" ExecStart)"
+  caps="$(field "$unit" AmbientCapabilities | tr 'A-Z' 'a-z' | sed 's/cap_/+/g; s/ /,/g')"
+  local vars=(PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin)
+  env_file="$(field "$unit" EnvironmentFile)"
+  if [ -n "$env_file" ]; then
+    while IFS= read -r line; do
+      case "$line" in '#'* | '') ;; *) vars+=("$line") ;; esac
+    done < "$env_file"
+  fi
+  for line in $(field "$unit" Environment); do vars+=("$line"); done
+  local as=()
+  if [ -n "$user" ]; then
+    as=(setpriv --reuid "$user" --regid "$user" --init-groups)
+    [ -z "$caps" ] || as+=(--inh-caps "$caps" --ambient-caps "$caps")
+  fi
+  # shellcheck disable=SC2086 # ExecStart is a command line
+  setsid "${as[@]}" env -i "${vars[@]}" $exec >> "/var/log/$unit.log" 2>&1 < /dev/null &
+  echo $! > "$RUN/$unit.pid"
+}
+
+stop() {
+  local unit="$1" pid
+  alive "$unit" || return 0
+  pid="$(cat "$RUN/$unit.pid")"
+  if [ "$(field "$unit" KillMode)" = process ]; then kill "$pid"; else kill -- "-$pid"; fi
+  for _ in $(seq 50); do alive "$unit" || break; sleep 0.1; done
+  rm -f "$RUN/$unit.pid"
+}
+
+command="${1:-}"
+shift || true
+now=false
+units=()
+for arg in "$@"; do
+  case "$arg" in
+    --now) now=true ;;
+    -*) ;;
+    *) units+=("${arg%.service}") ;;
+  esac
+done
+case "$command" in
+  daemon-reload) ;;
+  enable) if $now; then for u in "${units[@]}"; do start "$u"; done; fi ;;
+  start) for u in "${units[@]}"; do start "$u"; done ;;
+  stop) for u in "${units[@]}"; do stop "$u"; done ;;
+  restart) for u in "${units[@]}"; do stop "$u"; start "$u"; done ;;
+  is-active) for u in "${units[@]}"; do alive "$u" || exit 3; done ;;
+  *) echo "systemctl stand-in: $command is not one it knows" >&2; exit 1 ;;
+esac
