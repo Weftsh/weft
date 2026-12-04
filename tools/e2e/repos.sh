@@ -38,9 +38,25 @@ const server = http.createServer((req, res) => {
   if (req.url === "/api/fail") { res.statusCode = 500; return res.end("failed on purpose\n"); }
   const answer = () => res.end(`shop ${process.env.VERSION || "v1"} greeting=${process.env.GREETING} path=${req.url}\n`);
   if (req.url === "/whoami") return res.end(`${process.pid}\n`);
+  if (req.url === "/who") return res.end(`${who(req.headers["x-weft-identity"], req.headers.host)}\n`);
   if (req.url.startsWith("/slow")) return setTimeout(answer, 2000);
   answer();
 });
+// Who the router says opened the app (decision 0059), checked with the key its server gave this process: Node's
+// own crypto, no SDK.
+function who(token, host) {
+  if (!token) return "nobody";
+  try {
+    const [header, claims, signature] = token.split(".");
+    const key = crypto.createPublicKey({ key: JSON.parse(process.env.WEFT_IDENTITY_KEY), format: "jwk" });
+    const good = crypto.verify(null, Buffer.from(`${header}.${claims}`), key, Buffer.from(signature, "base64url"));
+    const said = JSON.parse(Buffer.from(claims, "base64url"));
+    const now = Date.now() / 1000;
+    const holds = said.iss === "weft" && said.aud === host && said.iat <= now && now < said.exp;
+    if (good && holds) return `${said.login}, checked, for ${said.exp - said.iat} s`;
+  } catch {}
+  return "a header that does not check";
+}
 // A WebSocket that answers each short text message with what it heard (RFC 6455, frames under 126 bytes).
 server.on("upgrade", (req, socket) => {
   const key = req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";

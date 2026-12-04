@@ -118,18 +118,26 @@ fn decision(
     decide(policy, &project, environment, &Visitor::GitHub(identity), state.clock.now())
 }
 
-/// Lets the request through (with any cookies to set on the answer), or answers it here.
+/// A request the gate let through: the cookies to set on its answer, and the person it let in by GitHub sign-in,
+/// whom the app is told of (decision 0059). A share link, a bypass token or a host that asks nobody names nobody.
+#[derive(Debug, Default)]
+pub(crate) struct Passed {
+    pub(crate) cookies: Vec<String>,
+    pub(crate) person: Option<String>,
+}
+
+/// Lets the request through, or answers it here.
 pub(crate) fn gate(
     state: &RouterState,
     route: &HostRoute,
     method: &Method,
     uri: &Uri,
     headers: &HeaderMap,
-) -> Result<Vec<String>, Response> {
+) -> Result<Passed, Response> {
     let policy = state.access_of(&route.project);
     let production = route.environment == RouteEnvironment::Production;
     if production && !policy.protect_production {
-        return Ok(Vec::new());
+        return Ok(Passed::default());
     }
     // Share links open previews only, never a protected production (decision 0020).
     if !production {
@@ -143,7 +151,7 @@ pub(crate) fn gate(
             }));
         }
         if cookie(headers, SHARE_COOKIE).is_some_and(|link| shared(state, route, &policy, link).is_some()) {
-            return Ok(Vec::new());
+            return Ok(Passed::default());
         }
     }
     let sign_in = state.sign_in();
@@ -164,7 +172,7 @@ pub(crate) fn gate(
             .and_then(|(grant, verifier)| valid(state, sign_in, route, grant, verifier));
         if let Some(grant) = session {
             return match decision(state, sign_in, route, &grant, &policy) {
-                Decision::Allow(_) => Ok(Vec::new()),
+                Decision::Allow(_) => Ok(Passed { cookies: Vec::new(), person: Some(grant.login) }),
                 Decision::Deny(_) | Decision::SignIn => Err(text(
                     StatusCode::FORBIDDEN,
                     &format!(
@@ -177,7 +185,7 @@ pub(crate) fn gate(
         }
     }
     if let Some(cookies) = bypass(state, route, headers, production) {
-        return Ok(cookies);
+        return Ok(Passed { cookies, person: None });
     }
     let browser = matches!(*method, Method::GET | Method::HEAD)
         && headers.get(header::ACCEPT).and_then(|a| a.to_str().ok()).is_some_and(|a| a.contains("text/html"));

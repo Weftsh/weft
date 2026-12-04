@@ -4640,6 +4640,7 @@ dependencies = [
  "ureq",
  "weft-adapter-config-procfile",
  "weft-adapter-config-vercel",
+ "weft-adapter-crypto",
  "weft-adapter-fakes",
  "weft-adapter-frameworks",
  "weft-adapter-fs",

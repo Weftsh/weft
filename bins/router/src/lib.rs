@@ -23,6 +23,7 @@ mod files;
 mod firewall;
 mod gzip;
 pub mod https;
+mod identity;
 mod images;
 pub mod lifecycle;
 mod limiter;

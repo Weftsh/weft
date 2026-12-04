@@ -72,6 +72,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 35 | Each project's firewall: shop let in one range with one address in it blocked, before its deploy; this machine refused (403) and shop's cron each minute still run through the router with the server's own key (0600, unseen inside the app's container); the router behind a proxy it trusts (`WEFT_TRUSTED_PROXIES`), visitors placed by the rightmost address the proxy did not add, a bad range stopping it at start; a limit of 3 a minute giving the fourth request 429 with `Retry-After: 20` and another address its own; the MCP tool `get_firewall`; each change in `weft activity`; uptime reading the 403 as up; the dashboard's Access tab saying both and changing them | 2026-12-03 | Pass (decision 0056) |
 | 36 | Background jobs: a job queued with `weft jobs enqueue` done in 246 ms, the CLI's round trips included, its delivery a line in `weft logs` and the app sent it as `weft-jobs/1.0` with its own key; one the app fails retried after 10 s and dead after its two attempts; one delayed 20 s delivered at 20 s; one queued by the app from inside its container with `WEFT_TOKEN`, which the API refused for another project, a deploy and the variables; past a firewall that refuses this machine; a frozen production woken by one (200 in 408 ms); the app's own enqueue kept out of `weft activity`; the dashboard's Jobs tab, there once a project has queued one | 2026-12-04 | Pass (decision 0057), after one fix: details wrapping badly on a phone |
 | 37 | Blobs, against moto: refused with how to connect a bucket before one was; a 16-byte file and a 3 MB one put with `weft blobs put`, straight into the bucket at `weft/blobs/<project id>/`; listed by path and under a prefix, as JSON, and another project's none; fetched back byte for byte with `weft blobs get`; a URL from `weft blobs url` opening its file with nothing but itself; a climbing path and a URL meant to last over 7 days refused; a removed blob gone; a previews-only token refused and a production one let in; shop's app keeping a file with its own key from inside its container, and refused for another project and the variables; a preview's key refused; the MCP tools; the activity log naming the operation and route alone | 2026-12-04 | Pass (decision 0058), after a fix: `get` said where it wrote by its absolute path rather than as typed |
+| 38 | Who opened the app: shop's preview signed into by octocat in Chromium through the GitHub stand-in, the app checking the router's `x-weft-identity` with the `WEFT_IDENTITY_KEY` it was given and Node's own crypto ("octocat, checked, for 60 s", again on the next request); monalisa refused by the control plane before any grant; a bypass token with a forged header, and production with one and with two, all "nobody"; the key 0600 in the data directory, the JWK alone in the app's environment and nothing of the data directory but its own build inside its container; no log holding a header | 2026-12-04 | Pass (decision 0059) |
 
 ### 1. A static site
 
@@ -1039,12 +1040,40 @@ moto checks no signature on a request signed in its URL, so the refusals of a UR
 or after it expires are proven by the S3 stand-in in `weft-adapter-s3`, which checks SigV4 as S3 does, and by
 `blobs.feature`, not here. Last run 4 December 2026.
 
+### 38. Who opened the app
+
+With `up.sh`'s stack, shop's app answering `/who` with what it makes of the header (`tools/e2e/repos.sh`: Node's own
+`crypto.verify` with the JWK in `WEFT_IDENTITY_KEY`, then `iss`, `aud` and the minute), pushed to main and to
+`feature/who`, octocat a member, previews open to the team's members and production to everyone:
+
+```sh
+$W deploy shop --branch feature/who; ready shop; $W deploy shop; ready shop
+r feature-who--shop.preview.weft.localhost /who        # 401: "open to people who sign in with GitHub ..."
+r shop.weft.localhost /who                             # "nobody"
+r shop.weft.localhost /who -H "x-weft-identity: $FORGED"                     # "nobody"
+r shop.weft.localhost /who -H "x-weft-identity: $FORGED" -H "X-Weft-Identity: $FORGED"   # "nobody"
+r feature-who--shop.preview.weft.localhost /who -H "x-weft-protection-bypass: $BYPASS" -H "x-weft-identity: $FORGED"   # "nobody"
+```
+
+`$FORGED` named `admin` for the right host and minute, signed by nothing the server holds. Then Chromium (Playwright,
+`--host-rules=MAP *.weft.localhost 127.0.0.1:8080`) opened `http://feature-who--shop.preview.weft.localhost/who`: sent
+to the GitHub stand-in, `octocat` typed in, back through the control plane to the preview, which read "octocat, checked,
+for 60 s", and a `fetch` of the same page from it, a fresh header, read the same. `monalisa` got the control plane's "Not
+allowed: monalisa is not allowed to open this preview ...", so no grant ever reached the router. Inside the preview's
+container, `env` held `WEFT_IDENTITY_KEY={"crv":"Ed25519","kid":"1ee5b98c18aa4c80","kty":"OKP","x":"..."}` and the data
+directory held only `builds/<shop>/<its revision>`: no `identity-key`, which on the server is `600 root`. No log of the
+stack held an identity header.
+
+Shop's firewall from flow 35 was taken off first (`weft firewall remove`, `weft firewall limit shop off`): it refused
+this machine. Last run 4 December 2026.
+
 ## Not run here, and why
 
 The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against
 stand-ins and wait for a run on a real machine:
 
-- Signing in with GitHub, and preview sign-in through it: needs a GitHub OAuth app.
+- Signing in with GitHub itself, and preview sign-in through it: needs a GitHub OAuth app. Weft's side of both runs
+  against the stand-in (flow 38, and the dashboard's features).
 - Weft's GitHub App on GitHub itself: needs a registered App. Weft's side of the calls runs against a stand-in
   (flow 23).
 - Pull request comments on GitHub itself: needs a token and a repository to comment on.

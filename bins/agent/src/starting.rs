@@ -6,8 +6,9 @@ use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
+use weft_adapter_crypto::IdentityKey;
 use weft_application::WantedProcess;
-use weft_contracts::Upstreams;
+use weft_contracts::{IDENTITY_KEY_FILE, IDENTITY_KEY_VARIABLE, Upstreams};
 use weft_ports::{ProcessSpec, ProcessStatus};
 
 use super::Apps;
@@ -39,11 +40,18 @@ impl Apps {
         port.map_or(Ok(()), |port| self.serving(process, port))
     }
 
-    /// How a process runs: its command in its build, with its revision's variables and its `PORT`.
+    /// How a process runs: its command in its build, with its revision's variables, its `PORT`, and the server's
+    /// public identity key, which checks who the router says opened the app (decision 0059).
     fn process_spec(&self, process: &WantedProcess, port: Option<u16>) -> Result<ProcessSpec, String> {
         let mut env = self.env(&process.project, &process.revision);
         if let Some(port) = port {
             env.insert("PORT".to_owned(), port.to_string());
+        }
+        match IdentityKey::kept_at(&self.data_dir.join(IDENTITY_KEY_FILE)) {
+            Ok(key) => {
+                env.insert(IDENTITY_KEY_VARIABLE.to_owned(), key.jwk());
+            }
+            Err(error) => eprintln!("{} starts without {IDENTITY_KEY_VARIABLE}: {error}", process.id),
         }
         let checkout = self.data_dir.join("builds").join(&process.project).join(&process.revision);
         let root = self.spec(&process.project, &process.revision).map(|spec| spec.root()).transpose();

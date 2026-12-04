@@ -92,6 +92,8 @@ pub struct RouterState {
     pub(crate) trusted_proxies: Vec<weft_domain::IpNet>,
     /// Each address's count under its project's rate limit.
     pub(crate) limiter: crate::limiter::Limiter,
+    /// The server's identity key, which signs who opened an app (decision 0059).
+    pub(crate) identities: crate::identity::Identities,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -123,6 +125,7 @@ impl RouterState {
             meter: Arc::default(),
             trusted_proxies: Vec::new(),
             limiter: crate::limiter::Limiter::default(),
+            identities: crate::identity::Identities::default(),
         }
     }
 

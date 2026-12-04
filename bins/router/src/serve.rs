@@ -14,6 +14,7 @@ use weft_domain::{RouteOutcome, RouteRequest};
 use crate::files::{self, Site};
 use crate::firewall::{self, Visitor};
 use crate::https::Secure;
+use crate::identity;
 use crate::images;
 use crate::lifecycle::{Admission, CheckAdmission};
 use crate::load::Matched;
@@ -54,13 +55,15 @@ async fn for_route(
     host: &str,
     route: HostRoute,
     matched: Matched,
-    request: Request,
+    mut request: Request,
 ) -> Response {
     let (method, uri) = (request.method().clone(), request.uri().clone());
-    let set_cookies = match preview::gate(state, &route, &method, &uri, request.headers()) {
-        Ok(cookies) => cookies,
+    let passed = match preview::gate(state, &route, &method, &uri, request.headers()) {
+        Ok(passed) => passed,
         Err(answered) => return answered,
     };
+    // Before the build's middleware, routes or app see it: the identity the app reads is the server's or none.
+    identity::tell_app(state, host, passed.person.as_deref(), request.headers_mut());
     let compiled = match state.compiled(&route) {
         Ok(compiled) => compiled,
         // The reason (a path on this server) is for the operator's log, never for a visitor.
@@ -86,7 +89,7 @@ async fn for_route(
         Some(routes) => output::answer(&target, routes, request).await,
         None => routed(&target, &compiled, request).await,
     };
-    finish(&mut response, headers, set_cookies);
+    finish(&mut response, headers, passed.cookies);
     if method == Method::HEAD {
         *response.body_mut() = Body::empty();
     }
@@ -348,3 +351,7 @@ mod socket_tests;
 #[cfg(test)]
 #[path = "serve_firewall_tests.rs"]
 mod firewall_tests;
+
+#[cfg(test)]
+#[path = "serve_identity_tests.rs"]
+mod identity_tests;

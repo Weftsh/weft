@@ -23,6 +23,7 @@ mod freeze;
 pub(crate) mod github_app;
 pub(crate) mod held;
 mod https;
+mod identity;
 mod images;
 mod import;
 mod install;

@@ -13,18 +13,16 @@ Feature: The app knows who opened its preview, and the log says who was let in
     And I ran `weft deploy shop --branch feature/login`
     And the server took its next job
 
-  @pending
   Scenario: The app is told who signed in, in a header it can check with the key it was given
     When octocat opens "feature-login--shop.preview.test/" and signs in with GitHub
     Then the app was told octocat opened "feature-login--shop.preview.test", for a minute, signed with its key
 
-  @pending
   Scenario: A header a visitor makes up never reaches the app
     Given I ran `weft bypass create shop`
+    And the server refreshes its routes
     When an agent opens "feature-login--shop.preview.test/" with the bypass token, saying it is "admin"
     Then the app was told nobody
 
-  @pending
   Scenario: Production that asks nobody tells the app nobody, whatever the visitor says
     Given I ran `weft deploy shop`
     And the server took its next job

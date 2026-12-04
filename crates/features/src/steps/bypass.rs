@@ -8,7 +8,7 @@ use super::projects::weft;
 use crate::world::{TOKEN, Weft};
 
 /// What the last `weft bypass create` printed: the token on its first line, and its id.
-fn created(world: &Weft) -> (String, String) {
+pub(super) fn created(world: &Weft) -> (String, String) {
     let (_, outcome) = world
         .history
         .iter()

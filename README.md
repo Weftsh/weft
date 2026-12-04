@@ -197,6 +197,13 @@ routers check it on every request. For a reviewer without GitHub, `weft access a
 `weft share shop --branch feature/login --days 3` prints a link to that preview that stops working when it runs
 out; denying `share-links` stops every link at once (decision 0020).
 
+The app is told who opened it (decision 0059). A request the router let in by GitHub sign-in reaches the app with
+`x-weft-identity`, a JWT naming the person (`login`, `sub` `github:<login>`) for that host for a minute, signed with
+EdDSA by a key of the server's own; every app process is given its public half as a JWK in `WEFT_IDENTITY_KEY`, so
+with `jose`: `jwtVerify(header, await importJWK(JSON.parse(process.env.WEFT_IDENTITY_KEY)), { issuer: "weft",
+audience: host })`. A share link, a bypass token or a production that asks nobody names nobody, and the header a
+visitor sends is dropped on every request, so the one an app reads is its server's or none.
+
 Each project has a firewall at the router (decision 0056): `weft firewall block shop 203.0.113.0/24` refuses a
 range, `weft firewall allow shop 198.51.100.0/24` lets in that range alone (a block inside it still wins), `weft
 firewall limit shop 100 --per 60` holds each address to 100 requests a minute (`off` to stop), `weft firewall
