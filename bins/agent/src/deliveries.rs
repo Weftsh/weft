@@ -74,7 +74,7 @@ impl Deliverer {
         }
         match request.send(delivery.payload.as_bytes()) {
             Ok(response) => Ok(response.status().as_u16()),
-            Err(ureq::Error::Timeout(_)) => Err(format!("no answer within {} s", DELIVERY_LIMIT.as_secs())),
+            Err(ureq::Error::Timeout(_)) => Err(format!("timed out after {} s", DELIVERY_LIMIT.as_secs())),
             Err(error) => Err(error.to_string()),
         }
     }

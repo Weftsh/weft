@@ -1,8 +1,8 @@
 "use client";
 
 // A project's page: its name, repository and production address, with whether production is up, and a tab for each
-// thing a member drives (deployments, variables, domains, logs, metrics, access, settings). Which project and tab are
-// in the query string. Deployments, the tab most visits are for, comes with the page; every other tab's code loads
+// thing a member drives (deployments, variables, domains, logs, metrics, access, settings), and its background jobs
+// once it has queued one. Which project and tab are in the query string. Deployments, the tab most visits are for, comes with the page; every other tab's code loads
 // when it is opened, so the page stays within its JavaScript budget however many tabs there are (decision 0042).
 
 import type { Project } from "@weft/sdk";
@@ -12,7 +12,7 @@ import { useSearchParams } from "next/navigation";
 import { Deployments } from "./deployments.tsx";
 import { isTab, projectHref, TABS, type Tab } from "./links.ts";
 import { Shell } from "./session.tsx";
-import { Access, Domains, Logs, Metrics, Settings, Variables } from "./tab-code.ts";
+import { Access, Domains, Jobs, Logs, Metrics, Settings, Variables } from "./tab-code.ts";
 import { standing } from "./uptime-words.ts";
 import { useOperation } from "./use-operation.ts";
 import { minuteOf } from "./when.ts";
@@ -59,6 +59,8 @@ function Header({ project }: { project: Project }) {
 
 function Opened({ name, tab, hours }: { name: string; tab: Tab; hours: string | null }) {
   const project = useOperation("projects.get", { name });
+  // The Jobs tab only once there is a job to show; the tab reads the same answer, so this costs no second read.
+  const hasJobs = (useOperation("jobs.list", { name }).data?.jobs.length ?? 0) > 0;
   if (project.error) return <Notice tone="error">{project.error.message}</Notice>;
   if (!project.data) {
     return (
@@ -67,7 +69,11 @@ function Opened({ name, tab, hours }: { name: string; tab: Tab; hours: string | 
       </p>
     );
   }
-  const tabs = TABS.map((t) => ({ id: t.id, label: t.label, href: projectHref(name, t.id) }));
+  const tabs = TABS.filter((t) => t.id !== "jobs" || tab === "jobs" || hasJobs).map((t) => ({
+    id: t.id,
+    label: t.label,
+    href: projectHref(name, t.id),
+  }));
   return (
     <div className="grid gap-6">
       <Header project={project.data} />
@@ -77,6 +83,7 @@ function Opened({ name, tab, hours }: { name: string; tab: Tab; hours: string | 
       {tab === "domains" ? <Domains project={project.data} /> : null}
       {tab === "logs" ? <Logs project={project.data} /> : null}
       {tab === "metrics" ? <Metrics project={project.data} hours={hours} /> : null}
+      {tab === "jobs" ? <Jobs project={project.data} /> : null}
       {tab === "access" ? <Access project={project.data} /> : null}
       {tab === "settings" ? <Settings project={project.data} onChanged={project.reload} /> : null}
     </div>

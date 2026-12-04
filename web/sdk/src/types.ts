@@ -4,6 +4,7 @@
 // milliseconds since the Unix epoch, as `Date.now()` is.
 
 import type { Access, BypassMade, BypassToken, Firewall, ShareLinkMade } from "./access-types.ts";
+import type { Job, JobList } from "./job-types.ts";
 import type { OperationId } from "./operations.ts";
 
 /** `ProjectView` */
@@ -310,6 +311,8 @@ interface Known {
   "logs.get": LogView;
   "metrics.get": MetricsView;
   "uptime.get": UptimeView;
+  "jobs.enqueue": Job;
+  "jobs.list": JobList;
   "auth.whoami": WhoAmI;
   "members.list": { readonly members: readonly Member[] };
   "members.add": { readonly login: string; readonly added: boolean };

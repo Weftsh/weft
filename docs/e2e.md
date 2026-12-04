@@ -70,7 +70,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 33 | What each app did, by the minute: requests through the router counted in its `load.json` within a second, none for a host no app answers; after the agent's turn, `weft metrics` showing them by status class (a preview's refusals as 4xx), p50 and p95, bytes, and the container's CPU and memory, in a minute with no requests too; `--json`, `--deployment` and the MCP tool `get_metrics`; the dashboard's Metrics tab over an hour, six and 24, its bars and table matching the CLI | 2026-12-03 | Pass (decision 0054), after a fix (bars a pixel wide on a phone) |
 | 34 | Whether production is up: `counter` checked through the router once a minute (`WEFT_UPTIME_VIA`), up; its container killed with the agent stopped, 502 to a visitor, still up after one failed check and down after two, since the first, with one line in `weft activity`; the agent started again, up at the next check, the outage over after 2 minutes and one line more; `--json` and the MCP tool `get_uptime`; frozen, a check answered by the router without waking it; the dashboard's "Up" and "Down since 21:15" beside production's address | 2026-12-03 | Pass (decision 0055), after three fixes: "1 minute ago" for a check seconds old, an activity line that read badly, and a restarted agent refusing every freeze and wake (flow 12) |
 | 35 | Each project's firewall: shop let in one range with one address in it blocked, before its deploy; this machine refused (403) and shop's cron each minute still run through the router with the server's own key (0600, unseen inside the app's container); the router behind a proxy it trusts (`WEFT_TRUSTED_PROXIES`), visitors placed by the rightmost address the proxy did not add, a bad range stopping it at start; a limit of 3 a minute giving the fourth request 429 with `Retry-After: 20` and another address its own; the MCP tool `get_firewall`; each change in `weft activity`; uptime reading the 403 as up; the dashboard's Access tab saying both and changing them | 2026-12-03 | Pass (decision 0056) |
-| 36 | Background jobs: a job queued with `weft jobs enqueue` done in 246 ms, the CLI's round trips included, its delivery a line in `weft logs` and the app sent it as `weft-jobs/1.0` with its own key; one the app fails retried after 10 s and dead after its two attempts; one delayed 20 s delivered at 20 s; one queued by the app from inside its container with `WEFT_TOKEN`, which the API refused for another project, a deploy and the variables; past a firewall that refuses this machine; a frozen production woken by one (200 in 408 ms); the app's own enqueue kept out of `weft activity` | 2026-12-04 | Pass (decision 0057) |
+| 36 | Background jobs: a job queued with `weft jobs enqueue` done in 246 ms, the CLI's round trips included, its delivery a line in `weft logs` and the app sent it as `weft-jobs/1.0` with its own key; one the app fails retried after 10 s and dead after its two attempts; one delayed 20 s delivered at 20 s; one queued by the app from inside its container with `WEFT_TOKEN`, which the API refused for another project, a deploy and the variables; past a firewall that refuses this machine; a frozen production woken by one (200 in 408 ms); the app's own enqueue kept out of `weft activity`; the dashboard's Jobs tab, there once a project has queued one | 2026-12-04 | Pass (decision 0057), after one fix: details wrapping badly on a phone |
 
 ### 1. A static site
 
@@ -984,7 +984,14 @@ project". `weft activity` lists every `jobs.enqueue` of the operator's token and
 shop's firewall let in only 198.51.100.0/24 (flow 35), so this machine was refused (403) and its jobs were still
 delivered, with the server's own key. counter's production, frozen, was woken by a job: "answered 200 in 408 ms", the
 app's start in the logs beside it. The agent started by `up.sh` delivered the five jobs left waiting from the run
-before within its first seconds. Last run 4 December 2026.
+before within its first seconds.
+
+Signed in as octocat, shop's page had a Jobs tab between Metrics and Access (a project that has queued no job has
+none), listing the ten jobs newest first: each path with "Done" or "Dead" beside it, then how its last delivery went,
+how many deliveries it had and its payload's size ("answered 500, 21 minutes ago · 2 deliveries"), never the payload.
+Looked at at 1280 and 390 px wide: nothing scrolls sideways. On a phone " · 14 bytes" first wrapped onto a line of its
+own starting with the dot, then split between "14" and "bytes"; each short detail is now kept whole and each dot held
+to the word before it. Last run 4 December 2026.
 
 ## Not run here, and why
 

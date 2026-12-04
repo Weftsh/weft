@@ -260,8 +260,8 @@ itself with its `WEFT_TOKEN`, queues one in the control plane; the agent of the 
 the moment it is due and POSTs the payload to that path through its router, as `weft-jobs/1.0` with
 `Authorization: Bearer <WEFT_TOKEN>`, so the app knows the call is Weft's. Anything but a 2xx within 300 seconds is
 tried again after 10 seconds, a minute, 5 minutes, 30 minutes and 2 hours, up to the job's attempts (5 unless it
-says), then the job is dead. Each delivery is in the logs, from `job`, and `weft jobs list` shows where each job
-stands (decision 0057).
+says), then the job is dead. Each delivery is in the logs, from `job`, and `weft jobs list`, or the project's Jobs
+tab in the dashboard once it has queued one, shows where each job stands (decision 0057).
 
 A repository whose Procfile has a `web:` line is an app: the agent starts it with a `PORT` once it is built,
 the deploy goes live only when it listens there, and the router passes it every request its files do not

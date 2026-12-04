@@ -7,6 +7,7 @@ export const Variables = later(() => import("./variables.tsx").then((m) => m.Var
 export const Domains = later(() => import("./domains.tsx").then((m) => m.Domains));
 export const Logs = later(() => import("./logs.tsx").then((m) => m.Logs));
 export const Metrics = later(() => import("./metrics.tsx").then((m) => m.Metrics));
+export const Jobs = later(() => import("./jobs.tsx").then((m) => m.Jobs));
 export const Access = later(() => import("./access.tsx").then((m) => m.Access));
 export const Settings = later(() => import("./settings.tsx").then((m) => m.Settings));
 

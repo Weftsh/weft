@@ -10,6 +10,7 @@ import {
   BuildOutput,
   DeployForm,
   Domains,
+  Jobs,
   Logs,
   Members,
   Metrics,
@@ -24,6 +25,8 @@ import { preload } from "./use-operation.ts";
 function project(name: string, asked: string | null, hours: string | null): void {
   preload("projects.get", { name });
   preload("uptime.get", { name });
+  // Whether it has a Jobs tab.
+  preload("jobs.list", { name });
   switch (isTab(asked) ? asked : "deployments") {
     case "deployments":
       preload("deployments.list", { name });
@@ -42,6 +45,9 @@ function project(name: string, asked: string | null, hours: string | null): void
     case "metrics":
       preload("metrics.get", metricsRead(name, hours));
       Metrics.preload();
+      break;
+    case "jobs":
+      Jobs.preload();
       break;
     case "access":
       preload("access.show", { name });
@@ -82,6 +88,7 @@ export function tabsOf(url: URL): void {
     Domains.preload();
     Logs.preload();
     Metrics.preload();
+    Jobs.preload();
     Access.preload();
     Settings.preload();
   } else if (url.pathname === "/team/") {

@@ -20,7 +20,8 @@ When("I open the project {string} from the list", async ({ page }, name: string)
 When("I open its {string} tab", async ({ page }, tab: string) => {
   await page.getByRole("link", { name: tab, exact: true }).click();
   await expect(page.getByRole("link", { name: tab, exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("heading", { name: tab })).toBeVisible();
+  // Exactly: a project's own name, in the page's first heading, may hold the tab's ("jobs-list").
+  await expect(page.getByRole("heading", { name: tab, exact: true })).toBeVisible();
 });
 
 When("I go back to the projects", async ({ page }) => {

@@ -2,4 +2,5 @@ export { SIGN_OUT_URL, signInUrl } from "./auth.ts";
 export { ApiError, call, request, type CallOptions } from "./client.ts";
 export { OPERATIONS, ROUTES, type Inputs, type OperationId, type OperationSpec } from "./operations.ts";
 export type * from "./access-types.ts";
+export type * from "./job-types.ts";
 export type * from "./types.ts";
