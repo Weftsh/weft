@@ -22,7 +22,8 @@ cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11
 cargo nextest run -p weft-domain    # one crate's tests
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
 WEFT_FEATURE=replicas cargo nextest run -p weft-features --no-capture   # only the features whose file name holds it
-git config core.hooksPath .githooks # once per clone: runs `cargo xtask pre-commit` before each commit
+git config core.hooksPath .githooks # once per clone: `cargo xtask pre-commit` before each commit, no push to a red main
+tools/ci-wait.sh           # after every push to main: waits for its CI run; when red, says what failed and exits 1
 WEFT_TOKEN=$(openssl rand -hex 32) cargo run -p weft-control-plane   # the API on 127.0.0.1:4700, data in memory
 WEFT_DATABASE_URL=postgres://weft@127.0.0.1/weft WEFT_SECRET_KEY=$(openssl rand -hex 32) ...   # data in Postgres
 cargo run -p weft-cli -- projects list         # the CLI against it (needs the same WEFT_TOKEN)
@@ -70,6 +71,14 @@ down gets paid for again.
 - CI is optimised for speed and the fewest minutes while keeping the bar high: heavy caching, and only what
   a change affects runs (see "CI budget"). CI confirms what the local gates already proved; it should never
   be where a failure is first found. (Said twice, 2 December 2026.)
+- When CI fails on a push, it is fixed before anything else. After every push to `main`, run `tools/ci-wait.sh`
+  before starting the next thing: it waits for the push's run (or the run that took it over when a later push
+  cancelled it) and, when it is red, prints the failed step and the lines of the log that say why. Fix it in the
+  same session, starting with a test that fails for its reason, or revert the change; never call a failure a
+  flake without finding its cause (`852f24c` is how: a race the run found, a test that failed for it, then the
+  fix). Nothing else lands on a red `main`: `.githooks/pre-push` refuses a push to it until the one that fixes or
+  reverts it, which says so with `WEFT_FIXES_MAIN=1`. A failure of GitHub's own (a runner lost, a download
+  refused) is re-run, with the command the script prints, not pushed past. (Said 4 December 2026.)
 - Build in small, complete commits: each one passes the gates and leaves the docs true.
 - Push early and often: every green commit goes to the work branch and `main` straight away. Cut a step into
   commits small enough that no work sits uncommitted for long; a step that touches every layer lands layer
@@ -145,8 +154,9 @@ down gets paid for again.
   own id. A process the test itself started stays a zombie once killed (nobody reaps it): wait for
   `!ours(pid, id)`, not for `/proc/<pid>` to disappear.
 - A push to `main` showed no CI run for its commit: on 2 December 2026 GitHub was slow, and the runs of two
-  pushes appeared about 25 minutes late, then passed. Wait half an hour before deciding a run is missing. If it
-  never comes, start the workflow by hand on `main`, which runs every gate:
+  pushes appeared about 25 minutes late, then passed. Wait half an hour before deciding a run is missing
+  (`tools/ci-wait.sh` waits that long, then prints the command below). If it never comes, start the workflow by
+  hand on `main`, which runs every gate:
   `gh api -X POST repos/Weftsh/weft/actions/workflows/ci.yml/dispatches -f ref=main`. A run started by hand
   while the push's own run is still on its way is cancelled by it (`concurrency`), which is fine.
 - `if let Some(x) = mutex.lock().remove(..) { mutex.lock()… }` hangs: the scrutinee's guard lives to the end
@@ -175,8 +185,8 @@ down gets paid for again.
 - A test passed here and failed on every CI run (`left: Some(::1)`, `right: Some(127.0.0.1)`): `localhost` is
   127.0.0.1 in the sandbox and `::1` first on GitHub's runners. Hold a test that resolves `localhost` to "a loopback
   address", or use `127.0.0.1`. It stayed red for three pushes because nobody looked: after each push to `main`,
-  read its run (`gh api "repos/Weftsh/weft/actions/runs?branch=main&per_page=3" --jq '.workflow_runs[] |
-  [.head_sha[0:7], .status, .conclusion] | @tsv'`) before starting the next thing.
+  `tools/ci-wait.sh` waits for its run before the next thing starts, and `.githooks/pre-push` refuses new work on
+  a red `main` (see "Standing instructions").
 - CRIU would not checkpoint or restore a runc container: "Can't lookup mount" for the app's output, then
   "mount-v2" remount errors on restore, then "mntns-compat-mode only valid on restore": see
   [`docs/solutions/criu-and-runc.md`](docs/solutions/criu-and-runc.md). In this cloud sandbox it also says
@@ -326,7 +336,8 @@ in this order, every time. None is optional because a change feels small or urge
 8. **Commit one change**, with a message that says why. In the same commit, fix any doc the change makes untrue:
    this file (the map is generated), `README.md`, `specs/README.md`, `docs/`.
 9. **Merge.** Run the gates locally, push the work branch, fast-forward `main` to it. CI runs on `main` and
-   confirms. A red `main` is fixed or reverted before anything else lands. A gate is never bypassed; the only
+   confirms: `tools/ci-wait.sh` waits for it. A red `main` is fixed or reverted before anything else lands, and the
+   pre-push hook holds every other push to `main` until it is. A gate is never bypassed; the only
    override is a logged break-glass by two maintainers.
 
 ## Testing standards

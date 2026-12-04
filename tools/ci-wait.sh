@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# Waits for CI on a commit pushed to main and says how it went, so a red run is seen at once and fixed before
+# anything else lands (CLAUDE.md, "Standing instructions").
+#
+#   tools/ci-wait.sh            the run for HEAD
+#   tools/ci-wait.sh <commit>   the run for that commit
+#
+# A run checks everything since the last commit whose run passed (CLAUDE.md, "CI budget"), so a commit with no run
+# of its own (its push cancelled, or pushed with a later one) is answered by the run that took its changes. On a
+# failure it prints the failed steps and the lines of the job's log that say what failed. Exits 0 when CI passed
+# on the commit's changes, or the push changed only files that start no run; 1 when it failed; 2 when no run came
+# (GitHub has been 25 minutes late: CLAUDE.md, "Known fixes") or the last one was cancelled with nothing after it.
+#
+# Needs `gh`, signed in. WEFT_CI_REPO names another repository; WEFT_CI_APPEAR the minutes to wait for a run to
+# appear (30); WEFT_CI_FINISH the minutes to wait for it to finish (60).
+set -euo pipefail
+repo="${WEFT_CI_REPO:-Weftsh/weft}"
+runs="repos/$repo/actions/workflows/ci.yml/runs"
+sha=$(git rev-parse --verify "${1:-HEAD}^{commit}")
+short=${sha:0:7}
+now() { date +%s; }
+
+# A run as "id status conclusion head_sha url".
+fields='"\(.id) \(.status) \(.conclusion) \(.head_sha) \(.html_url)"'
+run_for() { gh api "$runs?branch=main&head_sha=$1&per_page=5" --jq ".workflow_runs | first | select(.) | $fields"; }
+run_by_id() { gh api "repos/$repo/actions/runs/$1" --jq "$fields"; }
+newest() { gh api "$runs?branch=main&per_page=1${1:-}" --jq ".workflow_runs | first | select(.) | $fields"; }
+# The run that came next after run $1: the push that cancelled it.
+next_after() { gh api "$runs?branch=main&per_page=30" --jq "[.workflow_runs[] | select(.id > $1)] | last | select(.) | $fields"; }
+# Whether run $1 ("id status conclusion head_sha url") was for a commit that holds $sha.
+holds() { [ -n "$1" ] && git merge-base --is-ancestor "$sha" "$(cut -d' ' -f4 <<<"$1")" 2>/dev/null; }
+
+# Whether any file named on stdin starts a run, by ci.yml's `paths`: everything but Markdown and docs/, except
+# CLAUDE.md and skills/.
+starts_run() {
+  while IFS= read -r file; do
+    case "$file" in
+      CLAUDE.md | skills/*) return 0 ;;
+      *.md | docs/*) ;;
+      *) return 0 ;;
+    esac
+  done
+  return 1
+}
+
+# Whether the push that brought $sha should start a run: what changed since the newest commit before it that has
+# one. With no such commit in reach, a run is expected.
+expects_run() {
+  local ran commit
+  ran=$(gh api "$runs?branch=main&per_page=100" --jq '.workflow_runs[].head_sha')
+  for commit in $(git rev-list --max-count=300 "$sha^" 2>/dev/null); do
+    if grep -qx "$commit" <<<"$ran"; then
+      git diff --name-only "$commit" "$sha" | starts_run
+      return
+    fi
+  done
+  return 0
+}
+
+# The failed jobs and steps of run $1, and the lines of their logs that say what failed.
+say_what_failed() {
+  local job name steps log
+  gh api "repos/$repo/actions/runs/$1/jobs" \
+    --jq '.jobs[] | select(.conclusion == "failure") | "\(.id)\t\(.name)\t\([.steps[] | select(.conclusion == "failure") | .name] | join(", "))"' |
+    while IFS=$'\t' read -r job name steps; do
+      echo "  job \"$name\" failed at: ${steps:-(no step named)}"
+      # The failed step's output alone (from its `##[group]Run` to the error), without timestamps, colours, or the
+      # lines that only say a failure is above (the test run's, and the features runner's own panic).
+      log=$(gh api "repos/$repo/actions/jobs/$job/logs" |
+        sed -E 's/^[0-9-]+T[0-9:.]+Z //; s/\x1b\[[0-9;]*m//g' |
+        awk '/^##\[group\]Run /{n=0} {line[n++]=$0} /^##\[error\]/{for(i=0;i<n;i++) print line[i]; exit}' |
+        grep -v -E '^error: test run failed|every_user_promise_in_specs_features_holds.* panicked|step\(s\) failed, ' || true)
+      {
+        grep -E 'xtask: gate|^ *FAIL \[|check\(s\) failed' <<<"$log" | awk '!seen[$0]++' || true
+        grep -E -A5 '^ *✘|^error(\[|: )|^Diff in|^  - ' <<<"$log" || true
+        grep -E -A1 ' panicked at ' <<<"$log" || true
+      } | head -100 | sed 's/^/    /'
+    done
+}
+
+run=$(run_for "$sha")
+if [ -z "$run" ]; then
+  passed=$(newest "&status=success")
+  if holds "$passed"; then
+    run=$passed
+  elif ! expects_run; then
+    echo "No CI run for $short: the push changed only files that start none (docs and Markdown)."
+    exit 0
+  fi
+fi
+deadline=$(($(now) + ${WEFT_CI_APPEAR:-30} * 60))
+until [ -n "$run" ]; do
+  if [ "$(now)" -ge "$deadline" ]; then
+    echo "No CI run came for $short. Start every gate by hand on main:" >&2
+    echo "  gh api -X POST repos/$repo/actions/workflows/ci.yml/dispatches -f ref=main" >&2
+    exit 2
+  fi
+  sleep 15
+  run=$(run_for "$sha")
+  # A later push's run takes this commit's changes too.
+  if [ -z "$run" ]; then
+    latest=$(newest)
+    if holds "$latest"; then run=$latest; fi
+  fi
+done
+
+deadline=$(($(now) + ${WEFT_CI_FINISH:-60} * 60))
+while :; do
+  read -r id status conclusion head url <<<"$run"
+  if [ "$status" != completed ]; then
+    if [ "$(now)" -ge "$deadline" ]; then
+      echo "CI on ${head:0:7} has not finished ($status): $url" >&2
+      exit 2
+    fi
+    sleep 15
+    run=$(run_by_id "$id")
+    continue
+  fi
+  case "$conclusion" in
+    success)
+      if [ "$head" = "$sha" ]; then
+        echo "CI passed on $short: $url"
+      else
+        echo "CI passed on ${head:0:7}, which checked $short's changes too: $url"
+      fi
+      exit 0
+      ;;
+    cancelled)
+      run=$(next_after "$id")
+      if [ -z "$run" ]; then
+        echo "CI on ${head:0:7} was cancelled and no run came after it: $url" >&2
+        echo "  gh api -X POST repos/$repo/actions/workflows/ci.yml/dispatches -f ref=main" >&2
+        exit 2
+      fi
+      echo "CI on ${head:0:7} was cancelled by the next push; following its run, on $(cut -d' ' -f4 <<<"$run" | cut -c1-7)."
+      ;;
+    *)
+      echo "CI FAILED ($conclusion) on ${head:0:7}: $url"
+      say_what_failed "$id"
+      echo "Fix it (a test that fails for its reason first) or revert it, before anything else lands. A failure of"
+      echo "GitHub's own (a runner lost, a download refused) re-runs its failed jobs:"
+      echo "  gh api -X POST repos/$repo/actions/runs/$id/rerun-failed-jobs"
+      exit 1
+      ;;
+  esac
+done

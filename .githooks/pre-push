@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Enable once per clone: git config core.hooksPath .githooks
+#
+# Before a push to main, refuses while main's last finished CI run failed, so nothing else lands on a red main
+# (CLAUDE.md, "Standing instructions"). The push that fixes it, or reverts the change that broke it, says so:
+#
+#   WEFT_FIXES_MAIN=1 git push origin HEAD:main
+#
+# After any push to main, `tools/ci-wait.sh` waits for its run and says what failed. Without `gh`, or when GitHub
+# does not answer, the push goes ahead and says main was not checked.
+set -euo pipefail
+to_main=false
+while read -r _ _ remote_ref _; do
+  if [ "$remote_ref" = refs/heads/main ]; then to_main=true; fi
+done
+$to_main || exit 0
+if ! command -v gh >/dev/null; then
+  echo "pre-push: no gh here, so main's CI was not checked" >&2
+  exit 0
+fi
+runs="repos/${WEFT_CI_REPO:-Weftsh/weft}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=20"
+if ! last=$(gh api "$runs" --jq '[.workflow_runs[] | select(.conclusion != "cancelled")] | first | select(.) |
+    "\(.conclusion) \(.head_sha[0:7]) \(.html_url)"' 2>/dev/null); then
+  echo "pre-push: GitHub did not answer, so main's CI was not checked" >&2
+  exit 0
+fi
+read -r conclusion head url <<<"$last"
+if [ "${conclusion:-success}" = success ] || [ "${WEFT_FIXES_MAIN:-}" = 1 ]; then exit 0; fi
+echo "main is red: CI's last finished run, on $head, ended in $conclusion: $url" >&2
+echo "Fix it or revert it before anything else lands (\`tools/ci-wait.sh $head\` says what failed)," >&2
+echo "and push that with WEFT_FIXES_MAIN=1." >&2
+exit 1
