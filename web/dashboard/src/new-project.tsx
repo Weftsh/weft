@@ -1,12 +1,16 @@
 "use client";
 
-// Making a project: the same `projects.create` the CLI's `weft projects create` and MCP's tool call. What the API
-// says is wrong with a value is shown as it said it, and the form keeps what was typed.
+// Making a project and deploying it: pick a repository, get a URL (the PRD's first run). The form makes the project
+// with `projects.create`, deploys its production branch with `deployments.create`, as `weft projects create` then
+// `weft deploy` do, and opens the project's page, where the build runs and its address appears. What the API says
+// is wrong with a value is shown as it said it, and the form keeps what was typed.
 
 import { call } from "@weft/sdk";
 import { Button, Card, Notice, TextField } from "@weft/ui";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 
+import { projectHref } from "./links.ts";
 import { RepositoryField } from "./repository-field.tsx";
 import { asApiError } from "./use-operation.ts";
 
@@ -14,8 +18,8 @@ const text = (form: FormData, name: string) => String(form.get(name) ?? "").trim
 
 /** `other`: the way to make one another way instead, beside the heading. */
 export function NewProject({ onMade, other }: { onMade: () => void; other?: ReactNode }) {
+  const router = useRouter();
   const [error, setError] = useState<string>();
-  const [made, setMade] = useState<string>();
   const [pending, setPending] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -25,13 +29,19 @@ export function NewProject({ onMade, other }: { onMade: () => void; other?: Reac
     const root = text(values, "root_directory");
     setPending(true);
     setError(undefined);
-    setMade(undefined);
     try {
       const inputs = { name: text(values, "name"), repo: text(values, "repo") };
       const project = await call("projects.create", root ? { ...inputs, root_directory: root } : inputs);
-      form.reset();
-      setMade(project.name);
       onMade();
+      try {
+        await call("deployments.create", { name: project.name });
+      } catch (thrown) {
+        // Made, but not deployed: the project is in the list, and its page deploys it once whatever stopped this is fixed.
+        form.reset();
+        setError(`Made ${project.name}, but its deploy was refused: ${asApiError(thrown).message}`);
+        return;
+      }
+      router.push(projectHref(project.name));
     } catch (thrown) {
       setError(asApiError(thrown).message);
     } finally {
@@ -61,10 +71,9 @@ export function NewProject({ onMade, other }: { onMade: () => void; other?: Reac
         />
         <div className="grid gap-3 sm:col-span-2">
           {error ? <Notice tone="error">{error}</Notice> : null}
-          {made ? <Notice>Made {made}. Deploy it from its page, or with `weft deploy`.</Notice> : null}
           <div>
             <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
-              {pending ? "Making…" : "Make project"}
+              {pending ? "Deploying…" : "Deploy"}
             </Button>
           </div>
         </div>

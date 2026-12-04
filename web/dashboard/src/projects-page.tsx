@@ -84,7 +84,7 @@ function ProjectList({ read }: { read: Read<readonly Project[]> }) {
     return (
       <Card>
         <p className="text-sm">
-          <Words text="No projects yet: make the first above, or run `weft projects create`." />
+          <Words text="No projects yet: deploy the first above, or run `weft projects create`, then `weft deploy`." />
         </p>
       </Card>
     );

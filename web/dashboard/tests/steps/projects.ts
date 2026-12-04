@@ -21,7 +21,12 @@ When("I make a project {string} from {string}", async ({ page }, name: string, r
   await reveal(page, "New project");
   await page.getByLabel("Name").fill(name);
   await page.getByLabel("GitHub repository").fill(repo);
-  await page.getByRole("button", { name: "Make project" }).click();
+  await page.getByRole("button", { name: "Deploy", exact: true }).click();
+});
+
+Then("I am on the project {string}", async ({ page }, name: string) => {
+  await expect(page).toHaveURL(new RegExp(`/project/\\?name=${name}$`));
+  await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
 });
 
 Then("I see the project {string}", async ({ page }, name: string) => {

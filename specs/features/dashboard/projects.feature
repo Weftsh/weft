@@ -35,13 +35,14 @@ Feature: The dashboard: signing in and projects
     And I sign in with GitHub as "monalisa"
     Then I see "weft members add"
 
-  Scenario: A member makes a project, and the API has it too
+  Scenario: A member makes a project from a repository, and it deploys at once
     Given octocat is a member of the team
     When I open the dashboard
     And I sign in with GitHub as "octocat"
-    And I make a project "blog" from "acme/blog"
-    Then I see the project "blog"
-    And the API lists the project "blog"
+    And I make a project "journal" from "acme/journal"
+    Then I am on the project "journal"
+    And the newest deployment is of "main" and "building"
+    And the API lists the project "journal"
 
   Scenario: A member installs Weft's GitHub App from the form, and the form offers its repositories
     Given octocat is a member of the team
@@ -51,7 +52,7 @@ Feature: The dashboard: signing in and projects
     Then the new project form offers "octocat/notes"
     And axe finds nothing wrong at desktop and phone widths
     When I make a project "notes" from "octocat/notes"
-    Then I see the project "notes"
+    Then I am on the project "notes"
 
   Scenario: A project name that cannot be an address is refused, and says why
     Given octocat is a member of the team
