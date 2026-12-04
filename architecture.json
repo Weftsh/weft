@@ -2,10 +2,10 @@
   "$comment": "The shape of the workspace. forbiddenCode lists calls a layer's non-test code may not make: std is always available, so dependencies alone cannot keep I/O out of the pure layers. A crate is \"name\": \"layer\", or an object with its layer, the crates allowed to depend on it (importableBy) and why, checked by `cargo xtask check` against every crate's declared dependencies. A new crate gets a layer here before it gets code; a new cross-layer dependency or vendor is a deliberate change to this file, made in the same commit as the code that needs it.",
   "layers": {
     "domain": {
-      "description": "Entities and state machines. No I/O, no async, only small pure crates. fancy-regex (pure Rust, over the regex crate) is here because route matching must use Vercel's rules, which compile patterns to JavaScript regular expressions, look-around included (decision 0049)",
+      "description": "Entities and state machines. No I/O, no async, only small pure crates. fancy-regex (pure Rust, over the regex crate) is here because route matching must use Vercel's rules, which compile patterns to JavaScript regular expressions, look-around included (decision 0049). psl (the Public Suffix List compiled in, no I/O) is here because the DNS record a custom domain needs depends on whether it is its zone's apex, where DNS allows no CNAME (decision 0064)",
       "forbiddenCode": ["std::fs", "std::net", "std::process", "std::env", "SystemTime::now", "Instant::now", "thread::sleep", "tokio::", "println!", "eprintln!"],
       "mayUse": [],
-      "external": ["fancy-regex", "serde", "thiserror"],
+      "external": ["fancy-regex", "psl", "serde", "thiserror"],
       "devExternal": ["proptest", "serde_json"]
     },
     "ports": {

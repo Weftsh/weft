@@ -117,7 +117,7 @@ where
 
 /// Where the app (`project` in `environment`) is reached: its server's address, or, placed nowhere, the
 /// addresses of its team's online servers.
-fn addresses(
+pub(crate) fn addresses(
     team: &[ServerRecord],
     placements: &[Placement],
     project: &ProjectId,

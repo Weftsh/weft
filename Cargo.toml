@@ -107,6 +107,7 @@ xmlparser = "0.13"
 rusty-s3 = { version = "0.12", default-features = false, features = ["rustcrypto", "xml"] }
 url = "2"
 fancy-regex = "0.20"
+psl = { version = "2.1", default-features = false, features = ["helpers"] }
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }

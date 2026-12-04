@@ -1,6 +1,6 @@
 [package]
 name = "weft-domain"
-description = "Entities and rules with no I/O: names and hostnames, the names each app answers on Weft's domains and the DNS zone that points them at its servers (public addresses only), ids, the app lifecycle table, when a project's previews and production freeze, the production alias, placement, a server's phases from reservation to removal, how many replicas an app runs, when production is down by its uptime checks, preview access, who may link a GitHub App installation, what an agent token reaches, a background job's deliveries and backoff and what an app's own key may do, and routing (vercel.json's and the Build Output API's), image requests and remote image patterns, analytics events, bucket keys and the least-privilege policy for a bucket's key, and HTTP's rules for what a browser takes and already has"
+description = "Entities and rules with no I/O: names and hostnames, the names each app answers on Weft's domains and the DNS zone that points them at its servers (public addresses only), the one record a custom domain needs at its own DNS provider (its zone from the Public Suffix List), ids, the app lifecycle table, when a project's previews and production freeze, the production alias, placement, a server's phases from reservation to removal, how many replicas an app runs, when production is down by its uptime checks, preview access, who may link a GitHub App installation, what an agent token reaches, a background job's deliveries and backoff and what an app's own key may do, and routing (vercel.json's and the Build Output API's), image requests and remote image patterns, analytics events, bucket keys and the least-privilege policy for a bucket's key, and HTTP's rules for what a browser takes and already has"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,7 @@ doctest = false
 
 [dependencies]
 fancy-regex.workspace = true
+psl.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 

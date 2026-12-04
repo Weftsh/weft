@@ -47,6 +47,13 @@ impl CustomDomain {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// The zone its owner keeps its DNS in: its registrable domain by the Public Suffix List (`shop.example` for
+    /// `www.shop.example`, `shop.co.uk` for `www.shop.co.uk`; a top-level domain the list lacks counts as one
+    /// label, as browsers count it), or the domain itself when it is a public suffix.
+    pub fn zone(&self) -> &str {
+        psl::domain_str(&self.0).unwrap_or(&self.0)
+    }
 }
 
 impl fmt::Display for CustomDomain {
@@ -90,6 +97,21 @@ mod tests {
             &format!("{}.com", "a".repeat(64)),
         ] {
             assert!(matches!(CustomDomain::parse(text, &PLATFORM), Err(DomainError::Invalid(_))), "{text}");
+        }
+    }
+
+    #[test]
+    fn knows_the_zone_each_domain_is_kept_in() {
+        for (text, zone) in [
+            ("www.example.com", "example.com"),
+            ("example.com", "example.com"),
+            ("a.b.shop.co.uk", "shop.co.uk"),
+            ("shop.co.uk", "shop.co.uk"),
+            ("www.shop.example", "shop.example"),
+            ("me.github.io", "me.github.io"),
+            ("co.uk", "co.uk"),
+        ] {
+            assert_eq!(CustomDomain::parse(text, &PLATFORM).unwrap().zone(), zone, "{text}");
         }
     }
 

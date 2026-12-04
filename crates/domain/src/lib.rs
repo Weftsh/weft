@@ -24,6 +24,7 @@ pub mod cron;
 pub mod custom_domain;
 pub mod deploy_spec;
 pub mod dns;
+pub mod domain_record;
 pub mod env;
 pub mod firewall;
 pub mod freeze;
@@ -111,6 +112,7 @@ pub use deploy_spec::{
     HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind, UrlStyle,
 };
 pub use dns::{RECORD_TTL_SECONDS, Zone, ZoneChange, wanted_zone, zone_changes};
+pub use domain_record::{DnsRecord, Production, RecordType, records_for};
 pub use env::{EnvError, EnvName, EnvTarget, MAX_ENV_VALUE_LEN, check_env_value};
 pub use firewall::{
     Firewall, FirewallChange, FirewallError, IpAction, IpRule, MAX_IP_RULES, MAX_LIMIT_REQUESTS,

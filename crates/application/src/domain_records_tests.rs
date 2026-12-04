@@ -1,0 +1,131 @@
+use weft_adapter_fakes::{MemoryDeployments, MemoryServers};
+use weft_domain::{
+    AccessPolicy, AgentReport, Placement, ProductionAlias, ProjectId, ProjectSlug, RepoRef, Revision,
+    RevisionId, RevisionStatus, ServerId, TeamId,
+};
+use weft_ports::DeploymentStore;
+use weft_testkit::block_on;
+
+use super::*;
+
+const NOW: Timestamp = Timestamp::from_millis(600_000);
+
+#[derive(Default)]
+struct World {
+    deployments: MemoryDeployments,
+    servers: MemoryServers,
+}
+
+fn shop() -> Project {
+    Project {
+        id: ProjectId::parse("prj_shop").unwrap(),
+        team: TeamId::parse("team_a").unwrap(),
+        name: ProjectSlug::parse("shop").unwrap(),
+        repo: RepoRef::parse("acme/shop").unwrap(),
+        root: None,
+        access: AccessPolicy::default(),
+        freeze: weft_domain::FreezePolicy::default(),
+        firewall: weft_domain::Firewall::default(),
+        created_at: Timestamp::from_millis(0),
+    }
+}
+
+impl World {
+    /// The records for `domain`, as `kind name value`, with names published or not.
+    fn records(&self, domain: &str, published: bool) -> Vec<String> {
+        let records = DomainRecords {
+            deployments: &self.deployments,
+            servers: &self.servers,
+            platform_domain: "weft.app",
+            published,
+        };
+        let domain = CustomDomain::parse(domain, &[]).unwrap();
+        let found = block_on(records.of(&shop(), vec![domain], NOW)).unwrap();
+        let (_, records) = found.into_iter().next().unwrap();
+        records.iter().map(|r| format!("{} {} {}", r.kind.as_str(), r.name, r.value)).collect()
+    }
+
+    fn live(&self) {
+        let revision = RevisionId::parse("rev_1").unwrap();
+        block_on(self.deployments.add_revision(Revision {
+            id: revision.clone(),
+            project: shop().id,
+            branch: "main".to_owned(),
+            commit: None,
+            status: RevisionStatus::Ready,
+            failure: None,
+            warnings: Vec::new(),
+            created_at: Timestamp::from_millis(0),
+        }))
+        .unwrap();
+        let mut alias = ProductionAlias::default();
+        alias.promote(&revision, RevisionStatus::Ready, 0).unwrap();
+        block_on(self.deployments.save_alias(&shop().id, &alias, 0)).unwrap();
+    }
+
+    /// A server of team_a whose agent last called `ago` ms before `NOW`, saying it is at `address`.
+    fn server(&self, id: &str, address: &str, ago: u64) {
+        let mut report = AgentReport::new("0.1.0", Some(4096));
+        report.address = Some(address.parse().unwrap());
+        let (server, team) = (ServerId::parse(id).unwrap(), TeamId::parse("team_a").unwrap());
+        block_on(self.servers.seen(&server, &team, &report, Timestamp::from_millis(NOW.as_millis() - ago)))
+            .unwrap();
+    }
+
+    fn place_production(&self, server: &str) {
+        let server = ServerId::parse(server).unwrap();
+        let placement = Placement {
+            project: shop().id,
+            environment: EnvTarget::Production,
+            server,
+            memory_mb: 256,
+            placed_at: NOW,
+        };
+        block_on(self.servers.place(placement)).unwrap();
+    }
+}
+
+#[test]
+fn a_domain_under_its_zone_gets_a_cname_to_productions_name_wherever_production_runs() {
+    let world = World::default();
+    assert_eq!(world.records("www.shop.example", true), ["CNAME www shop.weft.app"]);
+    world.server("srv_a", "95.217.0.1", 0);
+    world.place_production("srv_a");
+    world.live();
+    assert_eq!(world.records("www.shop.example", true), ["CNAME www shop.weft.app"]);
+}
+
+#[test]
+fn an_apex_gets_the_address_of_the_server_production_is_placed_on_and_no_other() {
+    let world = World::default();
+    world.server("srv_a", "95.217.0.1", 0);
+    world.server("srv_b", "95.217.0.2", 0);
+    world.place_production("srv_b");
+    world.live();
+    assert_eq!(world.records("shop.example", true), ["A @ 95.217.0.2"]);
+}
+
+#[test]
+fn every_domain_gets_an_address_when_weft_publishes_no_names() {
+    let world = World::default();
+    world.server("srv_a", "10.0.0.5", 0);
+    world.place_production("srv_a");
+    assert_eq!(world.records("www.shop.example", false), ["A www 10.0.0.5"]);
+}
+
+#[test]
+fn live_production_placed_nowhere_is_reached_at_each_online_server_as_its_name_is() {
+    let world = World::default();
+    world.server("srv_a", "95.217.0.1", 0);
+    world.server("srv_gone_quiet", "95.217.0.9", 120_000);
+    world.live();
+    assert_eq!(world.records("shop.example", true), ["A @ 95.217.0.1"]);
+}
+
+#[test]
+fn nothing_is_pointed_at_before_production_is_placed_or_live() {
+    let world = World::default();
+    world.server("srv_a", "95.217.0.1", 0);
+    assert!(world.records("shop.example", true).is_empty());
+    assert!(world.records("www.shop.example", false).is_empty());
+}

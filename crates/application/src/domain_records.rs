@@ -1,0 +1,70 @@
+//! The DNS record each of a project's custom domains needs (decision 0064), worked out from where production runs
+//! now, as the zone of Weft's own names is (decision 0050), and never stored.
+
+use std::collections::BTreeSet;
+
+// `core::net` holds addresses alone, no sockets.
+use core::net::IpAddr;
+
+use weft_domain::{
+    CustomDomain, DnsRecord, EnvTarget, Production, Project, Timestamp, production_host, records_for,
+};
+use weft_ports::{DeploymentStore, ServerStore};
+
+use crate::domains::DomainsError;
+use crate::names::addresses;
+
+/// What the records depend on: where production runs, its own name, and whether Weft publishes that name.
+#[derive(Debug)]
+pub struct DomainRecords<'a, D, S> {
+    pub deployments: &'a D,
+    pub servers: &'a S,
+    pub platform_domain: &'a str,
+    /// Whether this control plane publishes Weft's names in DNS (its own name server, Cloudflare or Route 53).
+    pub published: bool,
+}
+
+impl<D: DeploymentStore, S: ServerStore> DomainRecords<'_, D, S> {
+    /// Each of `domains` with the records it needs to reach `project`'s production.
+    pub async fn of(
+        &self,
+        project: &Project,
+        domains: Vec<CustomDomain>,
+        now: Timestamp,
+    ) -> Result<Vec<(CustomDomain, Vec<DnsRecord>)>, DomainsError> {
+        let reached = self.production_reached_at(project, now).await?;
+        let host = production_host(&project.name, self.platform_domain);
+        let production = Production { host: &host, published: self.published, addresses: &reached };
+        Ok(domains
+            .into_iter()
+            .map(|domain| {
+                let records = records_for(&domain, production);
+                (domain, records)
+            })
+            .collect())
+    }
+
+    /// The addresses production is reached at: its server's, once it is placed on one; live and placed nowhere,
+    /// those of the team's online servers, as the zone points its name; otherwise none.
+    async fn production_reached_at(
+        &self,
+        project: &Project,
+        now: Timestamp,
+    ) -> Result<BTreeSet<IpAddr>, DomainsError> {
+        let unavailable = |e: &dyn std::fmt::Display| DomainsError::Unavailable(e.to_string());
+        let placements = self.servers.placements().await.map_err(|e| unavailable(&e))?;
+        let placed =
+            placements.iter().any(|p| p.project == project.id && p.environment == EnvTarget::Production);
+        let live =
+            self.deployments.alias(&project.id).await.map_err(|e| unavailable(&e))?.current().is_some();
+        if !placed && !live {
+            return Ok(BTreeSet::new());
+        }
+        let team = self.servers.list(&project.team).await.map_err(|e| unavailable(&e))?;
+        Ok(addresses(&team, &placements, &project.id, EnvTarget::Production, now))
+    }
+}
+
+#[cfg(test)]
+#[path = "domain_records_tests.rs"]
+mod tests;
