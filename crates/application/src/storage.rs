@@ -95,6 +95,16 @@ impl<S: StorageStore + ?Sized, X: Sealer + ?Sized, C: Clock + ?Sized> Storage<'_
             self.sealer.open(&connection.sealed_secret, &context).map_err(|_| StorageError::Sealed)?;
         Ok(Some(BucketAccess { place: connection.place, access_key: connection.access_key, secret }))
     }
+
+    /// The team's bucket, opened with its key: what blobs are signed and listed with (decision 0058). `None` when
+    /// the team has none.
+    pub async fn open<B: Buckets>(&self, buckets: &B) -> Result<Option<B::Store>, StorageError> {
+        let Some(access) = self.access().await? else {
+            return Ok(None);
+        };
+        let opened = buckets.open(&access.place, &access.access_key, &access.secret);
+        opened.map(Some).map_err(StorageError::Unaddressable)
+    }
 }
 
 /// What a secret is sealed to: its team, and the bucket and key it opens, so a sealed secret moved onto another

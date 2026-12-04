@@ -110,3 +110,17 @@ fn refuses_empty_keys_before_opening_anything() {
     let refused = block_on(world.of(&team).connect(&world.buckets, place("acme-weft"), "", "s"));
     assert_eq!(refused, Err(StorageError::Invalid(BucketError::AccessKey)));
 }
+
+#[test]
+fn opens_the_teams_own_bucket_and_none_for_a_team_without_one() {
+    let world = World::new();
+    let bucket = world.buckets.make("acme-weft", "AKIAACME", "s3cr3t");
+    world.buckets.make("globex-weft", "AKIAGLOBEX", "other");
+    let (acme, globex) = (TeamId::first(), TeamId::parse("team_globex").unwrap());
+    block_on(world.of(&acme).connect(&world.buckets, place("acme-weft"), "AKIAACME", "s3cr3t")).unwrap();
+    let opened = block_on(world.of(&acme).open(&world.buckets)).unwrap().unwrap();
+    let key = weft_domain::ObjectKey::parse("blobs/prj_1/a.txt").unwrap();
+    block_on(opened.put(&key, b"acme's".to_vec())).unwrap();
+    assert_eq!(block_on(bucket.get(&key)), Ok(Some(b"acme's".to_vec())), "the bucket acme connected");
+    assert!(block_on(world.of(&globex).open(&world.buckets)).unwrap().is_none());
+}
