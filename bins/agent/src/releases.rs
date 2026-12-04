@@ -131,7 +131,27 @@ impl Releases {
             }
         }
         self.link(CURRENT, Path::new(version)).map_err(failed)?;
-        std::fs::write(self.dir.join(TRIAL), format!("{version}\n0\n")).map_err(failed)
+        std::fs::write(self.dir.join(TRIAL), format!("{version}\n0\n")).map_err(failed)?;
+        self.prune();
+        Ok(())
+    }
+
+    /// Removes every release but `current` and `previous`, and whatever an earlier take left unfinished: a server
+    /// keeps two releases, never one per update it ever took.
+    fn prune(&self) {
+        let keep: Vec<_> =
+            [CURRENT, PREVIOUS].iter().filter_map(|l| std::fs::read_link(self.dir.join(l)).ok()).collect();
+        let Ok(entries) = std::fs::read_dir(&self.dir) else { return };
+        for entry in entries.flatten() {
+            let name = PathBuf::from(entry.file_name());
+            let folder = entry.file_type().is_ok_and(|t| t.is_dir());
+            if folder
+                && !keep.contains(&name)
+                && let Err(error) = std::fs::remove_dir_all(entry.path())
+            {
+                eprintln!("cannot remove the release in {}: {error}", entry.path().display());
+            }
+        }
     }
 
     /// Goes back to the release before: `current` points where `previous` did, and `previous` goes, so going back

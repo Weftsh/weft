@@ -193,3 +193,24 @@ fn goes_back_to_the_release_before_once_and_says_why_until_a_claim_is_answered()
     assert_eq!(releases.went_back(), None, "said once a claim was answered");
     assert_eq!(releases.apply(&Update::GoBack).unwrap_err(), "there is no release to go back to");
 }
+
+#[test]
+fn keeps_only_the_release_it_runs_and_the_one_before() {
+    let server = server();
+    std::fs::create_dir_all(server.releases_dir().join(".1.2.0.partial")).unwrap();
+    server.publish("1.4.0");
+    server.publish("1.5.0");
+    let releases = server.releases();
+    releases.take("1.4.0", &server.url()).unwrap();
+    releases.take("1.5.0", &server.url()).unwrap();
+    let mut kept: Vec<_> = std::fs::read_dir(server.releases_dir())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    kept.sort();
+    assert_eq!(
+        kept,
+        ["1.4.0", "1.5.0", "current", "previous", "trial"],
+        "1.3.0 and the unfinished take are gone"
+    );
+}
