@@ -13,6 +13,7 @@ pub mod analytics;
 pub mod app_key;
 pub mod autoscale;
 pub mod background_job;
+pub mod blob;
 pub mod bucket;
 pub mod bucket_policy;
 pub mod build_output;
@@ -86,6 +87,10 @@ pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPol
 pub use background_job::{
     BackgroundJob, DEFAULT_ATTEMPTS, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState,
     JobInputError, JobPath, JobRequest, LastAnswer, MAX_ATTEMPTS, MOST_WAITING, Outcome, backoff,
+};
+pub use blob::{
+    BlobError, BlobPath, MOST_LISTED, MOST_PATH_BYTES, MOST_URL_LASTS, UPLOAD_LASTS, URL_LASTS, blob_prefix,
+    url_lasts,
 };
 pub use bucket::{BucketError, BucketPlace, DEFAULT_PREFIX, StorageConnection, check_bucket_keys};
 pub use bucket_policy::BucketPolicy;

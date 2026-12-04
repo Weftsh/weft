@@ -7,6 +7,7 @@ mod accounts;
 mod activity;
 mod analytics;
 mod background_jobs;
+mod blobs;
 mod build_tools;
 mod bypass;
 mod certificates;

@@ -11,8 +11,10 @@ use crate::lock;
 /// permission would.
 #[derive(Debug, Default)]
 pub struct MemoryStore {
-    objects: Mutex<BTreeMap<ObjectKey, Vec<u8>>>,
+    pub(crate) objects: Mutex<BTreeMap<ObjectKey, Vec<u8>>>,
     denied: Mutex<BTreeSet<Denied>>,
+    /// The URLs it signed (decision 0058), by the grant each carries.
+    pub(crate) grants: Mutex<crate::blobs::Grants>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -40,7 +42,7 @@ impl MemoryStore {
         lock(&self.denied).insert(operation.into());
     }
 
-    fn check(&self, operation: StoreOperation) -> Result<(), StoreError> {
+    pub(crate) fn check(&self, operation: StoreOperation) -> Result<(), StoreError> {
         if lock(&self.denied).contains(&operation.into()) {
             Err(StoreError::PermissionDenied { operation })
         } else {

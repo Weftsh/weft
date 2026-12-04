@@ -90,6 +90,11 @@ impl ObjectKey {
         Ok(Self(key.to_owned()))
     }
 
+    /// A key from parts the domain already knows are valid segments, within the limit (a blob's, decision 0058).
+    pub(crate) const fn trusted(key: String) -> Self {
+        Self(key)
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -106,7 +111,7 @@ impl fmt::Display for ObjectKey {
     }
 }
 
-fn valid_segment(segment: &str) -> bool {
+pub(crate) fn valid_segment(segment: &str) -> bool {
     !segment.is_empty()
         && !segment.starts_with('.')
         && segment.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '='))

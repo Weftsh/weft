@@ -31,18 +31,25 @@ pub const PLAIN_VARIABLES: [&str; 2] = [API_VARIABLE, PROJECT_VARIABLE];
 pub enum AppAsks<'a> {
     /// Queue a background job for this project.
     Jobs { project: &'a str },
+    /// Put, read, list or remove this project's blobs (decision 0058).
+    Blobs { project: &'a str },
     /// Anything else.
     Other,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AppRefused {
-    #[error("an app's key (WEFT_TOKEN) may only queue background jobs for its own project")]
+    #[error("an app's key (WEFT_TOKEN) may only queue background jobs and keep blobs for its own project")]
     NotForApps,
     #[error("an app's key (WEFT_TOKEN) is {0}'s: it may not act for another project")]
     OtherProject(String),
     #[error("background jobs run in production, so a preview's key (WEFT_TOKEN) cannot queue them")]
     Preview,
+    #[error(
+        "blobs are production's files, and a preview runs any branch's code, so a preview's key (WEFT_TOKEN) cannot \
+         reach them"
+    )]
+    PreviewBlobs,
 }
 
 impl AppKey {
@@ -82,16 +89,21 @@ impl AppKey {
         Some((key, signature))
     }
 
-    /// Whether this key may do what it asks: queue jobs for its own project, from production. Nothing else.
+    /// Whether this key may do what it asks: queue jobs for its own project and keep its blobs, from production.
+    /// Nothing else.
     pub fn allows(&self, asks: AppAsks<'_>) -> Result<(), AppRefused> {
-        match asks {
-            AppAsks::Other => Err(AppRefused::NotForApps),
-            AppAsks::Jobs { project } if project != self.project.as_str() => {
-                Err(AppRefused::OtherProject(self.project.to_string()))
-            }
-            AppAsks::Jobs { .. } if self.environment != EnvTarget::Production => Err(AppRefused::Preview),
-            AppAsks::Jobs { .. } => Ok(()),
+        let (project, from_preview) = match asks {
+            AppAsks::Other => return Err(AppRefused::NotForApps),
+            AppAsks::Jobs { project } => (project, AppRefused::Preview),
+            AppAsks::Blobs { project } => (project, AppRefused::PreviewBlobs),
+        };
+        if project != self.project.as_str() {
+            return Err(AppRefused::OtherProject(self.project.to_string()));
         }
+        if self.environment != EnvTarget::Production {
+            return Err(from_preview);
+        }
+        Ok(())
     }
 }
 
@@ -157,5 +169,19 @@ mod tests {
         assert_eq!(production.allows(AppAsks::Other), Err(AppRefused::NotForApps));
         let preview = key("team_a", "shop", EnvTarget::Preview);
         assert_eq!(preview.allows(AppAsks::Jobs { project: "shop" }), Err(AppRefused::Preview));
+    }
+
+    #[test]
+    fn keeps_its_own_projects_blobs_from_production_and_never_a_previews_or_another_projects() {
+        let production = key("team_a", "shop", EnvTarget::Production);
+        assert_eq!(production.allows(AppAsks::Blobs { project: "shop" }), Ok(()));
+        assert_eq!(
+            production.allows(AppAsks::Blobs { project: "blog" }),
+            Err(AppRefused::OtherProject("shop".to_owned()))
+        );
+        let preview = key("team_a", "shop", EnvTarget::Preview);
+        let refused = preview.allows(AppAsks::Blobs { project: "shop" });
+        assert_eq!(refused, Err(AppRefused::PreviewBlobs));
+        assert!(refused.unwrap_err().to_string().contains("any branch's code"));
     }
 }
