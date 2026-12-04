@@ -36,3 +36,6 @@ production, who says, and what happens to builds already under way when it chang
   moment apart; a change landing between them makes the deploy what that person asked for, never what the previews
   token could ask for on its own.
 - Weft does not move production to the new branch by itself: the next deploy does, so a person decides when.
+- GitHub is asked for the default branch once, when the project is made, and only through the team's own
+  installation. If GitHub does not answer then, the project is made with `main` and the control plane's log says
+  so; a project is never held up by GitHub. A default branch GitHub changes later does not move the project's.

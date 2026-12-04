@@ -49,6 +49,8 @@ struct Hub {
     /// Tokens issued: installation, the repositories they may read (all, when empty), what they were asked for.
     tokens: BTreeMap<String, (u64, Vec<String>, Value)>,
     revoked: Vec<String>,
+    /// Each repository's default branch, by full name, where a test named one other than `main`.
+    default_branches: BTreeMap<String, String>,
 }
 
 type Shared = Arc<Mutex<Hub>>;
@@ -140,7 +142,10 @@ async fn repositories(
         .2
         .iter()
         .filter(|(name, _)| only.is_empty() || only.contains(name))
-        .map(|(name, private)| json!({ "full_name": name, "private": private }))
+        .map(|(name, private)| {
+            let branch = hub.default_branches.get(name).map_or("main", String::as_str);
+            json!({ "full_name": name, "private": private, "default_branch": branch })
+        })
         .collect();
     let shown: Vec<Value> = all.iter().skip(per_page * (page - 1)).take(per_page).cloned().collect();
     Ok(Json(json!({ "total_count": all.len(), "repositories": shown })))
@@ -188,6 +193,9 @@ impl AppHost for Hosted {
     fn install(&self, id: u64, account: &str, kind: AccountKind, repos: &[(&str, bool)]) {
         let repos = repos.iter().map(|(name, private)| ((*name).to_owned(), *private)).collect();
         self.hub.lock().unwrap().installations.insert(id, (account.to_owned(), kind, repos));
+    }
+    fn name_default_branch(&self, repo: &str, branch: &str) {
+        self.hub.lock().unwrap().default_branches.insert(repo.to_owned(), branch.to_owned());
     }
 }
 

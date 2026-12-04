@@ -7,7 +7,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use weft_application::NewProject;
 use weft_contracts::{CreateProject, DeploymentView, ProjectView, UpdateProject};
-use weft_domain::{Project, ProjectId};
+use weft_domain::{Project, ProjectId, RepoRef, TeamId};
 
 use super::Team;
 use super::failure::Failure;
@@ -19,17 +19,35 @@ pub(super) async fn create<S: Stores>(
     body: Result<Json<CreateProject>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ProjectView>), Failure> {
     let Json(input) = body?;
+    let production_branch = match input.production_branch.filter(|b| !b.trim().is_empty()) {
+        Some(branch) => Some(branch),
+        None => default_branch(&state, &team, &input.repo).await,
+    };
     let new = NewProject {
         name: input.name,
         repo: input.repo,
         root_directory: input.root_directory,
-        production_branch: input.production_branch,
+        production_branch,
     };
     let project = state.projects().create(&team, &new).await?;
     Ok((
         StatusCode::CREATED,
         Json(ProjectView::of(&project, &state.domains.platform, state.freeze_previews_after)),
     ))
+}
+
+/// The repository's default branch, when one of the team's own installations of Weft's GitHub App covers it
+/// (decision 0065). GitHub not answering leaves it to `main`, said in the log: making a project never waits on it.
+async fn default_branch<S: Stores>(state: &AppState<S>, team: &TeamId, repo: &str) -> Option<String> {
+    let app = state.weft_app.as_ref()?;
+    let repo = RepoRef::parse(repo).ok()?;
+    match app.apps().default_branch(team, &repo).await {
+        Ok(named) => named,
+        Err(error) => {
+            eprintln!("{repo}: GitHub did not say its default branch, so production's is main: {error}");
+            None
+        }
+    }
 }
 
 pub(super) async fn list<S: Stores>(

@@ -9,6 +9,8 @@ use weft_ports::{GitHubApp, GitHubError, InstalledRepo};
 pub trait AppHost: GitHubApp {
     /// Installs the App as installation `id` on `account`, covering `repos` (`(full name, private)`).
     fn install(&self, id: u64, account: &str, kind: AccountKind, repos: &[(&str, bool)]);
+    /// Names `repo`'s default branch; every repository's is `main`, as GitHub makes them, until then.
+    fn name_default_branch(&self, repo: &str, branch: &str);
 }
 
 fn repo(name: &str) -> RepoRef {
@@ -34,10 +36,28 @@ pub async fn lists_the_repositories_an_installation_covers(app: &impl AppHost) {
     assert_eq!(
         repos,
         [
-            InstalledRepo { repo: repo("acme/secret"), private: true },
-            InstalledRepo { repo: repo("acme/shop"), private: false }
+            InstalledRepo {
+                repo: repo("acme/secret"),
+                private: true,
+                default_branch: Some("main".to_owned())
+            },
+            InstalledRepo {
+                repo: repo("acme/shop"),
+                private: false,
+                default_branch: Some("main".to_owned())
+            }
         ]
     );
+}
+
+pub async fn says_each_repositorys_default_branch(app: &impl AppHost) {
+    app.install(7, "acme", AccountKind::Organization, &[("acme/shop", false), ("acme/legacy", true)]);
+    app.name_default_branch("acme/legacy", "master");
+    let repos = app.repositories(7).await.unwrap();
+    let branch =
+        |name: &str| repos.iter().find(|r| r.repo == repo(name)).and_then(|r| r.default_branch.clone());
+    assert_eq!(branch("acme/legacy").as_deref(), Some("master"));
+    assert_eq!(branch("acme/shop").as_deref(), Some("main"));
 }
 
 pub async fn gives_a_token_for_a_covered_repository(app: &impl AppHost) {
@@ -63,7 +83,7 @@ macro_rules! github_app_contract {
             use super::*;
             $crate::__contract_cases!(github_app; async $make, $run;
                 says_which_account_an_installation_is_on, lists_the_repositories_an_installation_covers,
-                gives_a_token_for_a_covered_repository, refuses_a_token_for_a_repository_it_does_not_cover);
+                says_each_repositorys_default_branch, gives_a_token_for_a_covered_repository, refuses_a_token_for_a_repository_it_does_not_cover);
         }
     };
     ($make:expr) => {
@@ -72,7 +92,7 @@ macro_rules! github_app_contract {
             use super::*;
             $crate::__contract_cases!(github_app; sync $make;
                 says_which_account_an_installation_is_on, lists_the_repositories_an_installation_covers,
-                gives_a_token_for_a_covered_repository, refuses_a_token_for_a_repository_it_does_not_cover);
+                says_each_repositorys_default_branch, gives_a_token_for_a_covered_repository, refuses_a_token_for_a_repository_it_does_not_cover);
         }
     };
 }

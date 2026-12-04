@@ -171,7 +171,8 @@ impl GitHubAppClient {
                 .map_err(|e| GitHubError::Unavailable(format!("GitHub sent an odd list: {e}")))?;
             let full = listed.repositories.len() == 100;
             repos.extend(listed.repositories.into_iter().filter_map(|r| {
-                Some(InstalledRepo { repo: RepoRef::parse(&r.full_name).ok()?, private: r.private })
+                let repo = RepoRef::parse(&r.full_name).ok()?;
+                Some(InstalledRepo { repo, private: r.private, default_branch: r.default_branch })
             }));
             if !full {
                 break;
@@ -228,6 +229,8 @@ struct Repository {
     full_name: String,
     #[serde(default)]
     private: bool,
+    #[serde(default)]
+    default_branch: Option<String>,
 }
 
 #[derive(Deserialize)]

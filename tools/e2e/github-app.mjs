@@ -5,7 +5,7 @@
 // Its settings, all optional: WEFT_GITHUB_APP_ID (1), WEFT_GITHUB_APP_KEY, WEFT_E2E_SETUP_URL (where the install
 // page sends the browser), WEFT_E2E_ADMINS (`login:org,…`, who GitHub says is an admin of which organisation).
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createPublicKey, randomBytes, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -22,7 +22,7 @@ for (const pair of (process.env.WEFT_E2E_ADMINS ?? "").split(",").filter(Boolean
   admins.set(login, [...(admins.get(login) ?? []), org]);
 }
 
-/** Installation id → { account, type, repositories: [{ full_name, private }] }. */
+/** Installation id → { account, type, repositories: [{ full_name, private, default_branch }] }. */
 const installations = new Map();
 /** Installation token → { installation, names: lowercased full names it reads }. */
 const tokens = new Map();
@@ -58,13 +58,24 @@ function install(res, q) {
   // An account someone is an admin of is an organisation; any other is a person's own.
   const isOrganisation = [...admins.values()].some((orgs) => orgs.includes(account));
   const type = isOrganisation ? "Organization" : "User";
-  const repositories = names.map((n) => ({ full_name: `${account}/${n}`, private: true }));
+  const repositories = names.map((n) => ({ full_name: `${account}/${n}`, private: true, default_branch: defaultBranch(account, n) }));
   installations.set(id, { account, type, repositories });
   const to = new URL(SETUP_URL);
   to.searchParams.set("installation_id", String(id));
   to.searchParams.set("setup_action", known ? "update" : "install");
   res.writeHead(302, { location: to.toString() });
   res.end();
+}
+
+/** The branch a repository in WEFT_E2E_GIT_ROOT checks out (its HEAD), as GitHub names the default; `main` without one. */
+function defaultBranch(account, name) {
+  if (!GIT_ROOT) return "main";
+  try {
+    const args = ["--git-dir", `${GIT_ROOT}/${account}/${name}.git`, "symbolic-ref", "--short", "HEAD"];
+    return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || "main";
+  } catch {
+    return "main";
+  }
 }
 
 /** Whether a request carries a JWT the App signed, unexpired, naming its id. */

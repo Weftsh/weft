@@ -1428,4 +1428,24 @@ token deployed trunk as a preview, and was refused main and the branch change ("
 ledger only", exit 4). Through `weft mcp`, `create_project` and `update_project` both listed `production_branch`;
 `update_project` moved it to trunk, and refused `-x` ("`-x` is not a branch name git allows"). `weft dev ledger` said
 "ledger runs at http://ledger.localhost" in a checkout of trunk, the project's branch then, and
-"http://main--ledger.localhost" in one of main. Last run 4 December 2026.
+"http://main--ledger.localhost" in one of main.
+
+The repository's default branch, through Weft's GitHub App (flow 23's stand-in, with `acme/legacy`'s HEAD on
+`master`). The control plane was restarted on the new build, and the App installed on `acme` for legacy, shop and site.
+
+```sh
+$W projects create heritage --repo acme/legacy; $W deploy heritage; r heritage.weft.localhost /
+$W projects create legacy2 --repo acme/legacy --production-branch release
+$W projects create plain --repo acme/site   # not covered by the installation then
+# the GitHub stand-in stopped
+time $W projects create offline --repo acme/legacy; grep "default branch" cp.log
+```
+
+`heritage` was made with `branch  master`, without being told it; its deploy cloned master with the App's token and
+production answered "legacy on master, production". `legacy`, made from the same repository before
+the restart, had `main`: its build failed ("acme/legacy at main was not found: check the branch, and that Weft's GitHub
+App reads it if it is private"), and `weft projects update legacy --production-branch master` and a deploy put master
+live. The branch given wins over GitHub's (`legacy2` got `release`); `plain`, from a repository the installation did
+not cover, got `main`. With GitHub down, `offline` was made in 13 ms with `branch  main`, and the control plane's log
+said "acme/legacy: GitHub did not say its default branch, so production's is main: GitHub could not say: GitHub could
+not be reached". Last run 4 December 2026.

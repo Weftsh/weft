@@ -16,6 +16,8 @@ const EXPIRES: Timestamp = Timestamp::from_millis(90_000_000);
 #[derive(Debug, Default)]
 pub struct FakeGitHubApp {
     installations: Mutex<BTreeMap<u64, (InstallationAccount, Vec<InstalledRepo>)>>,
+    /// Each repository's default branch, by full name, where a test named one other than `main`.
+    default_branches: Mutex<BTreeMap<String, String>>,
     /// Every token given: the installation and the repository it reads.
     given: Mutex<Vec<(u64, RepoRef)>>,
 }
@@ -27,10 +29,19 @@ impl FakeGitHubApp {
         let repos = repos
             .iter()
             .filter_map(|(name, private)| {
-                Some(InstalledRepo { repo: RepoRef::parse(name).ok()?, private: *private })
+                Some(InstalledRepo {
+                    repo: RepoRef::parse(name).ok()?,
+                    private: *private,
+                    default_branch: None,
+                })
             })
             .collect();
         lock(&self.installations).insert(id, (account, repos));
+    }
+
+    /// Names `repo`'s default branch on GitHub; every repository's is `main` until a test says otherwise.
+    pub fn name_default_branch(&self, repo: &str, branch: &str) {
+        lock(&self.default_branches).insert(repo.to_ascii_lowercase(), branch.to_owned());
     }
 
     pub fn uninstall(&self, id: u64) {
@@ -65,10 +76,16 @@ impl GitHubApp for FakeGitHubApp {
     }
 
     async fn repositories(&self, installation: u64) -> Result<Vec<InstalledRepo>, GitHubError> {
-        lock(&self.installations)
+        let mut repos = lock(&self.installations)
             .get(&installation)
             .map(|(_, repos)| repos.clone())
-            .ok_or_else(|| unknown(installation))
+            .ok_or_else(|| unknown(installation))?;
+        let named = lock(&self.default_branches);
+        for found in &mut repos {
+            let branch = named.get(&found.repo.to_string()).map_or("main", String::as_str);
+            found.default_branch = Some(branch.to_owned());
+        }
+        Ok(repos)
     }
 
     async fn repo_token(&self, installation: u64, repo: &RepoRef) -> Result<RepoToken, GitHubError> {
@@ -127,6 +144,9 @@ mod tests {
     impl AppHost for FakeGitHubApp {
         fn install(&self, id: u64, account: &str, kind: AccountKind, repos: &[(&str, bool)]) {
             FakeGitHubApp::install(self, id, account, kind, repos);
+        }
+        fn name_default_branch(&self, repo: &str, branch: &str) {
+            FakeGitHubApp::name_default_branch(self, repo, branch);
         }
     }
 

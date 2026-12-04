@@ -12,13 +12,15 @@ use crate::GitHubError;
 pub struct InstalledRepo {
     pub repo: RepoRef,
     pub private: bool,
+    /// The branch GitHub names the repository's default, as it says; absent when it does not say.
+    pub default_branch: Option<String>,
 }
 
 /// The App, as its operator registered it on GitHub.
 ///
 /// - `install_url` is where a person installs it on an account and chooses repositories.
 /// - `account` says which account an installation is on; an installation GitHub does not know is `Refused`.
-/// - `repositories` lists what an installation covers, by full name.
+/// - `repositories` lists what an installation covers, by full name, each with its default branch.
 /// - `repo_token` gives a token that reads one repository's contents and nothing else, for about an hour. A
 ///   repository the installation does not cover is `Refused`: GitHub never widens a token to fit.
 pub trait GitHubApp: Send + Sync {

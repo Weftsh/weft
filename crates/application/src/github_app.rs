@@ -70,6 +70,17 @@ impl<A: GitHubApp, I: InstallationStore> GitHubApps<'_, A, I> {
         Ok(Some(self.app.repo_token(installation.id, repo).await?))
     }
 
+    /// `repo`'s default branch, as GitHub names it, when one of `team`'s own installations covers the repository
+    /// (decision 0065): what a project made from it deploys to production unless it names another. `Ok(None)`
+    /// when no installation of the team covers it, or GitHub names a branch git would not take.
+    pub async fn default_branch(&self, team: &TeamId, repo: &RepoRef) -> Result<Option<String>, AppError> {
+        let installations = self.installations.of_team(team).await?;
+        let Some(installation) = installations.iter().find(|i| i.owns(repo)) else { return Ok(None) };
+        let covered = self.app.repositories(installation.id).await?;
+        let named = covered.into_iter().find(|r| r.repo == *repo).and_then(|r| r.default_branch);
+        Ok(named.filter(|branch| weft_domain::check_branch(branch).is_ok()))
+    }
+
     /// The team whose installation `id` is, if one linked it.
     pub async fn team_of(&self, id: u64) -> Result<Option<TeamId>, AppError> {
         Ok(self.installations.get(id).await?.map(|i| i.team))

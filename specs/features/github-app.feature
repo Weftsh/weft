@@ -3,7 +3,8 @@ Feature: Private repositories through Weft's GitHub App
   them, private or public, with a token GitHub gives for one repository at a time, read-only, for an hour, from
   that team's own installation; and a push the App delivers deploys only that team's projects (decision 0045).
   Someone can link an installation only if it is their own account's, or an organisation's they are an admin of,
-  and an installation belongs to one team.
+  and an installation belongs to one team. A project made from a repository the team's installation covers deploys
+  the repository's default branch to production unless it names another (decision 0065).
 
   Background:
     Given the control plane is running with Weft's GitHub App
@@ -52,6 +53,17 @@ Feature: Private repositories through Weft's GitHub App
     When the App delivers a push of "main" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
     Then shop has 1 deployment
     And copy has 0 deployments
+
+  Scenario: A project from a repository the App covers deploys its default branch to production
+    Given octocat is an admin of the GitHub organisation "acme"
+    And octocat linked the App on "acme" to their team
+    And the default branch of "acme/secret" on GitHub is "trunk"
+    When octocat runs `weft projects create secret --repo acme/secret`
+    Then it prints "branch  trunk"
+    When octocat runs `weft projects create billing --repo acme/secret --production-branch release`
+    Then it prints "branch  release"
+    When monalisa runs `weft projects create copy --repo acme/secret`
+    Then it prints "branch  main"
 
   Scenario: Uninstalling the App on GitHub unlinks it
     Given octocat is an admin of the GitHub organisation "acme"

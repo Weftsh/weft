@@ -233,3 +233,14 @@ async fn the_app_is_uninstalled(world: &mut Weft, account: String) {
     deliver_event(world, "installation", payload, WEBHOOK_SECRET).await;
     assert_eq!(world.delivery.as_ref().map(|(status, _)| *status), Some(202), "{:?}", world.delivery);
 }
+
+#[given(regex = r#"^the default branch of "([^"]+)" on GitHub is "([^"]+)"$"#)]
+fn the_default_branch_is(world: &mut Weft, repo: String, branch: String) {
+    app(world).github.name_default_branch(&repo, &branch);
+}
+
+#[when(regex = r"^(\S+) runs `(weft projects create [^`]+)`$")]
+async fn creates_as(world: &mut Weft, login: String, command: String) {
+    let (_, token) = member(world, &login).await;
+    world.last = Some(weft(world, &command, &token).await);
+}

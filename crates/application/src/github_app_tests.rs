@@ -96,3 +96,20 @@ fn an_uninstalled_app_is_forgotten() {
     assert_eq!(block_on(apps.uninstalled(7)), Ok(false));
     assert_eq!(block_on(apps.token_for(&team("team_a"), &repo("acme/secret"))), Ok(None));
 }
+
+#[test]
+fn names_a_repositorys_default_branch_only_from_the_teams_own_installation() {
+    let (app, installations) = (github(), MemoryInstallations::default());
+    app.name_default_branch("acme/secret", "trunk");
+    app.name_default_branch("octocat/blog", "--upload-pack=x");
+    let apps = GitHubApps { app: &app, installations: &installations };
+    block_on(apps.link(&person("octocat", &["acme"]), &team("team_a"), 7)).unwrap();
+    block_on(apps.link(&person("octocat", &[]), &team("team_a"), 9)).unwrap();
+    let named =
+        |team_id: &str, name: &str| block_on(apps.default_branch(&team(team_id), &repo(name))).unwrap();
+    assert_eq!(named("team_a", "acme/secret").as_deref(), Some("trunk"));
+    assert_eq!(named("team_a", "acme/shop").as_deref(), Some("main"));
+    assert_eq!(named("team_b", "acme/secret"), None, "another team's installation says nothing to it");
+    assert_eq!(named("team_a", "globex/site"), None, "no installation covers it");
+    assert_eq!(named("team_a", "octocat/blog"), None, "a name git would read as an option is not taken");
+}

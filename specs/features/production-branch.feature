@@ -1,6 +1,7 @@
 Feature: The production branch
-  Each project names the branch whose deploys go to production: `main` unless it says otherwise when it is made
-  or later. Every other branch deploys a preview. A deploy is production's or a preview's from the moment it is
+  Each project names the branch whose deploys go to production: the one given when it is made, else its
+  repository's default branch when the team's installation of Weft's GitHub App covers it, else `main`, and it can
+  be changed later. Every other branch deploys a preview. A deploy is production's or a preview's from the moment it is
   made, so a new production branch applies from the next deploy, and a build already under way stays what it was
   made as (decision 0065).
 
