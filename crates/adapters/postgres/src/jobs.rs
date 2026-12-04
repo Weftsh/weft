@@ -19,7 +19,7 @@ macro_rules! columns {
     () => {
         "id, kind, project, revision, repo, branch, commit_sha, root_directory, state, holder, lease_until, \
          reason, attempts, max_attempts, renewals, max_renewals, created_at, rebuild_server, rebuild_folder, \
-         rebuild_round"
+         rebuild_round, environment"
     };
 }
 
@@ -76,6 +76,11 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
             project: ProjectId::parse(&text("project")?).map_err(|e| bad(&e))?,
             revision: RevisionId::parse(&text("revision")?).map_err(|e| bad(&e))?,
             repo: RepoRef::parse(&text("repo")?).map_err(|e| bad(&e))?,
+            environment: crate::environment(
+                row.try_get::<Option<String>, _>("environment").map_err(unavailable)?.as_deref(),
+                &text("branch")?,
+            )
+            .map_err(|e| bad(&e))?,
             branch: text("branch")?,
             commit: row.try_get("commit_sha").map_err(unavailable)?,
             root: RootDirectory::parse(
@@ -161,12 +166,13 @@ impl PgStores {
     /// Adds the job unless its work is there already, or a rebuild of the same folder is still queued or
     /// running (`jobs_one_pending`, a partial unique index): either conflict leaves the table as it was.
     async fn insert_job(&self, job: &Job, key: &str, pending: Option<&str>) -> Result<(), JobQueueError> {
-        let JobKind::Build { project, revision, repo, branch, commit, root, again } = &job.kind;
+        let JobKind::Build { project, revision, repo, branch, environment, commit, root, again } = &job.kind;
         sqlx::query(
             "INSERT INTO jobs (id, work_key, kind, project, revision, repo, branch, commit_sha, state, attempts, \
              max_attempts, renewals, max_renewals, created_at, root_directory, rebuild_server, rebuild_folder, \
-             rebuild_round, pending_key) \
-             VALUES ($1, $2, 'build', $3, $4, $5, $6, $7, 'queued', 0, $8, 0, $9, $10, $11, $12, $13, $14, $15) \
+             rebuild_round, pending_key, environment) \
+             VALUES ($1, $2, 'build', $3, $4, $5, $6, $7, 'queued', 0, $8, 0, $9, $10, $11, $12, $13, $14, $15, \
+             $16) \
              ON CONFLICT DO NOTHING",
         )
         .bind(job.id.as_str())
@@ -184,6 +190,7 @@ impl PgStores {
         .bind(again.as_ref().map(|again| again.folder.as_str()))
         .bind(again.as_ref().map(|again| i64::try_from(again.round).unwrap_or(i64::MAX)))
         .bind(pending)
+        .bind(environment.as_str())
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;

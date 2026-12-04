@@ -20,9 +20,6 @@ use crate::importer::ImportFrom;
 use crate::shell::Shell;
 pub use crate::stores::{AutoscalingOf, InMemory, Postgres, StoreSet, Stores};
 
-/// The branch whose ready builds go live. One per project, configurable once projects carry settings.
-pub const PRODUCTION_BRANCH: &str = "main";
-
 pub struct AppState<S: Stores> {
     pub projects: Arc<S::Projects>,
     pub deployments: Arc<S::Deployments>,
@@ -279,7 +276,6 @@ impl<S: Stores> AppState<S> {
             ids: &*self.ids,
             clock: &*self.clock,
             policy: weft_domain::ScalingPolicy::default(),
-            production_branch: PRODUCTION_BRANCH,
         }
     }
 
@@ -291,7 +287,6 @@ impl<S: Stores> AppState<S> {
             ids: &*self.ids,
             clock: &*self.clock,
             policy: self.build_policy,
-            production_branch: PRODUCTION_BRANCH,
         }
     }
 }

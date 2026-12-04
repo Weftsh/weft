@@ -57,7 +57,6 @@ pub struct Builds<'a, Q, D, S, I: ?Sized, C: ?Sized> {
     pub ids: &'a I,
     pub clock: &'a C,
     pub policy: BuildPolicy,
-    pub production_branch: &'a str,
 }
 
 impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock + ?Sized>
@@ -82,6 +81,7 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
             revision: revision.id.clone(),
             repo: project.repo.clone(),
             branch: branch.to_owned(),
+            environment: revision.environment,
             commit,
             root: project.root.clone(),
             again: None,
@@ -99,13 +99,12 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
         commit: Option<&str>,
     ) -> Result<DeployPlan, BuildError> {
         check(branch, commit).map_err(DeployError::from)?;
-        let environment = EnvTarget::for_branch(branch, self.production_branch);
+        let environment = project.environment_for(branch);
         let replaces = match environment {
             EnvTarget::Production => self.deployments().list(&project.id).await?.production,
             EnvTarget::Preview => None,
         };
-        let placing =
-            Placing { servers: self.servers, clock: self.clock, production_branch: self.production_branch };
+        let placing = Placing { servers: self.servers, clock: self.clock };
         let server = placing.server_for(&project.team, &project.id, environment).await?;
         Ok(DeployPlan { environment, replaces, server })
     }
@@ -139,13 +138,12 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
     ) -> Result<Option<Job>, BuildError> {
         self.expire().await?;
         let now = self.clock.now();
-        let theirs = |job: &Job| ours(&app_of(job, self.production_branch).0);
+        let theirs = |job: &Job| ours(&app_of(job).0);
         let waiting: Vec<Job> = self.jobs.waiting(now).await?.into_iter().filter(|job| theirs(job)).collect();
         if waiting.is_empty() {
             return Ok(None);
         }
-        let placing =
-            Placing { servers: self.servers, clock: self.clock, production_branch: self.production_branch };
+        let placing = Placing { servers: self.servers, clock: self.clock };
         // A rebuild is for the one server that asked for it, and places nothing.
         let deploys: Vec<Job> = waiting.into_iter().filter(|job| job.kind.only_for().is_none()).collect();
         let mine = placing.apps_for(server, team, &deploys).await?;
@@ -153,7 +151,7 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
             theirs(job)
                 && match job.kind.only_for() {
                     Some(asked) => asked == server,
-                    None => mine.contains(&app_of(job, self.production_branch)),
+                    None => mine.contains(&app_of(job)),
                 }
         };
         Ok(self.jobs.claim(server, now, self.policy.lease, &eligible).await?)
@@ -216,7 +214,7 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
             other => Err(format!("the build ended in an unexpected state: {other:?}")),
         };
         let deployments = self.deployments();
-        Ok(deployments.finish(project, revision, outcome, warnings, self.production_branch, built).await?)
+        Ok(deployments.finish(project, revision, outcome, warnings, built).await?)
     }
 }
 

@@ -145,6 +145,7 @@ async fn signs_in_only_to_this_teams_own_hosts() {
                 name: "shop".to_owned(),
                 repo: "acme/shop".to_owned(),
                 root_directory: None,
+                production_branch: None,
             },
         )
         .await

@@ -54,6 +54,15 @@ fn timestamp(ms: i64) -> Timestamp {
 }
 
 /// A row that does not parse back into the domain: say which, rather than serve something wrong.
+/// A deployment's or build's environment as kept (decision 0065): null for one a control plane from before
+/// the decision wrote, which meant production's for `main` alone.
+fn environment(kept: Option<&str>, branch: &str) -> Result<weft_domain::EnvTarget, String> {
+    match kept {
+        Some(text) => weft_domain::EnvTarget::parse(text).map_err(|e| e.to_string()),
+        None => Ok(weft_domain::EnvTarget::for_branch(branch, weft_domain::DEFAULT_PRODUCTION_BRANCH)),
+    }
+}
+
 fn corrupt(table: &str, what: impl std::fmt::Display) -> String {
     format!("a row in `{table}` does not read back: {what}")
 }

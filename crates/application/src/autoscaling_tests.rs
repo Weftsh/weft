@@ -80,7 +80,6 @@ impl World {
             ids: &self.ids,
             clock: &self.clock,
             policy: ScalingPolicy::default(),
-            production_branch: "main",
         }
     }
 
@@ -179,6 +178,7 @@ impl World {
             access: weft_domain::AccessPolicy::default(),
             freeze: weft_domain::FreezePolicy::default(),
             firewall: weft_domain::Firewall::default(),
+            production_branch: "main".to_owned(),
             created_at: self.clock.now(),
         };
         block_on(self.projects.create(created)).unwrap();
@@ -189,6 +189,7 @@ impl World {
                 revision: RevisionId::parse("rev_1").unwrap(),
                 repo: RepoRef::parse("acme/shop").unwrap(),
                 branch: "main".to_owned(),
+                environment: weft_domain::EnvTarget::Production,
                 commit: None,
                 root: None,
                 again: None,

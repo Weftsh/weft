@@ -34,7 +34,6 @@ impl World {
             ids: &self.ids,
             clock: &self.clock,
             policy: POLICY,
-            production_branch: "main",
         }
     }
 
@@ -65,6 +64,7 @@ fn project() -> Project {
         access: weft_domain::AccessPolicy::default(),
         freeze: weft_domain::FreezePolicy::default(),
         firewall: weft_domain::Firewall::default(),
+        production_branch: "main".to_owned(),
         created_at: Timestamp::from_millis(0),
     }
 }
@@ -80,6 +80,18 @@ fn turns_a_deploy_into_a_building_revision_and_a_build_job() {
     assert_eq!(revision.status, RevisionStatus::Building);
     assert_eq!(job.kind.idempotency_key(), format!("build:{}", revision.id));
     assert_eq!(job.lease.state, JobState::Queued);
+}
+
+#[test]
+fn queues_a_build_as_production_or_a_preview_as_its_project_names_its_production_branch() {
+    let world = World::new();
+    let master = Project { production_branch: "master".to_owned(), ..project() };
+    let (_, production) = block_on(world.builds().deploy(&master, "master", None)).unwrap();
+    let (_, preview) = block_on(world.builds().deploy(&master, "main", None)).unwrap();
+    assert_eq!(app_of(&production), (master.id.clone(), EnvTarget::Production));
+    assert_eq!(app_of(&preview), (master.id.clone(), EnvTarget::Preview));
+    let plan = block_on(world.builds().plan(&master, "master", None)).unwrap();
+    assert_eq!(plan.environment, EnvTarget::Production);
 }
 
 #[test]

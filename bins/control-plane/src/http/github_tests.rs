@@ -64,7 +64,12 @@ async fn state() -> AppState<InMemory> {
     let state =
         AppState::new(stores, SequentialIds::default(), ManualClock::at(1), TestSealer::default(), &config)
             .with_github_webhook(TestMessageAuth::new(SECRET));
-    let shop = NewProject { name: "shop".to_owned(), repo: "acme/shop".to_owned(), root_directory: None };
+    let shop = NewProject {
+        name: "shop".to_owned(),
+        repo: "acme/shop".to_owned(),
+        root_directory: None,
+        production_branch: None,
+    };
     state.projects().create(&weft_domain::TeamId::first(), &shop).await.unwrap();
     state
 }

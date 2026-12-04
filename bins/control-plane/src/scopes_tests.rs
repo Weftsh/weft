@@ -5,7 +5,24 @@ fn on_shop(reach: Reach) -> Needs {
 }
 
 fn asks(guard: Guard, environment: Option<&str>, body: &str) -> Needs {
-    needs(guard, Some("shop".to_owned()), environment, &Bytes::from(body.to_owned()))
+    let asked = Asked { environment, production_branch: Some("main") };
+    needs(guard, Some("shop".to_owned()), asked, &Bytes::from(body.to_owned()))
+}
+
+#[test]
+fn a_deploy_of_the_projects_own_production_branch_needs_production_whatever_it_is_called() {
+    let deploy = |production_branch, body: &str| {
+        let asked = Asked { environment: None, production_branch };
+        needs(Guard::Branch, Some("shop".to_owned()), asked, &Bytes::from(body.to_owned()))
+    };
+    assert_eq!(deploy(Some("release"), r#"{"branch":"release"}"#), on_shop(Reach::Production));
+    assert_eq!(deploy(Some("release"), r#"{"branch":"main"}"#), on_shop(Reach::Previews));
+    assert_eq!(deploy(Some("release"), ""), on_shop(Reach::Production), "no branch deploys release");
+    assert_eq!(
+        deploy(None, r#"{"branch":"fix/login"}"#),
+        on_shop(Reach::Production),
+        "a project whose branch could not be read may be deploying production"
+    );
 }
 
 #[test]
@@ -65,6 +82,6 @@ fn reads_production_changes_the_team_and_who_am_i_need_what_they_say() {
     assert_eq!(asks(Guard::Blobs, None, ""), on_shop(Reach::Production), "blobs are production's files");
     assert_eq!(asks(Guard::Team, None, ""), Needs::Team);
     assert_eq!(asks(Guard::Anyone, None, ""), Needs::Nothing);
-    let no_project = needs(Guard::Read, None, None, &Bytes::new());
+    let no_project = needs(Guard::Read, None, Asked::default(), &Bytes::new());
     assert_eq!(no_project, Needs::Team, "a project's guard on a path naming none reaches no agent");
 }

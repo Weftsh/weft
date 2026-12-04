@@ -19,7 +19,12 @@ pub(super) async fn create<S: Stores>(
     body: Result<Json<CreateProject>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ProjectView>), Failure> {
     let Json(input) = body?;
-    let new = NewProject { name: input.name, repo: input.repo, root_directory: input.root_directory };
+    let new = NewProject {
+        name: input.name,
+        repo: input.repo,
+        root_directory: input.root_directory,
+        production_branch: None,
+    };
     let project = state.projects().create(&team, &new).await?;
     Ok((
         StatusCode::CREATED,

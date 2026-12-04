@@ -4,9 +4,7 @@
 //! left as it is. Only a ready revision of an app placed on that server is rebuilt, and only that server may
 //! take the job, so `specs/tla/Placement.tla`'s "built where placed" still holds.
 
-use weft_domain::{
-    EnvTarget, Job, JobId, JobKind, Lease, Project, Rebuild, RevisionId, RevisionStatus, ServerId,
-};
+use weft_domain::{Job, JobId, JobKind, Lease, Project, Rebuild, RevisionId, RevisionStatus, ServerId};
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, ServerStore};
 
 use crate::builds::{BuildError, Builds};
@@ -36,7 +34,7 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
         let found = self.deployments.revision(&project.id, revision).await.map_err(DeployError::from)?;
         let Some(found) = found.filter(|r| r.status == RevisionStatus::Ready) else { return Ok(None) };
         let Some(commit) = found.commit.clone() else { return Ok(None) };
-        let environment = EnvTarget::for_branch(&found.branch, self.production_branch);
+        let environment = found.environment;
         let placed_here = self
             .servers
             .placements()
@@ -53,6 +51,7 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
             revision: found.id,
             repo: project.repo.clone(),
             branch: found.branch,
+            environment,
             commit: Some(commit),
             root: project.root.clone(),
             again: Some(Rebuild {

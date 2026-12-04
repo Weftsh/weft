@@ -16,7 +16,7 @@ use weft_domain::{BranchLabel, Grantee, Project, preview_host};
 
 use super::Team;
 use super::failure::Failure;
-use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
+use crate::state::{AppState, Stores};
 
 fn view(project: &Project) -> AccessView {
     AccessView {
@@ -122,7 +122,7 @@ pub(super) async fn share<S: Stores>(
             )?
         }
     };
-    let branch = input.branch.unwrap_or_else(|| PRODUCTION_BRANCH.to_owned());
+    let branch = input.branch.unwrap_or_else(|| project.production_branch.clone());
     let host = preview_host(&BranchLabel::from_branch(&branch), &project.name, &state.domains.previews);
     let now = state.clock.now();
     let link = ShareLink {

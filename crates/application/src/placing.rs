@@ -15,17 +15,16 @@ use weft_domain::{
 };
 use weft_ports::{Clock, ServerStore, ServerStoreError};
 
-/// The app a job builds: its project, and production or previews.
-pub fn app_of(job: &Job, production_branch: &str) -> (ProjectId, EnvTarget) {
-    let JobKind::Build { project, branch, .. } = &job.kind;
-    (project.clone(), EnvTarget::for_branch(branch, production_branch))
+/// The app a job builds: its project, and production or previews, as its deploy was made (decision 0065).
+pub fn app_of(job: &Job) -> (ProjectId, EnvTarget) {
+    let JobKind::Build { project, environment, .. } = &job.kind;
+    (project.clone(), *environment)
 }
 
 #[derive(Debug)]
 pub struct Placing<'a, S: ?Sized, C: ?Sized> {
     pub servers: &'a S,
     pub clock: &'a C,
-    pub production_branch: &'a str,
 }
 
 impl<S: ServerStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
@@ -61,7 +60,7 @@ impl<S: ServerStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
         let mut placements = self.servers.placements().await?;
         let records = self.servers.list(team).await?;
         let mut apps: Vec<(ProjectId, EnvTarget)> = Vec::new();
-        for app in waiting.iter().map(|job| app_of(job, self.production_branch)) {
+        for app in waiting.iter().map(app_of) {
             if !apps.contains(&app) {
                 apps.push(app);
             }

@@ -141,6 +141,7 @@ mod tests {
             id: RevisionId::parse(id).unwrap(),
             project: crate::ids::ProjectId::parse("prj_1").unwrap(),
             branch: branch.to_owned(),
+            environment: crate::env::EnvTarget::for_branch(branch, "main"),
             commit: None,
             status,
             failure: None,

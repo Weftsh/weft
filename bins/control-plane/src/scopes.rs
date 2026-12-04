@@ -12,14 +12,14 @@ use serde_json::Value;
 use weft_contracts::{ErrorCode, Guard, operation_at};
 use weft_domain::{AppAsks, Caller, EnvTarget, Needs, Reach, TokenScope, allows};
 
-use crate::http::Failure;
-use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
+use crate::http::{Failure, Team};
+use crate::state::{AppState, Stores};
 
 /// The most of a body read to see what it asks for: far more than any request to the API needs.
 const LONGEST_BODY: usize = 1 << 20;
 
 pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
-    State(_state): State<AppState<S>>,
+    State(state): State<AppState<S>>,
     request: Request,
     next: Next,
 ) -> Response {
@@ -28,6 +28,7 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
         Some(Caller::App(key)) => Held::App(key.clone()),
         _ => return next.run(request).await,
     };
+    let team = request.extensions().get::<Team>().map(|team| team.0.clone());
     let guard = request
         .extensions()
         .get::<MatchedPath>()
@@ -57,8 +58,19 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
         // A route outside the contract is the team's: no agent token reaches it.
         Held::Agent(scope) => {
             let environment = param("environment");
-            let needs =
-                guard.map_or(Needs::Team, |guard| needs(guard, project, environment.as_deref(), &bytes));
+            // Which branch is production's is the project's own (decision 0065), read as the request arrives;
+            // a project that cannot be read leaves it unknown, which is taken as production.
+            let production_branch = match (guard, &team, project.as_deref()) {
+                (Some(Guard::Branch), Some(team), Some(name)) => {
+                    state.projects().get(team, name).await.ok().map(|found| found.production_branch)
+                }
+                _ => None,
+            };
+            let asked = Asked {
+                environment: environment.as_deref(),
+                production_branch: production_branch.as_deref(),
+            };
+            let needs = guard.map_or(Needs::Team, |guard| needs(guard, project, asked, &bytes));
             allows(&scope, &needs).map_err(|refused| refused.to_string())
         }
     };
@@ -74,24 +86,35 @@ enum Held {
     App(weft_domain::AppKey),
 }
 
+/// What a request names beside its body: the environment in its path, and its project's production branch.
+#[derive(Debug, Clone, Copy, Default)]
+struct Asked<'a> {
+    environment: Option<&'a str>,
+    production_branch: Option<&'a str>,
+}
+
 /// What a request needs, from its operation's guard and what it asks for. Anything that cannot be read is
 /// taken to touch production, so an unreadable request is never let through on a previews token.
-fn needs(guard: Guard, project: Option<String>, environment: Option<&str>, body: &Bytes) -> Needs {
+fn needs(guard: Guard, project: Option<String>, asked: Asked<'_>, body: &Bytes) -> Needs {
     let reach = match guard {
         Guard::Anyone => return Needs::Nothing,
         Guard::Team => return Needs::Team,
         Guard::Read => Reach::Previews,
         Guard::Production | Guard::Jobs | Guard::Blobs => Reach::Production,
         Guard::Branch => {
+            // Left out, it deploys the production branch; with the project's branch unknown, it may be it.
             let branch = field(body, "branch");
-            production_if(branch.is_none_or(|branch| branch == PRODUCTION_BRANCH))
+            production_if(match (branch, asked.production_branch) {
+                (Some(branch), Some(production)) => branch == production,
+                _ => true,
+            })
         }
         Guard::Environments => {
             // As the handler reads it: left out means both; what does not parse is taken as production.
             let targets = EnvTarget::parse_list(&field(body, "environments").unwrap_or_default());
             production_if(targets.map_or(true, |targets| targets.contains(&EnvTarget::Production)))
         }
-        Guard::Environment => production_if(environment != Some(EnvTarget::Preview.as_str())),
+        Guard::Environment => production_if(asked.environment != Some(EnvTarget::Preview.as_str())),
         Guard::BypassScope => {
             let scope = TokenScope::parse(&field(body, "scope").unwrap_or_default());
             production_if(scope != Some(TokenScope::Previews))

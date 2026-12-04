@@ -143,7 +143,9 @@ pub use placement::{
 };
 pub use preset::Preset;
 pub use processes::{ProcessError, is_process_name};
-pub use project::{Project, RepoError, RepoRef, RootDirectory, RootDirectoryError};
+pub use project::{
+    DEFAULT_PRODUCTION_BRANCH, Project, RepoError, RepoRef, RootDirectory, RootDirectoryError,
+};
 pub use remote_images::{RemotePattern, RemoteUrl};
 pub use replicas::{
     MOST_REPLICAS, ReplicaDecision, SCALE_IN_AFTER, TARGET_IN_FLIGHT, fewer_would_do, replicas_for,

@@ -1,5 +1,5 @@
 use weft_adapter_fakes::{ManualClock, MemoryDeployments, SequentialIds};
-use weft_domain::{ProductionAlias, RepoRef, TeamId, Timestamp};
+use weft_domain::{EnvTarget, ProductionAlias, RepoRef, TeamId, Timestamp};
 use weft_testkit::block_on;
 
 use super::*;
@@ -23,8 +23,7 @@ impl World {
     fn built(&self, branch: &str, ok: bool) -> RevisionId {
         let revision = block_on(self.deployments().start(&project(), branch, None)).unwrap();
         let outcome = if ok { Ok(()) } else { Err("the build failed".to_owned()) };
-        block_on(self.deployments().finish(&project().id, &revision.id, outcome, Vec::new(), "main", None))
-            .unwrap();
+        block_on(self.deployments().finish(&project().id, &revision.id, outcome, Vec::new(), None)).unwrap();
         revision.id
     }
 
@@ -43,6 +42,7 @@ fn project() -> Project {
         access: weft_domain::AccessPolicy::default(),
         freeze: weft_domain::FreezePolicy::default(),
         firewall: weft_domain::Firewall::default(),
+        production_branch: "main".to_owned(),
         created_at: Timestamp::from_millis(0),
     }
 }
@@ -64,6 +64,36 @@ fn puts_a_ready_build_of_the_production_branch_live() {
     let world = World::new();
     let first = world.built("main", true);
     assert_eq!(world.production(), Some(first));
+}
+
+#[test]
+fn a_deploy_of_the_projects_own_production_branch_goes_live_whatever_it_is_called() {
+    let world = World::new();
+    let master = Project { production_branch: "master".to_owned(), ..project() };
+    let main = block_on(world.deployments().start(&master, "main", None)).unwrap();
+    let live = block_on(world.deployments().start(&master, "master", None)).unwrap();
+    assert_eq!((main.environment, live.environment), (EnvTarget::Preview, EnvTarget::Production));
+    for revision in [&main, &live] {
+        block_on(world.deployments().finish(&master.id, &revision.id, Ok(()), Vec::new(), None)).unwrap();
+    }
+    assert_eq!(world.production(), Some(live.id));
+}
+
+#[test]
+fn a_build_goes_live_or_not_as_it_was_deployed_whatever_the_branch_is_by_the_time_it_finishes() {
+    let world = World::new();
+    let before = project();
+    let preview = block_on(world.deployments().start(&before, "release", None)).unwrap();
+    let production = block_on(world.deployments().start(&before, "main", None)).unwrap();
+    // The project's production branch becomes `release` while both build.
+    let after = Project { production_branch: "release".to_owned(), ..project() };
+    block_on(world.deployments().finish(&after.id, &preview.id, Ok(()), Vec::new(), None)).unwrap();
+    assert_eq!(world.production(), None, "a preview's build, with a preview's variables, never goes live");
+    block_on(world.deployments().finish(&after.id, &production.id, Ok(()), Vec::new(), None)).unwrap();
+    assert_eq!(world.production(), Some(production.id), "deployed as production's, so it goes live");
+    let next = block_on(world.deployments().start(&after, "release", None)).unwrap();
+    block_on(world.deployments().finish(&after.id, &next.id, Ok(()), Vec::new(), None)).unwrap();
+    assert_eq!(world.production(), Some(next.id), "the new branch's next deploy goes live");
 }
 
 #[test]
@@ -105,14 +135,8 @@ fn refuses_to_promote_a_failed_or_unknown_revision() {
 fn finishes_a_build_only_once() {
     let world = World::new();
     let id = world.built("main", true);
-    let again = block_on(world.deployments().finish(
-        &project().id,
-        &id,
-        Err("late".into()),
-        Vec::new(),
-        "main",
-        None,
-    ));
+    let again =
+        block_on(world.deployments().finish(&project().id, &id, Err("late".into()), Vec::new(), None));
     assert!(matches!(again, Err(DeployError::Status(_))), "{again:?}");
 }
 
@@ -122,8 +146,7 @@ fn takes_a_repeated_report_without_moving_production_back() {
     let older = world.built("main", true);
     let newer = world.built("main", true);
     let repeated =
-        block_on(world.deployments().finish(&project().id, &older, Ok(()), Vec::new(), "main", None))
-            .unwrap();
+        block_on(world.deployments().finish(&project().id, &older, Ok(()), Vec::new(), None)).unwrap();
     assert_eq!(repeated.status, RevisionStatus::Ready);
     assert_eq!(world.production(), Some(newer), "a late, repeated report never rolls production back");
 }
@@ -186,7 +209,7 @@ fn gives_up_with_a_clear_answer_when_production_keeps_changing() {
     let (ids, clock) = (SequentialIds::default(), ManualClock::at(0));
     let deployments = Deployments { store: &store, ids: &ids, clock: &clock };
     let revision = block_on(deployments.start(&project(), "feature", None)).unwrap();
-    block_on(deployments.finish(&project().id, &revision.id, Ok(()), Vec::new(), "main", None)).unwrap();
+    block_on(deployments.finish(&project().id, &revision.id, Ok(()), Vec::new(), None)).unwrap();
     assert_eq!(block_on(deployments.promote(&project().id, &revision.id)), Err(DeployError::Busy));
 }
 
@@ -196,8 +219,7 @@ impl World {
     }
 
     fn finished(&self, revision: &RevisionId) {
-        block_on(self.deployments().finish(&project().id, revision, Ok(()), Vec::new(), "main", None))
-            .unwrap();
+        block_on(self.deployments().finish(&project().id, revision, Ok(()), Vec::new(), None)).unwrap();
     }
 }
 

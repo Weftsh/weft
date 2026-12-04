@@ -19,6 +19,7 @@ pub fn project(id: &str, team: &str, name: &str) -> Project {
         access: AccessPolicy::default(),
         freeze: weft_domain::FreezePolicy::default(),
         firewall: weft_domain::Firewall::default(),
+        production_branch: "main".to_owned(),
         created_at: Timestamp::from_millis(1),
     }
 }
@@ -108,6 +109,19 @@ pub async fn changes_a_projects_root_directory(store: &impl ProjectStore) {
     assert_eq!(store.list(&team("team_a")).await.unwrap()[0].root, None);
     let missing = ProjectId::parse("prj_9").unwrap();
     assert!(!store.set_root(&missing, moved.as_ref()).await.unwrap());
+}
+
+pub async fn keeps_a_projects_production_branch(store: &impl ProjectStore) {
+    let mut shop = project("prj_1", "team_a", "shop");
+    shop.production_branch = "master".to_owned();
+    store.create(shop.clone()).await.unwrap();
+    assert_eq!(store.by_id(&shop.id).await.unwrap().unwrap().production_branch, "master");
+    assert!(store.set_production_branch(&shop.id, "release/2026").await.unwrap());
+    let found = store.find(&team("team_a"), &slug("shop")).await.unwrap().unwrap();
+    assert_eq!(found.production_branch, "release/2026");
+    assert_eq!(store.list(&team("team_a")).await.unwrap()[0].production_branch, "release/2026");
+    let missing = ProjectId::parse("prj_9").unwrap();
+    assert!(!store.set_production_branch(&missing, "main").await.unwrap());
 }
 
 pub async fn keeps_who_may_open_a_project(store: &impl ProjectStore) {
@@ -231,6 +245,7 @@ macro_rules! project_store_contract {
                 lists_only_the_teams_projects_sorted_by_name,
                 lists_every_teams_projects_sorted_by_name,
                 changes_a_projects_root_directory,
+                keeps_a_projects_production_branch,
                 keeps_who_may_open_a_project,
                 keeps_when_a_projects_apps_freeze,
                 keeps_a_projects_firewall_change_by_change,
@@ -249,6 +264,7 @@ macro_rules! project_store_contract {
                 lists_only_the_teams_projects_sorted_by_name,
                 lists_every_teams_projects_sorted_by_name,
                 changes_a_projects_root_directory,
+                keeps_a_projects_production_branch,
                 keeps_who_may_open_a_project,
                 keeps_when_a_projects_apps_freeze,
                 keeps_a_projects_firewall_change_by_change,

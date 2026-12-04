@@ -11,6 +11,9 @@ pub struct Revision {
     pub project: ProjectId,
     /// The git branch it was built from.
     pub branch: String,
+    /// Production's or a preview, decided once, when it was deployed, from its project's production branch
+    /// then; its variables, its placement and whether it goes live follow from this (decision 0065).
+    pub environment: crate::env::EnvTarget,
     /// The commit, when known (a deploy from a folder has none).
     pub commit: Option<String>,
     pub status: RevisionStatus,

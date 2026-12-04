@@ -23,6 +23,7 @@ fn build(project: &str, branch: &str) -> Job {
             revision: RevisionId::parse("rev_1").unwrap(),
             repo: RepoRef::parse("acme/shop").unwrap(),
             branch: branch.to_owned(),
+            environment: weft_domain::EnvTarget::for_branch(branch, "main"),
             commit: None,
             root: None,
             again: None,
@@ -37,7 +38,7 @@ fn app(project: &str, environment: EnvTarget) -> (ProjectId, EnvTarget) {
 }
 
 fn placing<'a, S: ServerStore>(store: &'a S, clock: &'a ManualClock) -> Placing<'a, S, ManualClock> {
-    Placing { servers: store, clock, production_branch: "main" }
+    Placing { servers: store, clock }
 }
 
 #[test]

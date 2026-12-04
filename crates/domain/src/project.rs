@@ -117,7 +117,20 @@ pub struct Project {
     pub freeze: crate::freeze::FreezePolicy,
     /// The addresses it refuses or lets in alone, and its rate limit per address (decision 0056).
     pub firewall: crate::firewall::Firewall,
+    /// The branch whose deploys go to production; any other branch's are previews (decision 0065). A branch
+    /// name git allows (`check_branch`).
+    pub production_branch: String,
     pub created_at: Timestamp,
+}
+
+/// A project's production branch when nothing else says (the PRD's "merge to main", decision 0065).
+pub const DEFAULT_PRODUCTION_BRANCH: &str = "main";
+
+impl Project {
+    /// What a deploy of `branch` made now is: production's, or a preview (decision 0065).
+    pub fn environment_for(&self, branch: &str) -> crate::env::EnvTarget {
+        crate::env::EnvTarget::for_branch(branch, &self.production_branch)
+    }
 }
 
 #[cfg(test)]

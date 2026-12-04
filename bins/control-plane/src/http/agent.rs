@@ -13,7 +13,7 @@ use weft_ports::ServerStore;
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
 use super::routing_table;
-use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
+use crate::state::{AppState, Stores};
 
 /// The next job for the agent's server. A claim that may be held (`wait_seconds`, decision 0043) and finds
 /// nothing to do, with the agent's routing table still current, waits for a change of its team and looks again,
@@ -62,8 +62,9 @@ async fn claim_one<S: Stores>(
     let Some(job) = state.builds().claim(server, team, |project| names.contains_key(project)).await? else {
         return Ok(None);
     };
-    let JobKind::Build { project, revision, repo, branch, .. } = &job.kind;
-    let target = EnvTarget::for_branch(branch, PRODUCTION_BRANCH);
+    // Production's or a preview's variables, as the deploy was made (decision 0065).
+    let JobKind::Build { project, revision, repo, environment, .. } = &job.kind;
+    let target = *environment;
     let mut env = match state.env_vars().values(project, target).await {
         Ok(env) => env,
         Err(error) => {
@@ -80,7 +81,7 @@ async fn claim_one<S: Stores>(
     let lease_seconds = state.build_policy.lease.as_secs();
     // A private repository is read with a token for it alone, from the team's own installation (decision 0045).
     let token = super::github_app::token_for_build(state, team, project, revision.as_str(), repo).await;
-    Ok(Some(AssignedJob::of(&job, lease_seconds, env, PRODUCTION_BRANCH).with_token(token)))
+    Ok(Some(AssignedJob::of(&job, lease_seconds, env).with_token(token)))
 }
 
 /// Queues a build, for this server alone, of each routed revision it says it has no build for (decision 0036):
@@ -163,7 +164,7 @@ pub(super) async fn report<S: Stores>(
     // A build that went live moves routing tables: the team's held claims look again (decision 0043).
     state.changes.announce(Some(&agent.team)).await;
     state.tell_pull_requests(&revision.project, &revision.branch);
-    if revision.status == RevisionStatus::Ready && revision.branch == PRODUCTION_BRANCH {
+    if revision.status == RevisionStatus::Ready && revision.environment == EnvTarget::Production {
         live_url_event(&state, &agent.team, &revision).await;
     }
     Ok(Json(serde_json::json!({ "revision": revision.id.to_string() })))
@@ -175,8 +176,9 @@ async fn live_url_event<S: Stores>(state: &AppState<S>, team: &TeamId, revision:
         return;
     }
     let Ok(list) = state.deployments().list(&revision.project).await else { return };
-    let live =
-        |r: &&weft_domain::Revision| r.branch == PRODUCTION_BRANCH && r.status == RevisionStatus::Ready;
+    let live = |r: &&weft_domain::Revision| {
+        r.environment == EnvTarget::Production && r.status == RevisionStatus::Ready
+    };
     let first = list.revisions.iter().filter(live).count() == 1;
     let properties = std::collections::BTreeMap::from([
         ("project".to_owned(), revision.project.to_string()),

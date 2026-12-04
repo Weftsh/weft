@@ -1,7 +1,6 @@
 //! `deployments.feature`. Servers report builds through the control plane's own use case until agents exist.
 
 use cucumber::{given, then, when};
-use weft_control_plane::PRODUCTION_BRANCH;
 use weft_domain::{ProjectId, RevisionId};
 
 use super::projects::weft;
@@ -23,11 +22,7 @@ async fn report_latest(world: &Weft, succeeded: bool) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let latest = deployments(world).await.0.into_iter().next().expect("nothing was deployed");
     let outcome = if succeeded { Ok(()) } else { Err("the build failed".to_owned()) };
-    state
-        .deployments()
-        .finish(&shop(world).await, &latest, outcome, Vec::new(), PRODUCTION_BRANCH, None)
-        .await
-        .unwrap();
+    state.deployments().finish(&shop(world).await, &latest, outcome, Vec::new(), None).await.unwrap();
 }
 
 #[when("a server reports the latest build succeeded")]
@@ -88,11 +83,7 @@ async fn nth(world: &Weft, n: usize) -> RevisionId {
 async fn nth_build_succeeded(world: &mut Weft, n: usize) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let revision = nth(world, n).await;
-    state
-        .deployments()
-        .finish(&shop(world).await, &revision, Ok(()), Vec::new(), PRODUCTION_BRANCH, None)
-        .await
-        .unwrap();
+    state.deployments().finish(&shop(world).await, &revision, Ok(()), Vec::new(), None).await.unwrap();
 }
 
 #[then(regex = r"^production serves deployment (\d+)$")]

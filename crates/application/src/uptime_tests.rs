@@ -79,6 +79,7 @@ impl World {
             access: AccessPolicy::default(),
             freeze: FreezePolicy::default(),
             firewall: weft_domain::Firewall::default(),
+            production_branch: "main".to_owned(),
             created_at: Timestamp::from_millis(0),
         };
         block_on(self.projects.create(project.clone())).unwrap();
@@ -88,6 +89,7 @@ impl World {
                 id: revision.clone(),
                 project: project.id.clone(),
                 branch: "main".to_owned(),
+                environment: weft_domain::EnvTarget::Production,
                 commit: None,
                 status: RevisionStatus::Ready,
                 failure: None,

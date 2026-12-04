@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use crate::env::EnvTarget;
 use crate::ids::{JobId, ProjectId, RevisionId, ServerId};
 use crate::project::{RepoRef, RootDirectory};
 use crate::time::Timestamp;
@@ -21,6 +22,8 @@ pub enum JobKind {
         revision: RevisionId,
         repo: RepoRef,
         branch: String,
+        /// Production's or a preview, as its revision was deployed (decision 0065).
+        environment: EnvTarget,
         commit: Option<String>,
         root: Option<RootDirectory>,
         /// Set when a revision is built again on one server that lacks its build; none for a deploy.

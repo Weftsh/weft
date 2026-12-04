@@ -61,7 +61,6 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, X: ?Sized, I: ?Sized, C: ?Sized> {
     pub ids: &'a I,
     pub clock: &'a C,
     pub policy: ScalingPolicy,
-    pub production_branch: &'a str,
 }
 
 impl<Sv, Cl, Q, A, Pr, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, X, I, C>
@@ -111,7 +110,7 @@ where
         }
         let placements = self.servers.placements().await?;
         let waiting = self.waiting(now).await?;
-        let pool = pool_of(&account, &made, &records, &placements, &waiting, self.production_branch, now);
+        let pool = pool_of(&account, &made, &records, &placements, &waiting, now);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = decide(&self.policy, &pool, last_action, now);
         let why = explain(&decision, &self.policy, &pool);
@@ -204,7 +203,7 @@ where
         let ours: BTreeSet<ProjectId> =
             self.projects.list(self.team).await?.into_iter().map(|project| project.id).collect();
         let waiting = self.jobs.waiting(now).await?;
-        Ok(waiting.into_iter().filter(|job| ours.contains(&app_of(job, self.production_branch).0)).collect())
+        Ok(waiting.into_iter().filter(|job| ours.contains(&app_of(job).0)).collect())
     }
 
     /// Writes an entry, unless it is a hold or a dry run that says what the newest entry says already.
@@ -269,7 +268,6 @@ pub fn pool_of(
     records: &[ServerRecord],
     placements: &[Placement],
     waiting: &[Job],
-    production_branch: &str,
     now: Timestamp,
 ) -> Pool {
     let online: Vec<ServerRecord> = records
@@ -308,7 +306,7 @@ pub fn pool_of(
     // `decide` compares the whole pool with the limit; the account's limit is on the servers Weft made.
     let limit = (account.max_servers as usize + fixed).saturating_sub(gone_quiet);
     let mut unplaceable: BTreeSet<(ProjectId, EnvTarget)> = BTreeSet::new();
-    for app in waiting.iter().map(|job| app_of(job, production_branch)) {
+    for app in waiting.iter().map(app_of) {
         let placed = placements.iter().any(|p| p.project == app.0 && p.environment == app.1);
         if !placed && place(&Need::for_environment(app.1), &room).is_err() {
             unplaceable.insert(app);

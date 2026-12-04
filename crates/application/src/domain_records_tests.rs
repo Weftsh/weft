@@ -26,6 +26,7 @@ fn shop() -> Project {
         access: AccessPolicy::default(),
         freeze: weft_domain::FreezePolicy::default(),
         firewall: weft_domain::Firewall::default(),
+        production_branch: "main".to_owned(),
         created_at: Timestamp::from_millis(0),
     }
 }
@@ -51,6 +52,7 @@ impl World {
             id: revision.clone(),
             project: shop().id,
             branch: "main".to_owned(),
+            environment: weft_domain::EnvTarget::Production,
             commit: None,
             status: RevisionStatus::Ready,
             failure: None,

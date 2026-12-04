@@ -17,6 +17,7 @@ fn revision(status: RevisionStatus, failure: Option<&str>) -> Revision {
         id: RevisionId::parse("rev_7").unwrap(),
         project: ProjectId::parse("prj_1").unwrap(),
         branch: "feature/login".to_owned(),
+        environment: weft_domain::EnvTarget::Preview,
         commit: Some("1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d".to_owned()),
         status,
         failure: failure.map(str::to_owned),

@@ -11,7 +11,7 @@ use weft_domain::{EnvTarget, Project, Revision, RevisionId, RevisionStatus};
 use super::Team;
 use super::failure::Failure;
 use crate::analytics::DryRun;
-use crate::state::{AppState, PRODUCTION_BRANCH, Stores};
+use crate::state::{AppState, Stores};
 
 pub(super) async fn start<S: Stores>(
     State(state): State<AppState<S>>,
@@ -28,7 +28,7 @@ pub(super) async fn start<S: Stores>(
         })?
     };
     let project = state.projects().get(&team, &name).await?;
-    let branch = input.branch.unwrap_or_else(|| PRODUCTION_BRANCH.to_owned());
+    let branch = input.branch.unwrap_or_else(|| project.production_branch.clone());
     if input.dry_run {
         let plan = plan(&state, &project, branch, input.commit).await?;
         return Ok((Extension(DryRun), Json(plan)).into_response());

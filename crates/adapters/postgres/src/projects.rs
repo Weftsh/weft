@@ -12,7 +12,7 @@ macro_rules! columns {
     () => {
         "id, team, name, repo, created_at, root_directory, access_grantees, protect_production, \
          freeze_previews_minutes, freeze_production_minutes, firewall_rules, rate_limit_requests, \
-         rate_limit_seconds"
+         rate_limit_seconds, production_branch"
     };
 }
 
@@ -30,6 +30,7 @@ type Row = (
     String,
     Option<i32>,
     Option<i32>,
+    String,
 );
 
 /// A policy as kept: who it lets in, as people name them, space-separated; `None` for the default.
@@ -60,6 +61,7 @@ fn project(
         rules,
         requests,
         seconds,
+        production_branch,
     ): Row,
 ) -> Result<Project, ProjectStoreError> {
     let bad = |e: &dyn std::fmt::Display| ProjectStoreError::Unavailable(corrupt("projects", e));
@@ -76,6 +78,7 @@ fn project(
         access: access(grantees.as_deref(), protect_production).map_err(|e| bad(&e))?,
         freeze: FreezePolicy { previews: after(previews)?, production: after(production)? },
         firewall: crate::firewall::read(&rules, requests, seconds).map_err(|e| bad(&e))?,
+        production_branch,
         created_at: timestamp(created_at),
     })
 }
@@ -89,8 +92,8 @@ impl ProjectStore for PgStores {
         let inserted = sqlx::query(
             "INSERT INTO projects (id, team, name, repo, created_at, root_directory, access_grantees, \
              protect_production, freeze_previews_minutes, freeze_production_minutes, firewall_rules, \
-             rate_limit_requests, rate_limit_seconds) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+             rate_limit_requests, rate_limit_seconds, production_branch) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
         )
         .bind(project.id.as_str())
         .bind(project.team.as_str())
@@ -105,6 +108,7 @@ impl ProjectStore for PgStores {
         .bind(crate::firewall::rules(&project.firewall))
         .bind(crate::firewall::limit(&project.firewall).0)
         .bind(crate::firewall::limit(&project.firewall).1)
+        .bind(&project.production_branch)
         .execute(&self.pool)
         .await;
         match inserted {
@@ -183,6 +187,20 @@ impl ProjectStore for PgStores {
         let updated = sqlx::query("UPDATE projects SET root_directory = $2 WHERE id = $1")
             .bind(project.as_str())
             .bind(root.map(RootDirectory::as_str))
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(updated.rows_affected() > 0)
+    }
+
+    async fn set_production_branch(
+        &self,
+        project: &ProjectId,
+        branch: &str,
+    ) -> Result<bool, ProjectStoreError> {
+        let updated = sqlx::query("UPDATE projects SET production_branch = $2 WHERE id = $1")
+            .bind(project.as_str())
+            .bind(branch)
             .execute(&self.pool)
             .await
             .map_err(unavailable)?;

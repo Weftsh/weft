@@ -128,6 +128,7 @@ impl From<ProjectError> for Failure {
             ProjectError::InvalidName(_)
             | ProjectError::InvalidRepo(_)
             | ProjectError::InvalidRoot(_)
+            | ProjectError::InvalidBranch(_)
             | ProjectError::InvalidGrantee(_)
             | ProjectError::InvalidFreeze(_)
             | ProjectError::InvalidRange(_)

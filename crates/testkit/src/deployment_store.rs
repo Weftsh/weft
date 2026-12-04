@@ -16,6 +16,7 @@ pub fn revision(id: &str, project_id: &str, status: RevisionStatus, at: u64) -> 
         id: rev(id),
         project: project(project_id),
         branch: "main".to_owned(),
+        environment: weft_domain::EnvTarget::Production,
         commit: Some("abc123".to_owned()),
         status,
         failure: None,

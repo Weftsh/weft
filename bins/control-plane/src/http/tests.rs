@@ -201,11 +201,7 @@ pub(super) async fn project_with_builds(builds: &[(&str, bool)]) -> (Router, Vec
                 .await;
         let id = weft_domain::RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
         let outcome = if *ok { Ok(()) } else { Err("`npm run build` exited with 1".to_owned()) };
-        state
-            .deployments()
-            .finish(&project.id, &id, outcome, Vec::new(), crate::state::PRODUCTION_BRANCH, None)
-            .await
-            .unwrap();
+        state.deployments().finish(&project.id, &id, outcome, Vec::new(), None).await.unwrap();
         ids.push(id.to_string());
     }
     (app, ids)

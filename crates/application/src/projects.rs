@@ -1,9 +1,16 @@
 //! Creating and reading projects.
 
 use weft_domain::{
-    NameError, Project, ProjectId, ProjectSlug, RepoError, RepoRef, RootDirectory, RootDirectoryError, TeamId,
+    DEFAULT_PRODUCTION_BRANCH, NameError, Project, ProjectId, ProjectSlug, RepoError, RepoRef, RootDirectory,
+    RootDirectoryError, TeamId,
 };
 use weft_ports::{Clock, Ids, ProjectStore, ProjectStoreError};
+
+/// A production branch, as git's rules for a branch name allow it.
+fn branch_named(branch: &str) -> Result<String, ProjectError> {
+    weft_domain::check_branch(branch)?;
+    Ok(branch.to_owned())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProjectError {
@@ -13,6 +20,8 @@ pub enum ProjectError {
     InvalidRepo(#[from] RepoError),
     #[error("{0}")]
     InvalidRoot(#[from] RootDirectoryError),
+    #[error("{0}")]
+    InvalidBranch(#[from] weft_domain::RefError),
     #[error("{0}")]
     InvalidGrantee(#[from] weft_domain::GranteeError),
     #[error("{0}")]
@@ -45,6 +54,8 @@ pub struct NewProject {
     pub name: String,
     pub repo: String,
     pub root_directory: Option<String>,
+    /// The branch whose deploys go to production; `None` or empty: `main` (decision 0065).
+    pub production_branch: Option<String>,
 }
 
 /// The ports project use cases need.
@@ -60,6 +71,10 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
         let name = ProjectSlug::parse(new.name.trim())?;
         let repo = RepoRef::parse(&new.repo)?;
         let root = RootDirectory::parse(new.root_directory.as_deref().unwrap_or_default())?;
+        let production_branch = match new.production_branch.as_deref().map(str::trim) {
+            Some(branch) if !branch.is_empty() => branch_named(branch)?,
+            _ => DEFAULT_PRODUCTION_BRANCH.to_owned(),
+        };
         let id =
             ProjectId::parse(&self.ids.next("prj")).map_err(|e| ProjectError::Unavailable(e.to_string()))?;
         let project = Project {
@@ -71,6 +86,7 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             access: weft_domain::AccessPolicy::default(),
             freeze: weft_domain::FreezePolicy::default(),
             firewall: weft_domain::Firewall::default(),
+            production_branch,
             created_at: self.clock.now(),
         };
         self.store.create(project.clone()).await?;
@@ -112,6 +128,22 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             return Err(ProjectError::NotFound(name.to_owned()));
         }
         project.root = root;
+        Ok(project)
+    }
+
+    /// Names the branch whose deploys go to production, from the project's next deploy (decision 0065).
+    pub async fn set_production_branch(
+        &self,
+        team: &TeamId,
+        name: &str,
+        branch: &str,
+    ) -> Result<Project, ProjectError> {
+        let branch = branch_named(branch.trim())?;
+        let mut project = self.get(team, name).await?;
+        if !self.store.set_production_branch(&project.id, &branch).await? {
+            return Err(ProjectError::NotFound(name.to_owned()));
+        }
+        project.production_branch = branch;
         Ok(project)
     }
 
@@ -183,7 +215,12 @@ mod tests {
     }
 
     fn new(name: &str, repo: &str) -> NewProject {
-        NewProject { name: name.to_owned(), repo: repo.to_owned(), root_directory: None }
+        NewProject {
+            name: name.to_owned(),
+            repo: repo.to_owned(),
+            root_directory: None,
+            production_branch: None,
+        }
     }
 
     #[test]
@@ -194,6 +231,36 @@ mod tests {
         assert_eq!(project.repo.to_string(), "acme/shop");
         assert_eq!(project.created_at.as_millis(), 7);
         assert_eq!(block_on(world.projects().get(&team(), "shop")), Ok(project));
+    }
+
+    #[test]
+    fn deploys_main_to_production_unless_the_project_names_another_branch() {
+        let world = World::new();
+        let shop = block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();
+        assert_eq!(shop.production_branch, "main");
+        let named = NewProject { production_branch: Some(" master ".to_owned()), ..new("blog", "acme/blog") };
+        let blog = block_on(world.projects().create(&team(), &named)).unwrap();
+        assert_eq!(blog.production_branch, "master");
+        let moved =
+            block_on(world.projects().set_production_branch(&team(), "blog", "release/2026")).unwrap();
+        assert_eq!(moved.production_branch, "release/2026");
+        assert_eq!(
+            block_on(world.projects().get(&team(), "blog")).unwrap().production_branch,
+            "release/2026"
+        );
+    }
+
+    #[test]
+    fn refuses_a_production_branch_git_could_take_for_an_option() {
+        let world = World::new();
+        let named =
+            NewProject { production_branch: Some("--upload-pack=x".to_owned()), ..new("shop", "acme/shop") };
+        let refused = block_on(world.projects().create(&team(), &named));
+        assert!(matches!(refused, Err(ProjectError::InvalidBranch(_))), "{refused:?}");
+        block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();
+        let refused = block_on(world.projects().set_production_branch(&team(), "shop", "a..b"));
+        assert!(matches!(refused, Err(ProjectError::InvalidBranch(_))), "{refused:?}");
+        assert_eq!(block_on(world.projects().get(&team(), "shop")).unwrap().production_branch, "main");
     }
 
     #[test]

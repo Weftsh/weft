@@ -42,6 +42,7 @@ impl World {
             access: AccessPolicy::default(),
             freeze: weft_domain::FreezePolicy::default(),
             firewall: weft_domain::Firewall::default(),
+            production_branch: "main".to_owned(),
             created_at: Timestamp::from_millis(0),
         }))
         .unwrap();
@@ -51,6 +52,7 @@ impl World {
                 id: revision.clone(),
                 project: project.clone(),
                 branch: (*branch).to_owned(),
+                environment: weft_domain::EnvTarget::for_branch(branch, "main"),
                 commit: None,
                 status: RevisionStatus::Ready,
                 failure: None,

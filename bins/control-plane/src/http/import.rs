@@ -45,8 +45,12 @@ pub(super) async fn vercel<S: Stores>(
                     ),
                 )
             })?;
-            let new =
-                NewProject { name: plan.name.clone(), repo, root_directory: plan.root_directory.clone() };
+            let new = NewProject {
+                name: plan.name.clone(),
+                repo,
+                root_directory: plan.root_directory.clone(),
+                production_branch: None,
+            };
             (state.projects().create(&team, &new).await?, true)
         }
         Err(error) => return Err(error.into()),

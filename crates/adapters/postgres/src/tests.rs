@@ -7,7 +7,7 @@ use std::future::Future;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use weft_domain::{RevisionId, RevisionStatus, ServerId, TeamId, Timestamp};
+use weft_domain::{EnvTarget, RevisionId, RevisionStatus, ServerId, TeamId, Timestamp};
 use weft_ports::{DeploymentStore, JobQueue, ProjectStore};
 
 use super::*;
@@ -111,6 +111,32 @@ fn keeps_projects_deployments_and_jobs_across_a_restart() {
             Some(&RevisionId::parse("rev_1").unwrap())
         );
         assert_eq!(after.get(&job.id).await.unwrap(), Some(job));
+    });
+}
+
+/// A deployment or build a control plane from before decision 0065 wrote has no environment: it reads as
+/// production's for `main` alone, as it meant then, and a preview's for any other branch.
+#[test]
+fn reads_a_deploy_written_before_it_said_its_environment_as_main_meant_then() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        for (revision, branch) in [("rev_1", "main"), ("rev_2", "feature")] {
+            let mut made =
+                weft_testkit::deployment_store::revision(revision, "prj_a", RevisionStatus::Ready, 1);
+            made.branch = branch.to_owned();
+            stores.add_revision(made).await.unwrap();
+        }
+        stores.enqueue(weft_testkit::job_queue::build_job("job_1", "rev_1", 2)).await.unwrap();
+        for sql in ["UPDATE revisions SET environment = NULL", "UPDATE jobs SET environment = NULL"] {
+            sqlx::query(sql).execute(&stores.pool).await.unwrap();
+        }
+        let project = weft_domain::ProjectId::parse("prj_a").unwrap();
+        let kept: Vec<_> =
+            stores.revisions(&project).await.unwrap().into_iter().map(|r| r.environment).collect();
+        assert!(kept.contains(&EnvTarget::Production) && kept.contains(&EnvTarget::Preview), "{kept:?}");
+        let job = stores.get(&weft_domain::JobId::parse("job_1").unwrap()).await.unwrap().unwrap();
+        let weft_domain::JobKind::Build { environment, .. } = job.kind;
+        assert_eq!(environment, EnvTarget::Production);
     });
 }
 

@@ -26,4 +26,4 @@ pub mod uptime;
 
 pub use config::{CloudApis, Config};
 pub use http::router;
-pub use state::{AppState, InMemory, PRODUCTION_BRANCH, Postgres, Stores};
+pub use state::{AppState, InMemory, Postgres, Stores};

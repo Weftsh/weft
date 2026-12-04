@@ -18,6 +18,7 @@ pub fn build_job(id: &str, revision: &str, created: u64) -> Job {
             revision: RevisionId::parse(revision).unwrap(),
             repo: RepoRef::parse("acme/shop").unwrap(),
             branch: "main".to_owned(),
+            environment: weft_domain::EnvTarget::Production,
             commit: None,
             root: None,
             again: None,

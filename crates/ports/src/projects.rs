@@ -78,6 +78,13 @@ pub trait ProjectStore: Send + Sync {
         root: Option<&RootDirectory>,
     ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
 
+    /// Names the branch whose deploys go to production (decision 0065); false for a project it does not have.
+    fn set_production_branch(
+        &self,
+        project: &ProjectId,
+        branch: &str,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
     fn set_access(
         &self,
         project: &ProjectId,

@@ -123,19 +123,21 @@ pub struct AssignedJob {
 }
 
 impl AssignedJob {
-    pub fn of(job: &Job, lease_seconds: u64, env: BTreeMap<String, String>, production_branch: &str) -> Self {
+    pub fn of(job: &Job, lease_seconds: u64, env: BTreeMap<String, String>) -> Self {
         let work = match &job.kind {
-            JobKind::Build { project, revision, repo, branch, commit, root, again: _ } => Work::Build {
-                project: project.to_string(),
-                revision: revision.to_string(),
-                repo: repo.to_string(),
-                branch: branch.clone(),
-                commit: commit.clone(),
-                env,
-                root: root.as_ref().map(ToString::to_string),
-                production: branch == production_branch,
-                token: None,
-            },
+            JobKind::Build { project, revision, repo, branch, environment, commit, root, again: _ } => {
+                Work::Build {
+                    project: project.to_string(),
+                    revision: revision.to_string(),
+                    repo: repo.to_string(),
+                    branch: branch.clone(),
+                    commit: commit.clone(),
+                    env,
+                    root: root.as_ref().map(ToString::to_string),
+                    production: *environment == weft_domain::EnvTarget::Production,
+                    token: None,
+                }
+            }
         };
         Self { id: job.id.to_string(), work, lease_seconds }
     }
@@ -273,6 +275,7 @@ mod tests {
             revision: RevisionId::parse("rev_1").unwrap(),
             repo: RepoRef::parse("acme/secret").unwrap(),
             branch: "main".to_owned(),
+            environment: weft_domain::EnvTarget::Production,
             commit: None,
             root: None,
             again: None,
@@ -288,7 +291,7 @@ mod tests {
     #[test]
     fn a_jobs_token_goes_to_the_server_and_never_into_debug() {
         let token = RepoToken::new("ghs_reads-acme-secret", Timestamp::from_millis(1_796_295_600_000));
-        let assigned = AssignedJob::of(&job(), 60, BTreeMap::new(), "main").with_token(Some(token));
+        let assigned = AssignedJob::of(&job(), 60, BTreeMap::new()).with_token(Some(token));
         let wire = serde_json::to_value(&assigned).unwrap();
         assert_eq!(
             wire["work"]["token"],
@@ -296,7 +299,7 @@ mod tests {
         );
         assert_eq!(serde_json::from_value::<AssignedJob>(wire).unwrap(), assigned);
         assert!(!format!("{assigned:?}").contains("ghs_"), "{assigned:?}");
-        let anonymous = serde_json::to_value(AssignedJob::of(&job(), 60, BTreeMap::new(), "main")).unwrap();
+        let anonymous = serde_json::to_value(AssignedJob::of(&job(), 60, BTreeMap::new())).unwrap();
         assert!(anonymous["work"].get("token").is_none(), "{anonymous}");
     }
 }

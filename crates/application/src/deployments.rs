@@ -75,6 +75,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             id,
             project: project.id.clone(),
             branch: branch.to_owned(),
+            environment: project.environment_for(branch),
             commit,
             status: RevisionStatus::Building,
             failure: None,
@@ -95,7 +96,6 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         revision: &RevisionId,
         outcome: Result<(), String>,
         warnings: Vec<String>,
-        production_branch: &str,
         built: Option<String>,
     ) -> Result<Revision, DeployError> {
         let mut found = self.find(project, revision).await?;
@@ -120,7 +120,8 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
                 found.commit.clone(),
             )
             .await?;
-        if found.status == RevisionStatus::Ready && found.branch == production_branch {
+        // Production's as it was deployed, whatever the project's branch is now (decision 0065).
+        if found.status == RevisionStatus::Ready && found.environment == weft_domain::EnvTarget::Production {
             self.go_live_if_newest(project, revision).await?;
         }
         Ok(found)

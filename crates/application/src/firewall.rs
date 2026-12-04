@@ -89,7 +89,12 @@ mod tests {
         let (store, ids, clock) =
             (MemoryProjects::default(), SequentialIds::default(), ManualClock::default());
         let projects = Projects { store: &store, ids: &ids, clock: &clock };
-        let new = NewProject { name: "shop".to_owned(), repo: "acme/shop".to_owned(), root_directory: None };
+        let new = NewProject {
+            name: "shop".to_owned(),
+            repo: "acme/shop".to_owned(),
+            root_directory: None,
+            production_branch: None,
+        };
         block_on(projects.create(&team(), &new)).unwrap();
         let (project, changed) = block_on(projects.change_firewall(
             &team(),
