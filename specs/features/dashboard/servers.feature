@@ -29,11 +29,12 @@ Feature: The dashboard: a team's servers
     When I ask for that server's install script
     Then I see that server's install script, as the API gives it
 
-  Scenario: Installing on a server Weft cannot reach says why, and the server stays not installed
+  Scenario: Installing on a server Weft cannot reach says it is trying, then why, and the server stays not installed
     Given the team connected the server "127.0.0.1" on port "1"
     When I open the servers signed in as "octocat"
     And I install Weft on that server over SSH
-    Then I am told why Weft could not install it
+    Then its install button says "Installing…" while Weft tries, and cannot be pressed again
+    And I am told why Weft could not install it
     And that server is still "not installed"
     When I ask for that server's install script
     Then I am still told why Weft could not install it

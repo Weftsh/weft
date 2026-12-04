@@ -1,10 +1,11 @@
 "use client";
 
 // A button: the UI SDK's, which stays pending while the promise its action returns is running (so it cannot
-// be pressed twice), announces slow actions, and can stay focusable while disabled. A button with no text
-// must be named: the type asks for `aria-label` (decision 0042, rules for browser agents).
+// be pressed twice), announces slow actions, and can stay focusable while disabled. Its words may follow its state,
+// so a slow action says it is under way ("Installing…"). A button with no text must be named: the type asks for
+// `aria-label` (decision 0042, rules for browser agents).
 
-import { Button as SdkButton } from "@ui-sdk/react/button";
+import { Button as SdkButton, type ButtonState } from "@ui-sdk/react/button";
 import type { ComponentProps, ReactNode } from "react";
 
 import { cx } from "./cx.ts";
@@ -29,7 +30,9 @@ export const buttonClass = (variant: ButtonVariant = "secondary", size: "sm" | "
     VARIANTS[variant],
   );
 
-type Named = { children: ReactNode; "aria-label"?: string } | { children?: never; "aria-label": string };
+type Named =
+  | { children: ReactNode | ((state: ButtonState) => ReactNode); "aria-label"?: string }
+  | { children?: never; "aria-label": string };
 
 export type ButtonProps = Omit<ComponentProps<typeof SdkButton>, "children" | "className"> &
   Named & { variant?: ButtonVariant; size?: "sm" | "md"; className?: string };

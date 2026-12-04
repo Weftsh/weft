@@ -66,8 +66,14 @@ export function InstallServer({
     <div className="grid gap-3 rounded-md border border-dashed border-border p-3">
       <Command caption="Weft is not installed here yet. First add Weft's key to the server:" text={addKey} />
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" onClick={install} aria-label={`Install over SSH on ${id}`}>
-          Install over SSH
+        {/* An install takes several seconds: the button says it is under way rather than looking pressed. */}
+        <Button
+          variant="primary"
+          onClick={install}
+          aria-label={`Install over SSH on ${id}`}
+          pendingAnnouncement={`Installing Weft on ${id}…`}
+        >
+          {(state) => (state.pending ? "Installing…" : "Install over SSH")}
         </Button>
         {script ? null : (
           <Button onClick={showScript} aria-label={`Show the install script for ${id}`}>

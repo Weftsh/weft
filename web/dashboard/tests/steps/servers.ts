@@ -76,9 +76,26 @@ When("I ask for that server's install script", async ({ page }) => {
   await row(page, id).getByRole("button", { name: `Show the install script for ${id}` }).click();
 });
 
+// The control plane's answer to an install, held so a step can see the page while Weft tries; every step that reads
+// the answer lets it go first, so nothing waits on a step a scenario left out.
+let answer: (() => void) | undefined;
+const letTheAnswerGo = () => answer?.();
+
 When("I install Weft on that server over SSH", async ({ page }) => {
   const { id } = thatServer();
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(`**/v1/servers/${id}/install`, async (route) => held.then(() => route.continue()), { times: 1 });
   await row(page, id).getByRole("button", { name: `Install over SSH on ${id}` }).click();
+});
+
+Then("its install button says {string} while Weft tries, and cannot be pressed again", async ({ page }, words: string) => {
+  const { id } = thatServer();
+  const button = row(page, id).getByRole("button", { name: `Install over SSH on ${id}` });
+  await expect(button).toHaveText(words);
+  await expect(button).toHaveAttribute("aria-busy", "true");
+  await expect(button).toHaveAttribute("aria-disabled", "true");
+  letTheAnswerGo();
+  await expect(button).toHaveText("Install over SSH", { timeout: 30_000 });
 });
 
 /** Opens what a server takes, which its row folds into one line until asked. */
@@ -139,6 +156,7 @@ Then("I see that server's install script, as the API gives it", async ({ page, r
 });
 
 Then("I am told why Weft could not install it", async ({ page }) => {
+  letTheAnswerGo();
   await expect(row(page, thatServer().id).getByRole("alert")).toContainText(/\S/, { timeout: 30_000 });
 });
 
