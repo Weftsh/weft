@@ -2,8 +2,10 @@
 Feature: The dashboard: a project's settings
   A project in a monorepo lives in a folder of its repository (Vercel's Root Directory). From the project's
   Settings tab a member says which folder, as `weft projects update --root-directory` does, and it applies from
-  the project's next deploy. What a build runs is not set there: it comes from that folder's vercel.json, or the
-  framework Weft finds in it, and the tab says so. The tab also says when the project's apps freeze once nobody
+  the project's next deploy. Which branch deploys to production is said there too, as `weft projects update
+  --production-branch` does, from that branch's next deploy (decision 0065); the deploy form then offers that branch.
+  What a build runs is not set there: it comes from that folder's vercel.json, or the framework Weft finds in it,
+  and the tab says so. The tab also says when the project's apps freeze once nobody
   opens them, and a member changes it for previews and for production apart, as `weft projects update
   --freeze-previews --freeze-production` does, at once (decision 0051).
 
@@ -34,6 +36,28 @@ Feature: The dashboard: a project's settings
     Then I see "the root directory must be a directory inside the repository"
     And the refusal shows "../elsewhere" as code, as the API wrote it between backticks
     And the API says "mono-out" lives at the repository's root
+
+  Scenario: A member names the production branch, and its next deploy goes to production
+    Given the team has a project "trunked" from "acme/trunked"
+    When I open the settings of "trunked" signed in as "octocat"
+    Then the line "Production branch" says "main"
+    When I set the production branch to "trunk"
+    Then I see "Saved: the next deploy of trunk goes to production. Production serves what it serves until then."
+    And the API says "trunked" deploys "trunk" to production
+    And the line "Production branch" says "trunk"
+    When I open its "Deployments" tab
+    Then the deploy form offers the branch "trunk"
+    When I deploy the branch "trunk"
+    And a server builds every waiting deployment
+    Then the newest deployment is of "trunk" and "ready"
+    And the newest deployment serves production
+
+  Scenario: A production branch git could take for an option is refused, and nothing changes
+    Given the team has a project "trunk-out" from "acme/trunked"
+    When I open the settings of "trunk-out" signed in as "octocat"
+    And I set the production branch to "-x"
+    Then I see "is not a branch name git allows"
+    And the API says "trunk-out" deploys "main" to production
 
   Scenario: A member keeps previews on, then leaves them to Weft again
     Given the team has a project "idle" from "acme/idle"
@@ -66,6 +90,8 @@ Feature: The dashboard: a project's settings
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
     And opened on a phone, the open tab "Settings" is in view
+    When I open the production branch and the root directory
+    Then axe finds nothing wrong at desktop and phone widths
     When I open when the project's apps freeze
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone

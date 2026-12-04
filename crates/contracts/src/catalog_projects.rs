@@ -14,7 +14,15 @@ const ROOT_DIRECTORY: Input = Input {
 
 const PRODUCTION_BRANCH: Input = Input {
     name: "production_branch",
-    summary: "The branch whose deploys go to production; every other branch deploys a preview [default: main]",
+    summary: "The branch whose deploys go to production; every other branch deploys a preview [default: the \
+              repository's default branch, when Weft's GitHub App reads it, else main]",
+    required: false,
+    flag: false,
+};
+
+const NEW_PRODUCTION_BRANCH: Input = Input {
+    name: "production_branch",
+    summary: "The branch whose deploys go to production from the next deploy; every other branch deploys a preview",
     required: false,
     flag: false,
 };
@@ -64,5 +72,5 @@ pub(crate) const UPDATE: Operation = Operation {
     mcp_tool: "update_project",
     summary: "Change a project's settings: where it lives and its production branch apply from its next deploy, \
               when it freezes at once",
-    inputs: &[PROJECT, ROOT_DIRECTORY, PRODUCTION_BRANCH, FREEZE_PREVIEWS, FREEZE_PRODUCTION],
+    inputs: &[PROJECT, ROOT_DIRECTORY, NEW_PRODUCTION_BRANCH, FREEZE_PREVIEWS, FREEZE_PRODUCTION],
 };

@@ -73,7 +73,7 @@ pub enum Command {
     Share {
         /// The project's name
         project: String,
-        /// The branch whose preview it opens [default: main]
+        /// The branch whose preview it opens [default: the project's production branch]
         #[arg(long)]
         branch: Option<String>,
         /// How many days it lasts, up to 30 [default: 7]
@@ -260,7 +260,8 @@ pub enum ProjectsCommand {
         /// Where in the repository the project lives, such as web/site [default: the repository's root]
         #[arg(long)]
         root_directory: Option<String>,
-        /// The branch whose deploys go to production; every other branch deploys a preview [default: main]
+        /// The branch whose deploys go to production; every other branch deploys a preview [default: the
+        /// repository's default branch, when Weft's GitHub App reads it, else main]
         #[arg(long)]
         production_branch: Option<String>,
     },

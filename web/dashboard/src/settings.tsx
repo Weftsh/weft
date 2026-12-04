@@ -1,68 +1,59 @@
 "use client";
 
 // A project's Settings tab, in the Access tab's lines: where in its repository the project lives (Vercel's Root
-// Directory), as `weft projects update --root-directory` sets it, from the project's next deploy, changed in place.
-// What a build runs is not a setting here: it comes from vercel.json in that folder, or the framework Weft finds
-// there, and each deploy lists what it did not apply; the second line says so. The third says when the project's
-// apps freeze once nobody opens them, changed at once (freeze.tsx).
+// Directory) and which branch deploys to production (decision 0065), as `weft projects update --root-directory` and
+// `--production-branch` set them, both from the project's next deploy, changed in place. What a build runs is not a
+// setting here: it comes from vercel.json in that folder, or the framework Weft finds there, and each deploy lists
+// what it did not apply; a line says so. The last says when the project's apps freeze once nobody opens them,
+// changed at once (freeze.tsx).
 
 import { call, type Project } from "@weft/sdk";
-import { Button, Notice, TextField, Words } from "@weft/ui";
-import { useState, type FormEvent } from "react";
+import { Words } from "@weft/ui";
 
 import { FreezeSettings } from "./freeze.tsx";
 import { freezes } from "./freeze-words.ts";
 import { Setting } from "./setting.tsx";
-import { asApiError } from "./use-operation.ts";
+import { SettingField } from "./setting-field.tsx";
 
 function RootDirectory({ project, onSaved }: { project: Project; onSaved: () => void }) {
-  const [error, setError] = useState<string>();
-  const [saved, setSaved] = useState<string>();
-  const [pending, setPending] = useState(false);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const field = event.currentTarget.elements.namedItem("root_directory");
-    if (!(field instanceof HTMLInputElement)) return;
-    setError(undefined);
-    setSaved(undefined);
-    setPending(true);
-    try {
-      const updated = await call("projects.update", { name: project.name, root_directory: field.value });
-      // As the API keeps it: `apps/web/` is saved as `apps/web`, and `/` as the repository's root.
-      field.value = updated.root_directory ?? "";
-      const where = updated.root_directory ? `\`${updated.root_directory}\`` : "the repository's root";
-      setSaved(`Saved: ${project.name} builds from ${where} from its next deploy.`);
-      onSaved();
-    } catch (thrown) {
-      setError(asApiError(thrown).message);
-    } finally {
-      setPending(false);
-    }
+  async function save(value: string) {
+    const updated = await call("projects.update", { name: project.name, root_directory: value });
+    // As the API keeps it: `apps/web/` is saved as `apps/web`, and `/` as the repository's root.
+    const where = updated.root_directory ? `\`${updated.root_directory}\`` : "the repository's root";
+    return { value: updated.root_directory ?? "", words: `Saved: ${project.name} builds from ${where} from its next deploy.` };
   }
-
   return (
-    <form onSubmit={submit} aria-label="Root directory" className="grid gap-3">
-      <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
-        <TextField
-          name="root_directory"
-          label="Root directory"
-          defaultValue={project.root_directory ?? ""}
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="apps/web"
-          description={<Words text={`The folder in \`${project.repo}\` the app lives in; empty for the repository's root.`} />}
-        />
-        {/* Level with the input: its label is 20px tall, then a 6px gap. */}
-        <div className="sm:pt-[26px]">
-          <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
-            {pending ? "Saving…" : "Save"}
-          </Button>
-        </div>
-      </div>
-      {error ? <Notice tone="error">{error}</Notice> : null}
-      {saved ? <Notice>{saved}</Notice> : null}
-    </form>
+    <SettingField
+      name="root_directory"
+      label="Root directory"
+      value={project.root_directory ?? ""}
+      placeholder="apps/web"
+      description={`The folder in \`${project.repo}\` the app lives in; empty for the repository's root.`}
+      save={save}
+      onSaved={onSaved}
+    />
+  );
+}
+
+function ProductionBranch({ project, onSaved }: { project: Project; onSaved: () => void }) {
+  async function save(value: string) {
+    const updated = await call("projects.update", { name: project.name, production_branch: value });
+    const branch = updated.production_branch;
+    return {
+      value: branch,
+      words: `Saved: the next deploy of \`${branch}\` goes to production. Production serves what it serves until then.`,
+    };
+  }
+  return (
+    <SettingField
+      name="production_branch"
+      label="Production branch"
+      value={project.production_branch}
+      placeholder="main"
+      description="Its deploys go to production; every other branch deploys a preview of its own."
+      save={save}
+      onSaved={onSaved}
+    />
   );
 }
 
@@ -70,6 +61,13 @@ export function Settings({ project, onChanged }: { project: Project; onChanged: 
   const root = project.root_directory;
   return (
     <ul aria-label="Settings" className="divide-y divide-border rounded-lg border border-border bg-card">
+      <Setting
+        label="Production branch"
+        state={<Words text={`\`${project.production_branch}\``} />}
+        change={{ words: "Change", name: "Change the production branch" }}
+      >
+        <ProductionBranch project={project} onSaved={onChanged} />
+      </Setting>
       <Setting
         label="Root directory"
         state={<Words text={root ? `\`${root}\`` : "The repository's root"} />}

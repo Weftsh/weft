@@ -82,7 +82,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 45 | Builds in containers: `acme/probe`, whose build installs a package from npm and then tries to read the agent's token, `/etc/weft/agent.env`, `/etc/shadow` and the agent's data, deployed on an agent as root and on one as `nobody`; a build that never ends stopped at its limit; the shop built and serving as before | 2026-12-04 | Pass (decision 0062), after a fix: runc in the foreground interleaved a build's output and errors by chance |
 | 46 | Removing a server: one installed over SSH removed with `weft servers remove`, Weft taken off it and `/etc/weft`'s self-host files left as they were; its key refused afterwards; one whose SSH is down removed all the same, told to run `weft-uninstall`; one never installed removed through MCP; a server still running apps refused; the same from the dashboard at 1280 and 390 px | 2026-12-04 | Pass (decision 0063), after two fixes (`weft-uninstall` removed all of `/etc/weft`; the dashboard blanked after an install that worked) |
 | 47 | A custom domain's DNS record: added through the CLI, MCP and the dashboard, each told the one record to make (a `CNAME` to production's name under a zone's apex, an `A` record for the apex itself), and nothing for a project running nowhere yet; the router answering both; Weft's name server answering production's name and refusing the custom domain | 2026-12-04 | Pass (decision 0064), after a fix found by looking: the dashboard's records did not line up from one domain to the next |
-| 48 | A project's production branch: `ledger` made on `acme/counter` with `--production-branch trunk`, trunk live with its production variables and main a preview behind sign-in; the branch moved to main, production moving only on main's next deploy and the main build made as a preview staying one; a previews-only agent token held to the new branch; the same through MCP; `weft dev` naming production's URL on the project's own branch; migration 0034 on the stack's Postgres | 2026-12-04 | Pass (decision 0065) |
+| 48 | A project's production branch: `ledger` made on `acme/counter` with `--production-branch trunk`, trunk live with its production variables and main a preview behind sign-in; the branch moved to main, production moving only on main's next deploy and the main build made as a preview staying one; a previews-only agent token held to the new branch; the same through MCP; `weft dev` naming production's URL on the project's own branch; migration 0034 on the stack's Postgres; a new project given its repository's default branch through Weft's GitHub App, and `main` at once when GitHub is down; the dashboard's Settings tab changing it, and its deploy form offering it, to a production that went live | 2026-12-04 | Pass (decision 0065) |
 
 ### 1. A static site
 
@@ -1283,8 +1283,8 @@ showed anyway (the add-key command twice); making a project did not deploy it; a
 label one. Still open, for the maintainer: no way to remove a server connected over SSH (`servers.destroy` is for cloud
 servers), a domain's answer names no record (`CNAME` to production's name, or `A` to its server), the production branch
 is always `main`, and builds run outside any container, as the agent's user. Since closed: builds in containers (flow
-45), removing a server (flow 46) and a domain's record (flow 47); the production branch is still `main`. Last run 4
-December 2026.
+45), removing a server (flow 46), a domain's record (flow 47) and each project's production branch (flow 48). Last run
+4 December 2026.
 
 ### 45. Builds in containers
 
@@ -1448,4 +1448,13 @@ App reads it if it is private"), and `weft projects update legacy --production-b
 live. The branch given wins over GitHub's (`legacy2` got `release`); `plain`, from a repository the installation did
 not cover, got `main`. With GitHub down, `offline` was made in 13 ms with `branch  main`, and the control plane's log
 said "acme/legacy: GitHub did not say its default branch, so production's is main: GitHub could not say: GitHub could
-not be reached". Last run 4 December 2026.
+not be reached".
+
+Then in the dashboard, signed in as octocat through the GitHub stand-in, on `offline` (main, which acme/legacy does not
+have, and no deployments): Settings listed "Production branch" first with `main`. Saving `-x` was refused ("-x is not a
+branch name git allows"); saving `master` said "Saved: the next deploy of master goes to production. Production serves
+what it serves until then." and the line read `master`. On Deployments, the deploy form, open as the project had no
+deployment, offered `master` ("master deploys to production; any other branch gets a preview of its own"); Deploy built
+it, the row read "Ready / Production / master", the header "offline.weft.localhost ↗ Up", and `r offline.weft.localhost
+/` answered "legacy on master". No console errors once signed in. At 390 px the line and its open form fit with nothing scrolling
+sideways. Last run 4 December 2026.

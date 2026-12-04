@@ -67,7 +67,7 @@ pub(crate) const SHARE: Operation = Operation {
         PROJECT,
         Input {
             name: "branch",
-            summary: "The branch whose preview it opens [default: main]",
+            summary: "The branch whose preview it opens [default: the project's production branch]",
             required: false,
             flag: false,
         },

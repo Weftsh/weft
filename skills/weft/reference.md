@@ -64,7 +64,7 @@ A link that opens a branch's preview for someone without GitHub, until it runs o
 | Input | | What it is |
 | --- | --- | --- |
 | `name` | required | The project's name |
-| `branch` | optional | The branch whose preview it opens [default: main] |
+| `branch` | optional | The branch whose preview it opens [default: the project's production branch] |
 | `days` | optional | How many days it lasts, up to 30 [default: 7] |
 
 ## `weft blobs put`
@@ -373,7 +373,7 @@ Create a project that deploys a GitHub repository.
 | `name` | required | The project's name: lowercase letters, digits, single hyphens |
 | `repo` | required | The GitHub repository, as owner/name |
 | `root_directory` | optional | Where in the repository the project lives, such as web/site; empty for the repository's root |
-| `production_branch` | optional | The branch whose deploys go to production; every other branch deploys a preview [default: main] |
+| `production_branch` | optional | The branch whose deploys go to production; every other branch deploys a preview [default: the repository's default branch, when Weft's GitHub App reads it, else main] |
 
 ## `weft import vercel`
 
@@ -422,7 +422,7 @@ Change a project's settings: where it lives and its production branch apply from
 | --- | --- | --- |
 | `name` | required | The project's name |
 | `root_directory` | optional | Where in the repository the project lives, such as web/site; empty for the repository's root |
-| `production_branch` | optional | The branch whose deploys go to production; every other branch deploys a preview [default: main] |
+| `production_branch` | optional | The branch whose deploys go to production from the next deploy; every other branch deploys a preview |
 | `freeze_previews` | optional | When its previews freeze once nobody opens them: idle minutes (1 to 10080), never, or default (the platform's) |
 | `freeze_production` | optional | When production freezes once nobody opens it: idle minutes (1 to 10080), never, or default (never) |
 

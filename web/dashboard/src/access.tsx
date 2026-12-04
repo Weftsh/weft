@@ -51,7 +51,7 @@ export function Access({ project }: { project: Project }) {
       />
       {sharing ? (
         <Setting label="Share links" state={shareLinks(true)} change={{ words: "Share a preview" }}>
-          <ShareLink name={name} onChanged={access.reload} />
+          <ShareLink name={name} branch={project.production_branch} onChanged={access.reload} />
         </Setting>
       ) : (
         <Setting label="Share links" state={shareLinks(false)} action={<TurnOnShareLinks name={name} onChanged={access.reload} />} />

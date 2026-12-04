@@ -1,5 +1,5 @@
-// Steps for specs/features/dashboard/settings.feature: a project's root directory and when its apps freeze, set on
-// the page and read back from the API. Each opens from its line on the tab first.
+// Steps for specs/features/dashboard/settings.feature: a project's production branch, its root directory and when
+// its apps freeze, set on the page and read back from the API. Each opens from its line on the tab first.
 
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
@@ -33,6 +33,28 @@ Then("the API says {string} lives in {string}", async ({ request }, name: string
 
 Then("the API says {string} lives at the repository's root", async ({ request }, name: string) => {
   expect(await rootOf(request, name)).toBeUndefined();
+});
+
+When("I set the production branch to {string}", async ({ page }, branch: string) => {
+  await reveal(page, "Change the production branch");
+  const form = page.getByRole("form", { name: "Production branch" });
+  await form.getByRole("textbox", { name: "Production branch" }).fill(branch);
+  await form.getByRole("button", { name: "Save" }).click();
+});
+
+Then("the API says {string} deploys {string} to production", async ({ request }, name: string, branch: string) => {
+  const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { production_branch: string };
+  expect(project.production_branch).toBe(branch);
+});
+
+Then("the deploy form offers the branch {string}", async ({ page }, branch: string) => {
+  await reveal(page, "Deploy a branch");
+  await expect(page.getByRole("form", { name: "Deploy" }).getByRole("textbox", { name: "Branch" })).toHaveValue(branch);
+});
+
+When("I open the production branch and the root directory", async ({ page }) => {
+  await reveal(page, "Change the production branch");
+  await reveal(page, "Change the root directory");
 });
 
 Then("the page's header says {string}", async ({ page }, words: string) => {

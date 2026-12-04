@@ -45,7 +45,7 @@ export function TurnOnShareLinks({ name, onChanged }: { name: string; onChanged:
   );
 }
 
-export function ShareLink({ name, onChanged }: { name: string; onChanged: () => void }) {
+export function ShareLink({ name, branch, onChanged }: { name: string; branch: string; onChanged: () => void }) {
   const off = useShareLinks(name, onChanged);
   const [error, setError] = useState<string>();
   const [link, setLink] = useState<{ url: string; expires_at: number }>();
@@ -71,7 +71,7 @@ export function ShareLink({ name, onChanged }: { name: string; onChanged: () => 
     <div className="grid gap-4">
       <form onSubmit={submit} aria-label="Make a share link" className="grid gap-4">
         <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
-          <TextField name="branch" label="Branch" autoComplete="off" spellCheck={false} placeholder="main" description="Whose preview it opens." />
+          <TextField name="branch" label="Branch" autoComplete="off" spellCheck={false} placeholder={branch} description="Whose preview it opens." />
           <TextField name="days" label="Days" autoComplete="off" inputMode="numeric" placeholder="7" description="How long it lasts, up to 30." />
         </div>
         <div>

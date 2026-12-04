@@ -182,6 +182,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
           <Card>
             <DeployForm
               name={name}
+              branch={project.production_branch}
               onDeployed={() => {
                 reload();
                 done();
@@ -200,7 +201,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
       {data?.length === 0 ? (
         <Card>
           <p className="text-sm">
-            <Words text={`No deployments yet. Deploy main above, or run \`weft deploy ${name}\`.`} />
+            <Words text={`No deployments yet. Deploy \`${project.production_branch}\` above, or run \`weft deploy ${name}\`.`} />
           </p>
         </Card>
       ) : null}

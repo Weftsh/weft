@@ -275,10 +275,12 @@ framework's preset, as Vercel does. A `vercel.json` or Procfile that leaves buil
 the same preset; what it sets always wins (decision 0011). A project in a monorepo names its directory, as
 Vercel's Root Directory does: `weft projects create site --repo acme/monorepo --root-directory web/site`
 (`weft projects update` changes it for the next deploy). Its config is read, its commands run and what it
-serves is found there. Each project's production branch is `main` unless it names another, as
-`weft projects create shop --repo acme/shop --production-branch trunk` does; every other branch deploys a preview.
-`weft projects update --production-branch` moves it from the next deploy: a deploy is production's or a preview's
-from the moment it is made, and a build already under way stays what it was (decision 0065).
+serves is found there. Each project's production branch is the one it names, as
+`weft projects create shop --repo acme/shop --production-branch trunk` does; else its repository's default branch,
+when Weft's GitHub App reads the repository; else `main`. Every other branch deploys a preview. `weft projects
+update --production-branch`, or the dashboard's Settings tab, moves it from the next deploy: a deploy is
+production's or a preview's from the moment it is made, and a build already under way stays what it was (decision
+0065).
 
 A repository can instead say all of it in one file of Weft's own, `platform.json` (decision 0061): vercel.json's
 keys that Weft applies, said the same way, and a Procfile's processes as `processes` (`web` takes HTTP traffic,
