@@ -9,12 +9,14 @@ use std::time::Duration;
 
 use weft_contracts::{ApiError, ErrorCode};
 
+use crate::done::LoggedIn;
+
 /// How long the browser has to come back.
 const WAIT: Duration = Duration::from_secs(600);
 
 #[derive(Debug, PartialEq, Eq)]
 enum Answer {
-    Token { login: String, token: String },
+    Token { login: String, token: String, expires_at: Option<u64>, days: Option<u64> },
     NotAMember { login: String },
 }
 
@@ -25,12 +27,28 @@ fn random_state() -> Result<String, ApiError> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Signs in through the browser; returns the login and the token.
-pub(crate) fn login(
-    api: &str,
-    open_browser: bool,
-    out: &mut dyn Write,
-) -> Result<(String, String), ApiError> {
+/// Who signed in, their token, and when it stops (absent from a control plane before decision 0066).
+pub(crate) struct Signed {
+    pub login: String,
+    pub token: String,
+    pub expires_at: Option<u64>,
+    pub days: Option<u64>,
+}
+
+/// What `weft login` says once the token is kept: for how many days it works, when the control plane says. Its
+/// count, not this machine's clock against its moment, which a laptop's drift would make wrong.
+pub(crate) fn signed_in(signed: &LoggedIn) -> String {
+    let LoggedIn { login, kept_in, days, .. } = signed;
+    match days {
+        Some(days) => format!(
+            "Signed in as {login}. Your token is kept in {kept_in}; it works for {days} days, then run `weft login` again."
+        ),
+        None => format!("Signed in as {login}. Your token is kept in {kept_in}."),
+    }
+}
+
+/// Signs in through the browser; returns who signed in, the token, and when it stops.
+pub(crate) fn login(api: &str, open_browser: bool, out: &mut dyn Write) -> Result<Signed, ApiError> {
     let failed =
         |e: std::io::Error| ApiError::new(ErrorCode::Internal, format!("cannot listen for the browser: {e}"));
     let listener = TcpListener::bind("127.0.0.1:0").map_err(failed)?;
@@ -52,7 +70,7 @@ pub(crate) fn login(
         }
     });
     match receiver.recv_timeout(WAIT) {
-        Ok(Answer::Token { login, token }) => Ok((login, token)),
+        Ok(Answer::Token { login, token, expires_at, days }) => Ok(Signed { login, token, expires_at, days }),
         Ok(Answer::NotAMember { login }) => Err(ApiError::new(
             ErrorCode::Unauthorized,
             format!(
@@ -86,7 +104,12 @@ fn answer(stream: TcpStream, state: &str) -> Option<Answer> {
                 Some(token) => (
                     "200 OK",
                     format!("Signed in as {login}. You can close this tab and go back to the terminal."),
-                    Some(Answer::Token { login, token: token.to_owned() }),
+                    Some(Answer::Token {
+                        login,
+                        token: token.to_owned(),
+                        expires_at: field(&fields, "expires_at").and_then(|at| at.parse().ok()),
+                        days: field(&fields, "days").and_then(|days| days.parse().ok()),
+                    }),
                 ),
                 None => (
                     "200 OK",
@@ -178,12 +201,14 @@ mod tests {
             listener.incoming().flatten().find_map(|stream| answer(stream, "the-state"))
         });
         assert!(send(port, "/callback?state=another&token=stolen&login=x").starts_with("HTTP/1.1 404"));
-        let page = send(port, "/callback?state=the-state&login=octocat&token=wbt_abc%2Bdef");
+        let page = send(
+            port,
+            "/callback?state=the-state&login=octocat&token=wbt_abc%2Bdef&expires_at=7776001000&days=90",
+        );
         assert!(page.contains("Signed in as octocat"), "{page}");
         let answer = handle.join().unwrap();
-        assert_eq!(
-            answer,
-            Some(Answer::Token { login: "octocat".to_owned(), token: "wbt_abc+def".to_owned() })
-        );
+        let (expires_at, days) = (Some(7_776_001_000), Some(90));
+        let (login, token) = ("octocat".to_owned(), "wbt_abc+def".to_owned());
+        assert_eq!(answer, Some(Answer::Token { login, token, expires_at, days }));
     }
 }

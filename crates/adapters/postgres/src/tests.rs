@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use weft_domain::{EnvTarget, RevisionId, RevisionStatus, ServerId, TeamId, Timestamp};
-use weft_ports::{DeploymentStore, JobQueue, ProjectStore};
+use weft_ports::{AccountStore, DeploymentStore, JobQueue, ProjectStore};
 
 use super::*;
 
@@ -114,6 +114,32 @@ fn keeps_projects_deployments_and_jobs_across_a_restart() {
     });
 }
 
+/// A personal token a control plane from before decision 0066 wrote has no last moment of its own: it reads as
+/// working for 90 days from when it was made, and the row an older control plane reads is the one it wrote.
+#[test]
+fn reads_a_personal_token_written_before_it_ran_out_as_ninety_days_from_when_it_was_made() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        let made = Timestamp::from_millis(5);
+        let token = weft_domain::ApiToken {
+            id: "tok_1".to_owned(),
+            team: TeamId::first(),
+            digest: "digest-1".to_owned(),
+            login: Some(weft_domain::GitHubLogin::parse("octocat").unwrap()),
+            created_at: made,
+            expires_at: Timestamp::from_millis(10),
+            agent: None,
+        };
+        stores.add_token(token).await.unwrap();
+        let (agent_part,): (Option<i64>,) =
+            sqlx::query_as("SELECT expires_at FROM api_tokens").fetch_one(&stores.pool).await.unwrap();
+        assert_eq!(agent_part, None, "a control plane one release behind reads it as a personal token");
+        sqlx::query("UPDATE api_tokens SET personal_expires_at = NULL").execute(&stores.pool).await.unwrap();
+        let read = stores.token("digest-1").await.unwrap().unwrap();
+        assert_eq!(read.expires_at, weft_domain::personal_token_expires(made));
+    });
+}
+
 /// A deployment or build a control plane from before decision 0065 wrote has no environment: it reads as
 /// production's for `main` alone, as it meant then, and a preview's for any other branch.
 #[test]
@@ -180,7 +206,7 @@ fn keeps_no_more_servers_than_the_limit_when_many_reserve_at_once() {
             tokio::spawn(async move {
                 let server = weft_domain::CloudServer {
                     id: ServerId::parse(&format!("srv_{n}")).unwrap(),
-                    team: weft_domain::TeamId::first(),
+                    team: TeamId::first(),
                     kind: weft_domain::CloudKind::Hetzner,
                     machine: String::new(),
                     region: "fsn1".to_owned(),

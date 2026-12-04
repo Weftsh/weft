@@ -59,6 +59,6 @@ pub(super) fn view(token: &ApiToken) -> TokenView {
         project: agent.map(|a| a.scope.project.to_string()),
         reach: agent.map(|a| a.scope.reach.to_string()),
         created_at: token.created_at.as_millis(),
-        expires_at: agent.map(|a| a.expires_at.as_millis()),
+        expires_at: Some(token.expires_at.as_millis()),
     }
 }

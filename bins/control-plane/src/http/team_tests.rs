@@ -12,7 +12,19 @@ use crate::state::{AppState, InMemory};
 async fn member_of(state: &AppState<InMemory>, team: &str, login: &str) -> String {
     let team = TeamId::parse(team).unwrap();
     let (login, _) = state.accounts().add_member(&team, login).await.unwrap();
-    state.accounts().issue_token(&team, &login).await.unwrap()
+    state.accounts().issue_token(&team, &login).await.unwrap().token
+}
+
+/// A personal token is listed with the moment it runs out, 90 days after it was made (decision 0066).
+#[tokio::test]
+async fn lists_a_members_own_token_with_the_day_it_runs_out() {
+    let state = state();
+    let app = router(state.clone());
+    member_of(&state, TeamId::first().as_str(), "octocat").await;
+    let listed = call(&app, Method::GET, "/v1/tokens", None, Some(TOKEN)).await.1;
+    let theirs = listed.as_array().unwrap().iter().find(|t| t["owner"] == "octocat").unwrap().clone();
+    let made = theirs["created_at"].as_u64().unwrap();
+    assert_eq!(theirs["expires_at"].as_u64(), Some(made + 90 * 86_400_000), "{theirs}");
 }
 
 #[tokio::test]

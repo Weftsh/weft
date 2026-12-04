@@ -47,21 +47,21 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
             digest: self.tokens.digest(&token),
             login,
             created_at: now,
-            agent: Some(AgentGrant {
-                name: new.name,
-                scope: AgentScope { project: new.project, reach },
-                expires_at,
-            }),
+            expires_at,
+            agent: Some(AgentGrant { name: new.name, scope: AgentScope { project: new.project, reach } }),
         };
         self.store.add_token(kept.clone()).await?;
         Ok((token, kept))
     }
 
     /// Who a token is, and the team it acts for (decision 0041): a member by their personal token, or an agent
-    /// within its scope. `None` for a token never issued or revoked, one whose person has left its team, or an
-    /// agent's that has run out.
+    /// within its scope. `None` for a token never issued or revoked, one that has run out (decision 0066), or one
+    /// whose person has left its team.
     pub async fn caller_for(&self, token: &str) -> Result<Option<(TeamId, Caller)>, AccountError> {
         let Some(found) = self.store.token(&self.tokens.digest(token)).await? else { return Ok(None) };
+        if !found.works_at(self.clock.now()) {
+            return Ok(None);
+        }
         if let Some(login) = &found.login
             && !self.is_member(&found.team, login).await?
         {
@@ -69,10 +69,9 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
         }
         let caller = match (found.agent, found.login) {
             (None, login) => login.map(Caller::Member),
-            (Some(grant), of) if self.clock.now() < grant.expires_at => {
+            (Some(grant), of) => {
                 Some(Caller::Agent { id: found.id, name: grant.name, of, scope: grant.scope })
             }
-            (Some(_), _) => None,
         };
         Ok(caller.map(|caller| (found.team, caller)))
     }

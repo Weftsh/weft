@@ -43,7 +43,7 @@ pub use args::{
     ProjectsCommand, ServersCommand, TokensCommand,
 };
 use client::{Client, segment};
-pub(crate) use done::Done;
+pub(crate) use done::{Done, LoggedIn};
 
 pub const DEFAULT_API: &str = "http://127.0.0.1:4700";
 
@@ -91,9 +91,13 @@ pub fn run(
     }
     if let Command::Login { no_browser } = cli.command {
         let api = api_url(&cli, &env);
-        let logged_in = login::login(&api, !no_browser, out).and_then(|(login, token)| {
-            credentials::save(&env, &api, &token)
-                .map(|path| Done::LoggedIn(login, path.display().to_string()))
+        let logged_in = login::login(&api, !no_browser, out).and_then(|signed| {
+            credentials::save(&env, &api, &signed.token)
+                .map(|path| {
+                    let kept_in = path.display().to_string();
+                    let (login, expires_at, days) = (signed.login, signed.expires_at, signed.days);
+                    Done::LoggedIn(LoggedIn { login, kept_in, expires_at, days })
+                })
                 .map_err(|e| {
                     ApiError::new(
                         ErrorCode::Internal,

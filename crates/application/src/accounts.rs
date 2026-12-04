@@ -3,7 +3,7 @@
 
 use weft_domain::{
     ApiToken, Caller, GitHubLogin, GitHubUser, LoginError, Member, SESSION_LENGTH, SignedIn, TeamId,
-    TokenError,
+    Timestamp, TokenError, personal_token_expires,
 };
 use weft_ports::{AccountStore, AccountStoreError, Clock, Ids, Tokens};
 
@@ -40,6 +40,13 @@ pub enum SessionCaller {
     OnNoTeam(GitHubLogin),
     /// A member, acting for this team.
     Member(TeamId, Caller),
+}
+
+/// A personal token `weft login` takes back, shown this once, and the moment it stops.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Issued {
+    pub token: String,
+    pub expires_at: Timestamp,
 }
 
 /// The ports these use cases need.
@@ -133,23 +140,26 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
         Ok(self.store.end_session(&self.tokens.digest(token)).await?)
     }
 
-    /// A personal API token for a member, shown once.
-    pub async fn issue_token(&self, team: &TeamId, login: &GitHubLogin) -> Result<String, AccountError> {
+    /// A personal API token for a member, shown once, and the moment it stops (decision 0066).
+    pub async fn issue_token(&self, team: &TeamId, login: &GitHubLogin) -> Result<Issued, AccountError> {
         if !self.is_member(team, login).await? {
             return Err(AccountError::NotAMember(login.clone()));
         }
         let token = self.tokens.issue();
         let id = self.ids.next("tok");
+        let now = self.clock.now();
+        let expires_at = personal_token_expires(now);
         let kept = ApiToken {
             id,
             team: team.clone(),
             digest: self.tokens.digest(&token),
             login: Some(login.clone()),
-            created_at: self.clock.now(),
+            created_at: now,
+            expires_at,
             agent: None,
         };
         self.store.add_token(kept).await?;
-        Ok(token)
+        Ok(Issued { token, expires_at })
     }
 }
 
@@ -219,11 +229,27 @@ mod tests {
         let refused = block_on(world.accounts().issue_token(&team(), &login));
         assert_eq!(refused, Err(AccountError::NotAMember(login.clone())));
         block_on(world.accounts().add_member(&team(), "OctoCat")).unwrap();
-        let token = block_on(world.accounts().issue_token(&team(), &login)).unwrap();
+        let token = block_on(world.accounts().issue_token(&team(), &login)).unwrap().token;
         let found = block_on(world.accounts().caller_for(&token));
         assert_eq!(found, Ok(Some((team(), Caller::Member(login)))));
         block_on(world.accounts().remove_member(&team(), "octocat")).unwrap();
         assert_eq!(block_on(world.accounts().caller_for(&token)), Ok(None));
+    }
+
+    #[test]
+    fn a_personal_token_works_for_ninety_days_then_stops() {
+        let world = World::new();
+        block_on(world.accounts().add_member(&team(), "octocat")).unwrap();
+        let made = world.clock.now();
+        let issued = block_on(world.accounts().issue_token(&team(), &octocat().login)).unwrap();
+        assert_eq!(issued.expires_at, made.plus(Duration::from_secs(90 * 24 * 3600)));
+        let listed = block_on(world.accounts().tokens(&team())).unwrap();
+        assert_eq!(listed.iter().map(|t| t.expires_at).collect::<Vec<_>>(), [issued.expires_at]);
+        let works = || block_on(world.accounts().caller_for(&issued.token)).unwrap().is_some();
+        world.clock.advance(Duration::from_secs(90 * 24 * 3600 - 1));
+        assert!(works(), "it works up to its last second");
+        world.clock.advance(Duration::from_secs(1));
+        assert!(!works(), "and stops at the moment it runs out");
     }
 
     #[test]
@@ -232,8 +258,8 @@ mod tests {
         let other = TeamId::parse("team_b").unwrap();
         block_on(world.accounts().add_member(&team(), "octocat")).unwrap();
         block_on(world.accounts().add_member(&other, "octocat")).unwrap();
-        let token = block_on(world.accounts().issue_token(&team(), &octocat().login)).unwrap();
-        let theirs = block_on(world.accounts().issue_token(&other, &octocat().login)).unwrap();
+        let token = block_on(world.accounts().issue_token(&team(), &octocat().login)).unwrap().token;
+        let theirs = block_on(world.accounts().issue_token(&other, &octocat().login)).unwrap().token;
         assert_eq!(block_on(world.accounts().caller_for("made-up")), Ok(None));
         let teams = |token: &str| block_on(world.accounts().caller_for(token)).unwrap().map(|(team, _)| team);
         assert_eq!((teams(&token), teams(&theirs)), (Some(team()), Some(other.clone())));

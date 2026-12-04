@@ -34,7 +34,8 @@ pub struct TokenView {
     pub reach: Option<String>,
     /// Milliseconds since the Unix epoch.
     pub created_at: u64,
-    /// When an agent's stops working; a personal token lasts while its person is a member.
+    /// When it stops working (decision 0066); absent from a control plane before it, whose personal tokens last
+    /// while their person is a member.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<u64>,
 }

@@ -83,6 +83,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 46 | Removing a server: one installed over SSH removed with `weft servers remove`, Weft taken off it and `/etc/weft`'s self-host files left as they were; its key refused afterwards; one whose SSH is down removed all the same, told to run `weft-uninstall`; one never installed removed through MCP; a server still running apps refused; the same from the dashboard at 1280 and 390 px | 2026-12-04 | Pass (decision 0063), after two fixes (`weft-uninstall` removed all of `/etc/weft`; the dashboard blanked after an install that worked) |
 | 47 | A custom domain's DNS record: added through the CLI, MCP and the dashboard, each told the one record to make (a `CNAME` to production's name under a zone's apex, an `A` record for the apex itself), and nothing for a project running nowhere yet; the router answering both; Weft's name server answering production's name and refusing the custom domain | 2026-12-04 | Pass (decision 0064), after a fix found by looking: the dashboard's records did not line up from one domain to the next |
 | 48 | A project's production branch: `ledger` made on `acme/counter` with `--production-branch trunk`, trunk live with its production variables and main a preview behind sign-in; the branch moved to main, production moving only on main's next deploy and the main build made as a preview staying one; a previews-only agent token held to the new branch; the same through MCP; `weft dev` naming production's URL on the project's own branch; migration 0034 on the stack's Postgres; a new project given its repository's default branch through Weft's GitHub App, and `main` at once when GitHub is down; the dashboard's Settings tab changing it, and its deploy form offering it, to a production that went live | 2026-12-04 | Pass (decision 0065) |
+| 49 | Personal tokens run out: migration 0035 on the stack's Postgres, its backfill replayed on old-style rows (one 200 days old given 30 days, one 10 days old 80); `weft login` saying its token works for 90 days, listed so by the CLI and the dashboard; the token refused with exit 4 once its moment passed, listed as stopped, and `weft login` again making one that works | 2026-12-04 | Pass (decision 0066) |
 
 ### 1. A static site
 
@@ -1458,3 +1459,27 @@ deployment, offered `master` ("master deploys to production; any other branch ge
 it, the row read "Ready / Production / master", the header "offline.weft.localhost ↗ Up", and `r offline.weft.localhost
 /` answered "legacy on master". No console errors once signed in. At 390 px the line and its open form fit with nothing scrolling
 sideways. Last run 4 December 2026.
+
+### 49. Personal tokens run out
+
+The stack, its control plane restarted on the new build against the stack's Postgres, which applied migration 0035 (the
+stack had one agent token and no personal one). The backfill was replayed inside a transaction, rolled back, on two
+personal rows written as a control plane before it would: one made 200 days ago was given 30 days from now, one made 10
+days ago 80 days, 90 from when it was made.
+
+```sh
+WEFT_CONFIG_DIR=<a folder of its own> weft login --no-browser   # its page followed through the GitHub stand-in as octocat
+WEFT_CONFIG_DIR=... weft whoami; $W tokens list
+# the token's personal_expires_at set a second into the past in Postgres
+WEFT_CONFIG_DIR=... weft projects list; $W tokens list
+WEFT_CONFIG_DIR=... weft login --no-browser; WEFT_CONFIG_DIR=... weft projects list
+```
+
+`weft login` said "Signed in as octocat. Your token is kept in .../credentials.json; it works for 90 days, then run
+`weft login` again.", and the browser's redirect to the CLI carried `expires_at` (4 March 2027) and `days=90` beside the
+token. `weft whoami` said "octocat (a member of this team)"; `weft tokens list` listed it as "(weft login) ... octocat
+for 90 more days" beside the agent token's "for 30 more days". Once its moment had passed, `weft projects list` with it
+was refused ("send `Authorization: Bearer <token>` with a valid token: run `weft login`, ...", exit 4) and the list said
+"stopped". `weft login` again made a token that listed the projects. The dashboard's team tokens, signed in as octocat,
+read "Reaches everything its person may do, for 90 more days · octocat's" for the new one and "stopped" for the old one,
+which was then revoked. Last run 4 December 2026.

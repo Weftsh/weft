@@ -7,6 +7,16 @@ use weft_contracts::{
     TokenCreated, TokenRevoked, TokenView, UptimeView, WhoAmI,
 };
 
+/// Who `weft login` signed in, where their token is kept, and when it stops and after how many days, as the control
+/// plane says: absent from one before decision 0066, whose tokens last while their person is a member.
+#[derive(Debug)]
+pub(crate) struct LoggedIn {
+    pub login: String,
+    pub kept_in: String,
+    pub expires_at: Option<u64>,
+    pub days: Option<u64>,
+}
+
 /// What a command produced, for `output` to print.
 #[derive(Debug)]
 pub(crate) enum Done {
@@ -40,8 +50,7 @@ pub(crate) enum Done {
     BypassCreated(String, BypassCreated),
     BypassList(String, BypassList),
     BypassRevoked(String, BypassRevoked),
-    /// The login, and where the token is kept.
-    LoggedIn(String, String),
+    LoggedIn(LoggedIn),
     /// Whether there was a token to forget.
     LoggedOut(bool),
     /// Who the API takes the token to be, and the time now for an agent token's last day.

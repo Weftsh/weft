@@ -94,9 +94,17 @@ pub(super) async fn grant<S: Stores>(
     // A person's token acts for the first team they joined (decision 0041).
     let team = super::team::team_of(&state, &login).await;
     match state.accounts().issue_token(&team, &login).await {
-        Ok(token) => {
-            back_to_cli(port, &format!("state={cli_state}&login={login}&token={}", query_value(&token)))
-        }
+        // When it stops and for how many days goes too, for `weft login` to say (decision 0066) by this clock rather
+        // than the laptop's; a CLI from before it ignores them.
+        Ok(issued) => back_to_cli(
+            port,
+            &format!(
+                "state={cli_state}&login={login}&token={}&expires_at={}&days={}",
+                query_value(&issued.token),
+                issued.expires_at.as_millis(),
+                weft_domain::PERSONAL_TOKEN_DAYS
+            ),
+        ),
         Err(AccountError::NotAMember(_)) => {
             back_to_cli(port, &format!("state={cli_state}&login={login}&error=not_a_member"))
         }

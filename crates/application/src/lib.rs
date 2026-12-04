@@ -41,7 +41,7 @@ pub mod storage_check;
 mod uninstall;
 pub mod uptime;
 
-pub use accounts::{AccountError, Accounts, SessionCaller};
+pub use accounts::{AccountError, Accounts, Issued, SessionCaller};
 pub use agent_tokens::NewAgentToken;
 pub use app_keys::AppKeys;
 pub use autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling, pool_of};

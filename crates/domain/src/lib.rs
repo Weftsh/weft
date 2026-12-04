@@ -74,7 +74,9 @@ pub use access::{
     AccessPolicy, AllowedBy, BypassToken, Decision, Denied, Environment, GitHubIdentity, TokenScope, Visitor,
     decide,
 };
-pub use account::{AgentGrant, ApiToken, Caller, Member, SignedIn};
+pub use account::{
+    AgentGrant, ApiToken, Caller, Member, PERSONAL_TOKEN_DAYS, SignedIn, personal_token_expires,
+};
 pub use activity::Activity;
 pub use address::is_public;
 pub use agent_token::{

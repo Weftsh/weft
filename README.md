@@ -362,8 +362,9 @@ People sign in with GitHub (decision 0013). Create a GitHub OAuth app whose call
 operator's token: `cargo run -p weft-cli -- members add <login>`. On GitHub Enterprise Server, set
 `WEFT_GITHUB_URL` and `WEFT_GITHUB_API_URL` (`https://github.example.com` and `.../api/v3`) as well. A member
 then runs `weft login`, signs in in the browser, and the CLI keeps a token of their own (in
-`~/.config/weft/credentials.json`). Anyone can sign in with GitHub, but only members get a token, and removing a
-member stops their token on its next use. A control plane open to everyone, as the hosted one is, sets
+`~/.config/weft/credentials.json`), which works for 90 days, then `weft login` makes a new one (decision 0066).
+Anyone can sign in with GitHub, but only members get a token, and removing a member stops their token on its next
+use. A control plane open to everyone, as the hosted one is, sets
 `WEFT_OPEN_SIGN_UP=1`: then someone who signs in and is on no team gets a team of their own, named for their login,
 as its first member, and connects their own servers to it (decision 0041). Without it, only people a member adds may
 act.

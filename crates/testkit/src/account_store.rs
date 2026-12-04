@@ -79,6 +79,7 @@ pub async fn ends_one_session_and_keeps_the_others(store: &impl AccountStore) {
     assert_eq!(store.session("digest-2").await.unwrap(), Some(signed_in(2, "hubot")));
 }
 
+/// A personal token keeps the moment it stops (decision 0066), as an agent's does.
 pub async fn finds_a_token_by_its_digest(store: &impl AccountStore) {
     let token = ApiToken {
         id: "tok_1".to_owned(),
@@ -86,6 +87,7 @@ pub async fn finds_a_token_by_its_digest(store: &impl AccountStore) {
         digest: "digest-1".to_owned(),
         login: Some(login("octocat")),
         created_at: Timestamp::from_millis(5),
+        expires_at: Timestamp::from_millis(7_776_000_005),
         agent: None,
     };
     store.add_token(token.clone()).await.unwrap();
@@ -100,10 +102,10 @@ fn agent_token(id: &str, digest: &str, login: Option<GitHubLogin>, reach: Reach)
         digest: digest.to_owned(),
         login,
         created_at: Timestamp::from_millis(5),
+        expires_at: Timestamp::from_millis(86_400_005),
         agent: Some(AgentGrant {
             name: "claude".to_owned(),
             scope: AgentScope { project: ProjectSlug::parse("shop").unwrap(), reach },
-            expires_at: Timestamp::from_millis(86_400_005),
         }),
     }
 }

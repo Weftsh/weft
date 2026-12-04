@@ -1,15 +1,19 @@
 //! API tokens on Postgres, personal and agents' (decisions 0013, 0030): kept by digest, listed by id, revoked by
-//! deleting the row, so a revoked token is unknown on its next request.
+//! deleting the row, so a revoked token is unknown on its next request. Each keeps the moment it stops (decision
+//! 0066): an agent's in `expires_at`, beside the rest of its grant, and a person's in `personal_expires_at`, which a
+//! control plane from before it never reads.
 
 use sqlx::PgPool;
-use weft_domain::{AgentGrant, AgentScope, ApiToken, GitHubLogin, ProjectSlug, Reach, TeamId};
+use weft_domain::{
+    AgentGrant, AgentScope, ApiToken, GitHubLogin, ProjectSlug, Reach, TeamId, personal_token_expires,
+};
 use weft_ports::AccountStoreError;
 
 use crate::{corrupt, millis, timestamp};
 
 macro_rules! columns {
     () => {
-        "id, digest, login, created_at, agent_name, agent_project, agent_reach, expires_at, team"
+        "id, digest, login, created_at, agent_name, agent_project, agent_reach, expires_at, team, personal_expires_at"
     };
 }
 
@@ -23,6 +27,7 @@ type Row = (
     Option<String>,
     Option<i64>,
     String,
+    Option<i64>,
 );
 
 fn unavailable(error: impl std::fmt::Display) -> AccountStoreError {
@@ -38,7 +43,7 @@ pub(crate) async fn add(pool: &PgPool, token: ApiToken) -> Result<(), AccountSto
     sqlx::query(concat!(
         "INSERT INTO api_tokens (",
         columns!(),
-        ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
+        ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
     ))
     .bind(&token.id)
     .bind(&token.digest)
@@ -47,8 +52,9 @@ pub(crate) async fn add(pool: &PgPool, token: ApiToken) -> Result<(), AccountSto
     .bind(agent.map(|a| a.name.as_str()))
     .bind(agent.map(|a| a.scope.project.as_str()))
     .bind(agent.map(|a| a.scope.reach.as_str()))
-    .bind(agent.map(|a| millis(a.expires_at)))
+    .bind(agent.map(|_| millis(token.expires_at)))
     .bind(token.team.as_str())
+    .bind(agent.is_none().then(|| millis(token.expires_at)))
     .execute(pool)
     .await
     .map_err(unavailable)?;
@@ -83,20 +89,23 @@ pub(crate) async fn revoke(pool: &PgPool, team: &TeamId, id: &str) -> Result<boo
 }
 
 fn token(row: Row) -> Result<ApiToken, AccountStoreError> {
-    let (id, digest, login, created_at, name, project, reach, expires_at, team) = row;
+    let (id, digest, login, created_at, name, project, reach, expires_at, team, personal_expires_at) = row;
     let team = TeamId::parse(&team).map_err(broken)?;
     let login = login.map(|l| GitHubLogin::parse(&l).map_err(broken)).transpose()?;
-    let agent = match (name, project, reach, expires_at) {
-        (Some(name), Some(project), Some(reach), Some(expires_at)) => Some(AgentGrant {
-            name,
-            scope: AgentScope {
+    let created_at = timestamp(created_at);
+    let (agent, expires_at) = match (name, project, reach, expires_at) {
+        (Some(name), Some(project), Some(reach), Some(expires_at)) => {
+            let scope = AgentScope {
                 project: ProjectSlug::parse(&project).map_err(broken)?,
                 reach: Reach::parse(&reach).map_err(broken)?,
-            },
-            expires_at: timestamp(expires_at),
-        }),
-        (None, None, None, None) => None,
+            };
+            (Some(AgentGrant { name, scope }), timestamp(expires_at))
+        }
+        // Written by a control plane from before decision 0066, as it is replaced: 90 days from when it was made.
+        (None, None, None, None) => {
+            (None, personal_expires_at.map_or_else(|| personal_token_expires(created_at), timestamp))
+        }
         _ => return Err(broken(format!("token {id} is an agent's in part only"))),
     };
-    Ok(ApiToken { id, team, digest, login, created_at: timestamp(created_at), agent })
+    Ok(ApiToken { id, team, digest, login, created_at, expires_at, agent })
 }

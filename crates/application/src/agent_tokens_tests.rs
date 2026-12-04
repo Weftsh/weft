@@ -71,7 +71,7 @@ fn makes_a_previews_token_for_thirty_days_that_acts_for_its_maker() {
     let (token, kept) = world.make(&Caller::Member(alice()), claude()).unwrap();
     let grant = kept.agent.clone().unwrap();
     assert_eq!(
-        (grant.scope.reach, grant.expires_at),
+        (grant.scope.reach, kept.expires_at),
         (Reach::Previews, Timestamp::from_millis(1_000 + 30 * 86_400_000))
     );
     assert_ne!(kept.digest, token, "only a digest is kept");

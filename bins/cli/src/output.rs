@@ -11,7 +11,7 @@ use crate::tables::{deployments, servers, table};
 /// Signing in, tokens, and the team's members.
 fn people(done: &Done) -> String {
     match done {
-        Done::LoggedIn(login, path) => format!("Signed in as {login}. Your token is kept in {path}."),
+        Done::LoggedIn(signed) => crate::login::signed_in(signed),
         Done::LoggedOut(true) => "Signed out: the token for this control plane is forgotten.".to_owned(),
         Done::LoggedOut(false) => "There was no token for this control plane to forget.".to_owned(),
         Done::WhoAmI(who, now) => match (&who.agent, &who.login) {
@@ -224,9 +224,9 @@ pub(crate) fn json(done: &Done) -> String {
         }
         Done::Deployments(list) => serde_json::to_string_pretty(list),
         Done::Servers(list, _) => serde_json::to_string_pretty(list),
-        Done::LoggedIn(login, path) => {
-            serde_json::to_string_pretty(&serde_json::json!({ "login": login, "kept_in": path }))
-        }
+        Done::LoggedIn(signed) => serde_json::to_string_pretty(&serde_json::json!({
+            "login": signed.login, "kept_in": signed.kept_in, "expires_at": signed.expires_at
+        })),
         Done::LoggedOut(forgotten) => {
             serde_json::to_string_pretty(&serde_json::json!({ "forgotten": forgotten }))
         }

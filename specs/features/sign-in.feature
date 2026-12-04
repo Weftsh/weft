@@ -1,7 +1,7 @@
 Feature: Signing in with GitHub
   People sign in with GitHub (decision 0013). Anyone can prove who they are; only the team's members can use
-  the API. `weft login` signs a member in through the browser and keeps a token of their own, which stops
-  working when they are no longer a member.
+  the API. `weft login` signs a member in through the browser and keeps a token of their own, which works for 90
+  days and stops sooner when they are no longer a member (decision 0066).
 
   Background:
     Given the control plane is running with GitHub sign-in
@@ -12,6 +12,17 @@ Feature: Signing in with GitHub
     Then `weft login` says "Signed in as octocat"
     And `weft whoami` with their saved token says "octocat"
     And `weft projects list` with their saved token succeeds
+
+  Scenario: A token from `weft login` works for 90 days, then `weft login` makes a new one
+    Given I ran `weft members add octocat`
+    When octocat runs `weft login` and signs in with GitHub in the browser
+    Then `weft login` says "it works for 90 days"
+    When 89 days pass
+    Then `weft projects list` with their saved token succeeds
+    When 2 days pass
+    Then `weft projects list` with their saved token fails with exit code 4
+    When octocat runs `weft login` and signs in with GitHub in the browser
+    Then `weft projects list` with their saved token succeeds
 
   Scenario: Someone who is not a member can sign in, but gets no token
     When monalisa runs `weft login` and signs in with GitHub in the browser

@@ -147,7 +147,7 @@ async fn keeps_waiting_through_changes_that_give_it_no_work_and_leave_its_table_
     // Another team's change is not this claim's to hear.
     let theirs = {
         let (login, _) = state.accounts().add_member(&team("team_other"), "octocat").await.unwrap();
-        state.accounts().issue_token(&team("team_other"), &login).await.unwrap()
+        state.accounts().issue_token(&team("team_other"), &login).await.unwrap().token
     };
     let blog = json!({"name": "blog", "repo": "other/blog"});
     call(&app, Method::POST, "/v1/projects", Some(blog), Some(&theirs)).await;
@@ -179,7 +179,7 @@ async fn a_routing_table_carries_only_its_own_teams_bypass_tokens() {
     call(&app, Method::POST, "/v1/projects/shop/bypass-tokens", Some(ours), Some(TOKEN)).await;
     let theirs = {
         let (login, _) = state.accounts().add_member(&team("team_other"), "octocat").await.unwrap();
-        state.accounts().issue_token(&team("team_other"), &login).await.unwrap()
+        state.accounts().issue_token(&team("team_other"), &login).await.unwrap().token
     };
     let blog = json!({"name": "blog", "repo": "other/blog"});
     call(&app, Method::POST, "/v1/projects", Some(blog), Some(&theirs)).await;

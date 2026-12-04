@@ -6,6 +6,14 @@ use crate::github::{GitHubLogin, GitHubUser};
 use crate::ids::TeamId;
 use crate::time::Timestamp;
 
+/// How long a token `weft login` makes works for (decision 0066).
+pub const PERSONAL_TOKEN_DAYS: u64 = 90;
+
+/// The day a personal token made at `made` stops.
+pub fn personal_token_expires(made: Timestamp) -> Timestamp {
+    made.plus(std::time::Duration::from_secs(PERSONAL_TOKEN_DAYS * 24 * 3600))
+}
+
 /// Someone on the team, by GitHub login: they may use the API, and open the team's previews.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Member {
@@ -22,8 +30,8 @@ pub struct SignedIn {
 }
 
 /// An API token as kept: its digest, never the token. A personal one (`weft login`) acts for its login while
-/// that login is a member; an agent's (decision 0030) acts for whoever made it, within its scope, until it
-/// runs out.
+/// that login is a member; an agent's (decision 0030) acts for whoever made it, within its scope. Either stops on
+/// the day it runs out (decision 0066).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiToken {
     /// Names the token for listing and revoking: `tok_...`.
@@ -34,16 +42,24 @@ pub struct ApiToken {
     /// Whose it is: a member's, or `None` for an agent token made with the operator's token.
     pub login: Option<GitHubLogin>,
     pub created_at: Timestamp,
+    /// The moment it stops working.
+    pub expires_at: Timestamp,
     /// What makes it an agent's; a personal token has none.
     pub agent: Option<AgentGrant>,
 }
 
-/// What makes a token an agent's: its name, what it reaches, and when it stops working.
+impl ApiToken {
+    /// Whether it still works at `now`: it stops at the moment it runs out.
+    pub fn works_at(&self, now: Timestamp) -> bool {
+        now < self.expires_at
+    }
+}
+
+/// What makes a token an agent's: its name and what it reaches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentGrant {
     pub name: String,
     pub scope: AgentScope,
-    pub expires_at: Timestamp,
 }
 
 /// Who an API request comes from.
