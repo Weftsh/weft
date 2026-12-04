@@ -181,7 +181,8 @@ fn judge(state: &RouterState, route: &HostRoute, asked: &Asked<'_>) -> Judged {
     match sign_in {
         Some(sign_in) if browser => {
             let path = uri.path_and_query().map_or("/", |p| p.as_str());
-            (Some(Seen::SentToSignIn), Err(send_to_sign_in(state, &sign_in, route, path)))
+            let back = Back { route, port: host_port(headers), path };
+            (Some(Seen::SentToSignIn), Err(send_to_sign_in(state, &sign_in, &back)))
         }
         _ => {
             let seen =
@@ -313,16 +314,31 @@ fn take_share(state: &RouterState, route: &HostRoute, policy: &AccessPolicy, uri
     Some(redirect("/", &[set_cookie(state, SHARE_COOKIE, &text, "/", seconds)]))
 }
 
+/// Where sign-in sends the browser back to: the host, on the port it came in on, and the path.
+struct Back<'a> {
+    route: &'a HostRoute,
+    port: Option<u16>,
+    path: &'a str,
+}
+
+/// The port the browser named in its Host header: a router whose ports 80 and 443 were taken answers on another
+/// (`router_port` in the install script), and sign-in must send the browser back there.
+fn host_port(headers: &HeaderMap) -> Option<u16> {
+    let (_, port) = headers.get(header::HOST)?.to_str().ok()?.rsplit_once(':')?;
+    port.bytes().all(|b| b.is_ascii_digit()).then(|| port.parse().ok()).flatten()
+}
+
 /// Off to the control plane to sign in, keeping a fresh verifier in this browser.
-fn send_to_sign_in(state: &RouterState, sign_in: &PreviewSignIn, route: &HostRoute, path: &str) -> Response {
+fn send_to_sign_in(state: &RouterState, sign_in: &PreviewSignIn, back: &Back<'_>) -> Response {
     let verifier = RandomTokens.issue();
+    let port = back.port.map(|port| format!(":{port}")).unwrap_or_default();
     let to = format!(
         "{}{SIGN_IN_PATH}?host={}&path={}&challenge={}&origin={}",
         sign_in.url,
-        encode(&route.host),
-        encode(path),
+        encode(&back.route.host),
+        encode(back.path),
         encode(&RandomTokens.digest(&verifier)),
-        encode(&format!("{}://{}", state.scheme, route.host))
+        encode(&format!("{}://{}{port}", state.scheme, back.route.host))
     );
     redirect(&to, &[set_cookie(state, PENDING_COOKIE, &verifier, "/.weft", PENDING_SECONDS)])
 }

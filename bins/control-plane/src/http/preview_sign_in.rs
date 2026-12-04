@@ -39,11 +39,18 @@ fn checked(ask: &Ask) -> Option<(String, String, String, String)> {
     let challenge = ask.challenge.as_deref().filter(|c| {
         (8..=100).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b':' || b == b'_')
     })?;
-    let origin = ask
-        .origin
-        .as_deref()
-        .filter(|o| *o == format!("http://{host}") || *o == format!("https://{host}"))?;
+    let origin = ask.origin.as_deref().filter(|o| is_origin_of(o, &host))?;
     Some((host.clone(), path.to_owned(), challenge.to_owned(), origin.to_owned()))
+}
+
+/// Whether `origin` is `host`'s own, over HTTP or HTTPS, on its default port or the one its router answers on.
+fn is_origin_of(origin: &str, host: &str) -> bool {
+    let rest = origin.strip_prefix("https://").or_else(|| origin.strip_prefix("http://"));
+    let Some(port) = rest.and_then(|rest| rest.strip_prefix(host)) else { return false };
+    port.is_empty()
+        || port.strip_prefix(':').is_some_and(|port| {
+            !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok()
+        })
 }
 
 /// The project `host` belongs to, whichever team's it is, and which deployment: a preview on the previews domain, or production
@@ -200,5 +207,22 @@ mod tests {
         assert!(checked(&other_origin).is_none(), "the grant would go to another host");
         let off_site = ask("main--shop.preview.test", "https://main--shop.preview.test", "//evil.test/x");
         assert_eq!(checked(&off_site).map(|c| c.1), Some("/".to_owned()));
+    }
+
+    #[test]
+    fn sends_a_grant_back_to_the_port_the_router_answered_on_but_no_other_host() {
+        let host = "main--shop.preview.test";
+        assert!(checked(&ask(host, "http://main--shop.preview.test:8081", "/")).is_some());
+        assert!(checked(&ask(host, "https://main--shop.preview.test:8443", "/")).is_some());
+        for bad in [
+            "http://evil.test:8081",
+            "http://main--shop.preview.test:80x",
+            "http://main--shop.preview.test:",
+            "http://main--shop.preview.test:99999",
+            "http://main--shop.preview.test:8081@evil.test",
+            "http://main--shop.preview.test:8081/x",
+        ] {
+            assert!(checked(&ask(host, bad, "/")).is_none(), "{bad}");
+        }
     }
 }

@@ -58,7 +58,17 @@ fn session(signer: &impl Signer, host: &str, login: &str, expires_at: u64, verif
 }
 
 async fn open(dir: &TempDir, path: &str, headers: &[(&str, &str)]) -> (StatusCode, HeaderMap, String) {
-    let mut request = Request::builder().uri(path).header("host", HOST);
+    open_at(dir, HOST, path, headers).await
+}
+
+/// `open`, with the Host header the browser sent.
+async fn open_at(
+    dir: &TempDir,
+    host: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+) -> (StatusCode, HeaderMap, String) {
+    let mut request = Request::builder().uri(path).header("host", host);
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
@@ -130,6 +140,24 @@ async fn sends_a_browser_to_sign_in_keeping_a_verifier_for_it() {
     assert!(location.contains("&origin=http%3A%2F%2Fx--shop.preview.test"), "{location}");
     let cookie = headers["set-cookie"].to_str().unwrap();
     assert!(cookie.starts_with("weft_pending=wbt_") && cookie.contains("HttpOnly"), "{cookie}");
+}
+
+#[tokio::test]
+async fn sends_a_browser_back_to_the_port_it_came_in_on() {
+    // A server whose ports 80 and 443 were taken runs its router on another (install.rs, `router_port`).
+    let signer = Ed25519Signer::ephemeral();
+    let dir = data(&signer, &["octocat"]);
+    let (status, headers, _) =
+        open_at(&dir, "x--shop.preview.test:8081", "/", &[("accept", "text/html")]).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let location = headers["location"].to_str().unwrap();
+    assert!(location.contains("&origin=http%3A%2F%2Fx--shop.preview.test%3A8081"), "{location}");
+    let (_, headers, _) = open_at(&dir, "x--shop.preview.test:80x", "/", &[("accept", "text/html")]).await;
+    let location = headers["location"].to_str().unwrap();
+    assert!(
+        location.ends_with("&origin=http%3A%2F%2Fx--shop.preview.test"),
+        "a port that is not one: {location}"
+    );
 }
 
 #[tokio::test]
