@@ -1,8 +1,10 @@
 --------------------------- MODULE AgentUpdateMC ---------------------------
-(* Four agents: one in the canary stage, two more in the early stage, one   *)
-(* reached only when the release goes to every server.                      *)
+(* Three agents, one first reached by each stage; the last may vanish. Two  *)
+(* control planes hear them, each working from what it last read.          *)
 EXTENDS AgentUpdate
 
-MCAgents == {"a1", "a2", "a3", "a4"}
-MCCohort == [a \in MCAgents |-> CASE a = "a1" -> 1 [] a \in {"a2", "a3"} -> 2 [] OTHER -> 3]
+MCAgents == {"a1", "a2", "a3"}
+MCPlanes == {"p1", "p2"}
+MCCohort == [a \in MCAgents |-> CASE a = "a1" -> 1 [] a = "a2" -> 2 [] OTHER -> 3]
+MCMayVanish == {"a3"}
 =============================================================================
