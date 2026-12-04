@@ -59,7 +59,7 @@ async fn says_why_a_build_waits_when_no_server_can_take_it() {
     authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
     let (_, list) = authed(&app, Method::GET, "/v1/projects/shop/deployments", None).await;
     let why = list[0]["waits"].as_str().unwrap_or_default();
-    assert!(why.starts_with("no server has the label `prod`"), "{list}");
+    assert!(why.starts_with("no server yet: connect one"), "{list}");
     let (_, projects) = authed(&app, Method::GET, "/v1/projects", None).await;
     assert_eq!(projects[0]["newest"]["waits"], list[0]["waits"]);
 }

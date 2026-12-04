@@ -41,6 +41,14 @@ fn breaks_ties_by_the_lowest_id() {
 }
 
 #[test]
+fn says_to_connect_a_server_when_the_team_has_none() {
+    let none = place(&need("prod", 256), &[]);
+    assert_eq!(none, Err(NoPlacement::NoServers));
+    let said = none.err().map(|why| why.to_string()).unwrap_or_default();
+    assert!(said.starts_with("no server yet: connect one"), "{said}");
+}
+
+#[test]
 fn explains_why_nothing_fits() {
     let none = place(&need("build", 256), &[server("s1", &["prod"], true, 1024, 0)]);
     assert_eq!(none, Err(NoPlacement::NoServerWithLabel("build".to_owned())));

@@ -234,7 +234,7 @@ fn a_plan_says_where_a_deploy_would_go_and_queues_and_places_nothing() {
     let world = World::new();
     let nowhere = block_on(world.builds().plan(&project(), "feature/x", None)).unwrap();
     assert_eq!(nowhere.environment, EnvTarget::Preview);
-    assert_eq!(nowhere.server, Err(NoPlacement::NoServerWithLabel("preview".to_owned())));
+    assert_eq!(nowhere.server, Err(NoPlacement::NoServers));
     block_on(world.servers.seen(
         &server("s1"),
         &TeamId::first(),

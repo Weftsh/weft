@@ -97,7 +97,7 @@ Feature: Deployments
 
   Scenario: A dry run says why a deploy would wait, and refuses what a deploy would refuse
     When I run `weft deploy shop --dry-run`
-    Then it prints "It would wait: no server has the label `prod`"
+    Then it prints "It would wait: no server yet: connect one"
     When I run `weft deploy shop --commit=abc1234 --dry-run`
     Then the command fails with exit code 3
     And it says "is not a commit id"

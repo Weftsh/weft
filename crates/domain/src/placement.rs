@@ -159,6 +159,8 @@ pub fn capacities(
 /// Why no server was chosen, in terms a person can act on.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NoPlacement {
+    #[error("no server yet: connect one, and the build starts on it")]
+    NoServers,
     #[error("no server has the label `{0}`: label a server, or connect one")]
     NoServerWithLabel(String),
     #[error("every server labelled `{0}` is offline")]
@@ -174,6 +176,9 @@ pub fn place(need: &Need, servers: &[ServerCapacity]) -> Result<ServerId, NoPlac
         .max_by(|a, b| a.free_mb().cmp(&b.free_mb()).then_with(|| b.id.cmp(&a.id)));
     if let Some(server) = chosen {
         return Ok(server.id.clone());
+    }
+    if servers.is_empty() {
+        return Err(NoPlacement::NoServers);
     }
     let labelled: Vec<&ServerCapacity> = servers.iter().filter(|s| s.labels.contains(&need.label)).collect();
     let label = need.label.as_str().to_owned();
