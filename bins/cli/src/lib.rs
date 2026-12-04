@@ -35,10 +35,7 @@ mod uptime;
 use std::io::{BufRead, Write};
 
 use clap::Parser;
-use weft_contracts::{
-    AddMember, ApiError, ConnectServer, CreateProject, ErrorCode, ImportVercel, LogView, StartDeploy,
-    UpdateProject,
-};
+use weft_contracts::{AddMember, ApiError, ConnectServer, ErrorCode, ImportVercel, LogView, StartDeploy};
 
 pub use args::{
     AccessCommand, BlobsCommand, BypassCommand, Cli, CloudsCommand, Command, DeploymentsCommand,
@@ -188,27 +185,6 @@ fn serve_mcp(
     }
 }
 
-fn execute_projects(client: &Client, command: ProjectsCommand) -> Result<Done, ApiError> {
-    match command {
-        ProjectsCommand::Create { name, repo, root_directory } => {
-            client.post("/v1/projects", &CreateProject { name, repo, root_directory }).map(Done::Created)
-        }
-        ProjectsCommand::Update { name, root_directory, freeze_previews, freeze_production } => {
-            let changed = done::Changed {
-                root: root_directory.is_some(),
-                freeze: freeze_previews.is_some() || freeze_production.is_some(),
-            };
-            let update = UpdateProject { root_directory, freeze_previews, freeze_production };
-            let updated = client.put(&format!("/v1/projects/{}", segment(&name)), &update);
-            updated.map(|project| Done::Updated(project, changed))
-        }
-        ProjectsCommand::List => client.get("/v1/projects").map(Done::Projects),
-        ProjectsCommand::Get { name } => {
-            client.get(&format!("/v1/projects/{}", segment(&name))).map(Done::Project)
-        }
-    }
-}
-
 fn execute(
     cli: Cli,
     env: &impl Fn(&str) -> Option<String>,
@@ -260,7 +236,7 @@ fn execute(
             project_commands::metrics(&client, named(project)?, deployment.as_deref(), minutes)
         }
         Command::Uptime { project } => project_commands::uptime(&client, named(project)?),
-        Command::Projects(command) => execute_projects(&client, command),
+        Command::Projects(command) => project_commands::projects(&client, command),
         Command::Deploy { project, branch, commit, dry_run } => {
             let project = named(project)?;
             let path = format!("/v1/projects/{}/deployments", segment(&project));

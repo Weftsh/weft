@@ -126,7 +126,7 @@ mod tests {
     fn types_each_input_as_text_or_a_flag_and_marks_what_may_be_left_out() {
         let ts = typescript();
         assert!(
-            ts.contains(r#""projects.create": { name: string; repo: string; root_directory?: string };"#),
+            ts.contains(r#""projects.create": { name: string; repo: string; root_directory?: string; production_branch?: string };"#),
             "{ts}"
         );
         assert!(ts.contains("dry_run?: boolean"), "deploys and variable changes take --dry-run");

@@ -64,7 +64,7 @@ pub(super) fn state() -> State {
     AppState::new(stores, SequentialIds::default(), ManualClock::at(1_000), TestSealer::default(), &config)
 }
 
-fn app() -> Router {
+pub(super) fn app() -> Router {
     router(state())
 }
 
@@ -108,6 +108,7 @@ async fn creates_a_project_and_serves_it_back() {
         authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "Acme/Shop"}))).await;
     assert_eq!(status, StatusCode::CREATED);
     let mut shop = json!({"id": "prj_1", "name": "shop", "repo": "acme/shop", "created_at": 1000});
+    shop["production_branch"] = json!("main");
     shop["url"] = json!("https://shop.weft.test");
     shop["freeze"] = super::freeze_tests::left_to_weft();
     assert_eq!(created, shop);

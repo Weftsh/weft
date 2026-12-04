@@ -55,6 +55,11 @@ async fn production_serves_the_latest(world: &mut Weft) {
     assert_eq!(production.as_ref(), all.first());
 }
 
+#[then("production serves nothing yet")]
+async fn production_serves_nothing(world: &mut Weft) {
+    assert_eq!(deployments(world).await.1, None);
+}
+
 #[then("production serves the first deployment")]
 async fn production_serves_the_first(world: &mut Weft) {
     let (all, production) = deployments(world).await;

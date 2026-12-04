@@ -11,14 +11,21 @@ pub struct CreateProject {
     /// Where in the repository the project lives, such as `web/site`; the root when absent or empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root_directory: Option<String>,
+    /// The branch whose deploys go to production (decision 0065) [default: `main`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub production_branch: Option<String>,
 }
 
-/// A change to a project's settings: each field given is changed, the root directory from the next deploy.
+/// A change to a project's settings: each field given is changed, the root directory and production branch from
+/// the next deploy.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdateProject {
     /// Where in the repository the project lives; empty for the repository's root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root_directory: Option<String>,
+    /// The branch whose deploys go to production from now on; a build under way stays what it was made as.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub production_branch: Option<String>,
     /// When its previews freeze once idle: minutes (1 to 10080), `never`, or `default` (decision 0051).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freeze_previews: Option<String>,
@@ -35,6 +42,9 @@ pub struct ProjectView {
     /// Where in the repository the project lives; absent for the repository's root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root_directory: Option<String>,
+    /// The branch whose deploys go to production; `main` from a control plane older than decision 0065.
+    #[serde(default = "main_branch")]
+    pub production_branch: String,
     /// Where production is served.
     pub url: String,
     /// When its previews and production freeze once nobody opens them; absent from a control plane older than
@@ -68,6 +78,10 @@ pub struct FreezeView {
     pub default_previews_after_minutes: Option<u64>,
 }
 
+fn main_branch() -> String {
+    weft_domain::DEFAULT_PRODUCTION_BRANCH.to_owned()
+}
+
 impl ProjectView {
     /// `previews_default` is the platform's for previews, in idle seconds (`None`: previews stay on).
     pub fn of(project: &Project, platform_domain: &str, previews_default: Option<u64>) -> Self {
@@ -77,6 +91,7 @@ impl ProjectView {
             name: project.name.to_string(),
             repo: project.repo.to_string(),
             root_directory: project.root.as_ref().map(ToString::to_string),
+            production_branch: project.production_branch.clone(),
             url: format!("https://{}", production_host(&project.name, platform_domain)),
             freeze: Some(FreezeView {
                 previews: policy.previews.to_string(),

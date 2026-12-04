@@ -13,15 +13,12 @@ use weft_adapter_config_vercel::{PlatformJson, VercelJson};
 use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
 use weft_application::resolve_deploy;
-use weft_contracts::{ApiError, EnvValues, ErrorCode};
+use weft_contracts::{ApiError, EnvValues, ErrorCode, ProjectView};
 use weft_domain::BranchLabel;
 use weft_ports::ConfigSource;
 
 use crate::client::{Client, segment};
 use crate::link::git;
-
-/// The branch whose builds go live, which a preview URL leaves out.
-const PRODUCTION_BRANCH: &str = "main";
 
 /// Runs the app until it stops; its exit code.
 pub(crate) fn dev(
@@ -32,9 +29,10 @@ pub(crate) fn dev(
 ) -> Result<i32, ApiError> {
     let command = dev_command(folder)?;
     let values: EnvValues = client.get(&format!("/v1/projects/{}/env/values/preview", segment(project)))?;
+    let view: ProjectView = client.get(&format!("/v1/projects/{}", segment(project)))?;
     // `symbolic-ref` names the branch even before its first commit; a detached HEAD has none.
     let branch = git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
-    let host = host(project, branch.as_deref());
+    let host = host(project, branch.as_deref(), &view.production_branch);
     let port = free_port()?;
     let url = if forward(80, port) { format!("http://{host}") } else { format!("http://{host}:{port}") };
     let count = values.values.len();
@@ -59,10 +57,11 @@ pub(crate) fn dev(
     Ok(status.code().unwrap_or(1))
 }
 
-/// `<branch>--<project>.localhost`, or `<project>.localhost` on the production branch, as previews are named.
-fn host(project: &str, branch: Option<&str>) -> String {
+/// `<branch>--<project>.localhost`, or `<project>.localhost` on the project's production branch, as previews are
+/// named.
+fn host(project: &str, branch: Option<&str>, production_branch: &str) -> String {
     match branch {
-        Some(PRODUCTION_BRANCH) => format!("{project}.localhost"),
+        Some(branch) if branch == production_branch => format!("{project}.localhost"),
         Some(branch) => format!("{}--{project}.localhost", BranchLabel::from_branch(branch)),
         None => format!("local--{project}.localhost"),
     }
@@ -114,8 +113,14 @@ mod tests {
 
     #[test]
     fn names_the_local_url_as_the_preview_is_named() {
-        assert_eq!(host("shop", Some("feature/login")), "feature-login--shop.localhost");
-        assert_eq!(host("shop", Some("main")), "shop.localhost");
-        assert_eq!(host("shop", None), "local--shop.localhost");
+        assert_eq!(host("shop", Some("feature/login"), "main"), "feature-login--shop.localhost");
+        assert_eq!(host("shop", Some("main"), "main"), "shop.localhost");
+        assert_eq!(host("shop", None, "main"), "local--shop.localhost");
+    }
+
+    #[test]
+    fn names_the_projects_own_production_branch_as_production_is_named() {
+        assert_eq!(host("shop", Some("master"), "master"), "shop.localhost");
+        assert_eq!(host("shop", Some("main"), "master"), "main--shop.localhost");
     }
 }

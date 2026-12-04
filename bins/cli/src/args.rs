@@ -260,14 +260,21 @@ pub enum ProjectsCommand {
         /// Where in the repository the project lives, such as web/site [default: the repository's root]
         #[arg(long)]
         root_directory: Option<String>,
+        /// The branch whose deploys go to production; every other branch deploys a preview [default: main]
+        #[arg(long)]
+        production_branch: Option<String>,
     },
-    /// Change a project's settings: where it lives applies from its next deploy, when it freezes at once
+    /// Change a project's settings: where it lives and its production branch apply from its next deploy, when it
+    /// freezes at once
     Update {
         /// The project's name
         name: String,
         /// Where in the repository the project lives, such as web/site; "" for the repository's root
         #[arg(long)]
         root_directory: Option<String>,
+        /// The branch whose deploys go to production from its next deploy
+        #[arg(long)]
+        production_branch: Option<String>,
         /// When its previews freeze once nobody opens them: idle minutes (1 to 10080), never, or default
         #[arg(long)]
         freeze_previews: Option<String>,

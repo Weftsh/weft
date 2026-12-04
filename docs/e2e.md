@@ -82,6 +82,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 45 | Builds in containers: `acme/probe`, whose build installs a package from npm and then tries to read the agent's token, `/etc/weft/agent.env`, `/etc/shadow` and the agent's data, deployed on an agent as root and on one as `nobody`; a build that never ends stopped at its limit; the shop built and serving as before | 2026-12-04 | Pass (decision 0062), after a fix: runc in the foreground interleaved a build's output and errors by chance |
 | 46 | Removing a server: one installed over SSH removed with `weft servers remove`, Weft taken off it and `/etc/weft`'s self-host files left as they were; its key refused afterwards; one whose SSH is down removed all the same, told to run `weft-uninstall`; one never installed removed through MCP; a server still running apps refused; the same from the dashboard at 1280 and 390 px | 2026-12-04 | Pass (decision 0063), after two fixes (`weft-uninstall` removed all of `/etc/weft`; the dashboard blanked after an install that worked) |
 | 47 | A custom domain's DNS record: added through the CLI, MCP and the dashboard, each told the one record to make (a `CNAME` to production's name under a zone's apex, an `A` record for the apex itself), and nothing for a project running nowhere yet; the router answering both; Weft's name server answering production's name and refusing the custom domain | 2026-12-04 | Pass (decision 0064), after a fix found by looking: the dashboard's records did not line up from one domain to the next |
+| 48 | A project's production branch: `ledger` made on `acme/counter` with `--production-branch trunk`, trunk live with its production variables and main a preview behind sign-in; the branch moved to main, production moving only on main's next deploy and the main build made as a preview staying one; a previews-only agent token held to the new branch; the same through MCP; `weft dev` naming production's URL on the project's own branch; migration 0034 on the stack's Postgres | 2026-12-04 | Pass (decision 0065) |
 
 ### 1. A static site
 
@@ -1395,3 +1396,36 @@ record to make." Neither width scrolled sideways or logged an error. Looking at 
 the sentence naming the zone repeated above every row, and each row's columns sat where its own text pushed them, so no
 two rows lined up. The table now has fixed columns and the sentence is its caption for screen readers alone; at 390 px
 its Type and Name columns narrow, so a value like `shop.weft.localhost` stays on one line. Last run 4 December 2026.
+
+### 48. A project's production branch
+
+The stack (`tools/e2e/up.sh`), with `acme/counter` given a `trunk` branch whose server answers "trunk" and the value of
+`WHERE` (its `main` left at v1, which counts requests). The control plane was restarted on the new build against the
+stack's Postgres, which applied migration 0034: every revision and job already there was marked production or preview
+by its branch (4 production revisions of main, 1 preview), and `weft projects get shop` showed `branch  main`.
+
+```sh
+$W projects create ledger --repo acme/counter --production-branch trunk
+$W env set ledger WHERE production --environment production; $W env set ledger WHERE preview --environment preview
+$W deploy ledger --dry-run; $W deploy ledger --branch main --dry-run
+$W deploy ledger; r ledger.weft.localhost /
+$W deploy ledger --branch main; r main--ledger.preview.weft.localhost / -H "x-weft-protection-bypass: $BYPASS"
+$W projects update ledger --production-branch main; r ledger.weft.localhost /
+$W deploy ledger; r ledger.weft.localhost /
+WEFT_TOKEN=$AGENT $W deploy ledger --branch trunk --dry-run   # an agent token made with --project ledger
+WEFT_TOKEN=$AGENT $W deploy ledger --branch main --dry-run; WEFT_TOKEN=$AGENT $W projects update ledger --production-branch trunk
+$W dev ledger   # in a checkout of trunk, then of main
+```
+
+Creating it printed `branch  trunk` among its details. The dry runs said "Would deploy trunk of ledger to production"
+(it goes live at https://ledger.weft.localhost) and "Would deploy main of ledger as a preview". Once built, production
+answered "trunk production": the trunk build had production's variables. Main's build stayed a preview: its URL asked
+for a GitHub sign-in, and with a bypass token answered "1", while production still answered "trunk production".
+Changing the branch said "Updated ledger: from its next deploy" with `branch  main`, and production still answered
+"trunk production" until main was deployed again; the dry run then said it would replace trunk's deployment, and once
+built production answered "1". The main build made while trunk was production's stayed a preview in the list. The agent
+token deployed trunk as a preview, and was refused main and the branch change ("this token reaches the previews of
+ledger only", exit 4). Through `weft mcp`, `create_project` and `update_project` both listed `production_branch`;
+`update_project` moved it to trunk, and refused `-x` ("`-x` is not a branch name git allows"). `weft dev ledger` said
+"ledger runs at http://ledger.localhost" in a checkout of trunk, the project's branch then, and
+"http://main--ledger.localhost" in one of main. Last run 4 December 2026.

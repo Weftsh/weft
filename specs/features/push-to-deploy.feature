@@ -1,6 +1,6 @@
 Feature: Deploy on push
-  A push to GitHub deploys the pushed branch at its commit: main goes live once it is ready, any other branch
-  gets its preview. GitHub signs every delivery with the webhook secret; a delivery that is unsigned, or
+  A push to GitHub deploys the pushed branch at its commit: the project's production branch goes live once it is
+  ready, any other branch gets its preview. GitHub signs every delivery with the webhook secret; a delivery that is unsigned, or
   signed with anything else, is refused and deploys nothing.
 
   Background:

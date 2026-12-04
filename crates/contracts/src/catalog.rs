@@ -4,7 +4,7 @@
 use crate::operations::{Guard, Input, Method, Operation};
 use crate::{
     catalog_access, catalog_blobs, catalog_clouds, catalog_firewall, catalog_github, catalog_jobs,
-    catalog_logs, catalog_members, catalog_servers, catalog_storage, catalog_tokens,
+    catalog_logs, catalog_members, catalog_projects, catalog_servers, catalog_storage, catalog_tokens,
 };
 
 const ENV_KEY: Input = Input {
@@ -22,28 +22,6 @@ const DRY_RUN: Input = Input {
     summary: "Say what would happen, and change nothing",
     required: false,
     flag: true,
-};
-
-const ROOT_DIRECTORY: Input = Input {
-    name: "root_directory",
-    summary: "Where in the repository the project lives, such as web/site; empty for the repository's root",
-    required: false,
-    flag: false,
-};
-
-const FREEZE_PREVIEWS: Input = Input {
-    name: "freeze_previews",
-    summary: "When its previews freeze once nobody opens them: idle minutes (1 to 10080), never, or default (the \
-              platform's)",
-    required: false,
-    flag: false,
-};
-
-const FREEZE_PRODUCTION: Input = Input {
-    name: "freeze_production",
-    summary: "When production freezes once nobody opens it: idle minutes (1 to 10080), never, or default (never)",
-    required: false,
-    flag: false,
 };
 
 pub const OPERATIONS: &[Operation] = &[
@@ -76,30 +54,7 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_storage::SHOW,
     catalog_storage::DISCONNECT,
     catalog_storage::POLICY,
-    Operation {
-        id: "projects.create",
-        guard: Guard::Team,
-        method: Method::Post,
-        path: "/v1/projects",
-        cli: &["projects", "create"],
-        mcp_tool: "create_project",
-        summary: "Create a project that deploys a GitHub repository",
-        inputs: &[
-            Input {
-                name: "name",
-                summary: "The project's name: lowercase letters, digits, single hyphens",
-                required: true,
-                flag: false,
-            },
-            Input {
-                name: "repo",
-                summary: "The GitHub repository, as owner/name",
-                required: true,
-                flag: false,
-            },
-            ROOT_DIRECTORY,
-        ],
-    },
+    catalog_projects::CREATE,
     Operation {
         id: "import.vercel",
         guard: Guard::Team,
@@ -156,16 +111,7 @@ pub const OPERATIONS: &[Operation] = &[
         summary: "Show one project and its URL",
         inputs: &[PROJECT],
     },
-    Operation {
-        id: "projects.update",
-        guard: Guard::Production,
-        method: Method::Put,
-        path: "/v1/projects/{name}",
-        cli: &["projects", "update"],
-        mcp_tool: "update_project",
-        summary: "Change a project's settings: where it lives applies from its next deploy, when it freezes at once",
-        inputs: &[PROJECT, ROOT_DIRECTORY, FREEZE_PREVIEWS, FREEZE_PRODUCTION],
-    },
+    catalog_projects::UPDATE,
     Operation {
         id: "deployments.create",
         guard: Guard::Branch,

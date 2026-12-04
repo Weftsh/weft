@@ -174,6 +174,9 @@ mod freeze_tests;
 #[cfg(test)]
 #[path = "jobs_tests.rs"]
 mod jobs_tests;
+#[cfg(test)]
+#[path = "production_branch_tests.rs"]
+mod production_branch_tests;
 
 #[cfg(test)]
 mod build_log_tests;

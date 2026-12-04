@@ -161,10 +161,10 @@ the provider is asked what it holds, so nothing is billed unseen or made twice (
 To deploy on every push, set `WEFT_GITHUB_WEBHOOK_SECRET` on the control plane and add a webhook to the
 repository on GitHub: payload URL `https://<control plane>/v1/webhooks/github`, content type
 `application/json`, the same secret, the push and pull request events. Each pushed branch deploys at its
-commit: main goes live when it is ready, other branches get their preview (decision 0007). Give the control
-plane `WEFT_GITHUB_TOKEN` (a fine-grained token with "Pull requests: write" on the repositories) and every open
-pull request gets one comment with its preview's link and how its build stands, edited as builds finish
-(decision 0032).
+commit: the project's production branch goes live when it is ready, other branches get their preview (decision
+0007). Give the control plane `WEFT_GITHUB_TOKEN` (a fine-grained token with "Pull requests: write" on the
+repositories) and every open pull request gets one comment with its preview's link and how its build stands,
+edited as builds finish (decision 0032).
 
 Private repositories are read through Weft's GitHub App (decision 0045). Register a GitHub App with "Contents:
 read" and "Metadata: read", the push, pull request and installation events sent to the same webhook URL with the
@@ -275,7 +275,10 @@ framework's preset, as Vercel does. A `vercel.json` or Procfile that leaves buil
 the same preset; what it sets always wins (decision 0011). A project in a monorepo names its directory, as
 Vercel's Root Directory does: `weft projects create site --repo acme/monorepo --root-directory web/site`
 (`weft projects update` changes it for the next deploy). Its config is read, its commands run and what it
-serves is found there.
+serves is found there. Each project's production branch is `main` unless it names another, as
+`weft projects create shop --repo acme/shop --production-branch trunk` does; every other branch deploys a preview.
+`weft projects update --production-branch` moves it from the next deploy: a deploy is production's or a preview's
+from the moment it is made, and a build already under way stays what it was (decision 0065).
 
 A repository can instead say all of it in one file of Weft's own, `platform.json` (decision 0061): vercel.json's
 keys that Weft applies, said the same way, and a Procfile's processes as `processes` (`web` takes HTTP traffic,

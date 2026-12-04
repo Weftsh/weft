@@ -9,6 +9,7 @@ fn project(name: &str) -> ProjectView {
         name: name.to_owned(),
         repo: format!("acme/{name}"),
         root_directory: None,
+        production_branch: "main".to_owned(),
         url: format!("https://{name}.weft.test"),
         freeze: Some(FreezeView {
             previews: "default".to_owned(),
@@ -27,8 +28,9 @@ fn project(name: &str) -> ProjectView {
 fn prints_a_created_project_with_its_url() {
     assert_eq!(
         text(&Done::Created(project("shop"))),
-        "Created shop\n  repo    acme/shop\n  root    (the repository's root)\n  url     https://shop.weft.test\n  \
-         freeze  previews after 15 idle minutes (default); production stays on (default)"
+        "Created shop\n  repo    acme/shop\n  root    (the repository's root)\n  branch  main\n  \
+         url     https://shop.weft.test\n  freeze  previews after 15 idle minutes (default); production stays on \
+         (default)"
     );
 }
 
@@ -42,15 +44,17 @@ fn says_when_a_projects_apps_freeze() {
         production_after_minutes: Some(1),
         default_previews_after_minutes: Some(15),
     });
-    let freeze = Changed { root: false, freeze: true };
+    let freeze = Changed { next_deploy: false, freeze: true };
     let printed = text(&Done::Updated(shop.clone(), freeze));
     assert!(printed.starts_with("Updated shop: from now\n"), "{printed}");
     assert!(printed.ends_with("freeze  previews stay on; production after 1 idle minute"), "{printed}");
-    let both = text(&Done::Updated(shop.clone(), Changed { root: true, freeze: true }));
-    assert!(
-        both.starts_with("Updated shop: when it freezes from now, where it lives from its next deploy\n")
-    );
+    let both = text(&Done::Updated(shop.clone(), Changed { next_deploy: true, freeze: true }));
+    assert!(both.starts_with("Updated shop: when it freezes from now, the rest from its next deploy\n"));
     shop.freeze = None;
+    let mut older = serde_json::to_value(&shop).unwrap();
+    older.as_object_mut().unwrap().remove("production_branch");
+    let older: ProjectView = serde_json::from_value(older).unwrap();
+    assert_eq!(older.production_branch, "main", "a control plane older than decision 0065 deploys main");
     let older: ProjectView = serde_json::from_str(&serde_json::to_string(&shop).unwrap()).unwrap();
     assert!(
         !text(&Done::Updated(older, freeze)).contains("freeze"),

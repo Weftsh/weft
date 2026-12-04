@@ -17,6 +17,7 @@ mod catalog_github;
 mod catalog_jobs;
 mod catalog_logs;
 mod catalog_members;
+mod catalog_projects;
 mod catalog_servers;
 mod catalog_storage;
 mod catalog_tokens;

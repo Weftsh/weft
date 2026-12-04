@@ -373,6 +373,7 @@ Create a project that deploys a GitHub repository.
 | `name` | required | The project's name: lowercase letters, digits, single hyphens |
 | `repo` | required | The GitHub repository, as owner/name |
 | `root_directory` | optional | Where in the repository the project lives, such as web/site; empty for the repository's root |
+| `production_branch` | optional | The branch whose deploys go to production; every other branch deploys a preview [default: main] |
 
 ## `weft import vercel`
 
@@ -411,7 +412,7 @@ Show one project and its URL.
 
 ## `weft projects update`
 
-Change a project's settings: where it lives applies from its next deploy, when it freezes at once.
+Change a project's settings: where it lives and its production branch apply from its next deploy, when it freezes at once.
 
 - HTTP: `PUT /v1/projects/{name}`
 - MCP tool: `update_project`
@@ -421,6 +422,7 @@ Change a project's settings: where it lives applies from its next deploy, when i
 | --- | --- | --- |
 | `name` | required | The project's name |
 | `root_directory` | optional | Where in the repository the project lives, such as web/site; empty for the repository's root |
+| `production_branch` | optional | The branch whose deploys go to production; every other branch deploys a preview [default: main] |
 | `freeze_previews` | optional | When its previews freeze once nobody opens them: idle minutes (1 to 10080), never, or default (the platform's) |
 | `freeze_production` | optional | When production freezes once nobody opens it: idle minutes (1 to 10080), never, or default (never) |
 

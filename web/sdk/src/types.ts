@@ -13,6 +13,8 @@ export interface Project {
   readonly name: string;
   readonly repo: string;
   readonly root_directory?: string;
+  /** The branch whose deploys go to production (decision 0065). */
+  readonly production_branch: string;
   /** Production's address. */
   readonly url: string;
   /** When its apps freeze once nobody opens them; absent from a control plane older than decision 0051. */

@@ -1,5 +1,5 @@
-//! `projects.create`, `projects.list`, `projects.get`, `projects.update` (its root directory, and when its apps
-//! freeze: decision 0051).
+//! `projects.create`, `projects.list`, `projects.get`, `projects.update` (its root directory, its production
+//! branch: decision 0065, and when its apps freeze: decision 0051).
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
@@ -23,7 +23,7 @@ pub(super) async fn create<S: Stores>(
         name: input.name,
         repo: input.repo,
         root_directory: input.root_directory,
-        production_branch: None,
+        production_branch: input.production_branch,
     };
     let project = state.projects().create(&team, &new).await?;
     Ok((
@@ -58,14 +58,20 @@ pub(super) async fn update<S: Stores>(
     let Json(input) = body?;
     let projects = state.projects();
     let (previews, production) = (input.freeze_previews.as_deref(), input.freeze_production.as_deref());
-    // A freeze that cannot be read is refused before anything is changed, the root directory included.
+    // A freeze or a branch that cannot be read is refused before anything is changed, the root directory included.
     for setting in [previews, production].into_iter().flatten() {
         weft_domain::FreezeAfter::parse(setting).map_err(weft_application::ProjectError::from)?;
+    }
+    if let Some(branch) = &input.production_branch {
+        weft_domain::check_branch(branch.trim()).map_err(weft_application::ProjectError::from)?;
     }
     let mut project = match input.root_directory {
         Some(root) => projects.set_root(&team, &name, &root).await?,
         None => projects.get(&team, &name).await?,
     };
+    if let Some(branch) = &input.production_branch {
+        project = projects.set_production_branch(&team, &name, branch).await?;
+    }
     if previews.is_some() || production.is_some() {
         project = projects.set_freeze(&team, &name, previews, production).await?;
     }

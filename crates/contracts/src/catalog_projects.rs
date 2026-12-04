@@ -1,0 +1,68 @@
+//! Making a project and changing its settings: where it lives, its production branch (decision 0065), and when
+//! its apps freeze (decision 0051).
+
+use crate::operations::{Guard, Input, Method, Operation};
+
+const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true, flag: false };
+
+const ROOT_DIRECTORY: Input = Input {
+    name: "root_directory",
+    summary: "Where in the repository the project lives, such as web/site; empty for the repository's root",
+    required: false,
+    flag: false,
+};
+
+const PRODUCTION_BRANCH: Input = Input {
+    name: "production_branch",
+    summary: "The branch whose deploys go to production; every other branch deploys a preview [default: main]",
+    required: false,
+    flag: false,
+};
+
+const FREEZE_PREVIEWS: Input = Input {
+    name: "freeze_previews",
+    summary: "When its previews freeze once nobody opens them: idle minutes (1 to 10080), never, or default (the \
+              platform's)",
+    required: false,
+    flag: false,
+};
+
+const FREEZE_PRODUCTION: Input = Input {
+    name: "freeze_production",
+    summary: "When production freezes once nobody opens it: idle minutes (1 to 10080), never, or default (never)",
+    required: false,
+    flag: false,
+};
+
+pub(crate) const CREATE: Operation = Operation {
+    id: "projects.create",
+    guard: Guard::Team,
+    method: Method::Post,
+    path: "/v1/projects",
+    cli: &["projects", "create"],
+    mcp_tool: "create_project",
+    summary: "Create a project that deploys a GitHub repository",
+    inputs: &[
+        Input {
+            name: "name",
+            summary: "The project's name: lowercase letters, digits, single hyphens",
+            required: true,
+            flag: false,
+        },
+        Input { name: "repo", summary: "The GitHub repository, as owner/name", required: true, flag: false },
+        ROOT_DIRECTORY,
+        PRODUCTION_BRANCH,
+    ],
+};
+
+pub(crate) const UPDATE: Operation = Operation {
+    id: "projects.update",
+    guard: Guard::Production,
+    method: Method::Put,
+    path: "/v1/projects/{name}",
+    cli: &["projects", "update"],
+    mcp_tool: "update_project",
+    summary: "Change a project's settings: where it lives and its production branch apply from its next deploy, \
+              when it freezes at once",
+    inputs: &[PROJECT, ROOT_DIRECTORY, PRODUCTION_BRANCH, FREEZE_PREVIEWS, FREEZE_PRODUCTION],
+};

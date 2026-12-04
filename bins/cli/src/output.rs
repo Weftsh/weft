@@ -106,8 +106,8 @@ pub(crate) fn text(done: &Done) -> String {
         Done::Created(project) => format!("Created {}\n{}", project.name, details(project)),
         Done::Project(project) => format!("{}\n{}", project.name, details(project)),
         Done::Updated(project, changed) => {
-            let when = match (changed.root, changed.freeze) {
-                (true, true) => "when it freezes from now, where it lives from its next deploy",
+            let when = match (changed.next_deploy, changed.freeze) {
+                (true, true) => "when it freezes from now, the rest from its next deploy",
                 (false, true) => "from now",
                 _ => "from its next deploy",
             };
@@ -312,7 +312,8 @@ pub(crate) fn json_error(error: &ApiError) -> String {
 
 fn details(project: &ProjectView) -> String {
     let root = project.root_directory.as_deref().unwrap_or("(the repository's root)");
-    let mut lines = format!("  repo    {}\n  root    {root}\n  url     {}", project.repo, project.url);
+    let (repo, branch, url) = (&project.repo, &project.production_branch, &project.url);
+    let mut lines = format!("  repo    {repo}\n  root    {root}\n  branch  {branch}\n  url     {url}");
     // A control plane older than decision 0051 does not say.
     if let Some(freeze) = &project.freeze {
         let previews = idle("previews", freeze.previews_after_minutes, &freeze.previews);

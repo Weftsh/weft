@@ -8,7 +8,7 @@ import { standingOf } from "./standing.ts";
 const NOW = Date.UTC(2026, 11, 3, 12, 0, 0);
 const HOUR = 3_600_000;
 
-const project: Project = { id: "prj_1", name: "shop", repo: "acme/shop", url: "https://shop.weft.sh", created_at: 0 };
+const project: Project = { id: "prj_1", name: "shop", repo: "acme/shop", production_branch: "main", url: "https://shop.weft.sh", created_at: 0 };
 
 function deployment(branch: string, status: Deployment["status"], commit?: string, hoursAgo = 0): Deployment {
   return { id: `rev_${branch}`, branch, commit, status, production: false, url: "", created_at: NOW - hoursAgo * HOUR };

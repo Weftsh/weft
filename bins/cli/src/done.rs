@@ -83,8 +83,8 @@ pub(crate) enum Done {
 /// Which of a project's settings a `projects update` asked to change.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Changed {
-    /// Where it lives: from its next deploy.
-    pub root: bool,
+    /// Where it lives, or its production branch: from its next deploy.
+    pub next_deploy: bool,
     /// When it freezes: at once.
     pub freeze: bool,
 }

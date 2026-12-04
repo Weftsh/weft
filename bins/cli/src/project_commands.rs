@@ -1,13 +1,42 @@
-//! A project's variables, custom domains, bypass tokens, metrics and uptime: `weft env`, `weft domains`,
-//! `weft bypass`, `weft metrics` and `weft uptime`.
+//! A project, its variables, custom domains, bypass tokens, metrics and uptime: `weft projects`, `weft env`,
+//! `weft domains`, `weft bypass`, `weft metrics` and `weft uptime`.
 
 use std::io::BufRead;
 use std::path::Path;
 
-use weft_contracts::{AddDomain, ApiError, CreateBypass, SetEnv};
+use weft_contracts::{AddDomain, ApiError, CreateBypass, CreateProject, SetEnv, UpdateProject};
 
 use crate::client::{Client, segment};
-use crate::{BypassCommand, DomainsCommand, Done, EnvCommand, link, read_value};
+use crate::{BypassCommand, DomainsCommand, Done, EnvCommand, ProjectsCommand, done, link, read_value};
+
+pub(crate) fn projects(client: &Client, command: ProjectsCommand) -> Result<Done, ApiError> {
+    match command {
+        ProjectsCommand::Create { name, repo, root_directory, production_branch } => {
+            let new = CreateProject { name, repo, root_directory, production_branch };
+            client.post("/v1/projects", &new).map(Done::Created)
+        }
+        ProjectsCommand::Update {
+            name,
+            root_directory,
+            production_branch,
+            freeze_previews,
+            freeze_production,
+        } => {
+            let changed = done::Changed {
+                next_deploy: root_directory.is_some() || production_branch.is_some(),
+                freeze: freeze_previews.is_some() || freeze_production.is_some(),
+            };
+            let update =
+                UpdateProject { root_directory, production_branch, freeze_previews, freeze_production };
+            let updated = client.put(&format!("/v1/projects/{}", segment(&name)), &update);
+            updated.map(|project| Done::Updated(project, changed))
+        }
+        ProjectsCommand::List => client.get("/v1/projects").map(Done::Projects),
+        ProjectsCommand::Get { name } => {
+            client.get(&format!("/v1/projects/{}", segment(&name))).map(Done::Project)
+        }
+    }
+}
 
 pub(crate) fn domains(client: &Client, command: DomainsCommand) -> Result<Done, ApiError> {
     match command {
