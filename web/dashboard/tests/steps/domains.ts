@@ -1,6 +1,6 @@
 // Steps for specs/features/dashboard/domains.feature: adding and removing a project's custom domains.
 
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { asOperator, reveal, test } from "./fixtures.ts";
@@ -8,8 +8,14 @@ import { asOperator, reveal, test } from "./fixtures.ts";
 const { Given, When, Then } = createBdd(test);
 
 interface DomainList {
-  readonly domains: readonly { readonly domain: string }[];
+  readonly domains: readonly {
+    readonly domain: string;
+    readonly records?: readonly { readonly type: string; readonly name: string; readonly value: string }[];
+  }[];
 }
+
+const row = (page: Page, domain: string) =>
+  page.getByRole("list", { name: "Domains" }).getByRole("listitem", { name: domain, exact: true });
 
 const domains = async (request: Parameters<typeof asOperator>[0], name: string) =>
   ((await asOperator(request, "GET", `/v1/projects/${name}/domains`)) as DomainList).domains.map((d) => d.domain);
@@ -35,4 +41,19 @@ Then("the API has the domain {string} on {string}", async ({ request }, domain: 
 
 Then("the API has no domain {string} on {string}", async ({ request }, domain: string, name: string) => {
   expect(await domains(request, name)).not.toContain(domain);
+});
+
+Then(
+  "{string} says to make the record {string} {string} {string}, as the API does for {string}",
+  async ({ page, request }, domain: string, type: string, name: string, value: string, project: string) => {
+    await expect(row(page, domain).getByRole("row").nth(1).getByRole("cell")).toHaveText([type, name, value]);
+    const listed = (await asOperator(request, "GET", `/v1/projects/${project}/domains`)) as DomainList;
+    expect(listed.domains.find((d) => d.domain === domain)?.records).toEqual([
+      expect.objectContaining({ type, name, value }),
+    ]);
+  },
+);
+
+Then("{string} says {string}", async ({ page }, domain: string, words: string) => {
+  await expect(row(page, domain)).toContainText(words);
 });

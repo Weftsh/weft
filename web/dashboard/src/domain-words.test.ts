@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { Domain } from "@weft/sdk";
+
+import { added, waiting, where } from "./domain-words.ts";
+
+const cname: Domain = {
+  domain: "www.shop.example",
+  url: "https://www.shop.example",
+  records: [{ type: "CNAME", name: "www", zone: "shop.example", value: "shop.weft.sh" }],
+};
+
+test("adding a domain says where its record goes, as the CLI does", () => {
+  assert.equal(
+    added("shop", cname),
+    "Added www.shop.example. Make the record below at the DNS provider for shop.example: production answers on www.shop.example once it resolves.",
+  );
+  assert.equal(where(cname), "Make this record at the DNS provider for shop.example");
+});
+
+test("a domain with nothing to point at yet says when it will have a record", () => {
+  const apex: Domain = { domain: "shop.example", url: "https://shop.example" };
+  assert.equal(
+    added("shop", apex),
+    "Added shop.example. shop runs on no server yet, so there is no address to point shop.example at: its row says which record to make once it does.",
+  );
+  assert.equal(waiting("shop"), "Once shop runs on a server, this says which DNS record to make.");
+});

@@ -1,19 +1,27 @@
 @browser
 Feature: The dashboard: a project's custom domains
   A member adds and removes a project's custom domains from its page, as `weft domains add` and `weft domains
-  remove` do, and is told, in the CLI's words, where to point the domain's DNS. Removing one takes production off
-  it at once, so it asks for the domain to be typed, and a browser agent leaves it to a person (decision 0042).
+  remove` do, and each domain says, as the CLI does, the one DNS record to make for it (decision 0064). Removing
+  one takes production off it at once, so it asks for the domain to be typed, and a browser agent leaves it to a
+  person (decision 0042).
 
   Background:
     Given octocat is a member of the team
 
-  Scenario: A member adds a domain, is told where to point it, and the API has it too
+  Scenario: A member adds a domain, is told the one DNS record to make for it, and the API has it too
     Given the team has a project "doms" from "acme/doms"
+    And "doms" has two ready deployments of "main"
     When I open the domains of "doms" signed in as "octocat"
     And I add the domain "www.doms.example"
     Then I see the domain "www.doms.example"
-    And I see "Point its DNS at the server running doms"
+    And I see "Make the record below at the DNS provider for doms.example"
+    And "www.doms.example" says to make the record "A" "www" "203.0.113.20", as the API does for "doms"
     And the API has the domain "www.doms.example" on "doms"
+
+  Scenario: A domain with nothing to point at yet says when it will have a record
+    Given the team has a project "doms-new" with the domain "doms-new.example"
+    When I open the domains of "doms-new" signed in as "octocat"
+    Then "doms-new.example" says "Once doms-new runs on a server, this says which DNS record to make."
 
   Scenario: Removing a domain asks for it to be typed, and then it is gone
     Given the team has a project "doms-gone" with the domain "old.doms.example"
@@ -46,6 +54,9 @@ Feature: The dashboard: a project's custom domains
 
   Scenario: The domains page reads well for everyone, on a desktop and on a phone
     Given the team has a project "doms-read" with the domain "a-rather-long-subdomain.of-a-long-domain.doms.example"
+    And "doms-read" has two ready deployments of "main"
+    And the team has a project "doms-read" with the domain "doms-read.example"
     When I open the domains of "doms-read" signed in as "octocat"
+    Then "doms-read.example" says to make the record "A" "@" "203.0.113.20", as the API does for "doms-read"
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone

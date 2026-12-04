@@ -9,6 +9,8 @@ export const URL = process.env.WEFT_TEST_URL ?? "";
 const TOKEN = process.env.WEFT_TEST_TOKEN ?? "";
 const AGENT_TOKEN = process.env.WEFT_TEST_AGENT_TOKEN ?? "";
 export const SERVER = "srv_browser";
+/** Where the test server says it is reached (decision 0050): what a custom domain's A record points at. */
+export const SERVER_ADDRESS = "203.0.113.20";
 /** The S3 stand-in's endpoint (tools/e2e/s3.mjs). */
 export const S3 = process.env.WEFT_TEST_S3 ?? "";
 
@@ -52,7 +54,8 @@ const MEMORY_MB = 65_536;
 
 /** Plays a server's agent claiming the next waiting build, if there is one. */
 export async function claim(request: APIRequestContext): Promise<Claimed | undefined> {
-  const { job } = (await asAgent(request, "/v1/agent/claim", { server: SERVER, memory_mb: MEMORY_MB })) as { job?: Claimed };
+  const hello = { server: SERVER, memory_mb: MEMORY_MB, address: SERVER_ADDRESS };
+  const { job } = (await asAgent(request, "/v1/agent/claim", hello)) as { job?: Claimed };
   return job;
 }
 

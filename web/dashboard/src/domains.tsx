@@ -1,12 +1,13 @@
 "use client";
 
 // A project's custom domains: add one, or remove one after typing it, as `weft domains add` and `weft domains
-// remove` do. Production answers on a domain once its DNS points at the server running the project.
+// remove` do. Each says the one DNS record to make for it (decision 0064): production answers on it once that resolves.
 
 import { call, type Domain, type Project } from "@weft/sdk";
 import { Button, Card, Confirm, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { added as addedWords, waiting, where } from "./domain-words.ts";
 import { Reveal } from "./reveal.tsx";
 import { asApiError, useOperation } from "./use-operation.ts";
 
@@ -25,10 +26,8 @@ function AddDomain({ name, onAdded }: { name: string; onAdded: () => void }) {
     try {
       const made = await call("domains.add", { name, domain });
       form.reset();
-      // The CLI's words, so both say the same.
-      setAdded(
-        `Added ${made.domain}. Point its DNS at the server running ${name} (an A or AAAA record, or a CNAME to its address); production answers on it from then on.`,
-      );
+      // The CLI's words, so both say the same; the record itself is in the domain's row.
+      setAdded(addedWords(name, made));
       onAdded();
     } catch (thrown) {
       setError(asApiError(thrown).message);
@@ -46,7 +45,7 @@ function AddDomain({ name, onAdded }: { name: string; onAdded: () => void }) {
           required
           autoComplete="off"
           placeholder="www.example.com"
-          description={`Production answers on it once its DNS points at the server running ${name}.`}
+          description="Weft then says the one DNS record to make for it."
           hint="Say which domain."
         />
         {/* Level with the input: its label is 20px tall, then a 6px gap. */}
@@ -62,23 +61,58 @@ function AddDomain({ name, onAdded }: { name: string; onAdded: () => void }) {
   );
 }
 
+/** The record to make for a domain, as a DNS provider's form asks for it; or when there will be one. */
+function Records({ project, domain }: { project: string; domain: Domain }) {
+  if (!domain.records?.length) return <p className="text-sm text-muted-foreground">{waiting(project)}</p>;
+  return (
+    // Fixed columns, so every row's record lines up with the next; the zone is the domain above it, less the name.
+    <table className="w-full max-w-xl table-fixed text-left text-sm">
+      <caption className="sr-only">{where(domain)}</caption>
+      <colgroup>
+        <col className="w-16 sm:w-20" />
+        <col className="w-20 sm:w-32" />
+        <col />
+      </colgroup>
+      <thead className="text-xs text-muted-foreground">
+        <tr>
+          <th scope="col" className="font-medium">Type</th>
+          <th scope="col" className="font-medium">Name</th>
+          <th scope="col" className="font-medium">Value</th>
+        </tr>
+      </thead>
+      <tbody className="font-mono">
+        {domain.records.map((record) => (
+          <tr key={`${record.type} ${record.value}`}>
+            <td className="pr-4 align-top">{record.type}</td>
+            <td className="break-all pr-4 align-top">{record.name}</td>
+            <td className="break-all align-top">{record.value}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function Row({ project, domain, onRemoved }: { project: string; domain: Domain; onRemoved: () => void }) {
   const remove = async () => {
     await call("domains.remove", { name: project, domain: domain.domain });
     onRemoved();
   };
   return (
-    <li className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-      <a href={domain.url} className="min-w-0 break-all font-mono text-sm text-accent underline-offset-4 hover:underline">
-        {domain.domain}
-      </a>
-      <Confirm
-        verb="Remove"
-        subject={domain.domain}
-        title={`Remove ${domain.domain}?`}
-        consequence={`${project}'s production stops answering on ${domain.domain} at once, for everyone who visits it.`}
-        action={remove}
-      />
+    <li aria-label={domain.domain} className="grid gap-2 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <a href={domain.url} className="min-w-0 break-all font-mono text-sm text-accent underline-offset-4 hover:underline">
+          {domain.domain}
+        </a>
+        <Confirm
+          verb="Remove"
+          subject={domain.domain}
+          title={`Remove ${domain.domain}?`}
+          consequence={`${project}'s production stops answering on ${domain.domain} at once, for everyone who visits it.`}
+          action={remove}
+        />
+      </div>
+      <Records project={project} domain={domain} />
     </li>
   );
 }

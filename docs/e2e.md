@@ -80,6 +80,8 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 43 | platform.json: a Node app whose `platform.json` names its web process, a worker, a release command, a rewrite, a header, a cron and two build variables, with a `vercel.json` beside it: deployed, served with the header and the rewrite, the release run before traffic, the worker and the cron running, the `vercel.json` named as not used and never run, the secret-looking variable named in a warning; a misspelt key stops the next deploy, naming that key, and production goes on serving; fixed, it deploys; `weft dev` in the checkout runs its `devCommand` | 2026-12-04 | Pass (decision 0061), after a fix: a misspelt required key was reported as the missing one, not as the misspelling |
 | 44 | The whole product from the browser, as a new team: the site's call to action, sign-up with GitHub, a server connected and its agent online, a bucket, a project made and deployed from one form to a live URL, a variable, a protected preview signed into on a router on its own port and refused to someone else, roll back, promote, a domain, logs, metrics, access, settings, a token shown once, the activity log, a cloud account's server made and destroyed, an import from Vercel; a team with no server told to connect one; every page at 1280 and 390 px | 2026-12-04 | Pass, after four fixes (a preview's sign-in that lost the router's port, forms left open beside their answer, a project made but not deployed, a team with no server told to label one) |
 | 45 | Builds in containers: `acme/probe`, whose build installs a package from npm and then tries to read the agent's token, `/etc/weft/agent.env`, `/etc/shadow` and the agent's data, deployed on an agent as root and on one as `nobody`; a build that never ends stopped at its limit; the shop built and serving as before | 2026-12-04 | Pass (decision 0062), after a fix: runc in the foreground interleaved a build's output and errors by chance |
+| 46 | Removing a server: one installed over SSH removed with `weft servers remove`, Weft taken off it and `/etc/weft`'s self-host files left as they were; its key refused afterwards; one whose SSH is down removed all the same, told to run `weft-uninstall`; one never installed removed through MCP; a server still running apps refused; the same from the dashboard at 1280 and 390 px | 2026-12-04 | Pass (decision 0063), after two fixes (`weft-uninstall` removed all of `/etc/weft`; the dashboard blanked after an install that worked) |
+| 47 | A custom domain's DNS record: added through the CLI, MCP and the dashboard, each told the one record to make (a `CNAME` to production's name under a zone's apex, an `A` record for the apex itself), and nothing for a project running nowhere yet; the router answering both; Weft's name server answering production's name and refusing the custom domain | 2026-12-04 | Pass (decision 0064), after a fix found by looking: the dashboard's records did not line up from one domain to the next |
 
 ### 1. A static site
 
@@ -334,8 +336,9 @@ the empty states' backticks as written (`spans` in `web/ui` since, with its test
 phone widths, light and dark, with the dialog open.
 
 Then Domains and Logs, on `shop` deployed to production. On the Domains tab add `www.shop.example`: "Added
-www.shop.example. Point its DNS at the server running shop (an A or AAAA record, or a CNAME to its address);
-production answers on it from then on." (the CLI's words), and `r www.shop.example /cart` answers `shop v1`.
+www.shop.example. Make the record below at the DNS provider for shop.example: production answers on
+www.shop.example once it resolves.", its row showing `CNAME www shop.weft.localhost` (flow 47; this read "Point its
+DNS at the server running shop" before decision 0064), and `r www.shop.example /cart` answers `shop v1`.
 Remove it through the dialog ("shop's production stops answering on www.shop.example at once, for everyone who
 visits it", shut until the domain is typed): the page says "No custom domains yet", and the router answers "No app
 is deployed at www.shop.example". `$W activity` credits hubot with both. On the Logs tab the last lines of shop's
@@ -1278,7 +1281,9 @@ the router's port, to an error page; the server, bucket, cloud and deploy forms 
 showed anyway (the add-key command twice); making a project did not deploy it; and a team with no server was told to
 label one. Still open, for the maintainer: no way to remove a server connected over SSH (`servers.destroy` is for cloud
 servers), a domain's answer names no record (`CNAME` to production's name, or `A` to its server), the production branch
-is always `main`, and builds run outside any container, as the agent's user. Last run 4 December 2026.
+is always `main`, and builds run outside any container, as the agent's user. Since closed: builds in containers (flow
+45), removing a server (flow 46) and a domain's record (flow 47); the production branch is still `main`. Last run 4
+December 2026.
 
 ### 45. Builds in containers
 
@@ -1356,3 +1361,37 @@ error. The first try blanked the page right after "Install over SSH" had worked:
 there are none and the page read them as always there. The SDK's types now mark every field the API may leave out as
 optional, held by a test against the contract.
 Last run 4 December 2026.
+
+### 47. A custom domain's DNS record
+
+The stack (`tools/e2e/up.sh`: its control plane publishes Weft's names, answering DNS on :5353), `shop` in production
+on srv_a, which says it is at 127.0.0.1 (`WEFT_DNS_PRIVATE_ADDRESSES=1`), and `quiet`, whose build fails, so it runs
+nowhere.
+
+```sh
+$W domains add shop app.shop.example
+$W domains list shop
+$W --json domains list shop
+$W domains add quiet shop-quiet.example
+r www.shop.example /cart; r shop.example /cart
+```
+
+Adding `app.shop.example` said "Added app.shop.example to shop. Make this record at the DNS provider for shop.example:",
+then `CNAME  app  shop.weft.localhost`, then "Production answers on https://app.shop.example once it resolves." The list
+gave a row per record: `app.shop.example CNAME app shop.weft.localhost`, `shop.example A @ 127.0.0.1` (an apex cannot
+be a CNAME, so it gets the address of the server production is placed on) and `www.shop.example CNAME www
+shop.weft.localhost`; as JSON each domain carries `records`, each with `type`, `name`, `zone` and `value`. `weft mcp`'s
+`list_domains` answered the same. For `quiet`, `shop-quiet.example` said "quiet runs on no server yet, so there is no
+address to point shop-quiet.example at: `weft domains list quiet` shows the record to make once it does.", and its row in
+the list read `- - once quiet runs on a server`, while `www.quiet.example` still got its CNAME to `quiet.weft.localhost`,
+which points wherever quiet will run. Weft's name server on :5353, asked directly, answered `shop.weft.localhost` with
+127.0.0.1 (TTL 60) and refused `www.shop.example` (REFUSED: it is the customer's zone, not Weft's). The router answered
+both custom names with "shop v1 greeting=hello path=/cart".
+
+Then the Domains tab at 1280 px and at 390 px, signed in as monalisa: adding a domain said "Added app.shop.example. Make
+the record below at the DNS provider for shop.example: production answers on app.shop.example once it resolves.", each
+row showing its record under Type, Name and Value, and quiet's row said "Once quiet runs on a server, this says which DNS
+record to make." Neither width scrolled sideways or logged an error. Looking at the first screenshots found two faults:
+the sentence naming the zone repeated above every row, and each row's columns sat where its own text pushed them, so no
+two rows lined up. The table now has fixed columns and the sentence is its caption for screen readers alone; at 390 px
+its Type and Name columns narrow, so a value like `shop.weft.localhost` stays on one line. Last run 4 December 2026.
