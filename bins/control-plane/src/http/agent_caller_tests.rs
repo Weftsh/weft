@@ -4,6 +4,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_application::ServerKeys;
 use weft_domain::{ServerId, TeamId};
+use weft_ports::ServerStore;
 
 use super::super::router;
 use super::super::tests::{TOKEN, call, state};
@@ -146,4 +147,36 @@ async fn only_the_teams_own_servers_are_handed_its_bucket() {
     let (status, handed) = call(&app, Method::GET, "/v1/agent/storage", None, Some(&theirs)).await;
     assert_eq!((status, &handed["bucket"]), (StatusCode::OK, &Value::Null), "{handed}");
     assert_eq!(call(&app, Method::GET, "/v1/agent/storage", None, None).await.0, StatusCode::UNAUTHORIZED);
+}
+
+/// A server removed from its team (retired) is done with: its key, which still checks out, reaches nothing on
+/// any agent route, its team's bucket least of all; one buried before its agent called in is turned away too.
+#[tokio::test]
+async fn a_removed_servers_key_reaches_nothing() {
+    let state = state();
+    let app = router(state.clone());
+    let gone = key_for(&state, "team_default", "srv_1");
+    let hello = json!({"server": "srv_1", "version": "0.1.0", "memory_mb": 2048});
+    assert_eq!(as_agent(&app, &gone, "/v1/agent/claim", hello).await.0, StatusCode::OK);
+    let srv_1 = ServerId::parse("srv_1").unwrap();
+    let store = &state.servers;
+    let (active, draining) = (weft_domain::Standing::Active, weft_domain::Standing::Draining);
+    assert!(store.stand(&srv_1, active, draining, false).await.unwrap());
+    assert!(store.retire(&srv_1).await.unwrap());
+    let never = ServerId::parse("srv_2").unwrap();
+    store.bury(&never, &TeamId::first(), weft_domain::Timestamp::from_millis(1)).await.unwrap();
+    for (server, key) in [("srv_1", gone), ("srv_2", key_for(&state, "team_default", "srv_2"))] {
+        for (method, path, body) in [
+            (Method::POST, "/v1/agent/claim", Some(json!({"server": server}))),
+            (Method::GET, "/v1/agent/routes", None),
+            (Method::GET, "/v1/agent/storage", None),
+            (Method::POST, "/v1/agent/logs", Some(json!({"server": server, "lines": []}))),
+            (Method::POST, "/v1/agent/deliveries/claim", Some(json!({"server": server}))),
+        ] {
+            let (status, answer) = call(&app, method, path, body, Some(&key)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{server} {path}: {answer}");
+            let said = answer["message"].as_str().unwrap();
+            assert!(said.contains(&format!("{server} was removed")), "{said}");
+        }
+    }
 }

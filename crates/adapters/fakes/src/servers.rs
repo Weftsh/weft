@@ -55,6 +55,10 @@ impl ServerStore for MemoryServers {
         Ok(lock(&self.0).values().filter(|s| &s.team == team).cloned().collect())
     }
 
+    async fn retired(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
+        Ok(lock(&self.0).get(server).is_some_and(|s| s.standing == Standing::Retired))
+    }
+
     async fn connect(&self, connection: ServerConnection) -> Result<(), ServerStoreError> {
         lock(&self.1).insert(connection.id.clone(), connection);
         Ok(())

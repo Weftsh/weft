@@ -102,6 +102,15 @@ impl ServerStore for PgStores {
             .collect()
     }
 
+    async fn retired(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
+        let standing: Option<String> = sqlx::query_scalar("SELECT standing FROM servers WHERE id = $1")
+            .bind(server.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(standing.as_deref() == Some(Standing::Retired.as_str()))
+    }
+
     async fn connect(&self, connection: ServerConnection) -> Result<(), ServerStoreError> {
         sqlx::query(concat!(
             "INSERT INTO server_connections (",

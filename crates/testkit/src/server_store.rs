@@ -281,6 +281,26 @@ pub async fn keeps_a_servers_labels_through_its_agents_calls(store: &impl Server
     assert!(!store.label(&ours(), &server("srv_never"), previews).await.unwrap(), "no such server");
 }
 
+/// Whether a server is retired, its key's last word: drained and retired, or buried, it is; active, draining or
+/// never heard of, it is not.
+pub async fn says_which_servers_are_retired(store: &impl ServerStore) {
+    seen(store, "srv_a").await;
+    seen(store, "srv_b").await;
+    let (a, b, quiet, unknown) =
+        (server("srv_a"), server("srv_b"), server("srv_quiet"), server("srv_unknown"));
+    store.stand(&a, Standing::Active, Standing::Draining, false).await.unwrap();
+    assert!(!store.retired(&a).await.unwrap(), "draining is not retired");
+    assert!(store.retire(&a).await.unwrap());
+    store.bury(&quiet, &ours(), Timestamp::from_millis(5_000)).await.unwrap();
+    let said = [
+        store.retired(&a).await.unwrap(),
+        store.retired(&b).await.unwrap(),
+        store.retired(&quiet).await.unwrap(),
+        store.retired(&unknown).await.unwrap(),
+    ];
+    assert_eq!(said, [true, false, true, false]);
+}
+
 #[macro_export]
 macro_rules! server_store_contract {
     (async $make:expr, $run:path) => {
@@ -300,6 +320,7 @@ macro_rules! server_store_contract {
                 keeps_one_server_active_in_each_teams_pool,
                 retires_only_a_draining_server_that_runs_no_apps,
                 buries_only_a_server_with_no_record,
+                says_which_servers_are_retired,
                 keeps_a_servers_labels_through_its_agents_calls);
         }
     };
@@ -320,6 +341,7 @@ macro_rules! server_store_contract {
                 keeps_one_server_active_in_each_teams_pool,
                 retires_only_a_draining_server_that_runs_no_apps,
                 buries_only_a_server_with_no_record,
+                says_which_servers_are_retired,
                 keeps_a_servers_labels_through_its_agents_calls);
         }
     };

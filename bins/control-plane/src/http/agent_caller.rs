@@ -8,10 +8,12 @@ use weft_application::ServerKeys;
 use weft_contracts::ErrorCode;
 use weft_domain::{ServerId, TeamId};
 
+use super::agent::unavailable;
 use super::auth::bearer;
 use super::failure::Failure;
 use super::same;
 use crate::state::{AppState, Stores};
+use weft_ports::ServerStore;
 
 /// The agent behind a request: its team, and its server when its key names one.
 #[derive(Debug, Clone)]
@@ -55,12 +57,27 @@ pub(super) async fn require_agent<S: Stores>(
     let caller = if operators {
         AgentCaller { team: TeamId::first(), server: None }
     } else if let Some(key) = (ServerKeys { auth: state.server_keys.as_ref() }).check(token) {
+        // A key is never revoked by itself: its server is, when it is removed, destroyed or buried, and is asked
+        // after on every call, so a removed server's key stops at once on every control plane.
+        match state.servers.retired(&key.server).await {
+            Ok(false) => {}
+            Ok(true) => return removed(&key.server),
+            Err(error) => return unavailable(error).into_response(),
+        }
         AgentCaller { team: key.team, server: Some(key.server) }
     } else {
         return refused();
     };
     request.extensions_mut().insert(caller);
     next.run(request).await
+}
+
+fn removed(server: &ServerId) -> Response {
+    Failure::new(
+        ErrorCode::Forbidden,
+        format!("{server} was removed from its team: Weft no longer answers its agent or hands it anything"),
+    )
+    .into_response()
 }
 
 fn refused() -> Response {

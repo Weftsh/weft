@@ -39,6 +39,8 @@ pub enum ServerStoreError {
 ///   its server; one that calls in after finds it retired, and nothing is placed on it.
 /// - `label` sets what one of a team's servers takes (a new server takes everything), and says whether the
 ///   team had such a server; an agent's call never changes its labels either.
+/// - `retired` says whether a server is retired (removed, destroyed or buried): its key reaches nothing from then
+///   on. A server with no record is not.
 pub trait ServerStore: Send + Sync {
     fn seen(
         &self,
@@ -103,4 +105,6 @@ pub trait ServerStore: Send + Sync {
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn placements(&self) -> impl Future<Output = Result<Vec<Placement>, ServerStoreError>> + Send;
+
+    fn retired(&self, server: &ServerId) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 }
