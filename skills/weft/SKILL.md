@@ -63,6 +63,11 @@ unreachable: try again.
 - **What a deploy did not do**: warnings under a deployment in `weft deployments list shop` name every key
   of `vercel.json` (or `.vercel/output`) Weft read but does not apply. Mention them to the user rather than
   working around them.
+- **Deploy config**: a repository needs none. When it must say something (processes, routes, crons), write
+  `platform.json`, Weft's own file: vercel.json's keys said the same way, and `processes` as in a Procfile
+  (`web`, `release`, workers). Every key is checked against `platform.schema.json` beside this file
+  (`$schema`: `https://weft.sh/schema/platform.json`), and a deploy that stops naming a platform.json key means
+  that key is wrong. Never put a secret in it: make it a variable (`weft env set shop STRIPE_KEY`).
 
 ## Do not
 

@@ -1,23 +1,27 @@
-//! `vercel-config.feature`: deploy configuration read through the real adapters, precedence rules and
-//! framework detection.
+//! `vercel-config.feature` and `platform-json.feature`: deploy configuration read through the real adapters,
+//! precedence rules and framework detection.
 
 use cucumber::gherkin::Step;
 use cucumber::{given, then, when};
 use weft_adapter_config_procfile::Procfile;
-use weft_adapter_config_vercel::VercelJson;
+use weft_adapter_config_vercel::{PlatformJson, VercelJson};
 use weft_adapter_fakes::MemoryFiles;
 use weft_adapter_frameworks::PackageJson;
 use weft_application::resolve_deploy;
-use weft_domain::ConfigKind;
+use weft_domain::{ConfigKind, ServiceKind};
+use weft_ports::ConfigError;
 use weft_ports::ConfigSource;
 
 use crate::world::Weft;
+
+/// Every config file a deploy reads before its build, as the agent reads them.
+pub(crate) const SOURCES: [&dyn ConfigSource; 3] = [&PlatformJson, &VercelJson, &Procfile];
 
 fn docstring(step: &Step) -> String {
     step.docstring.clone().expect("this step needs a \"\"\" block").trim().to_owned()
 }
 
-#[given(regex = r"^a repository whose vercel\.json is$")]
+#[given(regex = r"^(?:a repository whose|its) vercel\.json is$")]
 fn a_repository_whose_vercel_json_is(world: &mut Weft, step: &Step) {
     world.files.push(("vercel.json".to_owned(), docstring(step)));
 }
@@ -30,8 +34,7 @@ fn its_procfile_is(world: &mut Weft, step: &Step) {
 #[when("Weft reads its deploy configuration")]
 fn weft_reads_its_configuration(world: &mut Weft) {
     let files: Vec<(&str, &str)> = world.files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
-    let sources: [&dyn ConfigSource; 2] = [&VercelJson, &Procfile];
-    world.config = Some(resolve_deploy(&sources, &PackageJson, &MemoryFiles::new(&files)));
+    world.config = Some(resolve_deploy(&SOURCES, &PackageJson, &MemoryFiles::new(&files)));
 }
 
 #[then(expr = "there is a permanent redirect from {string} to {string}")]
@@ -93,4 +96,66 @@ fn it_comes_from_vercel_json(world: &mut Weft) {
 fn a_warning_about_the_procfile(world: &mut Weft, text: String) {
     let found = world.spec().warnings.iter().any(|w| w.file == "Procfile" && w.message.contains(&text));
     assert!(found, "{:?}", world.spec().warnings);
+}
+
+#[given(regex = r"^a repository whose platform\.json is$")]
+fn a_repository_whose_platform_json_is(world: &mut Weft, step: &Step) {
+    world.files.push(("platform.json".to_owned(), docstring(step)));
+}
+
+#[given(regex = r"^a repository whose platform\.json is '(.*)'$")]
+fn a_repository_whose_platform_json_is_the_line(world: &mut Weft, document: String) {
+    world.files.push(("platform.json".to_owned(), document));
+}
+
+#[then("the configuration comes from platform.json")]
+fn it_comes_from_platform_json(world: &mut Weft) {
+    assert_eq!(world.spec().source, ConfigKind::Platform);
+}
+
+#[then(expr = "the web process runs {string}")]
+fn the_web_process_runs(world: &mut Weft, command: String) {
+    assert_eq!(world.spec().web().map(|s| s.command.as_str()), Some(command.as_str()), "{:?}", world.spec());
+}
+
+#[then(expr = "a worker named {string} runs {string}")]
+fn a_worker_runs(world: &mut Weft, name: String, command: String) {
+    let found = world
+        .spec()
+        .services
+        .iter()
+        .any(|s| s.kind == ServiceKind::Worker && s.name == name && s.command == command);
+    assert!(found, "{:?}", world.spec().services);
+}
+
+#[then(expr = "the release command is {string}")]
+fn the_release_command_is(world: &mut Weft, command: String) {
+    assert_eq!(world.spec().build.release_command.as_deref(), Some(command.as_str()));
+}
+
+#[then("there are no warnings")]
+fn there_are_no_warnings(world: &mut Weft) {
+    assert!(world.spec().warnings.is_empty(), "{:?}", world.spec().warnings);
+}
+
+#[then(expr = "there is no warning about {string}")]
+fn no_warning_about(world: &mut Weft, key: String) {
+    assert!(world.spec().warnings.iter().all(|w| w.key != key), "{:?}", world.spec().warnings);
+}
+
+#[then(expr = "there is a warning about vercel.json saying {string}")]
+fn a_warning_about_vercel_json(world: &mut Weft, text: String) {
+    let found = world.spec().warnings.iter().any(|w| w.file == "vercel.json" && w.message.contains(&text));
+    assert!(found, "{:?}", world.spec().warnings);
+}
+
+#[then(expr = "reading it fails with {string} and {string}")]
+fn reading_it_fails(world: &mut Weft, file: String, text: String) {
+    match world.config.as_ref().expect("the configuration was not read") {
+        Err(ConfigError::Invalid { file: named, message }) => {
+            assert_eq!(*named, file, "{message}");
+            assert!(message.contains(&text), "{message:?} does not say {text:?}");
+        }
+        Ok(spec) => panic!("it was read: {spec:?}"),
+    }
 }

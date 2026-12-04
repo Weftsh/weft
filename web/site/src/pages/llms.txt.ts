@@ -18,6 +18,7 @@ preview with a bypass token, using a token that reaches one project's previews.
 
 - [Working on Weft as an agent](${SITE.url}/docs/agents.md): the deploy, read, fix, redeploy and test loop, and what else an agent may be asked
 - [Reference](${SITE.url}/docs/reference.md): every command and MCP tool, with its HTTP route, inputs and the token it needs
+- [platform.json schema](${SITE.url}/schema/platform.json): every key Weft's own deploy file takes, as JSON Schema
 
 ## Optional
 

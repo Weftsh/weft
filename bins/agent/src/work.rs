@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use weft_adapter_config_procfile::Procfile;
-use weft_adapter_config_vercel::{BuildOutputApi, FUNCTION_HOST, VercelJson};
+use weft_adapter_config_vercel::{BuildOutputApi, FUNCTION_HOST, PlatformJson, VercelJson};
 use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
 use weft_application::{BuildRequest, BuildTools, redact, run_build, secrets};
@@ -14,7 +14,7 @@ use weft_ports::{ConfigSource, RepoFiles};
 
 use crate::Agent;
 
-const CONFIGS: [&dyn ConfigSource; 3] = [&BuildOutputApi, &VercelJson, &Procfile];
+const CONFIGS: [&dyn ConfigSource; 4] = [&BuildOutputApi, &PlatformJson, &VercelJson, &Procfile];
 
 /// What runs a build's Node functions (decision 0023), written beside a build that has some.
 const FUNCTION_HOST_SCRIPT: &str = include_str!("function-host.mjs");

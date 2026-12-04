@@ -22,7 +22,7 @@ const WEB_SHARED: [&str; 6] = [
     "xtask/",
 ];
 /// Inputs of the marketing site's gate beyond what every web package shares.
-const SITE_INPUTS: [&str; 1] = ["web/site/"];
+const SITE_INPUTS: [&str; 2] = ["web/site/", "skills/"];
 /// Inputs of the dashboard's gate (decision 0042) beyond what every web package shares: its packages and
 /// scenarios, and what its browser features run against (the control plane's HTTP layer, where sessions and the
 /// dashboard's files are served; the contract; the GitHub stand-in they sign in through, the Hetzner one they
@@ -41,10 +41,11 @@ const DASHBOARD_INPUTS: [&str; 10] = [
 ];
 
 /// Directories some crate reads (at compile time or when it runs) without them being inside the crate.
-const READ_BY: [(&str, &str); 5] = [
+const READ_BY: [(&str, &str); 6] = [
     ("specs/tla/", "weft-domain"),
     ("specs/features/", "weft-features"),
     ("skills/", "weft-cli"),
+    ("skills/weft/platform.schema.json", "weft-adapter-config-vercel"),
     ("install/", "weft-cli"),
     ("web/sdk/src/operations.ts", "weft-contracts"),
 ];

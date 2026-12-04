@@ -274,6 +274,14 @@ Vercel's Root Directory does: `weft projects create site --repo acme/monorepo --
 (`weft projects update` changes it for the next deploy). Its config is read, its commands run and what it
 serves is found there.
 
+A repository can instead say all of it in one file of Weft's own, `platform.json` (decision 0061): vercel.json's
+keys that Weft applies, said the same way, and a Procfile's processes as `processes` (`web` takes HTTP traffic,
+`release` runs before a revision takes traffic, any other name is a worker). It comes first: a `vercel.json` or
+Procfile beside it is named on the deploy as not used. Every key is checked against its schema
+(`skills/weft/platform.schema.json`, served at `https://weft.sh/schema/platform.json` for `$schema`), so a key
+Weft does not know stops the deploy and names where it is, where in `vercel.json` it would be a warning. It is
+committed in plain text: a variable whose name says it is a secret gets a warning to set it with `weft env set`.
+
 A build that leaves `.vercel/output` (Vercel's Build Output API v3, which SvelteKit's `adapter-vercel`, Astro's
 `@astrojs/vercel` and Nuxt's Vercel preset write) is served from it, as Vercel would (decision 0023): its
 `config.json` routes decide between its static files, a redirect, and its Node functions, which run in one

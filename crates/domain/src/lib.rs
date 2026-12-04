@@ -45,6 +45,7 @@ pub mod negotiation;
 pub mod never_served;
 pub mod placement;
 pub mod preset;
+pub mod processes;
 pub mod project;
 pub mod remote_images;
 pub mod replicas;
@@ -139,6 +140,7 @@ pub use placement::{
     ServerLabel, capacities, place,
 };
 pub use preset::Preset;
+pub use processes::{ProcessError, is_process_name};
 pub use project::{Project, RepoError, RepoRef, RootDirectory, RootDirectoryError};
 pub use remote_images::{RemotePattern, RemoteUrl};
 pub use replicas::{

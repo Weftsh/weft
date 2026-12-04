@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://weft.sh/schema/platform.json",
+  "title": "platform.json",
+  "description": "Weft's own deploy file, optional (decision 0061): vercel.json's keys that Weft applies, said the same way, and a Procfile's processes as `processes`. Every key is checked against this schema before a deploy reads it, so one Weft does not know stops the deploy. It is committed in plain text: never put a secret in it; set secrets with `weft env set`.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "description": "This schema's address, for editors: https://weft.sh/schema/platform.json.",
+      "type": "string"
+    },
+    "installCommand": {
+      "description": "Installs dependencies. Unset: the framework's own, or the package manager's install.",
+      "type": ["string", "null"]
+    },
+    "buildCommand": {
+      "description": "Builds the project. Unset: the framework's own, or the `build` script in package.json.",
+      "type": ["string", "null"]
+    },
+    "outputDirectory": {
+      "description": "The folder of static files the build leaves, served as they are.",
+      "type": ["string", "null"]
+    },
+    "devCommand": {
+      "description": "What `weft dev` runs on a developer's machine.",
+      "type": ["string", "null"]
+    },
+    "framework": {
+      "description": "A framework preset by its Vercel name (nextjs, astro, sveltekit, ...), or null for none. Unset: detected from package.json.",
+      "type": ["string", "null"]
+    },
+    "processes": {
+      "description": "A Procfile as an object, by its rules: `web` receives HTTP traffic on $PORT, `release` runs before a revision takes traffic and a failure stops the release, and every other name is a background worker. Names are letters, digits, `_` or `-`.",
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "rewrites": {
+      "description": "Serve `destination` for requests matching `source`, after any file that exists; the browser's URL stays.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/rewrite" }
+    },
+    "redirects": {
+      "description": "Send the browser to `destination`, before files and rewrites.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/redirect" }
+    },
+    "headers": {
+      "description": "Response headers for requests matching `source`.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/headerRule" }
+    },
+    "cleanUrls": {
+      "description": "Serve /about for about.html, and redirect the .html form to it.",
+      "type": "boolean"
+    },
+    "trailingSlash": {
+      "description": "true adds a trailing slash to pages; false takes it off. Unset: both forms are served.",
+      "type": "boolean"
+    },
+    "crons": {
+      "description": "Schedules that call a path of the app with GET, in UTC.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "schedule"],
+        "properties": {
+          "path": { "description": "The path called, starting with /.", "type": "string" },
+          "schedule": { "description": "Five cron fields, such as `0 3 * * *`.", "type": "string" }
+        }
+      }
+    },
+    "functions": {
+      "description": "Settings for the functions whose files match each glob.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "maxDuration": { "description": "Seconds a call may take.", "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "images": {
+      "description": "What /_vercel/image may make: its widths, formats and remote sources.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sizes": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+        "formats": { "type": "array", "items": { "type": "string" } },
+        "domains": { "description": "Hosts whose images may be optimised.", "type": "array", "items": { "type": "string" } },
+        "remotePatterns": { "type": "array", "items": { "$ref": "#/$defs/remotePattern" } },
+        "minimumCacheTTL": { "description": "Seconds an optimised image is kept.", "type": "integer", "minimum": 0 }
+      }
+    },
+    "git": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deploymentEnabled": {
+          "description": "false deploys no branch on push; an object turns branches (or globs) on and off.",
+          "type": ["boolean", "object"],
+          "additionalProperties": { "type": "boolean" }
+        }
+      }
+    },
+    "ignoreCommand": {
+      "description": "Runs before a build; exit 0 skips it.",
+      "type": ["string", "null"]
+    },
+    "env": {
+      "description": "Variables for the build, below the project's own. Committed in plain text: never a secret.",
+      "$ref": "#/$defs/variables"
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "env": {
+          "description": "Variables for the build, below the project's own. Committed in plain text: never a secret.",
+          "$ref": "#/$defs/variables"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "variables": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "conditions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type"],
+        "properties": {
+          "type": { "enum": ["header", "cookie", "host", "query"] },
+          "key": { "type": "string" },
+          "value": { "type": "string" }
+        }
+      }
+    },
+    "rewrite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "destination"],
+      "properties": {
+        "source": { "type": "string" },
+        "destination": { "type": "string" },
+        "has": { "$ref": "#/$defs/conditions" },
+        "missing": { "$ref": "#/$defs/conditions" }
+      }
+    },
+    "redirect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "destination"],
+      "properties": {
+        "source": { "type": "string" },
+        "destination": { "type": "string" },
+        "permanent": { "description": "308 when true (the default), 307 when false.", "type": "boolean" },
+        "statusCode": { "enum": [301, 302, 303, 307, 308] },
+        "has": { "$ref": "#/$defs/conditions" },
+        "missing": { "$ref": "#/$defs/conditions" }
+      }
+    },
+    "headerRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "headers"],
+      "properties": {
+        "source": { "type": "string" },
+        "headers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "value"],
+            "properties": { "key": { "type": "string" }, "value": { "type": "string" } }
+          }
+        },
+        "has": { "$ref": "#/$defs/conditions" },
+        "missing": { "$ref": "#/$defs/conditions" }
+      }
+    },
+    "remotePattern": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hostname"],
+      "properties": {
+        "protocol": { "enum": ["http", "https"] },
+        "hostname": { "type": "string" },
+        "port": { "type": "string" },
+        "pathname": { "type": "string" },
+        "search": { "type": "string" }
+      }
+    }
+  }
+}

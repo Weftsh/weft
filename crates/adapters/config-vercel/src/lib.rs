@@ -1,4 +1,5 @@
-//! `vercel.json`, read key by key into a `DeploySpec` (PRD, "Vercel config compatibility").
+//! `vercel.json`, read key by key into a `DeploySpec` (PRD, "Vercel config compatibility"), and platform.json,
+//! Weft's own file, which says the same keys the same way (decision 0061).
 //!
 //! A repo that deploys on Vercel should deploy on Weft with no edits. Every key below is honoured as Vercel
 //! documents it; keys Weft does not apply become warnings that name them, and the deploy continues. A key
@@ -6,7 +7,9 @@
 
 mod build_output;
 mod json;
+mod platform;
 mod routes;
+mod schema;
 mod settings;
 
 use serde_json::Value;
@@ -15,6 +18,7 @@ use weft_ports::{ConfigError, ConfigSource, RepoFiles};
 
 pub use crate::build_output::{BuildOutputApi, FUNCTION_HOST};
 use crate::json::{FILE, boolean, invalid, string};
+pub use crate::platform::PlatformJson;
 
 /// The `vercel.json` adapter.
 #[derive(Debug, Clone, Copy, Default)]

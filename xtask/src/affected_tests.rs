@@ -153,6 +153,20 @@ fn tests_the_cli_when_the_agent_skill_changes() {
 }
 
 #[test]
+fn checks_deploys_and_the_site_again_when_the_platform_json_schema_changes() {
+    let mut packages = workspace();
+    packages.push(package("weft-cli", "bins/cli", &[]));
+    packages.push(package("weft-adapter-config-vercel", "crates/adapters/config-vercel", &[]));
+    let plan = plan_for(&files(&["skills/weft/platform.schema.json"]), &packages);
+    assert_eq!(
+        plan.rust,
+        crates(&["weft-adapter-config-vercel", "weft-cli"]),
+        "every platform.json is checked against it"
+    );
+    assert!(plan.site, "weft.sh serves it, and the agent skill beside it");
+}
+
+#[test]
 fn a_laptop_leaves_out_every_crate_it_cannot_test_not_only_the_last() {
     let scope = Scope::Everything.without("weft-adapter-postgres").without("weft-adapter-runc");
     assert!(!scope.has("weft-adapter-postgres") && !scope.has("weft-adapter-runc"));

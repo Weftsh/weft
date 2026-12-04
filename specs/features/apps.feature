@@ -16,6 +16,14 @@ Feature: Apps run on your servers
     And the router on that server answers "shop.weft.test/anything" with "Hello from the app at /anything"
     And the router on that server answers "shop.weft.test/server.py" with "Hello from the app at /server.py"
 
+  Scenario: An app whose platform.json names its web process runs the same way
+    Given the repository acme/shop is an app whose platform.json answers "Hello from platform.json"
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/anything" with "Hello from platform.json at /anything"
+
   Scenario: A WebSocket reaches the app and stays open both ways
     Given the repository acme/shop is an app that answers "Hello from the app"
     And a server is connected

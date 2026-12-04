@@ -21,7 +21,7 @@ test("every page has its own title and description, short enough to show whole i
   }
 });
 
-test("llms.txt says what Weft is, and every doc it links is served as Markdown", async ({ request }) => {
+test("llms.txt says what Weft is, and every doc it links is served, platform.json's schema at its $id", async ({ request }) => {
   const llms = await request.get("/llms.txt");
   expect(llms.ok()).toBe(true);
   const text = await llms.text();
@@ -32,6 +32,8 @@ test("llms.txt says what Weft is, and every doc it links is served as Markdown",
     const doc = await request.get(path);
     expect(doc.ok(), path).toBe(true);
   }
+  const schema = await (await request.get("/schema/platform.json")).json();
+  expect(schema.$id).toBe(`${SITE.url}/schema/platform.json`);
   const reference = await (await request.get("/docs/reference.md")).text();
   expect(reference).toContain("## `weft deploy`");
   expect(reference).toContain("- MCP tool: `deploy`");

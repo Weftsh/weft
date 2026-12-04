@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use weft_adapter_config_procfile::Procfile;
-use weft_adapter_config_vercel::VercelJson;
+use weft_adapter_config_vercel::{PlatformJson, VercelJson};
 use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
 use weft_application::resolve_deploy;
@@ -70,13 +70,13 @@ fn host(project: &str, branch: Option<&str>) -> String {
 
 /// The command a deploy of this folder would run for development.
 fn dev_command(folder: &Path) -> Result<String, ApiError> {
-    let sources: [&dyn ConfigSource; 2] = [&VercelJson, &Procfile];
+    let sources: [&dyn ConfigSource; 3] = [&PlatformJson, &VercelJson, &Procfile];
     let spec = resolve_deploy(&sources, &PackageJson, &FsRepo::new(folder))
         .map_err(|e| ApiError::new(ErrorCode::InvalidInput, e.to_string()))?;
     spec.and_then(|spec| spec.build.dev_command).ok_or_else(|| {
         ApiError::new(
             ErrorCode::InvalidInput,
-            "no dev command here: add a `dev` script to package.json, or `devCommand` to vercel.json",
+            "no dev command here: add a `dev` script to package.json, or `devCommand` to platform.json",
         )
     })
 }

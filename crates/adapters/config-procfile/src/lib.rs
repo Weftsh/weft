@@ -3,7 +3,7 @@
 //! `web` receives HTTP traffic, `release` runs before a revision takes traffic (a failure aborts the
 //! release), and every other type is a background worker.
 
-use weft_domain::{ConfigKind, DeploySpec, Service, ServiceKind};
+use weft_domain::{ConfigKind, DeploySpec, ProcessError};
 use weft_ports::{ConfigError, ConfigSource, RepoFiles};
 
 const FILE: &str = "Procfile";
@@ -26,35 +26,25 @@ impl ConfigSource for Procfile {
                 continue;
             }
             let (name, command) = parse_line(index + 1, line)?;
-            if spec.services.iter().any(|s| s.name == name)
-                || (name == "release" && spec.build.release_command.is_some())
-            {
-                return Err(invalid(index + 1, &format!("defines `{name}` a second time")));
-            }
-            match name {
-                "release" => spec.build.release_command = Some(command.to_owned()),
-                "web" => spec.services.push(service(name, command, ServiceKind::Web)),
-                _ => spec.services.push(service(name, command, ServiceKind::Worker)),
-            }
+            spec.add_process(name, command).map_err(|error| {
+                let problem = match error {
+                    ProcessError::Name => {
+                        "has a process type that is not letters, digits, `_` or `-`".to_owned()
+                    }
+                    ProcessError::NoCommand => format!("gives `{name}` no command"),
+                    ProcessError::Again => format!("defines `{name}` a second time"),
+                };
+                invalid(index + 1, &problem)
+            })?;
         }
         Ok(Some(spec))
     }
 }
 
+/// Splits a line at its first colon; the domain's process rules judge the two halves.
 fn parse_line(number: usize, line: &str) -> Result<(&str, &str), ConfigError> {
     let (name, command) = line.split_once(':').ok_or_else(|| invalid(number, "is not `type: command`"))?;
-    let (name, command) = (name.trim(), command.trim());
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
-        return Err(invalid(number, "has a process type that is not letters, digits, `_` or `-`"));
-    }
-    if command.is_empty() {
-        return Err(invalid(number, &format!("gives `{name}` no command")));
-    }
-    Ok((name, command))
-}
-
-fn service(name: &str, command: &str, kind: ServiceKind) -> Service {
-    Service { name: name.to_owned(), command: command.to_owned(), kind }
+    Ok((name.trim(), command.trim()))
 }
 
 fn invalid(line: usize, problem: &str) -> ConfigError {
@@ -65,10 +55,15 @@ fn invalid(line: usize, problem: &str) -> ConfigError {
 #[cfg(test)]
 mod tests {
     use weft_adapter_fakes::MemoryFiles;
+    use weft_domain::{Service, ServiceKind};
 
     use super::*;
 
     weft_testkit::config_source_contract!(Procfile, &[("Procfile", "web: node server.js")], "Procfile");
+
+    fn service(name: &str, command: &str, kind: ServiceKind) -> Service {
+        Service { name: name.to_owned(), command: command.to_owned(), kind }
+    }
 
     fn load(text: &str) -> Result<Option<DeploySpec>, ConfigError> {
         Procfile.load(&MemoryFiles::new(&[("Procfile", text)]))

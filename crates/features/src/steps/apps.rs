@@ -59,6 +59,16 @@ fn an_app_that_answers(world: &mut Weft, repo: String, greeting: String) {
     world.repository = Some((repo, app_files(&greeting)));
 }
 
+#[given(regex = r#"^the repository (\S+) is an app whose platform\.json answers "([^"]+)"$"#)]
+fn an_app_whose_platform_json_answers(world: &mut Weft, repo: String, greeting: String) {
+    let platform = r#"{ "$schema": "https://weft.sh/schema/platform.json", "processes": { "web": "python3 server.py" } }"#;
+    let files = vec![
+        ("platform.json".to_owned(), platform.to_owned()),
+        ("server.py".to_owned(), app_answering(&greeting)),
+    ];
+    world.repository = Some((repo, files));
+}
+
 #[given(regex = r#"^the repository \S+ changes to answer "([^"]+)"$"#)]
 #[when(regex = r#"^the repository \S+ changes to answer "([^"]+)"$"#)]
 fn the_app_changes(world: &mut Weft, greeting: String) {

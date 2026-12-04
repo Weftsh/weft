@@ -1,12 +1,9 @@
 //! The routing half of `vercel-config.feature`: a request through the routes of the repository's config.
 
 use cucumber::{given, then, when};
-use weft_adapter_config_procfile::Procfile;
-use weft_adapter_config_vercel::VercelJson;
 use weft_adapter_fakes::MemoryFiles;
 use weft_application::resolve_config;
 use weft_domain::{RouteOutcome, RouteRequest, RouteTable};
-use weft_ports::ConfigSource;
 
 use crate::world::Weft;
 
@@ -18,8 +15,7 @@ fn the_build_produced(world: &mut Weft, path: String) {
 #[when(expr = "a request for {string} arrives")]
 fn a_request_arrives(world: &mut Weft, path: String) {
     let files: Vec<(&str, &str)> = world.files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
-    let sources: [&dyn ConfigSource; 2] = [&VercelJson, &Procfile];
-    let spec = resolve_config(&sources, &MemoryFiles::new(&files)).unwrap().unwrap();
+    let spec = resolve_config(&super::config::SOURCES, &MemoryFiles::new(&files)).unwrap().unwrap();
     let table = RouteTable::compile(&spec).unwrap();
     let request =
         RouteRequest { path: &path, host: "shop.weft.test", headers: &[], cookies: &[], query: &[] };
