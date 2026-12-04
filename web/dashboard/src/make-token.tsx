@@ -1,19 +1,21 @@
 "use client";
 
 // A token for an agent, as `weft tokens create` makes one: it reaches one project's previews, or its production
-// too, for some days, and is shown this once, in the CLI's words.
+// too, for some days, and is shown this once, in the CLI's words. The project is picked from the team's own, so a
+// token is never made for a name mistyped.
 
 import { call, type TokenMade } from "@weft/sdk";
-import { Button, CheckboxField, Command, Notice, TextField } from "@weft/ui";
+import { Button, CheckboxField, Command, Notice, SelectField, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { reaches, stops } from "./token-words.ts";
-import { asApiError } from "./use-operation.ts";
+import { asApiError, useOperation } from "./use-operation.ts";
 
 export function MakeToken({ onMade }: { onMade: () => void }) {
   const [error, setError] = useState<string>();
   const [made, setMade] = useState<TokenMade>();
   const [pending, setPending] = useState(false);
+  const projects = useOperation("projects.list", {}).data ?? [];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -44,7 +46,14 @@ export function MakeToken({ onMade }: { onMade: () => void }) {
     <form onSubmit={submit} aria-label="Make a token for an agent" className="grid gap-4">
       <div className="grid gap-3 sm:grid-cols-[1fr_1fr_8rem]">
         <TextField name="name" label="Name" required autoComplete="off" spellCheck={false} placeholder="claude" hint="Say what the agent is called." />
-        <TextField name="project" label="Project" required autoComplete="off" spellCheck={false} placeholder="shop" hint="Say which project it reaches." />
+        <SelectField
+          name="project"
+          label="Project"
+          required
+          placeholder="Pick one"
+          options={projects.map((project) => ({ value: project.name, label: project.name }))}
+          hint="Pick the project it reaches."
+        />
         <TextField name="days" label="Days" defaultValue="30" inputMode="numeric" pattern="[0-9]+" hint="A number of days, at most 365." />
       </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">

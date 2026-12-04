@@ -79,7 +79,7 @@ When("I make a token {string} for {string} that lasts {int} days", async ({ page
   await reveal(page, "New token");
   const form = page.getByRole("form", { name: "Make a token for an agent" });
   await form.getByRole("textbox", { name: "Name" }).fill(name);
-  await form.getByRole("textbox", { name: "Project" }).fill(project);
+  await form.getByRole("combobox", { name: "Project" }).selectOption(project);
   await form.getByRole("textbox", { name: "Days" }).fill(String(days));
   await form.getByRole("button", { name: "Make a token" }).click();
   await expect(form.locator("pre").or(form.getByRole("alert"))).toBeVisible();
@@ -122,6 +122,20 @@ Then("the tokens list has {string} reaching {string}", async ({ page }, name: st
 
 Then("the page does not show the token it made", async ({ page }) => {
   await expect(page.getByText(thatToken().token)).toHaveCount(0);
+});
+
+Then("the token's project is picked from a list that has {string}", async ({ page }, project: string) => {
+  await reveal(page, "New token");
+  const list = page.getByRole("form", { name: "Make a token for an agent" }).getByRole("combobox", { name: "Project" });
+  await expect(list.getByRole("option", { name: project, exact: true })).toHaveCount(1);
+});
+
+Then("the list has no project the team does not have", async ({ page, request }) => {
+  const list = page.getByRole("form", { name: "Make a token for an agent" }).getByRole("combobox", { name: "Project" });
+  const offered = await list.locator("option:not([disabled])").allInnerTexts();
+  const ours = ((await asOperator(request, "GET", "/v1/projects")) as { name: string }[]).map((p) => p.name);
+  expect(offered.length).toBeGreaterThan(0);
+  expect(offered.filter((name) => !ours.includes(name))).toEqual([]);
 });
 
 Then("the page shows no token", async ({ page }) => {

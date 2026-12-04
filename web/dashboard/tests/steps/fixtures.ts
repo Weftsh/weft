@@ -3,7 +3,7 @@
 // checks behind the page.
 
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
-import { test } from "playwright-bdd";
+import { test as base } from "playwright-bdd";
 
 export const URL = process.env.WEFT_TEST_URL ?? "";
 const TOKEN = process.env.WEFT_TEST_TOKEN ?? "";
@@ -14,7 +14,26 @@ export const SERVER_ADDRESS = "203.0.113.20";
 /** The S3 stand-in's endpoint (tools/e2e/s3.mjs). */
 export const S3 = process.env.WEFT_TEST_S3 ?? "";
 
-export { test };
+export interface Fixtures {
+  /** Narrows what the test server takes ("preview,build") for this scenario alone. */
+  readonly narrowServer: (labels: string) => Promise<void>;
+}
+
+export const test = base.extend<Fixtures>({
+  // Whatever a scenario narrows the test server to, it takes everything it took before once the scenario ends,
+  // passed or failed, so the scenarios after it still find a server for every app.
+  narrowServer: async ({ request }, use) => {
+    let before: string | undefined;
+    await use(async (labels) => {
+      // It calls in (building whatever waits) so it is there to narrow.
+      await buildEverything(request);
+      const servers = (await asOperator(request, "GET", "/v1/servers")) as { id: string; labels?: string[] }[];
+      before ??= servers.find((server) => server.id === SERVER)?.labels?.join(",");
+      await asOperator(request, "PUT", `/v1/servers/${SERVER}/labels`, { labels });
+    });
+    if (before) await asOperator(request, "PUT", `/v1/servers/${SERVER}/labels`, { labels: before });
+  },
+});
 
 /** The operator calls `method path` with `body`; what it answered, failing on anything but success or `ok`. */
 export async function asOperator(

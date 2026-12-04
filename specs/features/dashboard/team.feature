@@ -36,10 +36,17 @@ Feature: The dashboard: a team's members, tokens and activity
     Then the tokens list has "claude" reaching "previews of agentic"
     And the page does not show the token it made
 
-  Scenario: A token for a project that does not exist is refused, and says why
+  Scenario: A token's project is picked from the team's own projects
+    Given the team has a project "agentic-pick" from "acme/agentic-pick"
     When I open the team's tokens signed in as "octocat"
-    And I make a token "claude" for "nowhere" that lasts 7 days
-    Then I see "nowhere"
+    Then the token's project is picked from a list that has "agentic-pick"
+    And the list has no project the team does not have
+
+  Scenario: A token for longer than a year is refused, and says why
+    Given the team has a project "agentic" from "acme/agentic"
+    When I open the team's tokens signed in as "octocat"
+    And I make a token "claude" for "agentic" that lasts 400 days
+    Then I see "a token works for 1 to 365 days, not 400"
     And the page shows no token
 
   Scenario: Revoking a token asks for its id to be typed, and then the API refuses it

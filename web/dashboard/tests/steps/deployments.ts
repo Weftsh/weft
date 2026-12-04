@@ -86,6 +86,18 @@ When("I deploy the branch {string}", async ({ page }, branch: string) => {
   await page.getByRole("button", { name: "Deploy", exact: true }).click();
 });
 
+Given("no server of the team takes production apps", async ({ narrowServer }) => {
+  await narrowServer("preview,build");
+});
+
+When("I follow the newest deployment's link to the servers", async ({ page }) => {
+  await newest(page).getByRole("link", { name: "See servers", exact: true }).click();
+});
+
+Then("I am on the servers page", async ({ page }) => {
+  await expect(page.getByRole("link", { name: "Servers", exact: true })).toHaveAttribute("aria-current", "page");
+});
+
 When("a server builds every waiting deployment", async ({ request }) => {
   expect(await buildEverything(request)).toBeGreaterThan(0);
 });

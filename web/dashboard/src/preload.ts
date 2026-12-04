@@ -68,6 +68,7 @@ function team(asked: string | null): void {
       break;
     case "tokens":
       preload("tokens.list", {});
+      preload("projects.list", {});
       Tokens.preload();
       break;
     case "activity":

@@ -10,6 +10,7 @@ export { TabLinks, type TabLink } from "./tabs.tsx";
 export { Confirm, type ConfirmProps } from "./confirm.tsx";
 export { CheckboxField } from "./checkbox.tsx";
 export { RadioField, type RadioOption } from "./radio.tsx";
+export { SelectField, type SelectOption } from "./select.tsx";
 export { Command } from "./command.tsx";
 export { Words, withWords } from "./words.tsx";
 export { allowStep, bridgeToBrowserAgent } from "./agent.ts";

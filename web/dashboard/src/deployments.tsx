@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 
 import { Reveal } from "./reveal.tsx";
 import { servesAt } from "./serves-at.ts";
+import { ToServers } from "./to-servers.tsx";
 import { BuildOutput, DeployForm } from "./tab-code.ts";
 import { asApiError, useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
@@ -96,7 +97,7 @@ function Row({ name, deployment, address, move }: RowProps) {
         ) : null}
         {deployment.status === "building" && deployment.waits ? (
           <p className="text-sm text-muted-foreground">
-            <Words text={deployment.waits} />
+            <Words text={deployment.waits} /> <ToServers />
           </p>
         ) : null}
         {deployment.skipped ? (

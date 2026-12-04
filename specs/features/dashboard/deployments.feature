@@ -2,7 +2,8 @@
 Feature: The dashboard: a project's deployments
   A member opens a project and drives its deployments from its page, as `weft deploy`, `weft promote` and
   `weft rollback` do: deploy a branch, watch its build finish, and move production between ready deployments
-  without rebuilding, and read what each build printed, following it while it runs (decision 0053). Moving
+  without rebuilding, and read what each build printed, following it while it runs (decision 0053). A build no
+  server can take says why, and leads to the servers page, where a server is connected or told to take it. Moving
   production is marked for a person: a browser agent is left to ask (decision 0042). A server's agent is played by
   the steps, through the agent API, so builds print and finish when a scenario says.
 
@@ -28,6 +29,19 @@ Feature: The dashboard: a project's deployments
     When a server builds every waiting deployment
     Then the newest deployment is of "main" and "ready"
     And the newest deployment serves production
+
+  Scenario: A build no server can take says why where it is shown, and leads to the servers
+    Given the team has a project "queue" from "acme/queue"
+    And no server of the team takes production apps
+    And "queue" is building "main"
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then the project "queue" says "Waiting for a server"
+    And the project "queue" leads to the servers
+    When I open the project "queue"
+    Then the newest deployment is of "main" and "Waiting for a server"
+    When I follow the newest deployment's link to the servers
+    Then I am on the servers page
 
   Scenario: Rolling back moves production to the deployment before; promoting moves it on again
     Given the team has a project "till" from "acme/till"

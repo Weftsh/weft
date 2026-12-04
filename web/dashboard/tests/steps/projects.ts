@@ -49,6 +49,10 @@ Then("the project {string} says {string}", async ({ page }, name: string, text: 
   await expect(row(page, name)).toContainText(text);
 });
 
+Then("the project {string} leads to the servers", async ({ page }, name: string) => {
+  await expect(row(page, name).getByRole("link", { name: "See servers", exact: true })).toHaveAttribute("href", "/servers/");
+});
+
 // The list reads itself again while a build is under way: nobody reloads the page.
 Then("the project {string} no longer says {string}", async ({ page }, name: string, text: string) => {
   await expect(row(page, name)).not.toContainText(text, { timeout: 10_000 });

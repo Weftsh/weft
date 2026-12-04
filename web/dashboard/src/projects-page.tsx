@@ -14,6 +14,7 @@ import { Reveal } from "./reveal.tsx";
 import { Shell } from "./session.tsx";
 import { NewProject } from "./tab-code.ts";
 import { type Standing, standingOf } from "./standing.ts";
+import { ToServers } from "./to-servers.tsx";
 import { useOperation, type Read } from "./use-operation.ts";
 
 const ImportVercel = later(() => import("./import-vercel.tsx").then((m) => m.ImportVercel));
@@ -53,6 +54,12 @@ function ProjectRow({ project }: { project: Project }) {
             <span>
               <span className={`font-medium ${STATE[standing.tone]}`}>{standing.state}</span> ·{" "}
               <Words text={standing.detail} />
+              {standing.tone === "waits" ? (
+                <>
+                  {" "}
+                  <ToServers />
+                </>
+              ) : null}
             </span>
             {standing.since ? <Badge tone={standing.since.tone}>{standing.since.text}</Badge> : null}
           </p>
