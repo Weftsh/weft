@@ -60,7 +60,7 @@ async fn halts_when_a_server_goes_back_keeping_only_the_start_of_why() {
     assert_eq!(status, StatusCode::OK, "{view}");
     assert_eq!(view["halted"], true, "{view}");
     let said = view["halted_because"].as_str().unwrap_or_default();
-    assert!(said.contains("went back from 1.4.0: xxx") && said.len() < 400, "{} bytes kept", said.len());
+    assert!(said.contains("did not run 1.4.0: xxx") && said.len() < 400, "{} bytes kept", said.len());
 }
 
 /// Every token but the operator's is refused both operations, with why, and the rollout is left as it was.

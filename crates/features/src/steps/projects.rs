@@ -32,6 +32,9 @@ pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
     let mut config = config(address, open_sign_up);
     if let Some(release) = &world.release {
         config.release_version.clone_from(release);
+        let published = super::taking::Published::new();
+        config.releases_url = published.url();
+        world.published = Some(published);
     }
     let stores = (
         MemoryProjects::default(),

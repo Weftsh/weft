@@ -45,4 +45,5 @@ mod routing;
 mod sign_in;
 mod sign_up;
 mod storage;
+pub(crate) mod taking;
 mod uptime;

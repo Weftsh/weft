@@ -201,8 +201,8 @@ impl Rollout {
         });
     }
 
-    /// What `server`'s claim says: the version it runs, and the release it tried and went back from, with why.
-    /// Running the release is healthy; going back from it is not, and halts the rollout.
+    /// What `server`'s claim says: the version it runs, and the release it could not run (it went back from it, or
+    /// would not take it), with why. Running the release is healthy; not running it is not, and halts the rollout.
     pub fn heard(&mut self, server: &ServerId, runs: &str, failed: Option<(&str, &str)>) {
         let Some(taken) = self.taken.get_mut(server) else { return };
         if taken.health.is_some() {
@@ -211,7 +211,7 @@ impl Rollout {
         if runs == self.version {
             taken.health = Some(Health::Healthy);
         } else if let Some((version, why)) = failed.filter(|(version, _)| *version == self.version) {
-            let detail = format!("{server} went back from {version}: {why}");
+            let detail = format!("{server} did not run {version}: {why}");
             taken.health = Some(Health::Unhealthy);
             taken.detail = Some(detail.clone());
             self.halt(detail);

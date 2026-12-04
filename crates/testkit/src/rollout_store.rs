@@ -17,7 +17,7 @@ fn taken(previous: &str, at: u64, health: Option<Health>, detail: Option<&str>) 
 
 /// A rollout part way through: early, halted by a server that went back, with one server of each kind.
 fn halted_at_early() -> Rollout {
-    let went_back = "srv_b went back from 1.4.0: it did not start";
+    let went_back = "srv_b did not run 1.4.0: it did not start";
     let servers = BTreeMap::from([
         (server("srv_a"), taken("1.3.0", 1_000, Some(Health::Healthy), None)),
         (server("srv_b"), taken("1.2.9", 2_000, Some(Health::Unhealthy), Some(went_back))),

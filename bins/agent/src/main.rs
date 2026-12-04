@@ -1,4 +1,5 @@
-//! `weft-agent`: claim and run jobs until stopped.
+//! `weft-agent`: claim and run jobs until stopped, or until it has taken a release (decision 0069), for systemd to
+//! start it.
 //!
 //! Ctrl-C or SIGTERM finishes the job under way and exits, leaving the apps running for the next agent to take
 //! over (an upgrade or a restart keeps them serving, decision 0034); a second signal exits at once, and the next
@@ -23,6 +24,10 @@ fn main() -> anyhow::Result<()> {
         );
     })?;
     let agent = Agent::standard(config)?;
+    match agent.why_not_updating() {
+        Some(why) => eprintln!("this agent does not update itself: {why}"),
+        None => eprintln!("this agent takes the releases Weft signs, as the control plane names them"),
+    }
     // The router asks here for idle apps to be frozen and woken.
     agent.listen()?;
     agent.run_until(&stop);

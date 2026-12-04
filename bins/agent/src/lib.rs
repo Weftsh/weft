@@ -17,6 +17,9 @@ mod crons;
 mod deliveries;
 mod held;
 mod missing;
+mod moving;
+mod release_check;
+pub mod releases;
 mod runtimes;
 mod shelf;
 mod socket;
@@ -35,6 +38,7 @@ use crate::apps::Apps;
 use crate::client::Client;
 pub use crate::config::Config;
 use crate::crons::Crons;
+pub use crate::releases::{Moved, Releases};
 
 /// What one turn of the loop did with a job.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +55,8 @@ enum Turn {
     /// A held claim answered early: the routing table moved since it was read.
     Changed,
     Nothing,
+    /// The control plane said to take a release or go back, with no job (decision 0069).
+    Update(weft_contracts::Update),
 }
 
 pub struct Agent {
@@ -73,6 +79,8 @@ pub struct Agent {
     buckets: shelf::Opener,
     /// Held while a build is packed and sent to the team's bucket, one at a time.
     keeping: Arc<Mutex<()>>,
+    /// The releases this agent takes and goes back between (decision 0069).
+    releases: Releases,
 }
 
 impl std::fmt::Debug for Agent {
@@ -92,7 +100,10 @@ impl Agent {
         let folder = missing::folder_id(&config.data_dir);
         let address = config.public_address.or_else(|| address::towards(&config.control_plane));
         let server = config.server.as_str();
-        let client = Client::new(&config.control_plane, &config.token, server, memory_mb, address, folder);
+        let mut client =
+            Client::new(&config.control_plane, &config.token, server, memory_mb, address, folder);
+        let releases = Releases::standard(&config.data_dir);
+        client.updates_itself(releases.updates_itself());
         let apps = Arc::new(Apps::new(
             config.data_dir.clone(),
             runtime,
@@ -116,6 +127,7 @@ impl Agent {
             shipping,
             buckets,
             keeping,
+            releases,
         }
     }
 
@@ -158,7 +170,8 @@ impl Agent {
     pub fn run_once(&self) -> Result<Option<Done>, ApiError> {
         Ok(match self.turn(None, &mut || {})? {
             Turn::Worked(done) => Some(done),
-            Turn::Changed | Turn::Nothing => None,
+            // An update is acted on by `run_until`, which can stop the agent for systemd to start the release.
+            Turn::Changed | Turn::Nothing | Turn::Update(_) => None,
         })
     }
 
@@ -171,7 +184,12 @@ impl Agent {
             self.last_routes().map(|t| missing::missing(&self.config.data_dir, &t)).unwrap_or_default();
         let etag = self.etag.lock().unwrap_or_else(PoisonError::into_inner).clone();
         before_claim();
-        let claimed = self.client.claim(missing, hold.zip(etag))?;
+        let claimed = self.client.claim(missing, hold.zip(etag), self.releases.went_back())?;
+        // Answered: the release running is healthy, and what it went back from has been said.
+        self.releases.called_in();
+        if let Some(update) = claimed.update {
+            return Ok(Turn::Update(update));
+        }
         let Some(job) = claimed.job else {
             return Ok(if claimed.changed { Turn::Changed } else { Turn::Nothing });
         };

@@ -20,7 +20,7 @@ fn now() -> u64 {
     crate::now_millis() / 1000
 }
 
-/// The rollout in words: its stage or why it halted, what holds it, each server that took the release, and the
+/// The rollout in words: its stage or why it halted, what holds it, each server told to take the release, and the
 /// servers to install again. `now` is in seconds since the epoch.
 pub(crate) fn text(view: &RolloutView, now: u64) -> String {
     let mut lines = vec![headline(view)];
@@ -30,7 +30,7 @@ pub(crate) fn text(view: &RolloutView, now: u64) -> String {
     if !view.took.is_empty() {
         lines.push(String::new());
         let rows: Vec<Vec<String>> = view.took.iter().map(|t| took(t, &view.release, now)).collect();
-        lines.push(crate::tables::columns(&["SERVER", "FROM", "TOOK IT", "HEALTH"], &rows));
+        lines.push(crate::tables::columns(&["SERVER", "FROM", "TOLD", "HEALTH"], &rows));
     }
     if !view.cannot_update.is_empty() {
         lines.push(String::new());

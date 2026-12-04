@@ -115,7 +115,7 @@ fn halts_when_a_server_goes_back_from_the_release_and_sends_back_those_that_took
     let rollout = world.rollout();
     assert!(rollout.halted);
     let why = rollout.halted_because.unwrap_or_default();
-    assert!(why.ends_with("went back from 1.4.0: it did not start"), "{why}");
+    assert!(why.ends_with("did not run 1.4.0: it did not start"), "{why}");
     assert_eq!(world.claim(&canary[0], "1.4.0", None), Some(Instruction::GoBack));
     let never = servers.iter().find(|s| !canary.contains(s)).unwrap();
     assert_eq!(world.claim(never, "1.3.0", None), None, "a halted release reaches nobody");

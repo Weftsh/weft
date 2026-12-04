@@ -60,6 +60,7 @@ impl Agent {
 
     fn run_jobs_until(&self, stop: &AtomicBool) {
         let (mut pace, mut claimed) = (Pace::default(), None::<Instant>);
+        let started = Instant::now();
         while !stop.load(Ordering::SeqCst) {
             // The table is read at once, whatever woke the agent; only the claim after it is spaced out, and
             // the table's ETag goes with it, so a change in between is still answered at once.
@@ -76,8 +77,18 @@ impl Agent {
                 // The routing table moved after it was read, or the hold ran out: the next turn reads the table
                 // again and claims again.
                 Ok(Turn::Changed | Turn::Nothing) => {}
+                // A release to take or go back to (decision 0069): once it has moved, the agent stops, every loop
+                // here with it, and systemd starts the release `current` names.
+                Ok(Turn::Update(update)) => {
+                    if self.move_agent(&update) {
+                        stop.store(true, Ordering::SeqCst);
+                    }
+                }
                 Err(error) => {
                     eprintln!("{}", error.message);
+                    if self.give_up_on_trial(started) {
+                        stop.store(true, Ordering::SeqCst);
+                    }
                     pause(self.config.poll, stop);
                 }
             }

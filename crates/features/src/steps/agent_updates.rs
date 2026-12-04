@@ -112,7 +112,7 @@ async fn rollout_is_at(world: &mut Weft, release: String, stage: String) {
 }
 
 #[then(regex = r#"^`weft agents rollout` says it halted because (?:a server|it was) "(.+)"$"#)]
-async fn rollout_halted_because(world: &mut Weft, why: String) {
+pub(super) async fn rollout_halted_because(world: &mut Weft, why: String) {
     let view = rollout(world).await;
     assert!(view.halted, "{view:?}");
     assert!(view.halted_because.as_deref().is_some_and(|said| said.contains(&why)), "{view:?}");
@@ -167,7 +167,7 @@ async fn claim(world: &Weft, server: &str, runs: &str, went_back: Option<WentBac
     claimed.update
 }
 
-async fn rollout(world: &Weft) -> RolloutView {
+pub(super) async fn rollout(world: &Weft) -> RolloutView {
     let outcome = weft(world, "weft agents rollout --json", TOKEN).await;
     assert_eq!(outcome.code, 0, "{outcome:?}");
     serde_json::from_str(&outcome.stdout).unwrap()

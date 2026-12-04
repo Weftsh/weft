@@ -52,6 +52,28 @@ pub(super) async fn connect(world: &mut Weft) {
     connect_a_server(world, None).await;
 }
 
+/// The scenario's agent, with what the scenario gives its server: the team's bucket, and its releases.
+fn equipped(world: &Weft, mut agent: Agent, data: &std::path::Path) -> Agent {
+    // Where the control plane names a release, the server takes releases itself (decision 0069).
+    if let Some(published) = &world.published {
+        agent = agent.with_releases(published.installed(data));
+    }
+    // The team's bucket, if it connects one, is in memory: the agent opens it with what the control plane hands it.
+    if let Some(buckets) = world.buckets.clone() {
+        agent = agent.with_buckets(move |bucket| {
+            let place = weft_domain::BucketPlace::parse(
+                &bucket.endpoint,
+                &bucket.region,
+                &bucket.bucket,
+                Some(&bucket.prefix),
+            )
+            .map_err(|e| e.to_string())?;
+            weft_ports::Buckets::open(&*buckets, &place, &bucket.access_key_id, &bucket.secret_access_key)
+        });
+    }
+    agent
+}
+
 /// A server whose router serves HTTPS too, with certificates from a test authority (decision 0018).
 #[given("a server that serves HTTPS is connected")]
 async fn a_server_that_serves_https(world: &mut Weft) {
@@ -118,21 +140,9 @@ async fn connect_a_server(world: &mut Weft, authority: Option<Arc<weft_adapter_f
     let runtime = ProcessRuntime::new(data.path().join("run")).unwrap();
     let clock = Arc::new(ManualClock::at(0));
     world.server_clock = Some(Arc::clone(&clock));
-    let mut agent =
+    let agent =
         Agent::new(config, Box::new(source), Box::new(ShellRunner), Box::new(runtime)).with_clock(clock);
-    // The team's bucket, if it connects one, is in memory: the agent opens it with what the control plane hands it.
-    if let Some(buckets) = world.buckets.clone() {
-        agent = agent.with_buckets(move |bucket| {
-            let place = weft_domain::BucketPlace::parse(
-                &bucket.endpoint,
-                &bucket.region,
-                &bucket.bucket,
-                Some(&bucket.prefix),
-            )
-            .map_err(|e| e.to_string())?;
-            weft_ports::Buckets::open(&*buckets, &place, &bucket.access_key_id, &bucket.secret_access_key)
-        });
-    }
+    let agent = equipped(world, agent, data.path());
     agent.listen().unwrap();
     // It reports how busy each app is, as the router's own loop does every second (decision 0035).
     let reporting = Arc::clone(&router_state);

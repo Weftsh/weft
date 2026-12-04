@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use weft_contracts::{
     AgentHello, AgentLogLine, AgentMinute, AgentStorage, ApiError, Claimed, Deliveries, DeliveryClaim,
-    DeliveryReport, ErrorCode, LogBatch, MetricBatch, MissingBuild, Report, RoutingTable,
+    DeliveryReport, ErrorCode, LogBatch, MetricBatch, MissingBuild, Report, RoutingTable, WentBack,
 };
 
 #[derive(Clone)]
@@ -18,6 +18,8 @@ pub(crate) struct Client {
     address: Option<std::net::IpAddr>,
     /// The id of its data folder (`missing`).
     folder: Option<String>,
+    /// Whether it can take a release itself (decision 0069).
+    updates_itself: bool,
     agent: ureq::Agent,
 }
 
@@ -48,7 +50,12 @@ impl Client {
             .build()
             .into();
         let (base, token, server) = (base.to_owned(), token.to_owned(), server.to_owned());
-        Self { base, token, server, memory_mb, address, folder, agent }
+        Self { base, token, server, memory_mb, address, folder, updates_itself: false, agent }
+    }
+
+    /// Says in every call whether this agent can take a release itself.
+    pub(crate) fn updates_itself(&mut self, can: bool) {
+        self.updates_itself = can;
     }
 
     /// Who is calling, with the memory placement weighs (decision 0024).
@@ -62,7 +69,7 @@ impl Client {
             missing: Vec::new(),
             wait_seconds: None,
             routes: None,
-            updates_itself: false,
+            updates_itself: self.updates_itself,
             went_back: None,
         }
     }
@@ -70,13 +77,15 @@ impl Client {
     /// The next job for this server, telling the control plane which routed revisions it has no build for. With
     /// `hold`, the control plane may keep the call open that long while there is nothing to do and `routes`, the
     /// agent's routing table, is current (decision 0043).
+    /// `went_back` is the release it last went back from, and why, until a claim has said so (decision 0069).
     pub(crate) fn claim(
         &self,
         missing: Vec<MissingBuild>,
         hold: Option<(u64, String)>,
+        went_back: Option<WentBack>,
     ) -> Result<Claimed, ApiError> {
         let (wait_seconds, routes) = hold.map_or((None, None), |(seconds, etag)| (Some(seconds), Some(etag)));
-        self.post("/v1/agent/claim", &AgentHello { missing, wait_seconds, routes, ..self.hello() })
+        self.post("/v1/agent/claim", &AgentHello { missing, wait_seconds, routes, went_back, ..self.hello() })
     }
 
     pub(crate) fn renew(&self, job: &str) -> Result<(), ApiError> {

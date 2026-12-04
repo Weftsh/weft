@@ -102,7 +102,7 @@ fn halts_when_a_server_goes_back_from_the_release_and_sends_the_others_back() {
     rollout.heard(&canary[1], "1.3.0", Some(("1.4.0", "it did not start three times")));
     assert_eq!(rollout.advance(&moved), Err(RolloutError::Halted));
     let why = rollout.halted_because.clone().unwrap_or_default();
-    assert!(why.ends_with("went back from 1.4.0: it did not start three times"), "{why}");
+    assert!(why.ends_with("did not run 1.4.0: it did not start three times"), "{why}");
     assert_eq!(rollout.instruction(&canary[0], "1.4.0", &moved), Some(Instruction::GoBack));
     assert_eq!(rollout.instruction(&canary[2], "1.3.0", &moved), None, "it never ran it");
     assert_eq!(rollout.instruction(&moved[100], "1.3.0", &moved), None, "a halted release reaches nobody");

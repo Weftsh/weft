@@ -1,0 +1,197 @@
+//! The releases folder (decision 0069): each release this server took, unpacked in `<data>/releases/<version>/`,
+//! beside `current` (what systemd starts) and `previous` (what it goes back to); `trial`, while the release just
+//! taken has not called in (its version, then how many times it was started, which the script systemd runs before
+//! each start counts); and `went-back`, the release this server last went back from and why, said in every claim
+//! until one is answered.
+
+use std::path::{Path, PathBuf};
+
+use weft_contracts::{Update, WentBack};
+
+use crate::release_check;
+
+pub(crate) const CURRENT: &str = "current";
+pub(crate) const PREVIOUS: &str = "previous";
+pub(crate) const TRIAL: &str = "trial";
+pub(crate) const WENT_BACK: &str = "went-back";
+
+/// Weft's release key, compiled in by the release workflow: the raw Ed25519 public key, in hexadecimal.
+const RELEASE_KEY: Option<&str> = option_env!("WEFT_RELEASE_PUBLIC_KEY");
+
+/// What the agent did with an update it was told of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Moved {
+    /// It took the release: the next agent systemd starts runs it.
+    Took(String),
+    /// It went back to the release before.
+    WentBack,
+}
+
+#[derive(Debug, Clone)]
+pub struct Releases {
+    dir: PathBuf,
+    /// Weft's key, as `ed25519:<hex>`.
+    key: Option<String>,
+    /// Whether the running agent was started from this folder, and so can be moved by its links.
+    runs_from_here: bool,
+}
+
+impl Releases {
+    /// The releases under `data_dir`, checked against the key the agent was built with, for the agent running now.
+    pub fn standard(data_dir: &Path) -> Self {
+        let exe = std::env::current_exe().ok();
+        Self::new(data_dir, RELEASE_KEY.and_then(key_named), exe.as_deref())
+    }
+
+    /// The releases under `data_dir`, checked against `key` (`ed25519:<hex>`), for an agent started from `exe`.
+    pub fn new(data_dir: &Path, key: Option<String>, exe: Option<&Path>) -> Self {
+        let dir = data_dir.join("releases");
+        let exe = exe.and_then(|exe| exe.canonicalize().ok());
+        let runs_from_here = exe.zip(dir.canonicalize().ok()).is_some_and(|(exe, dir)| exe.starts_with(dir));
+        Self { dir, key, runs_from_here }
+    }
+
+    /// Whether this agent can take a release itself: built with Weft's key and started from the releases folder.
+    pub fn updates_itself(&self) -> bool {
+        self.key.is_some() && self.runs_from_here
+    }
+
+    /// Why it cannot, for the agent's first line.
+    pub fn why_not(&self) -> Option<String> {
+        if self.key.is_none() {
+            Some(
+                "it was built without Weft's release key: install it again to move it to a new release"
+                    .to_owned(),
+            )
+        } else if !self.runs_from_here {
+            Some(format!("it was not started from {}: install it again to update itself", self.dir.display()))
+        } else {
+            None
+        }
+    }
+
+    /// What it last went back from and why, until a claim has said so.
+    pub fn went_back(&self) -> Option<WentBack> {
+        let text = std::fs::read_to_string(self.dir.join(WENT_BACK)).ok()?;
+        let (version, why) = text.split_once('\n')?;
+        let why = why.trim_end().to_owned();
+        (!version.is_empty()).then(|| WentBack { version: version.to_owned(), why })
+    }
+
+    /// The release on trial: taken, and not yet called in on.
+    pub fn on_trial(&self) -> Option<String> {
+        let text = std::fs::read_to_string(self.dir.join(TRIAL)).ok()?;
+        text.lines().next().filter(|v| !v.is_empty()).map(str::to_owned)
+    }
+
+    /// A claim was answered: the release running is healthy, and the control plane has heard what it went back from.
+    pub fn called_in(&self) {
+        for name in [TRIAL, WENT_BACK] {
+            remove(&self.dir.join(name));
+        }
+    }
+
+    /// Does what the control plane said: takes the release, or goes back to the one before.
+    pub fn apply(&self, update: &Update) -> Result<Moved, String> {
+        match update {
+            Update::Take { version, releases } => {
+                self.take(version, releases).map(|()| Moved::Took(version.clone()))
+            }
+            Update::GoBack => self.go_back(None).map(|()| Moved::WentBack),
+        }
+    }
+
+    /// Takes `version` from `releases`: fetched, checked against Weft's key, unpacked beside the others and made
+    /// current, on trial, with what was current kept as previous. Nothing changes unless all of that succeeds.
+    pub fn take(&self, version: &str, releases: &str) -> Result<(), String> {
+        let key = self
+            .key
+            .as_deref()
+            .filter(|_| self.runs_from_here)
+            .ok_or_else(|| self.why_not().unwrap_or_default())?;
+        if !plain(version) {
+            return Err(format!("`{version}` is not a release version"));
+        }
+        let archive = release_check::fetch_checked(releases, version, key)?;
+        let partial = self.dir.join(format!(".{version}.partial"));
+        release_check::unpack(&archive, &partial)?;
+        let failed = |e: std::io::Error| format!("cannot take {version}: {e}");
+        let unpacked = self.dir.join(version);
+        let was = std::fs::read_link(self.dir.join(CURRENT)).ok();
+        if was.as_deref() == Some(Path::new(version)) {
+            // Already current (told again before it restarted): the folder systemd starts is left as it is.
+            std::fs::remove_dir_all(&partial).map_err(failed)?;
+        } else {
+            if unpacked.exists() {
+                std::fs::remove_dir_all(&unpacked).map_err(failed)?;
+            }
+            std::fs::rename(&partial, &unpacked).map_err(failed)?;
+            if let Some(was) = was {
+                self.link(PREVIOUS, &was).map_err(failed)?;
+            }
+        }
+        self.link(CURRENT, Path::new(version)).map_err(failed)?;
+        std::fs::write(self.dir.join(TRIAL), format!("{version}\n0\n")).map_err(failed)
+    }
+
+    /// Goes back to the release before: `current` points where `previous` did, and `previous` goes, so going back
+    /// twice never comes forward again. With `why`, the next claim says which release it went back from and why.
+    pub fn go_back(&self, why: Option<(&str, &str)>) -> Result<(), String> {
+        let previous = std::fs::read_link(self.dir.join(PREVIOUS))
+            .map_err(|_| "there is no release to go back to".to_owned())?;
+        let failed = |e: std::io::Error| format!("cannot go back to {}: {e}", previous.display());
+        self.link(CURRENT, &previous).map_err(failed)?;
+        std::fs::remove_file(self.dir.join(PREVIOUS)).map_err(failed)?;
+        remove(&self.dir.join(TRIAL));
+        match why {
+            Some((version, why)) => self.could_not_run(version, why),
+            None => Ok(()),
+        }
+    }
+
+    /// Notes that this server could not take or run `version`, and why: its next claim says so, and halts the
+    /// rollout.
+    pub fn could_not_run(&self, version: &str, why: &str) -> Result<(), String> {
+        let why = why.replace('\n', " ");
+        std::fs::create_dir_all(&self.dir)
+            .and_then(|()| std::fs::write(self.dir.join(WENT_BACK), format!("{version}\n{why}\n")))
+            .map_err(|e| format!("cannot note that {version} did not run: {e}"))
+    }
+
+    /// Points `name` at `target` (a release's folder name) in one step: a new link renamed over the old.
+    fn link(&self, name: &str, target: &Path) -> std::io::Result<()> {
+        let fresh = self.dir.join(format!(".{name}.new"));
+        remove(&fresh);
+        std::os::unix::fs::symlink(target, &fresh)?;
+        std::fs::rename(&fresh, self.dir.join(name))
+    }
+}
+
+/// `key`, Weft's public key in hexadecimal, as the signature check names it; a key that is not 32 bytes is none.
+fn key_named(key: &str) -> Option<String> {
+    let key = key.trim();
+    (key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| format!("ed25519:{}", key.to_ascii_lowercase()))
+}
+
+/// A release version is a folder name and part of an address: letters, digits, `.`, `-` and `_`, never starting
+/// with a dot.
+fn plain(version: &str) -> bool {
+    !version.is_empty()
+        && version.len() <= 64
+        && !version.starts_with('.')
+        && version.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+/// Removes a file that may not be there; any other failure is said, and left.
+fn remove(path: &Path) {
+    if let Err(error) = std::fs::remove_file(path)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("cannot remove {}: {error}", path.display());
+    }
+}
+
+#[cfg(test)]
+#[path = "releases_tests.rs"]
+mod tests;

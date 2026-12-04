@@ -26,7 +26,7 @@ Feature: Agents update themselves, in stages
     Given 300 servers have called in on agent "1.3.0"
     And every server has claimed work
     When one server told to take it claims work on agent "1.3.0", saying it went back from "1.4.0" because "it did not start"
-    Then `weft agents rollout` says it halted because a server "went back from 1.4.0: it did not start"
+    Then `weft agents rollout` says it halted because a server "did not run 1.4.0: it did not start"
     And a server that took it, claiming work on agent "1.4.0", is told to go back
     And a server that never took it is told nothing
 
@@ -44,3 +44,16 @@ Feature: Agents update themselves, in stages
     When the agent runs `weft agents halt`
     Then the command fails with exit code 4
     And it says "only the control plane's operator"
+
+  Scenario: A server takes a release signed with Weft's key, keeping the one it ran to go back to
+    Given release "1.4.0" is published, signed with Weft's key
+    When a server that updates itself connects
+    Then within 10 seconds it has taken release "1.4.0" and stopped for it to start
+    And it keeps the release it ran before, to go back to
+    And `weft agents rollout` says "1.4.0" is at the canary
+
+  Scenario: A server refuses a release signed with any other key, and the rollout halts
+    Given release "1.4.0" is published, signed with a key that is not Weft's
+    When a server that updates itself connects
+    Then within 10 seconds `weft agents rollout` says it halted because a server "is not signed with Weft's release key"
+    And the server still runs the release it ran before, and keeps working

@@ -124,6 +124,8 @@ pub(crate) struct Weft {
     pub(crate) release: Option<String>,
     /// Servers played through the agent API as the rollout moves them, and what it told them.
     pub(crate) fleet: Option<crate::steps::agent_updates::Fleet>,
+    /// Where the scenario's releases are published, once its control plane names one.
+    pub(crate) published: Option<crate::steps::taking::Published>,
 }
 
 /// Requests that keep arriving: the flag that stops them, and what they were answered.

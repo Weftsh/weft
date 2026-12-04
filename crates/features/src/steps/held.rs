@@ -20,6 +20,23 @@ pub(crate) struct Running {
     changes: Changes,
 }
 
+impl Running {
+    /// Whether the agent's loop was told to stop: by the scenario ending, or by the agent itself, to move release.
+    pub(crate) fn stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+}
+
+/// Starts the connected server's own loop on a thread of its own, until the scenario ends or the agent stops itself.
+pub(super) fn run(world: &mut Weft) {
+    let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
+    let stop = Arc::new(AtomicBool::new(false));
+    let running = Arc::clone(&stop);
+    std::thread::spawn(move || agent.run_until(&running));
+    let changes = world.control_plane.as_ref().expect("the control plane is not running").changes.clone();
+    world.running = Some(Running { stop, changes });
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
@@ -33,12 +50,8 @@ async fn a_server_waiting_for_work(world: &mut Weft) {
     // its claim is held and answered as the deploy is asked for.
     world.server_poll = Some(Duration::from_secs(60));
     connect(world).await;
-    let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
-    let stop = Arc::new(AtomicBool::new(false));
-    let running = Arc::clone(&stop);
-    std::thread::spawn(move || agent.run_until(&running));
+    run(world);
     let changes = world.control_plane.as_ref().expect("the control plane is not running").changes.clone();
-    world.running = Some(Running { stop, changes: changes.clone() });
     let deadline = Instant::now() + Duration::from_secs(10);
     while changes.held(&TeamId::first()) == 0 {
         assert!(Instant::now() < deadline, "the server's claim was never held");
