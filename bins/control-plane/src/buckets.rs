@@ -7,7 +7,7 @@ use weft_adapter_fakes::{FakeBuckets, MemoryStore};
 use weft_adapter_s3::{S3Location, S3Store};
 use weft_application::Storage;
 use weft_domain::{BucketPlace, ObjectKey, TeamId};
-use weft_ports::{Buckets, Clock, ObjectStore, Sealer, StoreError};
+use weft_ports::{BlobStore, Buckets, Clock, Listed, ObjectStore, Sealer, SignedFor, SignedUrl, StoreError};
 
 use crate::state::{AppState, Stores};
 
@@ -88,6 +88,28 @@ impl ObjectStore for Opened {
         match self {
             Self::S3(store) => store.get_file(key, to).await,
             Self::Fake(store) => store.get_file(key, to).await,
+        }
+    }
+}
+
+impl BlobStore for Opened {
+    fn sign(
+        &self,
+        method: SignedFor,
+        key: &ObjectKey,
+        lasts: std::time::Duration,
+        now: weft_domain::Timestamp,
+    ) -> SignedUrl {
+        match self {
+            Self::S3(store) => store.sign(method, key, lasts, now),
+            Self::Fake(store) => store.sign(method, key, lasts, now),
+        }
+    }
+
+    async fn list_sized(&self, prefix: &str, most: usize) -> Result<Listed, StoreError> {
+        match self {
+            Self::S3(store) => store.list_sized(prefix, most).await,
+            Self::Fake(store) => store.list_sized(prefix, most).await,
         }
     }
 }

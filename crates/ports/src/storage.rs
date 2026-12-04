@@ -5,7 +5,7 @@ use std::future::Future;
 
 use weft_domain::{BucketPlace, StorageConnection, TeamId};
 
-use crate::ObjectStore;
+use crate::BlobStore;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StorageStoreError {
@@ -32,9 +32,10 @@ pub trait StorageStore: Send + Sync {
 }
 
 /// Opens a bucket with an access key and its secret, keeping every object under the place's prefix. Opening
-/// sends nothing: a bucket that does not exist, or a key it refuses, shows on the first request.
+/// sends nothing: a bucket that does not exist, or a key it refuses, shows on the first request. An opened bucket
+/// also signs URLs for clients to reach its blobs themselves (decision 0058).
 pub trait Buckets: Send + Sync {
-    type Store: ObjectStore + Send + Sync + 'static;
+    type Store: BlobStore + Send + Sync + 'static;
 
     /// `Err` says why the place cannot be addressed at all.
     fn open(&self, place: &BucketPlace, access_key: &str, secret: &str) -> Result<Self::Store, String>;

@@ -4579,7 +4579,10 @@ name = "weft-adapter-s3"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "hmac",
+ "jiff",
  "rusty-s3",
+ "sha2",
  "thiserror",
  "tokio",
  "ureq",

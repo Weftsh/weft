@@ -11,7 +11,7 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rusty_s3::actions::ListObjectsV2;
+use rusty_s3::actions::{ListObjectsV2, ListObjectsV2Response};
 use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
@@ -164,38 +164,52 @@ impl S3Store {
         }
     }
 
+    /// One page of ListObjectsV2 under the full key prefix `full`, continuing after `token`, of at most `most`
+    /// keys when given (S3's own most, a thousand, otherwise).
+    fn page(
+        &self,
+        full: &str,
+        token: Option<&str>,
+        most: Option<usize>,
+    ) -> Result<ListObjectsV2Response, StoreError> {
+        let mut action = self.bucket.list_objects_v2(Some(&self.credentials));
+        action.with_prefix(full);
+        if let Some(token) = token {
+            action.with_continuation_token(token);
+        }
+        if let Some(most) = most {
+            action.with_max_keys(most);
+        }
+        let url = action.sign(SIGNED_FOR);
+        let mut response = match answered(StoreOperation::List, self.http.get(url.as_str()).call()) {
+            Ok(response) => response,
+            Err(Missing) => {
+                return Err(unavailable(StoreOperation::List, "the bucket does not exist".into()));
+            }
+            Err(Refused(error)) => return Err(error),
+        };
+        let text = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| unavailable(StoreOperation::List, e.to_string()))?;
+        ListObjectsV2::parse_response(&text).map_err(|e| {
+            unavailable(StoreOperation::List, format!("the bucket's answer was not a listing: {e}"))
+        })
+    }
+
+    /// One of Weft's keys from a key in the bucket; `None` for anything under the prefix that is not one (someone
+    /// else's object).
+    fn ours(&self, key: &str) -> Option<ObjectKey> {
+        key.strip_prefix(&self.prefix).and_then(|key| ObjectKey::parse(key).ok())
+    }
+
     fn list_now(&self, prefix: &str) -> Result<Vec<ObjectKey>, StoreError> {
         let full = self.full(prefix);
         let mut keys = Vec::new();
         let mut token: Option<String> = None;
         loop {
-            let mut action = self.bucket.list_objects_v2(Some(&self.credentials));
-            action.with_prefix(full.as_str());
-            if let Some(token) = &token {
-                action.with_continuation_token(token.as_str());
-            }
-            let url = action.sign(SIGNED_FOR);
-            let mut response = match answered(StoreOperation::List, self.http.get(url.as_str()).call()) {
-                Ok(response) => response,
-                Err(Missing) => {
-                    return Err(unavailable(StoreOperation::List, "the bucket does not exist".into()));
-                }
-                Err(Refused(error)) => return Err(error),
-            };
-            let text = response
-                .body_mut()
-                .read_to_string()
-                .map_err(|e| unavailable(StoreOperation::List, e.to_string()))?;
-            let page = ListObjectsV2::parse_response(&text).map_err(|e| {
-                unavailable(StoreOperation::List, format!("the bucket's answer was not a listing: {e}"))
-            })?;
-            // Anything under the prefix that is not one of Weft's keys (someone else's object) is left out.
-            keys.extend(
-                page.contents
-                    .iter()
-                    .filter_map(|c| c.key.strip_prefix(&self.prefix))
-                    .filter_map(|key| ObjectKey::parse(key).ok()),
-            );
+            let page = self.page(&full, token.as_deref(), None)?;
+            keys.extend(page.contents.iter().filter_map(|c| self.ours(&c.key)));
             match page.next_continuation_token {
                 Some(next) => token = Some(next),
                 None => break,
@@ -341,5 +355,9 @@ impl ObjectStore for S3Store {
     }
 }
 
+mod blobs;
+
+#[cfg(test)]
+mod stand_in;
 #[cfg(test)]
 mod tests;
