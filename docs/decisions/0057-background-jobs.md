@@ -31,7 +31,14 @@ lose the network or answer late?
   office still lets the server's own requests through, decision 0056), `content-type: application/json` when the
   payload is JSON, `user-agent: weft-jobs/1.0`, `x-weft-job-id`, `x-weft-job-attempt`, and `authorization: Bearer
   <WEFT_TOKEN>` with the app's own key, which the app compares with its `WEFT_TOKEN` to know the request is Weft's,
-  as Vercel's crons send `CRON_SECRET`. A frozen production wakes for it as for any request.
+  as Vercel's crons send `CRON_SECRET`. A frozen production wakes for it as for any request. The agent asks
+  `POST /v1/agent/deliveries/claim` for as many as it has room for and reports each attempt to
+  `POST /v1/agent/deliveries/{id}/report`, whatever came of it; the control plane hands it the app's key with each
+  job, so the agent reads no app's variables to make one. A claim hands over only the jobs of the team's projects
+  whose production is placed on the server asking, and a report is taken only from the server holding the
+  delivery. Each delivery is a line in the project's logs, as process `job`: `POST /api/email answered 200 in 12 ms
+  (job bgj_…, attempt 1)`, or why no answer came. Deliveries under way when the agent stops are cut off, and tried
+  again once their lease runs out.
 - **Done is a 2xx within 300 seconds.** Anything else (another status, no answer in time, no connection) is a failed
   attempt, and the job waits 10 seconds, then a minute, 5 minutes, 30 minutes, then 2 hours before each further
   attempt; the last attempt's failure makes it **dead**, with that answer kept. A delivery is leased for 330 seconds:

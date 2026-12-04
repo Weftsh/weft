@@ -11,6 +11,7 @@ mod cli_login;
 mod clouds;
 mod cookies;
 mod dashboard;
+mod deliveries;
 mod deployments;
 mod domains;
 mod env;
@@ -104,6 +105,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/agent/claim", post(agent::claim::<S>))
         .route("/v1/agent/jobs/{id}/renew", post(agent::renew::<S>))
         .route("/v1/agent/jobs/{id}/report", post(agent::report::<S>))
+        .merge(deliveries::routes::<S>())
         .route("/v1/agent/logs", post(logs::record::<S>))
         .route("/v1/agent/metrics", post(metrics::record::<S>))
         .route("/v1/agent/storage", get(storage::for_agent::<S>))
@@ -159,6 +161,9 @@ mod dashboard_tests;
 
 #[cfg(test)]
 mod app_key_tests;
+#[cfg(test)]
+#[path = "deliveries_tests.rs"]
+mod deliveries_tests;
 #[cfg(test)]
 #[path = "firewall_tests.rs"]
 mod firewall_tests;

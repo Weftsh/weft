@@ -25,6 +25,7 @@ mod https;
 mod images;
 mod import;
 mod install;
+mod jobs;
 mod local_dev;
 mod logs;
 mod metrics;

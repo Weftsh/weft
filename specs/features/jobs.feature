@@ -1,4 +1,3 @@
-@pending
 Feature: Background jobs
   An app queues a job with its own key, `WEFT_TOKEN`, which Weft gives every build and app; a person or an agent
   queues one with `weft jobs enqueue`. A job is a POST of its payload to a path of the project's production,
@@ -42,7 +41,9 @@ Feature: Background jobs
 
   Scenario: Jobs reach production whatever its firewall lets in
     Given I ran `weft firewall allow shop 198.51.100.0/24`
+    And the server refreshes its routes
     And I ran `weft jobs enqueue shop --path /api/email`
+    Then a visitor from 203.0.113.7 gets status 403 from "shop.weft.test/"
     When the server delivers its jobs
     Then the app was sent a job at "/api/email" 1 time
 

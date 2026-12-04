@@ -13,6 +13,20 @@ async fn the_command_shows(world: &mut Weft, command: String, text: String) {
     assert!(outcome.stdout.contains(&text), "{text:?} is not in: {}", outcome.stdout);
 }
 
+/// The command's answer leaves `text` out, in words and as JSON.
+#[then(regex = r#"^`(weft [^`]+)` does not show "([^"]+)"$"#)]
+async fn the_command_does_not_show(world: &mut Weft, command: String, text: String) {
+    let mut commands = vec![command.clone()];
+    if !command.contains("--json") {
+        commands.push(format!("{command} --json"));
+    }
+    for command in commands {
+        let outcome = weft(world, &command, TOKEN).await;
+        assert_eq!(outcome.code, 0, "{outcome:?}");
+        assert!(!outcome.stdout.contains(&text), "{text:?} is in `{command}`: {}", outcome.stdout);
+    }
+}
+
 #[then(expr = "the router on that server does not answer {string}")]
 async fn the_router_does_not_answer(world: &mut Weft, url: String) {
     let (status, body) = through_the_router(world, &url).await;

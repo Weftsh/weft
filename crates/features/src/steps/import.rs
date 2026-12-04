@@ -1,10 +1,9 @@
 //! `import-vercel.feature`: `weft import vercel` against the real control plane, with Vercel in memory.
 
 use cucumber::gherkin::Step;
-use cucumber::{given, then, when};
+use cucumber::{given, when};
 use weft_ports::{ImportedProject, ImportedVariable};
 
-use super::projects::weft;
 use crate::world::{TOKEN, Weft};
 
 #[given(regex = r#"^Vercel has a project "([^"]+)" for the token "([^"]+)", linked to (\S+) in "([^"]+)"$"#)]
@@ -59,10 +58,4 @@ async fn import_with_token(world: &mut Weft, command: String, token: String) {
     let outcome = super::projects::weft_with(world, &command, TOKEN, &[("VERCEL_TOKEN", &token)]).await;
     world.history.push((command, outcome.clone()));
     world.last = Some(outcome);
-}
-
-#[then(regex = r#"^`(weft domains [^`]+)` does not show "([^"]+)"$"#)]
-async fn domains_do_not_show(world: &mut Weft, command: String, text: String) {
-    let outcome = weft(world, &command, TOKEN).await;
-    assert!(outcome.code == 0 && !outcome.stdout.contains(&text), "{outcome:?}");
 }

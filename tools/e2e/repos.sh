@@ -30,7 +30,12 @@ const http = require("http");
 const crypto = require("crypto");
 const server = http.createServer((req, res) => {
   console.log(`${req.method} ${req.url}`);
+  // A background job (decision 0057): who sent it, and whether with this app's own key.
+  const job = req.headers["x-weft-job-id"];
+  const whose = req.headers.authorization === `Bearer ${process.env.WEFT_TOKEN}` ? "its own key" : "another key";
+  if (job) console.log(`job ${job} attempt ${req.headers["x-weft-job-attempt"]} as ${req.headers["user-agent"]} with ${whose}`);
   res.setHeader("content-type", "text/plain");
+  if (req.url === "/api/fail") { res.statusCode = 500; return res.end("failed on purpose\n"); }
   const answer = () => res.end(`shop ${process.env.VERSION || "v1"} greeting=${process.env.GREETING} path=${req.url}\n`);
   if (req.url === "/whoami") return res.end(`${process.pid}\n`);
   if (req.url.startsWith("/slow")) return setTimeout(answer, 2000);

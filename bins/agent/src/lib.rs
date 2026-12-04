@@ -14,6 +14,7 @@ mod archive;
 mod client;
 pub mod config;
 mod crons;
+mod deliveries;
 mod held;
 mod missing;
 mod runtimes;
@@ -60,6 +61,8 @@ pub struct Agent {
     runner: Box<dyn CommandRunner + Send + Sync>,
     apps: Arc<Apps>,
     crons: Arc<Crons>,
+    /// Delivers the background jobs of the productions placed here (`deliveries`).
+    deliverer: Arc<deliveries::Deliverer>,
     /// The `ETag` of the routing table last written, which a held claim carries (decision 0043).
     etag: Mutex<Option<String>>,
     /// Held while a job is worked on: its build starts the new revision's processes before any routing table
@@ -98,9 +101,23 @@ impl Agent {
             Box::new(SystemClock),
         ));
         let crons = Arc::new(Crons::new(config.data_dir.clone(), &config.router));
+        let deliverer = Arc::new(deliveries::Deliverer::new(config.data_dir.clone(), &config.router));
         let (etag, working, shipping) = (Mutex::default(), Mutex::default(), Mutex::default());
         let (buckets, keeping) = (Box::new(shelf::s3) as shelf::Opener, Arc::default());
-        Self { config, client, source, runner, apps, crons, etag, working, shipping, buckets, keeping }
+        Self {
+            config,
+            client,
+            source,
+            runner,
+            apps,
+            crons,
+            deliverer,
+            etag,
+            working,
+            shipping,
+            buckets,
+            keeping,
+        }
     }
 
     /// The same agent, opening the team's bucket with `open` instead of over S3 (tests keep it in memory).

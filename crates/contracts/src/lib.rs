@@ -5,6 +5,7 @@
 pub mod access;
 pub mod activity;
 pub mod agent;
+pub mod agent_jobs;
 pub mod bypass;
 pub mod catalog;
 mod catalog_access;
@@ -46,6 +47,7 @@ pub use agent::{
     AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, MAX_HOLD_SECONDS, MissingBuild, Report,
     RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, Upstreams, WEBHOOK_ROUTES, Work,
 };
+pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
 pub use bypass::{
     BYPASS_COOKIE, BYPASS_HEADER, BypassCreated, BypassDigest, BypassList, BypassRevoked, BypassView,
     CreateBypass, SET_BYPASS_COOKIE_HEADER,

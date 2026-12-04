@@ -14,15 +14,6 @@ async fn the_listing_shows(world: &mut Weft, command: String, name: String, envi
     assert!(line.ends_with(&environments), "{line:?} is not for {environments}");
 }
 
-#[then(regex = r#"^`(weft env [^`]+)` does not show "([^"]+)"$"#)]
-async fn the_listing_hides(world: &mut Weft, command: String, text: String) {
-    let outcome = weft(world, &command, TOKEN).await;
-    assert_eq!(outcome.code, 0, "{outcome:?}");
-    assert!(!outcome.stdout.contains(&text), "{text} is shown: {}", outcome.stdout);
-    let json = weft(world, &format!("{command} --json"), TOKEN).await;
-    assert!(!json.stdout.contains(&text), "{text} is in the JSON: {}", json.stdout);
-}
-
 #[then(regex = r#"^`(weft env pull [^`]+)` prints "([^"]+)"$"#)]
 async fn pull_prints(world: &mut Weft, command: String, line: String) {
     let outcome = weft(world, &command, TOKEN).await;

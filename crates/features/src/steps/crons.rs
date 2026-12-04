@@ -64,7 +64,7 @@ async fn the_server_runs_its_crons(world: &mut Weft) {
 }
 
 /// Every request the production app answered, as `[path, user agent, authorization]`.
-fn calls(world: &Weft) -> Vec<Vec<String>> {
+pub(super) fn calls(world: &Weft) -> Vec<Vec<String>> {
     let builds = world.agent_data.as_ref().expect("no server is connected").path().join("builds");
     let mut lines = Vec::new();
     for project in std::fs::read_dir(builds).unwrap().flatten() {

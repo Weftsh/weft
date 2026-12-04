@@ -100,26 +100,9 @@ impl Crons {
         }
     }
 
-    /// The key this server's own requests carry: read from the data directory, or made there the first time,
-    /// readable by the agent's user alone (the router runs as it too), and put in place whole or not at all.
+    /// The key this server's own requests carry (`own_key`).
     fn local_key(&self) -> std::io::Result<String> {
-        let path = self.data_dir.join(LOCAL_KEY_FILE);
-        match std::fs::read_to_string(&path) {
-            Ok(key) if !key.trim().is_empty() => return Ok(key.trim().to_owned()),
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
-        }
-        let mut random = [0u8; 32];
-        std::fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
-        let key: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
-        let temp = self.data_dir.join(format!(".{LOCAL_KEY_FILE}.tmp"));
-        let mut file =
-            std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&temp)?;
-        file.write_all(key.as_bytes())?;
-        file.sync_all()?;
-        std::fs::rename(&temp, &path)?;
-        Ok(key)
+        own_key(&self.data_dir)
     }
 
     /// Each project's production build, if it was built on this server, with the first host production
@@ -142,6 +125,29 @@ impl Crons {
             })
             .collect()
     }
+}
+
+/// The key this server's own requests carry (crons and background jobs): read from the data directory, or made
+/// there the first time, readable by the agent's user alone (the router runs as it too), and put in place whole
+/// or not at all.
+pub(crate) fn own_key(data_dir: &std::path::Path) -> std::io::Result<String> {
+    let path = data_dir.join(LOCAL_KEY_FILE);
+    match std::fs::read_to_string(&path) {
+        Ok(key) if !key.trim().is_empty() => return Ok(key.trim().to_owned()),
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let mut random = [0u8; 32];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
+    let key: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let temp = data_dir.join(format!(".{LOCAL_KEY_FILE}.tmp"));
+    let mut file =
+        std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&temp)?;
+    file.write_all(key.as_bytes())?;
+    file.sync_all()?;
+    std::fs::rename(&temp, &path)?;
+    Ok(key)
 }
 
 #[cfg(test)]

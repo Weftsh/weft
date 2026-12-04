@@ -65,13 +65,6 @@ async fn the_logs_show(world: &mut Weft, command: String, text: String, process:
     assert!(found, "no line from {process} with {text:?} in: {}{}", outcome.stdout, outcome.stderr);
 }
 
-#[then(regex = r#"^`(weft logs [^`]+)` does not show "([^"]+)"$"#)]
-async fn the_logs_hide(world: &mut Weft, command: String, text: String) {
-    let outcome = weft(world, &command, TOKEN).await;
-    assert_eq!(outcome.code, 0, "{outcome:?}");
-    assert!(!outcome.stdout.contains(&text), "{text} is in the logs: {}", outcome.stdout);
-}
-
 /// `weft deployments logs shop <id>` for the newest deployment.
 async fn latest_build_log(world: &mut Weft) -> String {
     let state = world.control_plane.as_ref().expect("the control plane is not running");

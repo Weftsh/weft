@@ -1,6 +1,7 @@
 //! The agent as it runs on a server (decision 0043): claims held by the control plane until there is work or the
-//! routing table moves, crons checked every second, and the apps reconciled and their log lines sent every
-//! second, each on a thread of its own, so a held claim delays none of them.
+//! routing table moves, crons checked every second, the apps reconciled and their log lines sent every second,
+//! and background jobs claimed and delivered as they come due, each on a thread of its own, so a held claim
+//! delays none of them.
 
 use std::sync::TryLockError;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -52,6 +53,7 @@ impl Agent {
                     pause(EVERY, stop);
                 }
             });
+            scope.spawn(|| self.deliver_jobs_until(stop));
             self.run_jobs_until(stop);
         });
     }
@@ -76,6 +78,24 @@ impl Agent {
                 Ok(Turn::Changed | Turn::Nothing) => {}
                 Err(error) => {
                     eprintln!("{}", error.message);
+                    pause(self.config.poll, stop);
+                }
+            }
+        }
+    }
+
+    /// Background jobs (decision 0057): claims held while none is due, each delivery on a thread of its own. A
+    /// claim answered at once with nothing (no room, or a control plane that holds no claims) waits a second
+    /// before the next. Deliveries under way when the agent stops are cut off; their leases run out and they are
+    /// delivered again.
+    fn deliver_jobs_until(&self, stop: &AtomicBool) {
+        while !stop.load(Ordering::SeqCst) {
+            let asked = Instant::now();
+            match self.deliver_jobs(Some(MAX_HOLD_SECONDS)) {
+                Ok(started) if started.is_empty() && asked.elapsed() < EVERY => pause(EVERY, stop),
+                Ok(_) => {}
+                Err(error) => {
+                    eprintln!("background jobs: {}", error.message);
                     pause(self.config.poll, stop);
                 }
             }

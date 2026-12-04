@@ -70,6 +70,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 33 | What each app did, by the minute: requests through the router counted in its `load.json` within a second, none for a host no app answers; after the agent's turn, `weft metrics` showing them by status class (a preview's refusals as 4xx), p50 and p95, bytes, and the container's CPU and memory, in a minute with no requests too; `--json`, `--deployment` and the MCP tool `get_metrics`; the dashboard's Metrics tab over an hour, six and 24, its bars and table matching the CLI | 2026-12-03 | Pass (decision 0054), after a fix (bars a pixel wide on a phone) |
 | 34 | Whether production is up: `counter` checked through the router once a minute (`WEFT_UPTIME_VIA`), up; its container killed with the agent stopped, 502 to a visitor, still up after one failed check and down after two, since the first, with one line in `weft activity`; the agent started again, up at the next check, the outage over after 2 minutes and one line more; `--json` and the MCP tool `get_uptime`; frozen, a check answered by the router without waking it; the dashboard's "Up" and "Down since 21:15" beside production's address | 2026-12-03 | Pass (decision 0055), after three fixes: "1 minute ago" for a check seconds old, an activity line that read badly, and a restarted agent refusing every freeze and wake (flow 12) |
 | 35 | Each project's firewall: shop let in one range with one address in it blocked, before its deploy; this machine refused (403) and shop's cron each minute still run through the router with the server's own key (0600, unseen inside the app's container); the router behind a proxy it trusts (`WEFT_TRUSTED_PROXIES`), visitors placed by the rightmost address the proxy did not add, a bad range stopping it at start; a limit of 3 a minute giving the fourth request 429 with `Retry-After: 20` and another address its own; the MCP tool `get_firewall`; each change in `weft activity`; uptime reading the 403 as up; the dashboard's Access tab saying both and changing them | 2026-12-03 | Pass (decision 0056) |
+| 36 | Background jobs: a job queued with `weft jobs enqueue` done in 246 ms, the CLI's round trips included, its delivery a line in `weft logs` and the app sent it as `weft-jobs/1.0` with its own key; one the app fails retried after 10 s and dead after its two attempts; one delayed 20 s delivered at 20 s; one queued by the app from inside its container with `WEFT_TOKEN`, which the API refused for another project, a deploy and the variables; past a firewall that refuses this machine; a frozen production woken by one (200 in 408 ms); the app's own enqueue kept out of `weft activity` | 2026-12-04 | Pass (decision 0057) |
 
 ### 1. A static site
 
@@ -957,6 +958,33 @@ Signed in as octocat, shop's Access tab had two rows more: "Addresses: Only 198.
 away" beside each, a field with "Block" and "Let in"; requests and seconds with "Set the limit" and "Turn it off").
 Looked at at 1280 and 390 px wide, light and dark, open and closed: nothing scrolls sideways. Last run 3 December
 2026.
+
+### 36. Background jobs
+
+With `up.sh`'s stack and shop's repository as `repos.sh` writes it (its server logs each job's id, attempt, user agent
+and whether it came with the app's own key, and answers `/api/fail` with 500):
+
+```sh
+$W deploy shop && ready shop
+$W jobs enqueue shop --path /api/email --payload '{"to":"ada"}'   # done within a quarter of a second
+$W logs shop | grep -E "job|/api/email"     # "job  POST /api/email answered 200 in 7 ms (job bgj_…, attempt 1)"
+                                            # and the app's "job bgj_… attempt 1 as weft-jobs/1.0 with its own key"
+$W jobs enqueue shop --path /api/fail --attempts 2   # answered 500; again 11 s later; then dead, 2 of 2
+$W jobs enqueue shop --path /api/later --delay 20    # waiting, 0 of 5; done 20 s after it was queued
+$W jobs list shop                           # each one's state, deliveries, size and last answer
+```
+
+Then as the app, inside its container (`runc --root $E/data-a/containers/state exec <shop's container> node -e ...`),
+with only what it was given (`WEFT_API_URL`, `WEFT_PROJECT` and `WEFT_TOKEN`, here
+`wak1.team_default.shop.production.<signature>`): `POST /v1/projects/shop/jobs` 200, delivered within a second;
+counter's jobs 403 "an app's key (WEFT_TOKEN) is shop's: it may not act for another project"; a deploy and
+`GET /v1/projects/shop/env/values/production` 403 "an app's key (WEFT_TOKEN) may only queue background jobs for its own
+project". `weft activity` lists every `jobs.enqueue` of the operator's token and none of the app's.
+
+shop's firewall let in only 198.51.100.0/24 (flow 35), so this machine was refused (403) and its jobs were still
+delivered, with the server's own key. counter's production, frozen, was woken by a job: "answered 200 in 408 ms", the
+app's start in the logs beside it. The agent started by `up.sh` delivered the five jobs left waiting from the run
+before within its first seconds. Last run 4 December 2026.
 
 ## Not run here, and why
 

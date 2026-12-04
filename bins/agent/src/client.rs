@@ -3,10 +3,11 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use weft_contracts::{
-    AgentHello, AgentLogLine, AgentMinute, AgentStorage, ApiError, Claimed, ErrorCode, LogBatch, MetricBatch,
-    MissingBuild, Report, RoutingTable,
+    AgentHello, AgentLogLine, AgentMinute, AgentStorage, ApiError, Claimed, Deliveries, DeliveryClaim,
+    DeliveryReport, ErrorCode, LogBatch, MetricBatch, MissingBuild, Report, RoutingTable,
 };
 
+#[derive(Clone)]
 pub(crate) struct Client {
     base: String,
     token: String,
@@ -96,6 +97,29 @@ impl Client {
             commit,
         };
         let _: serde_json::Value = self.post(&format!("/v1/agent/jobs/{job}/report"), &report)?;
+        Ok(())
+    }
+
+    /// Due background jobs for this server's productions, up to `most`, held up to `hold` seconds while none is
+    /// due (decision 0057).
+    pub(crate) fn claim_deliveries(&self, most: usize, hold: Option<u64>) -> Result<Deliveries, ApiError> {
+        let claim = DeliveryClaim { server: self.server.clone(), most, wait_seconds: hold };
+        self.post("/v1/agent/deliveries/claim", &claim)
+    }
+
+    /// How attempt `attempt` of job `job` went: the app's status, or why there was none.
+    pub(crate) fn report_delivery(
+        &self,
+        job: &str,
+        attempt: u32,
+        answer: Result<u16, String>,
+    ) -> Result<(), ApiError> {
+        let (status, why) = match answer {
+            Ok(status) => (Some(status), None),
+            Err(why) => (None, Some(why)),
+        };
+        let report = DeliveryReport { server: self.server.clone(), attempt, status, why };
+        let _: serde_json::Value = self.post(&format!("/v1/agent/deliveries/{job}/report"), &report)?;
         Ok(())
     }
 
