@@ -39,6 +39,7 @@ mod serve;
 mod state;
 pub mod tls;
 mod waking;
+mod whole;
 
 use std::sync::Arc;
 

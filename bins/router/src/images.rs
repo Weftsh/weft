@@ -17,6 +17,7 @@ use crate::files::{self, Site};
 use crate::proxy::plain as text;
 use crate::remote_images;
 use crate::state::RouterState;
+use crate::whole;
 
 /// Where browsers ask for an optimised image.
 pub(crate) const IMAGE_PATH: &str = "/_vercel/image";
@@ -122,14 +123,8 @@ pub(crate) async fn answer(
     match made {
         Ok(Ok(bytes)) => {
             // A cache that cannot be written only means the next request makes it again.
-            if let Some(dir) = cached.parent() {
-                let temp = cached.with_extension("tmp");
-                let kept = tokio::fs::create_dir_all(dir).await.is_ok()
-                    && tokio::fs::write(&temp, &bytes).await.is_ok()
-                    && tokio::fs::rename(&temp, &cached).await.is_ok();
-                if !kept {
-                    eprintln!("cannot keep the optimised image in {}", cached.display());
-                }
+            if !whole::keep(cached.clone(), &bytes).await {
+                eprintln!("cannot keep the optimised image in {}", cached.display());
             }
             image(bytes, format, ttl)
         }

@@ -154,13 +154,8 @@ impl Drop for Matched {
 
 /// Writes a report where the agent reads it, whole or not at all.
 pub(crate) fn write(data_dir: &Path, report: &RouterLoad) -> std::io::Result<()> {
-    // A temporary file of its own for each write, so two at once never rename the other's.
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let json = serde_json::to_vec(report).map_err(std::io::Error::other)?;
-    let temp = data_dir.join(format!(".load.json.{}.{n}.tmp", std::process::id()));
-    std::fs::write(&temp, json)?;
-    std::fs::rename(temp, data_dir.join("load.json"))
+    crate::whole::write(&data_dir.join("load.json"), &json)
 }
 
 #[cfg(test)]

@@ -63,14 +63,8 @@ pub(crate) async fn original(
         text(status, &format!("The remote image could not be used: {error}"))
     })?;
     // A copy that cannot be kept only means the next request fetches it again.
-    if let Some(dir) = kept.parent() {
-        let temp = kept.with_extension("tmp");
-        let stored = tokio::fs::create_dir_all(dir).await.is_ok()
-            && tokio::fs::write(&temp, &bytes).await.is_ok()
-            && tokio::fs::rename(&temp, &kept).await.is_ok();
-        if !stored {
-            eprintln!("cannot keep the remote image in {}", kept.display());
-        }
+    if !crate::whole::keep(kept.clone(), &bytes).await {
+        eprintln!("cannot keep the remote image in {}", kept.display());
     }
     Ok(bytes)
 }
