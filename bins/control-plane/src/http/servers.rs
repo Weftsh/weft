@@ -56,7 +56,12 @@ pub(super) async fn list<S: Stores>(
         .iter()
         .map(|(record, connection)| ServerView {
             id: record.id.to_string(),
-            agent_version: record.agent_version.clone(),
+            // A server removed before its agent called never said its version.
+            agent_version: if record.agent_version.is_empty() {
+                "-".to_owned()
+            } else {
+                record.agent_version.clone()
+            },
             status: match (record.standing, connection) {
                 (Standing::Retired, _) => "removed".to_owned(),
                 (Standing::Draining, _) => "draining".to_owned(),

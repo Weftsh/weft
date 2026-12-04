@@ -1339,7 +1339,7 @@ and "Weft could not take itself off srv_dvjm5mczxdgn3fep (could not reach the se
 Connection refused (os error 111)): run `sudo weft-uninstall` on it", and its still running agent's key got 403. The
 `weft-uninstall` the install left there, run by hand, took 2 s and left the machine as the first removal did. A server
 connected but never installed, removed through `weft mcp`'s `remove_server`, answered `taken_off: false` and listed as
-`removed`. srv_a, running shop and probe, was refused with exit 6, "srv_a runs 3 app(s) ... it is kept", and kept
+`removed`, its agent `-` and last seen `never` (it first read "499002h ago", the epoch its record keeps for never). srv_a, running shop and probe, was refused with exit 6, "srv_a runs 3 app(s) ... it is kept", and kept
 serving.
 
 Before this run, `weft-uninstall` removed all of `/etc/weft`: on a self-hosted box that is the control plane's

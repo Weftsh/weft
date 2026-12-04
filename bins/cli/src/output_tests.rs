@@ -138,12 +138,19 @@ fn shows_each_server_with_how_long_ago_it_called() {
         labels: Vec::new(),
         add_key: None,
     };
-    let printed =
-        text(&Done::Servers(vec![server("srv_1", "online", 95_000), server("srv_2", "offline", 0)], 100_000));
+    let printed = text(&Done::Servers(
+        vec![server("srv_1", "online", 95_000), server("srv_2", "offline", 40_000)],
+        100_000,
+    ));
     assert_eq!(
         printed,
         "ID     AGENT  STATUS   LAST SEEN\nsrv_1  0.1.0  online   5s ago\nsrv_2  0.1.0  offline  1m ago"
     );
+    // A server removed before its agent ever called was never seen, not seen at the epoch.
+    let mut buried = server("srv_3", "removed", 0);
+    buried.agent_version = "-".to_owned();
+    let printed = text(&Done::Servers(vec![buried], 1_764_806_400_000));
+    assert_eq!(printed, "ID     AGENT  STATUS   LAST SEEN\nsrv_3  -      removed  never");
     let mut busy = server("srv_1", "online", 95_000);
     (busy.memory_mb, busy.reserved_mb) = (Some(3936), 768);
     busy.apps = vec!["shop".to_owned(), "shop previews".to_owned()];

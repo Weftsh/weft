@@ -44,6 +44,8 @@ pub(crate) fn servers(list: &[ServerView], now: u64) -> String {
     lines.extend(list.iter().map(|s| {
         let ago = now.saturating_sub(s.last_seen) / 1000;
         let when = match ago {
+            // Its agent never called: a server removed before it was installed.
+            _ if s.last_seen == 0 => "never".to_owned(),
             0..=59 => format!("{ago}s ago"),
             60..=3599 => format!("{}m ago", ago / 60),
             _ => format!("{}h ago", ago / 3600),

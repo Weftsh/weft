@@ -52,3 +52,13 @@ Feature: Removing a server
     When I run `weft servers remove srv_404`
     Then the command fails with exit code 5
     And it says "no server srv_404"
+
+  Scenario: A server connected but never installed is removed, and listed as never seen
+    Given I ran `weft servers connect 203.0.113.11`
+    When I run `weft servers remove srv_2`
+    Then the command succeeds
+    And it prints "Removed srv_2."
+    And the server at 203.0.113.11 never ran weft-uninstall
+    And `weft servers list` shows srv_2 as "removed"
+    And `weft servers list` shows srv_2 as "never"
+    And `weft servers list` shows srv_2 as "-"
