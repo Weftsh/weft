@@ -1,0 +1,284 @@
+#!/bin/bash
+# Self-hosts Weft on this server in one command (decision 0060): the control plane with Postgres, then this server's
+# own agent and router, installed by the control plane's own install script as any server is.
+#   curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/self-host.sh | sudo bash
+# As root, on Ubuntu or Debian with systemd. Running it again keeps the token, the key, the data and the ports, and
+# installs the release asked for. Settings go after sudo (`... | sudo WEFT_DOMAIN=example.com bash`):
+#   WEFT_VERSION       the release to install (the one this script came with, unless set)
+#   WEFT_DOMAIN        apps at <project>.<domain> and previews at <branch>--<project>.preview.<domain>
+#                      (default: <address>.sslip.io, which reaches this server with no DNS to set up)
+#   WEFT_ADDRESS       this server's public address (default: the one it reaches the internet from)
+#   WEFT_DATABASE_URL  a Postgres database to keep the data in (default: Postgres installed here)
+#   WEFT_LISTEN        where the control plane listens (default: every address, on 4700 or the next free port)
+#   WEFT_PUBLIC_URL    where browsers and agents reach the control plane (default: http://<address>:<port>)
+#   WEFT_RELEASES_URL  where releases are: <url>/v<version>/<file> (a mirror, or a folder as a file:// URL)
+set -euo pipefail
+
+fail() {
+  echo "weft self-host: $*" >&2
+  exit 1
+}
+
+say() {
+  echo "==> $*"
+}
+
+# Which program listens on TCP `port`: nothing when the port is free.
+port_holder() {
+  local line name
+  line="$(ss -Htlnp "sport = :$1" 2>/dev/null | head -n 1)"
+  [ -n "$line" ] || return 0
+  name="$(printf '%s\n' "$line" | sed -n 's/.*users:(("\([^"]*\)".*/\1/p')"
+  echo "${name:-another program}"
+}
+
+env_file=/etc/weft/control-plane.env
+
+# A setting this script wrote last time.
+kept() {
+  if [ -f "$env_file" ]; then sed -n "s/^$1=//p" "$env_file" | tail -n 1; fi
+}
+
+# A setting: as given now, else as kept, else `default`.
+setting() {
+  local given="${!1:-}" was
+  if [ -n "$given" ]; then
+    echo "$given"
+    return
+  fi
+  was="$(kept "$1")"
+  echo "${was:-$2}"
+}
+
+random_hex() {
+  od -An -N32 -tx1 /dev/urandom | tr -d ' \n'
+}
+
+# Checks `file` against the release's SHA256SUMS, both in `dir`.
+check_download() {
+  local dir="$1" file="$2" expected actual
+  expected="$(awk -v name="$file" '$2 == name || $2 == "*" name { print $1 }' "$dir/SHA256SUMS")"
+  [ -n "$expected" ] || fail "SHA256SUMS does not list $file, so it cannot be checked: nothing was installed"
+  actual="$(sha256sum "$dir/$file" | cut -d ' ' -f 1)"
+  [ "$actual" = "$expected" ] || fail "$file does not match its SHA256SUMS ($actual, not $expected): nothing was installed"
+}
+
+check_server() {
+  [ "$(id -u)" -eq 0 ] || fail "run this as root: curl -fsSL .../self-host.sh | sudo bash"
+  case "$(uname -m)" in
+    x86_64 | amd64) target=x86_64-unknown-linux-musl ;;
+    aarch64 | arm64) target=aarch64-unknown-linux-musl ;;
+    *) fail "Weft runs on x86-64 and arm64 servers, not $(uname -m)" ;;
+  esac
+  command -v systemctl >/dev/null || fail "Weft runs as systemd services, and systemd is not here"
+  command -v apt-get >/dev/null || fail "this script installs with apt, on Ubuntu or Debian"
+  version="${WEFT_VERSION:-@WEFT_VERSION@}"
+  case "$version" in
+    @*) fail "say which release to install: WEFT_VERSION=0.1.0" ;;
+    v*) version="${version#v}" ;;
+  esac
+}
+
+# Installs the control plane, the weft command and the dashboard from the release at `releases`, checked. Its
+# downloads go in `tmp`, removed however the script ends.
+install_release() {
+  local releases="$1" file
+  file="weft-control-plane-$version-$target.tar.gz"
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  say "Downloading Weft $version for $target"
+  curl -fsSL "$releases/v$version/$file" -o "$tmp/$file" || fail "no $file in $releases/v$version"
+  curl -fsSL "$releases/v$version/SHA256SUMS" -o "$tmp/SHA256SUMS" || fail "no SHA256SUMS in $releases/v$version"
+  check_download "$tmp" "$file"
+  mkdir "$tmp/release"
+  tar -xzf "$tmp/$file" -C "$tmp/release"
+  install -m 0755 "$tmp/release/weft-control-plane" "$tmp/release/weft" /usr/local/bin/
+  install -d -m 0755 /usr/local/share/weft
+  rm -rf /usr/local/share/weft/dashboard.new
+  cp -R "$tmp/release/dashboard" /usr/local/share/weft/dashboard.new
+  rm -rf /usr/local/share/weft/dashboard
+  mv /usr/local/share/weft/dashboard.new /usr/local/share/weft/dashboard
+  rm -rf "$tmp"
+}
+
+# Postgres from the system's packages, with a database and a role for Weft: its address.
+local_database() {
+  local port password
+  apt-get install -y -qq postgresql >/dev/null
+  systemctl enable --now postgresql >/dev/null 2>&1 || true
+  port="$(runuser -u postgres -- psql -tAXc 'SHOW port')"
+  password="$(random_hex)"
+  # On standard input, so the password is never on a command line.
+  runuser -u postgres -- psql -qX -v ON_ERROR_STOP=1 >/dev/null <<SQL
+SELECT 'CREATE ROLE weft LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'weft')\gexec
+ALTER ROLE weft LOGIN PASSWORD '$password';
+SELECT 'CREATE DATABASE weft OWNER weft' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'weft')\gexec
+SQL
+  echo "postgres://weft:$password@127.0.0.1:$port/weft"
+}
+
+# The control plane's port: as given or kept, else 4700, or the next one free.
+control_plane_listen() {
+  local listen port=4700 holder
+  listen="$(setting WEFT_LISTEN '')"
+  if [ -n "$listen" ]; then
+    echo "$listen"
+    return
+  fi
+  holder="$(port_holder "$port")"
+  if [ -n "$holder" ]; then
+    while [ -n "$(port_holder "$port")" ]; do port=$((port + 1)); done
+    echo "port 4700 is held by $holder, so the control plane takes $port instead" >&2
+  fi
+  echo "0.0.0.0:$port"
+}
+
+write_settings() {
+  local releases="$1" kept_lines
+  kept_lines="$(grep -vE '^(WEFT_TOKEN|WEFT_SECRET_KEY|WEFT_DATABASE_URL|WEFT_LISTEN|WEFT_PUBLIC_URL|WEFT_DASHBOARD_DIR|WEFT_PLATFORM_DOMAIN|WEFT_PREVIEWS_DOMAIN|WEFT_RELEASES_URL|WEFT_RELEASE_VERSION)=' "$env_file" 2>/dev/null || true)"
+  umask 077
+  {
+    echo "# Weft's control plane (decision 0060). Written by self-host.sh, which keeps lines of your own here."
+    echo "WEFT_TOKEN=$token"
+    echo "WEFT_SECRET_KEY=$secret_key"
+    echo "WEFT_DATABASE_URL=$database_url"
+    echo "WEFT_LISTEN=$listen"
+    echo "WEFT_PUBLIC_URL=$public_url"
+    echo "WEFT_DASHBOARD_DIR=/usr/local/share/weft/dashboard"
+    echo "WEFT_PLATFORM_DOMAIN=$domain"
+    echo "WEFT_PREVIEWS_DOMAIN=preview.$domain"
+    echo "WEFT_RELEASES_URL=$releases"
+    echo "WEFT_RELEASE_VERSION=$version"
+    if [ -n "$kept_lines" ]; then printf '%s\n' "$kept_lines" | grep -v '^# Weft.s control plane' || true; fi
+  } > "$env_file.new"
+  mv "$env_file.new" "$env_file"
+  printf '%s\n' "$token" > /etc/weft/token
+  umask 022
+}
+
+write_unit() {
+  cat > /etc/systemd/system/weft-control-plane.service <<'WEFT_UNIT'
+[Unit]
+Description=Weft control plane: the API, the dashboard and the agents' calls
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=weft-control-plane
+EnvironmentFile=/etc/weft/control-plane.env
+ExecStart=/usr/local/bin/weft-control-plane
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+WEFT_UNIT
+}
+
+start_control_plane() {
+  local host="${listen%:*}" _
+  [ "$host" = 0.0.0.0 ] && host=127.0.0.1
+  api="http://$host:${listen##*:}"
+  systemctl daemon-reload
+  systemctl enable weft-control-plane >/dev/null 2>&1
+  systemctl restart weft-control-plane
+  say "Waiting for the control plane on $api"
+  # Answering with this token is this control plane answering, not some other program on the port.
+  for _ in $(seq 60); do
+    if cli servers list >/dev/null 2>&1; then return 0; fi
+    sleep 1
+  done
+  fail "the control plane did not answer on $api: journalctl -u weft-control-plane says why"
+}
+
+# The weft command, as the operator, against this control plane: the token in its environment, never its arguments.
+cli() {
+  WEFT_API_URL="$api" WEFT_TOKEN="$token" weft --json "$@"
+}
+
+# Connects this server to the control plane, once, and installs its agent and router with the control plane's own
+# install script.
+install_this_server() {
+  local server _
+  server="$(cat /etc/weft/server 2>/dev/null || true)"
+  if [ -z "$server" ] || ! cli servers list | grep -q "\"id\": *\"$server\""; then
+    server="$(cli servers connect "$address" | grep -o '"id": *"srv_[A-Za-z0-9_]*"' | head -n 1 | cut -d '"' -f 4)"
+    [ -n "$server" ] || fail "the control plane did not connect this server"
+    echo "$server" > /etc/weft/server
+  fi
+  say "Installing this server's agent and router ($server)"
+  WEFT_API_URL="$api" WEFT_TOKEN="$token" weft servers install-script "$server" | bash
+  say "Waiting for this server to call in"
+  for _ in $(seq 60); do
+    if cli servers list | tr -d '\n ' | grep -q "\"id\":\"$server\",[^}]*\"status\":\"online\""; then return 0; fi
+    sleep 2
+  done
+  fail "this server's agent did not call in: journalctl -u weft-agent says why"
+}
+
+self_host() {
+  check_server
+  export DEBIAN_FRONTEND=noninteractive
+  say "Installing what Weft needs"
+  apt-get update -qq
+  apt-get install -y -qq ca-certificates curl iproute2 >/dev/null
+  install -d -m 0755 /etc/weft
+  local releases
+  releases="$(setting WEFT_RELEASES_URL https://github.com/Weftsh/weft/releases/download)"
+  releases="${releases%/}"
+  install_release "$releases"
+  address="${WEFT_ADDRESS:-$(ip -o route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')}"
+  [ -n "$address" ] || fail "cannot tell this server's public address: set WEFT_ADDRESS"
+  domain="${WEFT_DOMAIN:-$(kept WEFT_PLATFORM_DOMAIN)}"
+  domain="${domain:-$(echo "$address" | tr '.:' '--').sslip.io}"
+  token="$(kept WEFT_TOKEN)"
+  token="${token:-$(random_hex)}"
+  secret_key="$(kept WEFT_SECRET_KEY)"
+  secret_key="${secret_key:-$(random_hex)}"
+  database_url="$(setting WEFT_DATABASE_URL '')"
+  if [ -z "$database_url" ]; then
+    say "Installing Postgres"
+    database_url="$(local_database)"
+  fi
+  listen="$(control_plane_listen)"
+  public_url="$(setting WEFT_PUBLIC_URL "http://$address:${listen##*:}")"
+  id weft-control-plane >/dev/null 2>&1 \
+    || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin weft-control-plane
+  write_settings "$releases"
+  write_unit
+  start_control_plane
+  install_this_server
+  cat <<DONE
+
+Weft $version is running on this server.
+
+  Dashboard   $public_url
+  Apps        http://<project>.$domain, previews at http://<branch>--<project>.preview.$domain
+  Token       /etc/weft/token, readable by root alone: the operator's, for the weft command
+  Settings    $env_file (lines of your own are kept when this runs again)
+
+Deploy from your own machine:
+  curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/install.sh | sh
+  export WEFT_API_URL=$public_url WEFT_TOKEN=<the token in /etc/weft/token>
+  weft projects create hello --repo <owner>/<repo> && weft deploy hello
+
+Sign in with GitHub (the dashboard, and previews kept to your team): make a GitHub OAuth app whose callback is
+$public_url/v1/auth/github/callback, add WEFT_GITHUB_CLIENT_ID and WEFT_GITHUB_CLIENT_SECRET to $env_file,
+run systemctl restart weft-control-plane, then let yourself in: weft members add <your GitHub login>.
+DONE
+  case "$public_url" in
+    http://*) cat <<WARNING
+
+The control plane answers over plain HTTP: the token and sign-in sessions cross the network unencrypted. Put it
+behind HTTPS and set WEFT_PUBLIC_URL to that address, or keep it to this server with WEFT_LISTEN=127.0.0.1:${listen##*:}
+and reach it over ssh -L.
+WARNING
+      ;;
+  esac
+}
+
+self_host </dev/null

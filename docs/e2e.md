@@ -76,6 +76,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 39 | The access log: shop's preview signed into by octocat in Chromium, monalisa refused at sign-in, a program with no token, one with a bypass token that is not shop's and three with shop's (with `?token=` in the path); each minute in `weft logs shop` from `access` 3 to 6 s after it ended, a line per person or credential and address with its count, monalisa's from the control plane as it happened, no path and nothing for production; a minute kept on disk while the agent was paused and sent within a second of it going on, the file gone; the same lines through `weft mcp`'s `get_logs` and on the dashboard's Logs tab at 1280 and 390 px wide, nothing scrolling sideways | 2026-12-04 | Pass (decision 0059) |
 | 40 | Installing the CLI from a release: the four binaries built as a static musl release with `WEFT_VERSION=0.1.0-rc.1` (`weft --version` says it), packed as the Release workflow packs them (packing again gives the same bytes), with `SHA256SUMS` and the version-stamped `install.sh`, served over HTTP; `curl ... install.sh \| sh` installing `weft 0.1.0-rc.1` into `~/.local/bin` and saying it is not on the `PATH`; the archive changed by one byte refused, nothing installed | 2026-12-04 | Pass (decision 0060) |
 | 41 | The install script on a server, under a stand-in for systemd (`tools/e2e/systemctl`): with python3 holding port 80, the router given 8081 (8080 being the stack's) and 443, saying which program held 80 and what to forward; the agent and router running as `weft`, the router binding 443 through its ambient capability, the agent telling the router's port to itself and calling in as `0.1.0-rc.1`; installed again with 80 free, the ports kept and both services restarted; a release whose agent archive changed by one byte refused, the installed agent untouched | 2026-12-04 | Pass (decision 0060) |
+| 42 | Self-hosting in one command: `curl .../self-host.sh \| bash` on this machine, with the release of flow 40 served on :4799 (the control plane's archive holding the dashboard), a database in the stack's Postgres and the stand-in for systemd; the control plane on 4704 (4700 to 4703 being the stack's and its stand-ins', and it said so) as its own user, the settings 0600 and the token 0600, this server connected to it and installed by its own script and online in 11 s; a first deploy of the static site answering 200 at `hello.127-0-0-1.sslip.io` on port 80; run again with no settings given, the token, the key, the port, the server, two lines of my own and the deployment all kept; a control plane archive changed by one byte refused, nothing replaced and nothing left in /tmp | 2026-12-04 | Pass (decision 0060), after two fixes: the port check let a control plane that was not ours count as free, and the wait took any answer on the port for ours |
 
 ### 1. A static site
 
@@ -1149,6 +1150,42 @@ held the two ports, `agent.env` (0640, root:weft) told the agent `WEFT_ROUTER_UR
 does not match http://127.0.0.1:4799/v0.1.0-rc.1/SHA256SUMS: nothing was installed`, exited 1, and the installed
 `weft-agent` kept its time. Last run 4 December 2026.
 
+### 42. Self-hosting in one command
+
+The release of flow 40, its control plane archive packed with the dashboard's build beside `weft-control-plane` and
+`weft`, and `self-host.sh` stamped with its version, served on :4799. The stack of the other flows runs beside it, so
+ports 4700 to 4703 are taken. The database is a new one in the stack's Postgres (`CREATE DATABASE weft_selfhost`),
+which this sandbox can run without systemd. `tools/e2e/systemctl` stands in for systemd, as in flow 41, and the
+first deploy clones through the GitHub stand-in.
+
+```sh
+curl -fsSL http://127.0.0.1:4799/v0.1.0-rc.1/self-host.sh | PATH=$STAND_IN:$PATH WEFT_RELEASES_URL=http://127.0.0.1:4799 \
+  WEFT_ADDRESS=127.0.0.1 WEFT_DATABASE_URL=postgres://weft@127.0.0.1:55432/weft_selfhost bash
+echo WEFT_GIT_BASE=http://127.0.0.1:4701 >> /etc/weft/agent.env && systemctl restart weft-agent   # the stand-in
+export WEFT_API_URL=http://127.0.0.1:4704 WEFT_TOKEN=$(cat /etc/weft/token)
+weft projects create hello --repo acme/site && weft deploy hello
+curl -H 'Host: hello.127-0-0-1.sslip.io' http://127.0.0.1/
+curl -fsSL http://127.0.0.1:4799/v0.1.0-rc.1/self-host.sh | PATH=$STAND_IN:$PATH WEFT_ADDRESS=127.0.0.1 bash   # again
+```
+
+The first run took 11 s. It said `port 4700 is held by weft-control-pl, so the control plane takes 4704 instead`,
+waited for it to answer with its own token, connected this server (`srv_31r6h3022m20722q`), ran the install script
+the control plane made for it, waited for it to call in, and printed the dashboard's address, the apps' names under
+`127-0-0-1.sslip.io`, where the token is, the steps for GitHub sign-in and the warning about plain HTTP.
+`control-plane.env` and `token` were 0600 root, the control plane ran as `weft-control-plane` and the agent and router
+as `weft`, the router on 80 and 443, the dashboard answered 200 at :4704, and `weft servers list` showed the server
+online with agent `0.1.0-rc.1`. The site answered `<h1>site v1</h1>` with its own header 0.54 s after `projects
+create` (it has no build step). Run again with no settings given (16 s), it kept the token and the key (the same
+digests), `WEFT_LISTEN=0.0.0.0:4704`, the database, the releases address, the server and two lines added by hand to
+the settings, restarted the control plane (a new process id), and the deployment was still listed and served. With
+one byte of the control plane's archive changed it said `... does not match its SHA256SUMS (00f93e..., not 82fb1e...):
+nothing was installed`, exited 1, left `weft-control-plane` as it was, and removed its download folder.
+
+The first try found two faults, both fixed before the runs above: a port held by a program named like the control
+plane counted as free, so it chose 4700, where the stack's control plane was; and the wait took the stack's `/healthz`
+for its own. Any holder now counts, and the wait is for an answer to its own token. Postgres from the system's packages
+(the default) is not run here: it needs systemd to start it. Last run 4 December 2026.
+
 ## Not run here, and why
 
 The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against
@@ -1163,8 +1200,8 @@ stand-ins and wait for a run on a real machine:
   Hetzner or Vultr account. Weft's side of the calls runs against a stand-in (flow 19).
 - Importing from Vercel's own API: needs a Vercel token. Weft's side of the calls runs against a stand-in (flow 20).
 - Certificates over ACME: needs an ACME server the sandbox may reach.
-- The install over SSH to the end, with systemd itself: needs a server with systemd (flow 41 runs the install script
-  to the end under a stand-in).
+- The install over SSH to the end, and self-hosting, with systemd itself and Postgres from the system's packages:
+  need a server with systemd (flows 41 and 42 run both scripts to the end under a stand-in, with the stack's Postgres).
 - The Release workflow itself, its arm64 and macOS builds, the SBOM and the attestations: need GitHub's runners and a
   release to make (flow 40 makes the x86-64 Linux one here).
 - A frozen app snapshotted as `nobody`, as it is on a server: this sandbox's root lacks `CAP_SYS_RESOURCE`, which

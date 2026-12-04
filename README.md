@@ -43,6 +43,21 @@ The `weft` command installs from a release on Linux or macOS, x86-64 or arm64, c
 curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/install.sh | sh
 ```
 
+To self-host, run one command on a fresh Ubuntu or Debian server with systemd:
+
+```sh
+curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/self-host.sh | sudo bash
+```
+
+It installs the control plane with Postgres (or uses the database `WEFT_DATABASE_URL` names), makes the operator's
+token (kept in `/etc/weft/token`, root alone) and the key that seals secrets, and runs it under systemd on port 4700,
+or the next free one. It then connects the server to itself and installs its agent and router as on any other
+server, waits for it to come online, and says where the dashboard is and how to set up GitHub sign-in. Apps are named
+under `<address>.sslip.io`, which reaches the server with no DNS to set up, unless `WEFT_DOMAIN` names a domain of
+your own. Settings go after `sudo`: `... | sudo WEFT_DOMAIN=example.com bash`. Running it again keeps the token, the
+key, the data, the ports and any line of your own in `/etc/weft/control-plane.env`. The control plane answers over
+plain HTTP until it is put behind HTTPS and `WEFT_PUBLIC_URL` names that address (decision 0060).
+
 Releases are made by the Release workflow, started by hand. Every file in one has a provenance attestation
 (`gh attestation verify <file> --repo Weftsh/weft` names the commit and the workflow run that built it), and the
 release's SBOM lists every dependency, Rust and JavaScript.

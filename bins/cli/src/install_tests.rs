@@ -8,6 +8,7 @@ use std::process::{Command, Output};
 use weft_testkit::TempDir;
 
 const INSTALLER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../install/cli.sh");
+const SELF_HOST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../install/self-host.sh");
 const RELEASE_WORKFLOW: &str = include_str!("../../../.github/workflows/release.yml");
 const VERSION: &str = "9.9.9";
 
@@ -127,7 +128,63 @@ fn every_build_the_installer_downloads_is_one_the_release_makes() {
     ] {
         assert!(RELEASE_WORKFLOW.contains(target), "the release does not build {target}");
     }
-    for made in ["weft-cli-$VERSION-$target.tar.gz", "SHA256SUMS", "install/cli.sh", "@WEFT_VERSION@"] {
+    for made in [
+        "weft-cli-$VERSION-$target.tar.gz",
+        "weft-control-plane-$VERSION-$target.tar.gz\" \"$bins\" weft-control-plane weft dashboard",
+        "SHA256SUMS",
+        "install/cli.sh",
+        "install/self-host.sh",
+        "@WEFT_VERSION@",
+    ] {
         assert!(RELEASE_WORKFLOW.contains(made), "the release does not make {made}");
     }
+}
+
+/// Where `needle` first appears in the self-host script, failing if it does not.
+fn in_self_host(script: &str, needle: &str) -> usize {
+    script.find(needle).unwrap_or_else(|| panic!("self-host.sh has no {needle:?}"))
+}
+
+#[test]
+fn self_host_is_read_whole_before_any_of_it_runs() {
+    let script = std::fs::read_to_string(SELF_HOST).unwrap();
+    let checked = Command::new("bash").arg("-n").arg(SELF_HOST).output().unwrap();
+    assert!(checked.status.success(), "{}", said(&checked));
+    assert!(
+        script.ends_with("\nself_host </dev/null\n"),
+        "piped into bash, nothing it runs reads the rest of it"
+    );
+    assert!(script.contains("set -euo pipefail\n"));
+}
+
+#[test]
+fn self_host_checks_the_release_before_installing_any_of_it() {
+    let script = std::fs::read_to_string(SELF_HOST).unwrap();
+    let release = &script[in_self_host(&script, "install_release() {")..];
+    let checked = in_self_host(release, "check_download \"$tmp\" \"$file\"");
+    assert!(checked < in_self_host(release, "tar -xzf"), "checked before it is unpacked");
+    assert!(checked < in_self_host(release, "install -m 0755"), "checked before it is installed");
+    assert!(script.contains("[ \"$actual\" = \"$expected\" ] || fail"), "a mismatch is refused");
+    assert!(script.contains("[ -n \"$expected\" ] || fail"), "so is a file the sums do not list");
+}
+
+#[test]
+fn self_host_keeps_its_secrets_off_command_lines_and_out_of_other_hands() {
+    let script = std::fs::read_to_string(SELF_HOST).unwrap();
+    let settings = &script[in_self_host(&script, "write_settings() {")..];
+    assert!(
+        in_self_host(settings, "umask 077") < in_self_host(settings, "echo \"WEFT_TOKEN=$token\""),
+        "readable by root alone from the moment it is written"
+    );
+    for line in script.lines().filter(|l| l.contains("$token") || l.contains("$password")) {
+        let line = line.trim();
+        let kept = line.starts_with("echo \"WEFT_TOKEN=")
+            || line.starts_with("printf '%s\\n' \"$token\" > /etc/weft/token")
+            || line.starts_with("WEFT_API_URL=\"$api\" WEFT_TOKEN=\"$token\" weft ")
+            || line.starts_with("ALTER ROLE weft LOGIN PASSWORD")
+            || line.starts_with("echo \"postgres://weft:$password@")
+            || line.starts_with("token=\"${token:-");
+        assert!(kept, "a secret where `ps` or a log could see it: {line}");
+    }
+    assert!(script.contains("od -An -N32 -tx1 /dev/urandom"), "secrets from the kernel's randomness");
 }

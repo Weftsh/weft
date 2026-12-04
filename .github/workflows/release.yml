@@ -3,7 +3,7 @@
 # router every server downloads, decision 0016, and the control plane with the CLI and the dashboard, for
 # self-hosting) and the CLI for macOS; packs each the same way every time; writes SHA256SUMS and an SBOM; attests
 # every file's provenance with this workflow's own identity (`gh attestation verify <file> --repo Weftsh/weft`);
-# and publishes them with the CLI's install script as the release v<version>.
+# and publishes them with the two install scripts (the CLI's, and self-hosting's) as the release v<version>.
 name: Release
 
 on:
@@ -152,8 +152,9 @@ jobs:
           for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin; do
             pack "weft-cli-$VERSION-$target.tar.gz" "built/bin-$target" weft
           done
-          # The install script says which release it came with.
+          # The install scripts say which release they came with.
           sed "s/@WEFT_VERSION@/$VERSION/" install/cli.sh > dist/install.sh
+          sed "s/@WEFT_VERSION@/$VERSION/" install/self-host.sh > dist/self-host.sh
       - name: SHA256SUMS, which the install scripts check every download against
         working-directory: dist
         run: sha256sum -- * > SHA256SUMS && cat SHA256SUMS
