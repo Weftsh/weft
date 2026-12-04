@@ -84,6 +84,11 @@ pub struct Report {
     /// The commit it built, once it had the code: a deploy of a branch learns which commit that was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    /// What skipped it, when the project's own rules did (decision 0068). `succeeded` is false beside it, and
+    /// `detail` says the same, so a control plane from before skipped deploys fails it rather than put a build
+    /// that was never made live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +111,11 @@ pub enum Work {
         /// Whether this is the production branch's build, which starts as many replicas as production runs.
         #[serde(default)]
         production: bool,
+        /// Started by a push, so the project's own rules (vercel.json's `git.deploymentEnabled` and
+        /// `ignoreCommand`) may skip it (decision 0068). A deploy someone asked for, and a rebuild, build whatever
+        /// they say.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pushed: bool,
         /// What a private repository is read with: a token GitHub gave for this repository alone, for an hour,
         /// through the team's installation of Weft's GitHub App (decision 0045). Absent, it is cloned as anyone
         /// would. `Debug` never shows it.
@@ -125,7 +135,7 @@ pub struct AssignedJob {
 impl AssignedJob {
     pub fn of(job: &Job, lease_seconds: u64, env: BTreeMap<String, String>) -> Self {
         let work = match &job.kind {
-            JobKind::Build { project, revision, repo, branch, environment, commit, root, again: _ } => {
+            JobKind::Build { project, revision, repo, branch, environment, commit, root, pushed, again } => {
                 Work::Build {
                     project: project.to_string(),
                     revision: revision.to_string(),
@@ -135,6 +145,7 @@ impl AssignedJob {
                     env,
                     root: root.as_ref().map(ToString::to_string),
                     production: *environment == weft_domain::EnvTarget::Production,
+                    pushed: *pushed && again.is_none(),
                     token: None,
                 }
             }
@@ -278,6 +289,7 @@ mod tests {
             environment: weft_domain::EnvTarget::Production,
             commit: None,
             root: None,
+            pushed: false,
             again: None,
         };
         Job {

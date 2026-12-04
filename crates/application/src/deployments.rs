@@ -4,8 +4,8 @@
 //! `specs/tla/AliasSwap.tla` models.
 
 use weft_domain::{
-    AliasError, Project, ProjectId, RefError, Revision, RevisionId, RevisionStatus, StatusChangeRefused,
-    check_branch, check_commit,
+    AliasError, BuildEnd, Project, ProjectId, RefError, Revision, RevisionId, RevisionStatus,
+    StatusChangeRefused, check_branch, check_commit,
 };
 use weft_ports::{Clock, DeploymentStore, DeploymentStoreError, Ids, Standing};
 
@@ -86,7 +86,8 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         Ok(revision)
     }
 
-    /// Records how a build ended. A ready build of the production branch goes live at once.
+    /// Records how a build ended. A ready build of the production branch goes live at once; a skipped one never
+    /// does (decision 0068).
     ///
     /// Recording the same outcome again changes nothing and moves nothing, so a retried report is safe and
     /// can never put an older build back over a newer one. Only the first transition promotes.
@@ -94,17 +95,17 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         &self,
         project: &ProjectId,
         revision: &RevisionId,
-        outcome: Result<(), String>,
+        end: BuildEnd,
         warnings: Vec<String>,
         built: Option<String>,
     ) -> Result<Revision, DeployError> {
         let mut found = self.find(project, revision).await?;
-        let to = if outcome.is_ok() { RevisionStatus::Ready } else { RevisionStatus::Failed };
+        let to = end.status();
         if found.status == to {
             return Ok(found);
         }
         found.status = found.status.finish(to)?;
-        found.failure = outcome.err();
+        found.failure = end.reason().map(str::to_owned);
         found.warnings = warnings;
         // The commit a deploy of a branch was built from, which the server says once it has the code; never one
         // git could take for an option, and never in place of the commit the deploy named.

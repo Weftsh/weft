@@ -1,13 +1,13 @@
 //! Builds on customers' servers: a deploy becomes a revision and a build job; agents claim, renew and report
-//! on jobs under leases (`specs/tla/JobLease.tla`); a report moves the revision to ready or failed. A server
+//! on jobs under leases (`specs/tla/JobLease.tla`); a report moves the revision to ready, failed or skipped. A server
 //! is handed only builds of apps placed on it (`placing`, `specs/tla/Placement.tla`), since an app runs where
 //! it is built.
 
 use std::time::Duration;
 
 use weft_domain::{
-    EnvTarget, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project, ProjectId, Revision,
-    RevisionId, RevisionStatus, ServerId, TeamId,
+    BuildEnd, EnvTarget, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project, ProjectId,
+    Revision, RevisionId, RevisionStatus, ServerId, TeamId,
 };
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, ServerStore, ServerStoreError};
 
@@ -66,12 +66,24 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
         Deployments { store: self.deployments, ids: self.ids, clock: self.clock }
     }
 
-    /// A deploy: a building revision, and the job that builds it on a server.
+    /// A deploy someone asked for: a building revision, and the job that builds it on a server, whatever the
+    /// project's own rules say of pushes (decision 0068).
     pub async fn deploy(
         &self,
         project: &Project,
         branch: &str,
         commit: Option<String>,
+    ) -> Result<(Revision, Job), BuildError> {
+        self.start(project, branch, commit, false).await
+    }
+
+    /// A deploy, `pushed` when a push started it, which the project's own rules may skip.
+    async fn start(
+        &self,
+        project: &Project,
+        branch: &str,
+        commit: Option<String>,
+        pushed: bool,
     ) -> Result<(Revision, Job), BuildError> {
         let revision = self.deployments().start(project, branch, commit.clone()).await?;
         let id =
@@ -84,6 +96,7 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
             environment: revision.environment,
             commit,
             root: project.root.clone(),
+            pushed,
             again: None,
         };
         let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
@@ -110,7 +123,8 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
     }
 
     /// A deploy of a pushed commit, unless the branch's newest deployment is that commit already and did not
-    /// fail: GitHub may deliver one push more than once, and a redelivery must not build it twice.
+    /// fail: GitHub may deliver one push more than once, and a redelivery must not build it twice, nor deploy one
+    /// the project's rules skipped.
     pub async fn deploy_push(
         &self,
         project: &Project,
@@ -122,7 +136,7 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
         if newest.is_some_and(|r| r.commit.as_deref() == Some(commit) && r.status != RevisionStatus::Failed) {
             return Ok(None);
         }
-        Ok(Some(self.deploy(project, branch, Some(commit.to_owned())).await?))
+        Ok(Some(self.start(project, branch, Some(commit.to_owned()), true).await?))
     }
 
     /// The next job for `server`, if there is one: the oldest build of an app placed on it, placing waiting
@@ -163,26 +177,35 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
 
     /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted
     /// is applied again (idempotently); a report from an agent that lost the lease is refused.
+    /// A skipped build's job succeeded: it did what it was asked (decision 0068).
     pub async fn report(
         &self,
         id: &JobId,
         server: &ServerId,
-        outcome: Result<(), String>,
+        end: BuildEnd,
         warnings: Vec<String>,
         built: Option<String>,
     ) -> Result<Revision, BuildError> {
-        let job = match self.jobs.finish(id, server, self.clock.now(), outcome.clone()).await {
+        let outcome = match &end {
+            BuildEnd::Failed(reason) => Err(reason.clone()),
+            BuildEnd::Ready | BuildEnd::Skipped(_) => Ok(()),
+        };
+        let job = match self.jobs.finish(id, server, self.clock.now(), outcome).await {
             Ok(job) => job,
             Err(JobQueueError::Lease(LeaseError::Finished)) => {
                 let job = self.jobs.get(id).await?.ok_or_else(|| JobQueueError::UnknownJob(id.clone()))?;
-                if outcome.is_ok() != (job.lease.state == JobState::Succeeded) {
+                if end.succeeded() != (job.lease.state == JobState::Succeeded) {
                     return Err(JobQueueError::Lease(LeaseError::Finished).into());
                 }
                 job
             }
             Err(error) => return Err(error.into()),
         };
-        self.apply(&job, warnings, built).await
+        let skipped = match end {
+            BuildEnd::Skipped(reason) => Some(reason),
+            BuildEnd::Ready | BuildEnd::Failed(_) => None,
+        };
+        self.apply(&job, skipped, warnings, built).await
     }
 
     /// Fails the builds whose last attempt ran out of lease, and returns their revisions.
@@ -192,14 +215,17 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
         for job in
             self.jobs.expire(self.clock.now()).await?.into_iter().filter(|j| j.kind.only_for().is_none())
         {
-            failed.push(self.apply(&job, Vec::new(), None).await?.id);
+            failed.push(self.apply(&job, None, Vec::new(), None).await?.id);
         }
         Ok(failed)
     }
 
+    /// Ends a job's revision as its job ended: ready, or `skipped` when its server said the project's rules
+    /// skipped it, if it succeeded; failed if not.
     async fn apply(
         &self,
         job: &Job,
+        skipped: Option<String>,
         warnings: Vec<String>,
         built: Option<String>,
     ) -> Result<Revision, BuildError> {
@@ -208,13 +234,13 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
             // Built again on a server that lacked it: the deployment is as it was.
             return Ok(self.deployments().find(project, revision).await?);
         }
-        let outcome = match &job.lease.state {
-            JobState::Succeeded => Ok(()),
-            JobState::Failed { reason } => Err(reason.clone()),
-            other => Err(format!("the build ended in an unexpected state: {other:?}")),
+        let end = match &job.lease.state {
+            JobState::Succeeded => skipped.map_or(BuildEnd::Ready, BuildEnd::Skipped),
+            JobState::Failed { reason } => BuildEnd::Failed(reason.clone()),
+            other => BuildEnd::Failed(format!("the build ended in an unexpected state: {other:?}")),
         };
         let deployments = self.deployments();
-        Ok(deployments.finish(project, revision, outcome, warnings, built).await?)
+        Ok(deployments.finish(project, revision, end, warnings, built).await?)
     }
 }
 

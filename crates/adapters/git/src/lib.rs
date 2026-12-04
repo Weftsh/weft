@@ -27,6 +27,10 @@ impl GitSource {
     }
 }
 
+/// The commits a build's checkout holds, as Vercel's does: enough for an `ignoreCommand` that compares `HEAD^`
+/// with `HEAD` (decision 0068), not a repository's whole history.
+const DEPTH: &str = "10";
+
 impl Source for GitSource {
     fn fetch(
         &self,
@@ -46,7 +50,7 @@ impl Source for GitSource {
                 "clone",
                 "--quiet",
                 "--depth",
-                "1",
+                DEPTH,
                 "--single-branch",
                 "--branch",
                 branch,
@@ -57,7 +61,7 @@ impl Source for GitSource {
             Some(sha) => {
                 std::fs::create_dir_all(into).map_err(|e| SourceError::Failed(e.to_string()))?;
                 git(&["-C", &into_text, "init", "--quiet"])?;
-                git(&["-C", &into_text, "fetch", "--quiet", "--depth", "1", "--", &url, sha])?;
+                git(&["-C", &into_text, "fetch", "--quiet", "--depth", DEPTH, "--", &url, sha])?;
                 git(&["-C", &into_text, "checkout", "--quiet", "FETCH_HEAD"])
             }
         }
@@ -173,6 +177,30 @@ mod tests {
         let into = dir.path().join("checkout");
         assert_eq!(source(&dir).fetch(&shop(), "main", Some(&sha), None, &into).unwrap(), sha);
         assert!(into.join("vercel.json").is_file());
+    }
+
+    #[test]
+    fn holds_the_commits_before_it_so_an_ignore_command_can_compare_them() {
+        let dir = TempDir::new("git-depth");
+        let first = upstream(dir.path());
+        let git = |args: &[&str]| {
+            let out = Command::new("git").args(args).current_dir(dir.path().join("work")).output().unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        };
+        std::fs::write(dir.path().join("work/index.html"), "<h1>second</h1>").unwrap();
+        git(&["add", "."]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "second"]);
+        let second = git(&["rev-parse", "HEAD"]);
+        git(&["push", "--quiet", "../acme/shop.git", "main"]);
+        // Over file://, as from a host: a plain path would ignore the depth.
+        for (name, commit) in [("by-branch", None), ("by-commit", Some(second.as_str()))] {
+            let into = dir.path().join(name);
+            assert_eq!(source(&dir).fetch(&shop(), "main", commit, None, &into).unwrap(), second);
+            let parent =
+                Command::new("git").args(["rev-parse", "HEAD^"]).current_dir(&into).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&parent.stdout).trim(), first, "{name}");
+        }
     }
 
     #[test]

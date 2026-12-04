@@ -45,14 +45,13 @@ Feature: Builds on your servers
   Scenario: What a deploy asks for and Weft does not do is listed on the deployment
     Given the repository acme/shop has this vercel.json:
       """
-      { "buildCommand": "true", "regions": ["iad1"], "ignoreCommand": "git diff --quiet HEAD^ HEAD" }
+      { "buildCommand": "true", "regions": ["iad1"] }
       """
     And a server is connected
     When I run `weft deploy shop`
     And the server takes its next job
     Then the server built it and reported back
     And `weft deployments list shop` says "vercel.json: regions: ignored: autoscaling decides placement"
-    And `weft deployments list shop` says "vercel.json: ignoreCommand: read, but not run yet: every deploy builds"
 
   Scenario: A server waiting for work starts a deploy the moment it is asked for
     Given the repository acme/shop builds with "mkdir -p dist && echo hello > dist/index.html" into "dist"

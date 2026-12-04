@@ -192,6 +192,7 @@ impl World {
                 environment: weft_domain::EnvTarget::Production,
                 commit: None,
                 root: None,
+                pushed: false,
                 again: None,
             },
             lease: Lease::new(3, 10),

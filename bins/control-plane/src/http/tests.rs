@@ -201,7 +201,11 @@ pub(super) async fn project_with_builds(builds: &[(&str, bool)]) -> (Router, Vec
             authed(&app, Method::POST, "/v1/projects/shop/deployments", Some(json!({"branch": branch})))
                 .await;
         let id = weft_domain::RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
-        let outcome = if *ok { Ok(()) } else { Err("`npm run build` exited with 1".to_owned()) };
+        let outcome = if *ok {
+            weft_domain::BuildEnd::Ready
+        } else {
+            weft_domain::BuildEnd::Failed("`npm run build` exited with 1".to_owned())
+        };
         state.deployments().finish(&project.id, &id, outcome, Vec::new(), None).await.unwrap();
         ids.push(id.to_string());
     }
@@ -232,6 +236,24 @@ async fn hands_a_deploy_to_an_agent_and_puts_it_live_on_its_report() {
     assert_eq!(status, StatusCode::OK);
     let (_, list) = authed(&app, Method::GET, "/v1/projects/shop/deployments", None).await;
     assert_eq!((list[0]["status"].as_str(), list[0]["production"].as_bool()), (Some("ready"), Some(true)));
+}
+
+/// An agent says a skip with `succeeded` false beside it, for control planes before skipping (decision 0068).
+#[tokio::test]
+async fn keeps_a_build_its_agent_says_was_skipped_skipped_and_never_live() {
+    let (app, _) = project_with_builds(&[]).await;
+    authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    let (_, claimed) = agent(&app, "/v1/agent/claim", json!({"server": "srv_1"})).await;
+    assert_eq!(claimed["job"]["work"].get("pushed"), None, "a deploy someone asked for was not pushed");
+    let id = claimed["job"]["id"].as_str().unwrap();
+    let why = "`true` exited 0: vercel.json's ignoreCommand skips this deploy";
+    let report = json!({"server": "srv_1", "succeeded": false, "detail": why, "skipped": why});
+    let (status, _) = agent(&app, &format!("/v1/agent/jobs/{id}/report"), report).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, list) = authed(&app, Method::GET, "/v1/projects/shop/deployments", None).await;
+    let said = (list[0]["status"].as_str(), list[0]["skipped"].as_str(), list[0].get("error"));
+    assert_eq!(said, (Some("skipped"), Some(why), None));
+    assert_eq!(list[0]["production"].as_bool(), Some(false));
 }
 
 #[tokio::test]

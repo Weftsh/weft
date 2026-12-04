@@ -26,6 +26,7 @@ fn build(project: &str, branch: &str) -> Job {
             environment: weft_domain::EnvTarget::for_branch(branch, "main"),
             commit: None,
             root: None,
+            pushed: false,
             again: None,
         },
         lease: Lease::new(3, 10),

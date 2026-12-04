@@ -85,7 +85,7 @@ async fn plane(live: bool) -> Plane {
         let project = state.projects().get(&TeamId::first(), "shop").await.unwrap();
         let id = weft_domain::RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
         let deployments = state.deployments();
-        deployments.finish(&project.id, &id, Ok(()), Vec::new(), None).await.unwrap();
+        deployments.finish(&project.id, &id, weft_domain::BuildEnd::Ready, Vec::new(), None).await.unwrap();
     }
     Plane { state, app, clock, probe: Arc::default(), analytics }
 }

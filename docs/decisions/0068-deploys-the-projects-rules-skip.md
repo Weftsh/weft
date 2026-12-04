@@ -27,7 +27,8 @@ command see?
   dashboard, the API and the pull request's comment, with what skipped it ("vercel.json's git.deploymentEnabled turns
   off deploys of `docs`", or "`git diff --quiet HEAD^ HEAD ./` exited 0: vercel.json's ignoreCommand skips this
   deploy"). It never goes live, and production, and the branch's preview, serve what they served before. Its job
-  succeeded: it did what it was asked. GitHub delivering the same push again does not deploy it again.
+  succeeded: it did what it was asked. GitHub delivering the same push again deploys nothing while it is the branch's
+  newest deploy, as for one that built (decision 0007).
 
 ## Consequences
 

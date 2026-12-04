@@ -57,6 +57,8 @@ fn build_full(
         timeout: Duration::from_secs(60),
         env,
         log: Some(Path::new(LOG)),
+        pushed: false,
+        production: true,
     };
     run_build(
         &request,
@@ -191,6 +193,7 @@ fn builds_nothing_for_a_repository_with_nothing_to_detect() {
             result: Ok(()),
             spec: Some(DeploySpec::empty(ConfigKind::Detected)),
             commit: Some(format!("{:040x}", 1)),
+            skipped: None,
         }
     );
     assert!(runner.ran().is_empty());
@@ -259,6 +262,8 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
         timeout: Duration::from_secs(60),
         env: &env,
         log: None,
+        pushed: false,
+        production: true,
     };
     let runner = ScriptedRunner::default();
     let tools = BuildTools {
@@ -281,3 +286,6 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
     let warned: Vec<&str> = spec.warnings.iter().map(|w| w.key.as_str()).collect();
     assert_eq!(warned, ["redirects", "functions.lib/*.go"]);
 }
+
+#[path = "server_build_skip_tests.rs"]
+mod skip;

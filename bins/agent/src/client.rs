@@ -88,13 +88,16 @@ impl Client {
         outcome: &Result<(), String>,
         warnings: Vec<String>,
         commit: Option<String>,
+        skipped: Option<String>,
     ) -> Result<(), ApiError> {
+        // A skipped build is not a succeeded one to a control plane that does not know skipping (decision 0068).
         let report = Report {
             server: self.server.clone(),
-            succeeded: outcome.is_ok(),
-            detail: outcome.clone().err(),
+            succeeded: outcome.is_ok() && skipped.is_none(),
+            detail: outcome.clone().err().or_else(|| skipped.clone()),
             warnings,
             commit,
+            skipped,
         };
         let _: serde_json::Value = self.post(&format!("/v1/agent/jobs/{job}/report"), &report)?;
         Ok(())

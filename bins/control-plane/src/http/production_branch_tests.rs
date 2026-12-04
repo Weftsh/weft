@@ -21,7 +21,11 @@ async fn built(app: &Router, state: &State, branch: &str) -> String {
     assert_eq!(status, StatusCode::ACCEPTED, "{started}");
     let project = state.projects().get(&TeamId::first(), "shop").await.unwrap();
     let id = RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
-    state.deployments().finish(&project.id, &id, Ok(()), Vec::new(), None).await.unwrap();
+    state
+        .deployments()
+        .finish(&project.id, &id, weft_domain::BuildEnd::Ready, Vec::new(), None)
+        .await
+        .unwrap();
     id.to_string()
 }
 
@@ -52,7 +56,11 @@ async fn a_new_production_branch_applies_from_the_next_deploy() {
     assert_eq!((status, &shop["production_branch"]), (StatusCode::OK, &json!("release")), "{shop}");
     let project = state.projects().get(&TeamId::first(), "shop").await.unwrap();
     let before = RevisionId::parse(before["id"].as_str().unwrap()).unwrap();
-    state.deployments().finish(&project.id, &before, Ok(()), Vec::new(), None).await.unwrap();
+    state
+        .deployments()
+        .finish(&project.id, &before, weft_domain::BuildEnd::Ready, Vec::new(), None)
+        .await
+        .unwrap();
     assert_eq!(production(&app).await, json!(main), "made as a preview, it stays one");
     assert_eq!(plan(&app, None).await, (json!("release"), json!("production")));
     let release = built(&app, &state, "release").await;

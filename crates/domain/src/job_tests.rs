@@ -138,6 +138,7 @@ fn keys_a_rebuild_by_its_server_and_data_folder_apart_from_the_deploys_build() {
         environment: crate::EnvTarget::Production,
         commit: Some("a".repeat(40)),
         root: None,
+        pushed: false,
         again,
     };
     let again = |folder: &str| Some(Rebuild { server: server("s2"), folder: folder.to_owned(), round: 7 });
@@ -157,6 +158,7 @@ fn asks_for_a_rebuild_that_gave_up_again_in_the_next_round_but_never_two_at_once
         environment: crate::EnvTarget::Production,
         commit: Some("a".repeat(40)),
         root: None,
+        pushed: false,
         again: Some(Rebuild { server: server("s2"), folder: "f1".to_owned(), round }),
     };
     assert_ne!(build(1).idempotency_key(), build(2).idempotency_key(), "a new round is work of its own");

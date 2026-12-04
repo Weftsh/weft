@@ -32,6 +32,40 @@ pub struct StatusChangeRefused {
     pub to: RevisionStatus,
 }
 
+/// How a build ended, as its server reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BuildEnd {
+    Ready,
+    /// Turned away by the project's own rules (decision 0068), with what turned it away.
+    Skipped(String),
+    /// With why, in the words a person needs to fix it.
+    Failed(String),
+}
+
+impl BuildEnd {
+    /// The status its revision ends in.
+    pub fn status(&self) -> RevisionStatus {
+        match self {
+            Self::Ready => RevisionStatus::Ready,
+            Self::Skipped(_) => RevisionStatus::Skipped,
+            Self::Failed(_) => RevisionStatus::Failed,
+        }
+    }
+
+    /// Whether its job did what it was asked: a skipped build did, since its rules said not to build it.
+    pub fn succeeded(&self) -> bool {
+        !matches!(self, Self::Failed(_))
+    }
+
+    /// What a failed or skipped build says.
+    pub fn reason(&self) -> Option<&str> {
+        match self {
+            Self::Ready => None,
+            Self::Skipped(reason) | Self::Failed(reason) => Some(reason),
+        }
+    }
+}
+
 impl RevisionStatus {
     /// A build finishes once: `Building` becomes `Ready`, `Failed` or `Skipped`, and nothing changes after that.
     pub fn finish(self, to: Self) -> Result<Self, StatusChangeRefused> {
@@ -56,5 +90,19 @@ mod tests {
         assert!(RevisionStatus::Skipped.finish(RevisionStatus::Ready).is_err());
         assert!(RevisionStatus::Ready.finish(RevisionStatus::Skipped).is_err());
         assert!(RevisionStatus::Building.finish(RevisionStatus::Building).is_err());
+    }
+
+    #[test]
+    fn a_skipped_build_did_what_it_was_asked_and_says_why() {
+        let skipped = BuildEnd::Skipped("ignoreCommand exited 0".to_owned());
+        assert_eq!((skipped.status(), skipped.succeeded()), (RevisionStatus::Skipped, true));
+        assert_eq!(skipped.reason(), Some("ignoreCommand exited 0"));
+        let failed = BuildEnd::Failed("exit 1".to_owned());
+        assert_eq!(
+            (failed.status(), failed.succeeded(), failed.reason()),
+            (RevisionStatus::Failed, false, Some("exit 1"))
+        );
+        assert_eq!((BuildEnd::Ready.status(), BuildEnd::Ready.succeeded()), (RevisionStatus::Ready, true));
+        assert_eq!(BuildEnd::Ready.reason(), None);
     }
 }

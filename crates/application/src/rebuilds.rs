@@ -54,6 +54,7 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
             environment,
             commit: Some(commit),
             root: project.root.clone(),
+            pushed: false,
             again: Some(Rebuild {
                 server: server.clone(),
                 folder: folder.to_owned(),

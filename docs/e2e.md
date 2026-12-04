@@ -85,6 +85,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 48 | A project's production branch: `ledger` made on `acme/counter` with `--production-branch trunk`, trunk live with its production variables and main a preview behind sign-in; the branch moved to main, production moving only on main's next deploy and the main build made as a preview staying one; a previews-only agent token held to the new branch; the same through MCP; `weft dev` naming production's URL on the project's own branch; migration 0034 on the stack's Postgres; a new project given its repository's default branch through Weft's GitHub App, and `main` at once when GitHub is down; the dashboard's Settings tab changing it, and its deploy form offering it, to a production that went live | 2026-12-04 | Pass (decision 0065) |
 | 49 | Personal tokens run out: migration 0035 on the stack's Postgres, its backfill replayed on old-style rows (one 200 days old given 30 days, one 10 days old 80); `weft login` saying its token works for 90 days, listed so by the CLI and the dashboard; the token refused with exit 4 once its moment passed, listed as stopped, and `weft login` again making one that works | 2026-12-04 | Pass (decision 0066) |
 | 50 | Function time limits: a build output whose functions are held to vercel.json's `maxDuration` or their own `.vc-config.json`'s, through srv_a's router: one that never answers given 504 at 1 s, one in time at 2 s of its 3, one streaming cut off at 1 s, one past its limit that ends later leaving the host answering; the project's logs naming each; a pattern that names no function warned about on the deploy | 2026-12-04 | Pass (decision 0067) |
+| 51 | Deploys the project's own rules skip: `acme/skipper`, whose vercel.json turns off `docs/*` and whose ignoreCommand is `git diff --quiet HEAD^ HEAD -- src`, pushed through signed webhooks: its first commit built (no `HEAD^`), a README-only commit skipped with production left on v1, a change to `src` built and went live, a push of `docs/intro` skipped by `git.deploymentEnabled` and deploying nothing when delivered again, and `docs/intro` deployed by hand built; the CLI and the dashboard (desktop and phone) saying what skipped each | 2026-12-04 | Pass (decision 0068) |
 
 ### 1. A static site
 
@@ -1506,3 +1507,31 @@ limits beside the host read `{"api/slow":3,"api/stuck":1}` on the first build. T
 `/api/streams` "first chunk" then cut off at 1.0 s (curl exit 18); `/api/late` 504 at 1.0 s, and `/after`, asked once it had
 ended, still answered. `weft logs slowfn` said "function api/stuck ran past its 1s time limit (maxDuration)", and the same
 of `api/streams` and `api/late`. Last run 4 December 2026.
+
+### 51. Deploys the project's own rules skip
+
+The stack's control plane and agent on the new build (migrations 0036 and 0037 applied). `acme/skipper`, a repository
+made for the run: its build copies `src/page.html` to `public/`, and its vercel.json turns off `docs/*` with
+`git.deploymentEnabled` and has the ignoreCommand `echo "ignoreCommand on $VERCEL_GIT_COMMIT_REF at
+$VERCEL_GIT_COMMIT_SHA ($VERCEL_ENV), as $(id -un)"; git diff --quiet HEAD^ HEAD -- src`. Each push is delivered as
+GitHub sends it, signed with the stack's webhook secret by a few lines of Python that read it from
+`$WEFT_E2E/webhook-secret`.
+
+```sh
+$W projects create skipper --repo acme/skipper
+# push v1; commit README.md alone, push; commit src/page.html (v2), push; push branch docs/intro and deliver it twice
+$W deployments list skipper; $W logs skipper; r skipper.weft.localhost /
+$W deploy skipper --branch docs/intro
+```
+
+The first push built: its log shows the command, then "ignoreCommand on main at 4b3bfbd… (production), as nobody" and
+"fatal: bad revision 'HEAD^'" (a first commit has no parent, so it builds, as on Vercel). The README-only push went
+"skipped", with "skipped: `echo …; git diff --quiet HEAD^ HEAD -- src` exited 0: vercel.json's ignoreCommand skips this
+deploy" under it; `skipper.weft.localhost` still answered "skipper v1", and the server kept the skipped deploy's build log
+but not its checkout. The v2 push built and went live ("skipper v2"). `docs/intro` went "skipped" with "vercel.json's
+git.deploymentEnabled turns off deploys of `docs/intro`", and delivered again answered `{"deployments":[]}`. The
+README-only push delivered again after v2 did deploy (main's newest deploy was v2 by then, decision 0007), and its own
+ignoreCommand skipped it, production staying on v2. `weft deploy skipper --branch docs/intro` ran no ignoreCommand and
+was ready. The dashboard's deployments list shows each skipped one in grey with what skipped it and nothing to
+promote, at 1280 and 390 px, with no sideways scroll. The checkout in the build container is the build user's
+(`nobody`), so git trusted it even without the `safe.directory` it is given. Last run 4 December 2026.

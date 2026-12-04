@@ -190,8 +190,8 @@ impl Agent {
         if lost.load(Ordering::SeqCst) {
             return Ok(Turn::Worked(Done { job: job.id, outcome, reported: false }));
         }
-        let fresh = outcome.is_ok() && worked.fresh;
-        match self.client.report(&job.id, &outcome, worked.warnings, worked.built.clone()) {
+        let fresh = outcome.is_ok() && worked.fresh && worked.skipped.is_none();
+        match self.client.report(&job.id, &outcome, worked.warnings, worked.built.clone(), worked.skipped) {
             Ok(()) => {
                 // A build made here is kept in the team's bucket, once it is live, for any server that lacks it.
                 if fresh {

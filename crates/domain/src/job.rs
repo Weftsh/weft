@@ -26,6 +26,9 @@ pub enum JobKind {
         environment: EnvTarget,
         commit: Option<String>,
         root: Option<RootDirectory>,
+        /// Started by a push, so the project's own rules may skip it (decision 0068); a deploy someone asked for
+        /// builds whatever they say.
+        pushed: bool,
         /// Set when a revision is built again on one server that lacks its build; none for a deploy.
         again: Option<Rebuild>,
     },

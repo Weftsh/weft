@@ -1,6 +1,7 @@
 //! What an agent does with a build job, on the customer's server: fetch the code, read its deploy
 //! configuration (whatever host it was written for), run its install and build commands, then its release
-//! command (a Procfile's `release:`, such as migrations): a revision takes traffic only if that succeeds.
+//! command (a Procfile's `release:`, such as migrations): a revision takes traffic only if that succeeds. A
+//! deploy a push started is skipped first if the project's own rules say so (decision 0068).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,7 +11,7 @@ use weft_domain::{ConfigKind, DeploySpec, RepoRef, RepoToken, RootDirectory};
 use weft_ports::{CommandRunner, CommandSpec, ConfigSource, FrameworkDetector, RepoFiles, Source};
 
 use crate::deploy_config::resolve_deploy;
-use crate::not_run_yet::note_what_is_not_run_yet;
+use crate::skip::skipped_by;
 
 /// The lines of a failing command's output kept in the report.
 const REPORTED_LINES: usize = 20;
@@ -33,6 +34,10 @@ pub struct BuildRequest<'a> {
     pub env: &'a BTreeMap<String, String>,
     /// The file each command's output is added to as it is printed: the build's log (decision 0053).
     pub log: Option<&'a Path>,
+    /// Started by a push, so the project's own rules may skip it (decision 0068).
+    pub pushed: bool,
+    /// Production's build, or a preview's: what `VERCEL_ENV` says to an `ignoreCommand`.
+    pub production: bool,
 }
 
 /// How a build went: the outcome to report, the configuration it followed (with its warnings), and the commit
@@ -42,6 +47,18 @@ pub struct BuildOutcome {
     pub result: Result<(), String>,
     pub spec: Option<DeploySpec>,
     pub commit: Option<String>,
+    /// What skipped it, when the project's own rules did: nothing was built, and `result` is `Ok`.
+    pub skipped: Option<String>,
+}
+
+impl BuildOutcome {
+    fn failed(reason: String, spec: Option<DeploySpec>) -> Self {
+        Self { result: Err(reason), spec, commit: None, skipped: None }
+    }
+
+    fn built(spec: DeploySpec) -> Self {
+        Self { result: Ok(()), spec: Some(spec), commit: None, skipped: None }
+    }
 }
 
 /// The ports a build needs. `open` reads the checkout once the code is there.
@@ -61,15 +78,14 @@ impl std::fmt::Debug for BuildTools<'_> {
 
 pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOutcome {
     match tools.source.fetch(request.repo, request.branch, request.commit, request.token, request.workdir) {
-        Ok(commit) => BuildOutcome { commit: Some(commit), ..build_fetched(request, tools) },
-        Err(error) => BuildOutcome { result: Err(error.to_string()), spec: None, commit: None },
+        Ok(commit) => BuildOutcome { commit: Some(commit.clone()), ..build_fetched(request, tools, &commit) },
+        Err(error) => BuildOutcome::failed(error.to_string(), None),
     }
 }
 
-/// The build, once its code is in the work directory.
-fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOutcome {
-    let failed =
-        |reason: String, spec: Option<DeploySpec>| BuildOutcome { result: Err(reason), spec, commit: None };
+/// The build, once `commit` is in the work directory.
+fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: &str) -> BuildOutcome {
+    let failed = BuildOutcome::failed;
     let dir = request
         .root
         .map_or_else(|| request.workdir.to_path_buf(), |root| request.workdir.join(root.as_str()));
@@ -91,13 +107,15 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOut
         // No config file and no package.json: the project's directory is served as it is.
         let mut spec = DeploySpec::empty(ConfigKind::Detected);
         spec.build.root_directory = root;
-        return BuildOutcome { result: Ok(()), spec: Some(spec), commit: None };
+        return BuildOutcome::built(spec);
     };
     spec.build.root_directory = root;
-    note_what_is_not_run_yet(&mut spec);
     let mut merged = spec.build.env.clone();
     merged.extend(request.env.iter().map(|(k, v)| (k.clone(), v.clone())));
     let env: Vec<(String, String)> = merged.into_iter().collect();
+    if let Some(reason) = skipped_by(request, tools.runner, &spec, &dir, &env, Some(commit)) {
+        return BuildOutcome { skipped: Some(reason), ..BuildOutcome::built(spec) };
+    }
     let commands: Vec<String> =
         [&spec.build.install_command, &spec.build.build_command, &spec.build.release_command]
             .into_iter()
@@ -132,14 +150,14 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOut
     }
     // Read again: what the build wrote is there now.
     match built_output(tools, &*(tools.open)(&dir), &spec) {
-        Ok(Some(output)) => BuildOutcome { result: Ok(()), spec: Some(output), commit: None },
+        Ok(Some(output)) => BuildOutcome::built(output),
         Ok(None) => {
             if spec.output.is_none() && !spec.functions.is_empty() {
                 let note = "applies to the functions a build leaves in .vercel/output; this app runs as a \
                             process, with no time limit per request";
                 spec.warn(spec.source.file(), "functions", note);
             }
-            BuildOutcome { result: Ok(()), spec: Some(spec), commit: None }
+            BuildOutcome::built(spec)
         }
         Err(error) => failed(error.to_string(), Some(spec)),
     }

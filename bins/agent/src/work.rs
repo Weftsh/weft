@@ -27,6 +27,8 @@ pub(crate) struct Worked {
     pub(crate) built: Option<String>,
     /// Built here rather than taken from the team's bucket: what is kept there once it is live.
     pub(crate) fresh: bool,
+    /// What skipped it, when the project's own rules did (decision 0068): nothing was built or started.
+    pub(crate) skipped: Option<String>,
 }
 
 impl Agent {
@@ -55,7 +57,12 @@ impl Agent {
             }
             None => {
                 worked.fresh = true;
-                self.build_here(job, &workdir, log, worked)?
+                let Some(spec) = self.build_here(job, &workdir, log, worked)? else {
+                    // Skipped: its checkout is not kept, and nothing of it runs.
+                    let _ = std::fs::remove_dir_all(&workdir);
+                    return Ok(());
+                };
+                spec
             }
         };
         let saved = serde_json::to_vec_pretty(&spec).map_err(|e| e.to_string()).and_then(|json| {
@@ -67,15 +74,15 @@ impl Agent {
         self.apps.launch(project, revision, &spec, replicas, *production)
     }
 
-    /// Clones the job's commit into `workdir` and builds it there.
+    /// Clones the job's commit into `workdir` and builds it there; `None` when the project's own rules skip it.
     fn build_here(
         &self,
         job: &AssignedJob,
         workdir: &Path,
         log: &Path,
         worked: &mut Worked,
-    ) -> Result<DeploySpec, String> {
-        let Work::Build { repo, branch, commit, env, root, token, .. } = &job.work;
+    ) -> Result<Option<DeploySpec>, String> {
+        let Work::Build { repo, branch, commit, env, root, token, pushed, production, .. } = &job.work;
         let repo = RepoRef::parse(repo).map_err(|e| e.to_string())?;
         let root = RootDirectory::parse(root.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
         let open = |dir: &Path| -> Box<dyn RepoFiles> { Box::new(FsRepo::new(dir)) };
@@ -96,6 +103,8 @@ impl Agent {
             timeout: self.config.build_timeout,
             env,
             log: Some(log),
+            pushed: *pushed,
+            production: *production,
         };
         let outcome = run_build(&request, &tools);
         worked.built.clone_from(&outcome.commit);
@@ -104,6 +113,10 @@ impl Agent {
             worked.warnings.extend(warnings);
         }
         outcome.result?;
+        if outcome.skipped.is_some() {
+            worked.skipped = outcome.skipped;
+            return Ok(None);
+        }
         let spec = outcome.spec.unwrap_or_else(|| DeploySpec::empty(ConfigKind::Detected));
         if let Some(output) = spec.output.as_ref().filter(|output| !output.functions.is_empty()) {
             let dir = spec
@@ -120,7 +133,7 @@ impl Agent {
                 .and_then(|()| std::fs::write(dir.join(FUNCTION_LIMITS), limits));
             written.map_err(|e| format!("built, but could not write the function host: {e}"))?;
         }
-        Ok(spec)
+        Ok(Some(spec))
     }
 }
 

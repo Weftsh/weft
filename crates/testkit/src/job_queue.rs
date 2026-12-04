@@ -21,6 +21,7 @@ pub fn build_job(id: &str, revision: &str, created: u64) -> Job {
             environment: weft_domain::EnvTarget::Production,
             commit: None,
             root: None,
+            pushed: true,
             again: None,
         },
         lease: Lease::new(2, 10),

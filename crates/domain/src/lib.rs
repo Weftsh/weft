@@ -153,7 +153,7 @@ pub use remote_images::{RemotePattern, RemoteUrl};
 pub use replicas::{
     MOST_REPLICAS, ReplicaDecision, SCALE_IN_AFTER, TARGET_IN_FLIGHT, fewer_would_do, replicas_for,
 };
-pub use revision::{Revision, StatusChangeRefused};
+pub use revision::{BuildEnd, Revision, StatusChangeRefused};
 pub use rollout::{Health, Rollout, RolloutError, Stage, cohort};
 pub use route_pattern::{Captures, PathPattern, PatternError, fill};
 pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};

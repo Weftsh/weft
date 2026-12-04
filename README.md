@@ -162,7 +162,11 @@ To deploy on every push, set `WEFT_GITHUB_WEBHOOK_SECRET` on the control plane a
 repository on GitHub: payload URL `https://<control plane>/v1/webhooks/github`, content type
 `application/json`, the same secret, the push and pull request events. Each pushed branch deploys at its
 commit: the project's production branch goes live when it is ready, other branches get their preview (decision
-0007). Give the control plane `WEFT_GITHUB_TOKEN` (a fine-grained token with "Pull requests: write" on the
+0007). The repository's own `vercel.json` (or `platform.json`) may skip a push, as on Vercel: a branch whose
+`git.deploymentEnabled` is off, or one its `ignoreCommand` exits 0 for, run in the project's folder with Vercel's
+`VERCEL_GIT_COMMIT_REF`, `VERCEL_GIT_COMMIT_SHA` and the rest, on a checkout holding the branch's last 10 commits.
+A skipped deploy says what skipped it and never goes live; a deploy someone asks for builds whatever the rules
+say (decision 0068). Give the control plane `WEFT_GITHUB_TOKEN` (a fine-grained token with "Pull requests: write" on the
 repositories) and every open pull request gets one comment with its preview's link and how its build stands,
 edited as builds finish (decision 0032).
 

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use weft_application::AppKeys;
 use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, MAX_HOLD_SECONDS, Report};
-use weft_domain::{AppKey, EnvTarget, JobId, JobKind, RevisionStatus, ServerId, TeamId};
+use weft_domain::{AppKey, BuildEnd, EnvTarget, JobId, JobKind, RevisionStatus, ServerId, TeamId};
 use weft_ports::ServerStore;
 
 use super::agent_caller::AgentCaller;
@@ -69,7 +69,8 @@ async fn claim_one<S: Stores>(
         Ok(env) => env,
         Err(error) => {
             // A build without its variables would go live misconfigured: it fails, saying which one.
-            state.builds().report(&job.id, server, Err(error.to_string()), Vec::new(), None).await?;
+            let failed = BuildEnd::Failed(error.to_string());
+            state.builds().report(&job.id, server, failed, Vec::new(), None).await?;
             return Ok(None);
         }
     };
@@ -151,16 +152,17 @@ pub(super) async fn report<S: Stores>(
     body: Result<Json<Report>, JsonRejection>,
 ) -> Result<Json<serde_json::Value>, Failure> {
     let Json(report) = body?;
-    let outcome = if report.succeeded {
-        Ok(())
-    } else {
-        Err(report.detail.unwrap_or_else(|| "the build failed".into()))
+    // What skipped it wins over `succeeded`, which an agent sets false beside it for older control planes.
+    let end = match (report.skipped, report.succeeded) {
+        (Some(why), _) => BuildEnd::Skipped(why.chars().take(500).collect()),
+        (None, true) => BuildEnd::Ready,
+        (None, false) => BuildEnd::Failed(report.detail.unwrap_or_else(|| "the build failed".into())),
     };
     // A report is small: a misbehaving agent cannot fill the store with warnings.
     let warnings: Vec<String> =
         report.warnings.into_iter().take(MAX_WARNINGS).map(|w| w.chars().take(500).collect()).collect();
     let (job, server) = (job(&id)?, agent.as_server(&report.server)?);
-    let revision = state.builds().report(&job, &server, outcome, warnings, report.commit).await?;
+    let revision = state.builds().report(&job, &server, end, warnings, report.commit).await?;
     // A build that went live moves routing tables: the team's held claims look again (decision 0043).
     state.changes.announce(Some(&agent.team)).await;
     state.tell_pull_requests(&revision.project, &revision.branch);

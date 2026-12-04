@@ -1,7 +1,9 @@
 Feature: Deploy on push
   A push to GitHub deploys the pushed branch at its commit: the project's production branch goes live once it is
   ready, any other branch gets its preview. GitHub signs every delivery with the webhook secret; a delivery that is unsigned, or
-  signed with anything else, is refused and deploys nothing.
+  signed with anything else, is refused and deploys nothing. The project's own vercel.json may skip a push, as on
+  Vercel: a branch whose deploys `git.deploymentEnabled` turns off, or one its `ignoreCommand` exits 0 for. A deploy
+  someone asks for builds whatever they say.
 
   Background:
     Given the control plane is running
@@ -27,3 +29,43 @@ Feature: Deploy on push
     And GitHub delivers the deletion of branch "old-feature" to acme/shop
     And GitHub delivers a push of "main" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/other
     Then shop has 0 deployments
+
+  Scenario: A branch whose deploys vercel.json turns off is skipped, and main still goes live
+    Given the repository acme/shop has this vercel.json:
+      """
+      { "buildCommand": "true", "git": { "deploymentEnabled": { "docs/*": false } } }
+      """
+    And a server is connected
+    When GitHub delivers a push of "docs/intro" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    And the server takes its next job
+    Then `weft deployments list shop` shows the latest deployment as "skipped"
+    And `weft deployments list shop` says "skipped: vercel.json's git.deploymentEnabled turns off deploys of `docs/intro`"
+    And nothing is in production
+    When GitHub delivers a push of "main" at commit "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e" to acme/shop
+    And the server takes its next job
+    Then production serves the latest deployment
+
+  Scenario: The ignoreCommand skips the push it exits 0 for and builds the others
+    Given the repository acme/shop has this vercel.json:
+      """
+      { "buildCommand": "true", "ignoreCommand": "[ \"$VERCEL_GIT_COMMIT_REF\" = wip ]" }
+      """
+    And a server is connected
+    When GitHub delivers a push of "wip" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    And the server takes its next job
+    Then `weft deployments list shop` shows the latest deployment as "skipped"
+    And `weft deployments list shop` says "exited 0: vercel.json's ignoreCommand skips this deploy"
+    When GitHub delivers a push of "main" at commit "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e" to acme/shop
+    And the server takes its next job
+    Then production serves the latest deployment
+
+  Scenario: A deploy someone asks for builds whatever vercel.json says of pushes
+    Given the repository acme/shop has this vercel.json:
+      """
+      { "buildCommand": "true", "ignoreCommand": "true", "git": { "deploymentEnabled": false } }
+      """
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And production serves the latest deployment
