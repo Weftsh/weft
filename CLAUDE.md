@@ -190,6 +190,11 @@ down gets paid for again.
   one, so each task started only after the last had finished. Collect the handles (`let tasks: Vec<_> = ...collect()`)
   before awaiting any, and see a race test fail with its lock removed before trusting it. Three in
   `weft-adapter-postgres` had this; all three now fail without their locks.
+- A Postgres contract test flaked under load (`hands_out_again_a_delivery_whose_lease_ran_out`: "delivering", not
+  "dead"): a refused report returned with its transaction dropped, and sqlx only queues a dropped transaction's
+  `ROLLBACK` for a task to send later, so the row stayed locked and the next claim's `SKIP LOCKED` passed it by.
+  Roll back explicitly (`tx.rollback().await`) before returning an error from a transaction that locked rows
+  something else skips. Test it on one thread, asking from another (`free_to_lock` in the adapter's `tests.rs`).
 - The gates failed with "No space left on device" (Postgres first) while `df` showed room: the session's disk
   allowance was spent, 18 GB of it in `target/debug/build/<crate>/<hash>/`, one folder per build ever made. Free
   it with `find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin +240 -exec rm -rf {} +` (cargo rebuilds

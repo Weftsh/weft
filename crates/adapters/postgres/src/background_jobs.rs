@@ -184,6 +184,7 @@ impl BackgroundJobStore for PgStores {
         .map_err(unavailable)?;
         let waiting = u64::try_from(waiting).unwrap_or(0);
         if waiting >= most {
+            tx.rollback().await.map_err(unavailable)?;
             return Err(BackgroundJobError::Full(waiting));
         }
         sqlx::query(
@@ -255,8 +256,19 @@ impl BackgroundJobStore for PgStores {
                 .await
                 .map_err(unavailable)?
                 .ok_or_else(|| BackgroundJobError::Unknown(id.clone()))?;
-        let mut job = read_job(&row)?;
-        job.delivery.report(server, attempt, outcome, now).map_err(|_| BackgroundJobError::NotHeld)?;
+        let reported = read_job(&row).and_then(|mut job| {
+            job.delivery.report(server, attempt, outcome, now).map_err(|_| BackgroundJobError::NotHeld)?;
+            Ok(job)
+        });
+        let job = match reported {
+            Ok(job) => job,
+            Err(refused) => {
+                // Let go of the row before answering: dropping the transaction only queues its rollback, and a
+                // claim straight after this, which skips locked rows, would pass the job by.
+                tx.rollback().await.map_err(unavailable)?;
+                return Err(refused);
+            }
+        };
         write(&mut tx, &job).await?;
         tx.commit().await.map_err(unavailable)?;
         Ok(job)

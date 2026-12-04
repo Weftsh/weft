@@ -141,8 +141,16 @@ impl PgStores {
             .await
             .map_err(unavailable)?
             .ok_or_else(|| JobQueueError::UnknownJob(id.clone()))?;
-        let mut found = read_job(&row)?;
-        change(&mut found)?;
+        let changed = read_job(&row).and_then(|mut found| change(&mut found).map(|()| found));
+        let found = match changed {
+            Ok(found) => found,
+            Err(refused) => {
+                // Let go of the row before answering: dropping the transaction only queues its rollback, and a
+                // claim or an expiry straight after this, which skip locked rows, would pass the job by.
+                tx.rollback().await.map_err(unavailable)?;
+                return Err(refused);
+            }
+        };
         write(&mut tx, &found).await?;
         tx.commit().await.map_err(unavailable)?;
         Ok(found)

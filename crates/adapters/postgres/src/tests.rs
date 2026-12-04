@@ -17,6 +17,11 @@ fn run<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(future)
 }
 
+/// Drives a test on a runtime of one thread, so a task it spawns runs only when the test waits on it.
+fn on_one_thread<F: Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(future)
+}
+
 /// A fresh, migrated database for one test.
 async fn fresh() -> (PgStores, ()) {
     static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -59,10 +64,15 @@ async fn two_feeds() -> ((PgChangeFeed, PgChangeFeed), ()) {
 
 /// Connects again to the database `stores` uses, as a restarted control plane would.
 async fn reconnect(stores: &PgStores) -> PgStores {
+    PgStores::connect(&database_url(stores)).await.unwrap()
+}
+
+/// The address of the database `stores` uses.
+fn database_url(stores: &PgStores) -> String {
     let database = stores.pool.connect_options().get_database().map(str::to_owned).unwrap();
     let admin = std::env::var("WEFT_TEST_DATABASE_URL").unwrap();
     let base = admin.rsplit_once('/').map_or(admin.as_str(), |(base, _)| base);
-    PgStores::connect(&format!("{base}/{database}")).await.unwrap()
+    format!("{base}/{database}")
 }
 
 #[test]
@@ -202,5 +212,64 @@ fn hands_each_background_job_to_one_claim_and_holds_a_project_to_its_most_at_onc
         claimed.sort();
         claimed.dedup();
         assert_eq!((handed, claimed.len()), (5, 5), "every job handed out, none twice: {claimed:?}");
+    });
+}
+
+/// Whether `sql`, a `SELECT ... FOR UPDATE SKIP LOCKED` of one row, finds it free, asked on a connection of its
+/// own from another thread while the caller's thread waits. The caller's runtime is to be a single thread, so
+/// nothing it has queued (such as the rollback of a transaction it dropped) can run before the answer.
+fn free_to_lock(stores: &PgStores, sql: &'static str) -> Option<String> {
+    use sqlx::Connection;
+    let url = database_url(stores);
+    let ask = std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+            let mut connection = sqlx::PgConnection::connect(&url).await.unwrap();
+            sqlx::query_scalar(sql).fetch_optional(&mut connection).await.unwrap()
+        })
+    });
+    ask.join().unwrap()
+}
+
+/// A refused report lets go of the job's row before it returns. Dropping a transaction only queues its rollback,
+/// which a task sends later, so the row stayed locked a moment longer, and a claim straight after it, which skips
+/// rows another transaction holds, passed the job by: a lapsed lease was not lapsed (seen as a flaky contract test).
+#[test]
+fn a_refused_report_holds_no_lock_once_it_returns() {
+    use weft_domain::Outcome;
+    use weft_ports::{BackgroundJobError, BackgroundJobStore};
+    on_one_thread(async {
+        let (stores, ()) = fresh().await;
+        let job = weft_testkit::background_jobs::job("bgj_1", "prj_shop", 0, 0, 3);
+        BackgroundJobStore::enqueue(&stores, job.clone(), 5).await.unwrap();
+        let stranger = ServerId::parse("srv_stranger").unwrap();
+        let report = BackgroundJobStore::report(
+            &stores,
+            &job.id,
+            &stranger,
+            1,
+            Outcome::Answered(200),
+            Timestamp::from_millis(0),
+        );
+        assert_eq!(report.await, Err(BackgroundJobError::NotHeld));
+        let free =
+            free_to_lock(&stores, "SELECT id FROM background_jobs WHERE id = 'bgj_1' FOR UPDATE SKIP LOCKED");
+        assert_eq!(free.as_deref(), Some("bgj_1"), "the refused report still held the row");
+    });
+}
+
+/// The same for the job queue: a refused renew lets go of the job's row before it returns, so a claim or an
+/// expiry straight after it, both of which skip rows another transaction holds, does not pass the job by.
+#[test]
+fn a_refused_change_to_a_job_holds_no_lock_once_it_returns() {
+    on_one_thread(async {
+        let (stores, ()) = fresh().await;
+        let job = weft_testkit::job_queue::build_job("job_1", "rev_1", 1);
+        JobQueue::enqueue(&stores, job.clone()).await.unwrap();
+        let stranger = ServerId::parse("srv_stranger").unwrap();
+        let renew =
+            JobQueue::renew(&stores, &job.id, &stranger, Timestamp::from_millis(0), Duration::from_secs(60));
+        assert!(renew.await.is_err(), "nobody holds the job, so nobody may renew it");
+        let free = free_to_lock(&stores, "SELECT id FROM jobs WHERE id = 'job_1' FOR UPDATE SKIP LOCKED");
+        assert_eq!(free.as_deref(), Some("job_1"), "the refused renew still held the row");
     });
 }
