@@ -4,7 +4,7 @@
 // Weft made it in) and its agent; a bar of the memory its apps set aside, which says so when no other app fits,
 // the first thing to look at when a deploy waits for a server; the apps it runs; and what it takes, in one line,
 // changed only when asked for. A server not installed yet shows how to install it instead; one Weft made in a
-// cloud account can be destroyed.
+// cloud account can be destroyed, and any other removed (decision 0063).
 
 import type { Server, ServerInstalled } from "@weft/sdk";
 import { Badge, Button, cx, type Tone } from "@weft/ui";
@@ -20,6 +20,7 @@ const InstallServer = later(() => import("./install-server.tsx").then((m) => m.I
 const Installed = later(() => import("./install-server.tsx").then((m) => m.Installed));
 const Takes = later(() => import("./server-takes.tsx").then((m) => m.Takes));
 const DestroyServer = later(() => import("./destroy-server.tsx").then((m) => m.DestroyServer));
+const RemoveServer = later(() => import("./remove-server.tsx").then((m) => m.RemoveServer));
 
 const TONES: Record<string, Tone> = { online: "good", offline: "bad", provisioning: "busy", draining: "busy" };
 
@@ -95,7 +96,14 @@ function What({ server, onChanged }: { server: Server; onChanged: () => void }) 
   );
 }
 
-export function ServerRow({ server, cloud, onChanged }: { server: Server; cloud?: string | undefined; onChanged: () => void }) {
+interface RowProps {
+  server: Server;
+  cloud?: string | undefined;
+  onChanged: () => void;
+  onRemoved: (said: string) => void;
+}
+
+export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
   const [installed, setInstalled] = useState<ServerInstalled>();
   const room = roomOn(server);
   const where = cloud ? `Made in ${server.host ?? cloud}` : server.host;
@@ -131,7 +139,11 @@ export function ServerRow({ server, cloud, onChanged }: { server: Server; cloud?
         />
       ) : null}
       {server.labels?.length ? <What server={server} onChanged={onChanged} /> : null}
-      {cloud ? <DestroyServer id={server.id} cloud={cloud} onDestroyed={onChanged} /> : null}
+      {cloud ? (
+        <DestroyServer id={server.id} cloud={cloud} onDestroyed={onChanged} />
+      ) : (
+        <RemoveServer id={server.id} onRemoved={onRemoved} />
+      )}
     </li>
   );
 }

@@ -15,6 +15,7 @@ interface Connected {
 
 interface ServerView {
   readonly id: string;
+  readonly status: string;
   readonly labels?: readonly string[];
 }
 
@@ -168,4 +169,22 @@ Then("the API says {string} takes {string}", async ({ request }, id: string, lab
 
 Then("the server {string} says {string}", async ({ page }, id: string, words: string) => {
   await expect(row(page, id).getByText(words)).toBeVisible();
+});
+
+Then(
+  "what removing it said shows {string} as code, as the API wrote it between backticks",
+  async ({ page }, text: string) => {
+    const said = page.getByRole("status").filter({ hasText: "Removed " });
+    await expect(said.locator("code", { hasText: text })).toBeVisible();
+    await expect(said).not.toContainText("`");
+  },
+);
+
+Then("the server {string} is no longer listed", async ({ page }, id: string) => {
+  await expect(row(page, id)).toHaveCount(0);
+});
+
+Then("the API lists {string} as {string}", async ({ request }, id: string, status: string) => {
+  const servers = (await asOperator(request, "GET", "/v1/servers")) as ServerView[];
+  expect(servers.find((server) => server.id === id)?.status).toBe(status);
 });

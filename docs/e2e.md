@@ -1344,4 +1344,15 @@ serving.
 
 Before this run, `weft-uninstall` removed all of `/etc/weft`: on a self-hosted box that is the control plane's
 `WEFT_SECRET_KEY`. It now removes only what the install made, and `self-host.sh` connects a removed server afresh.
+
+The same from the dashboard, signed in as monalisa, at 1280 px and at 390 px: Servers, "Add a server", connect
+`root@127.0.0.1:2222`, add the key it shows, "Install over SSH", then "Remove" on its row, typing its id. At 1280 px
+the install answered in 3.8 s and removing said "Removed srv_cbabx6y9dg1rate4 and took Weft off it.", the row gone.
+At 390 px, with sshd stopped before removing, it said "Removed srv_rtmvnaeh3pkymtf2: its agent is answered no more.
+Weft could not take itself off srv_rtmvnaeh3pkymtf2 (could not reach the server over SSH: 127.0.0.1:2222: Connection
+refused (os error 111)): run `sudo weft-uninstall` on it", the command drawn as code; `weft-uninstall` run there by
+hand took Weft off and left `/etc/weft`'s self-host files as they were. Neither width scrolled sideways or logged an
+error. The first try blanked the page right after "Install over SSH" had worked: the API leaves `warnings` out when
+there are none and the page read them as always there. The SDK's types now mark every field the API may leave out as
+optional, held by a test against the contract.
 Last run 4 December 2026.

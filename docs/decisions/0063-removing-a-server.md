@@ -37,7 +37,7 @@ the customer's own; what does removing one do, and what must it stop?
 - **Then Weft forgets the SSH key**, whatever the server answered: after a removal Weft holds no way into the box.
 - **A server Weft cannot reach is removed all the same.** Its key stops working either way, which is what keeps the
   team safe; the answer says why Weft could not take itself off (the box is gone, it presents another host key, sudo
-  wants a password) and to run `sudo weft-uninstall` there.
+  wants a password) and to run `sudo weft-uninstall` there. The dashboard says the same.
 - **Removing a removed server says so** (409, "was removed already") rather than pretending to do it again.
 
 ## Consequences

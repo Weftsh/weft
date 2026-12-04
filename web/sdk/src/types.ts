@@ -326,6 +326,7 @@ interface Known {
   "clouds.disconnect": { readonly provider: string };
   "servers.create": CloudServerMade;
   "servers.destroy": { readonly id: string; readonly provider: string };
+  "servers.remove": { readonly id: string; readonly taken_off: boolean; readonly left?: string };
   "activity.list": readonly Activity[];
   "servers.list": readonly Server[];
   "servers.connect": ServerConnected;

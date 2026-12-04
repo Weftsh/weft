@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { Server } from "@weft/sdk";
 
-import { roomOn, takes } from "./server-words.ts";
+import { inTeam, removed, roomOn, takes } from "./server-words.ts";
 
 const server = (memory_mb: number | undefined, reserved_mb: number): Server => ({
   id: "srv_a",
@@ -34,4 +34,22 @@ test("what a server takes reads as one phrase, in a fixed order", () => {
   assert.equal(takes(["build", "prod", "preview"]), "Takes production apps, previews and builds");
   assert.equal(takes(["preview", "build"]), "Takes previews and builds");
   assert.equal(takes(["prod"]), "Takes production apps");
+});
+
+test("a removed server is the team's no more, though the API still lists it", () => {
+  const gone = { ...server(2048, 0), id: "srv_b", status: "removed" };
+  assert.deepEqual(
+    inTeam([server(2048, 0), gone]).map((s) => s.id),
+    ["srv_a"],
+  );
+});
+
+test("removing a server says what Weft did, and what is left to run there when it could not take itself off", () => {
+  assert.equal(removed({ id: "srv_a", taken_off: true }), "Removed srv_a and took Weft off it.");
+  assert.equal(removed({ id: "srv_a", taken_off: false }), "Removed srv_a.");
+  const left = "Weft could not take itself off srv_a (no route to host): run `sudo weft-uninstall` on it";
+  assert.equal(
+    removed({ id: "srv_a", taken_off: false, left }),
+    `Removed srv_a: its agent is answered no more. ${left}.`,
+  );
 });

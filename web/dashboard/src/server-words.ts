@@ -29,6 +29,17 @@ export function roomOn(server: Server): Room | undefined {
   };
 }
 
+/** The team's servers: a removed one stays in the API's list, as `weft servers list` shows it, but is the team's no more. */
+export function inTeam(servers: readonly Server[]): readonly Server[] {
+  return servers.filter((server) => server.status !== "removed");
+}
+
+/** What removing a server did, in the words `weft servers remove` uses: what is left to run there, when anything is. */
+export function removed(done: { readonly id: string; readonly taken_off: boolean; readonly left?: string | undefined }): string {
+  if (done.left) return `Removed ${done.id}: its agent is answered no more. ${done.left}.`;
+  return done.taken_off ? `Removed ${done.id} and took Weft off it.` : `Removed ${done.id}.`;
+}
+
 const KINDS: Record<string, string> = { prod: "production apps", preview: "previews", build: "builds" };
 
 /** "Takes production apps, previews and builds", in that order, from a server's labels. */

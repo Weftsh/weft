@@ -3,17 +3,19 @@
 // The team's servers (decision 0016): each one's state, the apps placed on it, its memory and what it takes; the
 // cloud accounts Weft makes servers in, once there are any; "Add a server", which connects a box over SSH or a
 // cloud account; and where the servers keep their builds, on their own disks or in the team's bucket. A team's servers are its own: no other team's apps run on them. The list is read again every few
-// seconds, so a server just installed shows as online without reloading the page. The forms (adding, installing,
+// seconds, so a server just installed shows as online without reloading the page. A removed server leaves the list,
+// and what removing it said (what is left to run on it, when anything is) stays above the list. The forms (adding, installing,
 // what a server takes) load after the list, which is what most visits are for, so the page keeps to its JavaScript
 // budget (decision 0042).
 
 import type { Cloud, Server } from "@weft/sdk";
 import { Card, Notice, Words } from "@weft/ui";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { later } from "./later.tsx";
 import { Reveal } from "./reveal.tsx";
 import { ServerRow } from "./server-row.tsx";
+import { inTeam } from "./server-words.ts";
 import { Shell } from "./session.tsx";
 import { useOperation, type Read } from "./use-operation.ts";
 
@@ -32,9 +34,10 @@ interface ListProps {
   read: Read<readonly Server[]>;
   clouds: ReadonlyMap<string, string>;
   onChanged: () => void;
+  onRemoved: (said: string) => void;
 }
 
-function ServerList({ read, clouds, onChanged }: ListProps) {
+function ServerList({ read, clouds, onChanged, onRemoved }: ListProps) {
   if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
   if (!read.data) {
     return (
@@ -43,7 +46,8 @@ function ServerList({ read, clouds, onChanged }: ListProps) {
       </p>
     );
   }
-  if (read.data.length === 0) {
+  const servers = inTeam(read.data);
+  if (servers.length === 0) {
     return (
       <Card>
         <p className="text-sm">
@@ -54,8 +58,14 @@ function ServerList({ read, clouds, onChanged }: ListProps) {
   }
   return (
     <ul aria-label="Servers" className="divide-y divide-border rounded-lg border border-border bg-card">
-      {read.data.map((server) => (
-        <ServerRow key={server.id} server={server} cloud={clouds.get(server.id)} onChanged={onChanged} />
+      {servers.map((server) => (
+        <ServerRow
+          key={server.id}
+          server={server}
+          cloud={clouds.get(server.id)}
+          onChanged={onChanged}
+          onRemoved={onRemoved}
+        />
       ))}
     </ul>
   );
@@ -67,6 +77,7 @@ function Servers() {
   const storage = useOperation("storage.show", {});
   const { reload: reloadServers } = servers;
   const { reload: reloadClouds } = clouds;
+  const [said, setSaid] = useState<string>();
   const reload = useCallback(() => {
     reloadServers();
     reloadClouds();
@@ -75,10 +86,12 @@ function Servers() {
     const timer = setInterval(reload, EVERY_MS);
     return () => clearInterval(timer);
   }, [reload]);
-  const empty = servers.data?.length === 0 && clouds.data?.length === 0;
+  const empty = servers.data !== undefined && inTeam(servers.data).length === 0 && clouds.data?.length === 0;
   return (
     <div className="grid gap-6">
+      {/* What removing a server said replaces what adding one did, which would point at a row that has gone. */}
       <Reveal
+        key={said ?? ""}
         heading={
           <div className="grid gap-1">
             <h1 className="text-2xl font-semibold tracking-tight">Servers</h1>
@@ -99,7 +112,16 @@ function Servers() {
           </Card>
         )}
       </Reveal>
-      <ServerList read={servers} clouds={madeIn(clouds.data)} onChanged={reload} />
+      {said ? <Notice>{said}</Notice> : null}
+      <ServerList
+        read={servers}
+        clouds={madeIn(clouds.data)}
+        onChanged={reload}
+        onRemoved={(words) => {
+          setSaid(words);
+          reload();
+        }}
+      />
       <Clouds read={clouds} onChanged={reload} />
       <Storage read={storage} onChanged={storage.reload} />
     </div>

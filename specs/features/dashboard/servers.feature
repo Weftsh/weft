@@ -4,7 +4,7 @@ Feature: The dashboard: a team's servers
   page a member connects one over SSH, adds the key Weft made for it, and installs Weft on it, as `weft servers
   connect` and `weft servers install` do; then sees each server's state, the apps placed on it, how much of its
   memory they set aside (and when no other app fits, the first thing to know when a deploy waits for a server),
-  and what it takes, and narrows that as `weft servers label` does.
+  and what it takes, and narrows that as `weft servers label` does; and removes one, as `weft servers remove` does.
 
   Background:
     Given octocat is a member of the team
@@ -62,6 +62,17 @@ Feature: The dashboard: a team's servers
     When I open the servers signed in as "octocat"
     And I set "srv_spare" to take nothing
     Then I see "say what the server takes: prod, preview and build apps, or some of them"
+
+  Scenario: A member removes a server after typing its id, and is told what is left to run on it
+    Given a server "srv_gone" with 256 MB has called in
+    When I open the servers signed in as "octocat"
+    And I start removing "srv_gone"
+    Then removing stays shut until "srv_gone" is typed
+    When I type "srv_gone" and remove it
+    Then I see "Removed srv_gone: its agent is answered no more."
+    And what removing it said shows "sudo weft-uninstall" as code, as the API wrote it between backticks
+    And the server "srv_gone" is no longer listed
+    And the API lists "srv_gone" as "removed"
 
   Scenario: The servers page has nothing axe finds wrong, and nothing scrolls sideways on a phone
     Given the team connected the server "203.0.113.10"
