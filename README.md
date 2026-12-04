@@ -36,7 +36,18 @@ SSH is used once to install the agent, then only for OS upgrades and break-glass
 
 ## Try it
 
-Everything runs on one machine: the control plane, an agent that builds deploys, and the router that serves
+The `weft` command installs from a release on Linux or macOS, x86-64 or arm64, checked against the release's
+`SHA256SUMS` and put in `/usr/local/bin`, or `~/.local/bin` (decision 0060):
+
+```sh
+curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/install.sh | sh
+```
+
+Releases are made by the Release workflow, started by hand. Every file in one has a provenance attestation
+(`gh attestation verify <file> --repo Weftsh/weft` names the commit and the workflow run that built it), and the
+release's SBOM lists every dependency, Rust and JavaScript.
+
+From the source, everything runs on one machine: the control plane, an agent that builds deploys, and the router that serves
 them (plain HTTP for now: TLS and DNS come next). The control plane keeps its data in memory unless you set
 `WEFT_DATABASE_URL` to a Postgres database, which it migrates at start, and `WEFT_SECRET_KEY`
 (`openssl rand -hex 32`) to seal environment variables under.

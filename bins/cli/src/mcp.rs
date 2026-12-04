@@ -46,7 +46,7 @@ pub(crate) fn handle(message: &str, call: &Caller<'_>) -> Option<Value> {
             json!({
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": { "tools": {} },
-                "serverInfo": { "name": "weft", "version": env!("CARGO_PKG_VERSION") }
+                "serverInfo": { "name": "weft", "version": weft_contracts::VERSION }
             }),
         ),
         "ping" => answer(id, json!({})),

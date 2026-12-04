@@ -11,7 +11,7 @@ use weft_agent::{Agent, Config};
 
 fn main() -> anyhow::Result<()> {
     let config = Config::from_env(|key| std::env::var(key).ok())?;
-    eprintln!("weft agent {} for {} on {}", env!("CARGO_PKG_VERSION"), config.control_plane, config.server);
+    eprintln!("weft agent {} for {} on {}", weft_contracts::VERSION, config.control_plane, config.server);
     let stop = Arc::new(AtomicBool::new(false));
     let signalled = Arc::clone(&stop);
     ctrlc::set_handler(move || {

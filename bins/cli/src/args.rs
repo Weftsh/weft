@@ -12,7 +12,7 @@ pub use crate::args_servers::{CloudsCommand, ServersCommand, StorageCommand};
 pub use crate::tokens::TokensCommand;
 
 #[derive(Debug, Parser)]
-#[command(name = "weft", version, about = "Weft Deploy: Vercel simplicity on your own servers")]
+#[command(name = "weft", version = weft_contracts::VERSION, about = "Weft Deploy: Vercel simplicity on your own servers")]
 pub struct Cli {
     /// Print machine-readable JSON instead of text (errors too, on stdout).
     #[arg(long, global = true)]

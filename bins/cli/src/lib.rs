@@ -380,19 +380,13 @@ pub(crate) fn now_millis() -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::read_value;
-
-    #[test]
-    fn reads_a_value_from_standard_input_without_its_line_ending() {
-        for (input, value) in
-            [("s3cret\n", "s3cret"), ("s3cret\r\n", "s3cret"), ("two\nlines\n", "two\nlines")]
-        {
-            assert_eq!(read_value(&mut input.as_bytes()).unwrap(), value);
-        }
-    }
-}
+#[path = "lib_tests.rs"]
+mod tests;
 
 #[cfg(test)]
 #[path = "skill_tests.rs"]
 mod skill_tests;
+
+#[cfg(test)]
+#[path = "install_tests.rs"]
+mod install_tests;

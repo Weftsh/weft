@@ -74,6 +74,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 37 | Blobs, against moto: refused with how to connect a bucket before one was; a 16-byte file and a 3 MB one put with `weft blobs put`, straight into the bucket at `weft/blobs/<project id>/`; listed by path and under a prefix, as JSON, and another project's none; fetched back byte for byte with `weft blobs get`; a URL from `weft blobs url` opening its file with nothing but itself; a climbing path and a URL meant to last over 7 days refused; a removed blob gone; a previews-only token refused and a production one let in; shop's app keeping a file with its own key from inside its container, and refused for another project and the variables; a preview's key refused; the MCP tools; the activity log naming the operation and route alone | 2026-12-04 | Pass (decision 0058), after a fix: `get` said where it wrote by its absolute path rather than as typed |
 | 38 | Who opened the app: shop's preview signed into by octocat in Chromium through the GitHub stand-in, the app checking the router's `x-weft-identity` with the `WEFT_IDENTITY_KEY` it was given and Node's own crypto ("octocat, checked, for 60 s", again on the next request); monalisa refused by the control plane before any grant; a bypass token with a forged header, and production with one and with two, all "nobody"; the key 0600 in the data directory, the JWK alone in the app's environment and nothing of the data directory but its own build inside its container; no log holding a header | 2026-12-04 | Pass (decision 0059) |
 | 39 | The access log: shop's preview signed into by octocat in Chromium, monalisa refused at sign-in, a program with no token, one with a bypass token that is not shop's and three with shop's (with `?token=` in the path); each minute in `weft logs shop` from `access` 3 to 6 s after it ended, a line per person or credential and address with its count, monalisa's from the control plane as it happened, no path and nothing for production; a minute kept on disk while the agent was paused and sent within a second of it going on, the file gone; the same lines through `weft mcp`'s `get_logs` and on the dashboard's Logs tab at 1280 and 390 px wide, nothing scrolling sideways | 2026-12-04 | Pass (decision 0059) |
+| 40 | Installing the CLI from a release: the four binaries built as a static musl release with `WEFT_VERSION=0.1.0-rc.1` (`weft --version` says it), packed as the Release workflow packs them (packing again gives the same bytes), with `SHA256SUMS` and the version-stamped `install.sh`, served over HTTP; `curl ... install.sh \| sh` installing `weft 0.1.0-rc.1` into `~/.local/bin` and saying it is not on the `PATH`; the archive changed by one byte refused, nothing installed | 2026-12-04 | Pass (decision 0060) |
 
 ### 1. A static site
 
@@ -1099,6 +1100,29 @@ rest. Signed in as octocat, the dashboard's Logs tab showed them beside the app'
 nothing scrolling sideways. Each minute's lines carry the minute's start, so they follow lines printed after it. Last
 run 4 December 2026.
 
+### 40. Installing the CLI from a release
+
+The release made on this machine as the Release workflow makes it, for x86-64 Linux only (the workflow's other
+builds need its runners):
+
+```sh
+apt-get install -y musl-tools
+WEFT_VERSION=0.1.0-rc.1 CC_x86_64_unknown_linux_musl=musl-gcc cargo build --release --locked \
+  --target x86_64-unknown-linux-musl -p weft-agent -p weft-router -p weft-control-plane -p weft-cli
+# packed with the workflow's own `pack` (tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@<commit>)
+# into rel/www/v0.1.0-rc.1/, with install.sh stamped by its sed line and sha256sum -- * > SHA256SUMS
+python3 -m http.server 4799 --bind 127.0.0.1    # in rel/www
+curl -fsSL http://127.0.0.1:4799/v0.1.0-rc.1/install.sh | \
+  HOME=$REL/home WEFT_RELEASES_URL=http://127.0.0.1:4799 WEFT_INSTALL_DIR=$REL/home/.local/bin sh
+```
+
+The build took 4 min and made static-pie binaries (the CLI 4.9 MB, the control plane 15.7 MB), and `weft --version`
+said `weft 0.1.0-rc.1`. Packing the CLI's archive a second time gave the same bytes. The install script, with no
+`WEFT_VERSION` set, installed the release it was stamped with ("Installed weft 0.1.0-rc.1 as .../home/.local/bin/weft",
+then that the folder is not on the `PATH` and how to add it). With one byte of the archive changed it said `... does not
+match its SHA256SUMS (48db9c..., not 22edcc...): nothing was installed`, exited 1 and made no folder. Last run 4
+December 2026.
+
 ## Not run here, and why
 
 The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against
@@ -1114,5 +1138,7 @@ stand-ins and wait for a run on a real machine:
 - Importing from Vercel's own API: needs a Vercel token. Weft's side of the calls runs against a stand-in (flow 20).
 - Certificates over ACME: needs an ACME server the sandbox may reach.
 - The install over SSH to the end: needs a server with systemd.
+- The Release workflow itself, its arm64 and macOS builds, the SBOM and the attestations: need GitHub's runners and a
+  release to make (flow 40 makes the x86-64 Linux one here).
 - A frozen app snapshotted as `nobody`, as it is on a server: this sandbox's root lacks `CAP_SYS_RESOURCE`, which
   CRIU needs (flow 31 used a scratch build with apps as root). The adapter's snapshot tests run it on CI.

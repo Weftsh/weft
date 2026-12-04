@@ -1,6 +1,9 @@
-# Builds the agent and router for Linux servers and attaches them to a GitHub release, where the install
-# script fetches them (decision 0016). Started by hand, as the CI budget asks of anything heavy: Actions,
-# Release, Run workflow, with the version to tag. Static musl binaries for x86-64 and arm64.
+# Makes a release (decision 0060). Started by hand, as the CI budget asks of anything heavy: Actions, Release,
+# Run workflow, with the version to tag. It builds static musl binaries for x86-64 and arm64 Linux (the agent and
+# router every server downloads, decision 0016, and the control plane with the CLI and the dashboard, for
+# self-hosting) and the CLI for macOS; packs each the same way every time; writes SHA256SUMS and an SBOM; attests
+# every file's provenance with this workflow's own identity (`gh attestation verify <file> --repo Weftsh/weft`);
+# and publishes them with the CLI's install script as the release v<version>.
 name: Release
 
 on:
@@ -11,30 +14,160 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  NEXT_TELEMETRY_DISABLED: "1"
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+  # Read from the environment, never written into a script, so the input cannot become a command.
+  VERSION: ${{ inputs.version }}
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: The version is a version
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || {
+            echo "::error::$VERSION is not a version such as 0.1.0"
+            exit 1
+          }
+
   build:
+    needs: check
     strategy:
       matrix:
-        target: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            packages: -p weft-agent -p weft-router -p weft-control-plane -p weft-cli
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-latest
+            packages: -p weft-agent -p weft-router -p weft-control-plane -p weft-cli
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            packages: -p weft-cli
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            packages: -p weft-cli
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      TARGET: ${{ matrix.target }}
+      PACKAGES: ${{ matrix.packages }}
+      # What every binary says it is (weft_contracts::VERSION).
+      WEFT_VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v5
       - name: The toolchain pinned in rust-toolchain.toml, for the target
-        run: rustup show active-toolchain && rustup target add ${{ matrix.target }}
-      - uses: taiki-e/setup-cross-toolchain-action@v1
+        run: rustup show active-toolchain && rustup target add "$TARGET"
+      - if: runner.os == 'Linux'
+        uses: taiki-e/setup-cross-toolchain-action@v1
         with:
           target: ${{ matrix.target }}
       - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }} -p weft-agent -p weft-router
-      - name: Package
+        # The runner's folders are remapped out of the binaries. RUSTFLAGS would hide the target's own flags (from
+        # the cross toolchain), so they are carried into it.
         run: |
-          dir="target/${{ matrix.target }}/release"
-          tar -czf "weft-${{ inputs.version }}-${{ matrix.target }}.tar.gz" -C "$dir" weft-agent weft-router
+          target_flags="CARGO_TARGET_$(echo "$TARGET" | tr 'a-z-' 'A-Z_')_RUSTFLAGS"
+          export RUSTFLAGS="${RUSTFLAGS:-} ${!target_flags:-} --remap-path-prefix=$GITHUB_WORKSPACE=/weft --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup"
+          # shellcheck disable=SC2086 # PACKAGES is several words on purpose
+          cargo build --release --locked --target "$TARGET" $PACKAGES
+      - name: Keep the binaries
+        run: |
+          mkdir -p out
+          for bin in weft-agent weft-router weft-control-plane weft; do
+            if [ -f "target/$TARGET/release/$bin" ]; then cp "target/$TARGET/release/$bin" out/; fi
+          done
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.target }}
+          path: out/
+          if-no-files-found: error
+
+  dashboard:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.node-version
+      - name: pnpm, at the pinned version
+        run: corepack enable
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm --dir web/dashboard run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard
+          path: web/dashboard/out/
+          if-no-files-found: error
+
+  publish:
+    needs: [build, dashboard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # The release itself.
+      contents: write
+      # Sigstore signs the attestations with this workflow's identity.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v5
+      - run: mkdir -p dist
+      - name: An SBOM of every dependency, Rust and JavaScript, from the lockfiles
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/weft-${{ inputs.version }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+      - name: Pack every build the same way every time
+        run: |
+          # Names, owners and times fixed (the commit's time), so the same binaries make the same archives.
+          epoch="$(git log -1 --format=%ct)"
+          pack() {
+            local archive="$1" dir="$2"
+            shift 2
+            tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" -C "$dir" -cf - "$@" | gzip -9n > "dist/$archive"
+          }
+          # Artifacts lose their modes on the way.
+          chmod 0755 built/bin-*/*
+          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+            bins="built/bin-$target"
+            pack "weft-$VERSION-$target.tar.gz" "$bins" weft-agent weft-router
+            cp -R built/dashboard "$bins/dashboard"
+            pack "weft-control-plane-$VERSION-$target.tar.gz" "$bins" weft-control-plane weft dashboard
+          done
+          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin; do
+            pack "weft-cli-$VERSION-$target.tar.gz" "built/bin-$target" weft
+          done
+          # The install script says which release it came with.
+          sed "s/@WEFT_VERSION@/$VERSION/" install/cli.sh > dist/install.sh
+      - name: SHA256SUMS, which the install scripts check every download against
+        working-directory: dist
+        run: sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
+      - uses: actions/attest-sbom@v2
+        with:
+          subject-path: dist/*.tar.gz
+          sbom-path: dist/weft-${{ inputs.version }}.spdx.json
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ inputs.version }}
           target_commitish: ${{ github.sha }}
-          files: weft-${{ inputs.version }}-${{ matrix.target }}.tar.gz
+          prerelease: ${{ contains(inputs.version, '-') }}
+          files: dist/*
+          fail_on_unmatched_files: true

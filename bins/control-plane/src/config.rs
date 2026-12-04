@@ -290,7 +290,7 @@ impl Config {
                 .unwrap_or_else(|| "https://github.com/weftsh/weft/releases/download".to_owned()),
             release_version: get("WEFT_RELEASE_VERSION")
                 .filter(|v| !v.is_empty())
-                .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
+                .unwrap_or_else(|| weft_contracts::VERSION.to_owned()),
             freeze_previews_after: freeze_previews_after(get("WEFT_FREEZE_PREVIEWS_AFTER"))?,
             github_token: get("WEFT_GITHUB_TOKEN").filter(|token| !token.is_empty()),
             github_urls: GitHubUrls::from_env(&get)?,

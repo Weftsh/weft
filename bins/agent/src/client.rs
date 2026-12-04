@@ -55,7 +55,7 @@ impl Client {
     fn hello(&self) -> AgentHello {
         AgentHello {
             server: self.server.clone(),
-            version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+            version: Some(weft_contracts::VERSION.to_owned()),
             memory_mb: self.memory_mb,
             address: self.address,
             folder: self.folder.clone(),
