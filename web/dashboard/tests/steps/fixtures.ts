@@ -72,6 +72,11 @@ export async function buildEverything(request: APIRequestContext): Promise<numbe
 }
 
 /** Opens the form a page's action button (`Reveal`) offers, unless it is open already: "New project". */
+/** Whether any field on the page holds `value` as typed: a secret is never kept in one once it is sent. */
+export async function heldByAField(page: Page, value: string): Promise<boolean> {
+  return page.evaluate((v) => [...document.querySelectorAll("input, textarea")].some((f) => (f as HTMLInputElement).value === v), value);
+}
+
 export async function reveal(page: Page, action: string): Promise<void> {
   const button = page.getByRole("button", { name: action, exact: true });
   if ((await button.getAttribute("aria-expanded")) === "false") await button.click();

@@ -23,7 +23,8 @@ Feature: The dashboard: a project's deployments
     And a server is connected
     When I open the project "cart" signed in as "octocat"
     And I deploy the branch "main"
-    Then the newest deployment is of "main" and "building"
+    Then the "Deploy" form closes
+    And the newest deployment is of "main" and "building"
     When a server builds every waiting deployment
     Then the newest deployment is of "main" and "ready"
     And the newest deployment serves production

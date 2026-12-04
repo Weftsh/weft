@@ -107,10 +107,9 @@ When("I set {string} to take nothing", async ({ page }, id: string) => {
   await form.getByRole("button", { name: `Save what ${id} takes` }).click();
 });
 
-Then("I see the command that adds Weft's key over {string}", async ({ page }, ssh: string) => {
-  const status = page.getByRole("form", { name: "Connect a server" }).getByRole("status").filter({ hasText: "Connected" });
-  const command = status.locator("pre");
-  await expect(command).toContainText(`${ssh} "mkdir -p ~/.ssh && echo 'ssh-ed25519 `);
+Then("the command that adds Weft's key over {string} is on the page once", async ({ page }, ssh: string) => {
+  const command = page.locator("pre").filter({ hasText: `${ssh} "mkdir -p ~/.ssh && echo 'ssh-ed25519 ` });
+  await expect(command).toHaveCount(1);
   await expect(command).toContainText(">> ~/.ssh/authorized_keys");
 });
 

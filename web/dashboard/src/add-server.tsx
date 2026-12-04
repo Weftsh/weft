@@ -21,7 +21,8 @@ const SAYS: Record<string, string> = {
     "Your own DigitalOcean, Hetzner or Vultr account. Its servers install Weft as they first boot, and the autoscaler adds and removes them as load changes, never past the limit you set.",
 };
 
-export function AddServer({ onAdded }: { onAdded: () => void }) {
+/** `onAdded`: what to do once a server or a cloud is added, with what to say of it. */
+export function AddServer({ onAdded }: { onAdded: (said: string) => void }) {
   const [way, setWay] = useState<string>("ssh");
   return (
     <div className="grid gap-5">

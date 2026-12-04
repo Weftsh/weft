@@ -9,7 +9,7 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { staysShutUntilTyped, startConfirming, typeAndConfirm } from "./confirm.ts";
-import { asOperator, reveal, S3, test } from "./fixtures.ts";
+import { asOperator, heldByAField, reveal, S3, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -47,8 +47,8 @@ Given("the team's bucket is {string}", async ({ request }, bucket: string) => {
 When("I connect the bucket {string} with the key {string}", async ({ page }, bucket: string, key: string) => {
   await fill(page, bucket, "weft", key);
   await form(page).getByRole("button", { name: "Connect" }).click();
-  // What the API answered: the notice that it connected, or its refusal (not the policy's Copy status).
-  await expect(form(page).getByText(/^Connected |^the credentials /)).toBeVisible();
+  // What the API answered: the notice that it connected, where the form was, or its refusal in the form.
+  await expect(page.getByText(/^Connected |^the credentials /)).toBeVisible();
 });
 
 When("I start connecting the bucket {string} under {string}", async ({ page }, bucket: string, prefix: string) => {
@@ -92,9 +92,11 @@ Then("the API says the team has no bucket", async ({ request }) => {
 
 Then("the page does not show the bucket's secret", async ({ page }) => {
   await expect(page.getByText(secret)).toHaveCount(0);
-  await expect(form(page).getByLabel("Secret access key")).toHaveValue("");
+  expect(await heldByAField(page, secret)).toBe(false);
 });
 
 Then("the secret field is marked secret for a browser agent", async ({ page }) => {
+  // The form closed once the bucket connected: the field is the same when it is opened again.
+  if ((await form(page).count()) === 0) await reveal(page, "Use another bucket");
   await expect(form(page).getByLabel("Secret access key")).toHaveAttribute("data-agent-secret", /.*/);
 });

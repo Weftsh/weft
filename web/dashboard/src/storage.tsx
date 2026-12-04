@@ -38,9 +38,16 @@ export function Storage({ read, onChanged }: { read: Read<StorageStatus>; onChan
         }
         action={bucket ? "Use another bucket" : "Connect a bucket"}
       >
-        <Card>
-          <ConnectStorage onConnected={onChanged} />
-        </Card>
+        {(done) => (
+          <Card>
+            <ConnectStorage
+              onConnected={(said) => {
+                onChanged();
+                done(said);
+              }}
+            />
+          </Card>
+        )}
       </Reveal>
       {bucket ? (
         <div

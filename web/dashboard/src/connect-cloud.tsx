@@ -11,9 +11,8 @@ import { useState, type FormEvent } from "react";
 import { connected, PROVIDERS } from "./cloud-words.ts";
 import { asApiError } from "./use-operation.ts";
 
-export function ConnectCloud({ onConnected }: { onConnected: () => void }) {
+export function ConnectCloud({ onConnected }: { onConnected: (said: string) => void }) {
   const [error, setError] = useState<string>();
-  const [said, setSaid] = useState<string>();
   const [pending, setPending] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -22,7 +21,6 @@ export function ConnectCloud({ onConnected }: { onConnected: () => void }) {
     const data = new FormData(form);
     const text = (key: string) => String(data.get(key) ?? "").trim();
     setError(undefined);
-    setSaid(undefined);
     setPending(true);
     try {
       const cloud = await call("clouds.connect", {
@@ -31,9 +29,7 @@ export function ConnectCloud({ onConnected }: { onConnected: () => void }) {
         max_servers: text("max_servers"),
         token: text("token"),
       });
-      form.reset();
-      setSaid(connected(cloud));
-      onConnected();
+      onConnected(connected(cloud));
     } catch (thrown) {
       setError(asApiError(thrown).message);
     } finally {
@@ -82,7 +78,6 @@ export function ConnectCloud({ onConnected }: { onConnected: () => void }) {
         </Button>
       </div>
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {said ? <Notice>{said}</Notice> : null}
     </form>
   );
 }

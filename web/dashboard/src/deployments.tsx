@@ -178,9 +178,17 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
         action="Deploy a branch"
         openAtFirst={data?.length === 0}
       >
-        <Card>
-          <DeployForm name={name} onDeployed={reload} />
-        </Card>
+        {(done) => (
+          <Card>
+            <DeployForm
+              name={name}
+              onDeployed={() => {
+                reload();
+                done();
+              }}
+            />
+          </Card>
+        )}
       </Reveal>
       {error ? <Notice tone="error">{error}</Notice> : null}
       {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}

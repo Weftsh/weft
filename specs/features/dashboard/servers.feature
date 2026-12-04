@@ -9,11 +9,12 @@ Feature: The dashboard: a team's servers
   Background:
     Given octocat is a member of the team
 
-  Scenario: Connecting a server says how to add the key Weft made for it, and lists it as not installed
+  Scenario: Connecting a server lists it as not installed, with the command that adds the key Weft made for it, once
     When I open the servers signed in as "octocat"
     And I connect the server "203.0.113.7" as "deploy" on port "2222"
-    Then I see the command that adds Weft's key over "ssh -p 2222 deploy@203.0.113.7"
+    Then the "Connect a server" form closes, saying "Add Weft's key to it, then install Weft, from its row below."
     And the server at "deploy@203.0.113.7" is listed as "not installed", with the command that adds its key
+    And the command that adds Weft's key over "ssh -p 2222 deploy@203.0.113.7" is on the page once
 
   Scenario: The command that adds the key is copied with one press
     Given the team connected the server "203.0.113.8"

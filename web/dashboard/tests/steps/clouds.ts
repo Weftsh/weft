@@ -8,7 +8,7 @@ import { expect, type APIRequestContext } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { staysShutUntilTyped, startConfirming, typeAndConfirm } from "./confirm.ts";
-import { asOperator, reveal, test } from "./fixtures.ts";
+import { asOperator, heldByAField, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -57,7 +57,8 @@ async function connect(page: import("@playwright/test").Page, region: string, ma
   await form.getByRole("textbox", { name: "Most servers" }).fill(String(max));
   await form.getByRole("textbox", { name: "API token" }).fill(secret);
   await form.getByRole("button", { name: "Connect" }).click();
-  await expect(form.getByRole("status").or(form.getByRole("alert"))).toBeVisible();
+  // What the API answered: the notice that it connected, where the form was, or its refusal in the form.
+  await expect(page.getByText(/^Connected /).or(form.getByRole("alert"))).toBeVisible();
 }
 
 When("I connect Hetzner in {string} with up to {int} servers", async ({ page }, region: string, max: number) => {
@@ -135,9 +136,14 @@ Then("the new server is listed as {string}, made in hetzner", async ({ page }, s
 
 Then("the page does not show the cloud's token", async ({ page }) => {
   await expect(page.getByText(token)).toHaveCount(0);
-  await expect(page.getByRole("textbox", { name: "API token" })).toHaveValue("");
+  expect(await heldByAField(page, token)).toBe(false);
 });
 
 Then("the token field is marked secret for a browser agent", async ({ page }) => {
+  // The form closed once the account connected: the field is the same when it is opened again.
+  if ((await page.getByRole("textbox", { name: "API token" }).count()) === 0) {
+    await reveal(page, "Add a server");
+    await page.getByRole("radio", { name: "Servers Weft makes in your cloud" }).click();
+  }
   await expect(page.getByRole("textbox", { name: "API token" })).toHaveAttribute("data-agent-secret", /.*/);
 });

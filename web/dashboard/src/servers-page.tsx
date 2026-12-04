@@ -88,9 +88,16 @@ function Servers() {
         action="Add a server"
         openAtFirst={empty}
       >
-        <Card>
-          <AddServer onAdded={reload} />
-        </Card>
+        {(done) => (
+          <Card>
+            <AddServer
+              onAdded={(said) => {
+                reload();
+                done(said);
+              }}
+            />
+          </Card>
+        )}
       </Reveal>
       <ServerList read={servers} clouds={madeIn(clouds.data)} onChanged={reload} />
       <Clouds read={clouds} onChanged={reload} />

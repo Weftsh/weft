@@ -13,7 +13,7 @@ Feature: The dashboard: a team's cloud accounts
   Scenario: A member connects a Hetzner account, and the API has it, never its token
     When I open the servers signed in as "octocat"
     And I connect Hetzner in "fsn1" with up to 2 servers
-    Then I see "Connected hetzner in fsn1: Weft may run up to 2 servers there."
+    Then the "Connect a cloud account" form closes, saying "Connected hetzner in fsn1: Weft may run up to 2 servers there."
     And the API lists hetzner in "fsn1" with up to 2 servers
     And the page does not show the cloud's token
     And the token field is marked secret for a browser agent

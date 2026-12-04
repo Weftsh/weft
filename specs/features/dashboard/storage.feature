@@ -14,7 +14,7 @@ Feature: The dashboard: the team's own bucket
     When I open the servers signed in as "octocat"
     Then I see "Builds stay on the server that made them"
     When I connect the bucket "acme-weft" with the key "AKIAWEFT"
-    Then I see "Connected acme-weft/weft/: writing, reading and deleting all worked."
+    Then the "Connect a bucket" form closes, saying "Connected acme-weft/weft/: writing, reading and deleting all worked."
     And the page says servers keep their builds in "acme-weft/weft/"
     And the API says the team's bucket is "acme-weft" under "weft"
     And the page does not show the bucket's secret

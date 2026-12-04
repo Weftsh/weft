@@ -2,7 +2,7 @@
 // page, and the checks every page passes (axe at desktop and phone widths, nothing scrolling sideways).
 
 import AxeBuilder from "@axe-core/playwright";
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { asOperator, test } from "./fixtures.ts";
@@ -62,6 +62,22 @@ When("I sign out", async ({ page }) => {
 
 Then("I see {string}", async ({ page }, text: string) => {
   await expect(page.getByText(text).first()).toBeVisible();
+});
+
+// A form whose answer is then on the page (a new row, the section's new state) closes once done, and the button
+// that opened it has the focus, so whoever typed in it carries on from there.
+async function closed(page: Page, form: string): Promise<void> {
+  await expect(page.getByRole("form", { name: form, exact: true })).toHaveCount(0);
+  await expect(page.locator(":focus")).toHaveAttribute("aria-expanded", "false");
+}
+
+Then("the {string} form closes", async ({ page }, form: string) => {
+  await closed(page, form);
+});
+
+Then("the {string} form closes, saying {string}", async ({ page }, form: string, said: string) => {
+  await closed(page, form);
+  await expect(page.getByRole("status").filter({ hasText: said })).toBeVisible();
 });
 
 Then("the refusal shows {string} as code, as the API wrote it between backticks", async ({ page }, text: string) => {

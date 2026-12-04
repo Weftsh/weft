@@ -3,11 +3,16 @@
 // A heading with the one action its page or section offers beside it: a button that opens the action's form in
 // place, under the heading, and closes it again. What a page is for (its list) leads; the form for a rarer action
 // takes room only when asked for, and is open from the start when there is nothing else to do, an empty list
-// (CLAUDE.md, "Every pixel of the dashboard earns its keep"). Once open it stays open until closed, so what an
-// action answered stays in sight.
+// (CLAUDE.md, "Every pixel of the dashboard earns its keep"). A form whose answer is then on the page anyway (a new
+// row, the section's new state) closes once it is done, saying in a line where it was what it did, so nothing is
+// shown twice and an empty form is not left open; a form whose answer is shown once, and only there (a new token),
+// stays open until closed.
 
-import { Button } from "@weft/ui";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Button, Notice } from "@weft/ui";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+
+/** What a form calls once it is done and its answer is on the page: closes it, saying `said` in its place. */
+export type Done = (said?: string) => void;
 
 export function Reveal({
   heading,
@@ -23,30 +28,47 @@ export function Reveal({
   openAtFirst?: boolean;
   /** A section's action, beside the page's own: its button never takes the primary colour. */
   quiet?: boolean;
-  children: ReactNode;
+  /** The form; or, for one that closes once done, a function of what it calls then. */
+  children: ReactNode | ((done: Done) => ReactNode);
 }) {
   const id = useId();
   const [chosen, choose] = useState<boolean>();
+  const [said, say] = useState<string>();
   const panel = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (openAtFirst) choose((was) => was ?? true);
   }, [openAtFirst]);
   const open = chosen ?? openAtFirst;
   function toggle() {
     choose(!open);
+    say(undefined);
     // Opened by the person: where they type comes into focus.
     if (!open) requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>("input, textarea")?.focus());
   }
+  const done = useCallback<Done>((words) => {
+    choose(false);
+    say(words);
+    // The form is gone: whoever typed in it carries on from the button that opened it.
+    button.current?.focus();
+  }, []);
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {heading}
-        <Button variant={open || quiet ? "secondary" : "primary"} aria-expanded={open} aria-controls={id} onClick={toggle}>
+        <Button
+          ref={button}
+          variant={open || quiet ? "secondary" : "primary"}
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={toggle}
+        >
           {action}
         </Button>
       </div>
+      {said && !open ? <Notice>{said}</Notice> : null}
       <div id={id} ref={panel} className={open ? "min-w-0" : "hidden"}>
-        {open ? children : null}
+        {open ? (typeof children === "function" ? children(done) : children) : null}
       </div>
     </div>
   );

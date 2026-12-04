@@ -57,9 +57,8 @@ function Policy({ bucket, prefix }: { bucket: string; prefix: string }) {
   );
 }
 
-export function ConnectStorage({ onConnected }: { onConnected: () => void }) {
+export function ConnectStorage({ onConnected }: { onConnected: (said?: string) => void }) {
   const [error, setError] = useState<string>();
-  const [said, setSaid] = useState<string>();
   const [pending, setPending] = useState(false);
   const [typed, setTyped] = useState({ bucket: "", prefix: "weft" });
 
@@ -73,7 +72,6 @@ export function ConnectStorage({ onConnected }: { onConnected: () => void }) {
     const form = event.currentTarget;
     const text = read(form);
     setError(undefined);
-    setSaid(undefined);
     setPending(true);
     try {
       const status = await call("storage.connect", {
@@ -84,10 +82,7 @@ export function ConnectStorage({ onConnected }: { onConnected: () => void }) {
         access_key_id: text("access_key_id"),
         secret_access_key: text("secret_access_key"),
       });
-      form.reset();
-      setTyped({ bucket: "", prefix: "weft" });
-      if (status.bucket) setSaid(connected(status.bucket));
-      onConnected();
+      onConnected(status.bucket ? connected(status.bucket) : undefined);
     } catch (thrown) {
       setError(asApiError(thrown).message);
     } finally {
@@ -171,7 +166,6 @@ export function ConnectStorage({ onConnected }: { onConnected: () => void }) {
         </Button>
       </div>
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {said ? <Notice>{said}</Notice> : null}
     </form>
   );
 }
