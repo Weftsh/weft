@@ -21,7 +21,7 @@ if id weft >/dev/null 2>&1; then
 fi
 # Only what the install made: a self-hosted control plane keeps its own settings in /etc/weft (decision 0060).
 rm -rf /var/lib/weft /etc/weft/agent.env /etc/weft/router.env /etc/systemd/system/weft-agent.service \
-  /etc/systemd/system/weft-router.service /usr/local/bin/weft-agent /usr/local/bin/weft-router
+  /etc/systemd/system/weft-router.service /usr/local/bin/weft-agent /usr/local/bin/weft-router /usr/local/lib/weft
 if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
 userdel weft 2>/dev/null || true
 rmdir /etc/weft 2>/dev/null || chgrp root /etc/weft 2>/dev/null || true

@@ -60,7 +60,11 @@ plain HTTP until it is put behind HTTPS and `WEFT_PUBLIC_URL` names that address
 
 Releases are made by the Release workflow, started by hand. Every file in one has a provenance attestation
 (`gh attestation verify <file> --repo Weftsh/weft` names the commit and the workflow run that built it), and the
-release's SBOM lists every dependency, Rust and JavaScript.
+release's SBOM lists every dependency, Rust and JavaScript. Its `SHA256SUMS` is signed with Weft's release key, which
+every agent checks before it takes the release (decision 0069): the workflow needs the `WEFT_RELEASE_SIGNING_KEY`
+secret (an Ed25519 private key, PEM, `openssl genpkey -algorithm ed25519`) and the `WEFT_RELEASE_PUBLIC_KEY` variable
+(its raw public key in hex, `openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n'`),
+and refuses to start without them.
 
 From the source, everything runs on one machine: the control plane, an agent that builds deploys, and the router that serves
 them (plain HTTP for now: TLS and DNS come next). The control plane keeps its data in memory unless you set
@@ -101,7 +105,17 @@ refuses it everything else (decisions 0057 and 0058). Both kinds are signed unde
 as long as it does. `WEFT_AGENT_TOKEN` is the operator's own, for an agent started by hand as above, and is never written
 onto a server. It downloads a release, which the hand-started
 Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` to use your own builds, with a
-`SHA256SUMS` beside them (`sha256sum -- * > SHA256SUMS`).
+`SHA256SUMS` beside them (`sha256sum -- * > SHA256SUMS`). The release is unpacked in
+`/var/lib/weft/releases/<version>/`, and both services start `current` there. When the control plane names another
+release, its servers' agents move to it in stages, as they claim work: the canary (1% of servers, at least one), then
+10%, then all, each stage once every server it reached runs the release. An agent takes a release only once Weft's
+signature on its `SHA256SUMS` (`SHA256SUMS.sig`) checks against the key it was built with, keeps the release before
+it, and goes back to it by itself when the new one will not start three times or cannot reach the control plane. A
+server that goes back halts the rollout, and `weft agents halt` does the same: every server that took it goes back.
+`weft agents rollout` says where it stands, and which servers cannot update themselves and must be installed again
+(both are the operator's, with `WEFT_TOKEN`; decision 0069). Your own builds update themselves only when built with
+`WEFT_RELEASE_PUBLIC_KEY` (the raw Ed25519 public key, hex) and their `SHA256SUMS` signed with its private half
+(`openssl pkeyutl -sign -rawin -inkey key.pem -in SHA256SUMS -out SHA256SUMS.sig`).
 
 With several servers, each app (a project's production, or its previews) is placed on the one with the most
 free memory when it is first built, and is built and served only there from then on (decision 0024).

@@ -3,7 +3,10 @@
 # router every server downloads, decision 0016, and the control plane with the CLI and the dashboard, for
 # self-hosting) and the CLI for macOS; packs each the same way every time; writes SHA256SUMS and an SBOM; attests
 # every file's provenance with this workflow's own identity (`gh attestation verify <file> --repo Weftsh/weft`);
-# and publishes them with the two install scripts (the CLI's, and self-hosting's) as the release v<version>.
+# signs SHA256SUMS with Weft's release key, which every agent checks before it takes a release (decision 0069); and
+# publishes them with the two install scripts (the CLI's, and self-hosting's) as the release v<version>. It needs the
+# WEFT_RELEASE_SIGNING_KEY secret (an Ed25519 private key, PEM) and the WEFT_RELEASE_PUBLIC_KEY variable (its raw
+# public key, hex), and refuses to start without them.
 name: Release
 
 on:
@@ -35,6 +38,19 @@ jobs:
             echo "::error::$VERSION is not a version such as 0.1.0"
             exit 1
           }
+      - name: Weft's release key is here, both halves, so no release is published unsigned
+        env:
+          SIGNING_KEY_SET: ${{ secrets.WEFT_RELEASE_SIGNING_KEY != '' }}
+          WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
+        run: |
+          [ "$SIGNING_KEY_SET" = true ] || {
+            echo "::error::the WEFT_RELEASE_SIGNING_KEY secret is not set (an Ed25519 private key, PEM)"
+            exit 1
+          }
+          [[ "$WEFT_RELEASE_PUBLIC_KEY" =~ ^[0-9A-Fa-f]{64}$ ]] || {
+            echo "::error::the WEFT_RELEASE_PUBLIC_KEY variable is not a raw Ed25519 public key in hex (64 digits)"
+            exit 1
+          }
 
   build:
     needs: check
@@ -60,6 +76,8 @@ jobs:
       PACKAGES: ${{ matrix.packages }}
       # What every binary says it is (weft_contracts::VERSION).
       WEFT_VERSION: ${{ inputs.version }}
+      # The key the agent checks every release it takes against (decision 0069): built in, never fetched.
+      WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@v5
       - name: The toolchain pinned in rust-toolchain.toml, for the target
@@ -158,6 +176,25 @@ jobs:
       - name: SHA256SUMS, which the install scripts check every download against
         working-directory: dist
         run: sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      - name: Sign SHA256SUMS, which an agent checks before it takes a release (decision 0069)
+        working-directory: dist
+        env:
+          WEFT_RELEASE_SIGNING_KEY: ${{ secrets.WEFT_RELEASE_SIGNING_KEY }}
+          WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
+        run: |
+          # The key reaches openssl in a file only this job can read, never on a command line.
+          keys="$(mktemp -d)"
+          trap 'rm -rf "$keys"' EXIT
+          (umask 077 && printf '%s\n' "$WEFT_RELEASE_SIGNING_KEY" > "$keys/signing.pem")
+          openssl pkeyutl -sign -inkey "$keys/signing.pem" -rawin -in SHA256SUMS -out SHA256SUMS.sig
+          # Signed with the key whose public half the agents were built with, or nothing is published.
+          public="$(openssl pkey -in "$keys/signing.pem" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')"
+          [ "$public" = "${WEFT_RELEASE_PUBLIC_KEY,,}" ] || {
+            echo "::error::WEFT_RELEASE_PUBLIC_KEY is not the public half of WEFT_RELEASE_SIGNING_KEY"
+            exit 1
+          }
+          openssl pkey -in "$keys/signing.pem" -pubout -out "$keys/public.pem"
+          openssl pkeyutl -verify -pubin -inkey "$keys/public.pem" -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: dist/*

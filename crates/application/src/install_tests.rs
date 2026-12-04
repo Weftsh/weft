@@ -4,6 +4,7 @@ use std::process::Command;
 use weft_testkit::TempDir;
 
 use super::*;
+use crate::agent_trial::AGENT_TRIAL;
 
 const TOKEN: &str = "a-token-of-at-least-thirty-two-chars";
 
@@ -66,7 +67,7 @@ fn checks_the_release_against_its_checksums_before_installing_any_of_it() {
         "unlisted is refused too"
     );
     assert!(sums < refused && refused < at(&script, "tar -xzf"), "checked before it is unpacked");
-    assert!(refused < at(&script, "install -m 0755"), "checked before it is installed");
+    assert!(refused < at(&script, "# releases: begin"), "checked before it is installed");
 }
 
 #[test]
@@ -196,7 +197,8 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
             "pkill -KILL -u weft",
             "pgrep -u weft",
             "rm -rf /var/lib/weft /etc/weft/agent.env /etc/weft/router.env /etc/systemd/system/weft-agent.service \
-             /etc/systemd/system/weft-router.service /usr/local/bin/weft-agent /usr/local/bin/weft-router",
+             /etc/systemd/system/weft-router.service /usr/local/bin/weft-agent /usr/local/bin/weft-router \
+             /usr/local/lib/weft",
             "systemctl daemon-reload",
             "userdel weft",
             "rmdir /etc/weft",
@@ -208,7 +210,13 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
         said.trim(),
         "Weft is off this server: its agent, router and apps are stopped, and what they kept is gone"
     );
-    for path in ["/etc/weft", "/var/lib/weft", "/etc/systemd/system/weft-agent.service", "/usr/local/bin/"] {
+    for path in [
+        "/etc/weft",
+        "/var/lib/weft",
+        "/etc/systemd/system/weft-agent.service",
+        "/usr/local/bin/",
+        "/usr/local/lib/weft",
+    ] {
         assert!(script.contains(path), "the install makes {path}, which it takes off");
     }
 }
@@ -230,4 +238,86 @@ fn keeps_what_a_self_hosted_control_plane_keeps_in_etc_weft() {
         "{calls:?}"
     );
     assert!(calls.iter().all(|call| !call.contains("control-plane")), "{calls:?}");
+}
+
+#[test]
+fn starts_both_services_from_the_release_the_agent_moves_checking_each_agent_start() {
+    let script = script();
+    let agent_unit =
+        script.split("weft-agent.service <<'WEFT_UNIT'\n").nth(1).and_then(|u| u.split("WEFT_UNIT\n").next());
+    let agent_unit = agent_unit.unwrap_or_default();
+    let check = at(agent_unit, "ExecStartPre=/usr/local/lib/weft/agent-trial\n");
+    assert!(check < at(agent_unit, "ExecStart=/var/lib/weft/releases/current/weft-agent\n"), "{agent_unit}");
+    assert!(
+        agent_unit.contains("StartLimitIntervalSec=0"),
+        "systemd never gives up on the agent: {agent_unit}"
+    );
+    assert!(script.contains("ExecStart=/var/lib/weft/releases/current/weft-router\n"));
+    assert!(!script.contains("ExecStart=/usr/local/bin/"), "the agent cannot move what it does not own");
+    let body = script.split("<<'WEFT_TRIAL'\n").nth(1).and_then(|rest| rest.split("WEFT_TRIAL\n").next());
+    assert_eq!(body, Some(AGENT_TRIAL), "written as it is");
+    assert!(at(&script, "chmod 0755 /usr/local/lib/weft/agent-trial") < at(&script, "systemctl restart"));
+    assert!(!script.contains("{agent_trial}"));
+}
+
+/// Runs the install's releases section on `releases`, as the user running the test, with a release unpacked whose
+/// agent says `agent`; what it said on stderr.
+fn install_release(releases: &std::path::Path, agent: &str) {
+    let script = script();
+    let section = &script[at(&script, "# releases: begin")..at(&script, "# releases: end")];
+    let unpacked = TempDir::new("unpacked");
+    std::fs::write(unpacked.path().join("weft-agent"), agent).unwrap();
+    std::fs::write(unpacked.path().join("weft-router"), "router").unwrap();
+    let out = Command::new("bash")
+        .args([
+            "-c",
+            &format!("set -euo pipefail\nweft_user=\"$(id -un)\"\nweft_group=\"$(id -gn)\"\n{section}"),
+        ])
+        .env("releases", releases)
+        .env("tmp", unpacked.path())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+fn points(releases: &std::path::Path, link: &str) -> Option<String> {
+    std::fs::read_link(releases.join(link)).ok().map(|p| p.display().to_string())
+}
+
+#[test]
+fn lays_the_release_out_for_the_agent_to_move_keeping_the_one_before() {
+    let dir = TempDir::new("releases");
+    let releases = dir.path().join("releases");
+    install_release(&releases, "agent 0.1.0");
+    assert_eq!(points(&releases, "current").as_deref(), Some("0.1.0"));
+    assert_eq!(points(&releases, "previous"), None, "a first install has nothing before it");
+    let agent = releases.join("current/weft-agent");
+    assert_eq!(std::fs::read_to_string(&agent).unwrap(), "agent 0.1.0");
+    assert_eq!(std::fs::metadata(&agent).unwrap().permissions().mode() & 0o777, 0o755);
+
+    // Over a release the agent had moved to, on trial, with a release it went back from.
+    std::fs::create_dir(releases.join("0.0.9")).unwrap();
+    std::os::unix::fs::symlink("0.0.9", releases.join(".link")).unwrap();
+    std::fs::rename(releases.join(".link"), releases.join("current")).unwrap();
+    std::fs::write(releases.join("trial"), "0.0.9\n1\n").unwrap();
+    std::fs::write(releases.join("went-back"), "0.0.8\nit did not start\n").unwrap();
+    install_release(&releases, "agent 0.1.0, again");
+    assert_eq!(points(&releases, "current").as_deref(), Some("0.1.0"));
+    assert_eq!(points(&releases, "previous").as_deref(), Some("0.0.9"));
+    assert!(!releases.join("trial").exists() && !releases.join("went-back").exists(), "installed by hand");
+    assert_eq!(std::fs::read_to_string(releases.join("0.1.0/weft-agent")).unwrap(), "agent 0.1.0, again");
+
+    // The same release again keeps the one before it.
+    install_release(&releases, "agent 0.1.0, once more");
+    assert_eq!(points(&releases, "previous").as_deref(), Some("0.0.9"));
+    assert_eq!(
+        std::fs::read_to_string(releases.join("current/weft-agent")).unwrap(),
+        "agent 0.1.0, once more"
+    );
+    let mut names: Vec<_> = std::fs::read_dir(&releases)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["0.0.9", "0.1.0", "current", "previous"], "nothing half-made is left");
 }

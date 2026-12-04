@@ -4,11 +4,14 @@
 //! called with standard input closed, so bash has read all of it before any of it runs, and nothing it runs
 //! (apt, dpkg) can swallow the rest of it. It checks the release against its `SHA256SUMS`, gives the router 80
 //! and 443 or the next free ports when another program holds them (kept for every later install), and restarts
-//! both services, so a reinstall puts a new release to work at once. It leaves `weft-uninstall` behind, which takes
-//! it all off again (`uninstall.rs`).
+//! both services, so a reinstall puts a new release to work at once. The release is unpacked in
+//! `/var/lib/weft/releases/<version>/` and both services start `current` there, which the agent moves to the releases
+//! the control plane names, with a script before each of its starts that sends a release which will not start back
+//! (decision 0069, `agent_trial.rs`). It leaves `weft-uninstall` behind, which takes it all off again (`uninstall.rs`).
 
 use weft_domain::ServerId;
 
+use crate::agent_trial::AGENT_TRIAL;
 use crate::uninstall::UNINSTALL;
 
 /// What a server's install needs to know.
@@ -80,9 +83,37 @@ if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
   exit 1
 fi
 tar -xzf "$tmp/$archive" -C "$tmp"
-install -m 0755 "$tmp/weft-agent" "$tmp/weft-router" /usr/local/bin/
 id weft >/dev/null 2>&1 || useradd --system --home-dir /var/lib/weft --shell /usr/sbin/nologin weft
 install -d -o weft -g weft -m 0750 /var/lib/weft
+releases=/var/lib/weft/releases
+weft_user=weft
+weft_group=weft
+# releases: begin
+# The release beside those before it (decision 0069): systemd starts `current`, which the agent moves to the releases
+# the control plane names, keeping `previous` to go back to. Both are the weft user's, who runs the agent.
+install -d -o "$weft_user" -g "$weft_group" -m 0755 "$releases"
+rm -rf "$releases/.{version}.partial"
+install -d -o "$weft_user" -g "$weft_group" -m 0755 "$releases/.{version}.partial"
+install -o "$weft_user" -g "$weft_group" -m 0755 "$tmp/weft-agent" "$tmp/weft-router" "$releases/.{version}.partial/"
+was="$(readlink "$releases/current" || true)"
+rm -rf "$releases/{version}"
+mv "$releases/.{version}.partial" "$releases/{version}"
+if [ -n "$was" ] && [ "$was" != "{version}" ]; then
+  ln -sfn "$was" "$releases/.previous.new"
+  mv -Tf "$releases/.previous.new" "$releases/previous"
+fi
+ln -sfn "{version}" "$releases/.current.new"
+mv -Tf "$releases/.current.new" "$releases/current"
+# Installed by hand, it is on no trial, and what an earlier release went back from is behind it.
+rm -f "$releases/trial" "$releases/went-back"
+# releases: end
+# Installs before decision 0069 started these, which the agent could not move.
+rm -f /usr/local/bin/weft-agent /usr/local/bin/weft-router
+# Run before every start of the agent: a release that will not start goes back by itself (decision 0069).
+install -d -m 0755 /usr/local/lib/weft
+cat > /usr/local/lib/weft/agent-trial <<'WEFT_TRIAL'
+{agent_trial}WEFT_TRIAL
+chmod 0755 /usr/local/lib/weft/agent-trial
 install -d -o root -g weft -m 0750 /etc/weft
 # The router's ports: those an earlier install chose, else 80 and 443, or the next free ones.
 http_port=""
@@ -114,11 +145,14 @@ cat > /etc/systemd/system/weft-agent.service <<'WEFT_UNIT'
 Description=Weft agent: builds and runs this server's apps
 After=network-online.target
 Wants=network-online.target
+# Never given up on: a release that will not start goes back by itself before the next start.
+StartLimitIntervalSec=0
 
 [Service]
 User=weft
 EnvironmentFile=/etc/weft/agent.env
-ExecStart=/usr/local/bin/weft-agent
+ExecStartPre=/usr/local/lib/weft/agent-trial
+ExecStart=/var/lib/weft/releases/current/weft-agent
 # Stopping or restarting the agent signals the agent alone: the apps it runs keep serving, and the next agent
 # takes them over (decision 0034). systemd's default would kill every process the agent started.
 KillMode=process
@@ -138,7 +172,7 @@ Wants=network-online.target
 User=weft
 EnvironmentFile=/etc/weft/router.env
 AmbientCapabilities=CAP_NET_BIND_SERVICE
-ExecStart=/usr/local/bin/weft-router
+ExecStart=/var/lib/weft/releases/current/weft-router
 Restart=always
 RestartSec=2
 
@@ -181,7 +215,8 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
         .replace("{control_plane}", settings.control_plane.trim_end_matches('/'))
         .replace("{server}", settings.server.as_str())
         .replace("{agent_token}", settings.agent_token)
-        // Last, so nothing in it is taken for a setting.
+        // Last, so nothing in them is taken for a setting.
+        .replace("{agent_trial}", AGENT_TRIAL)
         .replace("{uninstall}", UNINSTALL))
 }
 

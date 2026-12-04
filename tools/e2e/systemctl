@@ -1,25 +1,31 @@
 #!/bin/bash
-# A stand-in for systemctl, for the cloud sandbox, which has no systemd (docs/e2e.md, flow 41): put its folder first
-# on the PATH of an install script and it starts each unit in /etc/systemd/system as systemd would, closely enough
-# for Weft's own units: as the unit's User, with its EnvironmentFile and Environment, its AmbientCapabilities given
-# through setpriv, its output in /var/log/<unit>.log, and on stop or restart its main process alone signalled when
+# A stand-in for systemctl, for the cloud sandbox, which has no systemd (docs/e2e.md, flows 41 and 47): put its folder
+# first on the PATH of an install script and it starts each unit in /etc/systemd/system as systemd would, closely
+# enough for Weft's own units: as the unit's User, with its EnvironmentFile and Environment, its AmbientCapabilities
+# given through setpriv, its ExecStartPre before each start, its output in /var/log/<unit>.log, started again
+# RestartSec after it ends when Restart=always, and on stop or restart its main process alone signalled when
 # KillMode=process (as the agent's is), else its whole process group. daemon-reload does nothing; enable records
-# nothing; is-active says whether the unit's process lives.
+# nothing; is-active says whether the unit's main process lives.
 set -euo pipefail
 RUN=/run/weft-systemctl
 mkdir -p "$RUN"
+SELF="$(readlink -f "$0")"
 
 field() { sed -n "s/^$2=//p" "/etc/systemd/system/$1.service" | tail -n 1; }
 
-alive() { [ -f "$RUN/$1.pid" ] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/null; }
+alive() { [ -f "$RUN/$1.main" ] && kill -0 "$(cat "$RUN/$1.main")" 2>/dev/null; }
 
-start() {
-  local unit="$1" file user exec caps env_file line
-  file="/etc/systemd/system/$unit.service"
-  [ -f "$file" ] || { echo "systemctl stand-in: no $file" >&2; return 1; }
-  alive "$unit" && return 0
+supervised() { [ -f "$RUN/$1.pid" ] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/null; }
+
+# The unit's process, as systemd keeps it: ExecStartPre, then ExecStart, and again after RestartSec whenever it ends
+# with Restart=always. Runs as root, in a session of its own; each command runs as the unit's User.
+supervise() {
+  local unit="$1" user exec pre caps env_file line restart delay
   user="$(field "$unit" User)"
   exec="$(field "$unit" ExecStart)"
+  pre="$(field "$unit" ExecStartPre)"
+  restart="$(field "$unit" Restart)"
+  delay="$(field "$unit" RestartSec)"
   caps="$(field "$unit" AmbientCapabilities | tr 'A-Z' 'a-z' | sed 's/cap_/+/g; s/ /,/g')"
   local vars=(PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin)
   env_file="$(field "$unit" EnvironmentFile)"
@@ -34,22 +40,49 @@ start() {
     as=(setpriv --reuid "$user" --regid "$user" --init-groups)
     [ -z "$caps" ] || as+=(--inh-caps "$caps" --ambient-caps "$caps")
   fi
-  # shellcheck disable=SC2086 # ExecStart is a command line
-  setsid "${as[@]}" env -i "${vars[@]}" $exec >> "/var/log/$unit.log" 2>&1 < /dev/null &
+  while :; do
+    # shellcheck disable=SC2086 # ExecStartPre and ExecStart are command lines
+    if [ -z "$pre" ] || "${as[@]}" env -i "${vars[@]}" $pre; then
+      echo "systemctl stand-in: starting $exec" >&2
+      # shellcheck disable=SC2086
+      "${as[@]}" env -i "${vars[@]}" $exec &
+      echo $! > "$RUN/$unit.main"
+      wait $! && echo "systemctl stand-in: $unit exited" >&2 || echo "systemctl stand-in: $unit failed ($?)" >&2
+    fi
+    [ "$restart" = always ] || break
+    sleep "${delay:-0.1}"
+  done
+}
+
+start() {
+  local unit="$1"
+  [ -f "/etc/systemd/system/$unit.service" ] || { echo "systemctl stand-in: no unit $unit" >&2; return 1; }
+  supervised "$unit" && return 0
+  rm -f "$RUN/$unit.main"
+  setsid "$SELF" __supervise "$unit" >> "/var/log/$unit.log" 2>&1 < /dev/null &
   echo $! > "$RUN/$unit.pid"
+  for _ in $(seq 100); do [ -f "$RUN/$unit.main" ] && break; sleep 0.05; done
 }
 
 stop() {
-  local unit="$1" pid
-  alive "$unit" || return 0
-  pid="$(cat "$RUN/$unit.pid")"
-  if [ "$(field "$unit" KillMode)" = process ]; then kill "$pid"; else kill -- "-$pid"; fi
+  local unit="$1" supervisor main=""
+  [ -f "$RUN/$unit.pid" ] || return 0
+  supervisor="$(cat "$RUN/$unit.pid")"
+  [ -f "$RUN/$unit.main" ] && main="$(cat "$RUN/$unit.main")"
+  # First nothing starts it again, then its main process alone, or everything it started.
+  kill "$supervisor" 2>/dev/null || true
+  if [ "$(field "$unit" KillMode)" = process ]; then
+    [ -z "$main" ] || kill "$main" 2>/dev/null || true
+  else
+    kill -- "-$supervisor" 2>/dev/null || true
+  fi
   for _ in $(seq 50); do alive "$unit" || break; sleep 0.1; done
-  rm -f "$RUN/$unit.pid"
+  rm -f "$RUN/$unit.pid" "$RUN/$unit.main"
 }
 
 command="${1:-}"
 shift || true
+if [ "$command" = __supervise ]; then supervise "$1"; exit 0; fi
 now=false
 units=()
 for arg in "$@"; do
@@ -62,6 +95,7 @@ done
 case "$command" in
   daemon-reload) ;;
   enable) if $now; then for u in "${units[@]}"; do start "$u"; done; fi ;;
+  disable) if $now; then for u in "${units[@]}"; do stop "$u"; done; fi ;;
   start) for u in "${units[@]}"; do start "$u"; done ;;
   stop) for u in "${units[@]}"; do stop "$u"; done ;;
   restart) for u in "${units[@]}"; do stop "$u"; start "$u"; done ;;

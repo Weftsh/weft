@@ -67,6 +67,9 @@ what halts it all?
 
 - Servers installed before this release start `/usr/local/bin/weft-agent`, which the agent cannot replace (it runs
   as the `weft` user): they are moved by running the install script again, once, which lays out the releases folder.
+- A server keeps two releases, `current` and `previous`: taking one removes the rest. The script before each start
+  (`/usr/local/lib/weft/agent-trial`) never holds a start back, and systemd never stops restarting the agent
+  (`StartLimitIntervalSec=0`), so a release that dies at once is gone back from rather than left stopped.
 - The router's binary is moved with the agent's, but the running router keeps the version it started with until it
   is next restarted (the server's next boot, or an install). Restarting it at once would drop the requests it is
   serving; handing its sockets to the new router is left for later.

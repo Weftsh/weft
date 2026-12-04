@@ -2,6 +2,7 @@
 
 pub mod accounts;
 pub mod agent_tokens;
+mod agent_trial;
 pub mod agent_updates;
 pub mod app_keys;
 pub mod autoscaling;
