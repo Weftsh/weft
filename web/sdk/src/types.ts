@@ -149,7 +149,7 @@ export interface ServerInstalled {
   readonly id: string;
   readonly system: string;
   readonly arch: string;
-  readonly warnings: readonly string[];
+  readonly warnings?: readonly string[];
   readonly log: string;
 }
 

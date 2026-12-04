@@ -17,7 +17,7 @@ export function Installed({ installed }: { installed: ServerInstalled }) {
       <Notice>
         {`Installed Weft on ${installed.id} (${installed.system}, ${installed.arch}). Its agent dials out to the control plane, and the server shows as online here within seconds.`}
       </Notice>
-      {installed.warnings.map((warning) => (
+      {(installed.warnings ?? []).map((warning) => (
         <Notice key={warning} tone="error">{`Warning: ${warning}`}</Notice>
       ))}
       <details className="text-sm">
