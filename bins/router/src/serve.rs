@@ -58,7 +58,9 @@ async fn for_route(
     mut request: Request,
 ) -> Response {
     let (method, uri) = (request.method().clone(), request.uri().clone());
-    let passed = match preview::gate(state, &route, &method, &uri, request.headers()) {
+    let address = request.extensions().get::<Visitor>().map(|visitor| visitor.0);
+    let asked = preview::Asked { method: &method, uri: &uri, headers: request.headers() };
+    let passed = match preview::gate(state, &route, &asked, address) {
         Ok(passed) => passed,
         Err(answered) => return answered,
     };
@@ -355,3 +357,7 @@ mod firewall_tests;
 #[cfg(test)]
 #[path = "serve_identity_tests.rs"]
 mod identity_tests;
+
+#[cfg(test)]
+#[path = "serve_access_tests.rs"]
+mod access_tests;

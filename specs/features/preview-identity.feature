@@ -29,10 +29,9 @@ Feature: The app knows who opened its preview, and the log says who was let in
     When a visitor opens "shop.weft.test/" saying it is "admin"
     Then the app was told nobody
 
-  @pending
   Scenario: Every allow and deny is in the project's logs, by the minute
     When octocat opens "feature-login--shop.preview.test/" and signs in with GitHub
-    And monalisa opens "feature-login--shop.preview.test/" and signs in with GitHub
+    And monalisa opens "feature-login--shop.preview.test/" in another browser and signs in with GitHub
     And a program asks for "feature-login--shop.preview.test/" with no session
     And a minute passes on the server
     And the server takes its next job

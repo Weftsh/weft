@@ -15,9 +15,9 @@ use weft_testkit::TempDir;
 
 use crate::{RouterState, router};
 
-const PREVIEW: &str = "x--shop.preview.test";
-const PRODUCTION: &str = "shop.weft.test";
-const NOW: u64 = 1_796_400_000_000;
+pub(super) const PREVIEW: &str = "x--shop.preview.test";
+pub(super) const PRODUCTION: &str = "shop.weft.test";
+pub(super) const NOW: u64 = 1_796_400_000_000;
 
 /// An app that answers with the identity it was sent, every value of it, or `-`.
 async fn app_saying_who() -> String {
@@ -34,7 +34,7 @@ async fn app_saying_who() -> String {
 
 /// shop's app on a preview that sign-in protects (octocat is on the team) and on a production that asks nobody,
 /// with a bypass token for its previews.
-async fn data(signer: &Ed25519Signer, bypass: &str) -> TempDir {
+pub(super) async fn data(signer: &Ed25519Signer, bypass: &str) -> TempDir {
     let dir = TempDir::new("router-identity");
     let routes = json!({
         "routes": [
@@ -62,7 +62,7 @@ async fn data(signer: &Ed25519Signer, bypass: &str) -> TempDir {
 }
 
 /// A session cookie for `login` on the preview, made the way the control plane makes one.
-fn session(signer: &Ed25519Signer, login: &str) -> String {
+pub(super) fn session(signer: &Ed25519Signer, login: &str) -> String {
     let grant = PreviewGrant {
         host: PREVIEW.to_owned(),
         project: "prj_shop".to_owned(),

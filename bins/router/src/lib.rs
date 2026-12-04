@@ -18,6 +18,7 @@
 //! Idle previews are frozen and woken through the agent beside it (`lifecycle`, decision 0017): a request for
 //! a frozen app is held while it starts, and a browser is shown a waking page after two seconds.
 
+mod access;
 pub mod config;
 mod files;
 mod firewall;

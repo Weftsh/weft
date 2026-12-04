@@ -2,6 +2,8 @@
 //! session from GitHub sign-in, signed by the control plane for this host and bound to this browser, that the
 //! project's policy still allows; or a bypass token. A browser with neither is sent to sign in.
 
+use std::net::IpAddr;
+
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use weft_adapter_crypto::{Ed25519Check, RandomTokens};
@@ -13,6 +15,7 @@ use weft_contracts::{
 use weft_domain::{AccessPolicy, Decision, Environment, GitHubIdentity, ProjectId, Visitor, decide};
 use weft_ports::{SignatureCheck, Tokens};
 
+use crate::access::{At, Seen};
 use crate::proxy::plain as text;
 use crate::state::RouterState;
 
@@ -126,82 +129,142 @@ pub(crate) struct Passed {
     pub(crate) person: Option<String>,
 }
 
-/// Lets the request through, or answers it here.
+/// Lets the request through, or answers it here, and counts what it decided in the access log (decision 0059).
 pub(crate) fn gate(
     state: &RouterState,
     route: &HostRoute,
-    method: &Method,
-    uri: &Uri,
-    headers: &HeaderMap,
+    asked: &Asked<'_>,
+    address: Option<IpAddr>,
 ) -> Result<Passed, Response> {
+    let (seen, decided) = judge(state, route, asked);
+    if let Some(seen) = seen {
+        let at = At { project: &route.project, revision: &route.revision, host: &route.host };
+        state.access.saw(state.clock.now().as_millis(), at, &seen, address);
+    }
+    decided
+}
+
+/// The parts of a request the gate reads.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Asked<'a> {
+    pub(crate) method: &'a Method,
+    pub(crate) uri: &'a Uri,
+    pub(crate) headers: &'a HeaderMap,
+}
+
+/// What the gate decided, and on whose word: none for a host that asks nobody.
+type Judged = (Option<Seen>, Result<Passed, Response>);
+
+/// What the gate decides about a request.
+fn judge(state: &RouterState, route: &HostRoute, asked: &Asked<'_>) -> Judged {
+    let Asked { method, uri, headers } = *asked;
     let policy = state.access_of(&route.project);
     let production = route.environment == RouteEnvironment::Production;
     if production && !policy.protect_production {
-        return Ok(Passed::default());
+        return (None, Ok(Passed::default()));
     }
     // Share links open previews only, never a protected production (decision 0020).
-    if !production {
-        if uri.path() == SHARE_PATH {
-            return Err(take_share(state, route, &policy, uri).unwrap_or_else(|| {
-                text(
-                    StatusCode::UNAUTHORIZED,
-                    "This share link does not work: it ran out, it is for another project, or share links are \
-                     turned off. Ask whoever sent it for a new one.",
-                )
-            }));
-        }
-        if cookie(headers, SHARE_COOKIE).is_some_and(|link| shared(state, route, &policy, link).is_some()) {
-            return Ok(Passed::default());
-        }
+    if let Some(judged) = (!production).then(|| by_share(state, route, &policy, asked)).flatten() {
+        return judged;
     }
     let sign_in = state.sign_in();
-    if let Some(sign_in) = &sign_in {
-        if uri.path() == PREVIEW_AUTH_PATH {
-            // A grant that does not hold here is never answered with another trip to sign in, which could
-            // loop: the person is told, and starts again from the preview.
-            return Err(take_grant(state, sign_in, route, uri, headers).unwrap_or_else(|| {
-                text(
-                    StatusCode::UNAUTHORIZED,
-                    "This sign-in link does not work here: it was made for another browser, or it ran out. Open \
-                     the preview's address again to sign in.",
-                )
-            }));
-        }
-        let session = cookie(headers, PREVIEW_COOKIE)
-            .and_then(|value| value.rsplit_once('~'))
-            .and_then(|(grant, verifier)| valid(state, sign_in, route, grant, verifier));
-        if let Some(grant) = session {
-            return match decision(state, sign_in, route, &grant, &policy) {
-                Decision::Allow(_) => Ok(Passed { cookies: Vec::new(), person: Some(grant.login) }),
-                Decision::Deny(_) | Decision::SignIn => Err(text(
-                    StatusCode::FORBIDDEN,
-                    &format!(
-                        "{} is not allowed to open this preview. Someone just let in is let in as soon as this \
-                         server hears of it, within seconds: reload in a moment.",
-                        grant.login
-                    ),
-                )),
-            };
-        }
+    if let Some(judged) =
+        sign_in.as_ref().and_then(|sign_in| by_session(state, sign_in, route, &policy, asked))
+    {
+        return judged;
     }
     if let Some(cookies) = bypass(state, route, headers, production) {
-        return Ok(Passed { cookies, person: None });
+        return (Some(Seen::BypassToken), Ok(Passed { cookies, person: None }));
     }
     let browser = matches!(*method, Method::GET | Method::HEAD)
         && headers.get(header::ACCEPT).and_then(|a| a.to_str().ok()).is_some_and(|a| a.contains("text/html"));
     match sign_in {
         Some(sign_in) if browser => {
             let path = uri.path_and_query().map_or("/", |p| p.as_str());
-            Err(send_to_sign_in(state, &sign_in, route, path))
+            (Some(Seen::SentToSignIn), Err(send_to_sign_in(state, &sign_in, route, path)))
         }
-        _ => Err(text(
-            StatusCode::UNAUTHORIZED,
-            &format!(
-                "This preview is open to people who sign in with GitHub: open it in a browser. Automation can \
-                 send a bypass token (`weft bypass create`) in the {BYPASS_HEADER} header."
-            ),
-        )),
+        _ => {
+            let seen =
+                if headers.contains_key(BYPASS_HEADER) { Seen::BadBypassToken } else { Seen::NoCredential };
+            let refused = text(
+                StatusCode::UNAUTHORIZED,
+                &format!(
+                    "This preview is open to people who sign in with GitHub: open it in a browser. Automation \
+                     can send a bypass token (`weft bypass create`) in the {BYPASS_HEADER} header."
+                ),
+            );
+            (Some(seen), Err(refused))
+        }
     }
+}
+
+/// A share link being taken, or one this browser keeps that still works.
+fn by_share(
+    state: &RouterState,
+    route: &HostRoute,
+    policy: &AccessPolicy,
+    asked: &Asked<'_>,
+) -> Option<Judged> {
+    if asked.uri.path() == SHARE_PATH {
+        return Some(match take_share(state, route, policy, asked.uri) {
+            Some(taken) => (Some(Seen::ShareLink), Err(taken)),
+            None => (
+                Some(Seen::BadShareLink),
+                Err(text(
+                    StatusCode::UNAUTHORIZED,
+                    "This share link does not work: it ran out, it is for another project, or share links are \
+                     turned off. Ask whoever sent it for a new one.",
+                )),
+            ),
+        });
+    }
+    let kept = cookie(asked.headers, SHARE_COOKIE)?;
+    shared(state, route, policy, kept).map(|_| (Some(Seen::ShareLink), Ok(Passed::default())))
+}
+
+/// A grant from sign-in being taken, or the session it left in this browser, judged by the policy as it is now.
+fn by_session(
+    state: &RouterState,
+    sign_in: &PreviewSignIn,
+    route: &HostRoute,
+    policy: &AccessPolicy,
+    asked: &Asked<'_>,
+) -> Option<Judged> {
+    if asked.uri.path() == PREVIEW_AUTH_PATH {
+        // A grant that does not hold here is never answered with another trip to sign in, which could loop: the
+        // person is told, and starts again from the preview.
+        return Some(match take_grant(state, sign_in, route, asked.uri, asked.headers) {
+            Some((taken, login)) => (Some(Seen::Person(login)), Err(taken)),
+            None => (
+                Some(Seen::BadSignInLink),
+                Err(text(
+                    StatusCode::UNAUTHORIZED,
+                    "This sign-in link does not work here: it was made for another browser, or it ran out. Open \
+                     the preview's address again to sign in.",
+                )),
+            ),
+        });
+    }
+    let grant = cookie(asked.headers, PREVIEW_COOKIE)
+        .and_then(|value| value.rsplit_once('~'))
+        .and_then(|(grant, verifier)| valid(state, sign_in, route, grant, verifier))?;
+    Some(match decision(state, sign_in, route, &grant, policy) {
+        Decision::Allow(_) => (
+            Some(Seen::Person(grant.login.clone())),
+            Ok(Passed { cookies: Vec::new(), person: Some(grant.login) }),
+        ),
+        Decision::Deny(_) | Decision::SignIn => {
+            let refused = text(
+                StatusCode::FORBIDDEN,
+                &format!(
+                    "{} is not allowed to open this preview. Someone just let in is let in as soon as this server \
+                     hears of it, within seconds: reload in a moment.",
+                    grant.login
+                ),
+            );
+            (Some(Seen::Refused(grant.login)), Err(refused))
+        }
+    })
 }
 
 /// A bypass token from the header or the cookie it set: the cookies to set if it opens this preview.
@@ -264,14 +327,14 @@ fn send_to_sign_in(state: &RouterState, sign_in: &PreviewSignIn, route: &HostRou
     redirect(&to, &[set_cookie(state, PENDING_COOKIE, &verifier, "/.weft", PENDING_SECONDS)])
 }
 
-/// `/.weft/auth`: keeps the grant for this browser and goes on to the path, if it is good.
+/// `/.weft/auth`: keeps the grant for this browser and goes on to the path, if it is good, with whom it lets in.
 fn take_grant(
     state: &RouterState,
     sign_in: &PreviewSignIn,
     route: &HostRoute,
     uri: &Uri,
     headers: &HeaderMap,
-) -> Option<Response> {
+) -> Option<(Response, String)> {
     let verifier = cookie(headers, PENDING_COOKIE)?;
     let grant_text = query(uri, "grant")?;
     let grant = valid(state, sign_in, route, &grant_text, verifier)?;
@@ -281,7 +344,7 @@ fn take_grant(
     let seconds = grant.expires_at.saturating_sub(state.clock.now().as_millis()) / 1_000;
     let session = set_cookie(state, PREVIEW_COOKIE, &format!("{grant_text}~{verifier}"), "/", seconds);
     let cleared = set_cookie(state, PENDING_COOKIE, "", "/.weft", 0);
-    Some(redirect(&path, &[session, cleared]))
+    Some((redirect(&path, &[session, cleared]), grant.login))
 }
 
 /// The request's `Cookie` header without Weft's own cookies, which are no business of the app's.

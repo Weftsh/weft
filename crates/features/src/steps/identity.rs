@@ -6,7 +6,7 @@ use serde_json::Value;
 use weft_adapter_crypto::Ed25519Check;
 use weft_contracts::{IDENTITY_SECONDS, VisitorClaims};
 use weft_domain::base64url;
-use weft_ports::SignatureCheck as _;
+use weft_ports::{Clock as _, SignatureCheck as _};
 
 use super::builds::through_the_router_with;
 use crate::world::Weft;
@@ -92,4 +92,13 @@ async fn a_visitor_says_who(world: &mut Weft, url: String, login: String) {
 fn the_app_was_told_nobody(world: &mut Weft) {
     let said = what_the_app_said(world);
     assert_eq!(said["identity"], Value::Null, "{said}");
+}
+
+#[when("a minute passes on the server")]
+fn a_minute_passes_on_the_server(world: &mut Weft) {
+    let clock = world.clock.as_ref().expect("the control plane is not running");
+    clock.advance(std::time::Duration::from_secs(60));
+    let now = clock.now().as_millis();
+    let router = world.router_state.as_ref().expect("no server is connected");
+    router.report_load(now).expect("the router could not write its report");
 }

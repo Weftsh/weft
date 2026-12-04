@@ -1,11 +1,13 @@
 //! Sending what each process printed to the control plane, line by line, with the revision's variables' values
-//! redacted, and how far each process's output reached; builds' logs with them (`build_logs`).
+//! redacted, and how far each process's output reached; builds' logs with them (`build_logs`), and the minutes of
+//! the access log the router left beside the agent.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
 use weft_application::{redact, secrets};
-use weft_contracts::AgentLogLine;
+use weft_contracts::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine};
 
 use super::{Apps, split_id};
 
@@ -17,6 +19,44 @@ pub(crate) struct Collected {
     notes: usize,
     /// The builds whose logs will all have been sent once these lines are.
     builds_done: Vec<String>,
+    /// The router's minutes of the access log among the lines, removed once they are sent.
+    access: Vec<PathBuf>,
+}
+
+/// The most minutes of the access log sent in one batch: a day of them waiting goes out in a few minutes.
+const ACCESS_MINUTES_A_TURN: usize = 10;
+
+/// The oldest minutes of the access log the router left beside the agent (decision 0059), as lines of the
+/// process `access` whatever a file says, and the files they came from. A file that is not a minute's lines is
+/// sent as nothing and removed with the rest.
+fn access_minutes(data_dir: &Path) -> (Vec<AgentLogLine>, Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(data_dir.join(ACCESS_LOG_DIR)) else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut files: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or(".");
+            name.ends_with(".json") && !name.starts_with('.')
+        })
+        .collect();
+    // Oldest first: each is named for the minute it holds.
+    files.sort_by_key(|path| {
+        let minute = path.file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<u64>().ok());
+        (minute.unwrap_or(u64::MAX), path.clone())
+    });
+    files.truncate(ACCESS_MINUTES_A_TURN);
+    let mut lines = Vec::new();
+    for file in &files {
+        match std::fs::read(file).ok().and_then(|b| serde_json::from_slice::<Vec<AgentLogLine>>(&b).ok()) {
+            Some(minute) => lines.extend(
+                minute.into_iter().map(|line| AgentLogLine { process: ACCESS_PROCESS.to_owned(), ..line }),
+            ),
+            None => eprintln!("{} is not a minute of the access log: it is removed unsent", file.display()),
+        }
+    }
+    (lines, files)
 }
 
 impl Apps {
@@ -29,8 +69,13 @@ impl Apps {
             let env = self.env(&note.project, &note.revision);
             note.text = redact(&note.text, secrets(&env));
         }
-        let mut collected =
-            Collected { notes: notes.len(), lines: notes, reached: BTreeMap::new(), builds_done: Vec::new() };
+        let mut collected = Collected {
+            notes: notes.len(),
+            lines: notes,
+            reached: BTreeMap::new(),
+            builds_done: Vec::new(),
+            access: Vec::new(),
+        };
         for (id, _) in self.runtime.processes() {
             let Some((project, revision, process)) = split_id(&id) else { continue };
             let (text, next) = self.runtime.read_output(&id, sent.get(&id).copied().unwrap_or(0));
@@ -50,6 +95,9 @@ impl Apps {
         collected.lines.extend(builds.lines);
         collected.reached.extend(builds.reached);
         collected.builds_done = builds.done;
+        let (access, files) = access_minutes(&self.data_dir);
+        collected.lines.extend(access);
+        collected.access = files;
         collected
     }
 
@@ -61,5 +109,10 @@ impl Apps {
         let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner);
         let taken = collected.notes.min(notes.len());
         notes.drain(..taken);
+        for file in &collected.access {
+            if let Err(error) = std::fs::remove_file(file) {
+                eprintln!("{} was sent but stays: {error}", file.display());
+            }
+        }
     }
 }

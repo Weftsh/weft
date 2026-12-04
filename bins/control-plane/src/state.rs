@@ -95,6 +95,8 @@ pub struct AppState<S: Stores> {
     pub build_policy: BuildPolicy,
     /// What held claims wait on, and how a change is made known (decision 0043).
     pub changes: crate::changes::Changes,
+    /// The refusals at preview sign-in logged this minute (decision 0059).
+    pub(crate) refusals: Arc<crate::refusals::Refusals>,
 }
 
 impl<S: Stores> AppState<S> {
@@ -171,6 +173,7 @@ impl<S: Stores> AppState<S> {
             app_keys: Arc::new(HmacSha256::ephemeral()),
             build_policy: BuildPolicy::default(),
             changes: crate::changes::Changes::default(),
+            refusals: Arc::default(),
         }
     }
 
@@ -322,6 +325,7 @@ impl<S: Stores> Clone for AppState<S> {
             app_keys: Arc::clone(&self.app_keys),
             build_policy: self.build_policy,
             changes: self.changes.clone(),
+            refusals: Arc::clone(&self.refusals),
         }
     }
 }

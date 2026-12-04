@@ -60,6 +60,12 @@ async fn opens_and_signs_in(world: &mut Weft, login: String, target: String) {
     open(world, &target, Some(login)).await;
 }
 
+#[when(regex = r#"^(\S+) opens "([^"]+)" in another browser and signs in with GitHub$"#)]
+async fn opens_in_another_browser(world: &mut Weft, login: String, target: String) {
+    world.browser = None;
+    open(world, &target, Some(login)).await;
+}
+
 #[given(regex = r#"^(\S+) opened "([^"]+)" and signed in with GitHub$"#)]
 async fn opened_and_signed_in(world: &mut Weft, login: String, target: String) {
     let page = open(world, &target, Some(login)).await;

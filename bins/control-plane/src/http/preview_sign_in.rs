@@ -7,13 +7,13 @@ use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
-use weft_contracts::{PREVIEW_AUTH_PATH, PreviewGrant, SIGN_IN_PATH};
+use weft_contracts::{ACCESS_PROCESS, PREVIEW_AUTH_PATH, PreviewGrant, SIGN_IN_PATH};
 use weft_domain::{
     AccessPolicy, Decision, Environment, PreviewLabel, Project, SESSION_LENGTH, Visitor, decide,
     production_host,
 };
 
-use weft_ports::DomainStore;
+use weft_ports::{DomainStore, NewLogLine};
 
 use super::cookies::{self, SESSION};
 use super::pages::{escape, page, query_value};
@@ -152,7 +152,30 @@ pub(super) async fn sign_in<S: Stores>(
             );
             (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response()
         }
-        Decision::Deny(_) | Decision::SignIn => not_allowed(login.as_str(), &host, &project, environment),
+        Decision::Deny(_) | Decision::SignIn => {
+            log_refusal(&state, &project, &host, login.as_str()).await;
+            not_allowed(login.as_str(), &host, &project, environment)
+        }
+    }
+}
+
+/// Puts a refusal at sign-in in the project's logs, as a router puts its own (decision 0059): this one never
+/// reaches a router, as no grant is made for it.
+async fn log_refusal<S: Stores>(state: &AppState<S>, project: &Project, host: &str, login: &str) {
+    let now = state.clock.now();
+    if !state.refusals.first(now.as_millis(), &project.id.to_string(), host, login) {
+        return;
+    }
+    let line = NewLogLine {
+        revision: String::new(),
+        process: ACCESS_PROCESS.to_owned(),
+        at: now,
+        text: format!(
+            "refused {login} (GitHub) at {host} as they signed in: the project's policy keeps them out"
+        ),
+    };
+    if let Err(error) = state.logs().record(&project.id, vec![line]).await {
+        eprintln!("{host}: refusing {login} was not logged: {error}");
     }
 }
 

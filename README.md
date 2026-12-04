@@ -202,7 +202,10 @@ The app is told who opened it (decision 0059). A request the router let in by Gi
 EdDSA by a key of the server's own; every app process is given its public half as a JWK in `WEFT_IDENTITY_KEY`, so
 with `jose`: `jwtVerify(header, await importJWK(JSON.parse(process.env.WEFT_IDENTITY_KEY)), { issuer: "weft",
 audience: host })`. A share link, a bypass token or a production that asks nobody names nobody, and the header a
-visitor sends is dropped on every request, so the one an app reads is its server's or none.
+visitor sends is dropped on every request, so the one an app reads is its server's or none. Who was let in and who
+was not is in the project's logs from the process `access`, a line a minute for each person or credential and address
+(`allowed octocat (GitHub) from 203.0.113.9 at feature-login--shop.preview.weft.sh: 14 requests`), and never a path:
+`weft logs shop`, its MCP tool and the dashboard show them with the app's own lines.
 
 Each project has a firewall at the router (decision 0056): `weft firewall block shop 203.0.113.0/24` refuses a
 range, `weft firewall allow shop 198.51.100.0/24` lets in that range alone (a block inside it still wins), `weft

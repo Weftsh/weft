@@ -254,3 +254,51 @@ fn a_preview_promoted_to_production_is_held_to_productions_limits_without_a_rest
 
 #[path = "snapshot_tests.rs"]
 mod snapshots;
+
+#[test]
+fn sends_the_routers_access_minutes_as_the_access_process_and_removes_each_once_taken() {
+    let data = TempDir::new("agent-access");
+    let agent = stranded(&data, Arc::new(MemoryRuntime::default()));
+    let folder = data.path().join("access");
+    std::fs::create_dir_all(&folder).unwrap();
+    let line = |minute: u64, process: &str, text: &str| weft_contracts::AgentLogLine {
+        project: "prj_1".to_owned(),
+        revision: "rev_9".to_owned(),
+        process: process.to_owned(),
+        at: minute,
+        text: text.to_owned(),
+    };
+    let first =
+        vec![line(60_000, "access", "allowed octocat (GitHub) from 203.0.113.9 at a.test: 3 requests")];
+    let second =
+        vec![line(120_000, "web", "refused monalisa (GitHub) from 203.0.113.9 at a.test: 1 request")];
+    std::fs::write(folder.join("60000.json"), serde_json::to_vec(&first).unwrap()).unwrap();
+    std::fs::write(folder.join("120000.json"), serde_json::to_vec(&second).unwrap()).unwrap();
+    std::fs::write(folder.join("180000.json"), "not a minute").unwrap();
+    std::fs::write(folder.join(".240000.json.tmp"), "still being written").unwrap();
+
+    let unsent = agent.apps.collect_logs(0);
+    assert_eq!(unsent.lines.len(), 2);
+    drop(unsent);
+    assert_eq!(
+        std::fs::read_dir(&folder).unwrap().count(),
+        4,
+        "nothing is removed until the control plane takes it"
+    );
+
+    let collected = agent.apps.collect_logs(0);
+    let said: Vec<(&str, &str)> =
+        collected.lines.iter().map(|l| (l.process.as_str(), l.text.as_str())).collect();
+    assert_eq!(
+        said,
+        [
+            ("access", "allowed octocat (GitHub) from 203.0.113.9 at a.test: 3 requests"),
+            ("access", "refused monalisa (GitHub) from 203.0.113.9 at a.test: 1 request"),
+        ],
+        "oldest minute first, and every line from the folder is the access log's, whatever it says"
+    );
+    agent.apps.sent(collected);
+    let left: Vec<String> =
+        std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    assert_eq!(left, [".240000.json.tmp"], "the minute still being written waits");
+}

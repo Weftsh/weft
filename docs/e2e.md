@@ -73,6 +73,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 36 | Background jobs: a job queued with `weft jobs enqueue` done in 246 ms, the CLI's round trips included, its delivery a line in `weft logs` and the app sent it as `weft-jobs/1.0` with its own key; one the app fails retried after 10 s and dead after its two attempts; one delayed 20 s delivered at 20 s; one queued by the app from inside its container with `WEFT_TOKEN`, which the API refused for another project, a deploy and the variables; past a firewall that refuses this machine; a frozen production woken by one (200 in 408 ms); the app's own enqueue kept out of `weft activity`; the dashboard's Jobs tab, there once a project has queued one | 2026-12-04 | Pass (decision 0057), after one fix: details wrapping badly on a phone |
 | 37 | Blobs, against moto: refused with how to connect a bucket before one was; a 16-byte file and a 3 MB one put with `weft blobs put`, straight into the bucket at `weft/blobs/<project id>/`; listed by path and under a prefix, as JSON, and another project's none; fetched back byte for byte with `weft blobs get`; a URL from `weft blobs url` opening its file with nothing but itself; a climbing path and a URL meant to last over 7 days refused; a removed blob gone; a previews-only token refused and a production one let in; shop's app keeping a file with its own key from inside its container, and refused for another project and the variables; a preview's key refused; the MCP tools; the activity log naming the operation and route alone | 2026-12-04 | Pass (decision 0058), after a fix: `get` said where it wrote by its absolute path rather than as typed |
 | 38 | Who opened the app: shop's preview signed into by octocat in Chromium through the GitHub stand-in, the app checking the router's `x-weft-identity` with the `WEFT_IDENTITY_KEY` it was given and Node's own crypto ("octocat, checked, for 60 s", again on the next request); monalisa refused by the control plane before any grant; a bypass token with a forged header, and production with one and with two, all "nobody"; the key 0600 in the data directory, the JWK alone in the app's environment and nothing of the data directory but its own build inside its container; no log holding a header | 2026-12-04 | Pass (decision 0059) |
+| 39 | The access log: shop's preview signed into by octocat in Chromium, monalisa refused at sign-in, a program with no token, one with a bypass token that is not shop's and three with shop's (with `?token=` in the path); each minute in `weft logs shop` from `access` 3 to 6 s after it ended, a line per person or credential and address with its count, monalisa's from the control plane as it happened, no path and nothing for production; a minute kept on disk while the agent was paused and sent within a second of it going on, the file gone; the same lines through `weft mcp`'s `get_logs` and on the dashboard's Logs tab at 1280 and 390 px wide, nothing scrolling sideways | 2026-12-04 | Pass (decision 0059) |
 
 ### 1. A static site
 
@@ -1066,6 +1067,37 @@ stack held an identity header.
 
 Shop's firewall from flow 35 was taken off first (`weft firewall remove`, `weft firewall limit shop off`): it refused
 this machine. Last run 4 December 2026.
+
+### 39. Who was let in, and who was not
+
+The stack and shop of flow 38, with its bypass token, from 02:27:57 to 02:28:00 UTC:
+
+```sh
+node signin.cjs http://feature-who--shop.preview.weft.localhost/who octocat    # "octocat, checked, for 60 s"
+node signin.cjs http://feature-who--shop.preview.weft.localhost/who monalisa   # the control plane's "Not allowed"
+r feature-who--shop.preview.weft.localhost /who                                  # 401
+r feature-who--shop.preview.weft.localhost /who -H 'x-weft-protection-bypass: wbt_not_ours'    # 401
+r feature-who--shop.preview.weft.localhost "/who?token=wst_should_not_be_logged" -H "x-weft-protection-bypass: $BYPASS"   # 3 times
+r shop.weft.localhost /who                                                       # "nobody"
+$W logs shop | grep ' access '
+```
+
+`weft logs shop` had monalisa's line at once, from the control plane, which refused her before any grant (`refused
+monalisa (GitHub) at feature-who--shop.preview.weft.localhost as they signed in: the project's policy keeps them out`).
+The 02:27 minute came 6 s after it ended, from the router through the agent: `allowed octocat (GitHub) from 127.0.0.1
+at feature-who--shop.preview.weft.localhost: 3 requests`, `sent a browser to sign in ...: 2 requests` (octocat's and
+monalisa's) and `refused a request with no session or token ...: 1 request` (the check that the preview was up). The
+02:28 minute came 3 s after it ended: `allowed a bypass token ...: 3 requests`, `refused a bypass token that does not
+work ...: 1 request` and `refused a request with no session or token ...: 1 request`. No access line held a path or
+`wst_` (the app's own `web` lines print its paths, which is the app's doing), production logged nothing, and
+`data-a/access/` was empty after each.
+
+With the agent stopped (`kill -STOP`) at 02:29:15 and five requests with no session, the router wrote
+`access/1796351340000.json` at 02:30:01 (`refused a request with no session or token ...: 5 requests`); `kill -CONT`
+sent it within a second and removed the file. `weft mcp`'s `get_logs` for shop answered the same 8 lines among the
+rest. Signed in as octocat, the dashboard's Logs tab showed them beside the app's own lines at 1280 and 390 px wide,
+nothing scrolling sideways. Each minute's lines carry the minute's start, so they follow lines printed after it. Last
+run 4 December 2026.
 
 ## Not run here, and why
 

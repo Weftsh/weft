@@ -34,18 +34,26 @@ and when is it sent? What is an allow or a deny, where is the access log kept, a
   The key is not served at a URL in v1: an app that fetched it from its own host would trust whatever answered.
 - **The access log is the project's log stream, by the minute.** Every decision the router makes on a protected host
   is counted: allowed (a person signed in, a share link, a bypass token) or denied (a person the policy refuses, a
-  share link or sign-in link that does not work, a browser sent to sign in, a program with no session or token).
-  Each minute's counts become lines of the project's logs under the process `access`, one per host, outcome, person
-  or credential, and address: `allowed octocat (GitHub) from 203.0.113.9 at main--shop.preview.weft.sh: 14
-  requests`. A page's thirty files make one line, not thirty, and the stream the app's own output shares (5,000
-  lines a project) is not flooded: a router writes at most 200 such lines a minute, and one more line counts what
-  it did not itemise. Paths are not logged, as they may carry tokens; addresses are, as a deny is about where it
-  came from. `weft logs`, its MCP tool and the dashboard's logs show them with everything else, so the access log
-  adds no noun (the PRD's "few nouns").
+  share link, sign-in link or bypass token that does not work, a browser sent to sign in, a program with no session
+  or token). Each minute's counts become lines of the project's logs under the process `access`, one per host,
+  outcome, person or credential, and address: `allowed octocat (GitHub) from 203.0.113.9 at main--shop.preview.weft.sh:
+  14 requests`. A page's thirty files make one line, not thirty, and the stream the app's own output shares (5,000
+  lines a project) is not flooded: a router writes at most 200 such lines a minute for each project, and one more
+  line counts what it did not itemise. Paths are not logged, as they may carry tokens; addresses are, as a deny is
+  about where it came from. `weft logs`, its MCP tool and the dashboard's logs show them with everything else, so
+  the access log adds no noun (the PRD's "few nouns").
+- **A person the policy keeps out is refused at sign-in, so the control plane logs that one.** The control plane
+  makes no grant for someone the project's policy refuses (decision 0014), so no router ever sees them; it writes the
+  refusal to the project's logs itself, as `access`: `refused monalisa (GitHub) at main--shop.preview.weft.sh as they
+  signed in: the project's policy keeps them out`, once a minute for each person and host, and at most 200 lines a
+  minute for a project, in each control plane. It names no address, since a browser reaches the control plane
+  through whatever proxies its operator runs, and no revision, since sign-in is for a host. A router logs a person
+  it refuses only when their session outlived their place in the policy (a member removed, a rule taken away).
 - **Written beside the agent, shipped with the app's logs.** The router keeps the minute in progress in memory and,
   once it ends, writes its lines to `<data>/access/` (one file per minute, written beside and renamed into place).
-  The agent sends them with the next batch of logs and removes each file once the control plane has taken it, so an
-  outage delays the lines and loses none; a router that restarts loses the minute in progress, as its metrics do
+  The agent sends them with the next batch of logs, the oldest ten minutes a turn, every line as the process
+  `access` whatever the file says, and removes each file once the control plane has taken it, so an outage delays
+  the lines and loses none; a router that restarts loses the minute in progress, as its metrics do
   (decision 0054). At most a day of files is kept: a router whose agent is gone that long stops writing more and
   says so.
 - **Production that is not protected decides nothing**, so it logs nothing here: its requests are counted in its

@@ -76,7 +76,7 @@ pub use identity::{
 };
 pub use import::{ImportReport, ImportVercel};
 pub use jobs::{EnqueueJob, JobList, JobView, LastDeliveryView};
-pub use logs::{AgentLogLine, LogBatch, LogLineView, LogView};
+pub use logs::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, LogBatch, LogLineView, LogView};
 pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
 pub use metrics::{AgentMinute, MetricBatch, MetricsView, MinuteView, RouterMinute};
 pub use operations::{Guard, Input, Method, Operation, operation_at};

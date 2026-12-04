@@ -94,6 +94,8 @@ pub struct RouterState {
     pub(crate) limiter: crate::limiter::Limiter,
     /// The server's identity key, which signs who opened an app (decision 0059).
     pub(crate) identities: crate::identity::Identities,
+    /// Every decision the gate made this minute, for the access log (decision 0059).
+    pub(crate) access: crate::access::AccessLog,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -126,6 +128,7 @@ impl RouterState {
             trusted_proxies: Vec::new(),
             limiter: crate::limiter::Limiter::default(),
             identities: crate::identity::Identities::default(),
+            access: crate::access::AccessLog::default(),
         }
     }
 
@@ -312,7 +315,8 @@ impl RouterState {
 
     /// Writes what the router saw since the last report, for the agent (`<data>/load.json`): the newest routing
     /// table's apps and the generation of the newest upstreams, read with the counts under every lock the
-    /// requests take, so the report is one moment.
+    /// requests take, so the report is one moment. Then each minute of the access log that has ended, beside it
+    /// (`<data>/access/`).
     pub fn report_load(&self, at_ms: u64) -> std::io::Result<()> {
         let report = {
             let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
@@ -325,7 +329,11 @@ impl RouterState {
             report.minutes = self.meter.report(self.clock.now().as_millis());
             report
         };
-        crate::load::write(&self.data_dir, &report)
+        crate::load::write(&self.data_dir, &report)?;
+        for (minute, lines) in self.access.closed(self.clock.now().as_millis()) {
+            crate::access::write(&self.data_dir, minute, &lines)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn compiled(&self, route: &HostRoute) -> Result<Arc<Compiled>, String> {
