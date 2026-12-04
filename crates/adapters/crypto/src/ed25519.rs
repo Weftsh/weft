@@ -22,7 +22,7 @@ impl std::fmt::Debug for Ed25519Signer {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -40,9 +40,19 @@ fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
 impl Ed25519Signer {
     /// The signer derived from the control plane's secret key (64 hexadecimal characters).
     pub fn derived_from(secret_key: &str) -> Result<Self, KeyError> {
+        Self::derived_for(secret_key, PURPOSE)
+    }
+
+    /// The signer derived from a secret key (64 hexadecimal characters) for one purpose alone.
+    pub(crate) fn derived_for(secret_key: &str, purpose: &[u8]) -> Result<Self, KeyError> {
         let secret: [u8; 32] = unhex(secret_key.trim()).ok_or(KeyError::Malformed)?;
-        let seed: [u8; 32] = Sha256::new().chain_update(PURPOSE).chain_update(secret).finalize().into();
+        let seed: [u8; 32] = Sha256::new().chain_update(purpose).chain_update(secret).finalize().into();
         Ok(Self { key: SigningKey::from_bytes(&seed) })
+    }
+
+    /// The public key's 32 bytes.
+    pub(crate) fn public_bytes(&self) -> [u8; 32] {
+        self.key.verifying_key().to_bytes()
     }
 
     /// A signer under a fresh random key, for a control plane that keeps nothing past its own life.

@@ -13,6 +13,7 @@ pub mod analytics;
 pub mod app_key;
 pub mod autoscale;
 pub mod background_job;
+pub mod base64url;
 pub mod blob;
 pub mod bucket;
 pub mod bucket_policy;

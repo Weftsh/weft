@@ -28,6 +28,7 @@ pub mod errors;
 pub mod firewall;
 pub mod github;
 pub mod idempotency;
+pub mod identity;
 pub mod import;
 pub mod jobs;
 pub mod logs;
@@ -69,6 +70,10 @@ pub use errors::{ApiError, ErrorCode};
 pub use firewall::{ChangeIpRule, FirewallView, IpRuleView, ProjectFirewall, RateLimitView, SetRateLimit};
 pub use github::{GitHubRepositories, GitHubRepository};
 pub use idempotency::{IDEMPOTENCY_KEY_ARGUMENT, IDEMPOTENCY_KEY_HEADER, REPLAYED_HEADER};
+pub use identity::{
+    IDENTITY_HEADER, IDENTITY_ISSUER, IDENTITY_KEY_FILE, IDENTITY_KEY_VARIABLE, IDENTITY_SECONDS,
+    VisitorClaims,
+};
 pub use import::{ImportReport, ImportVercel};
 pub use jobs::{EnqueueJob, JobList, JobView, LastDeliveryView};
 pub use logs::{AgentLogLine, LogBatch, LogLineView, LogView};

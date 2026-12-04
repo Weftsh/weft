@@ -1,5 +1,6 @@
 //! Secrets and signatures: `XChaChaSealer` seals values, `HmacSha256` checks webhook signatures,
-//! `Ed25519Signer` signs preview grants and `Ed25519Check` checks them.
+//! `Ed25519Signer` signs preview grants and `Ed25519Check` checks them, and `IdentityKey` is a server's own key, which
+//! signs who opened an app (decision 0059).
 //!
 //! Sealing with XChaCha20-Poly1305: authenticated encryption with a random 192-bit nonce per seal (safe to
 //! draw at random for any number of values under one key), and the context as associated data, so a
@@ -10,11 +11,13 @@
 
 mod ed25519;
 mod hmac;
+mod identity;
 mod ssh;
 mod tokens;
 
 pub use crate::ed25519::{Ed25519Check, Ed25519Signer};
 pub use crate::hmac::HmacSha256;
+pub use crate::identity::IdentityKey;
 pub use crate::ssh::Ed25519SshKeys;
 pub use crate::tokens::RandomTokens;
 
