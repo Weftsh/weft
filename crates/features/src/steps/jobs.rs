@@ -1,6 +1,7 @@
 //! `jobs.feature`: an app queuing background jobs with its own key, and a real agent delivering them through a
 //! real router (decision 0057). The app is a Node server (started by its `start` script) that queues a job when
-//! asked at `/queue`, and writes each POST it is sent into `calls.txt` beside it.
+//! asked at `/queue`, keeps a blob when asked at `/keep` (decision 0058), and writes each POST it is sent into
+//! `calls.txt` beside it.
 
 use std::sync::Arc;
 
@@ -12,7 +13,8 @@ use super::crons::calls;
 use crate::world::Weft;
 
 /// `GET /queue?path=<hex>&payload=<hex>` queues a job with the app's own key and answers with the control
-/// plane's status. Every POST is written as `<path> <user agent> <whose key> <content type> <body>`, then answered
+/// plane's status. `GET /keep?path=<hex>&body=<hex>` asks for an upload URL with the same key and puts the body
+/// there, answering with the last status it was given. Every POST is written as `<path> <user agent> <whose key> <content type> <body>`, then answered
 /// 200, or 500 at `/api/fail`.
 const SERVER: &str = r#"const fs = require("fs");
 const unhex = (text) => Buffer.from(text || "", "hex").toString();
@@ -29,6 +31,21 @@ require("http")
         async (answer) => { res.statusCode = answer.status; res.end(await answer.text()); },
         (error) => { res.statusCode = 502; res.end(String(error)); },
       );
+    }
+    if (req.method === "GET" && url.pathname === "/keep") {
+      const blobs = `${process.env.WEFT_API_URL}/v1/projects/${process.env.WEFT_PROJECT}/blobs`;
+      const headers = { authorization: `Bearer ${process.env.WEFT_TOKEN}`, "content-type": "application/json" };
+      const asked = { path: unhex(url.searchParams.get("path")) };
+      return fetch(blobs, { method: "POST", headers, body: JSON.stringify(asked) })
+        .then(async (answer) => {
+          if (!answer.ok) return answer;
+          const signed = await answer.json();
+          return fetch(signed.url, { method: "PUT", body: unhex(url.searchParams.get("body")) });
+        })
+        .then(
+          async (answer) => { res.statusCode = answer.status; res.end(await answer.text()); },
+          (error) => { res.statusCode = 502; res.end(String(error)); },
+        );
     }
     if (req.method !== "POST") return res.end("ok");
     let body = "";
@@ -114,6 +131,10 @@ fn asked(action: &str) -> (&'static str, String, Option<Value>) {
         "deploys shop" => ("POST", "/v1/projects/shop/deployments".to_owned(), Some(json!({}))),
         "reads shop's production variables" => {
             ("GET", "/v1/projects/shop/env/values/production".to_owned(), None)
+        }
+        keep if keep.starts_with("keeps a blob for ") => {
+            let project = keep.trim_start_matches("keeps a blob for ");
+            ("POST", format!("/v1/projects/{project}/blobs"), Some(json!({"path": "notes/hello.txt"})))
         }
         queue => {
             let project = queue.strip_prefix("queues a job for ").expect("an action the step knows");

@@ -71,6 +71,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 34 | Whether production is up: `counter` checked through the router once a minute (`WEFT_UPTIME_VIA`), up; its container killed with the agent stopped, 502 to a visitor, still up after one failed check and down after two, since the first, with one line in `weft activity`; the agent started again, up at the next check, the outage over after 2 minutes and one line more; `--json` and the MCP tool `get_uptime`; frozen, a check answered by the router without waking it; the dashboard's "Up" and "Down since 21:15" beside production's address | 2026-12-03 | Pass (decision 0055), after three fixes: "1 minute ago" for a check seconds old, an activity line that read badly, and a restarted agent refusing every freeze and wake (flow 12) |
 | 35 | Each project's firewall: shop let in one range with one address in it blocked, before its deploy; this machine refused (403) and shop's cron each minute still run through the router with the server's own key (0600, unseen inside the app's container); the router behind a proxy it trusts (`WEFT_TRUSTED_PROXIES`), visitors placed by the rightmost address the proxy did not add, a bad range stopping it at start; a limit of 3 a minute giving the fourth request 429 with `Retry-After: 20` and another address its own; the MCP tool `get_firewall`; each change in `weft activity`; uptime reading the 403 as up; the dashboard's Access tab saying both and changing them | 2026-12-03 | Pass (decision 0056) |
 | 36 | Background jobs: a job queued with `weft jobs enqueue` done in 246 ms, the CLI's round trips included, its delivery a line in `weft logs` and the app sent it as `weft-jobs/1.0` with its own key; one the app fails retried after 10 s and dead after its two attempts; one delayed 20 s delivered at 20 s; one queued by the app from inside its container with `WEFT_TOKEN`, which the API refused for another project, a deploy and the variables; past a firewall that refuses this machine; a frozen production woken by one (200 in 408 ms); the app's own enqueue kept out of `weft activity`; the dashboard's Jobs tab, there once a project has queued one | 2026-12-04 | Pass (decision 0057), after one fix: details wrapping badly on a phone |
+| 37 | Blobs, against moto: refused with how to connect a bucket before one was; a 16-byte file and a 3 MB one put with `weft blobs put`, straight into the bucket at `weft/blobs/<project id>/`; listed by path and under a prefix, as JSON, and another project's none; fetched back byte for byte with `weft blobs get`; a URL from `weft blobs url` opening its file with nothing but itself; a climbing path and a URL meant to last over 7 days refused; a removed blob gone; a previews-only token refused and a production one let in; shop's app keeping a file with its own key from inside its container, and refused for another project and the variables; a preview's key refused; the MCP tools; the activity log naming the operation and route alone | 2026-12-04 | Pass (decision 0058), after a fix: `get` said where it wrote by its absolute path rather than as typed |
 
 ### 1. A static site
 
@@ -992,6 +993,51 @@ how many deliveries it had and its payload's size ("answered 500, 21 minutes ago
 Looked at at 1280 and 390 px wide: nothing scrolls sideways. On a phone " · 14 bytes" first wrapped onto a line of its
 own starting with the dot, then split between "14" and "bytes"; each short detail is now kept whole and each dot held
 to the word before it. Last run 4 December 2026.
+
+### 37. Blobs, against moto
+
+With `up.sh`'s stack started with `WEFT_STORAGE_PRIVATE_ENDPOINTS=1`, `moto_server` on 127.0.0.1:5056 with a bucket
+`e2e-weft`, and shop's production running in its container, from a folder of its own:
+
+```sh
+$W blobs list shop                          # exit 6: "none is connected: connect one with `weft storage connect`"
+echo x | $W storage connect --endpoint http://127.0.0.1:5056 --region us-east-1 --bucket e2e-weft --access-key-id x
+printf 'a picture of ada' > avatar.png; head -c 3000000 /dev/urandom > export.bin
+$W blobs put shop --file avatar.png --path avatars/ada.png    # "Put avatars/ada.png (16 bytes)", 18 ms in all
+$W blobs put shop --file export.bin --path exports/2026.bin   # "Put exports/2026.bin (3 MiB)"
+$W blobs list shop                          # PATH, SIZE, WRITTEN: both, "less than a minute ago"
+$W blobs list shop --prefix avatars/ --json # the one, its size and when it was written
+$W blobs list counter                       # "counter has no blobs yet. Put one with `weft blobs put counter ...`"
+$W blobs get shop --path exports/2026.bin --out copy.bin   # "Got exports/2026.bin (3 MiB) into copy.bin"; cmp: the same
+curl "$($W blobs url shop --path avatars/ada.png --expires 60)"   # "a picture of ada", 200, with no token
+$W blobs url shop --path ../blog/secrets.txt                # exit 3: "`..` is not a part of a blob's path: ..."
+$W blobs url shop --path a.txt --expires 604801             # exit 3: "a signed URL lasts from 1 second to 7 days"
+$W blobs rm shop --path avatars/ada.png     # "Removed avatars/ada.png"
+$W blobs get shop --path avatars/ada.png --out gone.png     # exit 5: "there is no blob at avatars/ada.png", no file left
+```
+
+boto3 listed the bucket's `weft/blobs/prj_26zyhw1gxen3rtc2/avatars/ada.png` (16) and `.../exports/2026.bin` (3000000):
+the files went straight to the bucket under shop's id, and no `.weft-part` file was left beside a download. The URL
+`weft blobs url` printed is moto's own address with the file's key, signed for 60 seconds. A token made with
+`weft tokens create --name blobs-ci --project shop` (previews only) was refused, exit 4, "this token reaches the
+previews of shop only: this changes or reads production"; one made with `--reach production` listed the blobs.
+
+Then as the app, inside its container (`runc ... exec <shop's container> node -e ...`), with only `WEFT_API_URL`,
+`WEFT_PROJECT` and `WEFT_TOKEN`: an upload signed (200) and the file put to the URL (200), fetched back by a URL it asked
+for ("hello from shop"), listed under `notes/` with its 15 bytes; counter's blobs 403 "an app's key (WEFT_TOKEN) is shop's:
+it may not act for another project"; production's variables 403. A preview of shop deployed from a new branch,
+`feature/blobs`, was refused with its own key: 403 "blobs are production's files, and a preview runs any branch's code, so
+a preview's key (WEFT_TOKEN) cannot reach them", for an upload and a listing alike.
+
+`weft mcp` listed `upload_blob`, `blob_url`, `list_blobs` and `delete_blob`; `list_blobs` and `blob_url` answered as the
+CLI does. `weft activity` listed each `blobs.upload` and `blobs.delete` of the operator's token by its route alone, none of
+the app's, and no log of the stack (control plane, agent, routers, stand-ins) held a signed URL or a blob's path.
+Signed in as octocat, the team's Activity tab read "the operator's token signed an upload to shop's blobs (2 times)" and
+"removed a file from shop's blobs", at 1280 and 390 px wide, with nothing scrolling sideways.
+
+moto checks no signature on a request signed in its URL, so the refusals of a URL used for another method, another file
+or after it expires are proven by the S3 stand-in in `weft-adapter-s3`, which checks SigV4 as S3 does, and by
+`blobs.feature`, not here. Last run 4 December 2026.
 
 ## Not run here, and why
 

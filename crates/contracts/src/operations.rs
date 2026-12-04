@@ -82,6 +82,9 @@ pub enum Guard {
     /// Queuing a background job: production's, as jobs run there; the one thing an app's own key may ask, for its
     /// own project (decision 0057).
     Jobs,
+    /// A project's blobs: production's files, so production's, and an app's own production key may ask too, for its
+    /// own project (decision 0058).
+    Blobs,
 }
 
 impl Operation {

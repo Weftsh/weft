@@ -1,4 +1,3 @@
-@pending
 Feature: Blobs
   A project keeps files in its team's own bucket, under `blobs/<project id>/`, and their bytes move straight between
   whoever holds a signed URL and the bucket: the control plane signs the URL and never carries the file (decision
@@ -61,7 +60,7 @@ Feature: Blobs
     And it says "weft storage connect"
 
   Scenario: A token that reaches only previews cannot touch production's files
-    Given I made an agent token "ci" with `weft tokens create ci --project shop --reach previews`
+    Given I made an agent token "ci" with `weft tokens create --name ci --project shop`
     When the agent runs `weft blobs list shop`
     Then the command fails with exit code 4
     And it says "reaches the previews of shop only"

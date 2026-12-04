@@ -19,8 +19,9 @@ list and remove one, and what happens for a team with no bucket?
 - **The bytes go straight between the client and the bucket.** The control plane signs a URL that lets whoever holds
   it do one thing to one object, and never carries a byte (the PRD: heavy data stays on the customer's side). An
   upload URL is a `PUT`, good for 15 minutes, and replaces what was there; a download URL is a `GET`, good for an hour
-  unless asked for between a second and 7 days (S3's own limit). The URL is the credential: it is never logged, and
-  the activity log names the path alone. A `GET` of a path with nothing there answers 404, from the bucket. Weft sets
+  unless asked for between a second and 7 days (S3's own limit). The URL is the credential: it is never logged or
+  shown by `{:?}`, and the activity log names the operation and the project alone (its route), never the file's path
+  or a URL. A `GET` of a path with nothing there answers 404, from the bucket. Weft sets
   no size limit: S3 takes up to 5 GB in one `PUT`, and larger uploads (multipart) are later. A browser uploading from
   an app's own page needs the bucket's CORS rules to allow that page's origin, which Weft does not set.
 - **Four operations**, in the contract like every other (API, CLI, MCP): `blobs.upload` (`POST
@@ -29,7 +30,10 @@ list and remove one, and what happens for a team with no bucket?
   thousand under it, each with its size and when it was written, sorted by path, and whether more matched) and
   `blobs.delete` (`DELETE /v1/projects/{name}/blobs` with `path`). `weft blobs put <name> --file <file> --path
   <path>` and `weft blobs get <name> --path <path> --out <file>` also move the bytes, so a script never handles a URL;
-  `weft blobs url`, `list` and `rm` are the others. Inside a production app the project's name can be left out, as
+  `weft blobs url`, `list` and `rm` are the others. `put` and `get` send the file to the bucket themselves, with
+  nothing but the URL: the Weft token never goes there. `weft blobs url` prints the URL alone, so a script can hand
+  it on (`curl "$(weft blobs url shop --path a.png)"`). A relative `--file` or `--out` is read from the folder the
+  command runs in, as a shell's would be. Inside a production app the project's name can be left out, as
   for `weft jobs`: `WEFT_PROJECT` names it.
 - **Production's files.** Blobs are production's data, whatever writes them. Members of the team use them, agent
   tokens that reach production do (one that reaches only previews is refused, with why), and so does an app's own

@@ -7,10 +7,14 @@ use weft_ports::{ObjectStore, StoreOperation};
 use crate::steps::projects::weft_with;
 use crate::world::{TOKEN, Weft};
 
+/// Served over HTTP too, so the URLs the control plane signs for its blobs reach it (decision 0058).
 #[given(regex = r#"^a bucket "(.+)" that the key "(.+)" opens with the secret "(.+)"$"#)]
-fn a_bucket(world: &mut Weft, name: String, key: String, secret: String) {
+async fn a_bucket(world: &mut Weft, name: String, key: String, secret: String) {
     let buckets = world.buckets.as_ref().expect("the control plane is not running");
-    world.bucket = Some(buckets.make(&name, &key, &secret));
+    let bucket = buckets.make(&name, &key, &secret);
+    let clock = std::sync::Arc::clone(world.clock.as_ref().expect("the control plane is not running"));
+    super::blobs::serve(&bucket, clock).await;
+    world.bucket = Some(bucket);
 }
 
 #[given(regex = r"^the bucket's policy refuses to (write|read|delete)$")]

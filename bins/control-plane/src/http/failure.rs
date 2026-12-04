@@ -223,6 +223,19 @@ impl From<JobsError> for Failure {
     }
 }
 
+impl From<weft_application::BlobsError> for Failure {
+    fn from(error: weft_application::BlobsError) -> Self {
+        use weft_application::BlobsError;
+        let code = match &error {
+            BlobsError::Storage(storage) => return storage.clone().into(),
+            BlobsError::NoBucket => ErrorCode::Conflict,
+            BlobsError::Invalid(_) => ErrorCode::InvalidInput,
+            BlobsError::Store(_) => ErrorCode::Unavailable,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         let status =

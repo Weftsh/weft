@@ -62,6 +62,7 @@ fn reads_production_changes_the_team_and_who_am_i_need_what_they_say() {
     assert_eq!(asks(Guard::Read, None, ""), on_shop(Reach::Previews));
     assert_eq!(asks(Guard::Production, None, ""), on_shop(Reach::Production));
     assert_eq!(asks(Guard::Jobs, None, ""), on_shop(Reach::Production), "jobs run in production alone");
+    assert_eq!(asks(Guard::Blobs, None, ""), on_shop(Reach::Production), "blobs are production's files");
     assert_eq!(asks(Guard::Team, None, ""), Needs::Team);
     assert_eq!(asks(Guard::Anyone, None, ""), Needs::Nothing);
     let no_project = needs(Guard::Read, None, None, &Bytes::new());

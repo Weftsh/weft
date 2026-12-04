@@ -3,6 +3,7 @@
 
 use clap::{Parser, Subcommand};
 
+pub use crate::args_blobs::BlobsCommand;
 pub use crate::args_deployments::DeploymentsCommand;
 pub use crate::args_firewall::FirewallCommand;
 pub use crate::args_jobs::JobsCommand;
@@ -160,6 +161,9 @@ pub enum Command {
     /// Queue and list a project's background jobs, POSTed to its production app once due
     #[command(subcommand)]
     Jobs(JobsCommand),
+    /// Put, fetch, list and remove a project's files, kept in the team's own bucket and moved by signed URLs
+    #[command(subcommand)]
+    Blobs(BlobsCommand),
     /// Connect DigitalOcean, Hetzner or Vultr accounts so Weft can create servers in them
     #[command(subcommand)]
     Clouds(CloudsCommand),

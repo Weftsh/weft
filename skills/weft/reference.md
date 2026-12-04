@@ -67,6 +67,59 @@ A link that opens a branch's preview for someone without GitHub, until it runs o
 | `branch` | optional | The branch whose preview it opens [default: main] |
 | `days` | optional | How many days it lasts, up to 30 [default: 7] |
 
+## `weft blobs put`
+
+A URL to PUT a file to, in the team's own bucket, for 15 minutes: the file goes straight there, never through Weft, and replaces any file at that path.
+
+- HTTP: `POST /v1/projects/{name}/blobs`
+- MCP tool: `upload_blob`
+- Token: one that reaches the project's production, or its production app's own key (`WEFT_TOKEN`)
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `path` | required | Where the file is within the project: letters, digits, `.`, `_`, `-` and `=`, in parts separated by `/`, such as avatars/ada.png |
+
+## `weft blobs url`
+
+A URL anyone holding it can GET a file from, straight from the team's own bucket, until it expires.
+
+- HTTP: `GET /v1/projects/{name}/blobs/url`
+- MCP tool: `blob_url`
+- Token: one that reaches the project's production, or its production app's own key (`WEFT_TOKEN`)
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `path` | required | Where the file is within the project: letters, digits, `.`, `_`, `-` and `=`, in parts separated by `/`, such as avatars/ada.png |
+| `expires` | optional | Seconds the URL lasts, 1 to 604800 (7 days) [default: 3600] |
+
+## `weft blobs list`
+
+A project's files, by path, with their sizes and when each was written: the first thousand.
+
+- HTTP: `GET /v1/projects/{name}/blobs`
+- MCP tool: `list_blobs`
+- Token: one that reaches the project's production, or its production app's own key (`WEFT_TOKEN`)
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `prefix` | optional | List only the paths that start with this, such as avatars/ [default: every path] |
+
+## `weft blobs rm`
+
+Remove a file from the project's blobs; removing one that is not there is done too.
+
+- HTTP: `DELETE /v1/projects/{name}/blobs`
+- MCP tool: `delete_blob`
+- Token: one that reaches the project's production, or its production app's own key (`WEFT_TOKEN`)
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `path` | required | Where the file is within the project: letters, digits, `.`, `_`, `-` and `=`, in parts separated by `/`, such as avatars/ada.png |
+
 ## `weft clouds connect`
 
 Connect a DigitalOcean, Hetzner or Vultr account so Weft can create servers in it.

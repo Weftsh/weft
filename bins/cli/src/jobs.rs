@@ -11,6 +11,7 @@ use crate::Done;
 use crate::args::JobsCommand;
 use crate::client::{Client, segment};
 use crate::link;
+use crate::tables::{bytes, columns};
 use crate::uptime::span;
 
 /// What `weft jobs` did: the job it queued, for which project; or a project's jobs.
@@ -80,14 +81,6 @@ fn times(n: u32) -> String {
     if n == 1 { "once".to_owned() } else { format!("{n} times") }
 }
 
-fn size(bytes: u64) -> String {
-    match bytes {
-        1 => "1 byte".to_owned(),
-        0..1_024 => format!("{bytes} bytes"),
-        _ => format!("{} KiB", bytes.div_ceil(1_024)),
-    }
-}
-
 /// `waiting, due in 2 minutes`, `delivering`, `done`, `dead`.
 fn state(job: &JobView, now: u64) -> String {
     match (job.state.as_str(), job.due) {
@@ -109,31 +102,14 @@ fn last(job: &JobView, now: u64) -> String {
 }
 
 fn table(jobs: &[JobView], now: u64) -> String {
-    let rows: Vec<[String; 6]> = jobs
+    let rows: Vec<Vec<String>> = jobs
         .iter()
         .map(|job| {
             let tries = format!("{} of {}", job.attempts, job.max_attempts);
-            [job.id.clone(), state(job, now), tries, size(job.size), job.path.clone(), last(job, now)]
+            vec![job.id.clone(), state(job, now), tries, bytes(job.size), job.path.clone(), last(job, now)]
         })
         .collect();
-    let header = ["ID", "STATE", "DELIVERIES", "SIZE", "PATH", "LAST DELIVERY"].map(str::to_owned);
-    let widths: Vec<usize> = (0..6)
-        .map(|column| {
-            std::iter::once(&header)
-                .chain(&rows)
-                .map(|row| row.get(column).map_or(0, String::len))
-                .max()
-                .unwrap_or(0)
-        })
-        .collect();
-    std::iter::once(&header)
-        .chain(&rows)
-        .map(|row| {
-            let cells = row.iter().zip(&widths).map(|(cell, width)| format!("{cell:<width$}"));
-            cells.collect::<Vec<_>>().join("  ").trim_end().to_owned()
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    columns(&["ID", "STATE", "DELIVERIES", "SIZE", "PATH", "LAST DELIVERY"], &rows)
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ mod agent_tokens;
 mod agents;
 pub(crate) mod apps;
 mod autoscaling;
+mod blobs;
 mod build_output;
 mod builds;
 mod bypass;

@@ -25,6 +25,10 @@ export interface Inputs {
   "access.deny": { name: string; who: string };
   "access.protect_production": { name: string; protect: string };
   "share.create": { name: string; branch?: string; days?: string };
+  "blobs.upload": { name: string; path: string };
+  "blobs.url": { name: string; path: string; expires?: string };
+  "blobs.list": { name: string; prefix?: string };
+  "blobs.delete": { name: string; path: string };
   "clouds.connect": { provider: string; region: string; max_servers: string; token: string };
   "clouds.list": Record<string, never>;
   "clouds.disconnect": { provider: string };
@@ -90,6 +94,10 @@ export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, .
   "access.deny": ["POST", "/v1/projects/{name}/access/deny", "name", "who"],
   "access.protect_production": ["PUT", "/v1/projects/{name}/access/production", "name", "protect"],
   "share.create": ["POST", "/v1/projects/{name}/share", "name", "branch?", "days?"],
+  "blobs.upload": ["POST", "/v1/projects/{name}/blobs", "name", "path"],
+  "blobs.url": ["GET", "/v1/projects/{name}/blobs/url", "name", "path", "expires?"],
+  "blobs.list": ["GET", "/v1/projects/{name}/blobs", "name", "prefix?"],
+  "blobs.delete": ["DELETE", "/v1/projects/{name}/blobs", "name", "path"],
   "clouds.connect": ["POST", "/v1/clouds", "provider", "region", "max_servers", "token"],
   "clouds.list": ["GET", "/v1/clouds"],
   "clouds.disconnect": ["DELETE", "/v1/clouds/{provider}", "provider"],
@@ -152,6 +160,10 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "access.deny": { id: "access.deny", method: "POST", path: "/v1/projects/{name}/access/deny", summary: "Stop letting someone into a project's previews; whoever is signed in is checked on their next request", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "who", summary: "team-members, org:<org>, team:<org>/<team>, user:<login> (as GitHub names them) or share-links", required: true, flag: false }] },
   "access.protect_production": { id: "access.protect_production", method: "PUT", path: "/v1/projects/{name}/access/production", summary: "Ask for sign-in on production too (on), or leave production public (off)", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "protect", summary: "on or off", required: true, flag: false }] },
   "share.create": { id: "share.create", method: "POST", path: "/v1/projects/{name}/share", summary: "A link that opens a branch's preview for someone without GitHub, until it runs out", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "branch", summary: "The branch whose preview it opens [default: main]", required: false, flag: false }, { name: "days", summary: "How many days it lasts, up to 30 [default: 7]", required: false, flag: false }] },
+  "blobs.upload": { id: "blobs.upload", method: "POST", path: "/v1/projects/{name}/blobs", summary: "A URL to PUT a file to, in the team's own bucket, for 15 minutes: the file goes straight there, never through Weft, and replaces any file at that path", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "path", summary: "Where the file is within the project: letters, digits, `.`, `_`, `-` and `=`, in parts separated by `/`, such as avatars/ada.png", required: true, flag: false }] },
+  "blobs.url": { id: "blobs.url", method: "GET", path: "/v1/projects/{name}/blobs/url", summary: "A URL anyone holding it can GET a file from, straight from the team's own bucket, until it expires", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "path", summary: "Where the file is within the project: letters, digits, `.`, `_`, `-` and `=`, in parts separated by `/`, such as avatars/ada.png", required: true, flag: false }, { name: "expires", summary: "Seconds the URL lasts, 1 to 604800 (7 days) [default: 3600]", required: false, flag: false }] },
+  "blobs.list": { id: "blobs.list", method: "GET", path: "/v1/projects/{name}/blobs", summary: "A project's files, by path, with their sizes and when each was written: the first thousand", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "prefix", summary: "List only the paths that start with this, such as avatars/ [default: every path]", required: false, flag: false }] },
+  "blobs.delete": { id: "blobs.delete", method: "DELETE", path: "/v1/projects/{name}/blobs", summary: "Remove a file from the project's blobs; removing one that is not there is done too", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "path", summary: "Where the file is within the project: letters, digits, `.`, `_`, `-` and `=`, in parts separated by `/`, such as avatars/ada.png", required: true, flag: false }] },
   "clouds.connect": { id: "clouds.connect", method: "POST", path: "/v1/clouds", summary: "Connect a DigitalOcean, Hetzner or Vultr account so Weft can create servers in it", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }, { name: "region", summary: "Where to create servers, as the provider names it (fra1, nbg1, ams)", required: true, flag: false }, { name: "max_servers", summary: "The most servers Weft may run in the account", required: true, flag: false }, { name: "token", summary: "An API token for the account, allowed to create and delete servers", required: true, flag: false }] },
   "clouds.list": { id: "clouds.list", method: "GET", path: "/v1/clouds", summary: "List the connected cloud accounts and the servers Weft made in each", inputs: [] },
   "clouds.disconnect": { id: "clouds.disconnect", method: "DELETE", path: "/v1/clouds/{provider}", summary: "Forget a cloud account's token, once Weft runs no servers in it", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }] },

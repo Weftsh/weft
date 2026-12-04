@@ -64,8 +64,8 @@ root@<host> bash` does the same by hand. Each server's agent gets a key of its o
 signed by the control plane: it acts as that server and no other, and sees only its own team's work (decision
 0041). Each build and app gets one too, `WEFT_TOKEN`, naming its team, project and environment, beside
 `WEFT_API_URL` and `WEFT_PROJECT`: it is how an app queues its own background jobs (`weft jobs enqueue --path
-/api/email --payload '{...}'` run in production, or a POST to the API), and the API refuses it everything else
-(decision 0057). Both kinds are signed under keys derived from `WEFT_SECRET_KEY`, so they last
+/api/email --payload '{...}'` run in production, or a POST to the API) and keeps its files (`weft blobs`), and the API
+refuses it everything else (decisions 0057 and 0058). Both kinds are signed under keys derived from `WEFT_SECRET_KEY`, so they last
 as long as it does. `WEFT_AGENT_TOKEN` is the operator's own, for an agent started by hand as above, and is never written
 onto a server. It downloads a release, which the hand-started
 Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` to use your own builds.
@@ -262,6 +262,15 @@ the moment it is due and POSTs the payload to that path through its router, as `
 tried again after 10 seconds, a minute, 5 minutes, 30 minutes and 2 hours, up to the job's attempts (5 unless it
 says), then the job is dead. Each delivery is in the logs, from `job`, and `weft jobs list`, or the project's Jobs
 tab in the dashboard once it has queued one, shows where each job stands (decision 0057).
+
+Blobs are a project's files in the team's own bucket, under `blobs/<project id>/`: uploads, exports, avatars.
+`weft blobs put shop --file avatar.png --path avatars/ada.png` and `weft blobs get shop --path avatars/ada.png --out
+copy.png` move the bytes straight between this machine and the bucket, by a URL the control plane signs for that one
+file (a PUT for 15 minutes, a GET for an hour unless `--expires` says between a second and 7 days), so no file passes
+through Weft. `weft blobs url` prints such a URL for a browser or a colleague, and `weft blobs list` and `rm` list and
+remove. Paths are letters, digits, `.`, `_`, `-` and `=`, in parts separated by `/`. The app does the same with its
+`WEFT_TOKEN`, production's alone: a preview runs any branch's code, so its key cannot reach production's files. A team
+with no bucket is told to connect one (decision 0058).
 
 A repository whose Procfile has a `web:` line is an app: the agent starts it with a `PORT` once it is built,
 the deploy goes live only when it listens there, and the router passes it every request its files do not

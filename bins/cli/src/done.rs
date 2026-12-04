@@ -62,6 +62,8 @@ pub(crate) enum Done {
     Firewall(weft_contracts::FirewallView, Option<String>),
     /// What `weft jobs` did, and when it was asked.
     Jobs(crate::jobs::JobsDone, u64),
+    /// What `weft blobs` did, and when it was asked.
+    Blobs(crate::blobs::BlobsDone, u64),
     Shared(weft_contracts::ShareLinkView),
     CloudConnected(weft_contracts::CloudView),
     Clouds(Vec<weft_contracts::CloudView>),

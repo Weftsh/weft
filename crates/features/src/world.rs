@@ -109,6 +109,8 @@ pub(crate) struct Weft {
     /// The scenario's buckets, which the control plane opens (decision 0046), and the one it made last.
     pub(crate) buckets: Option<Arc<weft_adapter_fakes::FakeBuckets>>,
     pub(crate) bucket: Option<Arc<MemoryStore>>,
+    /// The folder the scenario's commands run in (their `PWD`), when a step writes files there.
+    pub(crate) folder: Option<weft_testkit::TempDir>,
     pub(crate) policy: Option<AccessPolicy>,
     pub(crate) app: Option<AppState>,
     pub(crate) action: Option<RouterAction>,

@@ -107,3 +107,31 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
     }
     lines.join("\n")
 }
+
+/// A size as a person reads it: `1 byte`, `16 bytes`, `3 KiB`, `12 MiB`, `2 GiB`, rounded up.
+pub(crate) fn bytes(size: u64) -> String {
+    const KIB: u64 = 1_024;
+    match size {
+        1 => "1 byte".to_owned(),
+        0..KIB => format!("{size} bytes"),
+        KIB..0x10_0000 => format!("{} KiB", size.div_ceil(KIB)),
+        0x10_0000..0x4000_0000 => format!("{} MiB", size.div_ceil(KIB * KIB)),
+        _ => format!("{} GiB", size.div_ceil(KIB * KIB * KIB)),
+    }
+}
+
+/// Rows under a header, each column as wide as its widest cell, two spaces apart, with nothing trailing.
+pub(crate) fn columns(header: &[&str], rows: &[Vec<String>]) -> String {
+    let header: Vec<String> = header.iter().map(|&cell| cell.to_owned()).collect();
+    let all: Vec<&Vec<String>> = std::iter::once(&header).chain(rows).collect();
+    let widths: Vec<usize> = (0..header.len())
+        .map(|column| all.iter().map(|row| row.get(column).map_or(0, String::len)).max().unwrap_or(0))
+        .collect();
+    all.iter()
+        .map(|row| {
+            let cells = row.iter().zip(&widths).map(|(cell, width)| format!("{cell:<width$}"));
+            cells.collect::<Vec<_>>().join("  ").trim_end().to_owned()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}

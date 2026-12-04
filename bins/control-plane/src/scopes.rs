@@ -44,10 +44,12 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
     };
     let project = param("name");
     let verdict = match held {
-        // An app's own key may queue its own production's background jobs, and nothing else (decision 0057).
+        // An app's own key may queue its own production's background jobs and keep its blobs, and nothing else
+        // (decisions 0057 and 0058).
         Held::App(key) => {
             let asks = match (guard, project.as_deref()) {
                 (Some(Guard::Jobs), Some(project)) => AppAsks::Jobs { project },
+                (Some(Guard::Blobs), Some(project)) => AppAsks::Blobs { project },
                 _ => AppAsks::Other,
             };
             key.allows(asks).map_err(|refused| refused.to_string())
@@ -79,7 +81,7 @@ fn needs(guard: Guard, project: Option<String>, environment: Option<&str>, body:
         Guard::Anyone => return Needs::Nothing,
         Guard::Team => return Needs::Team,
         Guard::Read => Reach::Previews,
-        Guard::Production | Guard::Jobs => Reach::Production,
+        Guard::Production | Guard::Jobs | Guard::Blobs => Reach::Production,
         Guard::Branch => {
             let branch = field(body, "branch");
             production_if(branch.is_none_or(|branch| branch == PRODUCTION_BRANCH))

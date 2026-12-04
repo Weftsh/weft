@@ -193,6 +193,8 @@ pub(crate) async fn weft(world: &Weft, command: &str, token: &str) -> Outcome {
 pub(crate) async fn weft_with(world: &Weft, command: &str, token: &str, extra: &[(&str, &str)]) -> Outcome {
     let argv = split(command);
     let (api, token) = (world.api.clone(), token.to_owned());
+    // Run in the scenario's folder when it has one, as a shell there would run it.
+    let folder = world.folder.as_ref().map(|dir| dir.path().to_string_lossy().into_owned());
     let extra: Vec<(String, String)> =
         extra.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
     tokio::task::spawn_blocking(move || {
@@ -200,7 +202,11 @@ pub(crate) async fn weft_with(world: &Weft, command: &str, token: &str, extra: &
         let env = move |key: &str| match key {
             "WEFT_API_URL" => api.clone(),
             "WEFT_TOKEN" => Some(token.clone()),
-            other => extra.iter().find(|(k, _)| k == other).map(|(_, v)| v.clone()),
+            other => extra
+                .iter()
+                .find(|(k, _)| k == other)
+                .map(|(_, v)| v.clone())
+                .or_else(|| folder.clone().filter(|_| other == "PWD")),
         };
         let code = weft_cli::run(argv, env, &mut std::io::empty(), &mut out, &mut err);
         Outcome {

@@ -6,6 +6,7 @@ mod access;
 mod agent;
 mod agent_caller;
 mod auth;
+mod blobs;
 mod bypass;
 mod cli_login;
 mod clouds;
@@ -52,8 +53,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/access/deny", post(access::deny::<S>))
         .route("/v1/projects/{name}/access/production", put(access::protect_production::<S>))
         .route("/v1/projects/{name}/share", post(access::share::<S>))
-        .merge(firewall::routes::<S>())
-        .merge(jobs::routes::<S>())
+        .merge(firewall::routes::<S>().merge(jobs::routes::<S>()).merge(blobs::routes::<S>()))
         .route("/v1/projects/{name}/deployments", post(deployments::start::<S>).get(deployments::list::<S>))
         .route("/v1/projects/{name}/deployments/{id}/promote", post(deployments::promote::<S>))
         .route("/v1/projects/{name}/deployments/{id}/logs", get(logs::build::<S>))
