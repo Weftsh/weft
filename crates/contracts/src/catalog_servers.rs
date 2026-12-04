@@ -1,5 +1,5 @@
-//! Servers connected over SSH and the install that makes them Weft servers (decision 0016), and the list of
-//! servers whose agents have called in, listed in `OPERATIONS`.
+//! Servers connected over SSH and the install that makes them Weft servers (decision 0016), the list of servers
+//! whose agents have called in, and removing one (decision 0063), listed in `OPERATIONS`.
 
 use crate::operations::{Guard, Input, Method, Operation};
 
@@ -64,4 +64,21 @@ pub(crate) const LIST: Operation = Operation {
     mcp_tool: "list_servers",
     summary: "List the servers whose agents have connected, and whether each is online",
     inputs: &[],
+};
+
+pub(crate) const REMOVE: Operation = Operation {
+    id: "servers.remove",
+    guard: Guard::Team,
+    method: Method::Post,
+    path: "/v1/servers/{id}/remove",
+    cli: &["servers", "remove"],
+    mcp_tool: "remove_server",
+    summary: "Remove a server Weft did not make: refused while apps run on it; Weft takes itself off it over SSH, \
+              forgets its key and answers its agent no more",
+    inputs: &[Input {
+        name: "id",
+        summary: "The server's id, from `weft servers list`",
+        required: true,
+        flag: false,
+    }],
 };

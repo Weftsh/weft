@@ -1,4 +1,5 @@
-//! `servers.list`, `servers.connect`, `servers.install_script` and `servers.install` (decision 0016).
+//! `servers.list`, `servers.connect`, `servers.install_script` and `servers.install` (decision 0016), and
+//! `servers.remove` (decision 0063).
 
 use std::collections::BTreeMap;
 
@@ -6,9 +7,10 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use weft_application::{LabelServerError, Release};
+use weft_application::{CloudError, LabelServerError, Release, RemoveError, TakenOff, UNINSTALL_BY_HAND};
 use weft_contracts::{
-    ConnectServer, ErrorCode, InstallScript, LabelServer, ServerConnected, ServerInstalled, ServerView,
+    ConnectServer, ErrorCode, InstallScript, LabelServer, ServerConnected, ServerInstalled, ServerRemoved,
+    ServerView,
 };
 use weft_domain::{Connection, EnvTarget, ServerConnection, ServerId, Standing, TeamId};
 use weft_ports::{ProjectStore, ServerStore};
@@ -182,6 +184,32 @@ pub(super) async fn install<S: Stores>(
         warnings: installed.check.warnings,
         log: installed.log,
     }))
+}
+
+/// Removes a server Weft did not make in a cloud: one it did is destroyed there instead (`servers.destroy`).
+pub(super) async fn remove<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+    Path(id): Path<String>,
+) -> Result<Json<ServerRemoved>, Failure> {
+    match state.clouds(&team).server(&id).await {
+        Ok(made) => {
+            let cloud = made.kind.as_str().to_owned();
+            return Err(RemoveError::MadeInCloud { server: id, cloud }.into());
+        }
+        Err(CloudError::NoSuchServer(_)) => {}
+        Err(other) => return Err(other.into()),
+    }
+    let taken_off = state.removal().remove(&team, &id, state.clock.now()).await?;
+    let done = taken_off == TakenOff::Done;
+    let left = match taken_off {
+        TakenOff::Done | TakenOff::NeverInstalled => None,
+        TakenOff::Not(why) => Some(format!(
+            "Weft could not take itself off {id} ({why}): run `{UNINSTALL_BY_HAND}` on it to stop its agent, router \
+             and apps and remove what they kept"
+        )),
+    };
+    Ok(Json(ServerRemoved { id, taken_off: done, left }))
 }
 
 /// Sets what a server takes, and shows it as `weft servers list` would.

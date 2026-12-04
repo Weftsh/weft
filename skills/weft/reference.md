@@ -748,6 +748,18 @@ List the servers whose agents have connected, and whether each is online.
 - MCP tool: `list_servers`
 - Token: a person's or the operator's; never an agent token
 
+## `weft servers remove`
+
+Remove a server Weft did not make: refused while apps run on it; Weft takes itself off it over SSH, forgets its key and answers its agent no more.
+
+- HTTP: `POST /v1/servers/{id}/remove`
+- MCP tool: `remove_server`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The server's id, from `weft servers list` |
+
 ## `weft tokens create`
 
 Make a token for an agent that reaches one project's previews, or its production too, for some days; shown once.

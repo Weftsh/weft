@@ -129,6 +129,23 @@ pub async fn keeps_connections_until_asked_for(store: &impl ServerStore) {
     assert_eq!(theirs, None, "nor found");
 }
 
+/// Forgetting a connection, key and all, when its server is removed: only for its own team, and once.
+pub async fn forgets_a_connection_for_its_own_team_alone(store: &impl ServerStore) {
+    store.connect(connection("srv_a", "203.0.113.10")).await.unwrap();
+    store.connect(connection("srv_b", "b.example")).await.unwrap();
+    assert!(
+        !store.disconnect(&team("team_b"), &server("srv_a")).await.unwrap(),
+        "not another team's to forget"
+    );
+    assert!(store.connection(&ours(), &server("srv_a")).await.unwrap().is_some());
+    assert!(store.disconnect(&ours(), &server("srv_a")).await.unwrap());
+    assert!(!store.disconnect(&ours(), &server("srv_a")).await.unwrap(), "once");
+    assert_eq!(store.connection(&ours(), &server("srv_a")).await.unwrap(), None);
+    let left: Vec<String> =
+        store.connections(&ours()).await.unwrap().iter().map(|c| c.id.to_string()).collect();
+    assert_eq!(left, ["srv_b"]);
+}
+
 pub async fn pins_the_host_key_a_server_first_presented(store: &impl ServerStore) {
     store.connect(connection("srv_a", "203.0.113.10")).await.unwrap();
     store.pin_host_key(&server("srv_a"), "ssh-ed25519 AAAAhost").await.unwrap();
@@ -313,6 +330,7 @@ macro_rules! server_store_contract {
                 keeps_the_address_its_agent_said_last,
                 lists_servers_by_id,
                 keeps_connections_until_asked_for,
+                forgets_a_connection_for_its_own_team_alone,
                 pins_the_host_key_a_server_first_presented,
                 keeps_the_first_placement_of_an_app_and_says_which_won,
                 places_nothing_on_a_server_that_does_not_stand_active,
@@ -334,6 +352,7 @@ macro_rules! server_store_contract {
                 keeps_the_address_its_agent_said_last,
                 lists_servers_by_id,
                 keeps_connections_until_asked_for,
+                forgets_a_connection_for_its_own_team_alone,
                 pins_the_host_key_a_server_first_presented,
                 keeps_the_first_placement_of_an_app_and_says_which_won,
                 places_nothing_on_a_server_that_does_not_stand_active,

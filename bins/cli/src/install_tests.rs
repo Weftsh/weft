@@ -188,3 +188,13 @@ fn self_host_keeps_its_secrets_off_command_lines_and_out_of_other_hands() {
     }
     assert!(script.contains("od -An -N32 -tx1 /dev/urandom"), "secrets from the kernel's randomness");
 }
+
+/// A server removed from its team keeps its record, as "removed", but Weft forgot its key (decision 0063): run
+/// again on it, self-host connects it afresh rather than asking for an install script Weft can no longer make.
+#[test]
+fn self_host_connects_its_server_afresh_once_it_was_removed() {
+    let script = std::fs::read_to_string(SELF_HOST).unwrap();
+    let connecting = &script[in_self_host(&script, "install_this_server() {")..];
+    let connecting = &connecting[..in_self_host(connecting, "cli servers connect")];
+    assert!(connecting.contains("\\\"status\\\":\\\"removed\\\""), "{connecting}");
+}

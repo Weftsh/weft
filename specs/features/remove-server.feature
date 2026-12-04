@@ -1,0 +1,54 @@
+Feature: Removing a server
+  A server Weft did not make leaves its team when it is removed (decision 0063). Weft refuses while an app runs on
+  it, as it refuses to destroy a server it made. Otherwise it takes itself off the server over SSH (the agent, the
+  router, every app and all they kept), forgets the key it made to reach it, and answers its agent no more, so the
+  key the install left there opens nothing. A server Weft cannot reach is removed all the same, and Weft says what
+  to run on it.
+
+  Background:
+    Given the control plane is running
+    And I ran `weft servers connect 203.0.113.10 --user deploy`
+    And the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key
+    And I ran `weft servers install srv_1`
+    And srv_1's agent has called in with 4096 MB
+
+  Scenario: Weft takes itself off a server that runs nothing, and its key opens nothing after
+    When I run `weft servers remove srv_1`
+    Then the command succeeds
+    And it prints "Removed srv_1 and took Weft off it."
+    And the server at 203.0.113.10 ran weft-uninstall as root, once
+    And `weft servers list` shows srv_1 as "removed"
+    And an agent holding that key is refused when it asks for work as srv_1
+    And Weft keeps no key for srv_1
+
+  Scenario: A server an app runs on is kept as it was, and nothing is run on it
+    Given I ran `weft projects create shop --repo acme/shop`
+    And I ran `weft deploy shop`
+    When srv_1 asks for work
+    And I run `weft servers remove srv_1`
+    Then the command fails with exit code 6
+    And it says "srv_1 runs 1 app(s)"
+    And the server at 203.0.113.10 never ran weft-uninstall
+    And `weft servers list` shows srv_1 as "online"
+    And an agent holding that key may ask for work as srv_1
+
+  Scenario: A server Weft cannot reach is removed all the same, and Weft says what to run on it
+    When the server at 203.0.113.10 presents another host key
+    And I run `weft servers remove srv_1`
+    Then the command succeeds
+    And it prints "host key"
+    And it prints "run `sudo weft-uninstall` on it"
+    And the server at 203.0.113.10 never ran weft-uninstall
+    And an agent holding that key is refused when it asks for work as srv_1
+
+  Scenario: A server removed already is said to be
+    Given I ran `weft servers remove srv_1`
+    When I run `weft servers remove srv_1`
+    Then the command fails with exit code 6
+    And it says "srv_1 was removed already"
+    And the server at 203.0.113.10 ran weft-uninstall as root, once
+
+  Scenario: A server that is not the team's is not found
+    When I run `weft servers remove srv_404`
+    Then the command fails with exit code 5
+    And it says "no server srv_404"

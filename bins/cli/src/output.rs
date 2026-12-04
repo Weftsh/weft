@@ -48,6 +48,7 @@ fn access_and_clouds(done: &Done) -> String {
         Done::CloudDisconnected(gone) => format!("Disconnected {}: its token is forgotten.", gone.provider),
         Done::CloudServerCreated(server) => crate::clouds::created(server),
         Done::CloudServerDestroyed(gone) => format!("Destroyed {} in {}.", gone.id, gone.provider),
+        Done::ServerRemoved(gone) => crate::clouds::removed(gone),
         Done::CloudScaling(view) => crate::clouds::scaling(view),
         Done::Activity(entries) => crate::clouds::activity(entries, crate::now_millis()),
         Done::GitHubRepos(listed) => github_repos(listed),
@@ -166,6 +167,7 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::CloudDisconnected(_)
         | Done::CloudServerCreated(_)
         | Done::CloudServerDestroyed(_)
+        | Done::ServerRemoved(_)
         | Done::CloudScaling(_)
         | Done::Activity(_)
         | Done::GitHubRepos(_) => access_and_clouds(done),
@@ -257,6 +259,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::CloudDisconnected(gone) => serde_json::to_string_pretty(gone),
         Done::CloudServerCreated(server) => serde_json::to_string_pretty(server),
         Done::CloudServerDestroyed(gone) => serde_json::to_string_pretty(gone),
+        Done::ServerRemoved(gone) => serde_json::to_string_pretty(gone),
         Done::Activity(entries) => serde_json::to_string_pretty(entries),
         Done::GitHubRepos(listed) => serde_json::to_string_pretty(listed),
         Done::MemberRemoved(removed) => serde_json::to_string_pretty(removed),

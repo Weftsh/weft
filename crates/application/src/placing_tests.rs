@@ -149,6 +149,9 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     ) -> Result<Option<ServerConnection>, ServerStoreError> {
         self.0.connection(team, s).await
     }
+    async fn disconnect(&self, team: &TeamId, s: &ServerId) -> Result<bool, ServerStoreError> {
+        self.0.disconnect(team, s).await
+    }
     async fn pin_host_key(&self, s: &ServerId, k: &str) -> Result<(), ServerStoreError> {
         self.0.pin_host_key(s, k).await
     }

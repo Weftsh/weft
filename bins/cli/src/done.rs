@@ -70,6 +70,7 @@ pub(crate) enum Done {
     CloudDisconnected(weft_contracts::CloudDisconnected),
     CloudServerCreated(weft_contracts::CloudServerCreated),
     CloudServerDestroyed(weft_contracts::CloudServerDestroyed),
+    ServerRemoved(weft_contracts::ServerRemoved),
     CloudScaling(weft_contracts::CloudView),
     Activity(Vec<weft_contracts::ActivityView>),
     GitHubRepos(weft_contracts::GitHubRepositories),

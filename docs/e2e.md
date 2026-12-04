@@ -1310,3 +1310,38 @@ agent reads its own CA files.
 This closes flow 44's open point about builds: before, a build ran as the agent's own user, outside any
 container, and could read the agent's token. Last run 4 December 2026.
 
+
+### 46. Removing a server
+
+The stack's control plane on Postgres, given the release of flow 40 (`WEFT_RELEASES_URL=http://127.0.0.1:4799`), and a
+real sshd on 127.0.0.1:2222 that lets root in by key alone, with `tools/e2e/systemctl` first on its sessions' `PATH`
+(`SetEnv`) and `/run/systemd/system` made for the install's check, both because this sandbox has no systemd. This
+machine still held flow 42's self-hosted control plane settings in `/etc/weft` (`control-plane.env`, `token`, `server`).
+
+```sh
+weft --json servers connect 127.0.0.1 --port 2222 --user root   # its key added to sshd's authorized keys
+weft servers install srv_18bgw9603gc3rsav                       # over SSH, pinning the host key
+setpriv --reuid weft --regid weft --clear-groups sleep 3600 &   # an app that outlives its agent, as apps do
+weft servers remove srv_18bgw9603gc3rsav
+weft servers list; weft servers install-script srv_18bgw9603gc3rsav; weft servers remove srv_18bgw9603gc3rsav
+```
+
+The install took 8 s and the server came online with agent and router as `weft`. With the server's key the agent's
+routes answered 200. `weft servers remove` took 1.7 s: "Removed srv_18bgw9603gc3rsav and took Weft off it." Afterwards
+`weft` ran nothing and no longer existed; `/var/lib/weft`, the agent's and router's settings, units and binaries and
+`weft-uninstall` itself were gone; `/etc/weft` stayed, owned by root again, its self-host files byte for byte as they
+were. The server listed as `removed`; its key got 403 "srv_18bgw9603gc3rsav was removed from its team: Weft no longer
+answers its agent or hands it anything" from routes, storage and claim, and an agent started with it said so on every
+turn; `install-script` exited 5 (Weft forgot its key) and removing it again exited 6, "was removed already".
+
+A second server installed the same way, then sshd stopped: removing it exited 0, said "its agent is answered no more"
+and "Weft could not take itself off srv_dvjm5mczxdgn3fep (could not reach the server over SSH: 127.0.0.1:2222:
+Connection refused (os error 111)): run `sudo weft-uninstall` on it", and its still running agent's key got 403. The
+`weft-uninstall` the install left there, run by hand, took 2 s and left the machine as the first removal did. A server
+connected but never installed, removed through `weft mcp`'s `remove_server`, answered `taken_off: false` and listed as
+`removed`. srv_a, running shop and probe, was refused with exit 6, "srv_a runs 3 app(s) ... it is kept", and kept
+serving.
+
+Before this run, `weft-uninstall` removed all of `/etc/weft`: on a self-hosted box that is the control plane's
+`WEFT_SECRET_KEY`. It now removes only what the install made, and `self-host.sh` connects a removed server afresh.
+Last run 4 December 2026.

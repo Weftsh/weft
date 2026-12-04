@@ -23,7 +23,8 @@ pub enum ServerStoreError {
 ///   team's server.
 /// - `list` returns a team's servers, sorted by id.
 /// - `connect` keeps a server connected over SSH but not installed yet (decision 0016), as its team's;
-///   `connections` lists a team's by id, and `connection` finds one of a team's.
+///   `connections` lists a team's by id, and `connection` finds one of a team's; `disconnect` forgets one of a
+///   team's, the key Weft made for it with it, and says whether there was one.
 /// - `pin_host_key` keeps the key the server presented on its first SSH connection, which every later
 ///   connection is held to. Pinning a server that was never connected does nothing.
 /// - `place` is a compare-and-set (`specs/tla/Placement.tla`): it records the placement only if the app (its
@@ -68,6 +69,12 @@ pub trait ServerStore: Send + Sync {
         team: &TeamId,
         server: &ServerId,
     ) -> impl Future<Output = Result<Option<ServerConnection>, ServerStoreError>> + Send;
+
+    fn disconnect(
+        &self,
+        team: &TeamId,
+        server: &ServerId,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn pin_host_key(
         &self,

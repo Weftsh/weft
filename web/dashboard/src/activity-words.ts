@@ -44,6 +44,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "members.remove": (p) => `removed ${p.login} from the team`,
   "servers.connect": () => "connected a server",
   "servers.install": (p) => `installed Weft on ${p.id}`,
+  "servers.remove": (p) => `removed ${p.id}`,
   "tokens.create": () => "made a token",
   "tokens.revoke": (p) => `revoked ${p.id}`,
 };

@@ -38,6 +38,7 @@ pub(crate) mod projects;
 mod pull_requests;
 mod push;
 mod rebuild;
+mod removal;
 mod replicas;
 mod routing;
 mod sign_in;

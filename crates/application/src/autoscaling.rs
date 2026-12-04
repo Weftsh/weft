@@ -23,6 +23,7 @@ use weft_ports::{
 use crate::clouds::{CloudError, Clouds};
 use crate::placing::app_of;
 use crate::server_install::Release;
+use crate::server_removal::{Kept, retire_empty};
 
 /// Who the autoscaler is in the activity log.
 pub const AUTOSCALER: &str = "autoscaler";
@@ -238,15 +239,10 @@ where
     ) -> Result<(), AutoscaleError> {
         let records = self.servers.list(self.team).await?;
         if let Some(record) = records.iter().find(|r| r.id == server.id) {
-            let drained = record.standing == Standing::Draining
-                || self.servers.stand(&server.id, Standing::Active, Standing::Draining, false).await?;
-            if record.standing != Standing::Retired && !(drained && self.servers.retire(&server.id).await?) {
-                if record.standing == Standing::Active {
-                    self.servers.stand(&server.id, Standing::Draining, Standing::Active, false).await?;
-                }
-                let apps = self.servers.placements().await?.iter().filter(|p| p.server == server.id).count();
-                return Err(AutoscaleError::RunsApps { server: server.id.to_string(), apps });
-            }
+            retire_empty(self.servers, record).await.map_err(|kept| match kept {
+                Kept::RunsApps(apps) => AutoscaleError::RunsApps { server: server.id.to_string(), apps },
+                Kept::Store(error) => AutoscaleError::Servers(error),
+            })?;
         }
         self.cloud().destroy_server(provider, server).await?;
         Ok(())

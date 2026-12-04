@@ -374,6 +374,7 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_servers::INSTALL_SCRIPT,
     catalog_servers::INSTALL,
     catalog_servers::LIST,
+    catalog_servers::REMOVE,
     catalog_tokens::CREATE,
     catalog_tokens::LIST,
     catalog_tokens::REVOKE,

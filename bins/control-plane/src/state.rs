@@ -6,7 +6,7 @@ use weft_adapter_crypto::{Ed25519Signer, Ed25519SshKeys, HmacSha256, RandomToken
 use weft_adapter_ssh::SshShell;
 use weft_application::{
     Accounts, Autoscaling, BuildPolicy, Builds, Bypass, Clouds, Connect, Deployments,
-    Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, Projects, Servers,
+    Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, Projects, Removal, Servers,
 };
 use weft_contracts::Domains;
 use weft_domain::{CloudKind, TeamId};
@@ -238,6 +238,10 @@ impl<S: Stores> AppState<S> {
 
     pub fn install(&self) -> Install<'_, S::Servers, dyn Sealer, Shell> {
         Install { store: &self.servers, sealer: &*self.sealer, shell: &self.shell }
+    }
+
+    pub fn removal(&self) -> Removal<'_, S::Servers, dyn Sealer, Shell> {
+        Removal { store: &self.servers, sealer: &*self.sealer, shell: &self.shell }
     }
 
     pub fn idempotency(&self) -> Idempotency<'_, S::Idempotency, dyn Sealer, dyn Clock> {

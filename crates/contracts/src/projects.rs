@@ -97,8 +97,8 @@ impl ProjectView {
 pub struct ServerView {
     pub id: String,
     pub agent_version: String,
-    /// `online`, `offline` when its agent has not called for a minute, or `not installed` for a server
-    /// connected over SSH whose agent has never called.
+    /// `online`, `offline` when its agent has not called for a minute, `not installed` for a server
+    /// connected over SSH whose agent has never called, `draining` while it is being taken out, or `removed`.
     pub status: String,
     /// Where it is reached over SSH, for a server connected that way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -179,4 +179,15 @@ pub struct ServerInstalled {
     pub warnings: Vec<String>,
     /// What the install script printed.
     pub log: String,
+}
+
+/// A server removed from its team (decision 0063): its key reaches nothing now, and Weft holds no way into it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerRemoved {
+    pub id: String,
+    /// Whether Weft took itself off the server over SSH: its agent, router, apps and all they kept.
+    pub taken_off: bool,
+    /// When Weft could not, though it was installed there: why, and what to run on the server instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<String>,
 }

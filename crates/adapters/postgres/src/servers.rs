@@ -163,6 +163,16 @@ impl ServerStore for PgStores {
         row.map(connection).transpose()
     }
 
+    async fn disconnect(&self, team: &TeamId, server: &ServerId) -> Result<bool, ServerStoreError> {
+        let done = sqlx::query("DELETE FROM server_connections WHERE id = $1 AND team = $2")
+            .bind(server.as_str())
+            .bind(team.as_str())
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(done.rows_affected() == 1)
+    }
+
     async fn pin_host_key(&self, server: &ServerId, host_key: &str) -> Result<(), ServerStoreError> {
         sqlx::query("UPDATE server_connections SET host_key = $2 WHERE id = $1")
             .bind(server.as_str())

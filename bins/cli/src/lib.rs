@@ -358,6 +358,7 @@ fn execute_servers(client: &Client, command: ServersCommand) -> Result<Done, Api
             .map(Done::Installed),
         ServersCommand::Create { provider } => clouds::create(client, &provider),
         ServersCommand::Destroy { id } => clouds::destroy(client, &id),
+        ServersCommand::Remove { id } => clouds::remove(client, &id),
         ServersCommand::Label { id, labels } => client
             .put(&format!("/v1/servers/{}/labels", segment(&id)), &weft_contracts::LabelServer { labels })
             .map(|server| Done::Servers(vec![server], now_millis())),

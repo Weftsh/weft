@@ -89,7 +89,10 @@ takes ports 80 and 443, or, when another program holds one, the next free port f
 program and what to forward to it; a reinstall keeps the ports chosen and restarts both, so a new release takes
 over at once (decision 0060). The server's own SSH key is kept the first
 time, and a server that presents another later is sent nothing. `weft servers install-script <id> | ssh
-root@<host> bash` does the same by hand. Each server's agent gets a key of its own, naming its team and itself,
+root@<host> bash` does the same by hand. `weft servers remove <id>` takes a server back out of the team: refused while
+an app runs on it, it takes Weft off the server over SSH with the `weft-uninstall` every install leaves there, forgets
+the server's SSH key and refuses its agent's key from then on; a server it cannot reach is removed all the same, and
+the answer says to run `sudo weft-uninstall` there (decision 0063). Each server's agent gets a key of its own, naming its team and itself,
 signed by the control plane: it acts as that server and no other, and sees only its own team's work (decision
 0041). Each build and app gets one too, `WEFT_TOKEN`, naming its team, project and environment, beside
 `WEFT_API_URL` and `WEFT_PROJECT`: it is how an app queues its own background jobs (`weft jobs enqueue --path

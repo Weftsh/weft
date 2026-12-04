@@ -76,6 +76,12 @@ impl ServerStore for MemoryServers {
         Ok(lock(&self.1).get(server).filter(|c| &c.team == team).cloned())
     }
 
+    async fn disconnect(&self, team: &TeamId, server: &ServerId) -> Result<bool, ServerStoreError> {
+        let mut connections = lock(&self.1);
+        let theirs = connections.get(server).is_some_and(|c| &c.team == team);
+        Ok(theirs && connections.remove(server).is_some())
+    }
+
     async fn pin_host_key(&self, server: &ServerId, host_key: &str) -> Result<(), ServerStoreError> {
         if let Some(connection) = lock(&self.1).get_mut(server) {
             connection.host_key = Some(host_key.to_owned());

@@ -108,9 +108,8 @@ fn installed_key(world: &Weft) -> String {
     let scripts = world.ssh.as_ref().unwrap().ran();
     let script = scripts
         .iter()
-        .filter(|ran| ran.command != weft_application::FACTS_COMMAND)
         .map(|ran| String::from_utf8_lossy(&ran.stdin).into_owned())
-        .next_back()
+        .rfind(|sent| sent.contains("WEFT_AGENT_TOKEN="))
         .expect("no install script ran");
     let line = script.lines().find_map(|line| line.strip_prefix("WEFT_AGENT_TOKEN=")).map(str::to_owned);
     line.expect("the install script sets no WEFT_AGENT_TOKEN")

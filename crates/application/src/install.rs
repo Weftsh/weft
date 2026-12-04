@@ -4,9 +4,12 @@
 //! called with standard input closed, so bash has read all of it before any of it runs, and nothing it runs
 //! (apt, dpkg) can swallow the rest of it. It checks the release against its `SHA256SUMS`, gives the router 80
 //! and 443 or the next free ports when another program holds them (kept for every later install), and restarts
-//! both services, so a reinstall puts a new release to work at once.
+//! both services, so a reinstall puts a new release to work at once. It leaves `weft-uninstall` behind, which takes
+//! it all off again (`uninstall.rs`).
 
 use weft_domain::ServerId;
+
+use crate::uninstall::UNINSTALL;
 
 /// What a server's install needs to know.
 #[derive(Debug, Clone, Copy)]
@@ -142,6 +145,10 @@ RestartSec=2
 [Install]
 WantedBy=multi-user.target
 WEFT_UNIT
+# What takes Weft off this server again, by hand or when it is removed (decision 0063).
+cat > /usr/local/bin/weft-uninstall <<'WEFT_UNINSTALL'
+{uninstall}WEFT_UNINSTALL
+chmod 0755 /usr/local/bin/weft-uninstall
 systemctl daemon-reload
 systemctl enable weft-agent weft-router >/dev/null 2>&1
 # A new release takes over at once: the agent's apps keep serving through its restart (KillMode=process).
@@ -173,7 +180,9 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
         .replace("{version}", settings.version)
         .replace("{control_plane}", settings.control_plane.trim_end_matches('/'))
         .replace("{server}", settings.server.as_str())
-        .replace("{agent_token}", settings.agent_token))
+        .replace("{agent_token}", settings.agent_token)
+        // Last, so nothing in it is taken for a setting.
+        .replace("{uninstall}", UNINSTALL))
 }
 
 #[cfg(test)]

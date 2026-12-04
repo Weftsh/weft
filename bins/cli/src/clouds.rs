@@ -1,5 +1,5 @@
 //! `weft clouds` and `weft servers create | destroy` (decision 0021): cloud accounts, and the servers Weft
-//! creates in them.
+//! creates in them; and `weft servers remove` (decision 0063) for the servers it did not.
 
 use std::io::BufRead;
 
@@ -89,6 +89,20 @@ pub(crate) fn create(client: &Client, provider: &str) -> Result<Done, ApiError> 
 
 pub(crate) fn destroy(client: &Client, id: &str) -> Result<Done, ApiError> {
     client.delete(&format!("/v1/servers/{}", segment(id))).map(Done::CloudServerDestroyed)
+}
+
+/// A server Weft did not make, removed (decision 0063): the API's word on what is left on it, when anything is.
+pub(crate) fn remove(client: &Client, id: &str) -> Result<Done, ApiError> {
+    let path = format!("/v1/servers/{}/remove", segment(id));
+    client.post(&path, &serde_json::json!({})).map(Done::ServerRemoved)
+}
+
+pub(crate) fn removed(gone: &weft_contracts::ServerRemoved) -> String {
+    match (&gone.left, gone.taken_off) {
+        (Some(left), _) => format!("Removed {}: its agent is answered no more.\n{left}.", gone.id),
+        (None, true) => format!("Removed {} and took Weft off it.", gone.id),
+        (None, false) => format!("Removed {}.", gone.id),
+    }
 }
 
 pub(crate) fn connected(view: &CloudView) -> String {

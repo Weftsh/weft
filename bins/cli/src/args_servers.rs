@@ -44,6 +44,12 @@ pub enum ServersCommand {
         /// The server's id, from `weft servers list`
         id: String,
     },
+    /// Remove a server Weft did not make: refused while apps run on it; Weft takes itself off it over SSH, forgets
+    /// its key and answers its agent no more
+    Remove {
+        /// The server's id, from `weft servers list`
+        id: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

@@ -203,9 +203,12 @@ cli() {
 # Connects this server to the control plane, once, and installs its agent and router with the control plane's own
 # install script.
 install_this_server() {
-  local server _
+  local server listed _
   server="$(cat /etc/weft/server 2>/dev/null || true)"
-  if [ -z "$server" ] || ! cli servers list | grep -q "\"id\": *\"$server\""; then
+  listed="$(cli servers list | tr -d '\n ')"
+  # A server removed from its team is still listed, but Weft forgot its key (decision 0063): connect it afresh.
+  if [ -z "$server" ] || ! grep -q "\"id\":\"$server\"" <<<"$listed" \
+    || grep -q "\"id\":\"$server\",[^}]*\"status\":\"removed\"" <<<"$listed"; then
     server="$(cli servers connect "$address" | grep -o '"id": *"srv_[A-Za-z0-9_]*"' | head -n 1 | cut -d '"' -f 4)"
     [ -n "$server" ] || fail "the control plane did not connect this server"
     echo "$server" > /etc/weft/server

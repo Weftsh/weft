@@ -44,6 +44,20 @@ impl From<ConnectError> for Failure {
     }
 }
 
+impl From<weft_application::RemoveError> for Failure {
+    fn from(error: weft_application::RemoveError) -> Self {
+        use weft_application::RemoveError;
+        let code = match &error {
+            RemoveError::NotFound(_) => ErrorCode::NotFound,
+            RemoveError::AlreadyRemoved(_)
+            | RemoveError::MadeInCloud { .. }
+            | RemoveError::RunsApps { .. } => ErrorCode::Conflict,
+            RemoveError::Servers(_) => ErrorCode::Unavailable,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
 impl From<InstallError> for Failure {
     fn from(error: InstallError) -> Self {
         let code = match &error {

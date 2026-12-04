@@ -80,6 +80,7 @@ export interface Inputs {
   "servers.install_script": { id: string };
   "servers.install": { id: string };
   "servers.list": Record<string, never>;
+  "servers.remove": { id: string };
   "tokens.create": { name: string; project: string; reach?: string; days?: string };
   "tokens.list": Record<string, never>;
   "tokens.revoke": { id: string };
@@ -149,6 +150,7 @@ export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, .
   "servers.install_script": ["GET", "/v1/servers/{id}/install-script", "id"],
   "servers.install": ["POST", "/v1/servers/{id}/install", "id"],
   "servers.list": ["GET", "/v1/servers"],
+  "servers.remove": ["POST", "/v1/servers/{id}/remove", "id"],
   "tokens.create": ["POST", "/v1/tokens", "name", "project", "reach?", "days?"],
   "tokens.list": ["GET", "/v1/tokens"],
   "tokens.revoke": ["DELETE", "/v1/tokens/{id}", "id"],
@@ -215,6 +217,7 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "servers.install_script": { id: "servers.install_script", method: "GET", path: "/v1/servers/{id}/install-script", summary: "The script that installs Weft on a connected server, to run there as root", inputs: [{ name: "id", summary: "The server's id, from `weft servers connect`", required: true, flag: false }] },
   "servers.install": { id: "servers.install", method: "POST", path: "/v1/servers/{id}/install", summary: "Install Weft on a connected server over SSH: check it first, then install the agent and router", inputs: [{ name: "id", summary: "The server's id, from `weft servers connect`", required: true, flag: false }] },
   "servers.list": { id: "servers.list", method: "GET", path: "/v1/servers", summary: "List the servers whose agents have connected, and whether each is online", inputs: [] },
+  "servers.remove": { id: "servers.remove", method: "POST", path: "/v1/servers/{id}/remove", summary: "Remove a server Weft did not make: refused while apps run on it; Weft takes itself off it over SSH, forgets its key and answers its agent no more", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
   "tokens.create": { id: "tokens.create", method: "POST", path: "/v1/tokens", summary: "Make a token for an agent that reaches one project's previews, or its production too, for some days; shown once", inputs: [{ name: "name", summary: "What the agent is called, such as claude", required: true, flag: false }, { name: "project", summary: "The one project it reaches", required: true, flag: false }, { name: "reach", summary: "previews (the default) or production", required: false, flag: false }, { name: "days", summary: "How many days it works for (default 30, at most 365)", required: false, flag: false }] },
   "tokens.list": { id: "tokens.list", method: "GET", path: "/v1/tokens", summary: "List the team's tokens: whose each is, what it reaches and when it stops, never the token", inputs: [] },
   "tokens.revoke": { id: "tokens.revoke", method: "DELETE", path: "/v1/tokens/{id}", summary: "Stop a token on its next request", inputs: [{ name: "id", summary: "The token's id, from `weft tokens list`", required: true, flag: false }] },

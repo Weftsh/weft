@@ -1,0 +1,30 @@
+//! The script that takes Weft off a server (decision 0063), which every install leaves at
+//! `/usr/local/bin/weft-uninstall`: Weft runs it over SSH when the server is removed, and a person runs it as root
+//! when Weft could not. It stops the agent and router for good, then every process of the `weft` user, which is
+//! every app and build they ran (an app's container maps its root to `weft`, and apps outlive their agent by design,
+//! decision 0034), and removes what they kept, the settings with the server's key, the services, the binaries, the
+//! user and itself. Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft`
+//! (decision 0060), so that folder goes only when nothing else is left in it.
+
+pub(crate) const UNINSTALL: &str = r#"#!/bin/sh
+# Takes Weft off this server (decision 0063): its agent and router, every app and build they ran, and all they
+# kept. Weft runs it over SSH when the server is removed; run it as root to do the same by hand.
+set -u
+if [ "$(id -u)" -ne 0 ]; then echo "run this as root, or with sudo" >&2; exit 1; fi
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl disable --now weft-agent weft-router >/dev/null 2>&1 || true
+fi
+# The apps outlive their agent (decision 0034): every one ran as weft, so none is left once weft runs nothing.
+if id weft >/dev/null 2>&1; then
+  pkill -KILL -u weft 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -u weft >/dev/null 2>&1 || break; sleep 0.5; done
+fi
+# Only what the install made: a self-hosted control plane keeps its own settings in /etc/weft (decision 0060).
+rm -rf /var/lib/weft /etc/weft/agent.env /etc/weft/router.env /etc/systemd/system/weft-agent.service \
+  /etc/systemd/system/weft-router.service /usr/local/bin/weft-agent /usr/local/bin/weft-router
+if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
+userdel weft 2>/dev/null || true
+rmdir /etc/weft 2>/dev/null || chgrp root /etc/weft 2>/dev/null || true
+rm -f /usr/local/bin/weft-uninstall
+echo "Weft is off this server: its agent, router and apps are stopped, and what they kept is gone"
+"#;
