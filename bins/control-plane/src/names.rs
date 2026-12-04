@@ -37,6 +37,8 @@ pub async fn publish_once<S: Stores, D: Dns>(
 /// here or on another control plane, at least `settle` apart. Each says in the log what it changed, and which
 /// names the publisher began refusing (once each, not every pass while it goes on).
 pub async fn run<S: Stores, D: Dns>(state: AppState<S>, dns: D, private: bool, settle: Duration) {
+    // From now on production's name follows production, so a custom domain is told to point at it (decision 0064).
+    state.names_published.store(true, std::sync::atomic::Ordering::Relaxed);
     // Subscribed before the first pass reads anything, so a change made during it is heard.
     let mut changed = state.changes.subscribe_all();
     let mut refused_before = BTreeSet::new();

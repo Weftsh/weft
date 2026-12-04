@@ -71,10 +71,21 @@ export interface EnvChanged {
   readonly dry_run?: boolean;
 }
 
+/** `DomainRecord`: one record to make at the DNS provider of a custom domain's zone (decision 0064). */
+export interface DomainRecord {
+  readonly type: "CNAME" | "A" | "AAAA";
+  /** Its name in its zone: `www`, or `@` for the zone itself. */
+  readonly name: string;
+  readonly zone: string;
+  readonly value: string;
+}
+
 /** `DomainView` */
 export interface Domain {
   readonly domain: string;
   readonly url: string;
+  /** Left out while the domain needs an address and production runs on no server yet. */
+  readonly records?: readonly DomainRecord[];
 }
 
 /** `LogLineView` */

@@ -1,11 +1,12 @@
 //! What every request handler shares: the ports, wired once at start.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use weft_adapter_crypto::{Ed25519Signer, Ed25519SshKeys, HmacSha256, RandomTokens};
 use weft_adapter_ssh::SshShell;
 use weft_application::{
-    Accounts, Autoscaling, BuildPolicy, Builds, Bypass, Clouds, Connect, Deployments,
+    Accounts, Autoscaling, BuildPolicy, Builds, Bypass, Clouds, Connect, Deployments, DomainRecords,
     Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, Projects, Removal, Servers,
 };
 use weft_contracts::Domains;
@@ -97,6 +98,9 @@ pub struct AppState<S: Stores> {
     pub changes: crate::changes::Changes,
     /// The refusals at preview sign-in logged this minute (decision 0059).
     pub(crate) refusals: Arc<crate::refusals::Refusals>,
+    /// Whether this control plane publishes Weft's names in DNS: set once the loop that keeps them starts, and
+    /// what decides the record a custom domain is told to make (decision 0064).
+    pub(crate) names_published: Arc<AtomicBool>,
 }
 
 impl<S: Stores> AppState<S> {
@@ -174,6 +178,7 @@ impl<S: Stores> AppState<S> {
             build_policy: BuildPolicy::default(),
             changes: crate::changes::Changes::default(),
             refusals: Arc::default(),
+            names_published: Arc::default(),
         }
     }
 
@@ -210,6 +215,15 @@ impl<S: Stores> AppState<S> {
     }
 
     /// Custom domains; the platform's and the previews' domains are never a project's to claim.
+    pub fn domain_records(&self) -> DomainRecords<'_, S::Deployments, S::Servers> {
+        DomainRecords {
+            deployments: &self.deployments,
+            servers: &self.servers,
+            platform_domain: &self.domains.platform,
+            published: self.names_published.load(Ordering::Relaxed),
+        }
+    }
+
     pub fn custom_domains(&self) -> CustomDomains<'_, S::Domains, S::Projects> {
         CustomDomains {
             domains: &self.custom_domains,
@@ -330,6 +344,7 @@ impl<S: Stores> Clone for AppState<S> {
             build_policy: self.build_policy,
             changes: self.changes.clone(),
             refusals: Arc::clone(&self.refusals),
+            names_published: Arc::clone(&self.names_published),
         }
     }
 }

@@ -77,17 +77,8 @@ fn github_repos(listed: &weft_contracts::GitHubRepositories) -> String {
 /// A project's custom domains, and its bypass tokens.
 fn domains_and_bypass(done: &Done) -> String {
     match done {
-        Done::DomainAdded(project, d) => format!(
-            "Added {} to {project}.\nPoint its DNS at the server running {project} (an A or AAAA record, or a CNAME \
-             to its address); production answers on it from then on.\n  url   {}",
-            d.domain, d.url
-        ),
-        Done::Domains(project, list) if list.domains.is_empty() => {
-            format!("{project} has no custom domains. Add one with `weft domains add {project} <domain>`.")
-        }
-        Done::Domains(_, list) => {
-            list.domains.iter().map(|d| d.domain.clone()).collect::<Vec<_>>().join("\n")
-        }
+        Done::DomainAdded(project, d) => crate::domain_words::added(project, d),
+        Done::Domains(project, list) => crate::domain_words::list(project, list),
         Done::DomainRemoved(project, r) if r.removed => format!("Removed {} from {project}.", r.domain),
         Done::DomainRemoved(project, r) => format!("{project} has no domain {}: nothing changed.", r.domain),
         Done::BypassCreated(project, created) => format!(

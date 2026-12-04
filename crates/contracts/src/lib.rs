@@ -65,7 +65,7 @@ pub use clouds::{
     token_variable,
 };
 pub use deployments::{DeployPlan, DeploymentStatus, DeploymentView, Domains, StartDeploy, url_of};
-pub use domains::{AddDomain, DomainList, DomainRemoved, DomainView};
+pub use domains::{AddDomain, DomainList, DomainRecord, DomainRemoved, DomainView};
 pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv, UnsetEnv};
 pub use errors::{ApiError, ErrorCode};
 pub use firewall::{ChangeIpRule, FirewallView, IpRuleView, ProjectFirewall, RateLimitView, SetRateLimit};
