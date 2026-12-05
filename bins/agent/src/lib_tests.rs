@@ -302,3 +302,6 @@ fn sends_the_routers_access_minutes_as_the_access_process_and_removes_each_once_
         std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     assert_eq!(left, [".240000.json.tmp"], "the minute still being written waits");
 }
+
+#[path = "moves_agent_tests.rs"]
+mod moves;

@@ -79,14 +79,17 @@ impl Client {
     /// `hold`, the control plane may keep the call open that long while there is nothing to do and `routes`, the
     /// agent's routing table, is current (decision 0043).
     /// `went_back` is the release it last went back from, and why, until a claim has said so (decision 0069).
+    /// `moves` says how far this server has got with each move it takes part in (decision 0071).
     pub(crate) fn claim(
         &self,
         missing: Vec<MissingBuild>,
         hold: Option<(u64, String)>,
         went_back: Option<WentBack>,
+        moves: Vec<weft_contracts::MoveReport>,
     ) -> Result<Claimed, ApiError> {
         let (wait_seconds, routes) = hold.map_or((None, None), |(seconds, etag)| (Some(seconds), Some(etag)));
-        self.post("/v1/agent/claim", &AgentHello { missing, wait_seconds, routes, went_back, ..self.hello() })
+        let hello = AgentHello { missing, wait_seconds, routes, went_back, moves, ..self.hello() };
+        self.post("/v1/agent/claim", &hello)
     }
 
     pub(crate) fn renew(&self, job: &str) -> Result<(), ApiError> {

@@ -31,6 +31,8 @@ mod freezing;
 mod limits;
 #[path = "minutes.rs"]
 mod minutes;
+#[path = "moved.rs"]
+mod moved;
 #[path = "remembered.rs"]
 mod remembered;
 #[path = "replicas.rs"]
@@ -88,6 +90,8 @@ pub(crate) struct Apps {
     minutes: Mutex<minutes::Ledger>,
     /// Keeps apps.json, one save at a time.
     keeper: remembered::Keeper,
+    /// The apps a move keeps from running here (`moved`).
+    held_back: Mutex<BTreeSet<String>>,
 }
 
 /// Lines the agent writes into a project's logs, from any thread.
@@ -122,6 +126,7 @@ impl Apps {
             build_logs: build_logs::BuildLogs::default(),
             minutes: Mutex::default(),
             keeper: remembered::Keeper::default(),
+            held_back: Mutex::default(),
         }
     }
 
@@ -197,12 +202,16 @@ impl Apps {
         let frozen =
             |id: &str| split_id(id).is_some_and(|(project, revision, _)| self.is_frozen(project, revision));
         problems.extend(self.snapshots.clean_up(frozen));
+        // An app moving here runs once it has arrived, and one leaving stops once the router lets go of it.
+        let held_back = crate::moves::held_back(table);
         // A revision built on another server has no deploy spec here, and nothing to run here.
         let specs: Vec<(&str, &str, DeploySpec)> = routed
             .into_iter()
             .filter(|(project, revision)| !self.is_frozen(project, revision))
+            .filter(|(project, revision)| !held_back.contains(&Upstreams::key(project, revision)))
             .filter_map(|(project, revision)| Some((project, revision, self.spec(project, revision)?)))
             .collect();
+        self.hold_back(held_back);
         let routed_keys: BTreeSet<String> = specs.iter().map(|(p, r, _)| Upstreams::key(p, r)).collect();
         let web_apps: BTreeSet<String> = specs
             .iter()

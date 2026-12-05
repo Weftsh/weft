@@ -1,5 +1,6 @@
 //! A build job: the revision's build taken from the team's bucket when it is kept there (`shelf`), or made here
-//! from its commit; then its deploy spec saved beside it, its variables kept, and its processes started.
+//! from its commit; then its deploy spec saved beside it, its variables kept, and its processes started, unless
+//! it is an app moving here, which runs once it has arrived (decision 0071).
 
 use std::path::Path;
 
@@ -70,7 +71,13 @@ impl Agent {
         });
         saved.map_err(|e| format!("built, but could not save its deploy spec: {e}"))?;
         self.apps.save_env(project, revision, env)?;
-        let replicas = self.apps.replicas_of_live(self.last_routes().as_ref(), project, *production);
+        let table = self.last_routes();
+        // An app moving here is built, not run, until it has arrived (decision 0071).
+        let key = weft_contracts::Upstreams::key(project, revision);
+        if table.as_ref().is_some_and(|table| crate::moves::held_back(table).contains(&key)) {
+            return Ok(());
+        }
+        let replicas = self.apps.replicas_of_live(table.as_ref(), project, *production);
         self.apps.launch(project, revision, &spec, replicas, *production)
     }
 

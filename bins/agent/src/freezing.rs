@@ -136,6 +136,10 @@ impl Apps {
     pub(crate) fn wake(&self, app: &str) -> Result<(), String> {
         let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
         let (project, revision) = app.split_once('/').ok_or_else(|| format!("`{app}` is not an app"))?;
+        // An app moving to or from this server runs where the move says, never woken here meanwhile (decision 0071).
+        if self.held_back(app) {
+            return Err(format!("{app} is moving between servers: it is not woken here"));
+        }
         let woken = self.start_frozen(app, project, revision);
         if let Err(reason) = &woken {
             self.note(project, revision, "wake", format!("could not wake this app: {reason}"));

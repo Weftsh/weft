@@ -17,6 +17,7 @@ mod crons;
 mod deliveries;
 mod held;
 mod missing;
+mod moves;
 mod moving;
 mod release_check;
 pub mod releases;
@@ -179,12 +180,16 @@ impl Agent {
     /// given), and run the job.
     fn turn(&self, hold: Option<u64>, before_claim: &mut dyn FnMut()) -> Result<Turn, ApiError> {
         self.sync()?;
-        // A routed revision with no build here (a new data folder) is built again here, from its commit.
-        let missing =
-            self.last_routes().map(|t| missing::missing(&self.config.data_dir, &t)).unwrap_or_default();
+        let table = self.last_routes();
+        // A routed revision with no build here (a new data folder, or an app moving here) is built here, from the
+        // team's bucket or again from its commit.
+        let missing = table.as_ref().map(|t| missing::missing(&self.config.data_dir, t)).unwrap_or_default();
+        // How far each move this server takes part in has got; a claim is not held while one waits on it.
+        let moves = table.as_ref().map(|t| moves::reports(t, &*self.apps)).unwrap_or_default();
+        let hold = hold.filter(|_| !table.as_ref().is_some_and(moves::acting));
         let etag = self.etag.lock().unwrap_or_else(PoisonError::into_inner).clone();
         before_claim();
-        let claimed = self.client.claim(missing, hold.zip(etag), self.releases.went_back())?;
+        let claimed = self.client.claim(missing, hold.zip(etag), self.releases.went_back(), moves)?;
         // Answered: the release running is healthy, and what it went back from has been said.
         self.releases.called_in();
         if let Some(update) = claimed.update {
