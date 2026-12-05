@@ -76,6 +76,10 @@ pub struct AppName {
     pub host: String,
     pub environment: EnvTarget,
     pub revision: RevisionId,
+    /// The app whose process serves the name, and so where it is placed: the revision's own environment. A
+    /// build of the production branch is production's at its preview name too (one process, decision 0051),
+    /// wherever previews are placed.
+    pub runs_as: EnvTarget,
 }
 
 /// The names `project` answers on Weft's domains: on the platform domain the build production serves, while
@@ -91,6 +95,7 @@ pub fn app_names(
         host: production_host(project, domains.platform),
         environment: EnvTarget::Production,
         revision: revision.clone(),
+        runs_as: EnvTarget::Production,
     });
     let mut seen = std::collections::BTreeSet::new();
     let previews = revisions.iter().filter(|r| r.status == RevisionStatus::Ready).filter_map(|revision| {
@@ -99,6 +104,7 @@ pub fn app_names(
             host: preview_host(&label, project, domains.previews),
             environment: EnvTarget::Preview,
             revision: revision.id.clone(),
+            runs_as: revision.environment,
         })
     });
     live.into_iter().chain(previews).collect()
@@ -152,8 +158,8 @@ mod tests {
 
     const OURS: OurDomains<'static> = OurDomains { platform: "weft.app", previews: "weft.page" };
 
-    fn hosts(names: &[AppName]) -> Vec<(&str, EnvTarget, &str)> {
-        names.iter().map(|n| (n.host.as_str(), n.environment, n.revision.as_str())).collect()
+    fn hosts(names: &[AppName]) -> Vec<(&str, EnvTarget, &str, EnvTarget)> {
+        names.iter().map(|n| (n.host.as_str(), n.environment, n.revision.as_str(), n.runs_as)).collect()
     }
 
     #[test]
@@ -170,9 +176,10 @@ mod tests {
         assert_eq!(
             hosts(&app_names(&project("shop"), Some(&live), &revisions, OURS)),
             [
-                ("shop.weft.app", EnvTarget::Production, "rev_1"),
-                ("feature-login--shop.weft.page", EnvTarget::Preview, "rev_4"),
-                ("main--shop.weft.page", EnvTarget::Preview, "rev_1"),
+                ("shop.weft.app", EnvTarget::Production, "rev_1", EnvTarget::Production),
+                ("feature-login--shop.weft.page", EnvTarget::Preview, "rev_4", EnvTarget::Preview),
+                // Production's build at its branch's preview name: production's process serves it.
+                ("main--shop.weft.page", EnvTarget::Preview, "rev_1", EnvTarget::Production),
             ]
         );
         let unlaunched = app_names(&project("shop"), None, &revisions[..1], OURS);

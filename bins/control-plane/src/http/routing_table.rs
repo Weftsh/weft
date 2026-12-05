@@ -79,7 +79,8 @@ pub(super) async fn table_for<S: Stores>(
         let list = state.deployments().list(&project.id).await?;
         let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
         for name in app_names(&project.name, list.production.as_ref(), &list.revisions, ours) {
-            if !serves(&project.id, name.environment) {
+            // Where the process that serves it is: a build of the production branch is production's (decision 0051).
+            if !serves(&project.id, name.runs_as) {
                 continue;
             }
             let production = name.environment == EnvTarget::Production;
@@ -88,7 +89,7 @@ pub(super) async fn table_for<S: Stores>(
             let live = list.production.as_ref() == Some(&name.revision);
             let freezes_as = if live { EnvTarget::Production } else { name.environment };
             let freeze_after_seconds = project.freeze.after_seconds(freezes_as, state.freeze_previews_after);
-            let moving = parts.part(&project.id, name.environment).cloned();
+            let moving = parts.part(&project.id, name.runs_as).cloned();
             if production {
                 // Its custom domains freeze it no sooner and no later than its own name does, and move with it.
                 live_of.insert(

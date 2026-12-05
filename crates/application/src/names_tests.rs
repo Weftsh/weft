@@ -95,6 +95,7 @@ fn entry(name: &str, addresses: &[&str]) -> (String, Vec<String>) {
     (name.to_owned(), addresses.iter().map(|a| (*a).to_owned()).collect())
 }
 
+/// A build of the production branch is production's, at its preview name too: it points where production runs.
 #[test]
 fn points_production_and_each_branchs_preview_at_the_server_each_is_placed_on() {
     let world = World::default();
@@ -107,7 +108,7 @@ fn points_production_and_each_branchs_preview_at_the_server_each_is_placed_on() 
         world.wanted(false),
         [
             entry("feature-login--shop.weft.page", &["2a01:4f8::2"]),
-            entry("main--shop.weft.page", &["2a01:4f8::2"]),
+            entry("main--shop.weft.page", &["95.217.0.1"]),
             entry("shop.weft.app", &["95.217.0.1"]),
         ]
     );

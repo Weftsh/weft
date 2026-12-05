@@ -3,9 +3,10 @@
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use weft_domain::{RevisionId, TeamId};
+use weft_domain::{EnvTarget, Placement, RevisionId, TeamId, Timestamp};
+use weft_ports::ServerStore;
 
-use super::tests::{State, app, authed, state};
+use super::tests::{AGENT_TOKEN, State, app, authed, call, state};
 
 async fn plan(app: &Router, branch: Option<&str>) -> (Value, Value) {
     let body = json!({"branch": branch, "dry_run": true});
@@ -88,4 +89,38 @@ async fn refuses_a_production_branch_git_could_take_for_an_option_and_moves_noth
     let (status, refused) = authed(&app, Method::POST, "/v1/projects", Some(made)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
     assert!(refused["message"].as_str().unwrap().contains("is not a branch name git allows"), "{refused}");
+}
+
+/// A build of the production branch is production's process at its preview name too (decision 0051): that name
+/// is routed where production runs, wherever previews are placed.
+#[tokio::test]
+async fn routes_the_production_branchs_preview_name_where_production_runs() {
+    let state = state();
+    let app = super::router(state.clone());
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
+    built(&app, &state, "main").await;
+    built(&app, &state, "feature/login").await;
+    let project = state.projects().get(&TeamId::first(), "shop").await.unwrap();
+    for (environment, server) in [(EnvTarget::Production, "srv_1"), (EnvTarget::Preview, "srv_2")] {
+        let server = weft_domain::ServerId::parse(server).unwrap();
+        let placement = Placement {
+            project: project.id.clone(),
+            environment,
+            server,
+            memory_mb: 512,
+            placed_at: Timestamp::from_millis(0),
+        };
+        state.servers.place(placement).await.unwrap();
+    }
+    let hosts = |server: &'static str| {
+        let app = app.clone();
+        async move {
+            let path = format!("/v1/agent/routes?server={server}");
+            let (_, table) = call(&app, Method::GET, &path, None, Some(AGENT_TOKEN)).await;
+            let routes = table["routes"].as_array().unwrap().clone();
+            routes.iter().map(|r| r["host"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(hosts("srv_1").await, ["shop.weft.test", "main--shop.preview.test"]);
+    assert_eq!(hosts("srv_2").await, ["feature-login--shop.preview.test"]);
 }

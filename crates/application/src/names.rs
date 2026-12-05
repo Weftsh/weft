@@ -106,7 +106,8 @@ where
     }
 
     /// The zone as it should be: every project's names on our domains (production while something is live,
-    /// each branch's newest ready build), each pointing where the routing table sends it. An app placed on a
+    /// each branch's newest ready build), each pointing where the routing table sends it: where the app whose
+    /// process serves it is placed (a build of the production branch is production's). An app placed on a
     /// server points at that server; one placed nowhere yet is routed by every server of its team, and points
     /// at each of them that is online. A retired server, or one that never said where it is, is pointed at by
     /// nothing.
@@ -123,7 +124,7 @@ where
             let alias = self.deployments.alias(&project.id).await?;
             let team = servers.get(&project.team).map_or(&[][..], Vec::as_slice);
             for name in app_names(&project.name, alias.current(), &revisions, self.domains) {
-                let at = addresses(team, &placements, &project.id, name.environment, now);
+                let at = addresses(team, &placements, &project.id, name.runs_as, now);
                 names.push((name.host, at));
             }
         }
