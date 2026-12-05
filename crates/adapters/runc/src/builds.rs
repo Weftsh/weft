@@ -22,6 +22,7 @@ use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec};
 
 use crate::cli::{self, quote};
 use crate::config::{self, Common, NOBODY};
+use crate::delegation;
 use crate::host::{self, Host};
 
 /// The container's first process: runs the command (`$1`) and, when it fails in a cgroup that stopped a process
@@ -47,8 +48,8 @@ pub struct BuildContainers {
     /// one's `/tmp`), all removed as each command ends.
     dir: PathBuf,
     host: Host,
-    /// The cgroup each command's own is made in, when the agent is root.
-    cgroups: Option<String>,
+    /// The cgroup each command's own is made in, which holds it to its limits, or why there is none.
+    cgroups: Result<String, String>,
     passed: Vec<(String, String)>,
     certificates: Vec<PathBuf>,
     pub(crate) limits: AppLimits,
@@ -64,7 +65,7 @@ impl std::fmt::Debug for BuildContainers {
 
 impl BuildContainers {
     /// Runs each command in a container made in `dir` (created if missing), its cgroup under `<cgroups>/builds`
-    /// when the agent is root, by `inner`. A container an earlier agent left (it stopped mid-build) is removed:
+    /// when the agent is root, and under `builds` in the cgroup systemd handed it otherwise, by `inner`. A container an earlier agent left (it stopped mid-build) is removed:
     /// that build's lease runs out and it is built again. Fails when runc cannot be run here.
     pub fn new(
         dir: impl Into<PathBuf>,
@@ -79,7 +80,7 @@ impl BuildContainers {
         let host = Host::probe(&dir);
         let (passed, certificates) = host::passed();
         let runner = Self {
-            cgroups: host.root.then(|| format!("{}/builds", cgroups.trim_end_matches('/'))),
+            cgroups: delegation::parent(&host, cgroups.trim_end_matches('/'), "/builds"),
             host,
             passed,
             certificates,
@@ -99,9 +100,10 @@ impl BuildContainers {
         Ok(runner)
     }
 
-    /// Whether each command is held to its limits: only an agent running as root can.
-    pub fn holds_limits(&self) -> bool {
-        self.cgroups.is_some()
+    /// Whether each command is held to its limits, and why not: an agent that is neither root nor handed a cgroup
+    /// of its own cannot.
+    pub fn limits(&self) -> Result<(), String> {
+        self.cgroups.as_ref().map(drop).map_err(Clone::clone)
     }
 
     /// Runs one command that says a word, in a checkout of its own: whether builds can run in containers here at
@@ -153,7 +155,7 @@ impl BuildContainers {
         if self.host.root {
             std::os::unix::fs::lchown(&scratch, Some(user.0), Some(user.1))?;
         }
-        let cgroup = self.cgroups.as_ref().map(|parent| format!("{parent}/{id}"));
+        let cgroup = self.cgroups.as_ref().ok().map(|parent| format!("{parent}/{id}"));
         let common = Common {
             host: &self.host,
             cgroup: cgroup.as_deref(),

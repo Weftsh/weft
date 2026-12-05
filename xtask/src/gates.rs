@@ -174,19 +174,21 @@ fn tests(root: &Path, scope: &Scope, mode: Mode) -> Result {
     let env: Vec<(&str, &str)> = database.iter().map(|db| (postgres::URL_VAR, db.url.as_str())).collect();
     let scope = images::scope_for(scope, mode)?;
     let (scope, sudo) = containers_for(&scope, mode)?;
-    let leave_out = snapshots_for(scope.has(containers::CRATE) || sudo.is_some(), mode)?;
+    let containers = scope.has(containers::CRATE) || sudo.is_some();
+    let leave_out: Vec<&str> =
+        [snapshots_for(containers, mode)?, delegation_for(containers, mode)?].into_iter().flatten().collect();
     let selected = selection(&scope);
     if selected.is_none() && sudo.is_none() {
         return skip("no crate changed");
     }
     if let Some(selected) = selected {
-        nextest(root, &selected, &env, mode, leave_out)?;
+        nextest(root, &selected, &env, mode, &leave_out)?;
     }
     if let Some(sudo) = sudo {
         // The container tests alone run under sudo, each binary as root.
         let variable = containers::runner_variable()?;
         let runc = ["-p".to_owned(), containers::CRATE.to_owned()];
-        nextest(root, &runc, &[(variable.as_str(), sudo)], mode, leave_out)?;
+        nextest(root, &runc, &[(variable.as_str(), sudo)], mode, &leave_out)?;
     }
     Ok(())
 }
@@ -207,10 +209,33 @@ fn snapshots_for(containers: bool, mode: Mode) -> Result<Option<&'static str>> {
     }
 }
 
-/// Runs the tests of `selected`, leaving out those whose names start with `skip`.
-fn nextest(root: &Path, selected: &[String], env: &[(&str, &str)], mode: Mode, skip: Option<&str>) -> Result {
+/// Whether to leave out the container tests of a cgroup systemd hands an agent that is not root, when the container
+/// tests run: a machine without systemd 254 or later on cgroup v2 leaves them out, loudly; CI fails.
+fn delegation_for(containers: bool, mode: Mode) -> Result<Option<&'static str>> {
+    if !containers {
+        return Ok(None);
+    }
+    match containers::delegation() {
+        Ok(()) => Ok(None),
+        Err(why) if mode == Mode::Local => {
+            eprintln!(
+                "  SKIPPED {}'s tests of cgroups systemd hands the agent: {why}. CI runs them.",
+                containers::CRATE
+            );
+            Ok(Some(containers::DELEGATION_TESTS))
+        }
+        Err(why) => {
+            Err(format!("{}'s tests of cgroups systemd hands the agent: {why}", containers::CRATE).into())
+        }
+    }
+}
+
+/// Runs the tests of `selected`, leaving out those whose names start with one of `skip`.
+fn nextest(root: &Path, selected: &[String], env: &[(&str, &str)], mode: Mode, skip: &[&str]) -> Result {
     let selected: Vec<&str> = selected.iter().map(String::as_str).collect();
-    let filter = skip.map(|prefix| format!("not test(/^{prefix}/)"));
+    let filter = (!skip.is_empty()).then(|| {
+        skip.iter().map(|prefix| format!("not test(/^{prefix}/)")).collect::<Vec<_>>().join(" and ")
+    });
     if has_tool(&cargo(), &["nextest", "--version"]) {
         let mut args = vec!["nextest", "run", "--locked", "--no-tests=pass", "--status-level", "fail"];
         args.extend(&selected);
@@ -227,8 +252,11 @@ fn nextest(root: &Path, selected: &[String], env: &[(&str, &str)], mode: Mode, s
     );
     let mut args = vec!["test", "--locked"];
     args.extend(&selected);
-    if let Some(prefix) = skip {
-        args.extend(["--", "--skip", prefix]);
+    if !skip.is_empty() {
+        args.push("--");
+        for prefix in skip {
+            args.extend(["--skip", prefix]);
+        }
     }
     run_with(root, &cargo(), &args, env)
 }

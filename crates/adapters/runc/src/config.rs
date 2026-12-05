@@ -40,7 +40,7 @@ exit \"$status\"";
 
 const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 /// A CPU limit's accounting period, in microseconds.
-const PERIOD: u64 = 100_000;
+pub(crate) const PERIOD: u64 = 100_000;
 /// The most files a container may have open at once.
 pub(crate) const OPEN_FILES: u64 = 65_536;
 /// Who an app runs as when its build belongs to root: nobody.

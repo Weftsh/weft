@@ -43,16 +43,13 @@ memory. What runs an app, what may it see, and what may it use?
   process in a namespace would not otherwise get; `KILL` after five seconds.
 - **Containers outlive the agent**, as processes do (decision 0034): an agent started after an upgrade takes over
   the containers the last one recorded, keeps those started the same way, and replaces the rest.
-- **Root.** Only root may make a cgroup and hold a container to it, so limits need the agent to run as root, as
-  containerd does. An agent that is not root makes each container in a user namespace of its own user: as
-  isolated, held to nothing (checked by hand: the contract and the isolation tests pass as `nobody`).
+- **Root.** Root may make a cgroup and hold a container to it. An agent that is not root makes each container in a
+  user namespace of its own user: as isolated (checked by hand: the contract and the isolation tests pass as
+  `nobody`), and held to its limits in the cgroup systemd hands its unit (decision 0078), or to nothing where it was
+  handed none.
 - **On the servers Weft installs, the agent stays the `weft` user**, as the PRD's security defaults ask ("agent
-  runs as a non-root service user"). The install adds runc, so apps there are isolated in containers, but not yet
-  held to limits. Holding them without root is cgroup v2 delegation (`Delegate=yes` on the agent's unit; the
-  agent moves itself to a leaf of the subtree it is given and makes each container's cgroup beside it), which
-  needs a cgroup v2 server with systemd to build and check against, and so waits for the VM matrix. Whether to
-  run the agent as root until then, which would hold every app to its limits now but run builds as root too, is
-  the maintainer's to decide.
+  runs as a non-root service user"). The install adds runc, so apps there are isolated in containers, and hands
+  the agent's unit its cgroup, so they are held to their limits (decision 0078).
 
 - **Chosen as the agent starts** (`WEFT_RUNTIME`): containers where runc is installed and can make one (the
   agent makes a container that says a word and removes it, in about a tenth of a second, since an installed runc
@@ -80,7 +77,7 @@ memory. What runs an app, what may it see, and what may it use?
 - They need root: `cargo xtask` runs them as they are when it is root, under `sudo -n` when it is not (GitHub's
   runners), and a laptop with neither leaves them out and says so. CI never does.
 - Here (cgroup v1 with swap accounting) and, in CI, GitHub's runners (cgroup v2). The rootless path with cgroup
-  v2 delegation, which could limit a non-root agent's containers, is not built: it waits for the VM matrix.
+  v2 delegation is decision 0078's, checked on CI's runners.
 
 ## Consequences
 

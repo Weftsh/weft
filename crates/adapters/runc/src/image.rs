@@ -217,7 +217,7 @@ pub(crate) fn listening_in(runtime: &RuncRuntime, id: &str) -> Option<bool> {
 }
 
 /// The container's first process, as runc says it.
-fn first_pid(runtime: &RuncRuntime, id: &str) -> Option<u32> {
+pub(crate) fn first_pid(runtime: &RuncRuntime, id: &str) -> Option<u32> {
     let state: Value = serde_json::from_str(&runtime.call(["state", id]).ok()?).ok()?;
     state.get("pid")?.as_u64().and_then(|pid| u32::try_from(pid).ok()).filter(|pid| *pid > 0)
 }

@@ -1,9 +1,12 @@
-//! What the server offers a container, looked at once when the runtime starts: whether the agent is root
-//! (limits need it), who it is otherwise (a rootless container maps its root to that user), whether the kernel
-//! counts swap (so the memory limit covers it), and the system's own folders and files a container sees.
+//! What the server offers a container, looked at once when the runtime starts: whether the agent is root, who it
+//! is otherwise (a rootless container maps its root to that user) and the cgroup it was handed to hold containers
+//! to their limits in (`delegation`), whether the kernel counts swap (so the memory limit covers it), and the
+//! system's own folders and files a container sees.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+
+use crate::delegation;
 
 /// The system's folders a container sees read-only: its programs and their libraries. On a merged-`/usr`
 /// system most of them are links into `/usr`, made the same way inside.
@@ -79,10 +82,13 @@ pub(crate) enum Layout {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Host {
     /// The agent runs as root: containers are made with limits and run apps as an unprivileged user. Otherwise
-    /// each is made in a user namespace of the agent's own user, isolated but not limited.
+    /// each is made in a user namespace of the agent's own user, held to its limits in `delegated`.
     pub(crate) root: bool,
     pub(crate) uid: u32,
     pub(crate) gid: u32,
+    /// The cgroup an agent that is not root was handed by systemd, which its containers' cgroups are made in, or
+    /// why it has none (`delegation::base`).
+    pub(crate) delegated: Result<String, String>,
     /// The kernel counts swap per cgroup, so the memory limit can cover it.
     pub(crate) swap: bool,
     pub(crate) layout: Vec<Layout>,
@@ -112,10 +118,18 @@ impl Host {
             .collect();
         let etc = ETC.iter().map(PathBuf::from).filter(|path| path.exists()).collect();
         let limits = std::fs::read_to_string("/proc/self/limits").unwrap_or_default();
+        let root = uid == Some(0);
+        let delegated = if root {
+            Err("the agent is root".to_owned())
+        } else {
+            let own = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+            delegation::base(Path::new(delegation::ROOT), &own, uid.unwrap_or(65534))
+        };
         Self {
-            root: uid == Some(0),
+            root,
             uid: uid.unwrap_or(65534),
             gid: gid.unwrap_or(65534),
+            delegated,
             swap: swap(),
             layout,
             etc,

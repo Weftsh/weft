@@ -99,6 +99,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 62 | A Next.js app: the real Next.js 15.5 with no deploy config, built in a container and served through the router: a page, a route handler, an ISR page rendered again in its container, `/_next/image` answering WebP from its cache, then frozen after a minute idle and woken by the next request | 2026-12-05 | Pass (decision 0075) |
 | 63 | An app's port closed to all but its server: this tree's agent and router as release 0.3.0 installed by the real install script under the systemd stand-in, `weft-firewall` loaded before the agent; a Node app listening on every address answered on the server's own address only while the rules were off, the router and `127.0.0.1` always; a reinstall left one set of rules and the app serving; `weft-uninstall` took the rules off | 2026-12-05 | Pass (decision 0076) |
 | 64 | An app built from its Dockerfile: acme/box (node:22-alpine, an `ARG`, a `RUN chown`, `EXPOSE 3000`) built with buildah and run in runc behind pasta, by an agent run as an ordinary user, then as root, then installed by the real install script as `weft`; the build argument baked in, port 3000 reached through the router, no agent token or server folder inside, the control plane out of reach, redeploys with every request answered, frozen and woken, and `weft-uninstall` taking the user and its subordinate ids | 2026-12-05 | Pass (decision 0077) |
+| 65 | Apps held to their limits by an agent that is not root: as `wefttry` on this sandbox's cgroup v1, the agent saying why its apps and builds hold no limits and still serving acme/box from its container (200); as root, each held to its limits; the cgroup systemd hands an installed agent checked by the runc adapter's tests on CI | 2026-12-05 | Pass (decision 0078) |
 
 ### 1. A static site
 
@@ -1310,6 +1311,38 @@ PORT=3000; os Alpine Linux v3.25; agent token not seen", with pasta, the holder 
 `weft-uninstall` stopped them all and took the user, its subordinate ids, `/var/lib/weft` and its image store with it,
 leaving the control plane's own files in `/etc/weft` as they were. Last run 5 December 2026.
 
+### 65. Apps held to their limits by an agent that is not root
+
+The stack of flow 64 (an in-memory control plane on :4790, srv_dk's agent and router on :8090, acme/box from its
+Dockerfile), with the agent run as `wefttry`, an ordinary user as an installed agent's `weft` is, then as root.
+
+```sh
+weft projects create box --repo acme/box && weft env set box GREETING "hello from a build variable"
+weft deploy box
+curl -H "Host: box.weft.localhost" http://127.0.0.1:8090/hello
+```
+
+This sandbox's cgroups are v1 and its first process is not systemd, so no cgroup can be handed to a user here. As
+`wefttry`, the agent said why, and ran its apps and builds in containers all the same:
+
+```
+apps run in containers, isolated but held to no limits: the agent is not root, and the server's cgroups are not cgroup v2, where a cgroup can be handed to a user
+builds run in containers, isolated but held to no limits: the agent is not root, and the server's cgroups are not cgroup v2, where a cgroup can be handed to a user
+Dockerfiles are built with buildah
+```
+
+The deploy was ready, and box answered through the router, 200: "built with GREETING=hello from a build variable;
+uid 0; PORT=3000; os Alpine Linux v3.25; agent token not seen". As root, the agent said "apps run in containers, each
+held to its limits" and "builds run in containers, each command held to its limits".
+
+The cgroup systemd hands an installed agent (cgroup v2, systemd 254 or later, the unit's `Delegate=cpu memory pids` and
+`DelegateSubgroup=agent`) is checked by the runc adapter's `delegation::on_systemd::` tests, which run as root on CI's
+runner (Ubuntu 26.04) and nowhere `cargo xtask` cannot find one: a unit made as the install makes the agent's runs runc
+as `nobody` with the `config.json` the adapter writes for an agent that is not root and was handed that unit's cgroup;
+the container's `memory.max`, `pids.max` and `cpu.max` must hold its limits, a `runc update` as `nobody` must raise
+them, and a restart of the unit must leave the container running and held, with the new main process in the agent's
+subgroup. Last run 5 December 2026.
+
 ## Not run here, and why
 
 The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against
@@ -1326,6 +1359,8 @@ stand-ins and wait for a run on a real machine:
 - Certificates over ACME: needs an ACME server the sandbox may reach.
 - The install over SSH to the end, and self-hosting, with systemd itself and Postgres from the system's packages:
   need a server with systemd (flows 41 and 42 run both scripts to the end under a stand-in, with the stack's Postgres).
+- An installed agent, not root, holding its apps to their limits in the cgroup systemd hands it: needs cgroup v2 and
+  systemd 254 or later. The runc adapter's `delegation::on_systemd::` tests run it on CI (flow 65 runs the rest here).
 - The Release workflow itself, its arm64 and macOS builds, the SBOM and the attestations: need GitHub's runners and a
   release to make (flow 40 makes the x86-64 Linux one here).
 - A frozen app snapshotted as `nobody`, as it is on a server: this sandbox's root lacks `CAP_SYS_RESOURCE`, which

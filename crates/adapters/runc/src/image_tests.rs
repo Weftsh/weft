@@ -46,6 +46,7 @@ fn host(root: bool) -> Host {
         root,
         uid: if root { 0 } else { 998 },
         gid: if root { 0 } else { 998 },
+        delegated: Err("not handed one".to_owned()),
         swap: true,
         layout: vec![Layout::Folder(PathBuf::from("/usr"))],
         etc: vec![PathBuf::from("/etc/resolv.conf"), PathBuf::from("/etc/ssl/certs")],

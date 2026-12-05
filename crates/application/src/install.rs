@@ -194,6 +194,10 @@ ExecStart=/var/lib/weft/releases/current/weft-agent
 # Stopping or restarting the agent signals the agent alone: the apps it runs keep serving, and the next agent
 # takes them over (decision 0034). systemd's default would kill every process the agent started.
 KillMode=process
+# Its cgroup is its own, though it is not root (decision 0078): systemd starts it in a subgroup of it, agent, and
+# its containers' cgroups are made beside that one, each held to its app's limits.
+Delegate=cpu memory pids
+DelegateSubgroup=agent
 Restart=always
 RestartSec=2
 

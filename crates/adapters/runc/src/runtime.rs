@@ -18,6 +18,7 @@ use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
 use crate::cli;
 use crate::config::{self, Launch, NOBODY, fingerprint};
+use crate::delegation;
 use crate::host::{self, Host};
 use crate::log;
 use crate::network;
@@ -29,8 +30,9 @@ const GRACE: Duration = Duration::from_secs(5);
 pub struct RuncRuntime {
     pub(crate) dir: PathBuf,
     pub(crate) host: Host,
-    /// The cgroup each container's own is made in, when the runtime holds limits (the agent is root).
-    cgroups: Option<String>,
+    /// The cgroup each container's own is made in, which holds it to its limits (`/weft` where the agent is root,
+    /// the one systemd handed it otherwise), or why there is none.
+    pub(crate) cgroups: Result<String, String>,
     passed: Vec<(String, String)>,
     certificates: Vec<PathBuf>,
     /// The containers this runtime started or took over.
@@ -43,7 +45,8 @@ pub struct RuncRuntime {
 
 impl RuncRuntime {
     /// A runtime keeping its containers' bundles, output and records in `dir` (created if missing), their
-    /// cgroups under `cgroups` (`/weft`) when the agent is root. Fails when runc cannot be run here.
+    /// cgroups under `cgroups` (`/weft`) when the agent is root, and in the cgroup systemd handed it otherwise.
+    /// Fails when runc cannot be run here.
     pub fn new(dir: impl Into<PathBuf>, cgroups: &str) -> std::io::Result<Self> {
         let dir = dir.into();
         cli::usable(cgroups)?;
@@ -53,7 +56,7 @@ impl RuncRuntime {
         let (passed, certificates) = host::passed();
         let runtime = Self {
             snapshots: crate::snapshot::probe(host.root),
-            cgroups: host.root.then(|| cgroups.trim_end_matches('/').to_owned()),
+            cgroups: delegation::parent(&host, cgroups.trim_end_matches('/'), ""),
             host,
             passed,
             certificates,
@@ -65,9 +68,10 @@ impl RuncRuntime {
         Ok(runtime)
     }
 
-    /// Whether containers are held to their limits: only an agent running as root can.
-    pub fn holds_limits(&self) -> bool {
-        self.cgroups.is_some()
+    /// Whether containers are held to their limits, and why not: an agent that is neither root nor handed a
+    /// cgroup of its own cannot.
+    pub fn limits(&self) -> Result<(), String> {
+        self.cgroups.as_ref().map(drop).map_err(Clone::clone)
     }
 
     /// Makes one container that says a word and ends, and removes it: whether runc can make containers on this
@@ -140,7 +144,7 @@ impl RuncRuntime {
     /// Takes over what an earlier runtime here recorded; a container it did not record is removed.
     fn take_over(&self) {
         for id in self.list().unwrap_or_default().into_keys() {
-            if self.record(&id).exists() {
+            if self.record(&id).exists() && delegation::held(self, &id) {
                 self.known().insert(id);
             } else {
                 drop(self.halt(&id));
@@ -151,16 +155,7 @@ impl RuncRuntime {
     /// Makes the container and starts it, detached.
     fn make(&self, spec: &ProcessSpec) -> Result<(), String> {
         let bundle = self.bundle(&spec.id);
-        let rootfs = bundle.join("rootfs");
-        std::fs::remove_dir_all(&bundle)
-            .or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
-            .and_then(|()| std::fs::create_dir_all(&rootfs))
-            // The container's `/`: one anyone may pass through, whatever the agent's umask made it.
-            .and_then(|()| std::fs::set_permissions(&rootfs, std::fs::Permissions::from_mode(0o755)))
-            .and_then(|()| self.host.link(&rootfs))
-            .and_then(|()| File::create(self.log(&spec.id)).map(drop))
-            .and_then(|()| crate::image::ready(self, spec))
-            .map_err(|e| format!("cannot prepare its container: {e}"))?;
+        self.prepare(spec)?;
         // An image app's network, joined to the server's before its container is made to join it, and ended if the
         // container was not started.
         let holder = crate::image::network(self, spec).inspect_err(|_| network::disconnect(&bundle))?;
@@ -170,6 +165,20 @@ impl RuncRuntime {
         }
         ran?;
         std::fs::write(self.record(&spec.id), fingerprint(spec)).map_err(|e| e.to_string())
+    }
+
+    /// Its bundle's empty root, its output file and, for an image app, its filesystem, ready to run.
+    pub(crate) fn prepare(&self, spec: &ProcessSpec) -> Result<(), String> {
+        let rootfs = self.bundle(&spec.id).join("rootfs");
+        std::fs::remove_dir_all(self.bundle(&spec.id))
+            .or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+            .and_then(|()| std::fs::create_dir_all(&rootfs))
+            // The container's `/`: one anyone may pass through, whatever the agent's umask made it.
+            .and_then(|()| std::fs::set_permissions(&rootfs, std::fs::Permissions::from_mode(0o755)))
+            .and_then(|()| self.host.link(&rootfs))
+            .and_then(|()| File::create(self.log(&spec.id)).map(drop))
+            .and_then(|()| crate::image::ready(self, spec))
+            .map_err(|e| format!("cannot prepare its container: {e}"))
     }
 
     /// Writes its `config.json` (joining the namespaces `holder` holds, for an image app) and has runc run it.
@@ -222,7 +231,7 @@ impl RuncRuntime {
         let launch = Launch {
             spec,
             host: &self.host,
-            cgroup: self.cgroups.as_ref().map(|parent| format!("{parent}/{}", spec.id)),
+            cgroup: self.cgroups.as_ref().ok().map(|parent| format!("{parent}/{}", spec.id)),
             user,
             passed: &self.passed,
             certificates: &self.certificates,
@@ -273,7 +282,7 @@ impl Runtime for RuncRuntime {
     }
 
     fn limit(&self, id: &str, limits: AppLimits) -> Result<(), RuntimeError> {
-        if self.cgroups.is_none() || !self.known().contains(id) {
+        if self.cgroups.is_err() || !self.known().contains(id) {
             return Ok(());
         }
         let mut command = self.runc();
@@ -317,18 +326,18 @@ impl Runtime for RuncRuntime {
         if self.known().contains(id) { log::tail(&self.log(id)) } else { String::new() }
     }
 
-    /// From the container's cgroup; a runtime that holds no limits (the agent is not root) has none to read.
+    /// From the container's cgroup; a runtime that holds no limits has none to read.
     fn usage(&self, id: &str) -> Option<Usage> {
-        let parent = self.cgroups.as_ref()?;
+        let parent = self.cgroups.as_ref().ok()?;
         if !self.known().contains(id) {
             return None;
         }
         usage::of(&format!("{parent}/{id}"))
     }
 
-    /// Every process in its cgroup; none known without cgroups of its own (an agent not running as root).
+    /// Every process in its cgroup; none known without cgroups of its own.
     fn pids(&self, id: &str) -> Option<Vec<u32>> {
-        let parent = self.cgroups.as_ref()?;
+        let parent = self.cgroups.as_ref().ok()?;
         if !self.known().contains(id) {
             return None;
         }

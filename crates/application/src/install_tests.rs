@@ -57,6 +57,8 @@ fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
     let agent_unit = script.split("weft-agent.service").nth(1).unwrap_or_default();
     let agent_unit = agent_unit.split("WEFT_UNIT").nth(1).unwrap_or_default();
     assert!(agent_unit.contains("KillMode=process"), "{agent_unit}");
+    // Its cgroup is its own, started in a subgroup of it, so its containers are held to their limits beside it.
+    assert!(agent_unit.contains("Delegate=cpu memory pids\nDelegateSubgroup=agent\n"), "{agent_unit}");
     for placeholder in ["{releases}", "{version}", "{control_plane}", "{server}", "{agent_token}"] {
         assert!(!script.contains(placeholder), "{placeholder} is left in");
     }

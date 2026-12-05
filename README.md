@@ -365,8 +365,10 @@ answer. A `release:` line (migrations, say) runs after the build; if it fails, t
 process that crashes is started again at once, then after 10s, 20s, 40s and up to five minutes while it keeps
 crashing; a minute up and it is forgiven. Each process runs in a container of its own (runc, decision 0047): it sees the system's
 programs, its language runtime and its own build, read-only but for the build, and nothing else of the server (not
-the agent's token, not another app), as `nobody` or the build's owner, and when the agent is root it is held to its
-memory (512 MB in production, 256 MB for a preview), a core (half for a preview) and 1024 processes (256). A preview
+the agent's token, not another app), as `nobody` or the build's owner, held to its memory (512 MB in production,
+256 MB for a preview), a core (half for a preview) and 1024 processes (256): in a cgroup of its own, under `/weft`
+when the agent is root, and beside the agent in the cgroup systemd hands its unit when it is not (decision 0078;
+systemd 254 or later: Ubuntu 24.04, Debian 13). A preview
 promoted to production is raised to production's limits without a restart. `WEFT_RUNTIME=processes` runs plain
 processes of the agent's user instead, as an agent with no runc does, and says so as it starts. An app's `PORT` is
 in 20000-29999, which the install closes to everyone but the server itself (nftables, decision 0076): an app that

@@ -42,10 +42,9 @@ fn builds(config: &Config) -> std::io::Result<Runner> {
         });
     match made {
         Ok(runner) => {
-            if runner.holds_limits() {
-                eprintln!("builds run in containers, each command held to its limits");
-            } else {
-                eprintln!("builds run in containers, isolated but held to no limits: the agent is not root");
+            match runner.limits() {
+                Ok(()) => eprintln!("builds run in containers, each command held to its limits"),
+                Err(why) => unlimited("builds", &why),
             }
             Ok(Box::new(runner))
         }
@@ -65,6 +64,12 @@ pub(crate) fn images() -> Option<Box<dyn ImageBuilder>> {
         eprintln!("Dockerfiles cannot be built here: buildah is not installed (Weft's install puts it in)");
         None
     }
+}
+
+/// Says that `what` run in containers held to no limits, and why: the agent is not root, and was handed no cgroup
+/// to hold them in (decision 0078).
+fn unlimited(what: &str, why: &str) {
+    eprintln!("{what} run in containers, isolated but held to no limits: the agent is not root, and {why}");
 }
 
 fn plain(why: &str) -> Runner {
@@ -105,10 +110,9 @@ fn pick(config: &Config) -> std::io::Result<Picked> {
     });
     match made {
         Ok(runtime) => {
-            if runtime.holds_limits() {
-                eprintln!("apps run in containers, each held to its limits");
-            } else {
-                eprintln!("apps run in containers, isolated but held to no limits: the agent is not root");
+            match runtime.limits() {
+                Ok(()) => eprintln!("apps run in containers, each held to its limits"),
+                Err(why) => unlimited("apps", &why),
             }
             retire(&processes)?;
             Ok(Picked { chosen: Box::new(runtime), why_plain: String::new() })
