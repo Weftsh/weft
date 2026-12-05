@@ -25,6 +25,7 @@ pub mod connect;
 pub mod cron;
 pub mod custom_domain;
 pub mod deploy_spec;
+pub mod disk_writes;
 pub mod dns;
 pub mod domain_record;
 pub mod env;
@@ -125,6 +126,7 @@ pub use deploy_spec::{
     BranchRules, BuildSettings, Conditions, ConfigKind, ConfigWarning, Cron, DeploySpec, FunctionRule,
     HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind, UrlStyle,
 };
+pub use disk_writes::{DiskWrites, MOST_PLACES};
 pub use dns::{RECORD_TTL_SECONDS, Zone, ZoneChange, wanted_zone, zone_changes};
 pub use domain_record::{DnsRecord, Production, RecordType, points_by_address, records_for};
 pub use env::{EnvError, EnvName, EnvTarget, MAX_ENV_VALUE_LEN, check_env_value};

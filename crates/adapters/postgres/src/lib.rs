@@ -10,6 +10,7 @@ mod bypass;
 mod changes;
 mod clouds;
 mod deployments;
+mod disk_writes;
 mod domains;
 mod env;
 mod firewall;
