@@ -211,10 +211,10 @@ impl Rollout {
         if runs == self.version {
             taken.health = Some(Health::Healthy);
         } else if let Some((version, why)) = failed.filter(|(version, _)| *version == self.version) {
-            let detail = format!("{server} did not run {version}: {why}");
+            let detail = format!("did not run {version}: {why}");
             taken.health = Some(Health::Unhealthy);
             taken.detail = Some(detail.clone());
-            self.halt(detail);
+            self.halt(format!("{server} {detail}"));
         }
     }
 
@@ -228,13 +228,12 @@ impl Rollout {
             .map(|(id, _)| id.clone())
             .collect();
         for server in late {
-            let detail =
-                format!("{server} took {} and has not called in on it within ten minutes", self.version);
+            let detail = format!("took {} and has not called in on it within ten minutes", self.version);
+            self.halt(format!("{server} {detail}"));
             if let Some(taken) = self.taken.get_mut(&server) {
                 taken.health = Some(Health::Unhealthy);
-                taken.detail = Some(detail.clone());
+                taken.detail = Some(detail);
             }
-            self.halt(detail);
         }
     }
 

@@ -101,8 +101,17 @@ fn halts_when_a_server_goes_back_from_the_release_and_sends_the_others_back() {
     rollout.heard(&canary[0], "1.4.0", None);
     rollout.heard(&canary[1], "1.3.0", Some(("1.4.0", "it did not start three times")));
     assert_eq!(rollout.advance(&moved), Err(RolloutError::Halted));
-    let why = rollout.halted_because.clone().unwrap_or_default();
-    assert!(why.ends_with("did not run 1.4.0: it did not start three times"), "{why}");
+    assert_eq!(
+        rollout.halted_because.as_deref(),
+        Some(format!("{} did not run 1.4.0: it did not start three times", canary[1]).as_str()),
+        "the halt names the server"
+    );
+    let detail = rollout.taken()[&canary[1]].detail.clone();
+    assert_eq!(
+        detail.as_deref(),
+        Some("did not run 1.4.0: it did not start three times"),
+        "its own row does not"
+    );
     assert_eq!(rollout.instruction(&canary[0], "1.4.0", &moved), Some(Instruction::GoBack));
     assert_eq!(rollout.instruction(&canary[2], "1.3.0", &moved), None, "it never ran it");
     assert_eq!(rollout.instruction(&moved[100], "1.3.0", &moved), None, "a halted release reaches nobody");
@@ -118,6 +127,10 @@ fn counts_a_server_silent_for_ten_minutes_after_taking_it_as_unhealthy() {
     rollout.overdue(100 + TAKE_WITHIN_SECONDS);
     assert!(rollout.halted);
     assert_eq!(rollout.taken()[&canary[0]].health, Some(Health::Unhealthy));
+    let detail = rollout.taken()[&canary[0]].detail.clone();
+    assert_eq!(detail.as_deref(), Some("took 1.4.0 and has not called in on it within ten minutes"));
+    let why = rollout.halted_because.clone().unwrap_or_default();
+    assert!(why.starts_with(&format!("{} took 1.4.0", canary[0])), "{why}");
 }
 
 #[test]
