@@ -34,6 +34,24 @@ impl Timestamp {
     pub fn since(self, earlier: Self) -> Duration {
         Duration::from_millis(self.0.saturating_sub(earlier.0))
     }
+
+    /// `2026-12-02T14:03:05.123Z`: ISO 8601 in UTC, to the millisecond (the proleptic Gregorian calendar).
+    pub fn iso8601(self) -> String {
+        let (days, rest) = (self.0 / 86_400_000, self.0 % 86_400_000);
+        // Days since 1970-01-01 to a civil date: Howard Hinnant's algorithm, for non-negative days.
+        let z = days + 719_468;
+        let era = z / 146_097;
+        let doe = z % 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = doy - (153 * mp + 2) / 5 + 1;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = yoe + era * 400 + u64::from(month <= 2);
+        let (hours, minutes, seconds, ms) =
+            (rest / 3_600_000, rest / 60_000 % 60, rest / 1000 % 60, rest % 1000);
+        format!("{year:04}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{seconds:02}.{ms:03}Z")
+    }
 }
 
 #[cfg(test)]
@@ -49,5 +67,12 @@ mod tests {
         assert_eq!(t.since(Timestamp::from_millis(4_000)), Duration::ZERO);
         assert_eq!(t.minus(Duration::from_millis(400)).as_millis(), 600);
         assert_eq!(t.minus(Duration::from_secs(2)).as_millis(), 0);
+    }
+
+    #[test]
+    fn writes_itself_as_iso_8601() {
+        assert_eq!(Timestamp::from_millis(0).iso8601(), "1970-01-01T00:00:00.000Z");
+        assert_eq!(Timestamp::from_millis(951_782_400_000).iso8601(), "2000-02-29T00:00:00.000Z");
+        assert_eq!(Timestamp::from_millis(1_796_220_185_123).iso8601(), "2026-12-02T14:03:05.123Z");
     }
 }

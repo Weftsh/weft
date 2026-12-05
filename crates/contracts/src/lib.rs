@@ -54,6 +54,7 @@ pub mod typescript;
 pub mod uptime;
 mod version;
 pub mod wake;
+pub mod whole_log;
 
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction};
 pub use activity::ActivityView;
@@ -114,3 +115,6 @@ pub use tokens::{CreateToken, TokenCreated, TokenRevoked, TokenView};
 pub use uptime::{CheckView, OutageView, UptimeView};
 pub use version::VERSION;
 pub use wake::{AGENT_SOCKET, AgentAnswer, AgentCommand, LOCAL_KEY_FILE, LOCAL_KEY_HEADER};
+pub use whole_log::{
+    LogGrant, WHOLE_LOG_DIR, WHOLE_LOG_GRANT_MS, WHOLE_LOG_PATH, WholeLogLink, WholeLogLinks, whole_log_line,
+};

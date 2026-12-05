@@ -3,7 +3,7 @@
 //! them.
 
 use serde_json::{Map, Value, json};
-use weft_domain::{Captured, Timestamp};
+use weft_domain::Captured;
 use weft_ports::{Analytics, AnalyticsError};
 
 #[derive(Debug, Clone)]
@@ -29,30 +29,12 @@ impl PostHog {
                     "event": e.event,
                     "distinct_id": e.distinct_id,
                     "properties": properties,
-                    "timestamp": iso(e.at),
+                    "timestamp": e.at.iso8601(),
                 })
             })
             .collect();
         json!({ "api_key": self.key, "batch": batch })
     }
-}
-
-/// `2026-12-02T14:03:05.123Z`, from milliseconds since the epoch (the proleptic Gregorian calendar).
-pub fn iso(at: Timestamp) -> String {
-    let millis = at.as_millis();
-    let (days, rest) = (millis / 86_400_000, millis % 86_400_000);
-    // Days since 1970-01-01 to a civil date: Howard Hinnant's algorithm, for non-negative days.
-    let z = days + 719_468;
-    let era = z / 146_097;
-    let doe = z % 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + u64::from(month <= 2);
-    let (hours, minutes, seconds, ms) = (rest / 3_600_000, rest / 60_000 % 60, rest / 1000 % 60, rest % 1000);
-    format!("{year:04}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{seconds:02}.{ms:03}Z")
 }
 
 impl Analytics for PostHog {

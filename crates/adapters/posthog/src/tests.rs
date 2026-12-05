@@ -65,13 +65,6 @@ fn sends_a_batch_with_the_key_by_team_with_its_properties_and_time() {
 }
 
 #[test]
-fn writes_times_as_iso_8601() {
-    assert_eq!(iso(Timestamp::from_millis(0)), "1970-01-01T00:00:00.000Z");
-    assert_eq!(iso(Timestamp::from_millis(951_782_400_000)), "2000-02-29T00:00:00.000Z");
-    assert_eq!(iso(Timestamp::from_millis(1_796_220_185_123)), "2026-12-02T14:03:05.123Z");
-}
-
-#[test]
 fn says_when_posthog_is_out_of_reach() {
     run(async {
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
