@@ -1,8 +1,8 @@
 Feature: Removing a server
   A server Weft did not make leaves its team when it is removed (decision 0063). Weft refuses while an app runs on
   it, as it refuses to destroy a server it made. Otherwise it takes itself off the server over SSH (the agent, the
-  router, every app and all they kept), forgets the key it made to reach it, and answers its agent no more, so the
-  key the install left there opens nothing. A server Weft cannot reach is removed all the same, and Weft says what
+  router, every app and all they kept) and takes its own key's line out of `authorized_keys`, forgets that key, and
+  answers its agent no more, so the key the install left there opens nothing. A server Weft cannot reach is removed all the same, and Weft says what
   to run on it.
 
   Background:
@@ -17,6 +17,7 @@ Feature: Removing a server
     Then the command succeeds
     And it prints "Removed srv_1 and took Weft off it."
     And the server at 203.0.113.10 ran weft-uninstall as root, once
+    And the server at 203.0.113.10 lets in no key of Weft's
     And `weft servers list` shows srv_1 as "removed"
     And an agent holding that key is refused when it asks for work as srv_1
     And Weft keeps no key for srv_1

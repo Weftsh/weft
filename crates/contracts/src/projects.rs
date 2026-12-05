@@ -207,7 +207,8 @@ pub struct ServerRemoved {
     pub id: String,
     /// Whether Weft took itself off the server over SSH: its agent, router, apps and all they kept.
     pub taken_off: bool,
-    /// When Weft could not, though it was installed there: why, and what to run on the server instead.
+    /// When Weft could not, though it was installed there: why, and what to run on the server instead. When it
+    /// could, but not take its SSH key's line out of `authorized_keys`: that line, to take out by hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left: Option<String>,
 }

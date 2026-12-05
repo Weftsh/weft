@@ -99,7 +99,9 @@ pub(crate) fn remove(client: &Client, id: &str) -> Result<Done, ApiError> {
 
 pub(crate) fn removed(gone: &weft_contracts::ServerRemoved) -> String {
     match (&gone.left, gone.taken_off) {
-        (Some(left), _) => format!("Removed {}: its agent is answered no more.\n{left}.", gone.id),
+        // Its key's line, last, so it copies whole.
+        (Some(left), true) => format!("Removed {} and took Weft off it.\n{left}", gone.id),
+        (Some(left), false) => format!("Removed {}: its agent is answered no more.\n{left}.", gone.id),
         (None, true) => format!("Removed {} and took Weft off it.", gone.id),
         (None, false) => format!("Removed {}.", gone.id),
     }

@@ -42,6 +42,8 @@ export function removed(done: {
   readonly taken_off: boolean;
   readonly left?: string | undefined;
 }): string {
+  if (done.left && done.taken_off)
+    return `Removed ${done.id} and took Weft off it. ${done.left}`;
   if (done.left)
     return `Removed ${done.id}: its agent is answered no more. ${done.left}.`;
   return done.taken_off

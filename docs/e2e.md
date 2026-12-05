@@ -1621,6 +1621,8 @@ sent, the row said "the server refused the password for wefttest@127.0.0.1", and
 Nothing scrolled sideways at 390 px, and no page error was logged. The row first read "Reached over SSH with a key of
 Weft's own" right after "Make a new key", before that key was on the server; it now reads "Weft holds an SSH key of its
 own for it". `weft servers remove` then took Weft off over SSH with the key added by hand, `/etc/weft`'s self-host
-files checked unchanged against their sums, and the throwaway user, its sudoers file and the sshd went. Removing left
-Weft's own line in `authorized_keys`, whose private half Weft forgets on removal (decision 0063). Last run 5 December
-2026.
+files checked unchanged against their sums, and the throwaway user, its sudoers file and the sshd went. Removing first left
+Weft's own line in `authorized_keys` (harmless, since Weft forgets the private half, but not Weft's to leave): removal
+now takes it out, signing in with the key one last time (decision 0063). Run again, `weft servers remove` said "Removed
+srv_kv5dtrvmwp3wxw48 and took Weft off it." and left the user's own line alone in `authorized_keys`. Last run 5
+December 2026.

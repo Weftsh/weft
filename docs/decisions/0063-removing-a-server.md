@@ -34,6 +34,9 @@ the customer's own; what does removing one do, and what must it stop?
   the server outside what the install made is touched: one-command self-host keeps the control plane's own settings
   in `/etc/weft` (decision 0060), `WEFT_SECRET_KEY` among them, so the folder goes only when nothing else is in it,
   and running `self-host.sh` again on a removed server connects it afresh.
+- **Then Weft takes its key's line out of `authorized_keys`**, signing in with that key one last time, by the
+  one-key edit of decision 0070, so nothing of Weft's is left on the box; when it cannot, the answer names the line to
+  take out by hand. (Added 5 December 2026: flow 53 found the line left behind.)
 - **Then Weft forgets the SSH key**, whatever the server answered: after a removal Weft holds no way into the box.
 - **A server Weft cannot reach is removed all the same.** Its key stops working either way, which is what keeps the
   team safe; the answer says why Weft could not take itself off (the box is gone, it presents another host key, sudo

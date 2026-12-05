@@ -220,9 +220,13 @@ pub(super) async fn remove<S: Stores>(
         Err(other) => return Err(other.into()),
     }
     let taken_off = state.removal().remove(&team, &id, state.clock.now()).await?;
-    let done = taken_off == TakenOff::Done;
+    let done = matches!(taken_off, TakenOff::Done | TakenOff::KeyLeft { .. });
     let left = match taken_off {
         TakenOff::Done | TakenOff::NeverInstalled => None,
+        TakenOff::KeyLeft { line, why } => Some(format!(
+            "Weft could not take its SSH key off {id} ({why}), and holds it no more: remove this line from \
+             ~/.ssh/authorized_keys there:\n  {line}"
+        )),
         TakenOff::Not(why) => Some(format!(
             "Weft could not take itself off {id} ({why}): run `{UNINSTALL_BY_HAND}` on it to stop its agent, router \
              and apps and remove what they kept"

@@ -76,6 +76,13 @@ test("removing a server says what Weft did, and what is left to run there when i
     removed({ id: "srv_a", taken_off: false, left }),
     `Removed srv_a: its agent is answered no more. ${left}.`,
   );
+  const key =
+    "Weft could not take its SSH key off srv_a (no route to host), and holds it no more: remove this line from ~/.ssh/authorized_keys there:\n  ssh-ed25519 AAAA weft@srv_a";
+  assert.equal(
+    removed({ id: "srv_a", taken_off: true, left: key }),
+    `Removed srv_a and took Weft off it. ${key}`,
+    "the key's line last, with no full stop after it",
+  );
 });
 
 const LINE = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldKey weft@srv_a";

@@ -2,12 +2,13 @@
 //! by its script. Refused while an app is placed on it, as destroying one Weft made is; otherwise drained and
 //! retired through the autoscaler's compare-and-sets (`retire_empty`), or buried when its agent never called in, so
 //! its key reaches nothing from then on. Then Weft takes itself off the server over SSH, with the key it made for
-//! it, and forgets that key whatever the server answered: once a server is removed, Weft holds no way into it.
+//! it, takes that key's line out of `authorized_keys` (decision 0070's one-key edit), and forgets the key whatever
+//! the server answered: once a server is removed, Weft holds no way into it and leaves nothing of its own there.
 
 use std::time::Duration;
 
 use weft_domain::{ServerConnection, ServerId, ServerRecord, Standing, TeamId, Timestamp};
-use weft_ports::{Credential, Remote, RemoteShell, Sealer, ServerStore, ServerStoreError};
+use weft_ports::{Credential, KeyEdit, Remote, RemoteShell, Sealer, ServerStore, ServerStoreError};
 
 use crate::connect::ssh_key_context;
 
@@ -19,6 +20,7 @@ else sudo -n /usr/local/bin/weft-uninstall; fi 2>&1";
 pub const UNINSTALL_BY_HAND: &str = "sudo weft-uninstall";
 
 const UNINSTALL_LIMIT: Duration = Duration::from_secs(120);
+const KEY_LIMIT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RemoveError {
@@ -42,8 +44,11 @@ pub enum RemoveError {
 /// How a removal left the server itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TakenOff {
-    /// Weft took itself off over SSH: its agent, router, apps and all they kept.
+    /// Weft took itself off over SSH: its agent, router, apps and all they kept, and its key's line.
     Done,
+    /// Weft took itself off, but could not take its key's `line` out of `authorized_keys`, and why. Weft forgets
+    /// the key all the same, so the line opens nothing; the owner takes it out by hand.
+    KeyLeft { line: String, why: String },
     /// Weft could not, and why: what it left there is taken off by `UNINSTALL_BY_HAND`.
     Not(String),
     /// Weft was never installed there: its agent never called in.
@@ -135,7 +140,8 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Removal<'_, S,
         Ok(self.store.list(team).await?.into_iter().find(|r| r.id == *server))
     }
 
-    /// Runs `weft-uninstall` on the server over SSH, as root, held to the host key it first presented.
+    /// Runs `weft-uninstall` on the server over SSH, as root, held to the host key it first presented, then takes
+    /// Weft's key out of the SSH user's `authorized_keys`.
     async fn take_off(&self, server: &ServerId, connection: &ServerConnection) -> TakenOff {
         let Some(key) = &connection.key else {
             return TakenOff::Not("Weft holds no SSH key for it since it was revoked".to_owned());
@@ -151,7 +157,13 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Removal<'_, S,
             host_key: connection.host_key.as_deref(),
         };
         match self.shell.run(&remote, UNINSTALL_COMMAND, b"", UNINSTALL_LIMIT).await {
-            Ok(ran) if ran.status == Some(0) => TakenOff::Done,
+            // Signing in with the key one last time, before Weft forgets it.
+            Ok(ran) if ran.status == Some(0) => {
+                match self.shell.edit_keys(&remote, KeyEdit::Drop(&key.public_key), KEY_LIMIT).await {
+                    Ok(_) => TakenOff::Done,
+                    Err(why) => TakenOff::KeyLeft { line: key.public_key.clone(), why: why.to_string() },
+                }
+            }
             Ok(ran) => {
                 let said = String::from_utf8_lossy(&ran.stdout);
                 let last = said.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("nothing");

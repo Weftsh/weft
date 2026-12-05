@@ -61,9 +61,34 @@ fn takes_weft_off_an_empty_server_retires_it_and_forgets_its_key() {
     let world = world((0, "Weft is off this server"));
     called_in(&world);
     assert_eq!(remove(&world), Ok(TakenOff::Done));
-    assert_eq!(ran(&world), [UNINSTALL_COMMAND]);
+    assert_eq!(ran(&world), [UNINSTALL_COMMAND, weft_ports::KEY_EDIT_COMMAND]);
+    assert_eq!(
+        world.servers.authorized("203.0.113.10", "deploy"),
+        Vec::<String>::new(),
+        "its own line taken out"
+    );
     assert!(retired(&world), "its key reaches nothing now");
     assert!(!still_connected(&world), "Weft holds no way into it");
+}
+
+#[test]
+fn names_its_line_to_remove_by_hand_when_it_took_itself_off_but_not_its_key() {
+    let world = world((0, "never asked"));
+    called_in(&world);
+    let public = world.connection.key.as_ref().unwrap().public_key.clone();
+    // The uninstall works, and then the server lets the key in no more: someone took it out meanwhile.
+    let (servers, line) = (world.servers.clone(), public.clone());
+    world.servers.add("203.0.113.10", move |_command, _stdin| {
+        servers.unauthorize("203.0.113.10", "deploy", &line);
+        (0, b"Weft is off this server".to_vec(), Vec::new())
+    });
+    world.servers.authorize("203.0.113.10", "deploy", &public);
+    let Ok(TakenOff::KeyLeft { line, why }) = remove(&world) else {
+        panic!("its key said to be off the server")
+    };
+    assert_eq!(line, public);
+    assert!(why.contains("did not accept Weft's key"), "{why}");
+    assert!(retired(&world) && !still_connected(&world), "removed, and the key forgotten, all the same");
 }
 
 #[test]
@@ -137,7 +162,11 @@ fn a_server_removed_already_is_said_to_be() {
     remove(&world).unwrap();
     let again = remove(&world);
     assert_eq!(again, Err(RemoveError::AlreadyRemoved(world.connection.id.to_string())));
-    assert_eq!(ran(&world).len(), 1, "taken off once");
+    assert_eq!(
+        ran(&world).iter().filter(|command| *command == UNINSTALL_COMMAND).count(),
+        1,
+        "taken off once"
+    );
 }
 
 #[test]
