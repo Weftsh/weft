@@ -82,7 +82,8 @@ while the app's names still point at the server it is leaving?
 - **A custom domain on an A record** (a zone's apex, or any custom domain while Weft's names are not published,
   decision 0064) points at the leaving server until its owner changes it. The autoscaler moves no production that has
   one: it does not drain a server that runs one, and a drain of its own that reaches one stops there, as for an app
-  that fits nowhere. A person's drain moves it, says which record to change,
+  that fits nowhere. A person's drain moves it and says which record to change: the drain's answer for the app it
+  books first, and the activity log for every app it books, since a drain books the rest later, one at a time;
   and the domain's record in `weft domains list` is the new one from the booking; once the move is over, the leaving
   server's table keeps a forwarding route for that domain alone (Weft's own names point at the target), its router
   keeps the domain's certificate, and the target keeps it among its forwarders, for as long as the server is the

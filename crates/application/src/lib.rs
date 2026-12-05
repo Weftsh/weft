@@ -27,6 +27,7 @@ pub mod lingering;
 pub mod logs;
 pub mod metrics;
 pub mod moving;
+mod moving_words;
 pub mod names;
 pub mod pinned;
 pub mod placing;

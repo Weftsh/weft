@@ -182,7 +182,8 @@ where
         }
         let app = self.app(&booking.project, booking.environment).await?;
         let what = format!("moving {app} from {} to {}", booking.from, booking.to);
-        self.log(by, what, format!("{from} is draining")).await?;
+        let why = self.why_booked(&booking).await?;
+        self.log(by, what, why).await?;
         Ok(Some(booking))
     }
 
