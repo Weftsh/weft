@@ -68,8 +68,8 @@ pub use bypass::{
 };
 pub use catalog::OPERATIONS;
 pub use clouds::{
-    CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud, SetScaling,
-    token_variable,
+    CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud, SetLimit,
+    SetScaling, token_variable,
 };
 pub use deployments::{DeployPlan, DeploymentStatus, DeploymentView, Domains, StartDeploy, url_of};
 pub use domains::{AddDomain, DomainList, DomainRecord, DomainRemoved, DomainView};

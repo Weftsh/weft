@@ -169,7 +169,7 @@ fn frees_the_place_of_a_reservation_whose_machine_was_never_made() {
         region: "fra1".to_owned(),
         created_at: world.clock.now(),
     };
-    assert!(block_on(world.store.reserve(reserved.clone(), 1)).unwrap());
+    assert!(block_on(world.store.reserve(reserved.clone())).unwrap());
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
     let done = block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, &[reserved])).unwrap();
     assert_eq!(done, ["freed srv_half's place: hetzner never made it"]);
@@ -205,7 +205,9 @@ fn never_settles_nor_destroys_another_teams_server() {
         region: "fra1".to_owned(),
         created_at: world.clock.now(),
     };
-    assert!(block_on(world.store.reserve(theirs.clone(), 1)).unwrap());
+    let ours = block_on(world.store.accounts(&world.team)).unwrap().remove(0);
+    block_on(world.store.connect(CloudAccount { team: theirs.team.clone(), ..ours })).unwrap();
+    assert!(block_on(world.store.reserve(theirs.clone())).unwrap());
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
     let done =
         block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, std::slice::from_ref(&theirs)))
@@ -214,4 +216,67 @@ fn never_settles_nor_destroys_another_teams_server() {
     let destroyed = block_on(world.clouds().destroy_server(&world.cloud, &theirs));
     assert_eq!(destroyed, Err(CloudError::NoSuchServer("srv_theirs".to_owned())));
     assert_eq!(block_on(world.store.servers(&theirs.team)).unwrap(), [theirs], "still theirs, still kept");
+}
+
+fn euros(amount: &str) -> MonthlyPrice {
+    MonthlyPrice::from_decimal(amount, "EUR").unwrap()
+}
+
+#[test]
+fn says_what_a_server_costs_when_the_account_is_connected() {
+    let world = world();
+    let account = world.connect("3").unwrap();
+    assert_eq!(account.price, Some(euros("4.51")));
+    assert_eq!(account.most_a_month().map(|p| p.words()).as_deref(), Some("€13.53"));
+    let kept = block_on(world.store.accounts(&world.team)).unwrap().remove(0);
+    assert_eq!(kept.price, Some(euros("4.51")));
+}
+
+#[test]
+fn keeps_an_account_whose_provider_names_no_price() {
+    let world = world();
+    world.cloud.set_price(None);
+    let account = world.connect("3").unwrap();
+    assert_eq!((account.max_servers, account.price), (3, None));
+}
+
+#[test]
+fn sets_a_limit_without_the_token_and_reads_the_price_again() {
+    let world = world();
+    world.connect("2").unwrap();
+    world.cloud.set_price(Some(euros("5")));
+    let account = block_on(world.clouds().set_limit(&world.cloud, CloudKind::Hetzner, "4")).unwrap();
+    assert_eq!((account.max_servers, account.price.clone()), (4, Some(euros("5"))));
+    assert_eq!(block_on(world.store.accounts(&world.team)).unwrap(), [account]);
+    let unknown = block_on(world.clouds().set_limit(&world.cloud, CloudKind::Vultr, "4"));
+    assert_eq!(unknown, Err(CloudError::NotConnected("vultr")));
+    let nonsense = block_on(world.clouds().set_limit(&world.cloud, CloudKind::Hetzner, "0"));
+    assert_eq!(nonsense, Err(CloudError::InvalidLimit("0".to_owned())));
+}
+
+#[test]
+fn never_sets_a_limit_below_the_servers_it_runs() {
+    let world = world();
+    world.connect("3").unwrap();
+    for _ in 0..2 {
+        block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
+    }
+    let lowered = block_on(world.clouds().set_limit(&world.cloud, CloudKind::Hetzner, "1")).unwrap_err();
+    assert_eq!(
+        lowered.to_string(),
+        "hetzner runs 2 of Weft's servers: set at least 2, or remove servers first"
+    );
+    assert_eq!(world.connect("1"), Err(lowered));
+    assert_eq!(block_on(world.store.accounts(&world.team)).unwrap()[0].max_servers, 3);
+    assert!(block_on(world.clouds().set_limit(&world.cloud, CloudKind::Hetzner, "2")).is_ok());
+}
+
+#[test]
+fn says_how_to_raise_a_limit_it_is_at() {
+    let world = world();
+    world.connect("1").unwrap();
+    block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
+    let held = block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release()));
+    let held = held.map(|_| ()).unwrap_err().to_string();
+    assert!(held.ends_with("raise it with `weft clouds limit hetzner 3`"), "{held}");
 }

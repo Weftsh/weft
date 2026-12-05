@@ -291,6 +291,7 @@ interface Known {
   "clouds.list": readonly Cloud[];
   "clouds.connect": Cloud;
   "clouds.scaling": Cloud;
+  "clouds.limit": Cloud;
   "clouds.disconnect": { readonly provider: string };
   "servers.create": CloudServerMade;
   "servers.destroy": { readonly id: string; readonly provider: string; readonly repoint?: readonly Domain[] };

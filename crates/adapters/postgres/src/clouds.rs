@@ -1,7 +1,8 @@
 //! `CloudStore` on Postgres: each team's accounts, one per provider, and the servers created in them.
 
-use weft_domain::{CloudAccount, CloudKind, CloudServer, ScalingMode, ServerId, TeamId};
-use weft_ports::{CloudStore, CloudStoreError};
+use sqlx::{Postgres, Transaction};
+use weft_domain::{CloudAccount, CloudKind, CloudServer, MonthlyPrice, ScalingMode, ServerId, TeamId};
+use weft_ports::{CloudStore, CloudStoreError, LimitSet};
 
 use crate::{PgStores, corrupt, millis, timestamp};
 
@@ -17,56 +18,120 @@ fn team(text: &str, table: &str) -> Result<TeamId, CloudStoreError> {
     TeamId::parse(text).map_err(|e| unavailable(corrupt(table, &e)))
 }
 
-type AccountRow = (String, String, String, i32, Vec<u8>, i64, String);
+type AccountRow = (String, String, String, i32, Vec<u8>, i64, String, Option<i64>, Option<String>);
 
-/// Held for the length of a reservation's transaction, so two reservations never both count the same room
-/// under a limit (a count and an insert are not atomic on their own).
+/// Held for the length of each transaction that weighs servers against a limit (a reservation, a limit set or an
+/// account connected), so none counts room another is taking or giving back (a count and a write are not atomic on
+/// their own; `specs/tla/CloudLimit.tla`).
 const RESERVATIONS: i64 = 0x7765_6674_706f_6f6c;
 type ServerRow = (String, String, String, String, String, i64);
 
+/// Begins a transaction holding the reservations lock.
+async fn locked(stores: &PgStores) -> Result<Transaction<'static, Postgres>, CloudStoreError> {
+    let mut tx = stores.pool.begin().await.map_err(unavailable)?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(RESERVATIONS)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+    Ok(tx)
+}
+
+/// The servers `team` keeps with `kind`, reserved or made.
+async fn kept(
+    tx: &mut Transaction<'static, Postgres>,
+    team: &TeamId,
+    kind: CloudKind,
+) -> Result<u32, CloudStoreError> {
+    let (count,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM cloud_servers WHERE team = $1 AND provider = $2")
+            .bind(team.as_str())
+            .bind(kind.as_str())
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(unavailable)?;
+    Ok(u32::try_from(count).unwrap_or(u32::MAX))
+}
+
+fn price_columns(price: Option<&MonthlyPrice>) -> (Option<i64>, Option<&str>) {
+    price.map_or((None, None), |p| (i64::try_from(p.cents).ok(), Some(p.currency.as_str())))
+}
+
+fn price(cents: Option<i64>, currency: Option<String>) -> Option<MonthlyPrice> {
+    Some(MonthlyPrice { cents: u64::try_from(cents?).ok()?, currency: currency? })
+}
+
+fn limit(max: u32) -> i32 {
+    i32::try_from(max).unwrap_or(i32::MAX)
+}
+
 impl CloudStore for PgStores {
-    async fn connect(&self, account: CloudAccount) -> Result<(), CloudStoreError> {
+    async fn connect(&self, account: CloudAccount) -> Result<LimitSet, CloudStoreError> {
+        let mut tx = locked(self).await?;
+        let running = kept(&mut tx, &account.team, account.kind).await?;
+        if running > account.max_servers {
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(LimitSet::BelowServers(running));
+        }
+        let (cents, currency) = price_columns(account.price.as_ref());
         sqlx::query(
             "INSERT INTO team_cloud_accounts (team, provider, region, max_servers, sealed_token, created_at, \
-             scaling) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (team, provider) DO UPDATE SET region = $3, \
-             max_servers = $4, sealed_token = $5, created_at = $6, scaling = $7",
+             scaling, price_cents, price_currency) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (team, \
+             provider) DO UPDATE SET region = $3, max_servers = $4, sealed_token = $5, created_at = $6, scaling = $7, \
+             price_cents = $8, price_currency = $9",
         )
         .bind(account.team.as_str())
         .bind(account.kind.as_str())
         .bind(&account.region)
-        .bind(i32::try_from(account.max_servers).unwrap_or(i32::MAX))
+        .bind(limit(account.max_servers))
         .bind(&account.sealed_token)
         .bind(millis(account.created_at))
         .bind(account.scaling.as_str())
-        .execute(&self.pool)
+        .bind(cents)
+        .bind(currency)
+        .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
-        Ok(())
+        tx.commit().await.map_err(unavailable)?;
+        Ok(LimitSet::Set)
     }
 
     async fn accounts(&self, team_id: &TeamId) -> Result<Vec<CloudAccount>, CloudStoreError> {
         let rows: Vec<AccountRow> = sqlx::query_as(
-            "SELECT team, provider, region, max_servers, sealed_token, created_at, scaling FROM \
-             team_cloud_accounts WHERE team = $1 ORDER BY provider",
+            "SELECT team, provider, region, max_servers, sealed_token, created_at, scaling, price_cents, \
+             price_currency FROM team_cloud_accounts WHERE team = $1 ORDER BY provider",
         )
         .bind(team_id.as_str())
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
         rows.into_iter()
-            .map(|(owner, provider, region, max_servers, sealed_token, created_at, scaling)| {
-                Ok(CloudAccount {
-                    team: team(&owner, "team_cloud_accounts")?,
-                    kind: kind(&provider, "team_cloud_accounts")?,
+            .map(
+                |(
+                    owner,
+                    provider,
                     region,
-                    max_servers: u32::try_from(max_servers).unwrap_or(0),
-                    scaling: ScalingMode::parse(&scaling).ok_or_else(|| {
-                        unavailable(corrupt("team_cloud_accounts", format!("scaling {scaling}")))
-                    })?,
+                    max_servers,
                     sealed_token,
-                    created_at: timestamp(created_at),
-                })
-            })
+                    created_at,
+                    scaling,
+                    cents,
+                    currency,
+                )| {
+                    Ok(CloudAccount {
+                        team: team(&owner, "team_cloud_accounts")?,
+                        kind: kind(&provider, "team_cloud_accounts")?,
+                        region,
+                        max_servers: u32::try_from(max_servers).unwrap_or(0),
+                        scaling: ScalingMode::parse(&scaling).ok_or_else(|| {
+                            unavailable(corrupt("team_cloud_accounts", format!("scaling {scaling}")))
+                        })?,
+                        sealed_token,
+                        created_at: timestamp(created_at),
+                        price: price(cents, currency),
+                    })
+                },
+            )
             .collect()
     }
 
@@ -89,22 +154,21 @@ impl CloudStore for PgStores {
         Ok(gone.rows_affected() > 0)
     }
 
-    async fn reserve(&self, server: CloudServer, max: u32) -> Result<bool, CloudStoreError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(RESERVATIONS)
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        let (kept,): (i64,) =
-            sqlx::query_as("SELECT count(*) FROM cloud_servers WHERE team = $1 AND provider = $2")
+    async fn reserve(&self, server: CloudServer) -> Result<bool, CloudStoreError> {
+        let mut tx = locked(self).await?;
+        let max: Option<(i32,)> =
+            sqlx::query_as("SELECT max_servers FROM team_cloud_accounts WHERE team = $1 AND provider = $2")
                 .bind(server.team.as_str())
                 .bind(server.kind.as_str())
-                .fetch_one(&mut *tx)
+                .fetch_optional(&mut *tx)
                 .await
                 .map_err(unavailable)?;
-        if kept >= i64::from(max) {
-            tx.commit().await.map_err(unavailable)?;
+        let Some((max,)) = max else {
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(false);
+        };
+        if i64::from(kept(&mut tx, &server.team, server.kind).await?) >= i64::from(max) {
+            tx.rollback().await.map_err(unavailable)?;
             return Ok(false);
         }
         sqlx::query(
@@ -122,6 +186,45 @@ impl CloudStore for PgStores {
         .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
         Ok(true)
+    }
+
+    async fn set_limit(
+        &self,
+        team_id: &TeamId,
+        kind: CloudKind,
+        max: u32,
+        price: Option<MonthlyPrice>,
+    ) -> Result<LimitSet, CloudStoreError> {
+        let mut tx = locked(self).await?;
+        let running = kept(&mut tx, team_id, kind).await?;
+        let (cents, currency) = price_columns(price.as_ref());
+        let changed = sqlx::query(
+            "UPDATE team_cloud_accounts SET max_servers = $3, price_cents = $4, price_currency = $5 \
+             WHERE team = $1 AND provider = $2 AND $6 <= $3",
+        )
+        .bind(team_id.as_str())
+        .bind(kind.as_str())
+        .bind(limit(max))
+        .bind(cents)
+        .bind(currency)
+        .bind(limit(running))
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let answer = if changed.rows_affected() > 0 {
+            LimitSet::Set
+        } else {
+            let exists: Option<(i32,)> =
+                sqlx::query_as("SELECT 1 FROM team_cloud_accounts WHERE team = $1 AND provider = $2")
+                    .bind(team_id.as_str())
+                    .bind(kind.as_str())
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(unavailable)?;
+            if exists.is_some() { LimitSet::BelowServers(running) } else { LimitSet::NoAccount }
+        };
+        tx.commit().await.map_err(unavailable)?;
+        Ok(answer)
     }
 
     async fn set_scaling(

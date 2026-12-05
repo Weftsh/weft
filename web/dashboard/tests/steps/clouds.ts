@@ -70,9 +70,19 @@ When("I connect Hetzner in {string} with a token the provider refuses", async ({
   await connect(page, region, 2, `bad-${randomBytes(8).toString("hex")}`);
 });
 
+const account = (page: import("@playwright/test").Page, provider: string) =>
+  page.getByRole("list", { name: "Cloud accounts" }).getByRole("listitem", { name: provider });
+
+Then("hetzner's account says {string}", async ({ page }, words: string) => {
+  await expect(account(page, "hetzner").getByText(words, { exact: true })).toBeVisible();
+});
+
+When("I click {string} in hetzner's account", async ({ page }, name: string) => {
+  await account(page, "hetzner").getByRole("button", { name }).click();
+});
+
 When("I set autoscaling in hetzner to {string}", async ({ page }, mode: string) => {
-  const account = page.getByRole("list", { name: "Cloud accounts" }).getByRole("listitem", { name: "hetzner" });
-  await account.getByRole("radiogroup", { name: "Autoscaling in hetzner" }).getByRole("radio", { name: mode }).click();
+  await account(page, "hetzner").getByRole("radiogroup", { name: "Autoscaling in hetzner" }).getByRole("radio", { name: mode }).click();
 });
 
 When("I make a server in hetzner", async ({ page, request }) => {

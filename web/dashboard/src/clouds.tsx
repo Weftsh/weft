@@ -1,15 +1,16 @@
 "use client";
 
 // The team's cloud accounts on the Servers page (decision 0021), once it has one: each one's region, limit and the
-// servers Weft made there; how the autoscaler treats it, saved as it is chosen; a button that makes a server there;
-// and disconnecting, after typing the provider, which the API refuses while Weft still runs servers there.
-// Connecting one is a way of adding a server (add-server.tsx).
+// servers Weft made there, with the most the limit costs a month; near or at the limit, what happens next and a
+// one-click raise to two more (decision 0073); how the autoscaler treats it, saved as it is chosen; a button that
+// makes a server there; and disconnecting, after typing the provider, which the API refuses while Weft still runs
+// servers there. Connecting one is a way of adding a server (add-server.tsx).
 
 import { call, type Cloud } from "@weft/sdk";
 import { Button, Confirm, Notice, RadioField } from "@weft/ui";
 import { useState } from "react";
 
-import { made, providerName, SCALING, scaled } from "./cloud-words.ts";
+import { headroom, limited, made, most, providerName, SCALING, scaled } from "./cloud-words.ts";
 import { asApiError, type Read } from "./use-operation.ts";
 
 function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) {
@@ -33,11 +34,17 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
     await act(async () => made(await call("servers.create", { provider: cloud.provider })));
     setMaking(false);
   };
+  const raise = (to: number) =>
+    act(async () => limited(await call("clouds.limit", { provider: cloud.provider, max_servers: String(to) })));
   const disconnect = async () => {
     await call("clouds.disconnect", { provider: cloud.provider });
     onChanged();
   };
   const running = cloud.servers.length;
+  const atMost = most(cloud);
+  const next = headroom(cloud);
+  const to = cloud.raise_to;
+  const raised = to === undefined ? undefined : most(cloud, to);
   return (
     <li aria-label={cloud.provider} className="grid gap-4 px-4 py-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -46,7 +53,8 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
             {providerName(cloud.provider)} <span className="font-mono text-muted-foreground">{cloud.region}</span>
           </p>
           <p className="text-xs text-muted-foreground">
-            {running} of at most {cloud.max_servers} servers running
+            {running} of at most {cloud.max_servers} servers running ·{" "}
+            {atMost ? `up to ${atMost} a month` : "cost unknown"}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -69,6 +77,17 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
           />
         </div>
       </div>
+      {next ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2">
+          <p className="text-sm">{next}</p>
+          {to === undefined ? null : (
+            <Button size="sm" onClick={() => raise(to)}>
+              Raise to {to}
+              {raised ? ` · up to ${raised} a month` : ""}
+            </Button>
+          )}
+        </div>
+      ) : null}
       <RadioField
         name={`scaling-${cloud.provider}`}
         label={`Autoscaling in ${cloud.provider}`}

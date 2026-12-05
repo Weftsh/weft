@@ -1,6 +1,6 @@
 //! The `ComputeProvider` contract: `weft_testkit::compute_provider_contract!(async make(), run)`, where
 //! `make` gives `(provider, guard)` for an account the token `provider-token` may use, in the region `fra1`
-//! with the size `small`, holding no servers yet.
+//! with the size `small`, holding no servers yet, which prices that size there.
 
 use weft_ports::{ComputeProvider, NewMachine, ProviderError};
 
@@ -32,6 +32,19 @@ pub async fn refuses_a_wrong_token(provider: &impl ComputeProvider) {
     assert!(matches!(created, Err(ProviderError::Refused(_))), "{created:?}");
     let listed = provider.list("not-the-token", "weft").await;
     assert!(matches!(listed, Err(ProviderError::Refused(_))), "{listed:?}");
+    let priced = provider.monthly_price("not-the-token", "fra1", "small").await;
+    assert!(matches!(priced, Err(ProviderError::Refused(_))), "{priced:?}");
+}
+
+pub async fn says_what_a_server_costs_a_month(provider: &impl ComputeProvider) {
+    let price = provider.monthly_price(TOKEN, "fra1", "small").await.unwrap();
+    assert!(price.cents > 0, "{price:?}");
+    assert!(price.currency.len() == 3 && price.currency.bytes().all(|b| b.is_ascii_uppercase()), "{price:?}");
+}
+
+pub async fn has_no_price_in_a_region_it_does_not_have(provider: &impl ComputeProvider) {
+    let priced = provider.monthly_price(TOKEN, "atlantis", "small").await;
+    assert!(matches!(priced, Err(ProviderError::NotFound(_))), "{priced:?}");
 }
 
 pub async fn rejects_a_region_it_does_not_have(provider: &impl ComputeProvider) {
@@ -50,7 +63,9 @@ macro_rules! compute_provider_contract {
                 creates_a_server_and_lists_it_by_its_tag,
                 destroys_a_server_it_made,
                 refuses_a_wrong_token,
-                rejects_a_region_it_does_not_have);
+                rejects_a_region_it_does_not_have,
+                says_what_a_server_costs_a_month,
+                has_no_price_in_a_region_it_does_not_have);
         }
     };
 }

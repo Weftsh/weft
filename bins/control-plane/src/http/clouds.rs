@@ -1,6 +1,7 @@
 //! `clouds.connect`, `clouds.list`, `clouds.disconnect`, `servers.create` and `servers.destroy`
 //! (decision 0021): cloud accounts, and the servers Weft creates in them; `clouds.scaling` and
-//! `activity.list` (decision 0025): how the autoscaler treats each account, and what it did.
+//! `activity.list` (decision 0025): how the autoscaler treats each account, and what it did; `clouds.limit`
+//! (decision 0073): the most servers it may run there, and what that costs.
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
@@ -8,9 +9,9 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use weft_contracts::{
     ActivityView, CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud,
-    ErrorCode, SetScaling,
+    ErrorCode, SetLimit, SetScaling,
 };
-use weft_domain::{CloudAccount, CloudKind, CloudServer, ScalingMode};
+use weft_domain::{CloudAccount, CloudKind, CloudServer, Headroom, ScalingMode};
 use weft_ports::ActivityStore;
 
 use super::Team;
@@ -34,13 +35,46 @@ fn kind_and_provider<'a, S: Stores>(
 }
 
 fn view(account: &CloudAccount, servers: &[CloudServer]) -> CloudView {
+    let kept = u32::try_from(servers.len()).unwrap_or(u32::MAX);
     CloudView {
         provider: account.kind.as_str().to_owned(),
         region: account.region.clone(),
         max_servers: account.max_servers,
         servers: servers.iter().map(|s| s.id.to_string()).collect(),
         scaling: account.scaling.as_str().to_owned(),
+        price_cents: account.price.as_ref().map(|p| p.cents),
+        currency: account.price.as_ref().map(|p| p.currency.clone()),
+        most_a_month: account.most_a_month().map(|p| p.words()),
+        headroom: Headroom::of(kept, account.max_servers).as_str().to_owned(),
+        raise_to: account.raised(),
     }
+}
+
+/// `kind`'s account as it stands, with the servers Weft made there.
+async fn account_view<S: Stores>(
+    state: &AppState<S>,
+    team: &weft_domain::TeamId,
+    kind: CloudKind,
+) -> Result<CloudView, Failure> {
+    let accounts = state.clouds(team).accounts().await?;
+    let (account, servers) = accounts
+        .iter()
+        .find(|(a, _)| a.kind == kind)
+        .ok_or_else(|| Failure::new(ErrorCode::NotFound, format!("{} is not connected", kind.as_str())))?;
+    Ok(view(account, servers))
+}
+
+/// Sets the most servers Weft may run in the account, never below those it runs there (decision 0073).
+pub(super) async fn limit<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+    Path(provider): Path<String>,
+    body: Result<Json<SetLimit>, JsonRejection>,
+) -> Result<Json<CloudView>, Failure> {
+    let Json(input) = body?;
+    let (kind, cloud) = kind_and_provider(&state, &provider)?;
+    state.clouds(&team).set_limit(cloud, kind, &input.max_servers).await?;
+    Ok(Json(account_view(&state, &team, kind).await?))
 }
 
 pub(super) async fn scaling<S: Stores>(
@@ -57,14 +91,8 @@ pub(super) async fn scaling<S: Stores>(
             format!("`{}` is not a scaling mode: on, dry-run or off", input.mode),
         )
     })?;
-    let clouds = state.clouds(&team);
-    clouds.set_scaling(kind, mode).await?;
-    let accounts = clouds.accounts().await?;
-    let (account, servers) = accounts
-        .iter()
-        .find(|(a, _)| a.kind == kind)
-        .ok_or_else(|| Failure::new(ErrorCode::NotFound, format!("{} is not connected", kind.as_str())))?;
-    Ok(Json(view(account, servers)))
+    state.clouds(&team).set_scaling(kind, mode).await?;
+    Ok(Json(account_view(&state, &team, kind).await?))
 }
 
 /// The newest 50 entries of the caller's team's activity log.
@@ -92,16 +120,8 @@ pub(super) async fn connect<S: Stores>(
 ) -> Result<(StatusCode, Json<CloudView>), Failure> {
     let Json(input) = body?;
     let (kind, provider) = kind_and_provider(&state, &input.provider)?;
-    let clouds = state.clouds(&team);
-    let account = clouds.connect(provider, kind, &input.region, &input.max_servers, &input.token).await?;
-    let servers: Vec<CloudServer> = clouds
-        .accounts()
-        .await?
-        .into_iter()
-        .find(|(a, _)| a.kind == kind)
-        .map(|(_, s)| s)
-        .unwrap_or_default();
-    Ok((StatusCode::CREATED, Json(view(&account, &servers))))
+    state.clouds(&team).connect(provider, kind, &input.region, &input.max_servers, &input.token).await?;
+    Ok((StatusCode::CREATED, Json(account_view(&state, &team, kind).await?)))
 }
 
 pub(super) async fn list<S: Stores>(

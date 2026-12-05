@@ -8,9 +8,12 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get};
 use axum::{Json, Router};
 use serde_json::{Value, json};
-use weft_ports::{ComputeProvider, NewMachine};
+use weft_ports::{ComputeProvider, NewMachine, ProviderError};
 
 use super::*;
+
+#[path = "tests_prices.rs"]
+mod prices;
 
 #[derive(Clone, Debug)]
 struct Stored {
@@ -277,7 +280,10 @@ mod on_digitalocean {
 
     async fn make() -> (DigitalOcean, Servers) {
         let servers = Servers::default();
-        (DigitalOcean::at(&serve(digitalocean(Arc::clone(&servers))).await), servers)
+        (
+            DigitalOcean::at(&serve(digitalocean(Arc::clone(&servers)).merge(prices::digitalocean())).await),
+            servers,
+        )
     }
 
     weft_testkit::compute_provider_contract!(async make(), run);
@@ -298,6 +304,19 @@ mod on_digitalocean {
             assert_eq!(servers.lock().unwrap()[0].user_data, "#!/bin/bash\n");
         });
     }
+
+    #[test]
+    fn prices_a_size_in_dollars_only_where_it_is_offered() {
+        run(async {
+            let (provider, _) = make().await;
+            assert_eq!(
+                provider.monthly_price("provider-token", "fra1", "small").await.unwrap().words(),
+                "$24.00"
+            );
+            let elsewhere = provider.monthly_price("provider-token", "fra1", "large").await;
+            assert!(matches!(elsewhere, Err(ProviderError::NotFound(_))), "{elsewhere:?}");
+        });
+    }
 }
 
 mod on_hetzner {
@@ -305,10 +324,21 @@ mod on_hetzner {
 
     async fn make() -> (Hetzner, Servers) {
         let servers = Servers::default();
-        (Hetzner::at(&serve(hetzner(Arc::clone(&servers))).await), servers)
+        (Hetzner::at(&serve(hetzner(Arc::clone(&servers)).merge(prices::hetzner())).await), servers)
     }
 
     weft_testkit::compute_provider_contract!(async make(), run);
+
+    #[test]
+    fn prices_a_server_type_where_it_is_with_tax_in_the_accounts_currency() {
+        run(async {
+            let (provider, _) = make().await;
+            let price = provider.monthly_price("provider-token", "fra1", "small").await.unwrap();
+            assert_eq!(price.words(), "€4.51");
+            let elsewhere = provider.monthly_price("provider-token", "fra1", "large").await;
+            assert!(matches!(elsewhere, Err(ProviderError::NotFound(_))), "{elsewhere:?}");
+        });
+    }
 }
 
 mod on_vultr {
@@ -316,7 +346,7 @@ mod on_vultr {
 
     async fn make() -> (Vultr, Servers) {
         let servers = Servers::default();
-        (Vultr::at(&serve(vultr(Arc::clone(&servers))).await), servers)
+        (Vultr::at(&serve(vultr(Arc::clone(&servers)).merge(prices::vultr())).await), servers)
     }
 
     weft_testkit::compute_provider_contract!(async make(), run);
@@ -335,6 +365,19 @@ mod on_vultr {
             let made = provider.create("provider-token", &new).await.unwrap();
             assert_eq!(made.ipv4, None, "0.0.0.0 is no address");
             assert_eq!(servers.lock().unwrap()[0].user_data, "IyEvYmluL2Jhc2gK");
+        });
+    }
+
+    #[test]
+    fn prices_a_plan_in_dollars_only_where_it_is_offered() {
+        run(async {
+            let (provider, _) = make().await;
+            assert_eq!(
+                provider.monthly_price("provider-token", "fra1", "small").await.unwrap().words(),
+                "$20.00"
+            );
+            let elsewhere = provider.monthly_price("provider-token", "fra1", "large").await;
+            assert!(matches!(elsewhere, Err(ProviderError::NotFound(_))), "{elsewhere:?}");
         });
     }
 }

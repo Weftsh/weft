@@ -87,6 +87,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/clouds", get(clouds::list::<S>).post(clouds::connect::<S>))
         .route("/v1/clouds/{provider}", delete(clouds::disconnect::<S>))
         .route("/v1/clouds/{provider}/scaling", put(clouds::scaling::<S>))
+        .route("/v1/clouds/{provider}/limit", put(clouds::limit::<S>))
         .route("/v1/activity", get(clouds::activity::<S>))
         .route("/v1/github/repositories", get(github_app::repositories::<S>))
         .route(

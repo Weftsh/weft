@@ -3,9 +3,10 @@
 
 use serde::Deserialize;
 use serde_json::json;
+use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
-use crate::{Api, blocking, read};
+use crate::{Api, blocking, price, read};
 
 /// Ubuntu 24.04 LTS x64, as Vultr numbers its images.
 const OS_ID: u32 = 2284;
@@ -64,6 +65,15 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
     out
 }
 
+/// A plan: where it is offered, and what it costs a month in US dollars.
+#[derive(Deserialize)]
+struct Plan {
+    id: String,
+    monthly_cost: serde_json::Value,
+    #[serde(default)]
+    locations: Vec<String>,
+}
+
 impl Vultr {
     /// Vultr's API at another address: a stand-in in tests.
     pub fn at(base: &str) -> Self {
@@ -102,5 +112,23 @@ impl ComputeProvider for Vultr {
         let (api, token, path, id) =
             (self.api.clone(), token.to_owned(), format!("/v2/instances/{id}"), id.to_owned());
         blocking(move || api.ok(api.call("DELETE", &token, &path, None)?, &id, message).map(|_| ())).await
+    }
+
+    async fn monthly_price(
+        &self,
+        token: &str,
+        region: &str,
+        size: &str,
+    ) -> Result<MonthlyPrice, ProviderError> {
+        let (api, token, region, size) =
+            (self.api.clone(), token.to_owned(), region.to_owned(), size.to_owned());
+        blocking(move || {
+            let body = api.ok(api.call("GET", &token, "/v2/plans?per_page=500", None)?, "plans", message)?;
+            let plans: Vec<Plan> = read(body.get("plans").cloned().unwrap_or_default(), api.name)?;
+            let offered = plans.into_iter().find(|p| p.id == size && p.locations.contains(&region));
+            let offered = offered.ok_or_else(|| ProviderError::NotFound(format!("{size} in {region}")))?;
+            price(&offered.monthly_cost, "USD", api.name)
+        })
+        .await
     }
 }

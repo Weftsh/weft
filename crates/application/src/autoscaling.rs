@@ -165,12 +165,13 @@ where
     ) -> Result<Option<(String, bool)>, AutoscaleError> {
         let kind = account.kind.as_str();
         Ok(match decision {
-            Scaling::Hold(HoldReason::AtMaxServers) => {
-                Some((format!("held at the limit of {} servers in {kind}", account.max_servers), false))
-            }
+            Scaling::Hold(HoldReason::AtMaxServers) => Some((account.held(), false)),
             Scaling::Hold(_) => None,
             Scaling::ScaleOut => match self.cloud().create_server(provider, account.kind, release).await {
-                Ok((server, _)) => Some((format!("added {} in {kind}", server.id), true)),
+                Ok((server, _)) => {
+                    let kept = u32::try_from(made.len()).unwrap_or(u32::MAX).saturating_add(1);
+                    Some((account.added(server.id.as_str(), kept), true))
+                }
                 Err(CloudError::AtLimit { .. }) => None,
                 Err(error) => Some((format!("could not add a server in {kind}: {error}"), false)),
             },

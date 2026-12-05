@@ -184,6 +184,19 @@ Set how the autoscaler treats a cloud account: on, dry-run (only says what it wo
 | `provider` | required | digitalocean, hetzner or vultr |
 | `mode` | required | on, dry-run or off |
 
+## `weft clouds limit`
+
+Set the most servers Weft may run in a connected cloud account, never below those it runs there, and say what that costs a month at most.
+
+- HTTP: `PUT /v1/clouds/{provider}/limit`
+- MCP tool: `set_cloud_limit`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `provider` | required | digitalocean, hetzner or vultr |
+| `max_servers` | required | The most servers Weft may run in the account |
+
 ## `weft activity`
 
 Who changed what, newest first: every change people made, and every autoscaling action and why.

@@ -3,9 +3,10 @@
 
 use serde::Deserialize;
 use serde_json::json;
+use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
-use crate::{Api, blocking, read};
+use crate::{Api, blocking, price, read};
 
 /// The image every server starts from.
 const IMAGE: &str = "ubuntu-24.04";
@@ -60,6 +61,31 @@ fn message(body: &serde_json::Value) -> Option<String> {
     body.pointer("/error/message").and_then(serde_json::Value::as_str).map(str::to_owned)
 }
 
+/// A server type's price in one location: per month, before tax (`net`) and with it (`gross`).
+#[derive(Deserialize)]
+struct LocationPrice {
+    location: String,
+    price_monthly: Gross,
+}
+
+#[derive(Deserialize)]
+struct Gross {
+    gross: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct TypePrices {
+    name: String,
+    prices: Vec<LocationPrice>,
+}
+
+/// `GET /v1/pricing`: every server type's prices, in the account's currency.
+#[derive(Deserialize)]
+struct Pricing {
+    currency: String,
+    server_types: Vec<TypePrices>,
+}
+
 impl Hetzner {
     /// Hetzner's API at another address: a stand-in in tests.
     pub fn at(base: &str) -> Self {
@@ -96,5 +122,28 @@ impl ComputeProvider for Hetzner {
         let (api, token, path, id) =
             (self.api.clone(), token.to_owned(), format!("/v1/servers/{id}"), id.to_owned());
         blocking(move || api.ok(api.call("DELETE", &token, &path, None)?, &id, message).map(|_| ())).await
+    }
+
+    /// The gross monthly price: what an account that pays tax is billed.
+    async fn monthly_price(
+        &self,
+        token: &str,
+        region: &str,
+        size: &str,
+    ) -> Result<MonthlyPrice, ProviderError> {
+        let (api, token, region, size) =
+            (self.api.clone(), token.to_owned(), region.to_owned(), size.to_owned());
+        blocking(move || {
+            let body = api.ok(api.call("GET", &token, "/v1/pricing", None)?, "pricing", message)?;
+            let pricing: Pricing = read(body.get("pricing").cloned().unwrap_or_default(), api.name)?;
+            let here = pricing
+                .server_types
+                .into_iter()
+                .find(|t| t.name == size)
+                .and_then(|t| t.prices.into_iter().find(|p| p.location == region))
+                .ok_or_else(|| ProviderError::NotFound(format!("{size} in {region}")))?;
+            price(&here.price_monthly.gross, &pricing.currency, api.name)
+        })
+        .await
     }
 }

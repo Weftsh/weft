@@ -4386,6 +4386,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "ureq",
+ "weft-domain",
  "weft-ports",
  "weft-testkit",
 ]

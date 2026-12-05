@@ -24,6 +24,15 @@ Feature: Servers scale with load
     And it prints "apps set aside 512 of 600 MB on active servers (85%), above 80%"
     And `weft servers list` shows the new server as "provisioning"
 
+  Scenario: A server added near the account's limit says so once, with the command that raises it
+    Given a server with 600 MB is connected
+    And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "in hetzner, near its limit: 1 of 2 servers, so one more and Weft adds no more; raise it with `weft clouds limit hetzner 4`"
+
   Scenario: A dry run says what it would do, and does nothing
     Given a server with 600 MB is connected
     And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"

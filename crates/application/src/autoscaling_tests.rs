@@ -120,9 +120,15 @@ fn adds_a_server_when_apps_set_aside_most_of_the_memory_and_says_why() {
     assert_eq!(world.tick(), None, "half of it is set aside: steady");
     world.place("prj_2", 400);
     let entry = world.tick().expect("it acts");
+    assert!(entry.done && entry.what.starts_with("added srv_"), "{entry:?}");
+    // One of the two it may make: near its limit, which the entry says once, with how to raise it.
     assert!(
-        entry.done && entry.what.starts_with("added srv_") && entry.what.ends_with(" in hetzner"),
-        "{entry:?}"
+        entry.what.ends_with(
+            " in hetzner, near its limit: 1 of 2 servers, so one more and Weft adds no more; raise it with \
+             `weft clouds limit hetzner 4`"
+        ),
+        "{}",
+        entry.what
     );
     assert_eq!(entry.why, "apps set aside 912 of 1024 MB on active servers (89%), above 80%");
     assert_eq!(world.machines(), 1);
@@ -145,7 +151,15 @@ fn in_a_dry_run_only_says_what_it_would_do_and_says_it_once() {
 fn holds_at_the_accounts_limit_and_says_so_once() {
     let world = World::new(1024, "1", ScalingMode::On);
     world.place("prj_1", 1000);
-    assert!(world.tick().unwrap().done);
+    let added = world.tick().unwrap();
+    assert!(
+        added.done
+            && added.what.ends_with(
+                "which brings it to its limit of 1 server: raise it with `weft clouds limit hetzner 3`"
+            ),
+        "{}",
+        added.what
+    );
     // Past the cooldown, the new server has called in, with no room either; the team's own calls on.
     world.clock.advance(Duration::from_secs(600));
     let made = block_on(world.clouds.servers(&world.team)).unwrap().remove(0);
@@ -165,7 +179,10 @@ fn holds_at_the_accounts_limit_and_says_so_once() {
     .unwrap();
     world.place("prj_2", 900);
     let held = world.tick().expect("it says it is held");
-    assert_eq!((held.what.as_str(), held.done), ("held at the limit of 1 servers in hetzner", false));
+    assert_eq!(
+        (held.what.as_str(), held.done),
+        ("held at the limit of 1 server in hetzner: raise it with `weft clouds limit hetzner 3`", false)
+    );
     assert!(held.why.ends_with("at the limit of 2 servers"), "{}", held.why);
     assert_eq!(world.tick(), None);
     assert_eq!(world.machines(), 1);

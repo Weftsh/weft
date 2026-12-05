@@ -2,8 +2,9 @@
 Feature: The dashboard: a team's cloud accounts
   A team that would rather Weft made its servers connects its own DigitalOcean, Hetzner or Vultr account, with a
   limit on how many Weft may run there, as `weft clouds connect` does. On the Servers page a member connects one,
-  sets how the autoscaler treats it (on, a dry run that only says what it would do, or off), makes a server in it,
-  destroys one after typing its id, and disconnects it once Weft runs nothing there. The browser tests' control
+  sees the most its limit costs a month, raises the limit in one click near it (decision 0073), sets how the
+  autoscaler treats it (on, a dry run that only says what it would do, or off), makes a server in it, destroys one
+  after typing its id, and disconnects it once Weft runs nothing there. The browser tests' control
   plane reaches a stand-in for Hetzner's API (tools/e2e/cloud.mjs).
 
   Background:
@@ -13,7 +14,7 @@ Feature: The dashboard: a team's cloud accounts
   Scenario: A member connects a Hetzner account, and the API has it, never its token
     When I open the servers signed in as "octocat"
     And I connect Hetzner in "fsn1" with up to 2 servers
-    Then the "Connect a cloud account" form closes, saying "Connected hetzner in fsn1: Weft may run up to 2 servers there."
+    Then the "Connect a cloud account" form closes, saying "Connected hetzner in fsn1: Weft may run up to 2 servers there, about €9.02 a month at most: €4.51 each."
     And the API lists hetzner in "fsn1" with up to 2 servers
     And the page does not show the cloud's token
     And the token field is marked secret for a browser agent
@@ -23,6 +24,16 @@ Feature: The dashboard: a team's cloud accounts
     And I connect Hetzner in "fsn1" with a token the provider refuses
     Then I see "the provider refused the token: unable to authenticate"
     And the API lists no cloud accounts
+
+  Scenario: An account says the most it costs a month, and near its limit is raised in one click
+    Given the team has a Hetzner account in "nbg1" with a server in it
+    When I open the servers signed in as "octocat"
+    Then hetzner's account says "1 of at most 2 servers running · up to €9.02 a month"
+    And hetzner's account says "Near its limit: one more server and Weft adds no more."
+    When I click "Raise to 4 · up to €18.04 a month" in hetzner's account
+    Then I see "hetzner may now run up to 4 servers, about €18.04 a month at most: €4.51 each."
+    And hetzner's account says "1 of at most 4 servers running · up to €18.04 a month"
+    And the API lists hetzner in "nbg1" with up to 4 servers
 
   Scenario: A member sets the autoscaler to a dry run
     Given the team has a Hetzner account in "nbg1"

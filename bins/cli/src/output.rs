@@ -52,7 +52,7 @@ fn access_and_clouds(done: &Done) -> String {
         Done::ServerDrained(drained) => crate::servers::drained(drained),
         Done::ServerUndrained(undrained) => crate::servers::undrained(undrained),
         Done::SshKey(done) => crate::servers::text(done),
-        Done::CloudScaling(view) => crate::clouds::scaling(view),
+        Done::CloudChanged(view, changed) => crate::clouds::changed(view, *changed),
         Done::Activity(entries) => crate::clouds::activity(entries, crate::now_millis()),
         Done::GitHubRepos(listed) => github_repos(listed),
         _ => String::new(),
@@ -165,7 +165,7 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::ServerDrained(_)
         | Done::ServerUndrained(_)
         | Done::SshKey(_)
-        | Done::CloudScaling(_)
+        | Done::CloudChanged(..)
         | Done::Activity(_)
         | Done::GitHubRepos(_) => access_and_clouds(done),
         Done::EnvList(project, list) if list.variables.is_empty() => {
@@ -252,7 +252,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Jobs(done, _) => crate::jobs::json(done),
         Done::Blobs(done, _) => crate::blobs::json(done),
         Done::Shared(link) => serde_json::to_string_pretty(link),
-        Done::CloudConnected(view) | Done::CloudScaling(view) => serde_json::to_string_pretty(view),
+        Done::CloudConnected(view) | Done::CloudChanged(view, _) => serde_json::to_string_pretty(view),
         Done::Clouds(views) => serde_json::to_string_pretty(views),
         Done::CloudDisconnected(gone) => serde_json::to_string_pretty(gone),
         Done::CloudServerCreated(server) => serde_json::to_string_pretty(server),

@@ -3,6 +3,8 @@
 
 use std::future::Future;
 
+use weft_domain::MonthlyPrice;
+
 /// A server to create: cloud-init runs `user_data` as root on its first boot, which installs Weft.
 #[derive(Clone, Copy)]
 pub struct NewMachine<'a> {
@@ -54,6 +56,8 @@ pub enum ProviderError {
 ///
 /// - `create` makes a server and returns it; `list` returns every server carrying `tag`, and only those;
 ///   `destroy` removes one, and is `NotFound` for one that is not there.
+/// - `monthly_price` says what one server of `size` costs a month in `region`, in the provider's currency
+///   (decision 0073); `NotFound` for a size or region the provider does not offer.
 /// - A wrong token is `Refused` for every call.
 pub trait ComputeProvider: Send + Sync {
     fn create(
@@ -69,6 +73,13 @@ pub trait ComputeProvider: Send + Sync {
     ) -> impl Future<Output = Result<Vec<Machine>, ProviderError>> + Send;
 
     fn destroy(&self, token: &str, id: &str) -> impl Future<Output = Result<(), ProviderError>> + Send;
+
+    fn monthly_price(
+        &self,
+        token: &str,
+        region: &str,
+        size: &str,
+    ) -> impl Future<Output = Result<MonthlyPrice, ProviderError>> + Send;
 }
 
 /// A shared provider: what the control plane and a test can both hold.
@@ -91,5 +102,14 @@ impl<T: ComputeProvider + ?Sized> ComputeProvider for std::sync::Arc<T> {
 
     fn destroy(&self, token: &str, id: &str) -> impl Future<Output = Result<(), ProviderError>> + Send {
         (**self).destroy(token, id)
+    }
+
+    fn monthly_price(
+        &self,
+        token: &str,
+        region: &str,
+        size: &str,
+    ) -> impl Future<Output = Result<MonthlyPrice, ProviderError>> + Send {
+        (**self).monthly_price(token, region, size)
     }
 }

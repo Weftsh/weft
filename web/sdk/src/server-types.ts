@@ -104,6 +104,15 @@ export interface Cloud {
   readonly max_servers: number;
   readonly servers: readonly string[];
   readonly scaling: string;
+  /** What one server costs a month, in cents of `currency`; absent when the provider did not say (decision 0073). */
+  readonly price_cents?: number;
+  readonly currency?: string;
+  /** What the account costs a month at most, in words: `€22.55`. */
+  readonly most_a_month?: string;
+  /** `room`, `near` (one server short of its limit) or `at-limit`. */
+  readonly headroom: string;
+  /** What one click raises the limit to; absent at the largest limit. */
+  readonly raise_to?: number;
 }
 
 /** `CloudServerCreated`: a server made in a connected account; it installs Weft as it first boots. */

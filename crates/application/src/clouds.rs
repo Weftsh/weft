@@ -3,10 +3,12 @@
 //! SSH-installed one does. The account's token is checked when it is connected and kept sealed.
 
 use weft_domain::{
-    CloudAccount, CloudKind, CloudServer, ScalingMode, ServerId, TeamId, machine_name, unsettled,
+    CloudAccount, CloudKind, CloudServer, LARGEST_LIMIT, MonthlyPrice, ScalingMode, ServerId, TeamId,
+    machine_name, raised, unsettled,
 };
 use weft_ports::{
-    Clock, CloudStore, CloudStoreError, ComputeProvider, Ids, Machine, NewMachine, ProviderError, Sealer,
+    Clock, CloudStore, CloudStoreError, ComputeProvider, Ids, LimitSet, Machine, NewMachine, ProviderError,
+    Sealer,
 };
 
 use crate::install::UnsafeSetting;
@@ -14,9 +16,6 @@ use crate::server_install::Release;
 
 /// Every server Weft makes carries this tag, and it lists and removes only those.
 pub const CLOUD_TAG: &str = "weft";
-
-/// The most servers an account may be allowed, whatever is asked.
-const LARGEST_LIMIT: u32 = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CloudError {
@@ -27,10 +26,12 @@ pub enum CloudError {
     #[error("max servers must be a number from 1 to {LARGEST_LIMIT}, not `{0}`")]
     InvalidLimit(String),
     #[error(
-        "{kind} is at its limit of {limit} for the servers Weft runs there: raise it with `weft clouds connect {kind} \
-         --max-servers <more>`"
+        "{kind} is at its limit of {limit} for the servers Weft runs there: raise it with `weft clouds limit {kind} \
+         {}`", raised(*.limit)
     )]
     AtLimit { kind: &'static str, limit: u32 },
+    #[error("{kind} runs {running} of Weft's servers: set at least {running}, or remove servers first")]
+    BelowServers { kind: &'static str, running: u32 },
     #[error("{0} still runs servers Weft made: destroy them first with `weft servers destroy <id>`")]
     HasServers(&'static str),
     #[error("no server {0} that Weft created in a cloud")]
@@ -96,9 +97,9 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         {
             return Err(CloudError::InvalidRegion(region));
         }
-        let limit = max_servers.trim().parse::<u32>().ok().filter(|n| (1..=LARGEST_LIMIT).contains(n));
-        let max_servers = limit.ok_or_else(|| CloudError::InvalidLimit(max_servers.trim().to_owned()))?;
+        let max_servers = limit(max_servers)?;
         provider.list(token.trim(), CLOUD_TAG).await?;
+        let price = priced(provider, token.trim(), &region, kind).await;
         // Connecting again (a new token, a new limit) keeps how the account is scaled.
         let scaling =
             self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind).map(|a| a.scaling);
@@ -110,9 +111,30 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             scaling: scaling.unwrap_or_default(),
             sealed_token: self.sealer.seal(token.trim(), &token_context(self.team, kind)),
             created_at: self.clock.now(),
+            price,
         };
-        self.store.connect(account.clone()).await?;
+        set(kind, self.store.connect(account.clone()).await?)?;
         Ok(account)
+    }
+
+    /// Sets `kind`'s limit without its token (decision 0073), never below the servers Weft keeps there, and reads
+    /// what a server costs again: the account as it now stands.
+    pub async fn set_limit(
+        &self,
+        provider: &impl ComputeProvider,
+        kind: CloudKind,
+        max_servers: &str,
+    ) -> Result<CloudAccount, CloudError> {
+        let max_servers = limit(max_servers)?;
+        let account = self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind);
+        let account = account.ok_or(CloudError::NotConnected(kind.as_str()))?;
+        // A token that does not open reads no price: the limit is set all the same, its cost unknown.
+        let price = match self.token(&account) {
+            Ok(token) => priced(provider, &token, &account.region, kind).await,
+            Err(_) => None,
+        };
+        set(kind, self.store.set_limit(self.team, kind, max_servers, price.clone()).await?)?;
+        Ok(CloudAccount { max_servers, price, ..account })
     }
 
     /// The connected accounts, each with the servers Weft made in it.
@@ -161,11 +183,16 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
     async fn account(&self, kind: CloudKind) -> Result<(CloudAccount, String), CloudError> {
         let account = self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind);
         let account = account.ok_or(CloudError::NotConnected(kind.as_str()))?;
-        let sealed = &account.sealed_token;
+        let token = self.token(&account)?;
+        Ok((account, token))
+    }
+
+    fn token(&self, account: &CloudAccount) -> Result<String, CloudError> {
+        let (sealed, kind) = (&account.sealed_token, account.kind);
         let token = self.sealer.open(sealed, &token_context(self.team, kind)).or_else(|error| {
             first_teams_old_context(self.team, kind).map_or(Err(error), |old| self.sealer.open(sealed, &old))
         });
-        Ok((account, token.map_err(|_| CloudError::TokenDoesNotOpen)?))
+        token.map_err(|_| CloudError::TokenDoesNotOpen)
     }
 
     /// Creates a server in `kind`'s account that installs Weft on its first boot, within the account's limit.
@@ -187,8 +214,9 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             user_data: &script,
             tag: CLOUD_TAG,
         };
-        // Reserved before the provider is asked, with a compare-and-set against the limit, so a person and the
-        // autoscaler (or two control planes) creating at once never pass it together (`Autoscaler.tla`).
+        // Reserved before the provider is asked, with a compare-and-set against the limit the store holds, so a
+        // person and the autoscaler (or two control planes) creating at once never pass it together
+        // (`Autoscaler.tla`), nor pass a limit lowered as they reserve (`CloudLimit.tla`).
         let reserved = CloudServer {
             id,
             team: self.team.clone(),
@@ -197,7 +225,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             region: account.region.clone(),
             created_at: self.clock.now(),
         };
-        if !self.store.reserve(reserved.clone(), account.max_servers).await? {
+        if !self.store.reserve(reserved.clone()).await? {
             return Err(CloudError::AtLimit { kind: kind.as_str(), limit: account.max_servers });
         }
         let machine = match provider.create(&token, &new).await {
@@ -286,6 +314,32 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         }
         self.store.forget(self.team, &server.id).await?;
         Ok(())
+    }
+}
+
+/// A limit as asked: a whole number of servers from 1 to the largest.
+fn limit(asked: &str) -> Result<u32, CloudError> {
+    let limit = asked.trim().parse::<u32>().ok().filter(|n| (1..=LARGEST_LIMIT).contains(n));
+    limit.ok_or_else(|| CloudError::InvalidLimit(asked.trim().to_owned()))
+}
+
+/// What one server Weft makes in `kind` costs a month in `region`, or `None` when the provider does not say: the
+/// account is kept all the same, its cost unknown until its limit next changes (decision 0073).
+async fn priced(
+    provider: &impl ComputeProvider,
+    token: &str,
+    region: &str,
+    kind: CloudKind,
+) -> Option<MonthlyPrice> {
+    provider.monthly_price(token, region, kind.size()).await.ok()
+}
+
+/// What the store said of a limit, as the error a person reads.
+fn set(kind: CloudKind, outcome: LimitSet) -> Result<(), CloudError> {
+    match outcome {
+        LimitSet::Set => Ok(()),
+        LimitSet::NoAccount => Err(CloudError::NotConnected(kind.as_str())),
+        LimitSet::BelowServers(running) => Err(CloudError::BelowServers { kind: kind.as_str(), running }),
     }
 }
 

@@ -35,6 +35,7 @@ export interface Inputs {
   "clouds.list": Record<string, never>;
   "clouds.disconnect": { provider: string };
   "clouds.scaling": { provider: string; mode: string };
+  "clouds.limit": { provider: string; max_servers: string };
   "activity.list": Record<string, never>;
   "servers.label": { id: string; labels: string };
   "servers.create": { provider: string };
@@ -111,6 +112,7 @@ export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, .
   "clouds.list": ["GET", "/v1/clouds"],
   "clouds.disconnect": ["DELETE", "/v1/clouds/{provider}", "provider"],
   "clouds.scaling": ["PUT", "/v1/clouds/{provider}/scaling", "provider", "mode"],
+  "clouds.limit": ["PUT", "/v1/clouds/{provider}/limit", "provider", "max_servers"],
   "activity.list": ["GET", "/v1/activity"],
   "servers.label": ["PUT", "/v1/servers/{id}/labels", "id", "labels"],
   "servers.create": ["POST", "/v1/clouds/{provider}/servers", "provider"],
@@ -184,6 +186,7 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "clouds.list": { id: "clouds.list", method: "GET", path: "/v1/clouds", summary: "List the connected cloud accounts and the servers Weft made in each", inputs: [] },
   "clouds.disconnect": { id: "clouds.disconnect", method: "DELETE", path: "/v1/clouds/{provider}", summary: "Forget a cloud account's token, once Weft runs no servers in it", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }] },
   "clouds.scaling": { id: "clouds.scaling", method: "PUT", path: "/v1/clouds/{provider}/scaling", summary: "Set how the autoscaler treats a cloud account: on, dry-run (only says what it would do) or off", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }, { name: "mode", summary: "on, dry-run or off", required: true, flag: false }] },
+  "clouds.limit": { id: "clouds.limit", method: "PUT", path: "/v1/clouds/{provider}/limit", summary: "Set the most servers Weft may run in a connected cloud account, never below those it runs there, and say what that costs a month at most", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }, { name: "max_servers", summary: "The most servers Weft may run in the account", required: true, flag: false }] },
   "activity.list": { id: "activity.list", method: "GET", path: "/v1/activity", summary: "Who changed what, newest first: every change people made, and every autoscaling action and why", inputs: [] },
   "servers.label": { id: "servers.label", method: "PUT", path: "/v1/servers/{id}/labels", summary: "Set what a server takes: prod, preview and build apps, or some of them", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }, { name: "labels", summary: "prod, preview or build, comma separated", required: true, flag: false }] },
   "servers.create": { id: "servers.create", method: "POST", path: "/v1/clouds/{provider}/servers", summary: "Create a server in a connected cloud account; it installs Weft on its first boot", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }] },

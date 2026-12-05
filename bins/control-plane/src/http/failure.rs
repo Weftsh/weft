@@ -106,7 +106,9 @@ impl From<CloudError> for Failure {
             CloudError::NotConnected(_)
             | CloudError::NoSuchServer(_)
             | CloudError::Provider(ProviderError::NotFound(_)) => ErrorCode::NotFound,
-            CloudError::AtLimit { .. } | CloudError::HasServers(_) => ErrorCode::Conflict,
+            CloudError::AtLimit { .. } | CloudError::BelowServers { .. } | CloudError::HasServers(_) => {
+                ErrorCode::Conflict
+            }
             CloudError::Provider(ProviderError::Unavailable(_))
             | CloudError::Unsafe(_)
             | CloudError::TokenDoesNotOpen

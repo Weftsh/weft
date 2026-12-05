@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// A cloud stand-in for the dashboard's browser tests and the flows in docs/e2e.md: the three calls Weft makes to
-// Hetzner Cloud's API (create a server, list Weft's servers by label, delete one), each account's servers kept in
-// memory under its token. A token that starts with `bad` is refused, as Hetzner refuses one it does not know, and
+// A cloud stand-in for the dashboard's browser tests and the flows in docs/e2e.md: the four calls Weft makes to
+// Hetzner Cloud's API (create a server, list Weft's servers by label, delete one, and the price list, which has
+// cx22 at €4.51 a month with tax in every location), each account's servers kept in memory under its token. A token that starts with `bad` is refused, as Hetzner refuses one it does not know, and
 // a location Hetzner does not have is refused in its words. The servers it "makes" never boot, so they never call
 // in: they stay provisioning. Never for production: point a control plane at it with
 //   WEFT_HETZNER_API_URL=http://127.0.0.1:4702
@@ -45,6 +45,13 @@ const server = http.createServer(async (req, res) => {
   if (!accounts.has(token)) accounts.set(token, new Map());
   const servers = accounts.get(token);
 
+  if (req.method === "GET" && url.pathname === "/v1/pricing") {
+    const prices = [...LOCATIONS].map((location) => ({
+      location,
+      price_monthly: { net: "3.7900000000", gross: "4.5101000000000000" },
+    }));
+    return send(res, 200, { pricing: { currency: "EUR", server_types: [{ name: "cx22", prices }] } });
+  }
   if (req.method === "GET" && url.pathname === "/v1/servers") {
     const label = url.searchParams.get("label_selector") ?? "";
     const listed = [...servers.values()].filter((s) => !label || label in s.labels);

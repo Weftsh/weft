@@ -4,9 +4,10 @@
 use std::io::BufRead;
 
 use weft_contracts::{
-    ActivityView, ApiError, CloudServerCreated, CloudView, ConnectCloud, ErrorCode, SetScaling,
+    ActivityView, ApiError, CloudServerCreated, CloudView, ConnectCloud, ErrorCode, SetLimit, SetScaling,
     token_variable,
 };
+use weft_domain::MonthlyPrice;
 
 use crate::Done;
 use crate::args::CloudsCommand;
@@ -38,12 +39,51 @@ pub(crate) fn execute(
         }
         CloudsCommand::Scaling { provider, mode } => client
             .put(&format!("/v1/clouds/{}/scaling", segment(&provider)), &SetScaling { mode })
-            .map(Done::CloudScaling),
+            .map(|view| Done::CloudChanged(view, Changed::Scaling)),
+        CloudsCommand::Limit { provider, max_servers } => client
+            .put(&format!("/v1/clouds/{}/limit", segment(&provider)), &SetLimit { max_servers })
+            .map(|view| Done::CloudChanged(view, Changed::Limit)),
     }
 }
 
+/// What a change to an account changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Changed {
+    Scaling,
+    Limit,
+}
+
+pub(crate) fn changed(view: &CloudView, changed: Changed) -> String {
+    match changed {
+        Changed::Scaling => scaling(view),
+        Changed::Limit => format!("{} may now run {}.", view.provider, up_to(view, "")),
+    }
+}
+
+/// `up to 5 servers, about €22.55 a month at most: €4.51 each`, or that the provider did not say (decision 0073).
+/// `there` follows the servers: ` there`, or nothing.
+fn up_to(view: &CloudView, there: &str) -> String {
+    let servers = if view.max_servers == 1 {
+        format!("1 server{there}")
+    } else {
+        format!("up to {} servers{there}", view.max_servers)
+    };
+    match price(view) {
+        Some(each) => format!(
+            "{servers}, about {} a month at most: {} each",
+            each.times(view.max_servers).words(),
+            each.words()
+        ),
+        None => format!("{servers}; {} did not say what one costs a month", view.provider),
+    }
+}
+
+fn price(view: &CloudView) -> Option<MonthlyPrice> {
+    Some(MonthlyPrice { cents: view.price_cents?, currency: view.currency.clone()? })
+}
+
 /// How the autoscaler now treats an account.
-pub(crate) fn scaling(view: &CloudView) -> String {
+fn scaling(view: &CloudView) -> String {
     match view.scaling.as_str() {
         "on" => format!(
             "Autoscaling is on in {}: Weft adds and removes servers there as load changes.",
@@ -136,8 +176,11 @@ fn with_repoint(said: String, id: &str, repoint: &[weft_contracts::DomainView]) 
 
 pub(crate) fn connected(view: &CloudView) -> String {
     format!(
-        "Connected {} in {}: Weft may run up to {} servers there. Create one with `weft servers create {}`.",
-        view.provider, view.region, view.max_servers, view.provider
+        "Connected {} in {}: Weft may run {}. Create one with `weft servers create {}`.",
+        view.provider,
+        view.region,
+        up_to(view, " there"),
+        view.provider
     )
 }
 
@@ -147,14 +190,36 @@ pub(crate) fn listed(views: &[CloudView]) -> String {
                 <region> --max-servers <n>`."
             .to_owned();
     }
-    let mut lines =
-        vec![format!("{:<14} {:<8} {:<6} {:<10} SERVERS", "PROVIDER", "REGION", "MAX", "SCALING")];
+    let mut lines = vec![format!(
+        "{:<14} {:<8} {:<6} {:<14} {:<10} SERVERS",
+        "PROVIDER", "REGION", "MAX", "MOST A MONTH", "SCALING"
+    )];
     for view in views {
         let servers = if view.servers.is_empty() { "-".to_owned() } else { view.servers.join(", ") };
+        let most = view.most_a_month.as_deref().unwrap_or("unknown");
         lines.push(format!(
-            "{:<14} {:<8} {:<6} {:<10} {servers}",
+            "{:<14} {:<8} {:<6} {most:<14} {:<10} {servers}",
             view.provider, view.region, view.max_servers, view.scaling
         ));
+    }
+    // Near or at its limit, an account says what happens next and how to raise it (decision 0073).
+    for view in views {
+        let raise = view.raise_to.map_or_else(String::new, |to| {
+            format!(": raise it with `weft clouds limit {} {to}`", view.provider)
+        });
+        match view.headroom.as_str() {
+            "near" => lines.push(format!(
+                "{} is near its limit, {} of {}: one more server and Weft adds no more{raise}",
+                view.provider,
+                view.servers.len(),
+                view.max_servers
+            )),
+            "at-limit" => lines.push(format!(
+                "{} is at its limit of {}: Weft adds no servers, and apps keep serving on what exists{raise}",
+                view.provider, view.max_servers
+            )),
+            _ => {}
+        }
     }
     lines.join("\n")
 }

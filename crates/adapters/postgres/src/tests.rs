@@ -203,19 +203,12 @@ fn hands_each_job_to_one_of_many_servers_claiming_at_once() {
 fn keeps_no_more_servers_than_the_limit_when_many_reserve_at_once() {
     run(async {
         let (stores, ()) = fresh().await;
+        weft_ports::CloudStore::connect(&stores, hetzner_allowing(3)).await.unwrap();
         let reservations = (0..10).map(|n| {
             let stores = stores.clone();
-            tokio::spawn(async move {
-                let server = weft_domain::CloudServer {
-                    id: ServerId::parse(&format!("srv_{n}")).unwrap(),
-                    team: TeamId::first(),
-                    kind: weft_domain::CloudKind::Hetzner,
-                    machine: String::new(),
-                    region: "fsn1".to_owned(),
-                    created_at: Timestamp::from_millis(0),
-                };
-                weft_ports::CloudStore::reserve(&stores, server, 3).await.unwrap()
-            })
+            tokio::spawn(
+                async move { weft_ports::CloudStore::reserve(&stores, hetzner_server(n)).await.unwrap() },
+            )
         });
         let reservations: Vec<_> = reservations.collect();
         let mut kept = 0;
@@ -227,6 +220,60 @@ fn keeps_no_more_servers_than_the_limit_when_many_reserve_at_once() {
             weft_ports::CloudStore::servers(&stores, &weft_domain::TeamId::first()).await.unwrap().len(),
             3
         );
+    });
+}
+
+fn hetzner_allowing(max: u32) -> weft_domain::CloudAccount {
+    weft_domain::CloudAccount {
+        team: TeamId::first(),
+        kind: weft_domain::CloudKind::Hetzner,
+        region: "fsn1".to_owned(),
+        max_servers: max,
+        scaling: weft_domain::ScalingMode::On,
+        sealed_token: vec![1],
+        created_at: Timestamp::from_millis(0),
+        price: None,
+    }
+}
+
+fn hetzner_server(n: usize) -> weft_domain::CloudServer {
+    weft_domain::CloudServer {
+        id: ServerId::parse(&format!("srv_{n}")).unwrap(),
+        team: TeamId::first(),
+        kind: weft_domain::CloudKind::Hetzner,
+        machine: String::new(),
+        region: "fsn1".to_owned(),
+        created_at: Timestamp::from_millis(0),
+    }
+}
+
+/// Real concurrency against a limit being lowered: reservations racing a person setting the limit to three never
+/// leave more servers kept than the limit that stands (`specs/tla/CloudLimit.tla`).
+#[test]
+fn a_limit_lowered_while_servers_are_reserved_is_never_passed() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        weft_ports::CloudStore::connect(&stores, hetzner_allowing(10)).await.unwrap();
+        let reservations: Vec<_> = (0..10)
+            .map(|n| {
+                let stores = stores.clone();
+                tokio::spawn(async move { weft_ports::CloudStore::reserve(&stores, hetzner_server(n)).await })
+            })
+            .collect();
+        let lowering = {
+            let stores = stores.clone();
+            tokio::spawn(async move {
+                let hetzner = weft_domain::CloudKind::Hetzner;
+                weft_ports::CloudStore::set_limit(&stores, &TeamId::first(), hetzner, 3, None).await
+            })
+        };
+        for reservation in reservations {
+            reservation.await.unwrap().unwrap();
+        }
+        lowering.await.unwrap().unwrap();
+        let kept = weft_ports::CloudStore::servers(&stores, &TeamId::first()).await.unwrap().len();
+        let limit = weft_ports::CloudStore::accounts(&stores, &TeamId::first()).await.unwrap()[0].max_servers;
+        assert!(kept <= limit as usize, "{kept} servers kept under a limit of {limit}");
     });
 }
 

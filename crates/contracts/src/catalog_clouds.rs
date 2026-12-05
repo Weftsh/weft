@@ -70,6 +70,26 @@ pub(crate) const SCALING: Operation = Operation {
     inputs: &[PROVIDER, Input { name: "mode", summary: "on, dry-run or off", required: true, flag: false }],
 };
 
+pub(crate) const LIMIT: Operation = Operation {
+    id: "clouds.limit",
+    guard: Guard::Team,
+    method: Method::Put,
+    path: "/v1/clouds/{provider}/limit",
+    cli: &["clouds", "limit"],
+    mcp_tool: "set_cloud_limit",
+    summary: "Set the most servers Weft may run in a connected cloud account, never below those it runs there, and \
+              say what that costs a month at most",
+    inputs: &[
+        PROVIDER,
+        Input {
+            name: "max_servers",
+            summary: "The most servers Weft may run in the account",
+            required: true,
+            flag: false,
+        },
+    ],
+};
+
 pub(crate) const ACTIVITY: Operation = Operation {
     id: "activity.list",
     guard: Guard::Team,

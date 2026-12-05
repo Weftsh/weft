@@ -48,6 +48,7 @@ pub mod negotiation;
 pub mod never_served;
 pub mod placement;
 pub mod preset;
+pub mod price;
 pub mod processes;
 pub mod project;
 pub mod remote_images;
@@ -106,7 +107,9 @@ pub use build_output::{
     BuildOutput, FileOverride, OutputOutcome, OutputResolution, OutputRoute, OutputRoutes, OutputStep,
     RouteEntry, Walk,
 };
-pub use cloud::{CloudAccount, CloudKind, CloudKindError, CloudServer, ScalingMode};
+pub use cloud::{
+    CloudAccount, CloudKind, CloudKindError, CloudServer, Headroom, LARGEST_LIMIT, ScalingMode, raised,
+};
 pub use connect::{
     Arch, ConnectionKey, RootAccess, ServerCheck, ServerConnection, ServerFacts, SshTarget, TargetError,
     check_server,
@@ -149,6 +152,7 @@ pub use placement::{
     ServerLabel, capacities, place,
 };
 pub use preset::Preset;
+pub use price::MonthlyPrice;
 pub use processes::{ProcessError, is_process_name};
 pub use project::{
     DEFAULT_PRODUCTION_BRANCH, Project, RepoError, RepoRef, RootDirectory, RootDirectoryError,

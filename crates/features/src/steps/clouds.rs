@@ -57,6 +57,11 @@ async fn destroy_it(world: &mut Weft) {
     world.last = Some(outcome);
 }
 
+#[given("the cloud does not say what its servers cost")]
+fn the_cloud_names_no_price(world: &mut Weft) {
+    world.cloud.as_ref().expect("no cloud in this scenario").set_price(None);
+}
+
 #[given("the cloud will make the next server but lose its answer")]
 fn the_cloud_loses_the_next_answer(world: &mut Weft) {
     world.cloud.as_ref().expect("no cloud in this scenario").lose_next_answer();

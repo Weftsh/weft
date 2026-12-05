@@ -55,7 +55,7 @@ pub use bypass::{BypassStore, BypassStoreError};
 pub use certificates::{CertError, CertificateAuthority, Http01, IssuedCertificate};
 pub use changes::{ChangeFeed, ChangeFeedError, Heard};
 pub use clock::Clock;
-pub use clouds::{CloudStore, CloudStoreError};
+pub use clouds::{CloudStore, CloudStoreError, LimitSet};
 pub use commands::{CommandError, CommandOutcome, CommandRunner, CommandSpec};
 pub use compute::{ComputeProvider, Machine, NewMachine, ProviderError};
 pub use config::{ConfigError, ConfigSource, FrameworkDetector, RepoFiles};

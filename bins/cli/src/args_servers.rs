@@ -117,6 +117,14 @@ pub enum CloudsCommand {
         /// on, dry-run or off
         mode: String,
     },
+    /// Set the most servers Weft may run in an account, never below those it runs there, and say what that costs
+    /// a month at most
+    Limit {
+        /// digitalocean, hetzner or vultr
+        provider: String,
+        /// The most servers Weft may run in the account
+        max_servers: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

@@ -84,7 +84,8 @@ pub(crate) enum Done {
     ServerUndrained(weft_contracts::ServerUndrained),
     /// A server's SSH key rotated or revoked.
     SshKey(crate::servers::KeyDone),
-    CloudScaling(weft_contracts::CloudView),
+    /// An account after `clouds scaling` or `clouds limit`, and which it was.
+    CloudChanged(weft_contracts::CloudView, crate::clouds::Changed),
     Activity(Vec<weft_contracts::ActivityView>),
     GitHubRepos(weft_contracts::GitHubRepositories),
     /// The team's bucket after `storage connect`, `show` or `disconnect`, and which it was.

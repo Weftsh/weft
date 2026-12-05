@@ -23,6 +23,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "clouds.connect": () => "connected a cloud account",
   "clouds.disconnect": (p) => `disconnected ${p.provider}`,
   "clouds.scaling": (p) => `changed autoscaling in ${p.provider}`,
+  "clouds.limit": (p) => `changed the server limit in ${p.provider}`,
   "storage.connect": () => "connected the team's bucket",
   "storage.disconnect": () => "disconnected the team's bucket",
   "servers.label": (p) => `changed what ${p.id} takes`,

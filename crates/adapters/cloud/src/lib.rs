@@ -9,6 +9,7 @@ mod vultr;
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
+use weft_domain::MonthlyPrice;
 use weft_ports::ProviderError;
 
 pub use digitalocean::DigitalOcean;
@@ -94,6 +95,17 @@ impl Api {
 fn read<T: DeserializeOwned>(value: serde_json::Value, name: &str) -> Result<T, ProviderError> {
     serde_json::from_value(value)
         .map_err(|e| ProviderError::Unavailable(format!("{name} answered something else: {e}")))
+}
+
+/// A monthly price a provider wrote as a JSON number (`24.0`) or a decimal string (`"4.5101000000"`).
+fn price(amount: &serde_json::Value, currency: &str, name: &str) -> Result<MonthlyPrice, ProviderError> {
+    let text = match amount {
+        serde_json::Value::Number(n) => n.to_string(),
+        serde_json::Value::String(s) => s.clone(),
+        _ => String::new(),
+    };
+    MonthlyPrice::from_decimal(&text, currency)
+        .ok_or_else(|| ProviderError::Unavailable(format!("{name} gave a price Weft cannot read: {amount}")))
 }
 
 /// Runs a blocking call off the async executor.

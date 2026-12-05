@@ -1,7 +1,9 @@
 Feature: Servers in your own cloud account
   Connect a DigitalOcean, Hetzner or Vultr account once, with a token, and Weft creates servers in it that
   install themselves on their first boot, with no SSH. Weft runs at most the servers the account allows, keeps
-  the token sealed, and removes only the servers it made (decision 0021).
+  the token sealed, and removes only the servers it made (decision 0021). The limit says what it costs a month at
+  most, at the provider's own price; one server short of it, the account says so, and the limit is raised with one
+  command, never below the servers Weft runs there (decision 0073).
 
   Background:
     Given the control plane is running
@@ -36,3 +38,33 @@ Feature: Servers in your own cloud account
     And I run `weft clouds disconnect hetzner`
     Then the command succeeds
     And the cloud holds no servers of Weft's
+
+  Scenario: Connecting an account says the most it can cost a month
+    When I run `weft clouds connect hetzner --region fra1 --max-servers 5` with the hetzner token "provider-token"
+    Then the command succeeds
+    And it prints "Weft may run up to 5 servers there, about €22.55 a month at most: €4.51 each"
+
+  Scenario: An account one server short of its limit says so, and is raised with one command
+    Given I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    When I run `weft clouds list`
+    Then it prints "hetzner is near its limit, 1 of 2: one more server and Weft adds no more: raise it with `weft clouds limit hetzner 4`"
+    When I run `weft clouds limit hetzner 4`
+    Then the command succeeds
+    And it prints "hetzner may now run up to 4 servers, about €18.04 a month at most: €4.51 each"
+    When I run `weft activity`
+    Then it prints "clouds.limit /v1/clouds/hetzner/limit"
+
+  Scenario: A limit is never set below the servers Weft runs in the account
+    Given I ran `weft clouds connect hetzner --region fra1 --max-servers 3` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    And I ran `weft servers create hetzner`
+    When I run `weft clouds limit hetzner 1`
+    Then the command fails with exit code 6
+    And it says "hetzner runs 2 of Weft's servers: set at least 2, or remove servers first"
+
+  Scenario: A cloud that does not say what a server costs leaves the cost unknown, and the account connected
+    Given the cloud does not say what its servers cost
+    When I run `weft clouds connect hetzner --region fra1 --max-servers 3` with the hetzner token "provider-token"
+    Then the command succeeds
+    And it prints "hetzner did not say what one costs a month"

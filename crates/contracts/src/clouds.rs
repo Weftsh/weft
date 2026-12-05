@@ -29,10 +29,37 @@ pub struct CloudView {
     /// How the autoscaler treats the account: `on`, `dry-run` or `off` (decision 0025).
     #[serde(default = "scaling_on")]
     pub scaling: String,
+    /// What one server Weft makes there costs a month, in the smallest unit of `currency` (cents), as the
+    /// provider said when the account was connected or its limit last changed; absent when it did not say
+    /// (decision 0073).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_cents: Option<u64>,
+    /// `price_cents`' currency, ISO 4217: `USD`, `EUR`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    /// What the account costs a month at most, every server its limit allows, in words: `€22.55`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub most_a_month: Option<String>,
+    /// How close it is to its limit: `room`, `near` (one server short of it) or `at-limit`.
+    #[serde(default = "room")]
+    pub headroom: String,
+    /// What one click raises the limit to: two more; absent at the largest limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raise_to: Option<u32>,
 }
 
 fn scaling_on() -> String {
     "on".to_owned()
+}
+
+fn room() -> String {
+    "room".to_owned()
+}
+
+/// `clouds.limit`'s input: the most servers Weft may run in the account, as asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetLimit {
+    pub max_servers: String,
 }
 
 /// `clouds.scaling`'s input.

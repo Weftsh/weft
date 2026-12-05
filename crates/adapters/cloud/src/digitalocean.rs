@@ -3,9 +3,10 @@
 
 use serde::Deserialize;
 use serde_json::json;
+use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
-use crate::{Api, blocking, read};
+use crate::{Api, blocking, price, read};
 
 /// The image every droplet starts from.
 const IMAGE: &str = "ubuntu-24-04-x64";
@@ -57,6 +58,15 @@ impl From<Droplet> for Machine {
     }
 }
 
+/// A droplet size: where it is offered, and what it costs a month in US dollars.
+#[derive(Deserialize)]
+struct Size {
+    slug: String,
+    price_monthly: serde_json::Value,
+    #[serde(default)]
+    regions: Vec<String>,
+}
+
 fn message(body: &serde_json::Value) -> Option<String> {
     body.get("message").and_then(serde_json::Value::as_str).map(str::to_owned)
 }
@@ -98,5 +108,23 @@ impl ComputeProvider for DigitalOcean {
         let (api, token, path, id) =
             (self.api.clone(), token.to_owned(), format!("/v2/droplets/{id}"), id.to_owned());
         blocking(move || api.ok(api.call("DELETE", &token, &path, None)?, &id, message).map(|_| ())).await
+    }
+
+    async fn monthly_price(
+        &self,
+        token: &str,
+        region: &str,
+        size: &str,
+    ) -> Result<MonthlyPrice, ProviderError> {
+        let (api, token, region, size) =
+            (self.api.clone(), token.to_owned(), region.to_owned(), size.to_owned());
+        blocking(move || {
+            let body = api.ok(api.call("GET", &token, "/v2/sizes?per_page=200", None)?, "sizes", message)?;
+            let sizes: Vec<Size> = read(body.get("sizes").cloned().unwrap_or_default(), api.name)?;
+            let offered = sizes.into_iter().find(|s| s.slug == size && s.regions.contains(&region));
+            let offered = offered.ok_or_else(|| ProviderError::NotFound(format!("{size} in {region}")))?;
+            price(&offered.price_monthly, "USD", api.name)
+        })
+        .await
     }
 }

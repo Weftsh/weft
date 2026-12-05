@@ -3,21 +3,33 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
-use weft_domain::{CloudAccount, CloudKind, CloudServer, ScalingMode, ServerId, TeamId};
-use weft_ports::{CloudStore, CloudStoreError};
+use weft_domain::{CloudAccount, CloudKind, CloudServer, MonthlyPrice, ScalingMode, ServerId, TeamId};
+use weft_ports::{CloudStore, CloudStoreError, LimitSet};
 
 use crate::lock;
 
+/// Every change that weighs servers against a limit takes `accounts` and then `servers`, so it is one step, as the
+/// Postgres store's advisory lock makes it.
 #[derive(Debug, Default)]
 pub struct MemoryClouds {
     accounts: Mutex<BTreeMap<(TeamId, CloudKind), CloudAccount>>,
     servers: Mutex<BTreeMap<ServerId, CloudServer>>,
 }
 
+fn kept(servers: &BTreeMap<ServerId, CloudServer>, team: &TeamId, kind: CloudKind) -> u32 {
+    let count = servers.values().filter(|s| &s.team == team && s.kind == kind).count();
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
 impl CloudStore for MemoryClouds {
-    async fn connect(&self, account: CloudAccount) -> Result<(), CloudStoreError> {
-        lock(&self.accounts).insert((account.team.clone(), account.kind), account);
-        Ok(())
+    async fn connect(&self, account: CloudAccount) -> Result<LimitSet, CloudStoreError> {
+        let mut accounts = lock(&self.accounts);
+        let running = kept(&lock(&self.servers), &account.team, account.kind);
+        if running > account.max_servers {
+            return Ok(LimitSet::BelowServers(running));
+        }
+        accounts.insert((account.team.clone(), account.kind), account);
+        Ok(LimitSet::Set)
     }
 
     async fn accounts(&self, team: &TeamId) -> Result<Vec<CloudAccount>, CloudStoreError> {
@@ -33,14 +45,33 @@ impl CloudStore for MemoryClouds {
         Ok(lock(&self.accounts).remove(&(team.clone(), kind)).is_some())
     }
 
-    async fn reserve(&self, server: CloudServer, max: u32) -> Result<bool, CloudStoreError> {
+    async fn reserve(&self, server: CloudServer) -> Result<bool, CloudStoreError> {
+        let accounts = lock(&self.accounts);
+        let Some(account) = accounts.get(&(server.team.clone(), server.kind)) else { return Ok(false) };
         let mut servers = lock(&self.servers);
-        let kept = servers.values().filter(|s| s.team == server.team && s.kind == server.kind).count();
-        if u32::try_from(kept).unwrap_or(u32::MAX) >= max {
+        if kept(&servers, &server.team, server.kind) >= account.max_servers {
             return Ok(false);
         }
         servers.insert(server.id.clone(), server);
         Ok(true)
+    }
+
+    async fn set_limit(
+        &self,
+        team: &TeamId,
+        kind: CloudKind,
+        max: u32,
+        price: Option<MonthlyPrice>,
+    ) -> Result<LimitSet, CloudStoreError> {
+        let mut accounts = lock(&self.accounts);
+        let Some(account) = accounts.get_mut(&(team.clone(), kind)) else { return Ok(LimitSet::NoAccount) };
+        let running = kept(&lock(&self.servers), team, kind);
+        if running > max {
+            return Ok(LimitSet::BelowServers(running));
+        }
+        account.max_servers = max;
+        account.price = price;
+        Ok(LimitSet::Set)
     }
 
     async fn created(&self, server: CloudServer) -> Result<(), CloudStoreError> {

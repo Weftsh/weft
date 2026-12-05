@@ -1,6 +1,7 @@
 //! Cloud accounts a team connects so Weft can create servers in them (PRD, "Autoscaling"; decision 0021).
 
 use crate::ids::{ServerId, TeamId};
+use crate::price::MonthlyPrice;
 use crate::time::Timestamp;
 
 /// The providers Weft creates servers with.
@@ -67,6 +68,100 @@ pub struct CloudAccount {
     pub scaling: ScalingMode,
     pub sealed_token: Vec<u8>,
     pub created_at: Timestamp,
+    /// What one server Weft makes there costs a month, as the provider said when the account was connected or its
+    /// limit last changed; `None` when it did not say (decision 0073).
+    pub price: Option<MonthlyPrice>,
+}
+
+/// The most servers an account may be allowed, whatever is asked.
+pub const LARGEST_LIMIT: u32 = 100;
+
+impl CloudAccount {
+    /// What the account costs a month at most: every server its limit allows, at the provider's price.
+    pub fn most_a_month(&self) -> Option<MonthlyPrice> {
+        self.price.as_ref().map(|price| price.times(self.max_servers))
+    }
+
+    /// What one click raises its limit to (decision 0073): two more, within the largest; `None` at the largest.
+    pub fn raised(&self) -> Option<u32> {
+        (self.max_servers < LARGEST_LIMIT).then(|| raised(self.max_servers))
+    }
+
+    /// What the autoscaler writes when it adds `server`, the account then keeping `kept` servers: near or at its
+    /// limit, it says so with the command that raises it, once, in that one entry (decision 0073).
+    pub fn added(&self, server: &str, kept: u32) -> String {
+        let (kind, max) = (self.kind.as_str(), self.max_servers);
+        match Headroom::of(kept, max) {
+            Headroom::Room => format!("added {server} in {kind}"),
+            Headroom::Near => format!(
+                "added {server} in {kind}, near its limit: {kept} of {max} servers, so one more and Weft adds no \
+                 more; {}",
+                self.raise()
+            ),
+            Headroom::AtLimit => {
+                format!(
+                    "added {server} in {kind}, which brings it to its limit of {}: {}",
+                    servers(max),
+                    self.raise()
+                )
+            }
+        }
+    }
+
+    /// What the autoscaler writes when it holds at the limit, with the command that raises it.
+    pub fn held(&self) -> String {
+        format!(
+            "held at the limit of {} in {}: {}",
+            servers(self.max_servers),
+            self.kind.as_str(),
+            self.raise()
+        )
+    }
+
+    fn raise(&self) -> String {
+        format!("raise it with `weft clouds limit {} {}`", self.kind.as_str(), raised(self.max_servers))
+    }
+}
+
+/// `1 server`, `5 servers`.
+fn servers(count: u32) -> String {
+    if count == 1 { "1 server".to_owned() } else { format!("{count} servers") }
+}
+
+/// Two more than `max`, within the largest limit: the raise the activity log and the Servers page offer.
+pub fn raised(max: u32) -> u32 {
+    max.saturating_add(2).min(LARGEST_LIMIT)
+}
+
+/// How close an account is to its limit (decision 0073).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Headroom {
+    /// Two or more servers short of it, or none running.
+    Room,
+    /// One server short of it, with at least one running: the next server Weft makes is its last.
+    Near,
+    /// Every server it allows: Weft makes no more.
+    AtLimit,
+}
+
+impl Headroom {
+    pub const fn of(running: u32, max: u32) -> Self {
+        if running >= max {
+            Self::AtLimit
+        } else if running > 0 && running + 1 == max {
+            Self::Near
+        } else {
+            Self::Room
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Room => "room",
+            Self::Near => "near",
+            Self::AtLimit => "at-limit",
+        }
+    }
 }
 
 /// What the autoscaler does in an account (decision 0025).
@@ -123,6 +218,55 @@ mod tests {
         assert!(CloudKind::parse("aws").is_err());
         for kind in CloudKind::ALL {
             assert_eq!(CloudKind::parse(kind.as_str()), Ok(kind));
+        }
+    }
+
+    #[test]
+    fn says_near_and_at_the_limit_with_the_command_that_raises_it() {
+        let account = |max_servers| CloudAccount {
+            team: TeamId::first(),
+            kind: CloudKind::Hetzner,
+            region: "fsn1".to_owned(),
+            max_servers,
+            scaling: ScalingMode::On,
+            sealed_token: Vec::new(),
+            created_at: Timestamp::from_millis(0),
+            price: None,
+        };
+        assert_eq!(account(5).added("srv_a", 3), "added srv_a in hetzner");
+        assert_eq!(
+            account(5).added("srv_a", 4),
+            "added srv_a in hetzner, near its limit: 4 of 5 servers, so one more and Weft adds no more; raise it \
+             with `weft clouds limit hetzner 7`"
+        );
+        assert_eq!(
+            account(1).added("srv_a", 1),
+            "added srv_a in hetzner, which brings it to its limit of 1 server: raise it with `weft clouds limit \
+             hetzner 3`"
+        );
+        assert_eq!(
+            account(5).held(),
+            "held at the limit of 5 servers in hetzner: raise it with `weft clouds limit hetzner 7`"
+        );
+        assert_eq!((account(99).raised(), account(100).raised()), (Some(100), None));
+    }
+
+    #[test]
+    fn near_is_one_server_short_of_the_limit_with_one_running() {
+        let cases = [
+            (0, 1, Headroom::Room),
+            (1, 1, Headroom::AtLimit),
+            (0, 2, Headroom::Room),
+            (1, 2, Headroom::Near),
+        ];
+        let more = [
+            (3, 5, Headroom::Room),
+            (4, 5, Headroom::Near),
+            (5, 5, Headroom::AtLimit),
+            (6, 5, Headroom::AtLimit),
+        ];
+        for (running, max, headroom) in cases.into_iter().chain(more) {
+            assert_eq!(Headroom::of(running, max), headroom, "{running} of {max}");
         }
     }
 }

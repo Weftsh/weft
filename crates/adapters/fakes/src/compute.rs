@@ -1,9 +1,11 @@
-//! A cloud account in memory: one token, one region (`fra1`), any size, and the servers made in
-//! it, with the user data each was given, so a test can say what a server would run on first boot.
+//! A cloud account in memory: one token, one region (`fra1`), any size, at €4.51 a month unless a test says
+//! otherwise, and the servers made in it, with the user data each was given, so a test can say what a server
+//! would run on first boot.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
 use crate::lock;
@@ -16,6 +18,8 @@ pub struct FakeCloud {
     made: Mutex<u64>,
     /// The next create makes its machine and then answers as if the provider could not be reached.
     lose_next: Mutex<bool>,
+    /// What a server costs a month, or `None` when the provider will not say.
+    price: Mutex<Option<MonthlyPrice>>,
 }
 
 impl FakeCloud {
@@ -26,6 +30,7 @@ impl FakeCloud {
             machines: Mutex::default(),
             made: Mutex::new(0),
             lose_next: Mutex::new(false),
+            price: Mutex::new(MonthlyPrice::from_decimal("4.51", "EUR")),
         }
     }
 
@@ -33,6 +38,12 @@ impl FakeCloud {
     /// has acted.
     pub fn lose_next_answer(&self) {
         *lock(&self.lose_next) = true;
+    }
+
+    /// What every server costs a month from now on; `None` when the provider will not say (it cannot be reached
+    /// for its prices).
+    pub fn set_price(&self, price: Option<MonthlyPrice>) {
+        *lock(&self.price) = price;
     }
 
     /// What the server named `name` runs on its first boot.
@@ -76,6 +87,19 @@ impl ComputeProvider for FakeCloud {
     async fn destroy(&self, token: &str, id: &str) -> Result<(), ProviderError> {
         self.check(token)?;
         lock(&self.machines).remove(id).map(|_| ()).ok_or_else(|| ProviderError::NotFound(id.to_owned()))
+    }
+
+    async fn monthly_price(
+        &self,
+        token: &str,
+        region: &str,
+        _size: &str,
+    ) -> Result<MonthlyPrice, ProviderError> {
+        self.check(token)?;
+        if region != "fra1" {
+            return Err(ProviderError::NotFound(format!("no region {region}")));
+        }
+        lock(&self.price).clone().ok_or_else(|| ProviderError::Unavailable("no prices just now".to_owned()))
     }
 }
 
