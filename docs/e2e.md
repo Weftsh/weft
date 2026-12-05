@@ -2062,7 +2062,15 @@ The ready build listed three lines under it: "runs: a web process, `python3 serv
 (`site` of kind `server` with its command, one worker, one cron). The router answered at `jobsy.weft.localhost` and
 `ps` showed `python3 server.py` and `python3 emails.py`, one each. The broken branch's build failed with
 "platform.json: `processes.web` must be a string" and listed no `runs:` line, and its JSON had no `running`. The MCP
-tool `list_deployments` gave the ready deployment's `running` and none for the failed one. Last run 5 December 2026.
+tool `list_deployments` gave the ready deployment's `running` and none for the failed one.
+
+Then the dashboard: the control plane started again with the dashboard built (`WEFT_DASHBOARD_DIR`) and signing in
+through the GitHub stand-in, octocat added with `weft members add`, jobsy made and deployed again, and a job queued
+with `weft jobs enqueue jobsy --path /api/send`. Signed in as octocat, production's row on the project page said
+"Runs a web process, 1 worker, 1 cron job and background jobs"; opened, it listed the web process and the worker with
+their commands, the cron with its path and schedule, and "Background jobs the app queues, to `/api/send`" with a link
+to the Jobs tab. At a phone's width the schedule first broke across two lines inside its code; it is held on one line
+now, and both widths were looked at again. Last run 5 December 2026.
 
 ### 63. An app's port is closed to everyone but its server
 

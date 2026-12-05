@@ -1,7 +1,7 @@
 "use client";
 
-// A project's deployments, newest first: how each build went (its output a click away), which one production
-// serves, and the address of each one an address serves; promote a ready one to production, or roll production
+// A project's deployments, newest first: how each build went (its output a click away), what each ready one runs,
+// which one production serves, and the address of each one an address serves; promote a ready one to production, or roll production
 // back, without rebuilding. Moving
 // production carries `data-agent-confirm`, so a browser agent leaves it to a person (decision 0042). "Deploy a
 // branch" opens its form above the list (most deploys come from a push or `weft deploy`). The list is read again
@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 import { Reveal } from "./reveal.tsx";
 import { servesAt } from "./serves-at.ts";
 import { ToServers } from "./to-servers.tsx";
+import { WhatItRuns } from "./whats-running.tsx";
 import { BuildOutput, DeployForm } from "./tab-code.ts";
 import { asApiError, useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
@@ -66,6 +67,8 @@ interface RowProps {
   readonly deployment: Deployment;
   /** The address that serves it, if one does. */
   readonly address?: string;
+  /** The paths the app's background jobs go to, on production's row. */
+  readonly jobs?: readonly string[];
   /** What moves production from this row: promoting it, or rolling back from it. */
   readonly move?: {
     readonly label: "Promote" | "Roll back";
@@ -74,7 +77,7 @@ interface RowProps {
   };
 }
 
-function Row({ name, deployment, address, move }: RowProps) {
+function Row({ name, deployment, address, jobs, move }: RowProps) {
   return (
     <li className="grid gap-2 px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center sm:gap-4">
       <div className="grid min-w-0 gap-1">
@@ -110,6 +113,7 @@ function Row({ name, deployment, address, move }: RowProps) {
             {deployment.error}
           </pre>
         ) : null}
+        {deployment.running ? <WhatItRuns name={name} running={deployment.running} jobs={jobs} /> : null}
         <BuildOutputDetails name={name} deployment={deployment} />
         {deployment.warnings?.length ? (
           <details className="text-sm">
@@ -138,6 +142,8 @@ function Row({ name, deployment, address, move }: RowProps) {
 export function Deployments({ project, onProductionMoved }: { project: Project; onProductionMoved: () => void }) {
   const name = project.name;
   const list = useOperation("deployments.list", { name });
+  // The page asks for the jobs too (whether to offer their tab), so this is the same answer, not a second read.
+  const jobPaths = useOperation("jobs.list", { name }).data?.jobs.map((job) => job.path);
   const [error, setError] = useState<string>();
   const { data, reload } = list;
   const building = data?.some((d) => d.status === "building") ?? false;
@@ -220,6 +226,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
               name={name}
               deployment={deployment}
               address={addresses.get(deployment.id)}
+              jobs={deployment.production ? jobPaths : undefined}
               move={moveFrom(deployment)}
             />
           ))}

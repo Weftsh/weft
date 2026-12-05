@@ -1,0 +1,45 @@
+// What a deployment runs, each thing in full (decision 0080), in the words `weft deployments list` prints: commands,
+// paths and schedules as code. Loaded with the list, once someone opens it.
+
+import type { Running, Site } from "@weft/sdk";
+
+import { framework, list } from "./running-words.ts";
+
+/** The most functions, or job paths, named one by one; past it, how many more there are. */
+const FUNCTIONS_NAMED = 5;
+
+/** What serves its pages, in full, with the command or file it comes from. */
+function siteLine(site: Site): string {
+  const name = framework(site);
+  switch (site.kind) {
+    case "files":
+      return site.directory ? `The router, serving the files in \`${site.directory}\`` : "The router, serving the build's files";
+    case "server":
+      return name ? `${name}'s server, \`${site.command}\`` : `A web process, \`${site.command}\``;
+    case "image":
+      return `The image \`${site.dockerfile}\` builds`;
+    case "output":
+      return "A build output's routes, files and functions";
+  }
+}
+
+/** The paths the app's background jobs are sent to, five at most by name: "Background jobs to `/api/email`". */
+export function jobsLine(paths: readonly string[]): string {
+  const distinct = [...new Set(paths)];
+  const named = distinct.slice(0, FUNCTIONS_NAMED).map((path) => `\`${path}\``);
+  if (distinct.length > FUNCTIONS_NAMED) named.push(`${distinct.length - FUNCTIONS_NAMED} more`);
+  return `Background jobs the app queues, to ${list(named)}`;
+}
+
+/** Each thing it runs, one line each, commands and paths as code. */
+export function runningLines(running: Running): string[] {
+  const functions = running.functions ?? [];
+  const lines = [siteLine(running.site)];
+  lines.push(...functions.slice(0, FUNCTIONS_NAMED).map((f) => `The function \`${f}\``));
+  if (functions.length > FUNCTIONS_NAMED) lines.push(`${functions.length - FUNCTIONS_NAMED} more functions`);
+  lines.push(...(running.workers ?? []).map((w) => `The worker ${w.name}, \`${w.command}\``));
+  // A schedule reads as one thing: it never breaks across lines on a phone.
+  const schedule = (cron: { schedule: string }) => cron.schedule.replaceAll(" ", " ");
+  lines.push(...(running.crons ?? []).map((c) => `A cron job calling \`${c.path}\` at \`${schedule(c)}\``));
+  return lines;
+}

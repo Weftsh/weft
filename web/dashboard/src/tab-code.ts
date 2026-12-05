@@ -17,4 +17,5 @@ export const Activity = later(() => import("./activity.tsx").then((m) => m.Activ
 
 export const DeployForm = later(() => import("./deploy-form.tsx").then((m) => m.DeployForm));
 export const BuildOutput = later(() => import("./build-output.tsx").then((m) => m.Output));
+export const RunningList = later(() => import("./running-list.tsx").then((m) => m.RunningList));
 export const NewProject = later(() => import("./new-project.tsx").then((m) => m.NewProject));

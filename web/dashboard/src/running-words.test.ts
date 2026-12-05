@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { Running } from "@weft/sdk";
+
+import { jobsLine, runningLines } from "./running-lines.ts";
+import { runningSummary } from "./running-words.ts";
+
+const nextjs: Running = {
+  site: { kind: "server", command: "npm start", framework: "nextjs" },
+  workers: [{ name: "emails", command: "python3 emails.py" }],
+  crons: [{ path: "/api/nightly", schedule: "0 3 * * *" }],
+};
+
+test("says at a glance what serves the site and how many of everything else it runs", () => {
+  assert.equal(runningSummary(nextjs), "Runs Next.js's server, 1 worker and 1 cron job");
+  assert.equal(runningSummary({ site: { kind: "files", directory: "out" } }), "Serves static files");
+  const output: Running = { site: { kind: "output" }, functions: ["fn", "api/hello"] };
+  assert.equal(runningSummary(output), "Runs a build output and 2 functions");
+  assert.equal(runningSummary({ site: { kind: "server", command: "node server.js" } }), "Runs a web process");
+  assert.equal(runningSummary({ site: { kind: "image", dockerfile: "Dockerfile" } }), "Runs a Dockerfile's image");
+  const cron = { path: "/api/nightly", schedule: "0 3 * * *" };
+  assert.equal(runningSummary({ site: { kind: "files" }, crons: [cron] }), "Serves static files, with 1 cron job");
+});
+
+test("says each thing it runs in full, with its command, path and schedule, a schedule held on one line", () => {
+  assert.deepEqual(runningLines(nextjs), [
+    "Next.js's server, `npm start`",
+    "The worker emails, `python3 emails.py`",
+    "A cron job calling `/api/nightly` at `0\u00a03\u00a0*\u00a0*\u00a0*`",
+  ]);
+  assert.deepEqual(runningLines({ site: { kind: "files" } }), ["The router, serving the build's files"]);
+  assert.deepEqual(runningLines({ site: { kind: "server", command: "node server.js", framework: "node" } }), [
+    "A web process, `node server.js`",
+  ]);
+});
+
+test("names five functions and counts the rest", () => {
+  const functions = ["a", "b", "c", "d", "e", "f", "g"];
+  const lines = runningLines({ site: { kind: "output" }, functions });
+  assert.deepEqual(lines.slice(1), ["The function `a`", "The function `b`", "The function `c`", "The function `d`", "The function `e`", "2 more functions"]);
+});
+
+test("adds the background jobs the app queues, by path, each once", () => {
+  assert.equal(runningSummary(nextjs, true), "Runs Next.js's server, 1 worker, 1 cron job and background jobs");
+  assert.equal(jobsLine(["/api/email", "/api/resize", "/api/email"]), "Background jobs the app queues, to `/api/email` and `/api/resize`");
+  const many = ["/a", "/b", "/c", "/d", "/e", "/f"];
+  assert.equal(jobsLine(many), "Background jobs the app queues, to `/a`, `/b`, `/c`, `/d`, `/e` and 1 more");
+});

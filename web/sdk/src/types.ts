@@ -52,6 +52,22 @@ export interface Freeze {
 /** `DeploymentStatus` */
 export type DeploymentStatus = "building" | "ready" | "failed" | "skipped";
 
+/** `Site`: what serves a deployment's web requests, as its build found it (decision 0080). */
+export type Site =
+  | { readonly kind: "files"; readonly directory?: string }
+  | { readonly kind: "server"; readonly command: string; readonly framework?: string }
+  | { readonly kind: "image"; readonly dockerfile: string }
+  | { readonly kind: "output" };
+
+/** `Running`: what a deployment runs, as its build found it (decision 0080). Empty lists are left out. */
+export interface Running {
+  readonly site: Site;
+  /** A build output's functions, by path. */
+  readonly functions?: readonly string[];
+  readonly workers?: readonly { readonly name: string; readonly command: string }[];
+  readonly crons?: readonly { readonly path: string; readonly schedule: string }[];
+}
+
 /** `DeploymentView` */
 export interface Deployment {
   readonly id: string;
@@ -62,6 +78,8 @@ export interface Deployment {
   /** What skipped it, when the project's own rules did (decision 0068). */
   readonly skipped?: string;
   readonly warnings?: readonly string[];
+  /** What it runs, once its build is ready; absent for a build made before Weft kept it. */
+  readonly running?: Running;
   /** Whether production serves it now. */
   readonly production: boolean;
   readonly rolled_back?: boolean;

@@ -23,9 +23,12 @@ never reads a repository, so it did not know. Where does the list come from, and
   characters of each name, command and path. A build made again on another server (decision 0048) says the same, and
   replaces it with the same.
 - **Every surface shows it**: `running` on each deployment in the API (`deployments.list`), and so in the MCP tools;
-  `weft deployments list` prints a `runs:` line under a deployment for each thing it runs.
+  `weft deployments list` prints a `runs:` line under a deployment for each thing it runs; the dashboard says it in
+  one line on each deployment's row ("Runs a web process, 1 worker and 1 cron job"), each thing with its command a
+  click away.
 - **Background jobs are not in it**: they are what the app queues while it runs (decision 0057), not what its build
-  found, and `jobs.list` lists them.
+  found, and `jobs.list` lists them. The dashboard adds them to production's row alone, by the paths they go to, with
+  the way to its Jobs tab, so the one list a person reads names all five things the PRD lists.
 - Kept in Postgres as JSON in the domain's own shape, in a column of its own (migration 45); empty for a deployment
   built before.
 

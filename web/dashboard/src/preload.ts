@@ -15,6 +15,7 @@ import {
   Members,
   Metrics,
   NewProject,
+  RunningList,
   Settings,
   Tokens,
   Variables,
@@ -85,6 +86,7 @@ export function tabsOf(url: URL): void {
   } else if (url.pathname === "/project/") {
     DeployForm.preload();
     BuildOutput.preload();
+    RunningList.preload();
     Variables.preload();
     Domains.preload();
     Logs.preload();
