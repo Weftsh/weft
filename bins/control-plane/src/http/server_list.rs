@@ -1,0 +1,186 @@
+//! `servers.list`: every server of the team as `weft servers list` shows it. Its state, where it is, the apps placed
+//! on it and the memory they set aside (with the room a move booked onto it holds), the moves under way onto it or
+//! off it, and the custom domains it still forwards after a production moved off it (decision 0071).
+
+use std::collections::BTreeMap;
+
+use axum::Json;
+use axum::extract::State;
+use weft_contracts::{DomainView, MoveView, ServerView};
+use weft_domain::{
+    CloudServer, Connection, EnvTarget, Move, Project, ServerConnection, ServerId, ServerRecord, Standing,
+    TeamId,
+};
+use weft_ports::{MoveStore, ProjectStore, ServerStore};
+
+use super::Team;
+use super::agent::unavailable;
+use super::drain::forwarded;
+use super::failure::Failure;
+use super::servers::add_key;
+use crate::state::{AppState, Stores};
+
+/// An app as a person names it: `shop`, or `shop previews`.
+pub(super) fn app_name(project: &Project, environment: EnvTarget) -> String {
+    match environment {
+        EnvTarget::Production => project.name.to_string(),
+        EnvTarget::Preview => format!("{} previews", project.name),
+    }
+}
+
+/// `moved` as the wire shows it; none when its project is not among `projects`.
+pub(super) fn move_view(projects: &[Project], moved: &Move) -> Option<MoveView> {
+    let project = projects.iter().find(|p| p.id == moved.project)?;
+    Some(MoveView {
+        id: moved.id.to_string(),
+        app: app_name(project, moved.environment),
+        from: moved.from.to_string(),
+        to: moved.to.to_string(),
+        phase: moved.phase.as_str().to_owned(),
+    })
+}
+
+/// What a server holds: the apps placed on it, the memory they and any move booked onto it set aside, the moves
+/// under way onto it or off it, and the domains it forwards.
+#[derive(Default)]
+struct Held {
+    apps: Vec<String>,
+    reserved_mb: u64,
+    moving: Vec<MoveView>,
+    forwards: Vec<DomainView>,
+}
+
+async fn held<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<BTreeMap<ServerId, Held>, Failure> {
+    let placements = state.servers.placements().await.map_err(unavailable)?;
+    let projects = state.projects.list(team).await.map_err(unavailable)?;
+    let moving = state.servers.moving().await.map_err(unavailable)?;
+    let mut held: BTreeMap<ServerId, Held> = BTreeMap::new();
+    for placement in placements {
+        let Some(project) = projects.iter().find(|p| p.id == placement.project) else { continue };
+        let entry = held.entry(placement.server).or_default();
+        entry.apps.push(app_name(project, placement.environment));
+        entry.reserved_mb += placement.memory_mb;
+    }
+    for moved in moving.iter().filter(|m| &m.team == team) {
+        let Some(view) = move_view(&projects, moved) else { continue };
+        let target = held.entry(moved.to.clone()).or_default();
+        if moved.phase.holds_room() {
+            target.reserved_mb += moved.memory_mb;
+        }
+        target.moving.push(view.clone());
+        held.entry(moved.from.clone()).or_default().moving.push(view);
+    }
+    for (server, domains) in forwarded(state, team).await? {
+        held.entry(server).or_default().forwards = domains;
+    }
+    Ok(held)
+}
+
+/// Every server whose agent has called, every server connected over SSH whose agent has not yet, and every server
+/// made in a cloud account that is still installing itself.
+pub(super) async fn list<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+) -> Result<Json<Vec<ServerView>>, Failure> {
+    let servers = state.servers().list(&team).await.map_err(unavailable)?;
+    let mut held = held(&state, &team).await?;
+    let connections = state.servers.connections(&team).await.map_err(unavailable)?;
+    let ssh = |id: &ServerId| connections.iter().find(|c| c.id == *id);
+    let mut views: Vec<ServerView> = servers
+        .iter()
+        .map(|(record, connection)| {
+            of_record(record, *connection, ssh(&record.id), held.remove(&record.id).unwrap_or_default())
+        })
+        .collect();
+    views.extend(connections.iter().filter(|c| servers.iter().all(|(r, _)| r.id != c.id)).map(not_installed));
+    // Servers made in a cloud account are installing themselves until their agent calls.
+    let made = state
+        .clouds(&team)
+        .accounts()
+        .await
+        .map(|accounts| accounts.into_iter().flat_map(|(_, s)| s).collect());
+    let made: Vec<CloudServer> = made.unwrap_or_default();
+    views.extend(made.iter().filter(|c| servers.iter().all(|(r, _)| r.id != c.id)).map(provisioning));
+    views.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(Json(views))
+}
+
+fn of_record(
+    record: &ServerRecord,
+    connection: Connection,
+    ssh: Option<&ServerConnection>,
+    held: Held,
+) -> ServerView {
+    ServerView {
+        id: record.id.to_string(),
+        // A server removed before its agent called never said its version.
+        agent_version: if record.agent_version.is_empty() {
+            "-".to_owned()
+        } else {
+            record.agent_version.clone()
+        },
+        status: match (record.standing, connection) {
+            (Standing::Retired, _) => "removed".to_owned(),
+            (Standing::Draining, _) => "draining".to_owned(),
+            (Standing::Active, Connection::Online) => "online".to_owned(),
+            (Standing::Active, Connection::Offline) => "offline".to_owned(),
+        },
+        host: ssh.map(|c| format!("{}@{}", c.target.user, c.target.host)),
+        first_seen: record.first_seen.as_millis(),
+        last_seen: record.last_seen.as_millis(),
+        memory_mb: record.memory_mb,
+        address: record.address.map(|a| a.to_string()),
+        reserved_mb: held.reserved_mb,
+        apps: held.apps,
+        labels: record.labels.iter().map(|l| l.as_str().to_owned()).collect(),
+        add_key: None,
+        ssh_key: ssh.map(key_held),
+        moving: held.moving,
+        forwards: held.forwards,
+    }
+}
+
+fn not_installed(c: &ServerConnection) -> ServerView {
+    ServerView {
+        id: c.id.to_string(),
+        agent_version: "-".to_owned(),
+        status: "not installed".to_owned(),
+        host: Some(format!("{}@{}", c.target.user, c.target.host)),
+        first_seen: c.created_at.as_millis(),
+        last_seen: c.created_at.as_millis(),
+        memory_mb: None,
+        address: None,
+        reserved_mb: 0,
+        apps: Vec::new(),
+        labels: Vec::new(),
+        add_key: add_key(c),
+        ssh_key: Some(key_held(c)),
+        moving: Vec::new(),
+        forwards: Vec::new(),
+    }
+}
+
+fn provisioning(c: &CloudServer) -> ServerView {
+    ServerView {
+        id: c.id.to_string(),
+        agent_version: "-".to_owned(),
+        status: "provisioning".to_owned(),
+        host: Some(format!("{} {}", c.kind.as_str(), c.region)),
+        first_seen: c.created_at.as_millis(),
+        last_seen: c.created_at.as_millis(),
+        memory_mb: None,
+        address: None,
+        reserved_mb: 0,
+        apps: Vec::new(),
+        labels: Vec::new(),
+        add_key: None,
+        ssh_key: None,
+        moving: Vec::new(),
+        forwards: Vec::new(),
+    }
+}
+
+/// `held` while Weft holds a key for a server connected over SSH, `revoked` once it holds none.
+fn key_held(connection: &ServerConnection) -> String {
+    if connection.key.is_some() { "held" } else { "revoked" }.to_owned()
+}

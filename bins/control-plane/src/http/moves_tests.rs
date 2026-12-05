@@ -63,8 +63,14 @@ impl Plane {
     /// srv_1 is drained, and shop's production goes the whole way to srv_2: its move is over.
     async fn moved_off_srv_1(&self) -> MoveId {
         let id = self.drain().await;
+        self.finish(&id).await;
+        id
+    }
+
+    /// The move `id` goes the whole way: each server says what it reached, and the window closes.
+    async fn finish(&self, id: &MoveId) {
         for (server, reached) in [("srv_2", "staged"), ("srv_1", "stopped"), ("srv_2", "running")] {
-            self.says(server, &id, reached).await;
+            self.says(server, id, reached).await;
         }
         self.clock.advance(Duration::from_secs(11 * 60));
         for (server, address) in [("srv_1", "203.0.113.1"), ("srv_2", "203.0.113.2")] {
@@ -74,8 +80,13 @@ impl Plane {
         for _ in 0..2 {
             crate::moving::step_every_team(&self.state).await;
         }
-        assert_eq!(self.phase(&id).await, MovePhase::Done);
-        id
+        assert_eq!(self.phase(id).await, MovePhase::Done);
+    }
+
+    /// `servers.list`'s row for `id`.
+    async fn listed(&self, id: &str) -> Value {
+        let (_, servers) = authed(&self.app, Method::GET, "/v1/servers", None).await;
+        servers.as_array().unwrap().iter().find(|s| s["id"] == id).cloned().unwrap()
     }
 
     /// srv_1 starts draining: shop's production is booked onto srv_2.
@@ -280,4 +291,30 @@ async fn removing_the_server_says_the_domain_it_forwarded_still_points_there() {
     assert_eq!(removed["repoint"][0]["domain"], "shop.example.com");
     assert_eq!(removed["repoint"][0]["records"], json!([record]));
     assert_eq!(plane.forwarders("srv_2").await, json!([]), "srv_1 forwards nothing now");
+}
+
+/// `weft servers list` names the move on both servers, holds the app's room on the one it moves to from the booking,
+/// and, once it is over, says which domain the server it left still forwards and the record that ends it.
+#[tokio::test]
+async fn the_servers_list_names_each_move_on_both_servers_and_what_the_one_left_still_forwards() {
+    let plane = plane().await;
+    let shop = plane.listed("srv_1").await["reserved_mb"].clone();
+    assert_eq!(plane.listed("srv_2").await["reserved_mb"], 0);
+    let id = plane.drain().await;
+    let moving =
+        json!([{"id": id.as_str(), "app": "shop", "from": "srv_1", "to": "srv_2", "phase": "booked"}]);
+    let (srv_1, srv_2) = (plane.listed("srv_1").await, plane.listed("srv_2").await);
+    assert_eq!((&srv_1["moving"], &srv_2["moving"]), (&moving, &moving));
+    assert_eq!(srv_2["reserved_mb"], shop, "the booking holds shop's room on srv_2");
+    assert_eq!(srv_2["apps"], Value::Null, "placed there only at the switch");
+    assert_eq!(srv_1["forwards"], Value::Null, "its window is the move's own");
+
+    plane.finish(&id).await;
+    let (srv_1, srv_2) = (plane.listed("srv_1").await, plane.listed("srv_2").await);
+    assert_eq!((&srv_1["moving"], &srv_2["moving"]), (&Value::Null, &Value::Null));
+    assert_eq!((&srv_2["reserved_mb"], &srv_2["apps"]), (&shop, &json!(["shop"])));
+    let record = json!({"type": "A", "name": "shop", "zone": "example.com", "value": "203.0.113.2"});
+    assert_eq!(srv_1["forwards"][0]["domain"], "shop.example.com");
+    assert_eq!(srv_1["forwards"][0]["records"], json!([record]));
+    assert_eq!(srv_2["forwards"], Value::Null);
 }

@@ -144,6 +144,15 @@ pub struct ServerView {
     /// made it hold none. Absent for a server Weft made in a cloud.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_key: Option<String>,
+    /// The moves under way onto it or off it, oldest first (decision 0071). A move booked onto it holds its room in
+    /// `reserved_mb` until the app is placed there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moving: Vec<crate::MoveView>,
+    /// The custom domains it still forwards after a production with them moved off it, each with the record it
+    /// needs at the server production runs on now: until that record changes, they reach production through this
+    /// server, so it is kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forwards: Vec<crate::DomainView>,
 }
 
 /// `servers.label`'s input.

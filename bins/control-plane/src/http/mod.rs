@@ -32,6 +32,7 @@ mod preview_sign_in;
 mod projects;
 mod routing_moves;
 mod routing_table;
+mod server_list;
 mod servers;
 mod sign_in;
 mod ssh_keys;
@@ -73,7 +74,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/bypass-tokens/{id}", axum::routing::delete(bypass::revoke::<S>))
         .route("/v1/projects/{name}/domains", post(domains::add::<S>).get(domains::list::<S>))
         .route("/v1/projects/{name}/domains/{domain}", axum::routing::delete(domains::remove::<S>))
-        .route("/v1/servers", get(servers::list::<S>).post(servers::connect::<S>))
+        .route("/v1/servers", get(server_list::list::<S>).post(servers::connect::<S>))
         .route("/v1/servers/{id}/install-script", get(servers::install_script_of::<S>))
         .route("/v1/servers/{id}/install", post(servers::install::<S>))
         .route("/v1/servers/{id}/remove", post(servers::remove::<S>))

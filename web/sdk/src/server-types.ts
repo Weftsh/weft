@@ -25,6 +25,10 @@ export interface Server {
   readonly add_key?: string;
   /** For a server connected over SSH: whether Weft holds a key for it (decision 0070). Absent for one made in a cloud. */
   readonly ssh_key?: "held" | "revoked";
+  /** The moves under way onto it or off it, oldest first (decision 0071); a booked one's room is in `reserved_mb`. */
+  readonly moving?: readonly Move[];
+  /** The custom domains it still forwards after a production moved off it, each with the record that ends that. */
+  readonly forwards?: readonly Domain[];
 }
 
 /** `MoveView`: one app's move between two of the team's servers (decision 0071). */

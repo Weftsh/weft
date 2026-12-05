@@ -1,7 +1,5 @@
-//! `servers.list`, `servers.connect`, `servers.install_script` and `servers.install` (decision 0016, with a one-time
-//! password since decision 0070), and `servers.remove` (decision 0063).
-
-use std::collections::BTreeMap;
+//! `servers.connect`, `servers.install_script` and `servers.install` (decision 0016, with a one-time password since
+//! decision 0070), `servers.remove` (decision 0063) and `servers.label`. `servers.list` is `server_list`.
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
@@ -12,120 +10,11 @@ use weft_contracts::{
     ConnectServer, ErrorCode, InstallScript, InstallServer, LabelServer, ServerConnected, ServerInstalled,
     ServerRemoved, ServerView,
 };
-use weft_domain::{Connection, EnvTarget, ServerConnection, ServerId, SshTarget, Standing, TeamId};
-use weft_ports::{ProjectStore, ServerStore};
+use weft_domain::{ServerConnection, SshTarget, TeamId};
 
 use super::Team;
-use super::agent::unavailable;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
-
-/// The apps placed on each server (`shop`, `shop previews`), and the memory they set aside there.
-async fn placed_apps<S: Stores>(
-    state: &AppState<S>,
-    team: &TeamId,
-) -> Result<BTreeMap<ServerId, (Vec<String>, u64)>, Failure> {
-    let placements = state.servers.placements().await.map_err(unavailable)?;
-    let projects = state.projects.list(team).await.map_err(unavailable)?;
-    let mut apps: BTreeMap<ServerId, (Vec<String>, u64)> = BTreeMap::new();
-    for placement in placements {
-        let Some(project) = projects.iter().find(|p| p.id == placement.project) else { continue };
-        let name = match placement.environment {
-            EnvTarget::Production => project.name.to_string(),
-            EnvTarget::Preview => format!("{} previews", project.name),
-        };
-        let entry = apps.entry(placement.server).or_default();
-        entry.0.push(name);
-        entry.1 += placement.memory_mb;
-    }
-    Ok(apps)
-}
-
-/// Every server whose agent has called, and every server connected over SSH whose agent has not yet.
-pub(super) async fn list<S: Stores>(
-    State(state): State<AppState<S>>,
-    Team(team): Team,
-) -> Result<Json<Vec<ServerView>>, Failure> {
-    let servers = state.servers().list(&team).await.map_err(unavailable)?;
-    let placed = placed_apps(&state, &team).await?;
-    let connections = state.servers.connections(&team).await.map_err(unavailable)?;
-    let host = |id: &weft_domain::ServerId| {
-        connections.iter().find(|c| c.id == *id).map(|c| format!("{}@{}", c.target.user, c.target.host))
-    };
-    let ssh_key = |id: &weft_domain::ServerId| {
-        let connection = connections.iter().find(|c| c.id == *id)?;
-        Some(if connection.key.is_some() { "held" } else { "revoked" }.to_owned())
-    };
-    let mut views: Vec<ServerView> = servers
-        .iter()
-        .map(|(record, connection)| ServerView {
-            id: record.id.to_string(),
-            // A server removed before its agent called never said its version.
-            agent_version: if record.agent_version.is_empty() {
-                "-".to_owned()
-            } else {
-                record.agent_version.clone()
-            },
-            status: match (record.standing, connection) {
-                (Standing::Retired, _) => "removed".to_owned(),
-                (Standing::Draining, _) => "draining".to_owned(),
-                (Standing::Active, Connection::Online) => "online".to_owned(),
-                (Standing::Active, Connection::Offline) => "offline".to_owned(),
-            },
-            host: host(&record.id),
-            first_seen: record.first_seen.as_millis(),
-            last_seen: record.last_seen.as_millis(),
-            memory_mb: record.memory_mb,
-            address: record.address.map(|a| a.to_string()),
-            reserved_mb: placed.get(&record.id).map_or(0, |(_, mb)| *mb),
-            apps: placed.get(&record.id).map(|(apps, _)| apps.clone()).unwrap_or_default(),
-            labels: record.labels.iter().map(|l| l.as_str().to_owned()).collect(),
-            add_key: None,
-            ssh_key: ssh_key(&record.id),
-        })
-        .collect();
-    views.extend(connections.iter().filter(|c| servers.iter().all(|(r, _)| r.id != c.id)).map(|c| {
-        ServerView {
-            id: c.id.to_string(),
-            agent_version: "-".to_owned(),
-            status: "not installed".to_owned(),
-            host: host(&c.id),
-            first_seen: c.created_at.as_millis(),
-            last_seen: c.created_at.as_millis(),
-            memory_mb: None,
-            address: None,
-            reserved_mb: 0,
-            apps: Vec::new(),
-            labels: Vec::new(),
-            add_key: add_key(c),
-            ssh_key: ssh_key(&c.id),
-        }
-    }));
-    // Servers made in a cloud account are installing themselves until their agent calls.
-    let made = state
-        .clouds(&team)
-        .accounts()
-        .await
-        .map(|accounts| accounts.into_iter().flat_map(|(_, s)| s).collect());
-    let made: Vec<weft_domain::CloudServer> = made.unwrap_or_default();
-    views.extend(made.iter().filter(|c| servers.iter().all(|(r, _)| r.id != c.id)).map(|c| ServerView {
-        id: c.id.to_string(),
-        agent_version: "-".to_owned(),
-        status: "provisioning".to_owned(),
-        host: Some(format!("{} {}", c.kind.as_str(), c.region)),
-        first_seen: c.created_at.as_millis(),
-        last_seen: c.created_at.as_millis(),
-        memory_mb: None,
-        address: None,
-        reserved_mb: 0,
-        apps: Vec::new(),
-        labels: Vec::new(),
-        add_key: None,
-        ssh_key: None,
-    }));
-    views.sort_by(|a, b| a.id.cmp(&b.id));
-    Ok(Json(views))
-}
 
 pub(super) async fn connect<S: Stores>(
     State(state): State<AppState<S>>,
@@ -149,7 +38,7 @@ pub(super) async fn connect<S: Stores>(
 }
 
 /// The command that adds the server's own public key to the user Weft connects as, while Weft holds one.
-fn add_key(connection: &ServerConnection) -> Option<String> {
+pub(super) fn add_key(connection: &ServerConnection) -> Option<String> {
     Some(add_key_to(&connection.target, &connection.key.as_ref()?.public_key))
 }
 
@@ -252,7 +141,7 @@ pub(super) async fn label<S: Stores>(
         };
         Failure::new(code, error.to_string())
     })?;
-    let Json(views) = list(State(state), Team(team)).await?;
+    let Json(views) = super::server_list::list(State(state), Team(team)).await?;
     views
         .into_iter()
         .find(|view| view.id == id)

@@ -1,6 +1,6 @@
 //! The tables the CLI prints for people: projects, servers and deployments, in columns.
 
-use weft_contracts::{DeploymentStatus, DeploymentView, ProjectView, ServerView};
+use weft_contracts::{DeploymentStatus, DeploymentView, DomainView, MoveView, ProjectView, ServerView};
 
 pub(crate) fn table(projects: &[ProjectView]) -> String {
     let name_width = projects.iter().map(|p| p.name.len()).max().unwrap_or(0).max(4);
@@ -70,9 +70,40 @@ pub(crate) fn servers(list: &[ServerView], now: u64) -> String {
             .into_iter()
             .flatten()
             .collect();
-        if under.is_empty() { row } else { format!("{row}\n    {}", under.join("; ")) }
+        let mut row = if under.is_empty() { row } else { format!("{row}\n    {}", under.join("; ")) };
+        // Each move and each domain forwarded on a line of its own: the record a person makes copies whole.
+        for line in s.moving.iter().map(moving).chain(s.forwards.iter().flat_map(forwards)) {
+            row.push_str(&format!("\n    {line}"));
+        }
+        row
     }));
     lines.join("\n")
+}
+
+/// A move under way, and what it waits for now (decision 0071).
+fn moving(m: &MoveView) -> String {
+    let now = match m.phase.as_str() {
+        "booked" => format!("{} is getting its build", m.to),
+        "staged" => format!("{} is handing it over", m.from),
+        "switched" => format!("{} is starting it", m.to),
+        _ => format!("{} forwards its requests until its names point at {}", m.from, m.to),
+    };
+    format!("moving {} from {} to {}: {now}", m.app, m.from, m.to)
+}
+
+/// A custom domain a server forwards after its production moved off it, until its record changes.
+fn forwards(domain: &DomainView) -> Vec<String> {
+    match domain.records.as_slice() {
+        [] => vec![format!(
+            "forwards {} until its A record points at the server production runs on, whose agent has not said its \
+             address yet",
+            domain.domain
+        )],
+        records => records
+            .iter()
+            .map(|r| format!("forwards {} until its {} record points at {}", domain.domain, r.kind, r.value))
+            .collect(),
+    }
 }
 
 pub(crate) fn deployments(list: &[DeploymentView]) -> String {
@@ -144,3 +175,7 @@ pub(crate) fn columns(header: &[&str], rows: &[Vec<String>]) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+#[cfg(test)]
+#[path = "tables_tests.rs"]
+mod tests;

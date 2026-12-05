@@ -23,6 +23,16 @@ Feature: Moving apps between servers
     And `weft servers list` shows srv_1 as "draining", running nothing
 
   @pending
+  Scenario: While an app moves, the servers list says so on both servers, and then what the one it left forwards
+    Given srv_1 with 1024 MB runs shop's production
+    And srv_2 with 1024 MB is connected
+    And I ran `weft domains add shop example.com`
+    When I run `weft servers drain srv_1`
+    Then `weft servers list` says "moving shop from srv_1 to srv_2: srv_2 is getting its build" under srv_1 and srv_2
+    When shop's move to srv_2 is over
+    Then `weft servers list` says under srv_1 that it forwards example.com until its A record points at srv_2's address
+
+  @pending
   Scenario: With the team's bucket connected, the app moves without a rebuild
     Given the team's bucket is connected
     And srv_1 with 1024 MB runs shop's production

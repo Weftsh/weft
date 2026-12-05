@@ -1,16 +1,19 @@
 //! `servers.drain` (decision 0071): the server takes no new apps, and its apps move to the team's other servers,
 //! one at a time, as `Moving` books them.
 
+use std::collections::BTreeMap;
+
 use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use weft_contracts::{DomainView, ErrorCode, MoveView, ServerDrained};
-use weft_domain::{Caller, EnvTarget, Move, TeamId};
+use weft_domain::{Caller, EnvTarget, Move, ServerId, TeamId};
 use weft_ports::{ProjectStore, ServerStore};
 
 use super::Team;
 use super::agent::unavailable;
 use super::domains::view;
 use super::failure::Failure;
+use super::server_list::move_view;
 use crate::state::{AppState, Stores};
 
 pub(super) async fn drain<S: Stores>(
@@ -39,20 +42,10 @@ async fn described<S: Stores>(
     booked: &Move,
 ) -> Result<(MoveView, Vec<DomainView>), Failure> {
     let projects = state.projects.list(team).await.map_err(unavailable)?;
-    let project = projects.into_iter().find(|p| p.id == booked.project).ok_or_else(|| {
-        Failure::new(ErrorCode::Unavailable, format!("the move {} is of a project not found", booked.id))
-    })?;
-    let app = match booked.environment {
-        EnvTarget::Production => project.name.to_string(),
-        EnvTarget::Preview => format!("{} previews", project.name),
-    };
-    let moving = MoveView {
-        id: booked.id.to_string(),
-        app,
-        from: booked.from.to_string(),
-        to: booked.to.to_string(),
-        phase: booked.phase.as_str().to_owned(),
-    };
+    let not_found =
+        || Failure::new(ErrorCode::Unavailable, format!("the move {} is of a project not found", booked.id));
+    let moving = move_view(&projects, booked).ok_or_else(not_found)?;
+    let project = projects.into_iter().find(|p| p.id == booked.project).ok_or_else(not_found)?;
     if booked.environment != EnvTarget::Production {
         return Ok((moving, Vec::new()));
     }
@@ -71,19 +64,33 @@ pub(super) async fn forwarded_by<S: Stores>(
     team: &TeamId,
     server: &str,
 ) -> Result<Vec<DomainView>, Failure> {
+    let forwarded = forwarded(state, team).await?;
+    Ok(forwarded
+        .into_iter()
+        .find(|(id, _)| id.as_str() == server)
+        .map(|(_, domains)| domains)
+        .unwrap_or_default())
+}
+
+/// The custom domains each of the team's servers forwards on for productions that moved off it, each with the
+/// record it needs at the server production runs on now.
+pub(super) async fn forwarded<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+) -> Result<BTreeMap<ServerId, Vec<DomainView>>, Failure> {
     let lingering = state.moving(team).lingering().await?;
-    let forwards: Vec<_> = lingering.into_iter().filter(|l| l.from.as_str() == server).collect();
-    if forwards.is_empty() {
-        return Ok(Vec::new());
+    let mut forwarded: BTreeMap<ServerId, Vec<DomainView>> = BTreeMap::new();
+    if lingering.is_empty() {
+        return Ok(forwarded);
     }
     let projects = state.projects.list(team).await.map_err(unavailable)?;
     let servers = state.servers.list(team).await.map_err(unavailable)?;
     let records = state.domain_records();
-    let mut repoint = Vec::new();
-    for forward in forwards {
+    for forward in lingering {
         let Some(project) = projects.iter().find(|p| p.id == forward.project) else { continue };
         let to = servers.iter().find(|s| s.id == forward.to).and_then(|s| s.address);
-        repoint.extend(records.to_repoint(project, forward.domains, to).into_iter().map(view));
+        let views = records.to_repoint(project, forward.domains, to).into_iter().map(view);
+        forwarded.entry(forward.from).or_default().extend(views);
     }
-    Ok(repoint)
+    Ok(forwarded)
 }

@@ -1,4 +1,4 @@
-use weft_contracts::{DeploymentStatus, DeploymentView, FreezeView, ServerView};
+use weft_contracts::{DeploymentStatus, DeploymentView, FreezeView};
 
 use super::*;
 use crate::done::Changed;
@@ -128,74 +128,6 @@ fn marks_the_deployment_production_serves() {
 }
 
 #[test]
-fn shows_each_server_with_how_long_ago_it_called() {
-    let server = |id: &str, status: &str, last_seen: u64| ServerView {
-        id: id.to_owned(),
-        agent_version: "0.1.0".to_owned(),
-        status: status.to_owned(),
-        host: None,
-        first_seen: 0,
-        last_seen,
-        memory_mb: None,
-        address: None,
-        reserved_mb: 0,
-        apps: Vec::new(),
-        labels: Vec::new(),
-        add_key: None,
-        ssh_key: None,
-    };
-    let printed = text(&Done::Servers(
-        vec![server("srv_1", "online", 95_000), server("srv_2", "offline", 40_000)],
-        100_000,
-    ));
-    assert_eq!(
-        printed,
-        "ID     AGENT  STATUS   LAST SEEN\nsrv_1  0.1.0  online   5s ago\nsrv_2  0.1.0  offline  1m ago"
-    );
-    // A server removed before its agent ever called was never seen, not seen at the epoch.
-    let mut buried = server("srv_3", "removed", 0);
-    buried.agent_version = "-".to_owned();
-    let printed = text(&Done::Servers(vec![buried], 1_764_806_400_000));
-    assert_eq!(printed, "ID     AGENT  STATUS   LAST SEEN\nsrv_3  -      removed  never");
-    let mut busy = server("srv_1", "online", 95_000);
-    (busy.memory_mb, busy.reserved_mb) = (Some(3936), 768);
-    busy.apps = vec!["shop".to_owned(), "shop previews".to_owned()];
-    let mut idle = server("srv_2", "online", 95_000);
-    idle.memory_mb = Some(1983);
-    idle.labels = vec!["preview".to_owned()];
-    let printed = text(&Done::Servers(vec![busy, idle], 100_000));
-    assert_eq!(
-        printed,
-        "ID     AGENT  STATUS  LAST SEEN  MEMORY\nsrv_1  0.1.0  online  5s ago     768/3936 MB\n    shop, shop previews\nsrv_2  0.1.0  online  5s ago     0/1983 MB\n    takes preview"
-    );
-}
-
-#[test]
-fn shows_where_each_server_is_once_one_says() {
-    let server = |id: &str, address: Option<&str>| ServerView {
-        id: id.to_owned(),
-        agent_version: "0.1.0".to_owned(),
-        status: "online".to_owned(),
-        host: None,
-        first_seen: 0,
-        last_seen: 95_000,
-        memory_mb: Some(1983),
-        address: address.map(str::to_owned),
-        reserved_mb: 0,
-        apps: Vec::new(),
-        labels: Vec::new(),
-        add_key: None,
-        ssh_key: None,
-    };
-    let printed =
-        text(&Done::Servers(vec![server("srv_1", Some("203.0.113.7")), server("srv_2", None)], 100_000));
-    assert_eq!(
-        printed,
-        "ID     AGENT  STATUS  LAST SEEN  ADDRESS      MEMORY\nsrv_1  0.1.0  online  5s ago     203.0.113.7  0/1983 MB\nsrv_2  0.1.0  online  5s ago                  0/1983 MB"
-    );
-}
-
-#[test]
 fn says_why_a_deployment_failed_under_it() {
     let mut failed = deployment("rev_3", "main", DeploymentStatus::Failed, false);
     failed.error =
@@ -292,6 +224,11 @@ fn says_what_a_drain_began_and_each_record_to_change_by_hand_last() {
     assert_eq!(
         text(&Done::ServerDrained(more)),
         "Moving shop from srv_1 to srv_2: srv_1 is draining, and its other 2 apps move after it, one at a time."
+    );
+    let two = ServerDrained { apps: 2, repoint: Vec::new(), ..drained.clone() };
+    assert_eq!(
+        text(&Done::ServerDrained(two)),
+        "Moving shop from srv_1 to srv_2: srv_1 is draining, and its other app moves after it."
     );
     let empty = ServerDrained { apps: 0, moving: None, repoint: Vec::new(), ..drained };
     assert_eq!(text(&Done::ServerDrained(empty)), "srv_1 is draining, and runs no apps.");

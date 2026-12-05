@@ -68,6 +68,10 @@ pub(crate) fn drained(drained: &ServerDrained) -> String {
     let mut lines = vec![match (&drained.moving, drained.apps) {
         (_, 0) => format!("{id} is draining, and runs no apps."),
         (Some(moving), 1) => format!("Moving {} from {} to {}.", moving.app, moving.from, moving.to),
+        (Some(moving), 2) => format!(
+            "Moving {} from {} to {}: {id} is draining, and its other app moves after it.",
+            moving.app, moving.from, moving.to
+        ),
         (Some(moving), apps) => format!(
             "Moving {} from {} to {}: {id} is draining, and its other {} apps move after it, one at a time.",
             moving.app,
