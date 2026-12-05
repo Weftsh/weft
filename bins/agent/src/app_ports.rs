@@ -1,6 +1,8 @@
-//! Ports for apps' web processes. They come from outside the range the kernel hands out for `bind(0)` and for
-//! outbound connections (its ephemeral range, 32768–60999 by default), where any process could take one between
-//! the agent choosing it and the app listening on it. Ports are chosen at random, so agents sharing a machine
+//! Ports for apps' web processes. They come from Weft's own range (`APP_PORTS`, 20000–29999), which the install
+//! closes to everyone but the server itself (decision 0076), and never from the range the kernel hands out for
+//! `bind(0)` and for outbound connections (its ephemeral range, 32768–60999 by default) on a server that moved it
+//! there, where any process could take one between the agent choosing it and the app listening on it. Ports are
+//! chosen at random, so agents sharing a machine
 //! (as the scenarios' do) rarely choose the same one; never one this agent's apps already use, and only one that
 //! is free when chosen. Rarely is not never: an app counts as serving only on a socket of its own (`listener`),
 //! and goes on another port when a program took its own first.
@@ -9,14 +11,13 @@ use std::collections::BTreeSet;
 use std::hash::BuildHasher;
 use std::net::{Ipv4Addr, TcpListener};
 
-/// The lowest port an app gets: below it are ports other software expects to have.
-const LOWEST: u16 = 10_000;
+use weft_domain::APP_PORTS;
 /// How many ports to try before giving up.
 const TRIES: u64 = 200;
 
-/// A port for a web process, free now, outside the kernel's ephemeral range, and not in `taken`.
+/// A port for a web process: in `APP_PORTS`, free now, outside the kernel's ephemeral range, and not in `taken`.
 pub(crate) fn pick(taken: &BTreeSet<u16>) -> Result<u16, String> {
-    let ranges = outside(ephemeral());
+    let ranges = outside(APP_PORTS, ephemeral());
     let total: u64 = ranges.iter().map(|(low, high)| u64::from(high - low) + 1).sum();
     let random = std::collections::hash_map::RandomState::new();
     let candidates = (0..TRIES).filter_map(|attempt| {
@@ -24,7 +25,8 @@ pub(crate) fn pick(taken: &BTreeSet<u16>) -> Result<u16, String> {
         nth(&ranges, n)
     });
     pick_from(candidates, taken).ok_or_else(|| {
-        format!("no free port for the app from {LOWEST} up, outside the kernel's ephemeral range")
+        let (low, high) = APP_PORTS;
+        format!("no free port for the app in {low}–{high}, outside the kernel's ephemeral range")
     })
 }
 
@@ -46,14 +48,14 @@ fn ephemeral() -> (u16, u16) {
         .unwrap_or((32_768, 60_999))
 }
 
-/// The ports from `LOWEST` up that the range `(start, end)` leaves, as inclusive ranges.
-fn outside((start, end): (u16, u16)) -> Vec<(u16, u16)> {
+/// The ports of `(low, high)` that the range `(start, end)` leaves, as inclusive ranges.
+fn outside((low, high): (u16, u16), (start, end): (u16, u16)) -> Vec<(u16, u16)> {
     let mut ranges = Vec::new();
-    if start > LOWEST {
-        ranges.push((LOWEST, start - 1));
+    if start > low {
+        ranges.push((low, high.min(start - 1)));
     }
-    if end < u16::MAX {
-        ranges.push((end.max(LOWEST - 1) + 1, u16::MAX));
+    if end < high {
+        ranges.push((low.max(end + 1), high));
     }
     ranges
 }
@@ -79,7 +81,7 @@ mod tests {
         let (start, end) = ephemeral();
         for _ in 0..200 {
             let port = pick(&BTreeSet::new()).unwrap();
-            assert!(port >= LOWEST, "{port}");
+            assert!((APP_PORTS.0..=APP_PORTS.1).contains(&port), "{port} is not one the install closes");
             assert!(!(start..=end).contains(&port), "{port} is in the ephemeral range {start}–{end}");
         }
     }
@@ -97,10 +99,12 @@ mod tests {
 
     #[test]
     fn leaves_out_the_ephemeral_range_wherever_it_is() {
-        assert_eq!(outside((32_768, 60_999)), [(10_000, 32_767), (61_000, 65_535)]);
-        assert_eq!(outside((1_024, 65_535)), []);
-        assert_eq!(outside((40_000, 65_535)), [(10_000, 39_999)]);
-        assert_eq!(nth(&outside((32_768, 60_999)), 22_768), Some(61_000));
+        assert_eq!(outside(APP_PORTS, (32_768, 60_999)), [(20_000, 29_999)]);
+        assert_eq!(outside(APP_PORTS, (1_024, 65_535)), []);
+        assert_eq!(outside(APP_PORTS, (25_000, 60_999)), [(20_000, 24_999)]);
+        assert_eq!(outside(APP_PORTS, (1_024, 21_999)), [(22_000, 29_999)]);
+        assert_eq!(outside(APP_PORTS, (22_000, 22_999)), [(20_000, 21_999), (23_000, 29_999)]);
+        assert_eq!(nth(&outside(APP_PORTS, (22_000, 22_999)), 2_000), Some(23_000));
         assert_eq!(nth(&[(10_000, 10_001)], 2), None);
     }
 }

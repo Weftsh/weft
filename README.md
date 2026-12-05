@@ -368,7 +368,9 @@ programs, its language runtime and its own build, read-only but for the build, a
 the agent's token, not another app), as `nobody` or the build's owner, and when the agent is root it is held to its
 memory (512 MB in production, 256 MB for a preview), a core (half for a preview) and 1024 processes (256). A preview
 promoted to production is raised to production's limits without a restart. `WEFT_RUNTIME=processes` runs plain
-processes of the agent's user instead, as an agent with no runc does, and says so as it starts.
+processes of the agent's user instead, as an agent with no runc does, and says so as it starts. An app's `PORT` is
+in 20000-29999, which the install closes to everyone but the server itself (nftables, decision 0076): an app that
+listens on every address is still reached only through the router, with its sign-in, firewall and rate limits.
 
 A preview nobody has opened for 15 minutes is frozen, so one small server holds many; production stays on
 (decision 0017). The next request for it, once its sign-in or bypass check has passed, is held while the agent

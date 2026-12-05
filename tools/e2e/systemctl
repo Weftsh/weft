@@ -4,8 +4,10 @@
 # enough for Weft's own units: as the unit's User, with its EnvironmentFile and Environment, its AmbientCapabilities
 # given through setpriv, its ExecStartPre before each start, its output in /var/log/<unit>.log, started again
 # RestartSec after it ends when Restart=always, and on stop or restart its main process alone signalled when
-# KillMode=process (as the agent's is), else its whole process group. daemon-reload does nothing; enable records
-# nothing; is-active says whether the unit's main process lives.
+# KillMode=process (as the agent's is), else its whole process group. A Type=oneshot unit (the firewall's) runs to
+# its end before start returns, and stays active once it succeeded with RemainAfterExit=yes; a unit's Requires are
+# started first, and it does not start when one fails. daemon-reload does nothing; enable records nothing;
+# is-active says whether the unit's main process lives, or its oneshot succeeded.
 set -euo pipefail
 RUN=/run/weft-systemctl
 mkdir -p "$RUN"
@@ -54,9 +56,26 @@ supervise() {
   done
 }
 
+# A Type=oneshot unit: its command, as root, to its end; active afterwards when it succeeded with RemainAfterExit.
+oneshot() {
+  local unit="$1" exec
+  [ -f "$RUN/$unit.done" ] && return 0
+  exec="$(field "$unit" ExecStart)"
+  # shellcheck disable=SC2086 # ExecStart is a command line
+  if ! env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin $exec >> "/var/log/$unit.log" 2>&1; then
+    echo "systemctl stand-in: $unit failed: see /var/log/$unit.log" >&2
+    return 1
+  fi
+  [ "$(field "$unit" RemainAfterExit)" != yes ] || touch "$RUN/$unit.done"
+}
+
 start() {
-  local unit="$1"
+  local unit="$1" need
   [ -f "/etc/systemd/system/$unit.service" ] || { echo "systemctl stand-in: no unit $unit" >&2; return 1; }
+  for need in $(field "$unit" Requires); do
+    start "${need%.service}" || { echo "systemctl stand-in: $unit needs $need, which failed" >&2; return 1; }
+  done
+  if [ "$(field "$unit" Type)" = oneshot ]; then oneshot "$unit"; return; fi
   supervised "$unit" && return 0
   rm -f "$RUN/$unit.main"
   setsid "$SELF" __supervise "$unit" >> "/var/log/$unit.log" 2>&1 < /dev/null &
@@ -66,6 +85,7 @@ start() {
 
 stop() {
   local unit="$1" supervisor main=""
+  rm -f "$RUN/$unit.done"
   [ -f "$RUN/$unit.pid" ] || return 0
   supervisor="$(cat "$RUN/$unit.pid")"
   [ -f "$RUN/$unit.main" ] && main="$(cat "$RUN/$unit.main")"
@@ -99,6 +119,6 @@ case "$command" in
   start) for u in "${units[@]}"; do start "$u"; done ;;
   stop) for u in "${units[@]}"; do stop "$u"; done ;;
   restart) for u in "${units[@]}"; do stop "$u"; start "$u"; done ;;
-  is-active) for u in "${units[@]}"; do alive "$u" || exit 3; done ;;
+  is-active) for u in "${units[@]}"; do alive "$u" || [ -f "$RUN/$u.done" ] || exit 3; done ;;
   *) echo "systemctl stand-in: $command is not one it knows" >&2; exit 1 ;;
 esac

@@ -37,8 +37,8 @@ fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
     assert!(script.contains("WEFT_SERVER_ID=srv_abc\n"));
     assert!(script.contains("chmod 0640 /etc/weft/agent.env"));
     assert!(
-        script.contains("apt-get install -y -qq ca-certificates curl git iproute2 runc"),
-        "apps run in containers"
+        script.contains("apt-get install -y -qq ca-certificates curl git iproute2 nftables runc"),
+        "apps run in containers, their ports closed to the outside"
     );
     let router_unit = script.split("weft-router.service").nth(1).unwrap_or_default();
     assert!(router_unit.contains("AmbientCapabilities=CAP_NET_BIND_SERVICE"), "{router_unit}");
@@ -48,7 +48,7 @@ fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
         "HTTPS, with certificates issued here"
     );
     // A reinstall puts the new release to work: restarting the agent signals it alone, so its apps keep serving.
-    assert!(script.contains("systemctl restart weft-agent weft-router"));
+    assert!(script.contains("systemctl restart weft-firewall weft-agent weft-router"));
     let agent_unit = script.split("weft-agent.service").nth(1).unwrap_or_default();
     let agent_unit = agent_unit.split("WEFT_UNIT").nth(1).unwrap_or_default();
     assert!(agent_unit.contains("KillMode=process"), "{agent_unit}");
@@ -168,6 +168,7 @@ fn uninstall_calls() -> (Vec<String>, String) {
         ("sleep", ""),
         ("rmdir", ""),
         ("chgrp", ""),
+        ("nft", ""),
     ] {
         let stand_in = dir.path().join(name);
         let line = format!("#!/bin/sh\necho \"{name} $*\" >> {}\n{body}\n", log.display());
@@ -193,18 +194,20 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
     assert_eq!(
         calls,
         [
-            "systemctl disable --now weft-agent weft-router",
+            "systemctl disable --now weft-agent weft-router weft-firewall",
             "pkill -KILL -u weft",
             "pgrep -u weft",
-            "rm -rf /var/lib/weft /etc/weft/agent.env /etc/weft/router.env /etc/systemd/system/weft-agent.service \
-             /etc/systemd/system/weft-router.service /usr/local/bin/weft-agent /usr/local/bin/weft-router \
+            "nft delete table inet weft",
+            "rm -rf /var/lib/weft /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \
+             /etc/systemd/system/weft-agent.service /etc/systemd/system/weft-router.service \
+             /etc/systemd/system/weft-firewall.service /usr/local/bin/weft-agent /usr/local/bin/weft-router \
              /usr/local/lib/weft",
             "systemctl daemon-reload",
             "userdel weft",
             "rmdir /etc/weft",
             "rm -f /usr/local/bin/weft-uninstall",
         ],
-        "the services stop for good before their apps, the apps before what they kept goes"
+        "the services stop for good before their apps, the apps before their ports open and what they kept goes"
     );
     assert_eq!(
         said.trim(),
@@ -214,6 +217,8 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
         "/etc/weft",
         "/var/lib/weft",
         "/etc/systemd/system/weft-agent.service",
+        "/etc/systemd/system/weft-firewall.service",
+        "/etc/weft/firewall.nft",
         "/usr/local/bin/",
         "/usr/local/lib/weft",
     ] {
@@ -238,6 +243,37 @@ fn keeps_what_a_self_hosted_control_plane_keeps_in_etc_weft() {
         "{calls:?}"
     );
     assert!(calls.iter().all(|call| !call.contains("control-plane")), "{calls:?}");
+}
+
+/// Apps listen on every address the server has; the rules that close their ports to everyone but the server are
+/// the domain's, written as they are, loaded at every boot before any network comes up, and loaded now before the
+/// agent starts again. No agent starts, so no app does, unless they are in place (decision 0076).
+#[test]
+fn closes_the_apps_ports_to_the_outside_before_the_agent_starts_any_app() {
+    let script = script();
+    let rules =
+        script.split("<<'WEFT_FIREWALL'\n").nth(1).and_then(|rest| rest.split("WEFT_FIREWALL\n").next());
+    assert_eq!(rules, Some(firewall_rules(FIREWALL_TABLE).as_str()), "the domain's rules, as they are");
+    assert!(!script.contains("{firewall}"));
+    let unit = script
+        .split("weft-firewall.service <<'WEFT_UNIT'\n")
+        .nth(1)
+        .and_then(|u| u.split("WEFT_UNIT\n").next());
+    let unit = unit.unwrap_or_default();
+    assert!(unit.contains("ExecStart=/usr/sbin/nft -f /etc/weft/firewall.nft\n"), "{unit}");
+    assert!(unit.contains("Before=network-pre.target\n"), "loaded before the network is up: {unit}");
+    assert!(unit.contains("After=nftables.service\n"), "after a ruleset that starts by flushing all: {unit}");
+    assert!(!unit.contains("ExecStop"), "stopping the unit leaves the ports closed: {unit}");
+    let agent =
+        script.split("weft-agent.service <<'WEFT_UNIT'\n").nth(1).and_then(|u| u.split("WEFT_UNIT\n").next());
+    let agent = agent.unwrap_or_default();
+    assert!(agent.contains("Requires=weft-firewall.service\n"), "{agent}");
+    assert!(agent.contains("After=network-online.target weft-firewall.service\n"), "{agent}");
+    assert!(script.contains("systemctl enable weft-firewall weft-agent weft-router"));
+    assert!(
+        at(&script, "cat > /etc/weft/firewall.nft")
+            < at(&script, "systemctl restart weft-firewall weft-agent")
+    );
 }
 
 #[test]

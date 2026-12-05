@@ -93,7 +93,10 @@ fn ran_as_root(world: &mut Weft, host: String, times: String) {
     assert_eq!(scripts.len(), if times == "once" { 1 } else { 2 }, "{scripts:?}");
     for (command, script) in &scripts {
         assert_eq!(command, "bash -s 2>&1");
-        assert!(script.contains("WEFT_SERVER_ID=srv_1\n") && script.contains("systemctl restart weft-agent"));
+        assert!(
+            script.contains("WEFT_SERVER_ID=srv_1\n")
+                && script.contains("systemctl restart weft-firewall weft-agent")
+        );
     }
 }
 

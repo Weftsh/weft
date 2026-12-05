@@ -15,5 +15,9 @@ mod runtime;
 mod snapshot;
 mod usage;
 
+#[cfg(test)]
+#[path = "firewall_tests.rs"]
+mod firewall_tests;
+
 pub use builds::BuildContainers;
 pub use runtime::RuncRuntime;

@@ -9,7 +9,7 @@
 //! the control plane names, with a script before each of its starts that sends a release which will not start back
 //! (decision 0069, `agent_trial.rs`). It leaves `weft-uninstall` behind, which takes it all off again (`uninstall.rs`).
 
-use weft_domain::ServerId;
+use weft_domain::{FIREWALL_TABLE, ServerId, firewall_rules};
 
 use crate::agent_trial::AGENT_TRIAL;
 use crate::uninstall::UNINSTALL;
@@ -68,8 +68,9 @@ if [ "$(id -u)" -ne 0 ]; then echo "run this as root, or with sudo" >&2; exit 1;
 command -v systemctl >/dev/null || { echo "Weft runs as systemd services, and systemd is not here" >&2; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-# runc: each app, and each build command, runs in a container of its own (decisions 0047 and 0062).
-apt-get install -y -qq ca-certificates curl git iproute2 runc >/dev/null
+# runc: each app, and each build command, runs in a container of its own (decisions 0047 and 0062). nftables: the
+# apps' ports are closed to everything but this server (decision 0076).
+apt-get install -y -qq ca-certificates curl git iproute2 nftables runc >/dev/null
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 release="{releases}/v{version}"
@@ -140,11 +141,34 @@ WEFT_DATA_DIR=/var/lib/weft
 WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
 WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
 WEFT_PORTS
+# Apps share this server's network, and most listen on every address it has: the ports Weft gives them are closed
+# to everything but the server itself, so nothing reaches an app around the router (decision 0076). Loaded before
+# the agent starts any app, at every boot, and again now as one change, so the ports are never open meanwhile.
+cat > /etc/weft/firewall.nft <<'WEFT_FIREWALL'
+{firewall}WEFT_FIREWALL
+cat > /etc/systemd/system/weft-firewall.service <<'WEFT_UNIT'
+[Unit]
+Description=Weft firewall: this server's apps are reached through its router alone
+Before=network-pre.target
+Wants=network-pre.target
+After=nftables.service
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/weft/firewall.nft
+
+[Install]
+WantedBy=multi-user.target
+WEFT_UNIT
 cat > /etc/systemd/system/weft-agent.service <<'WEFT_UNIT'
 [Unit]
 Description=Weft agent: builds and runs this server's apps
-After=network-online.target
+After=network-online.target weft-firewall.service
 Wants=network-online.target
+# No app starts on a server whose apps' ports are open.
+Requires=weft-firewall.service
 # Never given up on: a release that will not start goes back by itself before the next start.
 StartLimitIntervalSec=0
 
@@ -184,9 +208,9 @@ cat > /usr/local/bin/weft-uninstall <<'WEFT_UNINSTALL'
 {uninstall}WEFT_UNINSTALL
 chmod 0755 /usr/local/bin/weft-uninstall
 systemctl daemon-reload
-systemctl enable weft-agent weft-router >/dev/null 2>&1
+systemctl enable weft-firewall weft-agent weft-router >/dev/null 2>&1
 # A new release takes over at once: the agent's apps keep serving through its restart (KillMode=process).
-systemctl restart weft-agent weft-router
+systemctl restart weft-firewall weft-agent weft-router
 echo "Weft is installed: this server's agent calls {control_plane} as {server}"
 if [ "$http_port" != 80 ] || [ "$https_port" != 443 ]; then
   echo "Weft's router listens on $http_port for HTTP and $https_port for HTTPS: send the names Weft serves there"
@@ -215,6 +239,7 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
         .replace("{control_plane}", settings.control_plane.trim_end_matches('/'))
         .replace("{server}", settings.server.as_str())
         .replace("{agent_token}", settings.agent_token)
+        .replace("{firewall}", &firewall_rules(FIREWALL_TABLE))
         // Last, so nothing in them is taken for a setting.
         .replace("{agent_trial}", AGENT_TRIAL)
         .replace("{uninstall}", UNINSTALL))

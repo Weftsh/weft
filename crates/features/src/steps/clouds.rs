@@ -36,7 +36,7 @@ fn first_boot_installs(world: &mut Weft) {
     assert!(boot.starts_with("#!/bin/bash"), "{boot}");
     assert!(
         boot.contains(&format!("WEFT_SERVER_ID={id}\n"))
-            && boot.contains("systemctl restart weft-agent weft-router")
+            && boot.contains("systemctl restart weft-firewall weft-agent weft-router")
     );
 }
 

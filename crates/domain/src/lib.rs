@@ -11,6 +11,7 @@ pub mod agent_token;
 pub mod alias;
 pub mod analytics;
 pub mod app_key;
+pub mod app_ports;
 pub mod autoscale;
 pub mod background_job;
 pub mod base64url;
@@ -92,6 +93,7 @@ pub use analytics::{ATTRIBUTION, Captured, funnel};
 pub use app_key::{
     API_VARIABLE, AppAsks, AppKey, AppRefused, KEY_VARIABLE, PLAIN_VARIABLES, PROJECT_VARIABLE,
 };
+pub use app_ports::{APP_PORTS, FIREWALL_TABLE, firewall_rules};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, explain, still_valid};
 pub use background_job::{
     BackgroundJob, DEFAULT_ATTEMPTS, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState,
