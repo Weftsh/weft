@@ -14,7 +14,8 @@ pub(crate) trait Here {
     fn built(&self, key: &str) -> bool;
     /// Nothing of it runs here, and the router beside the agent sends it nothing.
     fn stopped(&self, key: &str) -> bool;
-    /// It runs here: its web process listens (or it has none and its processes run), or it is frozen.
+    /// It runs here: its web process listens (or it has none and its processes run, or it has no process at all and
+    /// its files are here), or it is frozen.
     fn running(&self, key: &str) -> bool;
 }
 

@@ -100,3 +100,25 @@ fn says_nothing_stopped_while_the_router_says_nothing() {
     let _ = agent.run_once();
     assert_eq!(said(&agent), [], "no word from the router: it may still send to it");
 }
+
+/// Makes shop's build here a static site: files the router serves, and no process to run.
+fn static_site(data: &TempDir) {
+    let spec = weft_domain::DeploySpec::empty(weft_domain::ConfigKind::Vercel);
+    std::fs::write(data.path().join("builds/prj_1/rev_1.deploy.json"), serde_json::to_vec(&spec).unwrap())
+        .unwrap();
+}
+
+#[test]
+fn says_a_static_site_that_has_arrived_runs_here_once_its_files_are_here() {
+    let data = TempDir::new("agent-move-static");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let agent = agent(&data, &runtime);
+    static_site(&data);
+    part(&data, &json!({"part": "arriving", "id": "mov_1"}));
+    let _ = agent.run_once();
+    assert_eq!(said(&agent), [("mov_1".to_owned(), MoveReached::Staged)], "its files are here");
+    part(&data, &json!({"part": "arrived", "id": "mov_1"}));
+    let _ = agent.run_once();
+    assert!(runtime.processes().is_empty(), "a static site has nothing to run: the router serves its files");
+    assert_eq!(said(&agent), [("mov_1".to_owned(), MoveReached::Running)], "else its move never ends");
+}

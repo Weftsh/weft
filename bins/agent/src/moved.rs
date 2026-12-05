@@ -55,6 +55,7 @@ impl Here for Apps {
         let running: BTreeSet<String> =
             self.processes_of(key).into_iter().filter(|(_, running)| *running).map(|(id, _)| id).collect();
         let wanted = wanted_processes([(project, revision, &spec)], |_, _| 1);
-        !wanted.is_empty() && wanted.iter().all(|process| running.contains(&process.id))
+        // A static site has no process: it runs wherever its files are, which the router serves.
+        wanted.iter().all(|process| running.contains(&process.id))
     }
 }
