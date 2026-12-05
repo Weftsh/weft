@@ -2,7 +2,7 @@
 //! locks, servers first, then placements, then moves, as one transaction would.
 
 use weft_domain::moves::busy;
-use weft_domain::{Move, MoveEvent, MoveId, MovePhase, Standing, Timestamp};
+use weft_domain::{Move, MoveEvent, MoveId, MovePhase, ServerId, Standing, Timestamp};
 use weft_ports::{MoveStore, ServerStoreError};
 
 use crate::lock;
@@ -79,5 +79,11 @@ impl MoveStore for MemoryServers {
 
     async fn find_move(&self, id: &MoveId) -> Result<Option<Move>, ServerStoreError> {
         Ok(lock(&self.3).get(id).cloned())
+    }
+
+    async fn last_move_off(&self, server: &ServerId) -> Result<Option<Move>, ServerStoreError> {
+        let moves = lock(&self.3);
+        let off = moves.values().filter(|m| &m.from == server);
+        Ok(off.max_by(|a, b| a.booked_at.cmp(&b.booked_at).then_with(|| a.id.cmp(&b.id))).cloned())
     }
 }

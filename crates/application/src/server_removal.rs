@@ -8,7 +8,9 @@
 use std::time::Duration;
 
 use weft_domain::{ServerConnection, ServerId, ServerRecord, Standing, TeamId, Timestamp};
-use weft_ports::{Credential, KeyEdit, Remote, RemoteShell, Sealer, ServerStore, ServerStoreError};
+use weft_ports::{
+    Credential, KeyEdit, MoveStore, Remote, RemoteShell, Sealer, ServerStore, ServerStoreError,
+};
 
 use crate::connect::ssh_key_context;
 
@@ -33,8 +35,8 @@ pub enum RemoveError {
     )]
     MadeInCloud { server: String, cloud: String },
     #[error(
-        "{server} runs {apps} app(s), and Weft cannot move apps between servers yet: it is kept. Remove the \
-         projects it runs first, or keep it"
+        "{server} still runs {apps} app(s): drain it first with `weft servers drain {server}`, which moves them to \
+         the team's other servers"
     )]
     RunsApps { server: String, apps: usize },
     #[error(transparent)]
@@ -69,9 +71,13 @@ impl From<ServerStoreError> for Kept {
 }
 
 /// Drains `record`'s server, then retires it, through the autoscaler's compare-and-sets
-/// (`specs/tla/Autoscaler.tla`): while an app is placed on it, it is put back as it stood and kept, so no app is
-/// ever left on a server that is gone. A server already retired stays so.
-pub(crate) async fn retire_empty<S: ServerStore>(store: &S, record: &ServerRecord) -> Result<(), Kept> {
+/// (`specs/tla/Autoscaler.tla`): while an app is placed on it, or one that moved off it is not done moving (it still
+/// forwards to it, decision 0071), it is put back as it stood and kept, so no app is ever left on a server that is
+/// gone. A server already retired stays so.
+pub(crate) async fn retire_empty<S: ServerStore + MoveStore>(
+    store: &S,
+    record: &ServerRecord,
+) -> Result<(), Kept> {
     if record.standing == Standing::Retired {
         return Ok(());
     }
@@ -84,7 +90,11 @@ pub(crate) async fn retire_empty<S: ServerStore>(store: &S, record: &ServerRecor
     if record.standing == Standing::Active {
         store.stand(id, Standing::Draining, Standing::Active, false).await?;
     }
-    Err(Kept::RunsApps(store.placements().await?.iter().filter(|p| p.server == *id).count()))
+    let placed = store.placements().await?.iter().filter(|p| p.server == *id).count();
+    // Moved off it but still forwarded to: placed elsewhere since the switch.
+    let moving = store.moving().await?;
+    let forwarding = moving.iter().filter(|m| m.from == *id && !m.phase.holds_room() && m.phase.in_flight());
+    Err(Kept::RunsApps(placed + forwarding.count()))
 }
 
 #[derive(Debug)]
@@ -94,7 +104,7 @@ pub struct Removal<'a, S, X: ?Sized, R: ?Sized> {
     pub shell: &'a R,
 }
 
-impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Removal<'_, S, X, R> {
+impl<S: ServerStore + MoveStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Removal<'_, S, X, R> {
     /// Removes `id`, one of `team`'s servers not made in a cloud (the caller asks the cloud accounts first), and
     /// says how it left the server.
     pub async fn remove(&self, team: &TeamId, id: &str, now: Timestamp) -> Result<TakenOff, RemoveError> {

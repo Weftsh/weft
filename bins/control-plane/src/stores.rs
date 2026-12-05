@@ -94,7 +94,19 @@ pub type AutoscalingOf<'a, S> = Autoscaling<
     <S as Stores>::Jobs,
     <S as Stores>::Activity,
     <S as Stores>::Projects,
+    <S as Stores>::Domains,
     dyn Sealer,
+    dyn Ids,
+    dyn Clock,
+>;
+
+/// Apps moving between a team's servers, over this control plane's stores.
+pub type MovingOf<'a, S> = weft_application::Moving<
+    'a,
+    <S as Stores>::Servers,
+    <S as Stores>::Projects,
+    <S as Stores>::Activity,
+    <S as Stores>::Domains,
     dyn Ids,
     dyn Clock,
 >;

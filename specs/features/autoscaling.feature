@@ -1,9 +1,10 @@
 Feature: Servers scale with load
   Connect a cloud account once, with the most servers Weft may run there, and Weft adds a server when apps
   fill the ones there are, and says what it did and why in the activity log. A dry run only says what it
-  would do. A server Weft made that runs no apps is drained and destroyed once the load is low; one that runs
-  apps is kept, since apps cannot move between servers yet. Servers the team connected itself are never
-  removed (decision 0025). A server whose agent never calls in is given up on and destroyed, and a server
+  would do. A server Weft made is drained and destroyed once the load is low: its apps move to the team's
+  other servers first, one at a time, unless one fits nowhere or is a production that a custom domain reaches
+  by that server's address, which only its owner can point elsewhere (decision 0071). Servers the team
+  connected itself are never removed (decision 0025). A server whose agent never calls in is given up on and destroyed, and a server
   whose creation went unanswered is found by asking the cloud, so none is billed unseen or made twice
   (decision 0038).
 
@@ -67,7 +68,7 @@ Feature: Servers scale with load
     And the server Weft made asks for work
     When I try to destroy the server Weft made
     Then the command fails with exit code 6
-    And it says "Weft cannot move apps between servers yet"
+    And it says "still runs 1 app(s): drain it first"
 
   Scenario: A server whose agent never calls in is given up on and destroyed, and scaling carries on
     Given a server with 4096 MB is connected
@@ -82,6 +83,20 @@ Feature: Servers scale with load
     And it prints "never called in within 15 minutes"
     And it prints "destroyed srv_"
     And the cloud holds no servers of Weft's
+
+  Scenario: A server Weft made that runs apps is drained by moving them to the team's other servers
+    Given a server with 4096 MB is connected
+    And the server took its next job
+    And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    And the server Weft made calls in with 8192 MB
+    And I ran `weft deploy shop`
+    And the server Weft made asks for work
+    When the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "its apps move to the team's other servers, one at a time"
+    And it prints "moving shop's production from srv_"
+    And `weft servers list` shows the new server as "draining"
 
   Scenario: A server made while the cloud's answer was lost is found, and never made twice
     Given a server with 4096 MB is connected

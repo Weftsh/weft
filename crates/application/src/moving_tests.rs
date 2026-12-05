@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use weft_adapter_fakes::{ManualClock, MemoryActivity, MemoryProjects, MemoryServers, SequentialIds};
+use weft_adapter_fakes::{
+    ManualClock, MemoryActivity, MemoryDomains, MemoryProjects, MemoryServers, SequentialIds,
+};
 use weft_domain::{AgentReport, EnvTarget, ProjectId, ProjectSlug, RepoRef, Timestamp};
 use weft_testkit::block_on;
 
@@ -11,6 +13,7 @@ struct World {
     servers: MemoryServers,
     projects: MemoryProjects,
     activity: MemoryActivity,
+    domains: MemoryDomains,
     ids: SequentialIds,
     clock: ManualClock,
 }
@@ -26,6 +29,7 @@ impl World {
             servers: MemoryServers::default(),
             projects: MemoryProjects::default(),
             activity: MemoryActivity::default(),
+            domains: MemoryDomains::default(),
             ids: SequentialIds::default(),
             clock: ManualClock::at(1_000_000),
         }
@@ -33,12 +37,15 @@ impl World {
 
     fn moving(
         &self,
-    ) -> Moving<'_, MemoryServers, MemoryProjects, MemoryActivity, SequentialIds, ManualClock> {
+    ) -> Moving<'_, MemoryServers, MemoryProjects, MemoryActivity, MemoryDomains, SequentialIds, ManualClock>
+    {
         Moving {
             team: &self.team,
             servers: &self.servers,
             projects: &self.projects,
             activity: &self.activity,
+            domains: &self.domains,
+            published: false,
             ids: &self.ids,
             clock: &self.clock,
         }
@@ -336,32 +343,6 @@ fn a_move_whose_target_stops_calling_in_is_cancelled_before_the_switch() {
     assert!(block_on(world.servers.moving()).unwrap().is_empty(), "the drain stopped: nothing booked again");
 }
 
-/// Once srv_1's last app fits nowhere, the drain stops and says why; the apps already moved stay moved.
-#[test]
-fn a_drain_stops_where_the_next_app_fits_nowhere() {
-    let world = World::new();
-    world.connected("srv_1", 2048);
-    world.connected("srv_2", 512);
-    world.runs("docs", "srv_1");
-    world.runs("shop", "srv_1");
-    let docs = world.drain("srv_1").unwrap().moving.unwrap().id;
-    for (from, step) in
-        [("srv_2", MoveStep::Staged), ("srv_1", MoveStep::Stopped), ("srv_2", MoveStep::Running)]
-    {
-        world.report(from, &docs, step);
-    }
-    world.step();
-    assert_eq!(world.where_is("docs"), "srv_2");
-    assert_eq!(world.where_is("shop"), "srv_1");
-    assert_eq!(world.standing("srv_1"), Standing::Active, "it takes apps again");
-    let said = world.log().last().unwrap().clone();
-    assert!(
-        said.starts_with("drain: stopped draining srv_1 (shop's production fits on no other server"),
-        "{said}"
-    );
-    assert!(said.ends_with("srv_1 keeps it, and takes apps again)"), "{said}");
-}
-
 /// A rebuild for the target that fails is its stage failing; one for any other server or app moves nothing.
 #[test]
 fn a_rebuild_that_fails_on_the_target_cancels_the_move_it_was_for() {
@@ -380,3 +361,6 @@ fn a_rebuild_that_fails_on_the_target_cancels_the_move_it_was_for() {
     assert_eq!(cancelled.why.as_deref(), Some("srv_2 could not stage its build: npm ci failed"));
     assert!(!failed("srv_2", "docs", EnvTarget::Production), "cancelled already");
 }
+
+#[path = "moving_stops_tests.rs"]
+mod stops;

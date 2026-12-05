@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use weft_adapter_fakes::{
-    FakeCloud, ManualClock, MemoryActivity, MemoryClouds, MemoryJobs, MemoryProjects, MemoryServers,
-    SequentialIds, TestSealer,
+    FakeCloud, ManualClock, MemoryActivity, MemoryClouds, MemoryDomains, MemoryJobs, MemoryProjects,
+    MemoryServers, SequentialIds, TestSealer,
 };
 use weft_domain::{
     AgentReport, CloudKind, JobId, JobKind, Lease, Project, ProjectSlug, RepoRef, RevisionId, ServerId,
@@ -21,6 +21,7 @@ struct World {
     jobs: MemoryJobs,
     activity: MemoryActivity,
     projects: MemoryProjects,
+    domains: MemoryDomains,
     sealer: TestSealer,
     ids: SequentialIds,
     clock: ManualClock,
@@ -37,6 +38,7 @@ impl World {
             jobs: MemoryJobs::default(),
             activity: MemoryActivity::default(),
             projects: MemoryProjects::default(),
+            domains: MemoryDomains::default(),
             sealer: TestSealer::default(),
             ids: SequentialIds::default(),
             clock: ManualClock::at(1_000_000),
@@ -65,6 +67,7 @@ impl World {
         MemoryJobs,
         MemoryActivity,
         MemoryProjects,
+        MemoryDomains,
         TestSealer,
         SequentialIds,
         ManualClock,
@@ -76,6 +79,8 @@ impl World {
             jobs: &self.jobs,
             activity: &self.activity,
             projects: &self.projects,
+            domains: &self.domains,
+            published: false,
             sealer: &self.sealer,
             ids: &self.ids,
             clock: &self.clock,
@@ -270,23 +275,6 @@ fn drains_a_server_it_made_that_runs_no_apps_and_then_destroys_it() {
     assert_eq!((world.machines(), world.standing(&made.id)), (0, Standing::Retired));
     assert!(block_on(world.clouds.servers(&world.team)).unwrap().is_empty());
     assert_eq!(world.tick(), None, "the team's own server is never drained");
-}
-
-#[test]
-fn never_drains_a_server_that_runs_apps_since_apps_cannot_move_yet() {
-    let world = World::new(4096, "2", ScalingMode::On);
-    let made = world.made_and_called_in(4096);
-    let placement = Placement {
-        project: ProjectId::parse("prj_1").unwrap(),
-        environment: EnvTarget::Production,
-        server: made.id.clone(),
-        memory_mb: 512,
-        placed_at: world.clock.now(),
-    };
-    block_on(world.servers.place(placement)).unwrap();
-    let held = world.tick().expect("it says so");
-    assert!(!held.done && held.what.contains("moving apps between servers is not built yet"), "{held:?}");
-    assert_eq!(world.standing(&made.id), Standing::Active);
 }
 
 #[test]

@@ -284,6 +284,7 @@ impl From<weft_application::AutoscaleError> for Failure {
         match error {
             AutoscaleError::Clouds(error) => error.into(),
             AutoscaleError::RunsApps { .. } => Self::new(ErrorCode::Conflict, error.to_string()),
+            AutoscaleError::Moving(error) => error.into(),
             other => Self::new(ErrorCode::Unavailable, other.to_string()),
         }
     }
@@ -294,9 +295,10 @@ impl From<weft_application::MoveError> for Failure {
         use weft_application::MoveError;
         let code = match &error {
             MoveError::NotFound(_) => ErrorCode::NotFound,
-            MoveError::Removed(_) | MoveError::FitsNowhere { .. } | MoveError::Arriving { .. } => {
-                ErrorCode::Conflict
-            }
+            MoveError::Removed(_)
+            | MoveError::FitsNowhere { .. }
+            | MoveError::Arriving { .. }
+            | MoveError::Pinned { .. } => ErrorCode::Conflict,
             MoveError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())

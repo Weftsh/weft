@@ -214,6 +214,25 @@ pub async fn retires_no_server_a_move_in_flight_leaves_or_takes(store: &(impl Se
     assert!(store.retire(&server("srv_1")).await.unwrap(), "the window has passed");
 }
 
+/// The newest move booked off a server, over or not: what says who drains it between two of its moves.
+pub async fn knows_the_newest_move_off_a_server_over_or_not(store: &(impl ServerStore + MoveStore)) {
+    pool(store).await;
+    placed(store, "docs", "srv_1").await;
+    assert!(store.last_move_off(&server("srv_1")).await.unwrap().is_none(), "nothing moved off it yet");
+    store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap();
+    for (event, ms) in
+        [(MoveEvent::Stage, 6), (MoveEvent::Switch, 7), (MoveEvent::Start, 8), (MoveEvent::End, 9)]
+    {
+        store.advance(&id("mov_1"), event, at(ms), None).await.unwrap();
+    }
+    let last = store.last_move_off(&server("srv_1")).await.unwrap().unwrap();
+    assert_eq!((last.id.as_str(), last.phase), ("mov_1", MovePhase::Done), "over, and still the newest");
+    store.book(booking("mov_2", "docs", "srv_1", "srv_3", 10)).await.unwrap();
+    let last = store.last_move_off(&server("srv_1")).await.unwrap().unwrap();
+    assert_eq!(last.id.as_str(), "mov_2");
+    assert!(store.last_move_off(&server("srv_2")).await.unwrap().is_none(), "moves onto it are not off it");
+}
+
 #[macro_export]
 macro_rules! move_store_contract {
     (async $make:expr, $run:path) => {
@@ -229,7 +248,8 @@ macro_rules! move_store_contract {
                 records_why_a_move_was_cancelled,
                 switches_the_placement_with_the_move_in_one_step,
                 records_when_the_names_moved_once,
-                retires_no_server_a_move_in_flight_leaves_or_takes);
+                retires_no_server_a_move_in_flight_leaves_or_takes,
+                knows_the_newest_move_off_a_server_over_or_not);
         }
     };
     ($make:expr) => {
@@ -245,7 +265,8 @@ macro_rules! move_store_contract {
                 records_why_a_move_was_cancelled,
                 switches_the_placement_with_the_move_in_one_step,
                 records_when_the_names_moved_once,
-                retires_no_server_a_move_in_flight_leaves_or_takes);
+                retires_no_server_a_move_in_flight_leaves_or_takes,
+                knows_the_newest_move_off_a_server_over_or_not);
         }
     };
 }

@@ -10,13 +10,14 @@ use weft_ports::{
 
 use crate::autoscaling::{AutoscaleError, Autoscaling};
 
-impl<Sv, Cl, Q, A, Pr, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, X, I, C>
+impl<Sv, Cl, Q, A, Pr, D, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, X, I, C>
 where
     Sv: ServerStore + weft_ports::MoveStore,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore,
     Pr: ProjectStore,
+    D: weft_ports::DomainStore,
     X: Sealer + ?Sized,
     I: Ids + ?Sized,
     C: Clock + ?Sized,

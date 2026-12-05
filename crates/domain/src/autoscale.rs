@@ -27,6 +27,9 @@ pub struct PoolServer {
     /// Made by Weft in a cloud account, so it may be drained and destroyed; a server connected over SSH is
     /// the team's, and only ever adds capacity.
     pub removable: bool,
+    /// Whether its apps may move to another server (decision 0071): not while one is a production whose custom
+    /// domain reaches it by this server's address, which only the domain's owner can point elsewhere.
+    pub movable: bool,
     pub memory_total_mb: u64,
     pub memory_reserved_mb: u64,
     pub apps: u32,
@@ -125,7 +128,7 @@ pub fn still_valid(decision: &Scaling, pool: &Pool) -> bool {
         Scaling::Hold(_) => true,
         Scaling::ScaleOut => pool_size(pool) < pool.max_servers,
         Scaling::Drain(id) => {
-            state_of(id).is_some_and(|s| s.state == PoolState::Active) && active_count(pool) > 1
+            state_of(id).is_some_and(|s| s.state == PoolState::Active && s.movable) && active_count(pool) > 1
         }
         Scaling::Undrain(id) => state_of(id).is_some_and(|s| s.state == PoolState::Draining),
         Scaling::Destroy(id) => state_of(id).is_some_and(|s| s.state == PoolState::Draining && s.apps == 0),
@@ -188,11 +191,11 @@ fn lowest_id(pool: &Pool, state: PoolState) -> Option<&PoolServer> {
     pool.servers.iter().filter(|s| s.state == state).min_by(|a, b| a.id.cmp(&b.id))
 }
 
-/// The active server Weft may remove that has the least set aside on it.
+/// The active server Weft may remove, and whose apps may move, that has the least set aside on it.
 fn lightest_active(pool: &Pool) -> Option<&PoolServer> {
     pool.servers
         .iter()
-        .filter(|s| s.state == PoolState::Active && s.removable)
+        .filter(|s| s.state == PoolState::Active && s.removable && s.movable)
         .min_by(|a, b| a.memory_reserved_mb.cmp(&b.memory_reserved_mb).then_with(|| a.id.cmp(&b.id)))
 }
 

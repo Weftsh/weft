@@ -7,21 +7,24 @@
 //! account's limit (`CloudStore::reserve`, a compare-and-set), so two control planes ticking at once, or the
 //! autoscaler and a person, never pass the limit (`specs/tla/Autoscaler.tla`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::autoscale::decide;
 use weft_domain::moves::with_bookings;
 use weft_domain::{
-    Activity, CloudAccount, CloudKind, CloudServer, Connection, EnvTarget, HoldReason, Job, Move, Need,
-    Placement, Pool, PoolServer, PoolState, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerRecord,
-    Standing, TeamId, Timestamp, capacities, explain, place,
+    Activity, CloudAccount, CloudKind, CloudServer, Connection, CustomDomain, EnvTarget, HoldReason, Job,
+    Move, MoveCause, Need, Placement, Pool, PoolServer, PoolState, ProjectId, Scaling, ScalingMode,
+    ScalingPolicy, ServerId, ServerRecord, Standing, TeamId, Timestamp, capacities, explain, place,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, Clock, CloudStore, ComputeProvider, Ids, JobQueue, JobQueueError,
-    MoveStore, ProjectStore, ProjectStoreError, Sealer, ServerStore, ServerStoreError,
+    ActivityStore, ActivityStoreError, Clock, CloudStore, ComputeProvider, DomainStore, DomainStoreError,
+    Ids, JobQueue, JobQueueError, MoveStore, ProjectStore, ProjectStoreError, Sealer, ServerStore,
+    ServerStoreError,
 };
 
 use crate::clouds::{CloudError, Clouds};
+use crate::moving::{MoveError, Moving};
+use crate::pinned::pinned_productions;
 use crate::placing::app_of;
 use crate::server_install::Release;
 use crate::server_removal::{Kept, retire_empty};
@@ -41,15 +44,19 @@ pub enum AutoscaleError {
     Activity(#[from] ActivityStoreError),
     #[error(transparent)]
     Projects(#[from] ProjectStoreError),
+    #[error(transparent)]
+    Domains(#[from] DomainStoreError),
+    #[error(transparent)]
+    Moving(#[from] MoveError),
     #[error(
-        "{server} runs {apps} app(s), and Weft cannot move apps between servers yet: it is kept. Remove the \
-         projects it runs first, or keep it"
+        "{server} still runs {apps} app(s): drain it first with `weft servers drain {server}`, which moves them to \
+         the team's other servers"
     )]
     RunsApps { server: String, apps: usize },
 }
 
 #[derive(Debug)]
-pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, X: ?Sized, I: ?Sized, C: ?Sized> {
+pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, X: ?Sized, I: ?Sized, C: ?Sized> {
     /// The team whose pool this is (decision 0041): it weighs, makes and removes only that team's servers,
     /// for that team's waiting apps, in that team's accounts, and writes in that team's log.
     pub team: &'a TeamId,
@@ -58,25 +65,43 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, X: ?Sized, I: ?Sized, C: ?Sized> {
     pub jobs: &'a Q,
     pub activity: &'a A,
     pub projects: &'a Pr,
+    /// Custom domains: it moves no production one of them pins (`crate::pinned`).
+    pub domains: &'a D,
+    /// Whether this control plane publishes Weft's names.
+    pub published: bool,
     pub sealer: &'a X,
     pub ids: &'a I,
     pub clock: &'a C,
     pub policy: ScalingPolicy,
 }
 
-impl<Sv, Cl, Q, A, Pr, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, X, I, C>
+impl<Sv, Cl, Q, A, Pr, D, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, X, I, C>
 where
     Sv: ServerStore + MoveStore,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore,
     Pr: ProjectStore,
+    D: DomainStore,
     X: Sealer + ?Sized,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
     pub(crate) fn cloud(&self) -> Clouds<'_, Cl, X, I, C> {
         Clouds { team: self.team, store: self.clouds, sealer: self.sealer, ids: self.ids, clock: self.clock }
+    }
+
+    fn moving(&self) -> Moving<'_, Sv, Pr, A, D, I, C> {
+        Moving {
+            team: self.team,
+            servers: self.servers,
+            projects: self.projects,
+            activity: self.activity,
+            domains: self.domains,
+            published: self.published,
+            ids: self.ids,
+            clock: self.clock,
+        }
     }
 
     /// One look at the pool and what came of it: the entry it wrote in the activity log, if it wrote one.
@@ -112,7 +137,8 @@ where
         let placements = self.servers.placements().await?;
         let moving = self.servers.moving().await?;
         let waiting = self.waiting(now).await?;
-        let pool = pool_of(&account, &made, &records, (&placements, &moving), &waiting, now);
+        let pinned = pinned_productions(self.domains, self.published).await?;
+        let pool = pool_of(&account, &made, &records, (&placements, &moving, &pinned), &waiting, now);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = decide(&self.policy, &pool, last_action, now);
         let why = explain(&decision, &self.policy, &pool);
@@ -150,10 +176,9 @@ where
                 Err(CloudError::AtLimit { .. }) => None,
                 Err(error) => Some((format!("could not add a server in {kind}: {error}"), false)),
             },
-            Scaling::Drain(id) if pool.servers.iter().any(|s| &s.id == id && s.apps > 0) => Some((
-                format!("{}: moving apps between servers is not built yet", would(decision, kind)),
-                false,
-            )),
+            Scaling::Drain(id) if pool.servers.iter().any(|s| &s.id == id && s.apps > 0) => {
+                self.drain_with_apps(id).await?
+            }
             Scaling::Drain(id) => self
                 .servers
                 .stand(id, Standing::Active, Standing::Draining, true)
@@ -172,6 +197,26 @@ where
                 Some(self.destroy(provider, server).await)
             }
         })
+    }
+
+    /// Drains `id`, moving its apps to the team's other servers one at a time (decision 0071): what it did, or
+    /// `None` when another control plane got there first. The moves themselves are in the log as `Moving` books
+    /// them; when the first app fits nowhere, the server is kept, and the log says why once.
+    async fn drain_with_apps(&self, id: &ServerId) -> Result<Option<(String, bool)>, AutoscaleError> {
+        match self.moving().drain_for(id.as_str(), MoveCause::Autoscaler, AUTOSCALER).await {
+            Ok(drained) if drained.moving.is_some() => Ok(Some((
+                format!(
+                    "draining {id} to remove it: its apps move to the team's other servers, one at a time"
+                ),
+                true,
+            ))),
+            Ok(_) => Ok(None),
+            Err(
+                kept
+                @ (MoveError::FitsNowhere { .. } | MoveError::Pinned { .. } | MoveError::Arriving { .. }),
+            ) => Ok(Some((format!("kept {id}: {kept}"), false))),
+            Err(other) => Err(other.into()),
+        }
     }
 
     /// Asks the provider to destroy a retired server: what came of it.
@@ -264,15 +309,21 @@ fn would(decision: &Scaling, kind: &str) -> String {
 /// The pool as the autoscaler sees it in `account`: online servers with what their apps set aside (and the room
 /// a booked move holds), and the servers Weft made there that have not called in yet. Only those Weft made may be
 /// removed, and only they count against the account's limit. An app moving off a server counts as one of its apps
-/// until its move is over, so the server is not destroyed while it still forwards (decision 0071).
+/// until its move is over, so the server is not destroyed while it still forwards (decision 0071); a server running
+/// a production that `pinned` names keeps its apps.
 pub fn pool_of(
     account: &CloudAccount,
     made: &[CloudServer],
     records: &[ServerRecord],
-    (placements, moving): (&[Placement], &[Move]),
+    (placements, moving, pinned): (&[Placement], &[Move], &BTreeMap<ProjectId, CustomDomain>),
     waiting: &[Job],
     now: Timestamp,
 ) -> Pool {
+    let keeps = |server: &ServerId| {
+        placements.iter().any(|p| {
+            &p.server == server && p.environment == EnvTarget::Production && pinned.contains_key(&p.project)
+        })
+    };
     let online: Vec<ServerRecord> = records
         .iter()
         .filter(|r| r.connection(now) == Connection::Online && r.standing != Standing::Retired)
@@ -290,6 +341,7 @@ pub fn pool_of(
                 PoolState::Active
             },
             removable: made.iter().any(|m| m.id == c.id),
+            movable: !keeps(&c.id),
             memory_total_mb: c.memory_total_mb,
             memory_reserved_mb: c.memory_reserved_mb,
             apps: u32::try_from(apps_on(&c.id, placements, moving)).unwrap_or(u32::MAX),
@@ -300,6 +352,7 @@ pub fn pool_of(
         id: m.id.clone(),
         state: PoolState::Provisioning,
         removable: true,
+        movable: true,
         memory_total_mb: 0,
         memory_reserved_mb: 0,
         apps: 0,

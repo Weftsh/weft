@@ -35,11 +35,13 @@ keeps two runners from passing the limit?
   the store under one lock (on Postgres, a transaction-scoped advisory lock). A server is destroyed only after
   retiring it, a compare-and-set from draining that holds only while no app is placed there; a destroy the
   provider refuses is asked again on the next ticks. These are `Autoscaler.tla`'s `Valid` re-checks for
-  drain, undrain, place and destroy. Since apps cannot move between servers yet, only a server that runs no
-  apps is drained; a decision to drain one that runs apps is written to the activity log as such.
+  drain, undrain, place and destroy. A server that runs apps is drained by moving them to the team's other
+  servers, one at a time (decision 0071), and retired once the last has moved and its forwarding window is
+  over; one whose app fits nowhere, or whose production a custom domain reaches by its address, is kept, and
+  the activity log says why.
 - **A person removing a server goes the same way**: `weft servers destroy` drains and retires it first, and
   is refused (exit code 6) while an app is placed on it, so a person can no longer destroy a server an app
-  runs on. The server list shows `draining` and `removed` servers.
+  runs on; `weft servers drain` moves its apps off first (decision 0071). The server list shows `draining` and `removed` servers.
 - **The activity log** (`weft activity`, `GET /v1/activity`, the `list_activity` MCP tool) has every action
   with its reason and the figures that decided it ("apps set aside 512 of 600 MB on active servers (85%),
   above 80%"), every dry-run action, holding at the limit, and a provider's refusal. A hold or a dry-run line

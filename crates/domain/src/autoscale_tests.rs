@@ -7,6 +7,7 @@ fn server(id: &str, state: PoolState, total: u64, reserved: u64, apps: u32) -> P
         id: ServerId::parse(id).unwrap(),
         state,
         removable: true,
+        movable: true,
         memory_total_mb: total,
         memory_reserved_mb: reserved,
         apps,
@@ -133,6 +134,26 @@ proptest! {
         let decision = decide(&ScalingPolicy::default(), &pool, last, NOW);
         prop_assert!(still_valid(&decision, &pool), "{decision:?} on {pool:?}");
     }
+}
+
+#[test]
+fn drains_no_server_whose_apps_only_their_owner_can_move() {
+    let pinned = PoolServer { movable: false, ..server("s1", Active, 4096, 0, 1) };
+    let other = server("s2", Active, 4096, 512, 1);
+    let spare = server("s3", Active, 4096, 512, 1);
+    let decided = decide_now(&pool(vec![pinned.clone(), other, spare], 0, 3));
+    assert_eq!(decided, Scaling::Drain(id("s2")), "the lightest it may move off");
+    let alone = pool(vec![pinned, server("s2", Active, 4096, 0, 0)], 0, 3);
+    assert_eq!(decide_now(&alone), Scaling::Drain(id("s2")));
+    let only = pool(
+        vec![
+            PoolServer { movable: false, ..server("s1", Active, 4096, 0, 1) },
+            server("s2", Active, 4096, 0, 1),
+        ],
+        0,
+        3,
+    );
+    assert!(!still_valid(&Scaling::Drain(id("s1")), &only), "re-checked as it is applied");
 }
 
 #[test]

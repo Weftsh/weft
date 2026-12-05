@@ -27,6 +27,7 @@ pub mod logs;
 pub mod metrics;
 pub mod moving;
 pub mod names;
+pub mod pinned;
 pub mod placing;
 pub mod preview_comments;
 pub mod processes;
@@ -70,6 +71,7 @@ pub use logs::{Logs, LogsError, redact, secrets};
 pub use metrics::{DEFAULT_MINUTES, MAX_ROWS_PER_BATCH, Metrics, MetricsError, Minute};
 pub use moving::{Drained, MoveError, MoveStep, Moving};
 pub use names::{Names, NamesError, Pass};
+pub use pinned::pinned_productions;
 pub use placing::{Placing, app_of};
 pub use preview_comments::{PreviewComments, PreviewNote, comment_body, marker};
 pub use processes::{

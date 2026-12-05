@@ -13,9 +13,11 @@ use weft_domain::{
     ProjectId, ServerId, ServerRecord, Standing, TeamId, capacities, place,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, Clock, Ids, MoveStore, ProjectStore, ProjectStoreError, ServerStore,
-    ServerStoreError,
+    ActivityStore, ActivityStoreError, Clock, DomainStore, DomainStoreError, Ids, MoveStore, ProjectStore,
+    ProjectStoreError, ServerStore, ServerStoreError,
 };
+
+use crate::pinned::pinned_productions;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MoveError {
@@ -27,6 +29,11 @@ pub enum MoveError {
     FitsNowhere { server: String, app: String, why: String },
     #[error("{app} is moving onto {server}: drain it once {app} runs there")]
     Arriving { server: String, app: String },
+    #[error(
+        "{app} has a custom domain that reaches it by {server}'s address ({domain}), which only its owner can point \
+         at another server: {server} keeps it"
+    )]
+    Pinned { server: String, app: String, domain: String },
     #[error("where apps run cannot be read right now: {0}")]
     Unavailable(String),
 }
@@ -39,6 +46,12 @@ impl From<ServerStoreError> for MoveError {
 
 impl From<ProjectStoreError> for MoveError {
     fn from(error: ProjectStoreError) -> Self {
+        Self::Unavailable(error.to_string())
+    }
+}
+
+impl From<DomainStoreError> for MoveError {
+    fn from(error: DomainStoreError) -> Self {
         Self::Unavailable(error.to_string())
     }
 }
@@ -71,21 +84,26 @@ pub enum MoveStep {
 }
 
 #[derive(Debug)]
-pub struct Moving<'a, S: ?Sized, P: ?Sized, A: ?Sized, I: ?Sized, C: ?Sized> {
+pub struct Moving<'a, S: ?Sized, P: ?Sized, A: ?Sized, D: ?Sized, I: ?Sized, C: ?Sized> {
     /// The team whose servers these are (decision 0041): it moves only that team's apps, onto its servers.
     pub team: &'a TeamId,
     pub servers: &'a S,
     pub projects: &'a P,
     pub activity: &'a A,
+    /// Custom domains: the autoscaler moves no production one of them pins (`crate::pinned`).
+    pub domains: &'a D,
+    /// Whether this control plane publishes Weft's names, so a domain under its zone may follow production.
+    pub published: bool,
     pub ids: &'a I,
     pub clock: &'a C,
 }
 
-impl<S, P, A, I, C> Moving<'_, S, P, A, I, C>
+impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
 where
     S: ServerStore + MoveStore + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + ?Sized,
+    D: DomainStore + ?Sized,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
@@ -93,6 +111,12 @@ where
     /// time. Refused when its first app fits nowhere, or an app is moving onto it, leaving it as it was. Draining it
     /// again carries on.
     pub async fn drain(&self, server: &str, by: &str) -> Result<Drained, MoveError> {
+        self.drain_for(server, MoveCause::Drain, by).await
+    }
+
+    /// A drain for `cause`. The autoscaler's never drains the team's last active server (and then does nothing),
+    /// and moves no production a custom domain pins.
+    pub async fn drain_for(&self, server: &str, cause: MoveCause, by: &str) -> Result<Drained, MoveError> {
         let record = self.record(server).await?;
         let moving = self.servers.moving().await?;
         if let Some(arriving) = moving.iter().find(|m| m.to == record.id && m.phase.under_way()) {
@@ -103,12 +127,17 @@ where
         let apps = self.apps_on(&record.id).await?.len();
         if record.standing == Standing::Active && apps > 0 {
             // Refused before it stops taking apps: a drain that could move nothing would only strand it.
-            self.target_for_next(&record.id).await?;
+            self.target_for_next(&record.id, cause).await?;
         }
         if record.standing == Standing::Active {
-            self.servers.stand(&record.id, Standing::Active, Standing::Draining, false).await?;
+            let keep_one = cause == MoveCause::Autoscaler;
+            let stood =
+                self.servers.stand(&record.id, Standing::Active, Standing::Draining, keep_one).await?;
+            if keep_one && !stood {
+                return Ok(Drained { server: record.id, apps, moving: None });
+            }
         }
-        let moving = if apps > 0 { self.next(&record.id, MoveCause::Drain, by).await? } else { None };
+        let moving = if apps > 0 { self.next(&record.id, cause, by).await? } else { None };
         if apps == 0 {
             self.log(by, format!("drained {}, which runs no apps", record.id), String::new()).await?;
         }
@@ -116,12 +145,13 @@ where
     }
 
     /// Books the move of the next app off draining `from`, unless it leaves or takes another now. An app that fits
-    /// nowhere stops the drain: `from` takes apps again, and the activity log says why.
+    /// nowhere, or that a custom domain pins on the autoscaler's drain, stops the drain: `from` takes apps again,
+    /// and the activity log says why.
     pub async fn next(&self, from: &ServerId, cause: MoveCause, by: &str) -> Result<Option<Move>, MoveError> {
-        let target = match self.target_for_next(from).await {
+        let target = match self.target_for_next(from, cause).await {
             Ok(Some(target)) => target,
             Ok(None) => return Ok(None),
-            Err(refused @ MoveError::FitsNowhere { .. }) => {
+            Err(refused @ (MoveError::FitsNowhere { .. } | MoveError::Pinned { .. })) => {
                 self.servers.stand(from, Standing::Draining, Standing::Active, false).await?;
                 let why = format!("{refused}, and takes apps again");
                 self.log(by, format!("stopped draining {from}"), why).await?;
@@ -158,7 +188,11 @@ where
 
     /// The next app placed on `from` that is not moving, and the server it would move to; `None` while `from` leaves
     /// or takes another app, or runs none.
-    async fn target_for_next(&self, from: &ServerId) -> Result<Option<(Placement, ServerId)>, MoveError> {
+    async fn target_for_next(
+        &self,
+        from: &ServerId,
+        cause: MoveCause,
+    ) -> Result<Option<(Placement, ServerId)>, MoveError> {
         let moving = self.servers.moving().await?;
         if busy(from, &moving) {
             return Ok(None);
@@ -169,6 +203,13 @@ where
         else {
             return Ok(None);
         };
+        if cause == MoveCause::Autoscaler && next.environment == EnvTarget::Production {
+            let pinned = pinned_productions(self.domains, self.published).await?;
+            if let Some(domain) = pinned.get(&next.project) {
+                let app = self.app(&next.project, next.environment).await?;
+                return Err(MoveError::Pinned { server: from.to_string(), app, domain: domain.to_string() });
+            }
+        }
         let records = self.servers.list(self.team).await?;
         let room = with_bookings(capacities(&records, &placements, None, self.clock.now()), &moving);
         let room: Vec<_> = room.into_iter().filter(|c| &c.id != from && !busy(&c.id, &moving)).collect();
@@ -223,7 +264,7 @@ where
             let cause = self.cause_of(&draining.id).await?;
             match self.next(&draining.id, cause, cause.as_str()).await {
                 Ok(booked) => changed |= booked.is_some(),
-                Err(MoveError::FitsNowhere { .. }) => changed = true,
+                Err(MoveError::FitsNowhere { .. } | MoveError::Pinned { .. }) => changed = true,
                 Err(other) => return Err(other),
             }
         }
@@ -283,10 +324,10 @@ where
         Ok(true)
     }
 
-    /// Who began the drain of `server`, from a move off it still in flight; a person, if none is.
+    /// Who began the drain of `server`: the newest move booked off it, over or not, since a drain books its first
+    /// move as it begins; a person, if none was.
     async fn cause_of(&self, server: &ServerId) -> Result<MoveCause, MoveError> {
-        let moving = self.servers.moving().await?;
-        Ok(moving.iter().rev().find(|m| &m.from == server).map_or(MoveCause::Drain, |m| m.cause))
+        Ok(self.servers.last_move_off(server).await?.map_or(MoveCause::Drain, |m| m.cause))
     }
 
     async fn record(&self, server: &str) -> Result<ServerRecord, MoveError> {

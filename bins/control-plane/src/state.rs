@@ -19,7 +19,7 @@ use crate::config::Config;
 use crate::github::SignInWithGitHub;
 use crate::importer::ImportFrom;
 use crate::shell::Shell;
-pub use crate::stores::{AutoscalingOf, InMemory, Postgres, StoreSet, Stores};
+pub use crate::stores::{AutoscalingOf, InMemory, MovingOf, Postgres, StoreSet, Stores};
 
 pub struct AppState<S: Stores> {
     pub projects: Arc<S::Projects>,
@@ -291,6 +291,8 @@ impl<S: Stores> AppState<S> {
             jobs: &self.jobs,
             activity: &self.activity,
             projects: &self.projects,
+            domains: &self.custom_domains,
+            published: self.names_published.load(Ordering::Relaxed),
             sealer: &*self.sealer,
             ids: &*self.ids,
             clock: &*self.clock,
@@ -299,15 +301,14 @@ impl<S: Stores> AppState<S> {
     }
 
     /// Apps moving between `team`'s servers (decision 0071).
-    pub fn moving<'a>(
-        &'a self,
-        team: &'a TeamId,
-    ) -> weft_application::Moving<'a, S::Servers, S::Projects, S::Activity, dyn Ids, dyn Clock> {
+    pub fn moving<'a>(&'a self, team: &'a TeamId) -> MovingOf<'a, S> {
         weft_application::Moving {
             team,
             servers: &self.servers,
             projects: &self.projects,
             activity: &self.activity,
+            domains: &self.custom_domains,
+            published: self.names_published.load(Ordering::Relaxed),
             ids: &*self.ids,
             clock: &*self.clock,
         }

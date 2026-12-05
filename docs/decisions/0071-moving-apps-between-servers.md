@@ -78,8 +78,10 @@ while the app's names still point at the server it is leaving?
 - **One move per app, and per server at a time.** A server moves one app off it and takes one app moving onto it at
   a time, until that app runs on its target, so a drain never has a server staging several builds at once. The
   forwarding windows of apps that have moved may overlap: a server forwarding for one app hands over the next.
-- **A custom domain on an A record** (a zone's apex, decision 0064) points at the leaving server until its owner
-  changes it. The autoscaler moves no production that has one. A person's drain moves it, says which record to change,
+- **A custom domain on an A record** (a zone's apex, or any custom domain while Weft's names are not published,
+  decision 0064) points at the leaving server until its owner changes it. The autoscaler moves no production that has
+  one: it does not drain a server that runs one, and a drain of its own that reaches one stops there, as for an app
+  that fits nowhere. A person's drain moves it, says which record to change,
   and the domain's record in `weft domains list` is the new one; the leaving server forwards for that domain for as
   long as it exists, and removing it says the domain still points there.
 - **A deploy during a move** builds where the app is placed when its build is claimed: on the leaving server before
