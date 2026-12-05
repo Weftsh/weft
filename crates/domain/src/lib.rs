@@ -106,7 +106,8 @@ pub use build_output::{
 };
 pub use cloud::{CloudAccount, CloudKind, CloudKindError, CloudServer, ScalingMode};
 pub use connect::{
-    Arch, RootAccess, ServerCheck, ServerConnection, ServerFacts, SshTarget, TargetError, check_server,
+    Arch, ConnectionKey, RootAccess, ServerCheck, ServerConnection, ServerFacts, SshTarget, TargetError,
+    check_server,
 };
 pub use cron::{CronError, CronSchedule};
 pub use custom_domain::{CustomDomain, DomainError};

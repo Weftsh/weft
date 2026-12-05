@@ -24,7 +24,7 @@ fn world(answer: (u32, &'static str)) -> World {
         block_on(connect.connect(&TeamId::first(), "203.0.113.10", Some("deploy"), None)).unwrap();
     let servers = FakeServers::default();
     servers.add("203.0.113.10", move |_command, _stdin| (answer.0, answer.1.as_bytes().to_vec(), Vec::new()));
-    servers.authorize("203.0.113.10", "deploy", &connection.public_key);
+    servers.authorize("203.0.113.10", "deploy", &connection.key.as_ref().unwrap().public_key);
     World { store, sealer, servers, connection }
 }
 
@@ -138,4 +138,16 @@ fn a_server_removed_already_is_said_to_be() {
     let again = remove(&world);
     assert_eq!(again, Err(RemoveError::AlreadyRemoved(world.connection.id.to_string())));
     assert_eq!(ran(&world).len(), 1, "taken off once");
+}
+
+#[test]
+fn removes_a_server_whose_key_was_revoked_and_says_weft_could_not_take_itself_off() {
+    let world = world((0, "Weft is off this server"));
+    called_in(&world);
+    let public = world.connection.key.as_ref().map(|key| key.public_key.as_str());
+    assert!(block_on(world.store.swap_key(&TeamId::first(), &world.connection.id, public, None)).unwrap());
+    let taken = remove(&world).unwrap();
+    assert_eq!(taken, TakenOff::Not("Weft holds no SSH key for it since it was revoked".to_owned()));
+    assert!(ran(&world).is_empty());
+    assert!(retired(&world) && !still_connected(&world));
 }

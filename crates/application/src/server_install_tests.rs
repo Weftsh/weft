@@ -32,7 +32,7 @@ fn world(facts: &'static str, script: (u32, &'static str)) -> World {
             (script.0, script.1.as_bytes().to_vec(), Vec::new())
         }
     });
-    servers.authorize("203.0.113.10", "deploy", &connection.public_key);
+    servers.authorize("203.0.113.10", "deploy", &connection.key.as_ref().unwrap().public_key);
     World { store, sealer, servers, connection }
 }
 
@@ -133,4 +133,21 @@ fn says_when_the_key_was_never_added() {
     let install = Install { store: &world.store, sealer: &world.sealer, shell: &fresh };
     let refused = block_on(install.install(world.connection.id.as_str(), &test_release()));
     assert!(matches!(refused, Err(InstallError::Remote(RemoteError::KeyRefused(_)))), "{refused:?}");
+}
+
+/// Revoked (decision 0070): Weft has no way in, says so, and sends nothing.
+fn revoke(world: &World) {
+    let public = world.connection.key.as_ref().map(|key| key.public_key.as_str());
+    let team = TeamId::first();
+    assert!(block_on(world.store.swap_key(&team, &world.connection.id, public, None)).unwrap());
+}
+
+#[test]
+fn a_server_whose_key_was_revoked_is_told_to_rotate_and_sent_nothing() {
+    let world = world(UBUNTU, (0, "Weft is installed"));
+    revoke(&world);
+    let refused = install(&world);
+    assert!(matches!(&refused, Err(InstallError::NoKey(id)) if *id == world.connection.id), "{refused:?}");
+    assert!(refused.unwrap_err().to_string().contains("weft servers rotate-key srv_"));
+    assert!(commands(&world).is_empty());
 }

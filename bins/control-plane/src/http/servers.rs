@@ -92,7 +92,7 @@ pub(super) async fn list<S: Stores>(
             reserved_mb: 0,
             apps: Vec::new(),
             labels: Vec::new(),
-            add_key: Some(add_key(c)),
+            add_key: add_key(c),
         }
     }));
     // Servers made in a cloud account are installing themselves until their agent calls.
@@ -134,22 +134,23 @@ pub(super) async fn connect<S: Stores>(
         Json(ServerConnected {
             id: connection.id.to_string(),
             ssh: format!("{}@{}:{}", target.user, target.host, target.port),
-            add_key: add_key(&connection),
-            public_key: connection.public_key.clone(),
+            add_key: add_key(&connection).unwrap_or_default(),
+            public_key: connection.key.as_ref().map(|key| key.public_key.clone()).unwrap_or_default(),
             install: format!("weft servers install {}", connection.id),
         }),
     ))
 }
 
-/// The command that adds the server's own public key to the user Weft connects as.
-fn add_key(connection: &ServerConnection) -> String {
+/// The command that adds the server's own public key to the user Weft connects as, while Weft holds one.
+fn add_key(connection: &ServerConnection) -> Option<String> {
+    let public_key = &connection.key.as_ref()?.public_key;
     let target = &connection.target;
     let ssh = if target.port == 22 {
         format!("ssh {}@{}", target.user, target.host)
     } else {
         format!("ssh -p {} {}@{}", target.port, target.user, target.host)
     };
-    format!("{ssh} \"mkdir -p ~/.ssh && echo '{}' >> ~/.ssh/authorized_keys\"", connection.public_key)
+    Some(format!("{ssh} \"mkdir -p ~/.ssh && echo '{public_key}' >> ~/.ssh/authorized_keys\""))
 }
 
 /// What every server's install is given: where its agent calls, the server's own key, and what to download.

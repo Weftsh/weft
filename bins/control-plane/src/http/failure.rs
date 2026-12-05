@@ -64,6 +64,7 @@ impl From<InstallError> for Failure {
             InstallError::Connect(inner) => return inner.clone().into(),
             // The server is not ready for Weft: what to change on it is in the message.
             InstallError::Unfit(_)
+            | InstallError::NoKey(_)
             | InstallError::Remote(RemoteError::KeyRefused(_) | RemoteError::HostKeyChanged { .. }) => {
                 ErrorCode::Conflict
             }

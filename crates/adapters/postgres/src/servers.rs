@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    AgentReport, Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, SshTarget, Standing,
-    TeamId, Timestamp,
+    AgentReport, ConnectionKey, Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, SshTarget,
+    Standing, TeamId, Timestamp,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
@@ -56,18 +56,23 @@ fn record(
     })
 }
 
-type ConnectionRow = (String, String, String, String, i32, String, Vec<u8>, Option<String>, i64);
+type ConnectionRow =
+    (String, String, String, String, i32, Option<String>, Option<Vec<u8>>, Option<String>, i64);
 
 fn connection(
     (id, team, host, user, port, public_key, sealed_key, host_key, created_at): ConnectionRow,
 ) -> Result<ServerConnection, ServerStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("server_connections", e));
+    let key = match (public_key, sealed_key) {
+        (Some(public_key), Some(sealed_key)) => Some(ConnectionKey { public_key, sealed_key }),
+        (None, None) => None,
+        _ => return Err(bad(&"one half of its SSH key without the other")),
+    };
     Ok(ServerConnection {
         id: ServerId::parse(&id).map_err(|e| bad(&e))?,
         team: TeamId::parse(&team).map_err(|e| bad(&e))?,
         target: SshTarget::parse(&host, Some(&user), Some(&port.to_string())).map_err(|e| bad(&e))?,
-        public_key,
-        sealed_key,
+        key,
         host_key,
         created_at: timestamp(created_at),
     })
@@ -150,8 +155,8 @@ impl ServerStore for PgStores {
         .bind(&connection.target.host)
         .bind(&connection.target.user)
         .bind(i32::from(connection.target.port))
-        .bind(&connection.public_key)
-        .bind(&connection.sealed_key)
+        .bind(connection.key.as_ref().map(|key| &key.public_key))
+        .bind(connection.key.as_ref().map(|key| &key.sealed_key))
         .bind(&connection.host_key)
         .bind(millis(connection.created_at))
         .execute(&self.pool)
@@ -209,6 +214,29 @@ impl ServerStore for PgStores {
             .await
             .map_err(unavailable)?;
         Ok(())
+    }
+
+    /// One conditional update: the key is replaced only while the row still holds `from`'s public half.
+    async fn swap_key(
+        &self,
+        team: &TeamId,
+        server: &ServerId,
+        from: Option<&str>,
+        to: Option<ConnectionKey>,
+    ) -> Result<bool, ServerStoreError> {
+        let done = sqlx::query(
+            "UPDATE server_connections SET public_key = $4, sealed_key = $5 \
+             WHERE id = $1 AND team = $2 AND public_key IS NOT DISTINCT FROM $3",
+        )
+        .bind(server.as_str())
+        .bind(team.as_str())
+        .bind(from)
+        .bind(to.as_ref().map(|key| &key.public_key))
+        .bind(to.as_ref().map(|key| &key.sealed_key))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(done.rows_affected() == 1)
     }
 
     async fn place(&self, placement: Placement) -> Result<Option<Placement>, ServerStoreError> {

@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{
-    AgentReport, EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, ServerRecord,
-    Standing, TeamId, Timestamp,
+    AgentReport, ConnectionKey, EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerLabel,
+    ServerRecord, Standing, TeamId, Timestamp,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
@@ -97,6 +97,24 @@ impl ServerStore for MemoryServers {
             connection.host_key = Some(host_key.to_owned());
         }
         Ok(())
+    }
+
+    async fn swap_key(
+        &self,
+        team: &TeamId,
+        server: &ServerId,
+        from: Option<&str>,
+        to: Option<ConnectionKey>,
+    ) -> Result<bool, ServerStoreError> {
+        let mut connections = lock(&self.1);
+        let Some(connection) = connections.get_mut(server).filter(|c| &c.team == team) else {
+            return Ok(false);
+        };
+        if connection.key.as_ref().map(|key| key.public_key.as_str()) != from {
+            return Ok(false);
+        }
+        connection.key = to;
+        Ok(true)
     }
 
     // Every compare-and-set takes the servers' lock, then the placements', as one transaction would.

@@ -5,8 +5,8 @@ use std::future::Future;
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    AgentReport, Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId,
-    Timestamp,
+    AgentReport, ConnectionKey, Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing,
+    TeamId, Timestamp,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -29,6 +29,9 @@ pub enum ServerStoreError {
 ///   team's, the key Weft made for it with it, and says whether there was one.
 /// - `pin_host_key` keeps the key the server presented on its first SSH connection, which every later
 ///   connection is held to. Pinning a server that was never connected does nothing.
+/// - `swap_key` replaces the SSH key one of a team's connections holds with `to` (or none), only if it still
+///   holds the key whose public half is `from` (or none), and says whether it did: a compare-and-set, so of two
+///   rotations, or a rotation and a revocation, one wins (`specs/tla/SshKey.tla`).
 /// - `place` is a compare-and-set (`specs/tla/Placement.tla`): it records the placement only if the app (its
 ///   project and environment) has none and its server stands active (one never seen counts as active), and
 ///   returns the placement the app has afterwards, whichever won, or `None` if it has none.
@@ -88,6 +91,14 @@ pub trait ServerStore: Send + Sync {
         server: &ServerId,
         host_key: &str,
     ) -> impl Future<Output = Result<(), ServerStoreError>> + Send;
+
+    fn swap_key(
+        &self,
+        team: &TeamId,
+        server: &ServerId,
+        from: Option<&str>,
+        to: Option<ConnectionKey>,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn place(
         &self,

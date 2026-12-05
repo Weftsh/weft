@@ -1,21 +1,24 @@
 //! The `ServerStore` contract: `weft_testkit::server_store_contract!((store, guard))`.
 
 use weft_domain::{
-    AgentReport, EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, SshTarget,
-    Standing, TeamId, Timestamp,
+    AgentReport, EnvTarget, Placement, ProjectId, ServerId, ServerLabel, Standing, TeamId, Timestamp,
 };
 use weft_ports::ServerStore;
 
-fn server(id: &str) -> ServerId {
+#[path = "server_store_connections.rs"]
+mod connections;
+pub use connections::*;
+
+pub(crate) fn server(id: &str) -> ServerId {
     ServerId::parse(id).unwrap()
 }
 
 /// The team most cases' servers are; `team("team_b")` is another.
-fn ours() -> TeamId {
+pub(crate) fn ours() -> TeamId {
     team("team_a")
 }
 
-fn team(id: &str) -> TeamId {
+pub(crate) fn team(id: &str) -> TeamId {
     TeamId::parse(id).unwrap()
 }
 
@@ -114,60 +117,6 @@ pub async fn lists_every_teams_servers_that_called_in_lately(store: &impl Server
     let seen: Vec<(String, String)> =
         fleet.iter().map(|r| (r.id.to_string(), r.agent_version.clone())).collect();
     assert_eq!(seen, [("srv_a".into(), "1.4.0".into()), ("srv_b".into(), "1.3.0".into())]);
-}
-
-fn connection(id: &str, host: &str) -> ServerConnection {
-    ServerConnection {
-        id: server(id),
-        team: ours(),
-        target: SshTarget::parse(host, Some("deploy"), Some("2222")).unwrap(),
-        public_key: format!("ssh-ed25519 AAAA weft@{id}"),
-        sealed_key: vec![1, 2, 3, 255],
-        host_key: None,
-        created_at: Timestamp::from_millis(7),
-    }
-}
-
-pub async fn keeps_connections_until_asked_for(store: &impl ServerStore) {
-    store.connect(connection("srv_b", "b.example")).await.unwrap();
-    store.connect(connection("srv_a", "203.0.113.10")).await.unwrap();
-    let ids: Vec<String> =
-        store.connections(&ours()).await.unwrap().iter().map(|c| c.id.to_string()).collect();
-    assert_eq!(ids, ["srv_a", "srv_b"]);
-    assert_eq!(
-        store.connection(&ours(), &server("srv_b")).await.unwrap(),
-        Some(connection("srv_b", "b.example"))
-    );
-    assert_eq!(store.connection(&ours(), &server("srv_c")).await.unwrap(), None);
-    assert!(store.connections(&team("team_b")).await.unwrap().is_empty(), "another team's are not listed");
-    let theirs = store.connection(&team("team_b"), &server("srv_b")).await.unwrap();
-    assert_eq!(theirs, None, "nor found");
-}
-
-/// Forgetting a connection, key and all, when its server is removed: only for its own team, and once.
-pub async fn forgets_a_connection_for_its_own_team_alone(store: &impl ServerStore) {
-    store.connect(connection("srv_a", "203.0.113.10")).await.unwrap();
-    store.connect(connection("srv_b", "b.example")).await.unwrap();
-    assert!(
-        !store.disconnect(&team("team_b"), &server("srv_a")).await.unwrap(),
-        "not another team's to forget"
-    );
-    assert!(store.connection(&ours(), &server("srv_a")).await.unwrap().is_some());
-    assert!(store.disconnect(&ours(), &server("srv_a")).await.unwrap());
-    assert!(!store.disconnect(&ours(), &server("srv_a")).await.unwrap(), "once");
-    assert_eq!(store.connection(&ours(), &server("srv_a")).await.unwrap(), None);
-    let left: Vec<String> =
-        store.connections(&ours()).await.unwrap().iter().map(|c| c.id.to_string()).collect();
-    assert_eq!(left, ["srv_b"]);
-}
-
-pub async fn pins_the_host_key_a_server_first_presented(store: &impl ServerStore) {
-    store.connect(connection("srv_a", "203.0.113.10")).await.unwrap();
-    store.pin_host_key(&server("srv_a"), "ssh-ed25519 AAAAhost").await.unwrap();
-    let pinned = store.connection(&ours(), &server("srv_a")).await.unwrap().unwrap();
-    assert_eq!(pinned.host_key.as_deref(), Some("ssh-ed25519 AAAAhost"));
-    store.pin_host_key(&server("srv_never"), "ssh-ed25519 AAAAhost").await.unwrap();
-    assert_eq!(store.connection(&ours(), &server("srv_never")).await.unwrap(), None);
 }
 
 fn placement(project: &str, environment: EnvTarget, on: &str, at: u64) -> Placement {
@@ -348,6 +297,8 @@ macro_rules! server_store_contract {
                 keeps_connections_until_asked_for,
                 forgets_a_connection_for_its_own_team_alone,
                 pins_the_host_key_a_server_first_presented,
+                swaps_a_key_only_from_the_one_it_holds,
+                rotates_revokes_and_makes_a_key_anew_by_compare_and_set,
                 keeps_the_first_placement_of_an_app_and_says_which_won,
                 places_nothing_on_a_server_that_does_not_stand_active,
                 drains_and_undrains_only_as_the_autoscaler_model_allows,
@@ -371,6 +322,8 @@ macro_rules! server_store_contract {
                 keeps_connections_until_asked_for,
                 forgets_a_connection_for_its_own_team_alone,
                 pins_the_host_key_a_server_first_presented,
+                swaps_a_key_only_from_the_one_it_holds,
+                rotates_revokes_and_makes_a_key_anew_by_compare_and_set,
                 keeps_the_first_placement_of_an_app_and_says_which_won,
                 places_nothing_on_a_server_that_does_not_stand_active,
                 drains_and_undrains_only_as_the_autoscaler_model_allows,

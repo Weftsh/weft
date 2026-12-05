@@ -1,6 +1,6 @@
 //! Connecting a server (decision 0016): a key of its own, sealed, and the script that installs Weft on it.
 
-use weft_domain::{ServerConnection, ServerId, SshTarget, TargetError, TeamId};
+use weft_domain::{ConnectionKey, ServerConnection, ServerId, SshTarget, TargetError, TeamId};
 use weft_ports::{Clock, Ids, Sealer, ServerStore, ServerStoreError, SshKeys};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -55,8 +55,7 @@ impl<S: ServerStore, K: SshKeys + ?Sized, X: Sealer + ?Sized, I: Ids + ?Sized, C
             id,
             team: team.clone(),
             target,
-            public_key: pair.public,
-            sealed_key,
+            key: Some(ConnectionKey { public_key: pair.public, sealed_key }),
             host_key: None,
             created_at: self.clock.now(),
         };
@@ -91,11 +90,12 @@ mod tests {
         let team = TeamId::first();
         let first = block_on(connect.connect(&team, "203.0.113.10", Some("deploy"), None)).unwrap();
         let second = block_on(connect.connect(&team, "203.0.113.11", None, Some("2222"))).unwrap();
-        assert_ne!(first.public_key, second.public_key);
-        assert!(first.public_key.ends_with(&format!("weft@{}", first.id)));
-        let private = sealer.open(&first.sealed_key, &ssh_key_context(&first.id)).unwrap();
+        let (key, other) = (first.key.clone().unwrap(), second.key.clone().unwrap());
+        assert_ne!(key.public_key, other.public_key);
+        assert!(key.public_key.ends_with(&format!("weft@{}", first.id)));
+        let private = sealer.open(&key.sealed_key, &ssh_key_context(&first.id)).unwrap();
         assert!(private.starts_with("test-private-key-"));
-        assert!(sealer.open(&first.sealed_key, &ssh_key_context(&second.id)).is_err());
+        assert!(sealer.open(&key.sealed_key, &ssh_key_context(&second.id)).is_err());
         assert_eq!(block_on(connect.connection(&team, first.id.as_str())), Ok(first.clone()));
         assert!(matches!(block_on(connect.connection(&team, "srv_nope")), Err(ConnectError::NotFound(_))));
         let theirs = block_on(connect.connection(&TeamId::parse("team_other").unwrap(), first.id.as_str()));

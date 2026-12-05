@@ -50,17 +50,24 @@ impl SshTarget {
     }
 }
 
-/// A server connected but not yet installed: where it is and the key made for it.
+/// The key Weft made to reach one server over SSH.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectionKey {
+    /// The public half, in OpenSSH's form (`ssh-ed25519 AAAA… weft@srv_…`), for `authorized_keys`.
+    pub public_key: String,
+    /// The private half, sealed: it never leaves the control plane in the clear.
+    pub sealed_key: Vec<u8>,
+}
+
+/// A server connected over SSH: where it is and the key made for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerConnection {
     pub id: ServerId,
     /// The team that connected it: only its members may see it, fetch its install script or install on it.
     pub team: TeamId,
     pub target: SshTarget,
-    /// The public half, in OpenSSH's form (`ssh-ed25519 AAAA… weft@srv_…`), for `authorized_keys`.
-    pub public_key: String,
-    /// The private half, sealed: it never leaves the control plane in the clear.
-    pub sealed_key: Vec<u8>,
+    /// The key Weft holds for it, rotated in place; `None` once revoked (decision 0070).
+    pub key: Option<ConnectionKey>,
     /// The server's own key as Weft first saw it (`ssh-ed25519 AAAA…`), held to on every connection after.
     pub host_key: Option<String>,
     pub created_at: Timestamp,

@@ -60,6 +60,11 @@ pub enum InstallError {
     Unsafe(#[from] UnsafeSetting),
     #[error("the server's key does not open: it was sealed under another WEFT_SECRET_KEY")]
     KeyDoesNotOpen,
+    /// Its key was revoked (decision 0070): a new one has to be made and added first.
+    #[error(
+        "Weft holds no SSH key for {0} since it was revoked: `weft servers rotate-key {0}` makes one to add"
+    )]
+    NoKey(ServerId),
 }
 
 /// An install that finished: what the server is, and what the script said.
@@ -141,9 +146,10 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Install<'_, S,
             .map_err(ConnectError::from)?
             .ok_or_else(|| ConnectError::NotFound(id.to_owned()))?;
         let script = release.script_for(&server)?;
+        let key = connection.key.as_ref().ok_or_else(|| InstallError::NoKey(server.clone()))?;
         let private = self
             .sealer
-            .open(&connection.sealed_key, &ssh_key_context(&server))
+            .open(&key.sealed_key, &ssh_key_context(&server))
             .map_err(|_| InstallError::KeyDoesNotOpen)?;
         let remote = Remote {
             target: &connection.target,

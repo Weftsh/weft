@@ -1,7 +1,7 @@
 use weft_adapter_fakes::{ManualClock, MemoryServers};
 use weft_domain::{
-    AgentReport, JobId, Lease, Placement, RepoRef, RevisionId, ServerConnection, ServerRecord, Standing,
-    TeamId, Timestamp,
+    AgentReport, ConnectionKey, JobId, Lease, Placement, RepoRef, RevisionId, ServerConnection, ServerRecord,
+    Standing, TeamId, Timestamp,
 };
 use weft_testkit::block_on;
 
@@ -156,6 +156,15 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     }
     async fn disconnect(&self, team: &TeamId, s: &ServerId) -> Result<bool, ServerStoreError> {
         self.0.disconnect(team, s).await
+    }
+    async fn swap_key(
+        &self,
+        team: &TeamId,
+        s: &ServerId,
+        from: Option<&str>,
+        to: Option<ConnectionKey>,
+    ) -> Result<bool, ServerStoreError> {
+        self.0.swap_key(team, s, from, to).await
     }
     async fn pin_host_key(&self, s: &ServerId, k: &str) -> Result<(), ServerStoreError> {
         self.0.pin_host_key(s, k).await

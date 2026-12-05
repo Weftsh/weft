@@ -137,7 +137,10 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Removal<'_, S,
 
     /// Runs `weft-uninstall` on the server over SSH, as root, held to the host key it first presented.
     async fn take_off(&self, server: &ServerId, connection: &ServerConnection) -> TakenOff {
-        let Ok(private) = self.sealer.open(&connection.sealed_key, &ssh_key_context(server)) else {
+        let Some(key) = &connection.key else {
+            return TakenOff::Not("Weft holds no SSH key for it since it was revoked".to_owned());
+        };
+        let Ok(private) = self.sealer.open(&key.sealed_key, &ssh_key_context(server)) else {
             return TakenOff::Not(
                 "its SSH key does not open: it was sealed under another WEFT_SECRET_KEY".to_owned(),
             );
