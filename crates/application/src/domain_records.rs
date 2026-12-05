@@ -10,7 +10,7 @@ use weft_domain::{
     CustomDomain, DnsRecord, EnvTarget, Production, Project, Timestamp, points_by_address, production_host,
     records_for,
 };
-use weft_ports::{DeploymentStore, ServerStore};
+use weft_ports::{DeploymentStore, MoveStore, ServerStore};
 
 use crate::domains::DomainsError;
 use crate::names::addresses;
@@ -25,7 +25,7 @@ pub struct DomainRecords<'a, D, S> {
     pub published: bool,
 }
 
-impl<D: DeploymentStore, S: ServerStore> DomainRecords<'_, D, S> {
+impl<D: DeploymentStore, S: ServerStore + MoveStore> DomainRecords<'_, D, S> {
     /// Each of `domains` with the records it needs to reach `project`'s production.
     pub async fn of(
         &self,
@@ -67,8 +67,9 @@ impl<D: DeploymentStore, S: ServerStore> DomainRecords<'_, D, S> {
             .collect()
     }
 
-    /// The addresses production is reached at: its server's, once it is placed on one; live and placed nowhere,
-    /// those of the team's online servers, as the zone points its name; otherwise none.
+    /// The addresses production is reached at: its server's, once it is placed on one, or that of the server it is
+    /// booked to move to, from the booking (decision 0071); live and placed nowhere, those of the team's online
+    /// servers, as the zone points its name; otherwise none.
     async fn production_reached_at(
         &self,
         project: &Project,
@@ -84,6 +85,13 @@ impl<D: DeploymentStore, S: ServerStore> DomainRecords<'_, D, S> {
             return Ok(BTreeSet::new());
         }
         let team = self.servers.list(&project.team).await.map_err(|e| unavailable(&e))?;
+        let moving = self.servers.moving().await.map_err(|e| unavailable(&e))?;
+        let booked = moving.iter().find(|m| {
+            m.project == project.id && m.environment == EnvTarget::Production && m.phase.holds_room()
+        });
+        if let Some(to) = booked.and_then(|m| team.iter().find(|r| r.id == m.to)).and_then(|r| r.address) {
+            return Ok(BTreeSet::from([to]));
+        }
         Ok(addresses(&team, &placements, &project.id, EnvTarget::Production, now))
     }
 }

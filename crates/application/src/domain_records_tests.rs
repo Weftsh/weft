@@ -158,3 +158,37 @@ fn a_move_names_only_the_domains_reached_by_address_with_the_address_they_move_t
     assert_eq!(nowhere.len(), 2, "both still named, with nothing to point at yet");
     assert!(nowhere.iter().all(|(_, records)| records.is_empty()));
 }
+
+/// From the moment production's move is booked, an apex says the address it moves to: the record a person changes
+/// (decision 0071). A move that was cancelled, or another app's, changes nothing.
+#[test]
+fn an_apex_says_the_address_production_is_moving_to_from_the_booking() {
+    use weft_domain::{Move, MoveCause, MoveEvent, MoveId, MovePhase};
+    use weft_ports::MoveStore;
+
+    let world = World::default();
+    world.server("srv_a", "95.217.0.1", 0);
+    world.server("srv_b", "95.217.0.2", 0);
+    world.place_production("srv_a");
+    world.live();
+    let booking = |id: &str| Move {
+        id: MoveId::parse(id).unwrap(),
+        team: TeamId::parse("team_a").unwrap(),
+        project: shop().id,
+        environment: EnvTarget::Production,
+        from: ServerId::parse("srv_a").unwrap(),
+        to: ServerId::parse("srv_b").unwrap(),
+        memory_mb: 256,
+        phase: MovePhase::Booked,
+        cause: MoveCause::Drain,
+        booked_at: NOW,
+        changed_at: NOW,
+        names_at: None,
+        why: None,
+    };
+    assert!(block_on(world.servers.book(booking("mov_1"))).unwrap());
+    assert_eq!(world.records("shop.example", true), ["A @ 95.217.0.2"], "booked");
+    let cancel = MoveEvent::Cancel;
+    assert!(block_on(world.servers.advance(&MoveId::parse("mov_1").unwrap(), cancel, NOW, None)).unwrap());
+    assert_eq!(world.records("shop.example", true), ["A @ 95.217.0.1"], "cancelled: production stays");
+}
