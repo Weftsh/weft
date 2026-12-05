@@ -22,11 +22,49 @@ fn read(path: &Path) -> String {
 }
 
 fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
+    eventually_or(what, &mut condition, String::new);
+}
+
+/// As `eventually`, saying what `diagnose` finds when it never happens.
+fn eventually_or(what: &str, condition: &mut dyn FnMut() -> bool, diagnose: impl Fn() -> String) {
     let started = Instant::now();
     while !condition() {
-        assert!(started.elapsed() < Duration::from_secs(20), "never happened: {what}");
+        assert!(started.elapsed() < Duration::from_secs(20), "never happened: {what}\n{}", diagnose());
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// What runc, systemd and the cgroups say, for a failure to show.
+fn diagnosis(name: &str, base: &str, id: &str, state: &Path, log: &Path) -> String {
+    let said = |program: &str, args: &[&str]| {
+        Command::new(program).args(args).output().map_or_else(
+            |e| format!("{program}: {e}"),
+            |out| format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)),
+        )
+    };
+    let dir = folder(Path::new(ROOT), base);
+    let files = ["cgroup.controllers", "cgroup.subtree_control", "cgroup.procs"]
+        .iter()
+        .map(|file| format!("{base}/{file}: {:?}", read(&dir.join(file))))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut children: Vec<String> = std::fs::read_dir(&dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| e.path().is_dir())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    children.sort();
+    format!(
+        "runc's output: {:?}\n{files}\nits cgroups: {children:?}\n{id}'s controllers: {:?}\nrunc state: {}\n{}",
+        read(log),
+        read(&dir.join(id).join("cgroup.controllers")),
+        said("runc", &["--root", &state.to_string_lossy(), "state", id]),
+        said("systemctl", &["status", "--no-pager", "--full", name]),
+    )
 }
 
 fn run(program: &str, args: &[&str]) -> String {
@@ -95,8 +133,43 @@ impl Drop for Unit {
     }
 }
 
+/// What runc says of the container `id`, or nothing.
+fn run_state(state: &Path, id: &str) -> String {
+    let out = Command::new("runc").args(["--root", &state.to_string_lossy(), "state", id]).output();
+    out.map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default()
+}
+
 fn main_pid(unit: &str) -> u32 {
     run("systemctl", &["show", "--property=MainPID", "--value", unit]).parse().unwrap()
+}
+
+/// Starts a unit made as the install makes the agent's, whose main process, as the agent does once it is handed
+/// its cgroup (`claim`), turns on the controllers for the cgroups made in it, then has runc run the container `id`
+/// from `bundle`, as the agent's `nobody`.
+fn start(name: &str, base: &str, state: &Path, bundle: &Path, id: &str, log: &Path) -> Unit {
+    let unit = Unit {
+        file: Path::new("/run/systemd/system").join(name),
+        name: name.to_owned(),
+        state: state.to_path_buf(),
+        id: id.to_owned(),
+    };
+    let controls = folder(Path::new(ROOT), base).join("cgroup.subtree_control");
+    let start = format!(
+        "echo +cpu +memory +pids >{controls} 2>>{log}; runc --root {state} run --detach --bundle {bundle} {id} \
+         >>{log} 2>&1; exec sleep infinity",
+        controls = controls.display(),
+        log = log.display(),
+        state = state.display(),
+        bundle = bundle.display(),
+    );
+    let text = format!(
+        "[Service]\nUser=nobody\nDelegate=cpu memory pids\nDelegateSubgroup={SUBGROUP}\nKillMode=process\n\
+         ExecStartPre=/bin/true\nExecStart=/bin/sh -c '{start}'\n"
+    );
+    std::fs::write(&unit.file, text).unwrap();
+    run("systemctl", &["daemon-reload"]);
+    run("systemctl", &["start", name]);
+    unit
 }
 
 #[test]
@@ -134,38 +207,28 @@ fn holds_the_containers_of_an_agent_that_is_not_root_to_their_limits_in_the_cgro
     run("chown", &["-R", "65534:65534", &run_dir.to_string_lossy()]);
 
     let state = run_dir.join("state");
-    let unit = Unit {
-        file: Path::new("/run/systemd/system").join(&name),
-        name: name.clone(),
-        state: state.clone(),
-        id: id.clone(),
-    };
-    let start = format!(
-        "runc --root {} run --detach --bundle {} {id} >>{} 2>&1; exec sleep infinity",
-        state.display(),
-        runtime.bundle(&id).display(),
-        run_dir.join("unit.log").display()
-    );
-    let text = format!(
-        "[Service]\nUser=nobody\nDelegate=cpu memory pids\nDelegateSubgroup={SUBGROUP}\nKillMode=process\n\
-         ExecStartPre=/bin/true\nExecStart=/bin/sh -c '{start}'\n"
-    );
-    std::fs::write(&unit.file, text).unwrap();
-    run("systemctl", &["daemon-reload"]);
-    run("systemctl", &["start", &name]);
+    let log = run_dir.join("unit.log");
+    let unit = start(&name, &base, &state, &runtime.bundle(&id), &id, &log);
 
     let group = folder(Path::new(ROOT), &format!("{base}/{id}"));
-    eventually("the container's cgroup", || !read(&group.join("cgroup.procs")).is_empty());
+    let diagnose = || diagnosis(&name, &base, &id, &state, &log);
+    let running = || run_state(&state, &id).contains("\"running\"");
+    eventually_or("the container runs", &mut || running(), diagnose);
     let held = |limits: AppLimits| {
-        assert_eq!(read(&group.join("memory.max")), (limits.memory_mb * 1024 * 1024).to_string());
-        assert_eq!(read(&group.join("pids.max")), limits.pids.to_string());
         let quota = u64::from(limits.cpu_millis) * crate::config::PERIOD / 1000;
-        assert_eq!(read(&group.join("cpu.max")), format!("{quota} {}", crate::config::PERIOD));
+        let wanted = [
+            ("memory.max", (limits.memory_mb * 1024 * 1024).to_string()),
+            ("pids.max", limits.pids.to_string()),
+            ("cpu.max", format!("{quota} {}", crate::config::PERIOD)),
+        ];
+        for (file, value) in wanted {
+            assert_eq!(read(&group.join(file)), value, "{file}\n{}", diagnose());
+        }
     };
     held(limits);
     // The agent's way in: its own cgroup is `<unit>/agent`, the unit's is its user's.
     let first = main_pid(&name);
-    assert!(within(&format!("{base}/{SUBGROUP}"), first));
+    assert!(within(&format!("{base}/{SUBGROUP}"), first), "{}", diagnose());
     let own = read(&PathBuf::from(format!("/proc/{first}/cgroup")));
     assert_eq!(super::base(Path::new(ROOT), &own, NOBODY.0), Ok(base.clone()));
 
@@ -186,8 +249,7 @@ fn holds_the_containers_of_an_agent_that_is_not_root_to_their_limits_in_the_cgro
     run("systemctl", &["restart", &name]);
     eventually("the unit's back", || main_pid(&name) != first && main_pid(&name) != 0);
     assert!(within(&format!("{base}/{SUBGROUP}"), main_pid(&name)));
-    let status = run("runc", &["--root", &state.to_string_lossy(), "state", &id]);
-    assert!(status.contains("\"running\""), "{status}");
+    assert!(running(), "{}", diagnose());
     held(raised);
     drop(unit);
 }
