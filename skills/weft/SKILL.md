@@ -67,7 +67,10 @@ unreachable: try again.
   `platform.json`, Weft's own file: vercel.json's keys said the same way, and `processes` as in a Procfile
   (`web`, `release`, workers). Every key is checked against `platform.schema.json` beside this file
   (`$schema`: `https://weft.sh/schema/platform.json`), and a deploy that stops naming a platform.json key means
-  that key is wrong. Never put a secret in it: make it a variable (`weft env set shop STRIPE_KEY`).
+  that key is wrong. Never put a secret in it: make it a variable (`weft env set shop STRIPE_KEY`). A
+  Dockerfile works too, when none of those files is beside it: the app is the image it builds on the server, its
+  build variables passed as build arguments to the `ARG`s it declares, reached on the lowest port it `EXPOSE`s
+  (else 8080), which `PORT` names.
 
 ## Do not
 
