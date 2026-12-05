@@ -286,6 +286,8 @@ fn sends_the_routers_access_minutes_as_the_access_process_and_removes_each_once_
         4,
         "nothing is removed until the control plane takes it"
     );
+    let whole = data.path().join(weft_contracts::WHOLE_LOG_DIR).join("prj_1");
+    assert!(!whole.exists(), "nor kept in the project's whole log");
 
     let collected = agent.apps.collect_logs(0);
     let said: Vec<(&str, &str)> =
@@ -302,6 +304,12 @@ fn sends_the_routers_access_minutes_as_the_access_process_and_removes_each_once_
     let left: Vec<String> =
         std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     assert_eq!(left, [".240000.json.tmp"], "the minute still being written waits");
+    // Taken, they are in the project's whole log on this server too (decision 0085).
+    let kept: String = std::fs::read_dir(&whole)
+        .unwrap()
+        .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
+        .collect();
+    assert!(kept.contains("allowed octocat") && kept.contains("refused monalisa"), "{kept}");
 }
 
 #[path = "moves_agent_tests.rs"]

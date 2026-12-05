@@ -1,6 +1,7 @@
 //! Sending what each process printed to the control plane, line by line, with the revision's variables' values
 //! redacted, and how far each process's output reached; builds' logs with them (`build_logs`), and the minutes of
-//! the access log the router left beside the agent.
+//! the access log the router left beside the agent; and, once the control plane takes them, each project's whole log
+//! on this server (`whole_log`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -103,6 +104,10 @@ impl Apps {
 
     /// Records that collected lines reached the control plane; forgets processes that are gone.
     pub(crate) fn sent(&self, collected: Collected) {
+        // The control plane took them: they join each project's whole log on this server (decision 0085).
+        if let Err(error) = super::whole_log::keep(&self.data_dir, &collected.lines, self.now()) {
+            eprintln!("a project's whole log on this server lacks lines the control plane took: {error}");
+        }
         *self.sent.lock().unwrap_or_else(PoisonError::into_inner) = collected.reached;
         self.build_logs.forget(&collected.builds_done);
         self.remember();

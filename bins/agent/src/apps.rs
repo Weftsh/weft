@@ -45,6 +45,8 @@ mod shipping;
 mod snapshots;
 #[path = "starting.rs"]
 mod starting;
+#[path = "whole_log.rs"]
+mod whole_log;
 
 use replicas::{Published, ReplicaState, Retiring};
 use restarts::Crashes;
