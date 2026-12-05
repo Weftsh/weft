@@ -5,8 +5,9 @@ Feature: The dashboard: a team's servers
   connect` and `weft servers install` do; then sees each server's state, the apps placed on it, how much of its
   memory they set aside (and when no other app fits, the first thing to know when a deploy waits for a server),
   and what it takes, and narrows that as `weft servers label` does; drains one, its apps moving to the team's other
-  servers as each row says, as `weft servers drain` does, and stops the drain, as `weft servers undrain` does; and
-  removes one, as `weft servers remove` does.
+  servers as each row says, as `weft servers drain` does, and stops the drain, as `weft servers undrain` does;
+  saves what Weft knows of one as a file to send to support, as `weft servers diagnose` does; and removes one, as
+  `weft servers remove` does.
 
   Background:
     Given octocat is a member of the team
@@ -100,6 +101,13 @@ Feature: The dashboard: a team's servers
     Then I see "srv_undrained takes apps again. The apps already moved off it stay moved."
     And the API lists "srv_undrained" as "online"
     And the server "srv_undrained" is "online"
+
+  Scenario: Diagnose saves what Weft knows of a server as a file for support, with nothing secret in it
+    Given a server "srv_diagnosed" with 256 MB has called in
+    When I open the servers signed in as "octocat"
+    And I diagnose "srv_diagnosed"
+    Then a file named for "srv_diagnosed" and the day is saved, holding the API's diagnosis of it and no token
+    And the server "srv_diagnosed" says the file was saved, to send to support, and that nothing in it is secret
 
   Scenario: The servers page has nothing axe finds wrong, and nothing scrolls sideways on a phone
     Given the team connected the server "203.0.113.10"

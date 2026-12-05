@@ -55,6 +55,11 @@ export async function asOperator(
   return text ? (JSON.parse(text) as unknown) : null;
 }
 
+/** Whether `text` holds the operator's token or the test server's agent token, without either leaving this file. */
+export function holdsAToken(text: string): boolean {
+  return [TOKEN, AGENT_TOKEN].some((token) => token !== "" && text.includes(token));
+}
+
 /** The test server's agent posts `body` to `path`, failing on anything but success. */
 export async function asAgent(request: APIRequestContext, path: string, body: unknown): Promise<unknown> {
   const response = await request.post(`${URL}${path}`, { headers: { authorization: `Bearer ${AGENT_TOKEN}` }, data: body });

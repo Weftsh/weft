@@ -31,6 +31,9 @@ What goes in the bundle, where does it come from, and how does a person get it?
   bucket's key id or secret, and no variable's value or password, which nothing it reads holds.
 - **`weft servers diagnose` says it in words** and ends with the command that saves the same bundle as JSON
   (`--json`), which the person sends to support; nothing is sent anywhere by Weft.
+- **Diagnose on each server's row of the Servers page** saves the same bundle as a file named for the server and the
+  day (`weft-srv_1-2026-12-05.json`) and says it is for support and holds nothing secret. The button's code loads
+  after the page's first draw, so the page's budget is unchanged.
 
 ## Consequences
 

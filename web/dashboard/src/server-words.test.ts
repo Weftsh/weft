@@ -5,6 +5,8 @@ import type { Move, Server } from "@weft/sdk";
 
 import {
   destroyed,
+  diagnosed,
+  diagnosisFile,
   drained,
   forwards,
   inTeam,
@@ -193,4 +195,13 @@ test("says a server takes apps again, and which move goes on, as the CLI does", 
     "srv_a takes apps again. The apps already moved off it stay moved.",
   );
   assert.equal(undrained({ id: "srv_a", was_draining: false }), "srv_a was not draining: it takes apps.");
+});
+
+test("names a diagnosis's file for the server and the day it was made", () => {
+  assert.equal(diagnosisFile("srv_a", Date.UTC(2026, 11, 5, 23, 59)), "weft-srv_a-2026-12-05.json");
+  assert.equal(diagnosisFile("srv_a", Date.UTC(2027, 0, 1)), "weft-srv_a-2027-01-01.json");
+  assert.equal(
+    diagnosed("weft-srv_a-2026-12-05.json"),
+    "Saved weft-srv_a-2026-12-05.json. Send it to support: nothing in it is secret.",
+  );
 });

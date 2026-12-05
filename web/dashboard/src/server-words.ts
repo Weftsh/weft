@@ -211,3 +211,13 @@ export function undrained(done: ServerUndrained): string {
   if (!move) return `${id} takes apps again. The apps already moved off it stay moved.`;
   return `${id} takes apps again. ${move.app} still moves to ${move.to}, as it had begun to; nothing more moves off ${id}.`;
 }
+
+/** The file Diagnose saves a server's bundle as: named for the server and the day it was made, in UTC as the API's. */
+export function diagnosisFile(id: string, madeAt: number): string {
+  return `weft-${id}-${new Date(madeAt).toISOString().slice(0, 10)}.json`;
+}
+
+/** What Diagnose says once the file is saved. */
+export function diagnosed(file: string): string {
+  return `Saved ${file}. Send it to support: nothing in it is secret.`;
+}

@@ -1,5 +1,5 @@
 Feature: Diagnose a server
-  When a server misbehaves, one command bundles what Weft knows of it for support:
+  When a server misbehaves, one command, or Diagnose on the Servers page, bundles what Weft knows of it for support:
   its agent's health, the apps on it and what is moving, where the team's builds are kept, and the recent activity
   that names it. Nothing secret is in it: no token, no key, no password, no variable's value and no bucket secret.
 

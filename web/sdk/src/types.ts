@@ -12,6 +12,7 @@ import type {
   KeyRotated,
   Server,
   ServerConnected,
+  ServerDiagnosis,
   ServerDrained,
   ServerInstalled,
   ServerUndrained,
@@ -325,6 +326,7 @@ interface Known {
   "servers.revoke_key": KeyRevoked;
   "activity.list": readonly Activity[];
   "servers.list": readonly Server[];
+  "servers.diagnose": ServerDiagnosis;
   "servers.connect": ServerConnected;
   "servers.install_script": { readonly id: string; readonly script: string };
   "servers.install": ServerInstalled;

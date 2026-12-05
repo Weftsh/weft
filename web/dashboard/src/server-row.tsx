@@ -6,7 +6,8 @@
 // changed only when asked for. A server not installed yet shows how to install it instead; one installed over SSH,
 // or whose key was revoked, the key Weft holds for it (decision 0070); one Weft made in a cloud account can be
 // destroyed, and any other removed (decision 0063). One running apps can be drained, and a draining one stopped; every move onto or off it,
-// and each custom domain it still forwards after a move, is named under its apps (decision 0071).
+// and each custom domain it still forwards after a move, is named under its apps (decision 0071). Any can be
+// diagnosed: what Weft knows of it saved as a file for support (decision 0081).
 
 import type { Server, ServerInstalled } from "@weft/sdk";
 import { Badge, Button, cx, type Tone } from "@weft/ui";
@@ -37,6 +38,9 @@ const DrainServer = later(() =>
 );
 const UndrainServer = later(() =>
   import("./drain-server.tsx").then((m) => m.UndrainServer),
+);
+const DiagnoseServer = later(() =>
+  import("./diagnose-server.tsx").then((m) => m.DiagnoseServer),
 );
 
 const TONES: Record<string, Tone> = {
@@ -237,6 +241,7 @@ export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
         <SshKey server={server} onChanged={onChanged} />
       ) : null}
       <div className="flex flex-wrap gap-2">
+        <DiagnoseServer id={server.id} />
         {/* Only an active server with apps on it has something to move off. */}
         {(server.status === "online" || server.status === "offline") &&
         (server.apps?.length ?? 0) > 0 ? (

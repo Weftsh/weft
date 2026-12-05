@@ -78,6 +78,14 @@ export interface KeyRevoked {
   readonly left?: string;
 }
 
+/** `ServerDiagnosis`: what Weft knows of a server, for support (decision 0081). The dashboard saves the whole answer
+ * as it came and reads only these. */
+export interface ServerDiagnosis {
+  readonly made_at: number;
+  readonly control_plane: string;
+  readonly server: Server;
+}
+
 /** `ServerConnected` */
 export interface ServerConnected {
   readonly id: string;

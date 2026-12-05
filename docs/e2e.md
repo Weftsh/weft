@@ -2113,7 +2113,15 @@ weft servers diagnose srv_nope  # "no server srv_nope in this team", exit code 5
 ```
 
 `weft mcp`, initialised and asked for its tools, listed `diagnose_server` with one input, `id`; called for srv_nx it
-answered the same bundle, jobsy on it. Last run 5 December 2026.
+answered the same bundle, jobsy on it.
+
+Then the dashboard, built from this tree and served by that control plane, signed in as octocat through the GitHub
+stand-in, at 1280 and 390 px: srv_nx's row on the Servers page had Diagnose beside Drain and Remove, in their style.
+Pressed, the browser saved `weft-srv_nx-2026-12-05.json` (the same bundle, jobsy and the label in it, no `add_key`,
+and none of the three secrets, searched for by value), and a line under the row's buttons said "Saved
+weft-srv_nx-2026-12-05.json. Send it to support: nothing in it is secret." Nothing scrolled sideways on the phone.
+The first look had the button as a bordered one, larger than Drain and Remove, and stretched by what it said: it is
+drawn as they are now, and what it says has a line of its own. Last run 5 December 2026.
 
 ### 63. An app's port is closed to everyone but its server
 
