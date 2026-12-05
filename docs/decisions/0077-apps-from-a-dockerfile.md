@@ -47,23 +47,22 @@ run, on a server Weft does not own?
   serving once something in its network listens on its port inside: pasta answers on the server's side at once, so a
   connection there proves nothing (the check every app gets, that a socket of its own listens, read here from the
   container's own table of sockets).
-- **Its namespaces are made before its container, and are its user's.** pasta faces whatever the app sends, so it
-  runs as the app's user, never root, and joins only namespaces that user owns. A short-lived process
-  (`unshare ... sleep`) makes them as that user: a user namespace whose root is the app's user and no one else, and
-  a network inside it. Where the agent is root, the holder keeps `CAP_SYS_ADMIN` alone while it makes them
-  (`setpriv`), because Ubuntu from 24.04 gives a user namespace made without it no capabilities, and so no network
-  inside. The agent writes the user map from outside, pasta joins as the app's user, runc joins both, and the
-  holder ends: from then on the container's processes hold them. pasta's pid is kept beside the container, so it
-  is ended with it; pasta writes it to a file it makes under `/tmp` first, the one folder its AppArmor profile
-  (Ubuntu 26.04) lets it write in, in a folder of its own that root owns and the app's group may write in (26.04's
-  pasta makes the file as root, before it becomes the app's user; 24.04's as that user). The app inherits its limit on open files from runc rather than have runc set it from
-  outside, which takes every capability for a namespace root does not own.
+- **pasta makes its namespaces, as the app's user.** pasta faces whatever the app sends, so it runs as the app's
+  user, never root (the agent's own user where the agent is not root, as on an installed server), and makes them
+  itself before the container is made: a user namespace whose root is the app's user and no one else, and a network
+  inside it, configured before pasta runs a holder there (`sleep`) for runc to join. A program of Weft's could not:
+  Ubuntu, from 24.04, gives a user namespace made by an unprivileged program no capabilities, and so no network of
+  its own inside, unless an AppArmor profile lets that program make one, and pasta's does. pasta and the holder stay
+  as long as the app: pasta ends when the holder does, which the agent ends with the app, and both pids are kept
+  beside the container. What pasta prints as it starts goes to a file under `/tmp`, the one folder its AppArmor
+  profile (Ubuntu 26.04) lets it write to. The app inherits its limit on open files from runc rather than have runc
+  set it from outside, which takes every capability for a namespace root does not own.
 - **The rest is every app's**: its limits (decision 0047), its logs, freezing (decision 0017), replicas, moves
   between servers (decision 0071) and its build kept in the team's bucket (decision 0046), where the revision's
   image is kept with its build. A frozen image app is stopped and started again from its filesystem when woken:
   CRIU would have to save pasta's side of its network, so it is not snapshotted.
-- **A server needs** buildah and passt (the install puts both in), util-linux's `unshare` and `setpriv` (every
-  Ubuntu and Debian has them), subordinate ids for the `weft` user (the install
+- **A server needs** buildah and passt (the install puts both in), util-linux's `setpriv` where the agent is root
+  (every Ubuntu and Debian has it), subordinate ids for the `weft` user (the install
   adds them, so a `RUN chown` in a Dockerfile works), and `/dev/net/tun` open to that user, as Ubuntu's and Debian's
   own rules leave it. Under `WEFT_RUNTIME=processes` (a laptop, the scenarios) the image's command runs as a plain
   process in its exported filesystem, with `PORT` the port the router uses, so only an app that reads `PORT` runs

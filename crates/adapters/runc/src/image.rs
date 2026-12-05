@@ -20,7 +20,6 @@ use weft_ports::{ImageProcess, ProcessSpec};
 
 use crate::config::{self, Common, Launch, MARK};
 use crate::host::Host;
-use crate::network::Network;
 use crate::runtime::RuncRuntime;
 
 const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
@@ -31,7 +30,7 @@ pub(crate) const DNS: &str = "169.254.1.1";
 /// The file in an image app's bundle that names the port it listens on inside: what marks its container as one.
 pub(crate) const INSIDE: &str = "inside-port";
 
-/// The container's `config.json`, joining the namespaces `holder` holds (`network::Network`).
+/// The container's `config.json`, joining the namespaces `holder` holds (`network::connect`).
 pub(crate) fn config(launch: &Launch<'_>, image: &ImageProcess, holder: u32) -> Value {
     let common = Common { user: (0, 0), ..launch.common() };
     let args = json!(image.config.args());
@@ -96,12 +95,13 @@ pub(crate) fn ready(runtime: &RuncRuntime, spec: &ProcessSpec) -> std::io::Resul
     prepare(&image.rootfs, on_server(&runtime.host, runtime.user_for(spec)), runtime.host.root)
 }
 
-/// An image app's network (`Network`), made for its container to join; none for any other app.
-pub(crate) fn network(runtime: &RuncRuntime, spec: &ProcessSpec) -> Result<Option<Network>, String> {
+/// An image app's network (`network::connect`), made for its container to join: the pid that holds it; none for
+/// any other app.
+pub(crate) fn network(runtime: &RuncRuntime, spec: &ProcessSpec) -> Result<Option<u32>, String> {
     let Some(image) = &spec.image else { return Ok(None) };
     let user = on_server(&runtime.host, runtime.user_for(spec));
     let ports = (image.port, image.config.port());
-    Network::make(&runtime.bundle(&spec.id), user, runtime.host.root, ports).map(Some)
+    crate::network::connect(&runtime.bundle(&spec.id), user, runtime.host.root, ports).map(Some)
 }
 
 /// Who the app is on the server, and so who owns its namespaces and files: where the agent is root, the user it

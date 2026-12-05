@@ -9,7 +9,7 @@ use crate::host::{Host, Layout};
 
 const ROOTFS: &str = "/var/lib/weft/builds/prj_1/rev_1/.weft-image/rootfs";
 
-/// The pid of the process holding the namespaces made for the container (`network::Network`).
+/// The pid of the process holding the namespaces made for the container (`network::connect`).
 const HOLDER: u32 = 4242;
 
 fn image() -> ImageProcess {
@@ -309,13 +309,23 @@ fn runs_an_image_in_a_network_of_its_own_reached_on_the_servers_loopback() {
             .to_owned()
     };
     assert_eq!(user(&pasta), crate::config::NOBODY.0.to_string(), "pasta runs as the app's user, not root");
+    let holder = std::fs::read_to_string(runtime.bundle(id).join("holder.pid")).unwrap();
+    let holder = holder.trim().to_owned();
+    assert_eq!(user(&holder), crate::config::NOBODY.0.to_string(), "its namespaces are the app's user's");
+    let uid_map = std::fs::read_to_string(format!("/proc/{holder}/uid_map")).unwrap();
+    assert_eq!(
+        uid_map.split_whitespace().collect::<Vec<_>>(),
+        ["0", &crate::config::NOBODY.0.to_string(), "1"],
+        "root inside is the app's user and no one else"
+    );
     runtime.stop(id).unwrap();
     crate::runtime::tests::eventually(|| runtime.listening(id).is_none());
-    assert!(
-        !std::fs::read_to_string(format!("/proc/{pasta}/stat"))
-            .is_ok_and(|stat| crate::network::running_pasta(&stat)),
-        "pasta ends with the app"
-    );
+    let runs = |pid: &str| {
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .is_ok_and(|stat| crate::network::parsed(&stat).is_some_and(|(_, state, _)| state != 'Z'))
+    };
+    assert!(!runs(&pasta), "pasta ends with the app");
+    assert!(!runs(&holder), "and so does what held its namespaces");
     assert!(
         std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).is_ok(),
         "its port is free again"

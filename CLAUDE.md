@@ -203,16 +203,18 @@ down gets paid for again.
 - pasta would not join an image app's container started by a root agent ("Couldn't open user namespace ...: Permission
   denied", then "Couldn't switch to pasta namespaces", then "Couldn't enter user namespace"): pasta started as root
   drops to another user, losing every capability, before it joins anything, so it can join only namespaces that user
-  owns, and runc as root makes root's. A holder process made as the app's user makes them first; pasta and runc join
-  it (`crates/adapters/runc/src/network.rs`). runc then said "error setting rlimit type 7: operation not permitted":
-  it sets the limit from outside, which takes `CAP_SYS_RESOURCE` (this sandbox's root lacks it) for a namespace root
-  does not own; the app inherits the limit instead. pasta's AppArmor profile (Ubuntu 26.04) lets it write its pid
-  file only under `/tmp`, and resolves `/proc/self/fd/N` to the real path, so that trick does not get round it.
-  On CI (26.04) it then said "Couldn't open PID file /tmp/...: Permission denied" for a file made for the app's user:
-  26.04's pasta opens it as root before it drops (24.04's after), and Ubuntu forbids root to open another user's file
-  in `/tmp` (`fs.protected_regular = 2`). pasta now makes the file itself, in a folder of its own under `/tmp` that
-  root owns and the app's group may write in. To try a newer pasta here, link its binary from the package as
-  `/usr/sbin/pasta` (found first on the agent's `PATH`) and `sysctl -w fs.protected_regular=2`.
+  owns, and runc as root makes root's. And `unshare --user --net` run by the installed agent (not root) is given no
+  capabilities on Ubuntu from 24.04 (`apparmor_restrict_unprivileged_userns`), so it makes no network. pasta, run as
+  the app's user, now makes the namespaces itself (its AppArmor profile allows it) and runs a holder in them that runc
+  joins (`crates/adapters/runc/src/network.rs`). runc then said "error setting rlimit type 7: operation not
+  permitted": it sets the limit from outside, which takes `CAP_SYS_RESOURCE` (this sandbox's root lacks it) for a
+  namespace root does not own; the app inherits the limit instead. On CI (26.04) pasta said "Couldn't open PID file
+  /tmp/...: Permission denied" for a file the agent made for it: 26.04's pasta opens it as root before it drops
+  (24.04's after), and Ubuntu forbids root to open another user's file in `/tmp` (`fs.protected_regular = 2`); its
+  AppArmor profile lets it write only under `/tmp`, and resolves `/proc/self/fd/N` to the real path. It keeps no pid
+  file now: pasta is the agent's child, and the holder is found as its child. To try a newer pasta here, link its
+  binary from the package as `/usr/sbin/pasta` (found first on the agent's `PATH`) and `sysctl -w fs.protected_regular=2`;
+  this sandbox has no AppArmor, so what a profile refuses shows only on CI.
 - In the cloud sandbox, downloading a third-party server and running it (MinIO, workerd) is refused by the
   permission checker, twice each. Do not retry: use a stand-in (moto, `tools/e2e/*.mjs`) or ask the maintainer.
 - `cargo xtask check` refuses `std::net` in the domain, ports, application and contracts, even for a plain

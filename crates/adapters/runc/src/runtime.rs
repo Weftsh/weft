@@ -20,7 +20,7 @@ use crate::cli;
 use crate::config::{self, Launch, NOBODY, fingerprint};
 use crate::host::{self, Host};
 use crate::log;
-use crate::network::{self, Network};
+use crate::network;
 use crate::usage;
 
 /// How long an app gets to stop after `TERM` before it is killed.
@@ -161,11 +161,10 @@ impl RuncRuntime {
             .and_then(|()| File::create(self.log(&spec.id)).map(drop))
             .and_then(|()| crate::image::ready(self, spec))
             .map_err(|e| format!("cannot prepare its container: {e}"))?;
-        // An image app's network, joined to the server's before its container is made to join it; its holder ends
-        // once runc is done, and pasta with the container if it was not started.
-        let network = crate::image::network(self, spec).inspect_err(|_| network::disconnect(&bundle))?;
-        let ran = self.run(spec, network.as_ref().map(Network::pid));
-        drop(network);
+        // An image app's network, joined to the server's before its container is made to join it, and ended if the
+        // container was not started.
+        let holder = crate::image::network(self, spec).inspect_err(|_| network::disconnect(&bundle))?;
+        let ran = self.run(spec, holder);
         if ran.is_err() {
             network::disconnect(&bundle);
         }
