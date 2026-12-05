@@ -2,6 +2,7 @@
 //! move, by its phase, so its agent and router act on it.
 
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 
 use weft_contracts::RouteMove;
 use weft_domain::{EnvTarget, MovePart, ProjectId, ServerId, TeamId};
@@ -11,9 +12,13 @@ use super::agent::unavailable;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
 
-/// The asking server's part in each of its team's apps that moves through it now.
+/// The asking server's part in each of its team's apps that moves through it now, and the servers forwarding to it.
 #[derive(Debug, Default)]
-pub(super) struct Parts(BTreeMap<(ProjectId, EnvTarget), RouteMove>);
+pub(super) struct Parts {
+    parts: BTreeMap<(ProjectId, EnvTarget), RouteMove>,
+    /// The addresses of the servers that forward to the asking one, each through a move's forwarding window.
+    pub(super) forwarders: Vec<IpAddr>,
+}
 
 impl Parts {
     /// What `asking` does in each move of `team`'s that touches it; nothing for a table no server asks for. A
@@ -30,8 +35,15 @@ impl Parts {
             return Ok(Self::default());
         }
         let records = state.servers.list(team).await.map_err(unavailable)?;
+        let address = |server: &ServerId| records.iter().find(|r| &r.id == server).and_then(|r| r.address);
         let mut parts = BTreeMap::new();
+        let mut forwarders = Vec::new();
         for moving in mine {
+            if moving.forwards_to(asking)
+                && let Some(from) = address(&moving.from)
+            {
+                forwarders.push(from);
+            }
             let id = moving.id.to_string();
             let part = match moving.part_of(asking) {
                 None => continue,
@@ -39,19 +51,19 @@ impl Parts {
                 Some(MovePart::Leaving) => RouteMove::Leaving { id },
                 Some(MovePart::Arrived) => RouteMove::Arrived { id },
                 Some(MovePart::Forwarding) => {
-                    let Some(to) = records.iter().find(|r| r.id == moving.to).and_then(|r| r.address) else {
-                        continue;
-                    };
+                    let Some(to) = address(&moving.to) else { continue };
                     RouteMove::Forwarding { id, to }
                 }
             };
             parts.insert((moving.project, moving.environment), part);
         }
-        Ok(Self(parts))
+        forwarders.sort();
+        forwarders.dedup();
+        Ok(Self { parts, forwarders })
     }
 
     /// The asking server's part in moving the app `project`'s `environment`, if it moves through it.
     pub(super) fn part(&self, project: &ProjectId, environment: EnvTarget) -> Option<&RouteMove> {
-        self.0.get(&(project.clone(), environment))
+        self.parts.get(&(project.clone(), environment))
     }
 }

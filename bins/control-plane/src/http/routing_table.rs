@@ -128,7 +128,8 @@ pub(super) async fn table_for<S: Stores>(
     let ours: std::collections::BTreeSet<_> = projects.iter().map(|p| &p.id).collect();
     let (bypass, sign_in) = openers(state, team, |project| ours.contains(project)).await?;
     let key = Some(state.signer.public_key());
-    Ok(RoutingTable { routes, bypass, sign_in, access, firewalls, key })
+    let forwarders = parts.forwarders;
+    Ok(RoutingTable { routes, bypass, sign_in, access, firewalls, key, forwarders })
 }
 
 /// Who may open a preview besides the project's policy: the bypass tokens of the team's own projects (`ours`),

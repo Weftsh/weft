@@ -34,6 +34,13 @@ impl Plane {
         route.get("moving").cloned()
     }
 
+    /// The addresses whose `X-Forwarded-For` `server`'s router believes.
+    async fn forwarders(&self, server: &str) -> Value {
+        let path = format!("/v1/agent/routes?server={server}");
+        let (_, table) = call(&self.app, Method::GET, &path, None, Some(AGENT_TOKEN)).await;
+        table.get("forwarders").cloned().unwrap_or_else(|| json!([]))
+    }
+
     async fn routed(&self, server: &str, host: &str) -> bool {
         let path = format!("/v1/agent/routes?server={server}");
         let (_, table) = call(&self.app, Method::GET, &path, None, Some(AGENT_TOKEN)).await;
@@ -95,6 +102,7 @@ async fn tells_each_server_its_part_in_a_move_on_every_name_the_app_answers_on()
     assert_eq!(plane.part("srv_2", "shop.weft.test").await, Some(arriving.clone()), "srv_2 stages it");
     assert_eq!(plane.part("srv_2", "shop.example.com").await, Some(arriving));
 
+    assert_eq!(plane.forwarders("srv_2").await, json!([]), "nothing forwards to it before the switch");
     plane.says("srv_2", &id, "staged").await;
     let leaving = json!({"part": "leaving", "id": id.as_str()});
     assert_eq!(
@@ -113,10 +121,13 @@ async fn tells_each_server_its_part_in_a_move_on_every_name_the_app_answers_on()
     );
     let placed = plane.state.servers.placements().await.unwrap();
     assert_eq!(placed.iter().map(|p| p.server.as_str()).collect::<Vec<_>>(), ["srv_2"], "switched");
+    assert_eq!(plane.forwarders("srv_2").await, json!(["203.0.113.1"]), "srv_2 hears who asked from srv_1");
+    assert_eq!(plane.forwarders("srv_1").await, json!([]));
 
     plane.says("srv_2", &id, "running").await;
     assert_eq!(plane.phase(&id).await, MovePhase::Started);
     assert_eq!(plane.part("srv_2", "shop.weft.test").await, None, "srv_2 runs it as its own");
+    assert_eq!(plane.forwarders("srv_2").await, json!(["203.0.113.1"]), "through the forwarding window");
     assert_eq!(
         plane.part("srv_1", "shop.example.com").await,
         Some(forwarding),

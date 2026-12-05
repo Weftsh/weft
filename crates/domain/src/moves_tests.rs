@@ -171,5 +171,12 @@ fn each_server_has_its_part_by_the_moves_phase() {
         let moving = a_move(phase);
         assert_eq!((moving.part_of(&from), moving.part_of(&to)), (leaving, taking), "{phase:?}");
         assert_eq!(moving.part_of(&other), None, "{phase:?}");
+        let forwarding = leaving == Some(MovePart::Forwarding);
+        assert_eq!(
+            moving.forwards_to(&to),
+            forwarding,
+            "the target hears from the server it left: {phase:?}"
+        );
+        assert!(!moving.forwards_to(&from) && !moving.forwards_to(&other));
     }
 }

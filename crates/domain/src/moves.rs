@@ -202,6 +202,11 @@ impl Move {
         }
     }
 
+    /// Whether the server it leaves forwards the app's requests to `server` now: from the switch to the end.
+    pub fn forwards_to(&self, server: &ServerId) -> bool {
+        &self.to == server && matches!(self.phase, MovePhase::Switched | MovePhase::Started)
+    }
+
     /// Whether it has waited too long for the switch and is cancelled.
     pub fn overdue(&self, now: Timestamp) -> bool {
         self.phase.holds_room() && now.since(self.booked_at) >= SWITCH_DEADLINE

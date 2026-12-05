@@ -235,6 +235,10 @@ pub struct RoutingTable {
     /// The public key the control plane signs grants and share links with (`ed25519:<hex>`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// The team's servers forwarding requests here for apps that moved here, through their forwarding windows: the
+    /// visitor a request names in `X-Forwarded-For` is believed from these addresses (decision 0071).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forwarders: Vec<core::net::IpAddr>,
 }
 
 /// Where each running app listens on this server, from the agent to the router beside it
