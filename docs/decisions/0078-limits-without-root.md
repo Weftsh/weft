@@ -41,7 +41,10 @@ take the whole server's memory. How does an agent that is not root hold its apps
 - Running the agent as root would also hold apps to their limits, but would run builds and everything the agent
   does as root, which the PRD's security defaults refuse.
 - `KillMode=process` (decision 0034) still lets containers outlive an agent restart: they are in cgroups of their
-  own beside `agent`, which systemd leaves alone, and the next agent is started in `agent` again.
+  own beside `agent`, and the next agent is started in `agent` again. But systemd does not leave their limits
+  alone: on CI, after `systemctl restart`, a container still running had `memory.max`, `pids.max` and `cpu.max` back
+  at `max`. So the runtime keeps each container's last limits beside its record (`<id>.limits`), and the next agent,
+  taking the container over, sets them again before anything else.
 
 ## How it is checked
 
@@ -49,7 +52,9 @@ take the whole server's memory. How does an agent that is not root hold its apps
 - On CI's runners (systemd on cgroup v2, as root): a unit made as the install makes the agent's runs runc as
   `nobody` with a `config.json` this adapter wrote for an agent that is not root; the container's `memory.max`,
   `pids.max` and `cpu.max` are its limits, a `runc update` as `nobody` raises them, and after `systemctl restart`
-  the container runs on, held as it was, with the new main process in `agent`. And processes left in a real cgroup
+  the container runs on with the new main process in `agent`, and is held to its raised limits again once the
+  limits the runtime kept are set, as the next agent sets them. A runtime test takes over a container whose limit
+  was changed behind its back and finds it held to the limit it last set. And processes left in a real cgroup
   are moved out of it before its children are given their controllers, which the kernel refuses while they are
   there. `cargo xtask` leaves these out where systemd 254 on cgroup v2 is not running the machine, loudly (this
   cloud sandbox: cgroup v1 without systemd); CI fails without them.

@@ -11,6 +11,7 @@ mod builds;
 mod cli;
 mod config;
 mod delegation;
+mod held_to;
 mod host;
 mod image;
 mod log;

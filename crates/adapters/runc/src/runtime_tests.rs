@@ -287,6 +287,25 @@ fn takes_over_what_an_earlier_runtime_left_running_and_keeps_it() {
 }
 
 #[test]
+fn holds_what_it_takes_over_to_the_limits_it_last_had() {
+    let mut fixture = fixture();
+    let web = spec("prj_1.rev_1.web", "sleep 60", &build(&fixture, "rev_1"));
+    fixture.runtime().start(&web).unwrap();
+    fixture.runtime().limit(&web.id, AppLimits::for_environment(EnvTarget::Production)).unwrap();
+    fixture.runtime().hand_over();
+    drop(fixture.runtime.take());
+    // Lost meanwhile, as a restart of an agent's unit loses them where it is not root (decision 0078).
+    let group = format!("{}/{}", fixture.cgroups.trim_start_matches('/'), web.id);
+    let (v1, v2) = (
+        format!("/sys/fs/cgroup/memory/{group}/memory.limit_in_bytes"),
+        format!("/sys/fs/cgroup/{group}/memory.max"),
+    );
+    std::fs::write(v1, "314572800").or_else(|_| std::fs::write(v2, "314572800")).unwrap();
+    fixture.runtime = Some(RuncRuntime::new(fixture.dir.path().join("run"), &fixture.cgroups).unwrap());
+    assert_eq!(memory_limit(&fixture, &web.id), Some(512 * 1024 * 1024));
+}
+
+#[test]
 fn reports_an_app_that_exits_with_the_end_of_its_output() {
     let fixture = fixture();
     output_of(&fixture, "echo boom >&2; exit 3");

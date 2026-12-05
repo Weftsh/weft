@@ -19,6 +19,7 @@ use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 use crate::cli;
 use crate::config::{self, Launch, NOBODY, fingerprint};
 use crate::delegation;
+use crate::held_to;
 use crate::host::{self, Host};
 use crate::log;
 use crate::network;
@@ -145,6 +146,9 @@ impl RuncRuntime {
     fn take_over(&self) {
         for id in self.list().unwrap_or_default().into_keys() {
             if self.record(&id).exists() && delegation::held(self, &id) {
+                if let Err(why) = held_to::restore(self, &id) {
+                    eprintln!("{id} runs on, but could not be held to its limits again: {why}");
+                }
                 self.known().insert(id);
             } else {
                 drop(self.halt(&id));
@@ -164,7 +168,9 @@ impl RuncRuntime {
             network::disconnect(&bundle);
         }
         ran?;
-        std::fs::write(self.record(&spec.id), fingerprint(spec)).map_err(|e| e.to_string())
+        held_to::remember(self, &spec.id, spec.limits)
+            .and_then(|()| std::fs::write(self.record(&spec.id), fingerprint(spec)))
+            .map_err(|e| e.to_string())
     }
 
     /// Its bundle's empty root, its output file and, for an image app, its filesystem, ready to run.
@@ -285,15 +291,7 @@ impl Runtime for RuncRuntime {
         if self.cgroups.is_err() || !self.known().contains(id) {
             return Ok(());
         }
-        let mut command = self.runc();
-        command.arg("update").args(config::update_flags(limits, self.host.swap)).arg(id);
-        let output =
-            command.output().map_err(|e| RuntimeError::Limit { id: id.to_owned(), reason: e.to_string() })?;
-        if output.status.success() {
-            return Ok(());
-        }
-        let reason = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        Err(RuntimeError::Limit { id: id.to_owned(), reason })
+        held_to::update(self, id, limits).map_err(|reason| RuntimeError::Limit { id: id.to_owned(), reason })
     }
 
     fn stop(&self, id: &str) -> Result<(), RuntimeError> {
@@ -303,6 +301,7 @@ impl Runtime for RuncRuntime {
         }
         drop(std::fs::remove_dir_all(self.bundle(id)));
         drop(std::fs::remove_file(self.record(id)));
+        held_to::forget(self, id);
         Ok(())
     }
 

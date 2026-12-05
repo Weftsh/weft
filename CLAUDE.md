@@ -185,6 +185,9 @@ down gets paid for again.
   Suspense fallback on screen for at least 300 ms once it shows one, and `next/dynamic` suspends even for code
   already loaded. Load a page's parts with `later` (`web/dashboard/src/later.tsx`), which draws code it has at once.
   A step that takes about 300 ms more than its requests explain points here.
+- The delegation test failed on CI only (`memory.max` read `max` after `systemctl restart` of the agent's unit): the
+  containers a restart of a delegated unit leaves running, in cgroups beside `agent`, come out of it with no limits. The runtime keeps each container's last limits (`crates/adapters/runc/src/held_to.rs`) and
+  sets them again as it takes the container over. Found by having the test print the cgroup's files when it fails.
 - A fork bomb test passed here (cgroup v1) and never finished on GitHub's runners (cgroup v2), twice: v2 counts
   each process's kernel memory, so a preview's 256 MB ran out before its 256 processes and every fork near it
   crawled (224 processes in 20 s). Hold a test of one limit to that limit alone, with the others to spare, and

@@ -141,7 +141,8 @@ impl RuncRuntime {
             return Err(why(&[], &image.join("restore.log")));
         }
         self.known().insert(id.clone());
-        Ok(())
+        crate::held_to::remember(self, id, spec.limits)
+            .map_err(|e| format!("restored, but its limits were not kept: {e}"))
     }
 }
 

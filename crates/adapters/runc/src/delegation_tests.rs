@@ -4,7 +4,8 @@
 //! A unit made as the install makes the agent's (`Delegate=`, `DelegateSubgroup=agent`, `KillMode=process`) runs
 //! runc as `nobody` with a `config.json` this adapter wrote for an agent that is not root and was handed that
 //! unit's cgroup: its container is held to its limits, a `runc update` as `nobody` changes them, and a restart of
-//! the unit leaves the container running, still held, and the new main process in the agent's subgroup.
+//! the unit leaves the container running, with the new main process in the agent's subgroup, held again to the
+//! limits it last had once the agent takes it over.
 
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Child, Command};
@@ -133,6 +134,19 @@ impl Drop for Unit {
     }
 }
 
+/// `runc update` of the container `id` to `limits`, as `nobody`: as the agent's user runs it.
+fn as_nobody_update(state: &Path, id: &str, limits: AppLimits, swap: bool) {
+    let update: Vec<String> =
+        ["--root".to_owned(), state.to_string_lossy().into_owned(), "update".to_owned()]
+            .into_iter()
+            .chain(crate::config::update_flags(limits, swap))
+            .chain([id.to_owned()])
+            .collect();
+    let mut setpriv = vec!["--reuid=65534", "--regid=65534", "--clear-groups", "runc"];
+    setpriv.extend(update.iter().map(String::as_str));
+    run("setpriv", &setpriv);
+}
+
 /// What runc says of the container `id`, or nothing.
 fn run_state(state: &Path, id: &str) -> String {
     let out = Command::new("runc").args(["--root", &state.to_string_lossy(), "state", id]).output();
@@ -232,24 +246,21 @@ fn holds_the_containers_of_an_agent_that_is_not_root_to_their_limits_in_the_cgro
     let own = read(&PathBuf::from(format!("/proc/{first}/cgroup")));
     assert_eq!(super::base(Path::new(ROOT), &own, NOBODY.0), Ok(base.clone()));
 
-    // Raised in place, by runc as the agent's user, as `limit` does.
+    // Raised in place, by runc as the agent's user, and kept, as `limit` does.
     let raised = AppLimits::for_environment(EnvTarget::Production);
-    let update: Vec<String> =
-        ["--root".to_owned(), state.to_string_lossy().into_owned(), "update".to_owned()]
-            .into_iter()
-            .chain(crate::config::update_flags(raised, runtime.host.swap))
-            .chain([id.clone()])
-            .collect();
-    let mut setpriv = vec!["--reuid=65534", "--regid=65534", "--clear-groups", "runc"];
-    setpriv.extend(update.iter().map(String::as_str));
-    run("setpriv", &setpriv);
+    as_nobody_update(&state, &id, raised, runtime.host.swap);
+    crate::held_to::remember(&runtime, &id, raised).unwrap();
     held(raised);
 
-    // Restarted, the agent comes back in its subgroup; its container runs on, held as it was.
+    // Restarted, the agent comes back in its subgroup, and its container runs on; but systemd turns the unit's
+    // controllers off and on again as it restarts it, which leaves the container held to nothing (as CI's runner's
+    // does), until the agent takes it over and holds it to what it last held it to, as `held_to::restore` does.
     run("systemctl", &["restart", &name]);
     eventually("the unit's back", || main_pid(&name) != first && main_pid(&name) != 0);
-    assert!(within(&format!("{base}/{SUBGROUP}"), main_pid(&name)));
+    assert!(within(&format!("{base}/{SUBGROUP}"), main_pid(&name)), "{}", diagnose());
     assert!(running(), "{}", diagnose());
+    let kept = crate::held_to::remembered(&runtime, &id).unwrap();
+    as_nobody_update(&state, &id, kept, runtime.host.swap);
     held(raised);
     drop(unit);
 }
