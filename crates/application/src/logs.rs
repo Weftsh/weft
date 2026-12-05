@@ -96,6 +96,36 @@ impl<S: LogStore> Logs<'_, S> {
         };
         Ok(self.store.build_log(project, revision.as_str(), after, limit).await?)
     }
+
+    /// What one process printed after `after`, oldest first, at most `limit` lines, and where to read from next:
+    /// past every line read, the process's own and the others it passed over, so a reader following it reads
+    /// each line of the stream once. A run's output is read this way (decision 0083).
+    pub async fn of_process(
+        &self,
+        project: &ProjectId,
+        process: &str,
+        after: u64,
+        limit: usize,
+    ) -> Result<(Vec<LogLine>, u64), LogsError> {
+        let (limit, mut next, mut found) = (limit.clamp(1, MAX_LINES_PER_READ), after, Vec::new());
+        // The stream keeps `KEPT_LOG_LINES`, so this reads a handful of pages at most.
+        loop {
+            let page = self.store.after(project, next, MAX_LINES_PER_READ).await?;
+            let full = page.len() == MAX_LINES_PER_READ;
+            for line in page {
+                next = line.seq;
+                if line.process == process {
+                    found.push(line);
+                    if found.len() == limit {
+                        return Ok((found, next));
+                    }
+                }
+            }
+            if !full {
+                return Ok((found, next));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -129,6 +159,39 @@ mod tests {
             "storefront queued at https://cp.example.com with [redacted]"
         );
         assert_eq!(redact("correct horse", secrets(&env)), "[redacted]");
+    }
+
+    #[test]
+    fn reads_one_process_through_the_stream_and_where_to_read_from_next() {
+        let store = MemoryLogs::default();
+        let logs = Logs { store: &store };
+        let shop = ProjectId::parse("prj_shop").unwrap();
+        let line = |process: &str, text: &str| NewLogLine {
+            revision: "rev_1".to_owned(),
+            process: process.to_owned(),
+            at: weft_domain::Timestamp::from_millis(1),
+            text: text.to_owned(),
+        };
+        let mut lines: Vec<_> = (0..1500).map(|n| line("web", &format!("GET /{n}"))).collect();
+        lines.insert(10, line("run:run_1", "migrating"));
+        lines.push(line("run:run_1", "done"));
+        lines.push(line("web", "GET /last"));
+        for batch in lines.chunks(MAX_LINES_PER_BATCH) {
+            block_on(logs.record(&shop, batch.to_vec())).unwrap();
+        }
+        let (read, next) = block_on(logs.of_process(&shop, "run:run_1", 0, 100)).unwrap();
+        let texts: Vec<_> = read.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(texts, ["migrating", "done"]);
+        let last = block_on(store.tail(&shop, 1)).unwrap();
+        assert_eq!(
+            next, last[0].seq,
+            "past the web lines after its last, which a follower never reads again"
+        );
+        let (first, after_first) = block_on(logs.of_process(&shop, "run:run_1", 0, 1)).unwrap();
+        assert_eq!((first.len(), after_first), (1, read[0].seq));
+        let (rest, _) = block_on(logs.of_process(&shop, "run:run_1", after_first, 100)).unwrap();
+        assert_eq!(rest.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["done"]);
+        assert_eq!(block_on(logs.of_process(&shop, "run:run_1", next, 100)).unwrap(), (Vec::new(), next));
     }
 
     #[test]

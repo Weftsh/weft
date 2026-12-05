@@ -191,6 +191,11 @@ pub(super) async fn report<S: Stores>(
     body: Result<Json<Report>, JsonRejection>,
 ) -> Result<Json<serde_json::Value>, Failure> {
     let Json(report) = body?;
+    let (job, server) = (job(&id)?, agent.as_server(&report.server)?);
+    // A run's report says how its command ended, and changes no deployment (decision 0083).
+    if state.jobs.get(&job).await.map_err(unavailable)?.is_some_and(|found| found.kind.is_run()) {
+        return super::runs::report(&state, &job, &server, report).await;
+    }
     // What skipped it wins over `succeeded`, which an agent sets false beside it for older control planes.
     let end = match (report.skipped, report.succeeded) {
         (Some(why), _) => BuildEnd::Skipped(why.chars().take(500).collect()),
@@ -200,7 +205,6 @@ pub(super) async fn report<S: Stores>(
     // A report is small: a misbehaving agent cannot fill the store with warnings.
     let warnings: Vec<String> =
         report.warnings.into_iter().take(MAX_WARNINGS).map(|w| w.chars().take(500).collect()).collect();
-    let (job, server) = (job(&id)?, agent.as_server(&report.server)?);
     let failed = match &end {
         BuildEnd::Failed(why) => Some(why.clone()),
         BuildEnd::Ready | BuildEnd::Skipped(_) => None,

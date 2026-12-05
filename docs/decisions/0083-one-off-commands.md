@@ -12,7 +12,10 @@ person but a build. Where does a run happen, with what, how often, and how does 
 
 - **`weft run <project> <command>`** (`runs.create`, MCP `run_command`) runs a shell command against production's
   deployment, or the one `--deployment` names, and follows it (`runs.get`, MCP `get_run`): what it prints, then how
-  it ended. The CLI exits with the command's own exit code, so a script can branch on it.
+  it ended. The CLI exits with the command's own exit code, so a script can branch on it; a run that never ran to
+  its end (its time limit, a server that went quiet) exits 7, as anything unavailable does, saying why. `--detach`
+  starts it and says its id, for `weft runs get`. The command is one argument, as `sh -c` takes it: quoted, so the
+  CLI's own options after it stay the CLI's.
 - **On the server that runs the app**, in a copy of the deployment's build: a job in the agents' queue (`JobKind::Run`)
   for that server alone, the one whose placement the app has, as a rebuild is for one server (decision 0036). Only an
   agent that says it takes runs (`runs` in its hello) is handed one; an older agent would read it as a build.
@@ -28,7 +31,10 @@ person but a build. Where does a run happen, with what, how often, and how does 
   one run; a build's three attempts must break that).
 - **Its output** is sent as the build's is (decision 0053), redacted with the app's variables, as the process
   `run:<id>` in the project's log stream, where `weft logs` shows it too; `runs.get` reads the run's own lines after
-  a given one. **Its outcome** is the job's: `succeeded` (exit code 0), or `failed` with the exit code
+  a given one, out of that stream, and says where to read from next, past the other processes' lines it passed
+  over. So a run's output is kept as the project's other lines are, its newest 5,000: enough to follow a run as it
+  happens and read it soon after, not an archive. Its server sends every line before it reports the end, so a run
+  read as ended has nothing more to come once a read after its end finds nothing. **Its outcome** is the job's: `succeeded` (exit code 0), or `failed` with the exit code
   (`the command exited with code 3`), the time limit, a command that could not start, or a server that went quiet.
 - **Who may run one**: a token that reaches the deployment's environment (`Guard::Run`): production's for production
   or when none is named, a previews token for a preview's.

@@ -5,14 +5,14 @@ fn on_shop(reach: Reach) -> Needs {
 }
 
 fn asks(guard: Guard, environment: Option<&str>, body: &str) -> Needs {
-    let asked = Asked { environment, production_branch: Some("main") };
+    let asked = Asked { environment, production_branch: Some("main"), deployment: None };
     needs(guard, Some("shop".to_owned()), asked, &Bytes::from(body.to_owned()))
 }
 
 #[test]
 fn a_deploy_of_the_projects_own_production_branch_needs_production_whatever_it_is_called() {
     let deploy = |production_branch, body: &str| {
-        let asked = Asked { environment: None, production_branch };
+        let asked = Asked { environment: None, production_branch, deployment: None };
         needs(Guard::Branch, Some("shop".to_owned()), asked, &Bytes::from(body.to_owned()))
     };
     assert_eq!(deploy(Some("release"), r#"{"branch":"release"}"#), on_shop(Reach::Production));
@@ -84,4 +84,19 @@ fn reads_production_changes_the_team_and_who_am_i_need_what_they_say() {
     assert_eq!(asks(Guard::Anyone, None, ""), Needs::Nothing);
     let no_project = needs(Guard::Read, None, Asked::default(), &Bytes::new());
     assert_eq!(no_project, Needs::Team, "a project's guard on a path naming none reaches no agent");
+}
+
+#[test]
+fn a_run_against_production_or_a_deployment_not_known_to_be_a_preview_is_production_s() {
+    let run = |deployment| {
+        let asked = Asked { environment: None, production_branch: Some("main"), deployment };
+        needs(Guard::Run, Some("shop".to_owned()), asked, &Bytes::from(r#"{"command":"ls"}"#))
+    };
+    assert_eq!(run(Some(EnvTarget::Preview)), on_shop(Reach::Previews));
+    assert_eq!(run(Some(EnvTarget::Production)), on_shop(Reach::Production));
+    assert_eq!(
+        run(None),
+        on_shop(Reach::Production),
+        "none named runs production's; one not found may be it"
+    );
 }

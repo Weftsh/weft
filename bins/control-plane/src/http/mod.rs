@@ -34,6 +34,7 @@ mod preview_sign_in;
 mod projects;
 mod routing_moves;
 mod routing_table;
+mod runs;
 mod server_list;
 mod servers;
 mod sign_in;
@@ -51,6 +52,11 @@ pub(crate) use self::failure::Failure;
 pub(crate) use self::team::Team;
 use crate::state::{AppState, Stores};
 
+/// A project's firewall, background jobs, one-off commands and blobs, each module's own routes.
+fn project_parts<S: Stores>() -> Router<AppState<S>> {
+    firewall::routes::<S>().merge(jobs::routes::<S>()).merge(runs::routes::<S>()).merge(blobs::routes::<S>())
+}
+
 pub fn router<S: Stores>(state: AppState<S>) -> Router {
     let api = Router::new()
         .route("/v1/projects", post(projects::create::<S>).get(projects::list::<S>))
@@ -60,7 +66,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/access/deny", post(access::deny::<S>))
         .route("/v1/projects/{name}/access/production", put(access::protect_production::<S>))
         .route("/v1/projects/{name}/share", post(access::share::<S>))
-        .merge(firewall::routes::<S>().merge(jobs::routes::<S>()).merge(blobs::routes::<S>()))
+        .merge(project_parts::<S>())
         .merge(agent_updates::routes::<S>())
         .route("/v1/projects/{name}/deployments", post(deployments::start::<S>).get(deployments::list::<S>))
         .route("/v1/projects/{name}/deployments/{id}/promote", post(deployments::promote::<S>))
@@ -210,5 +216,7 @@ mod disk_tests;
 mod metrics_tests;
 #[cfg(test)]
 mod moves_tests;
+#[cfg(test)]
+mod runs_tests;
 #[cfg(test)]
 mod uptime_tests;

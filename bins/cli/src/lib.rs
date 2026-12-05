@@ -29,6 +29,7 @@ mod output;
 mod project_commands;
 mod reference;
 mod running;
+mod runs;
 mod secret;
 mod servers;
 mod storage;
@@ -39,7 +40,7 @@ mod uptime;
 use std::io::{BufRead, Write};
 
 use clap::Parser;
-use weft_contracts::{AddMember, ApiError, ErrorCode, ImportVercel, LogView, StartDeploy};
+use weft_contracts::{AddMember, ApiError, ErrorCode, ImportVercel, LogView, StartDeploy, StartRun};
 
 pub use args::{
     AccessCommand, BlobsCommand, BypassCommand, Cli, CloudsCommand, Command, DeploymentsCommand,
@@ -92,6 +93,9 @@ pub fn run(
     }
     if matches!(cli.command, Command::Logs { follow: true, .. }) {
         return follow_logs(&cli, &env, out, err);
+    }
+    if matches!(cli.command, Command::Run { .. } | Command::Runs(_)) {
+        return run_command(&cli, &env, out, err);
     }
     if let Command::Login { no_browser } = cli.command {
         let api = api_url(&cli, &env);
@@ -225,8 +229,8 @@ fn execute(
         Command::Agents(command) => agents::execute(&client, command),
         Command::Share { project, branch, days } => access::share(&client, &project, branch, days),
         Command::Members(command) => execute_members(&client, command),
-        Command::Login { .. } | Command::Logout => {
-            Err(ApiError::new(ErrorCode::Internal, "`weft login` and `weft logout` are handled by run"))
+        Command::Login { .. } | Command::Logout | Command::Run { .. } | Command::Runs(_) => {
+            Err(ApiError::new(ErrorCode::Internal, "this command is handled by run"))
         }
         Command::Env(command) => project_commands::env(&client, command, input, &folder),
         Command::Bypass(command) => project_commands::bypass(&client, command),
@@ -278,6 +282,33 @@ fn execute(
 fn logs_path(project: &str, lines: usize, after: Option<u64>) -> String {
     let after = after.map_or_else(String::new, |seq| format!("&after={seq}"));
     format!("/v1/projects/{}/logs?lines={lines}{after}", segment(project))
+}
+
+/// `weft run` and `weft runs get`, which print as the command prints and exit with its exit code.
+fn run_command(
+    cli: &Cli,
+    env: &impl Fn(&str) -> Option<String>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    let ran = connect(cli, env).and_then(|client| match &cli.command {
+        Command::Run { project, command, deployment, detach } => {
+            let start = StartRun { command: command.clone(), deployment: deployment.clone() };
+            runs::run(&client, project, &start, (*detach, cli.json), out, err)
+        }
+        Command::Runs(command) => runs::get(&client, command, cli.json, out).map(|()| 0),
+        _ => Err(ApiError::new(ErrorCode::Internal, "not a run")),
+    });
+    match ran {
+        Ok(code) => code,
+        Err(error) => {
+            if cli.json {
+                let _ = writeln!(out, "{}", output::json_error(&error));
+            }
+            let _ = writeln!(err, "error: {}", error.message);
+            error.code.exit_code()
+        }
+    }
 }
 
 /// `weft logs --follow`: prints the newest lines, then new ones as they arrive, until interrupted or the

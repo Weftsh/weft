@@ -73,6 +73,8 @@ export interface Inputs {
   "bypass.list": { name: string };
   "bypass.revoke": { name: string; id: string };
   "logs.get": { name: string; after?: string; lines?: string };
+  "runs.create": { name: string; command: string; deployment?: string };
+  "runs.get": { name: string; id: string; after?: string };
   "metrics.get": { name: string; deployment?: string; minutes?: string };
   "uptime.get": { name: string };
   "auth.whoami": Record<string, never>;
@@ -151,6 +153,8 @@ export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, .
   "bypass.list": ["GET", "/v1/projects/{name}/bypass-tokens", "name"],
   "bypass.revoke": ["DELETE", "/v1/projects/{name}/bypass-tokens/{id}", "name", "id"],
   "logs.get": ["GET", "/v1/projects/{name}/logs", "name", "after?", "lines?"],
+  "runs.create": ["POST", "/v1/projects/{name}/runs", "name", "command", "deployment?"],
+  "runs.get": ["GET", "/v1/projects/{name}/runs/{id}", "name", "id", "after?"],
   "metrics.get": ["GET", "/v1/projects/{name}/metrics", "name", "deployment?", "minutes?"],
   "uptime.get": ["GET", "/v1/projects/{name}/uptime", "name"],
   "auth.whoami": ["GET", "/v1/me"],
@@ -226,6 +230,8 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "bypass.list": { id: "bypass.list", method: "GET", path: "/v1/projects/{name}/bypass-tokens", summary: "List a project's bypass tokens (their ids and scopes; tokens are never shown again)", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
   "bypass.revoke": { id: "bypass.revoke", method: "DELETE", path: "/v1/projects/{name}/bypass-tokens/{id}", summary: "Revoke a bypass token; routers refuse it from their next refresh", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "id", summary: "The token's id, from `weft bypass list`", required: true, flag: false }] },
   "logs.get": { id: "logs.get", method: "GET", path: "/v1/projects/{name}/logs", summary: "Read what a project's processes printed, every process in one stream, with secrets redacted", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "after", summary: "Only lines after this one (a `seq`, or `next` from the last read), to follow the stream", required: false, flag: false }, { name: "lines", summary: "How many lines at most (default 100, at most 1000)", required: false, flag: false }] },
+  "runs.create": { id: "runs.create", method: "POST", path: "/v1/projects/{name}/runs", summary: "Run a shell command once against a deployment (a migration, a seed script), on the server that runs its app, in a copy of its build with its variables; then read what it prints and how it ended with `runs.get`", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "command", summary: "The shell command, as `sh -c` takes it, at most 4096 bytes", required: true, flag: false }, { name: "deployment", summary: "The deployment to run it against (its id) [default: production's]", required: false, flag: false }] },
+  "runs.get": { id: "runs.get", method: "GET", path: "/v1/projects/{name}/runs/{id}", summary: "Read a run: how far it has got, its exit code once it ends, and what it printed, with secrets redacted", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "id", summary: "The run's id, from `runs.create`", required: true, flag: false }, { name: "after", summary: "Only lines after this one (a `seq`, or `next` from the last read), to follow the run", required: false, flag: false }] },
   "metrics.get": { id: "metrics.get", method: "GET", path: "/v1/projects/{name}/metrics", summary: "Read what a project's apps did by the minute: requests by how they were answered, p50 and p95 latency, bytes sent, CPU and memory, summed across its deployments and servers, kept for a day", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "deployment", summary: "Only this deployment's minutes (its id)", required: false, flag: false }, { name: "minutes", summary: "How many minutes back, the one in progress included (default 60, at most 1440)", required: false, flag: false }] },
   "uptime.get": { id: "uptime.get", method: "GET", path: "/v1/projects/{name}/uptime", summary: "Read whether a project's production is up and since when, as Weft's checks from outside find it once a minute: the share of the last day's checks it answered, its outages of the last 30 days and the last hour's checks", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
   "auth.whoami": { id: "auth.whoami", method: "GET", path: "/v1/me", summary: "Say who the API takes you to be: a member's GitHub login, or the operator's token", inputs: [] },

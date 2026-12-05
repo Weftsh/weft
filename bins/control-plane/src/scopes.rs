@@ -75,9 +75,16 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
                 }
                 _ => None,
             };
+            let deployment = match (guard, &team, project.as_deref()) {
+                (Some(Guard::Run), Some(team), Some(name)) => {
+                    deployment_environment(&state, team, name, &bytes).await
+                }
+                _ => None,
+            };
             let asked = Asked {
                 environment: environment.as_deref(),
                 production_branch: production_branch.as_deref(),
+                deployment,
             };
             let needs = guard.map_or(Needs::Team, |guard| needs(guard, project, asked, &bytes));
             allows(&scope, &needs).map_err(|refused| refused.to_string())
@@ -95,11 +102,13 @@ enum Held {
     App(weft_domain::AppKey),
 }
 
-/// What a request names beside its body: the environment in its path, and its project's production branch.
+/// What a request names beside its body: the environment in its path, its project's production branch, and the
+/// environment of the deployment it names.
 #[derive(Debug, Clone, Copy, Default)]
 struct Asked<'a> {
     environment: Option<&'a str>,
     production_branch: Option<&'a str>,
+    deployment: Option<EnvTarget>,
 }
 
 /// What a request needs, from its operation's guard and what it asks for. Anything that cannot be read is
@@ -124,6 +133,9 @@ fn needs(guard: Guard, project: Option<String>, asked: Asked<'_>, body: &Bytes) 
             production_if(targets.map_or(true, |targets| targets.contains(&EnvTarget::Production)))
         }
         Guard::Environment => production_if(asked.environment != Some(EnvTarget::Preview.as_str())),
+        // Left out, it runs against production; named, against the deployment's own environment, read as the
+        // request arrives (unknown is taken as production).
+        Guard::Run => production_if(asked.deployment != Some(EnvTarget::Preview)),
         Guard::BypassScope => {
             let scope = TokenScope::parse(&field(body, "scope").unwrap_or_default());
             production_if(scope != Some(TokenScope::Previews))
@@ -133,6 +145,18 @@ fn needs(guard: Guard, project: Option<String>, asked: Asked<'_>, body: &Bytes) 
         Some(project) => Needs::Project { project, reach },
         None => Needs::Team,
     }
+}
+
+/// The environment of the deployment a run names (decision 0083), when it names one this project has.
+async fn deployment_environment<S: Stores>(
+    state: &AppState<S>,
+    team: &weft_domain::TeamId,
+    name: &str,
+    body: &Bytes,
+) -> Option<EnvTarget> {
+    let id = weft_domain::RevisionId::parse(&field(body, "deployment")?).ok()?;
+    let project = state.projects().get(team, name).await.ok()?;
+    state.deployments().get(&project.id, &id).await.ok().flatten().map(|revision| revision.environment)
 }
 
 const fn production_if(touches_production: bool) -> Reach {

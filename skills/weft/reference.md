@@ -667,6 +667,34 @@ Read what a project's processes printed, every process in one stream, with secre
 | `after` | optional | Only lines after this one (a `seq`, or `next` from the last read), to follow the stream |
 | `lines` | optional | How many lines at most (default 100, at most 1000) |
 
+## `weft run`
+
+Run a shell command once against a deployment (a migration, a seed script), on the server that runs its app, in a copy of its build with its variables; then read what it prints and how it ended with `runs.get`.
+
+- HTTP: `POST /v1/projects/{name}/runs`
+- MCP tool: `run_command`
+- Token: one that reaches the project; production's unless the deployment named is a preview
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `command` | required | The shell command, as `sh -c` takes it, at most 4096 bytes |
+| `deployment` | optional | The deployment to run it against (its id) [default: production's] |
+
+## `weft runs get`
+
+Read a run: how far it has got, its exit code once it ends, and what it printed, with secrets redacted.
+
+- HTTP: `GET /v1/projects/{name}/runs/{id}`
+- MCP tool: `get_run`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `id` | required | The run's id, from `runs.create` |
+| `after` | optional | Only lines after this one (a `seq`, or `next` from the last read), to follow the run |
+
 ## `weft metrics`
 
 Read what a project's apps did by the minute: requests by how they were answered, p50 and p95 latency, bytes sent, CPU and memory, summed across its deployments and servers, kept for a day.

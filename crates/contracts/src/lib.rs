@@ -21,6 +21,7 @@ mod catalog_jobs;
 mod catalog_logs;
 mod catalog_members;
 mod catalog_projects;
+mod catalog_runs;
 mod catalog_servers;
 mod catalog_storage;
 mod catalog_tokens;
@@ -44,6 +45,7 @@ pub mod moves;
 pub mod operations;
 pub mod preview;
 pub mod projects;
+pub mod runs;
 pub mod share;
 pub mod storage;
 pub mod tokens;
@@ -100,6 +102,7 @@ pub use projects::{
     ConnectServer, CreateProject, FreezeView, InstallScript, InstallServer, KeyRevoked, KeyRotated,
     LabelServer, ProjectView, ServerConnected, ServerInstalled, ServerRemoved, ServerView, UpdateProject,
 };
+pub use runs::{RunLine, RunOutput, RunView, StartRun, run_process};
 pub use share::{CreateShareLink, LONGEST_SHARE_DAYS, SHARE_COOKIE, SHARE_PATH, ShareLink, ShareLinkView};
 pub use storage::{AgentBucket, AgentStorage, ConnectStorage, StoragePolicy, StorageStatus, StorageView};
 pub use tokens::{CreateToken, TokenCreated, TokenRevoked, TokenView};

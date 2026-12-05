@@ -9,6 +9,7 @@ pub use crate::args_firewall::FirewallCommand;
 pub use crate::args_jobs::JobsCommand;
 pub use crate::args_project::{BypassCommand, DomainsCommand, EnvCommand};
 pub use crate::args_servers::{AgentsCommand, CloudsCommand, ServersCommand, StorageCommand};
+pub(crate) use crate::runs::RunsCommand;
 pub use crate::tokens::TokensCommand;
 
 #[derive(Debug, Parser)]
@@ -164,6 +165,23 @@ pub enum Command {
     /// Queue and list a project's background jobs, POSTed to its production app once due
     #[command(subcommand)]
     Jobs(JobsCommand),
+    /// Run a shell command once against a deployment (a migration, a seed script), on the server that runs its
+    /// app, in a copy of its build with its variables: prints what it prints, and exits with its exit code
+    Run {
+        /// The project's name
+        project: String,
+        /// The command, quoted as one argument, as `sh -c` takes it
+        command: String,
+        /// The deployment to run it against (its id, from `weft deployments list`) [default: production's]
+        #[arg(long)]
+        deployment: Option<String>,
+        /// Start it and say which run it is, without waiting for it to end
+        #[arg(long)]
+        detach: bool,
+    },
+    /// Read a run started with `weft run`
+    #[command(subcommand)]
+    Runs(RunsCommand),
     /// Put, fetch, list and remove a project's files, kept in the team's own bucket and moved by signed URLs
     #[command(subcommand)]
     Blobs(BlobsCommand),

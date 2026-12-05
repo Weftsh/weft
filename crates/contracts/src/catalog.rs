@@ -4,8 +4,8 @@
 use crate::operations::{Guard, Input, Method, Operation};
 use crate::{
     catalog_access, catalog_agents, catalog_blobs, catalog_clouds, catalog_firewall, catalog_github,
-    catalog_jobs, catalog_logs, catalog_members, catalog_projects, catalog_servers, catalog_storage,
-    catalog_tokens,
+    catalog_jobs, catalog_logs, catalog_members, catalog_projects, catalog_runs, catalog_servers,
+    catalog_storage, catalog_tokens,
 };
 
 const ENV_KEY: Input = Input {
@@ -314,6 +314,8 @@ pub const OPERATIONS: &[Operation] = &[
         ],
     },
     catalog_logs::STREAM,
+    catalog_runs::CREATE,
+    catalog_runs::GET,
     catalog_logs::METRICS,
     catalog_logs::UPTIME,
     catalog_members::WHOAMI,
