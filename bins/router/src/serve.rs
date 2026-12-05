@@ -8,9 +8,10 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use weft_contracts::{HostRoute, Upstreams};
+use weft_contracts::{HostRoute, RouteMove, Upstreams};
 use weft_domain::{RouteOutcome, RouteRequest};
 
+use crate::challenges::First;
 use crate::files::{self, Site};
 use crate::firewall::{self, Visitor};
 use crate::https::Secure;
@@ -19,38 +20,47 @@ use crate::images;
 use crate::lifecycle::{Admission, CheckAdmission};
 use crate::load::Matched;
 use crate::meter::ForApp;
+use crate::moving;
 use crate::output;
 use crate::preview;
-use crate::proxy::{self, plain as text};
+use crate::proxy::{self, Via, plain as text};
 use crate::state::{Compiled, RouterState};
 use crate::waking;
 
-pub(crate) async fn handle(State(state): State<Arc<RouterState>>, mut request: Request) -> Response {
+pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Request) -> Response {
     let host = request
         .headers()
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
         .map(|h| h.split(':').next().unwrap_or(h).to_ascii_lowercase())
         .unwrap_or_default();
-    if let Some(answered) = tls_first(&state, &request, &host) {
-        return answered;
-    }
-    firewall::note_visitor(&mut request, &state.trusted_proxies);
+    let mut request = match crate::challenges::first(&state, request, &host).await {
+        First::Answered(answered) => return answered,
+        First::Carry(request) => request,
+    };
+    firewall::note_visitor(&mut request, &state.trusted());
     let Some((route, matched, guard)) = state.match_route(&host) else {
         return text(StatusCode::NOT_FOUND, &format!("No app is deployed at {host}."));
     };
     let app = Upstreams::key(&route.project, &route.revision);
-    // The project's firewall first (decision 0056): before sign-in, the build's routes or a wake.
-    let mut response = match firewall::screen(&state, &route.project, guard.as_deref(), &mut request) {
-        Some(refused) => refused,
-        None => for_route(&state, &host, route, matched, request).await,
+    // The project's firewall first (decision 0056): before sign-in, the build's routes or a wake, or a move's hold.
+    let (mut response, ours) = match firewall::screen(&state, &route.project, guard.as_deref(), &mut request)
+    {
+        Some(refused) => (refused, true),
+        None => match matched {
+            Some(matched) => (for_route(&state, &host, route, matched, request).await, true),
+            // Moving through this server (decision 0071): what it sends on is counted where it is answered.
+            None => moving::answer(&state, &host, route, request).await,
+        },
     };
-    response.extensions_mut().insert(ForApp(app));
+    if ours {
+        response.extensions_mut().insert(ForApp(app));
+    }
     response
 }
 
 /// The answer for a request whose host is `route`'s.
-async fn for_route(
+pub(crate) async fn for_route(
     state: &Arc<RouterState>,
     host: &str,
     route: HostRoute,
@@ -225,7 +235,11 @@ impl Target<'_> {
             }
         };
         // The replica with the fewest requests in flight, held as busy until the answer has been sent.
-        let Some((upstream, at_replica)) = self.state.send_to_replica(self.route, self.matched) else {
+        let found = moving::replica(self.state, self.route, self.matched, wants_a_page(&request)).await;
+        let Some((upstream, at_replica)) = found else {
+            if matches!(self.route.moving, Some(RouteMove::Arrived { .. })) && wants_a_page(&request) {
+                return waking::moving_page(self.host);
+            }
             let mut starting =
                 text(StatusCode::SERVICE_UNAVAILABLE, "This app is starting: try again in a moment.");
             starting.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("2"));
@@ -234,8 +248,7 @@ impl Target<'_> {
         let visitor = request.extensions().get::<Visitor>().map(|visitor| visitor.0);
         let path_and_query = query.map_or_else(|| path.to_owned(), |query| format!("{path}?{query}"));
         proxy::forward(
-            &self.state.client,
-            &upstream,
+            Via::App(&self.state.client, &upstream),
             &path_and_query,
             (self.host, self.secure),
             visitor,
@@ -246,33 +259,13 @@ impl Target<'_> {
     }
 }
 
-/// With TLS on: the authority's HTTP-01 challenges are answered for any host, and a host with a certificate
-/// is sent from plain HTTP to HTTPS.
-fn tls_first(state: &RouterState, request: &Request, host: &str) -> Option<Response> {
-    let certificates = state.certificates.as_ref()?;
-    if let Some(token) = request.uri().path().strip_prefix(ACME_CHALLENGES) {
-        return Some(match weft_ports::Http01::answer(certificates.as_ref(), token) {
-            Some(key_authorization) => key_authorization.into_response(),
-            None => text(StatusCode::NOT_FOUND, "No such challenge."),
-        });
-    }
-    if request.extensions().get::<Secure>().is_some() || !certificates.has(host) {
-        return None;
-    }
-    let path = request.uri().path_and_query().map_or("/", |p| p.as_str());
-    let to = format!("https://{host}{path}");
-    Some((StatusCode::PERMANENT_REDIRECT, [(header::LOCATION, to)]).into_response())
-}
-
-/// Where an ACME authority asks for its HTTP-01 answers.
-const ACME_CHALLENGES: &str = "/.well-known/acme-challenge/";
-
-/// A browser asking for a page, which can be shown one while it waits.
+/// An uptime check, which never wakes an app (decision 0055).
 fn is_uptime_check(request: &Request) -> bool {
     request.headers().get(header::USER_AGENT).is_some_and(|agent| agent == weft_domain::UPTIME_USER_AGENT)
 }
 
-fn wants_a_page(request: &Request) -> bool {
+/// A browser asking for a page, which can be shown one while it waits.
+pub(crate) fn wants_a_page(request: &Request) -> bool {
     matches!(*request.method(), Method::GET | Method::HEAD)
         && request
             .headers()

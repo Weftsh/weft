@@ -1,5 +1,6 @@
-//! What a visitor sees while a frozen app wakes (decision 0017): after two seconds a browser gets a page
-//! that says so and reloads itself; anything else waits up to the hard limit, then gets a retryable 503.
+//! What a visitor sees while a frozen app wakes (decision 0017), or moves between servers (decision 0071): after two
+//! seconds a browser gets a page that says so and reloads itself; anything else waits up to the hard limit, then
+//! gets a retryable 503.
 
 use std::time::Duration;
 
@@ -33,11 +34,31 @@ fn retry_after(mut response: Response, seconds: &'static str) -> Response {
 
 /// The page a browser sees while the app starts: it reloads itself every two seconds.
 pub(crate) fn page(host: &str) -> Response {
-    let host = escape(host);
+    let said = "This preview was asleep to free its server's memory. It is starting now; this page reloads by itself.";
+    reloading(&format!("Waking {host}"), said)
+}
+
+/// The page a browser sees while the app moves to another server (decision 0071): it reloads itself too.
+pub(crate) fn moving_page(host: &str) -> Response {
+    let said =
+        "This app is moving to another server, and starts there in a moment; this page reloads by itself.";
+    reloading(&format!("Moving {host}"), said)
+}
+
+/// For a program that waited the whole hard limit on an app moving between servers.
+pub(crate) fn still_moving() -> Response {
+    let message =
+        "This app is moving to another server and is not answering there yet: try again in a moment.";
+    retry_after(plain(StatusCode::SERVICE_UNAVAILABLE, message), "2")
+}
+
+/// A page titled `title`, saying `said`, that reloads itself every two seconds.
+fn reloading(title: &str, said: &str) -> Response {
+    let (title, said) = (escape(title), escape(said));
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <meta http-equiv=\"refresh\" content=\"2\"><title>Waking {host}</title><style>\
+         <meta http-equiv=\"refresh\" content=\"2\"><title>{title}</title><style>\
          :root{{color-scheme:light dark;--bg:#f6f7f9;--fg:#14161c;--muted:#5b6170;--accent:#4f5bd5}}\
          @media (prefers-color-scheme:dark){{:root{{--bg:#0d0f14;--fg:#e8eaf0;--muted:#a3a9b8;--accent:#8c97ff}}}}\
          body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);\
@@ -46,9 +67,8 @@ pub(crate) fn page(host: &str) -> Response {
          .dot{{display:inline-block;width:.7rem;height:.7rem;border-radius:50%;background:var(--accent);\
          animation:pulse 1s ease-in-out infinite}}@keyframes pulse{{50%{{opacity:.3}}}}\
          @media (prefers-reduced-motion:reduce){{.dot{{animation:none}}}}</style></head><body><main>\
-         <span class=\"dot\" aria-hidden=\"true\"></span><h1>Waking {host}</h1>\
-         <p>This preview was asleep to free its server's memory. It is starting now; this page reloads by \
-         itself.</p><p><small>Weft</small></p></main></body></html>"
+         <span class=\"dot\" aria-hidden=\"true\"></span><h1>{title}</h1>\
+         <p>{said}</p><p><small>Weft</small></p></main></body></html>"
     );
     let response =
         (StatusCode::SERVICE_UNAVAILABLE, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html)

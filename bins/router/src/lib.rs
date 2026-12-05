@@ -17,11 +17,16 @@
 //!
 //! Idle previews are frozen and woken through the agent beside it (`lifecycle`, decision 0017): a request for
 //! a frozen app is held while it starts, and a browser is shown a waking page after two seconds.
+//!
+//! An app moving between the team's servers (`moving`, decision 0071) is held as it leaves, then sent on to the
+//! router at its new server (`forward`), which decides who may open it; until then, it serves nothing of it.
 
 mod access;
+mod challenges;
 pub mod config;
 mod files;
 mod firewall;
+pub mod forward;
 mod gzip;
 pub mod https;
 mod identity;
@@ -31,6 +36,7 @@ mod limiter;
 mod load;
 mod meter;
 mod middleware;
+mod moving;
 mod output;
 mod preview;
 mod proxy;
@@ -39,11 +45,13 @@ mod serve;
 mod state;
 pub mod tls;
 mod waking;
+mod watched;
 mod whole;
 
 use std::sync::Arc;
 
 pub use config::Config;
+pub use forward::Forwarder;
 pub use lifecycle::{AgentLink, Lifecycle, UnixAgent};
 pub use state::RouterState;
 pub use tls::Certificates;

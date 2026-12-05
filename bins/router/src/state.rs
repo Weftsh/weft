@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use serde::de::DeserializeOwned;
 use weft_adapter_crypto::RandomTokens;
 use weft_contracts::{HostRoute, PreviewSignIn, Upstreams};
 use weft_domain::Timestamp;
@@ -20,6 +19,7 @@ use crate::lifecycle::{AgentLink, Lifecycle};
 use crate::load::{InFlight, Matched};
 use crate::proxy::{AppClient, client};
 use crate::tls::Certificates;
+use crate::watched::Watched;
 
 /// The wall clock.
 #[derive(Debug, Clone, Copy)]
@@ -39,29 +39,6 @@ pub(crate) struct Compiled {
     pub(crate) table: RouteTable,
     /// A build that left `.vercel/output`: its own routes, which answer in place of `table`.
     pub(crate) output: Option<OutputRoutes>,
-}
-
-/// A JSON file the agent rewrites, read again whenever its modification time or length changes. A file that
-/// cannot be read or parsed keeps the last good contents.
-#[derive(Debug, Default)]
-struct Watched<T> {
-    seen: Option<(SystemTime, u64)>,
-    value: T,
-}
-
-impl<T: DeserializeOwned> Watched<T> {
-    fn current(&mut self, path: &Path) -> &T {
-        let seen = std::fs::metadata(path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
-        if seen.is_some()
-            && seen != self.seen
-            && let Some(value) =
-                std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        {
-            self.value = value;
-            self.seen = seen;
-        }
-        &self.value
-    }
 }
 
 pub struct RouterState {
@@ -96,6 +73,8 @@ pub struct RouterState {
     pub(crate) identities: crate::identity::Identities,
     /// Every decision the gate made this minute, for the access log (decision 0059).
     pub(crate) access: crate::access::AccessLog,
+    /// How it reaches the router an app moved to (decision 0071).
+    pub(crate) forwarder: crate::forward::Forwarder,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -129,7 +108,29 @@ impl RouterState {
             limiter: crate::limiter::Limiter::default(),
             identities: crate::identity::Identities::default(),
             access: crate::access::AccessLog::default(),
+            forwarder: crate::forward::Forwarder::plain(80),
         }
+    }
+
+    /// Reaches the router an app moved to with `forwarder` (decision 0071): on port 80 over plain HTTP unless told.
+    #[must_use]
+    pub fn with_forwarder(mut self, forwarder: crate::forward::Forwarder) -> Self {
+        self.forwarder = forwarder;
+        self
+    }
+
+    /// Reads the newest routes.json, under its lock.
+    pub(crate) fn table<R>(&self, read: impl FnOnce(&Loaded) -> R) -> R {
+        let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
+        read(routes.current(&self.data_dir.join("routes.json")))
+    }
+
+    /// The addresses whose `X-Forwarded-For` names the visitor: the proxies in front of this router, and the team's
+    /// servers forwarding here for apps that moved here (decision 0071).
+    pub(crate) fn trusted(&self) -> Vec<weft_domain::IpNet> {
+        let forwarders = self.table(|table| table.forwarders.clone());
+        let forwarders = forwarders.into_iter().map(weft_domain::IpNet::host);
+        self.trusted_proxies.iter().copied().chain(forwarders).collect()
     }
 
     /// Reads the visitor's address from the `X-Forwarded-For` of a proxy in `proxies` (`WEFT_TRUSTED_PROXIES`),
@@ -172,13 +173,11 @@ impl RouterState {
     /// Asks for the certificates the hosts whose builds are on this server lack (decision 0018).
     pub async fn issue_certificates(&self) {
         let Some(certificates) = &self.certificates else { return };
-        let routes = {
-            let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
-            routes.current(&self.data_dir.join("routes.json")).routes.clone()
-        };
+        let routes = self.table(|table| table.routes.clone());
+        // The hosts it serves: an app arriving is not reached here yet, and one that left is the target's to certify.
         let mut hosts: Vec<String> = routes
             .iter()
-            .filter(|route| self.compiled(route).is_ok())
+            .filter(|route| crate::moving::served_here(route) && self.compiled(route).is_ok())
             .map(|route| route.host.to_ascii_lowercase())
             .collect();
         hosts.sort();
@@ -215,13 +214,12 @@ impl RouterState {
     /// counts, visited or not: one never visited since this router started is idle from then.
     pub async fn freeze_idle_apps(&self) {
         let Some(lifecycle) = &self.lifecycle else { return };
-        let routes = {
-            let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
-            routes.current(&self.data_dir.join("routes.json")).routes.clone()
-        };
-        // An app on several hosts freezes only if every one of them lets it, after the longest limit.
+        let routes = self.table(|table| table.routes.clone());
+        // An app on several hosts freezes only if every one of them lets it, after the longest limit. An app moving
+        // through this server and not served here runs nothing here to freeze (decision 0071).
         let mut limits: BTreeMap<String, Option<Duration>> = BTreeMap::new();
-        for route in routes.iter().filter(|r| self.compiled(r).is_ok_and(|c| c.spec.web().is_some())) {
+        let served = routes.iter().filter(|r| crate::moving::served_here(r));
+        for route in served.filter(|r| self.compiled(r).is_ok_and(|c| c.spec.web().is_some())) {
             let limit = route.freeze_after_seconds.map(Duration::from_secs);
             let key = Upstreams::key(&route.project, &route.revision);
             let merged = match limits.get(&key) {
@@ -250,36 +248,33 @@ impl RouterState {
 
     /// How people sign in to previews, from the newest routes.json.
     pub(crate) fn sign_in(&self) -> Option<PreviewSignIn> {
-        let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
-        routes.current(&self.data_dir.join("routes.json")).sign_in.clone()
+        self.table(|table| table.sign_in.clone())
     }
 
     /// Whether `token` is one of the project's bypass tokens, by its digest in the newest routes.json, and
     /// reaches production when that is what it is for.
     pub(crate) fn bypass_allows(&self, project: &str, token: &str, production: bool) -> bool {
         let digest = RandomTokens.digest(token);
-        let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
-        let table = routes.current(&self.data_dir.join("routes.json"));
-        table.bypass.iter().any(|entry| {
-            entry.project == project
-                && entry.digest == digest
-                && (!production || TokenScope::parse(&entry.scope) == Some(TokenScope::PreviewsAndProduction))
+        self.table(|table| {
+            table.bypass.iter().any(|entry| {
+                entry.project == project
+                    && entry.digest == digest
+                    && (!production
+                        || TokenScope::parse(&entry.scope) == Some(TokenScope::PreviewsAndProduction))
+            })
         })
     }
 
     /// The public key the control plane signs grants and share links with, from the newest routes.json.
     pub(crate) fn signing_key(&self) -> Option<String> {
-        let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
-        let table = routes.current(&self.data_dir.join("routes.json"));
-        table.key.clone().or_else(|| table.sign_in.as_ref().map(|s| s.key.clone()))
+        self.table(|table| table.key.clone().or_else(|| table.sign_in.as_ref().map(|s| s.key.clone())))
     }
 
     /// The project's access policy, from the newest routes.json (decision 0019): the default when the table
     /// names none, or names someone this router cannot read.
     pub(crate) fn access_of(&self, project: &str) -> AccessPolicy {
-        let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
-        let table = routes.current(&self.data_dir.join("routes.json"));
-        let Some(access) = table.access.iter().find(|a| a.project == project) else {
+        let Some(access) = self.table(|table| table.access.iter().find(|a| a.project == project).cloned())
+        else {
             return AccessPolicy::default();
         };
         let grantees: Result<Vec<Grantee>, _> =
@@ -291,16 +286,17 @@ impl RouterState {
         )
     }
 
-    /// The route for `host` from the newest routes.json, with its project's firewall if it has one, and the
-    /// request counted as matched to its app until it is sent on (decision 0035): read under the table's lock,
-    /// so a load report sees one or the other.
-    pub(crate) fn match_route(&self, host: &str) -> Option<(HostRoute, Matched, Option<Arc<Guard>>)> {
-        let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
-        let table = routes.current(&self.data_dir.join("routes.json"));
-        let route = table.routes.iter().find(|r| r.host.eq_ignore_ascii_case(host)).cloned()?;
-        let guard = table.guard(&route.project);
-        let matched = self.load.matching(&Upstreams::key(&route.project, &route.revision));
-        Some((route, matched, guard))
+    /// The route for `host` from the newest routes.json, with its project's firewall if it has one, and, when this
+    /// server serves it (decision 0071), the request counted as matched to its app until it is sent on (decision
+    /// 0035): read under the table's lock, so a load report sees one or the other.
+    pub(crate) fn match_route(&self, host: &str) -> Option<(HostRoute, Option<Matched>, Option<Arc<Guard>>)> {
+        self.table(|table| {
+            let route = table.routes.iter().find(|r| r.host.eq_ignore_ascii_case(host)).cloned()?;
+            let guard = table.guard(&route.project);
+            let matched = crate::moving::served_here(&route)
+                .then(|| self.load.matching(&Upstreams::key(&route.project, &route.revision)));
+            Some((route, matched, guard))
+        })
     }
 
     /// The healthy replica of the app serving `route` with the fewest requests in flight, from the newest
@@ -321,7 +317,9 @@ impl RouterState {
         let report = {
             let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
             let table = routes.current(&self.data_dir.join("routes.json"));
-            let routed = table.routes.iter().map(|r| Upstreams::key(&r.project, &r.revision)).collect();
+            // An app moving through this server and not served here is sent nothing from here (decision 0071).
+            let served = table.routes.iter().filter(|r| crate::moving::served_here(r));
+            let routed = served.map(|r| Upstreams::key(&r.project, &r.revision)).collect();
             let mut upstreams = self.upstreams.lock().unwrap_or_else(PoisonError::into_inner);
             let generation = upstreams.current(&self.data_dir.join("upstreams.json")).generation;
             let mut report = self.load.report(generation, at_ms, routed);

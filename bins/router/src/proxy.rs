@@ -1,6 +1,6 @@
-//! Forwarding a request to the app that serves it, on this server, and its answer back; and a connection the
-//! visitor and the app agree to switch to another protocol (a WebSocket), joined end to end for as long as both
-//! keep it open.
+//! Forwarding a request to the app that serves it, on this server, or to the router it moved to, and its answer
+//! back; and a connection the visitor and the app agree to switch to another protocol (a WebSocket), joined end to
+//! end for as long as both keep it open.
 
 use std::net::IpAddr;
 
@@ -34,20 +34,32 @@ const HOP_BY_HOP: [&str; 8] = [
     "upgrade",
 ];
 
-/// Sends `request` to the app at `upstream` (`127.0.0.1:<port>`) for `path_and_query`, keeping the
-/// visitor's `Host` and saying who asked, and whether over HTTPS, in the `X-Forwarded-*` headers. `held` is kept
-/// until the answer has gone back, or, for a WebSocket, until the socket closes: the replica counts as busy and
-/// the app is not frozen while it is in use.
+/// Where a request goes on to.
+pub(crate) enum Via<'a> {
+    /// The app on this server at `127.0.0.1:<port>`.
+    App(&'a AppClient, &'a str),
+    /// Another of the team's routers, the one the app moved to (decision 0071), connected. It is sent the
+    /// request whole, sign-in cookies and all: who may open the app is for that router to decide.
+    Router(crate::forward::Sender),
+}
+
+/// Sends `request` on `via` for `path_and_query`, keeping the visitor's `Host` and saying who asked, and whether
+/// over HTTPS, in the `X-Forwarded-*` headers. `held` is kept until the answer has gone back, or, for a WebSocket,
+/// until the socket closes: the replica counts as busy and the app is not frozen while it is in use.
 pub(crate) async fn forward<H: Send + 'static>(
-    client: &AppClient,
-    upstream: &str,
+    via: Via<'_>,
     path_and_query: &str,
     (host, secure): (&str, bool),
     visitor: Option<IpAddr>,
     request: Request,
     held: H,
 ) -> Response {
-    let Ok(uri) = format!("http://{upstream}{path_and_query}").parse::<Uri>() else {
+    let to_app = matches!(via, Via::App(..));
+    let uri = match &via {
+        Via::App(_, upstream) => format!("http://{upstream}{path_and_query}").parse::<Uri>(),
+        Via::Router(_) => path_and_query.parse::<Uri>(),
+    };
+    let (Ok(uri), Ok(host_header)) = (uri, HeaderValue::from_str(host)) else {
         return plain(StatusCode::BAD_REQUEST, "That path cannot be passed on.");
     };
     let (mut parts, body) = request.into_parts();
@@ -59,7 +71,11 @@ pub(crate) async fn forward<H: Send + 'static>(
     parts.version = Version::HTTP_11;
     parts.uri = uri;
     strip_hop_by_hop(&mut parts.headers);
-    crate::preview::strip_credentials(&mut parts.headers);
+    if to_app {
+        crate::preview::strip_credentials(&mut parts.headers);
+    }
+    // A visitor on HTTP/2 names the host in the request line alone; HTTP/1.1 needs it in a header.
+    parts.headers.entry(header::HOST).or_insert(host_header);
     if let Some(protocol) = &switch {
         parts.headers.insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
         parts.headers.insert(header::UPGRADE, protocol.clone());
@@ -75,8 +91,18 @@ pub(crate) async fn forward<H: Send + 'static>(
             parts.headers.insert(HeaderName::from_static(name), value);
         }
     }
-    let Ok(mut answer) = client.request(Request::from_parts(parts, body)).await else {
-        return plain(StatusCode::BAD_GATEWAY, "This app is not answering. It may be restarting: try again.");
+    let request = Request::from_parts(parts, body);
+    let answered = match via {
+        Via::App(client, _) => client.request(request).await.ok(),
+        Via::Router(mut sender) => sender.send_request(request).await.ok(),
+    };
+    let Some(mut answer) = answered else {
+        let why = if to_app {
+            "This app is not answering. It may be restarting: try again."
+        } else {
+            "The server this app moved to is not answering: try again in a moment."
+        };
+        return plain(StatusCode::BAD_GATEWAY, why);
     };
     if answer.status() == StatusCode::SWITCHING_PROTOCOLS
         && let (Some(visitor_side), Some(protocol)) = (visitor_side, switch)

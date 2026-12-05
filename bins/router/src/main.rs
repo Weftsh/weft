@@ -5,12 +5,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use weft_adapter_acme::AcmeAuthority;
-use weft_router::{Certificates, Config, RouterState, UnixAgent, router};
+use weft_router::{Certificates, Config, Forwarder, RouterState, UnixAgent, router};
 
 /// How often the router looks for apps idle past their limit.
 const FREEZE_SWEEP: Duration = Duration::from_secs(15);
-/// How often it looks for hosts that need a certificate, or a new one.
-const CERTIFICATE_CHECK: Duration = Duration::from_secs(60);
+/// How often it looks for hosts that need a certificate, or a new one: often, so an app that has just moved here gets
+/// its certificates within seconds (decision 0071). A look that finds nothing to ask for costs nothing, and a host
+/// the authority refused is not asked for again for an hour.
+const CERTIFICATE_CHECK: Duration = Duration::from_secs(10);
 /// How often the router tells the agent how busy each app was.
 const LOAD_REPORT: Duration = Duration::from_secs(1);
 
@@ -23,7 +25,8 @@ async fn main() -> anyhow::Result<()> {
         .with_scheme(&config.scheme)
         .with_agent(agent)
         .with_fetcher(fetcher)
-        .with_trusted_proxies(config.trusted_proxies.clone());
+        .with_trusted_proxies(config.trusted_proxies.clone())
+        .with_forwarder(forwarder(&config));
     // HTTPS with certificates issued here (decision 0018): the authority's challenges come in on the plain
     // listener, so it must be reachable on port 80.
     let certificates = config
@@ -73,6 +76,31 @@ async fn main() -> anyhow::Result<()> {
     let service = router(state).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, service).with_graceful_shutdown(shutdown()).await?;
     Ok(())
+}
+
+/// How this router reaches the one an app moved to (decision 0071): on its own ports, over HTTPS when it serves it,
+/// checking certificates against the system's roots and a test authority's, if it trusts one.
+fn forwarder(config: &Config) -> Forwarder {
+    let plain = config.listen.port();
+    let Some(tls) = config.tls_listen else { return Forwarder::plain(plain) };
+    let mut roots = rustls::RootCertStore::empty();
+    let native = rustls_native_certs::load_native_certs();
+    for error in &native.errors {
+        eprintln!("a system certificate root could not be read: {error}");
+    }
+    roots.add_parsable_certificates(native.certs);
+    if let Some(root) = &config.acme_root {
+        match std::fs::read(root) {
+            Ok(pem) => {
+                let certs = rustls::pki_types::pem::PemObject::pem_slice_iter(&pem).filter_map(Result::ok);
+                roots.add_parsable_certificates(
+                    certs.collect::<Vec<rustls::pki_types::CertificateDer<'static>>>(),
+                );
+            }
+            Err(error) => eprintln!("cannot read WEFT_ACME_ROOT {}: {error}", root.display()),
+        }
+    }
+    Forwarder::tls(plain, tls.port(), roots)
 }
 
 /// The ACME authority certificates come from, with its account kept beside the builds.
