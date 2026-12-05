@@ -46,9 +46,15 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
     // The project's firewall first (decision 0056): before sign-in, the build's routes or a wake, or a move's hold.
     let screened = firewall::screen(&state, &host, (&route.project, guard.as_deref()), &mut request);
     let screenshot = weft_domain::ScreenshotToken::of_path(request.uri().path());
+    let whole_log = request.uri().path() == weft_contracts::WHOLE_LOG_PATH;
     let (mut response, ours) = match screened {
         Some(refused) => (refused, true),
         None => match matched {
+            // The project's whole log, to a grant for this host (decision 0085): not a request of the app's.
+            Some(_) if whole_log => {
+                let (method, uri) = (request.method(), request.uri());
+                (crate::whole_log::answer(&state, &host, &route.project, method, uri), false)
+            }
             // A preview's screenshot is for anyone its firewall lets in, signed in or not (decision 0084).
             Some(_) if let Some(token) = screenshot => {
                 (crate::screenshots::answer(&state, &route, &token, request.method()).await, true)

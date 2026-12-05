@@ -49,6 +49,7 @@ pub mod tls;
 mod waking;
 mod watched;
 mod whole;
+mod whole_log;
 
 use std::sync::Arc;
 
