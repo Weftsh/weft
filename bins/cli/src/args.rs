@@ -94,6 +94,9 @@ pub enum Command {
         /// Keep printing new lines as they arrive, until interrupted
         #[arg(long, short)]
         follow: bool,
+        /// Every line its servers keep (14 days), read from each server and merged by time; with --json, the links
+        #[arg(long, conflicts_with_all = ["lines", "after", "follow"])]
+        whole: bool,
     },
     /// Read what a project's apps did by the minute: requests, latency, bytes sent, CPU and memory
     Metrics {
@@ -313,6 +316,18 @@ pub enum ProjectsCommand {
     },
 }
 
+/// The command an operation's CLI words name in `root`: subcommands, then a switch on the last of them when the
+/// words end in one (`["logs", "--whole"]`).
+pub fn command_for<'a>(root: &'a clap::Command, words: &[&str]) -> Option<&'a clap::Command> {
+    words.iter().try_fold(root, |command, word| match word.strip_prefix("--") {
+        Some(long) => command
+            .get_arguments()
+            .any(|a| a.get_long() == Some(long) && matches!(a.get_action(), clap::ArgAction::SetTrue))
+            .then_some(command),
+        None => command.find_subcommand(word),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory;
@@ -325,12 +340,8 @@ mod tests {
     fn has_a_command_for_every_operation() {
         let root = Cli::command();
         for op in OPERATIONS {
-            let mut command = &root;
-            for word in op.cli {
-                command = command
-                    .find_subcommand(word)
-                    .unwrap_or_else(|| panic!("`weft {}` is missing for {}", op.cli.join(" "), op.id));
-            }
+            let found = command_for(&root, op.cli);
+            assert!(found.is_some(), "`weft {}` is missing for {}", op.cli.join(" "), op.id);
         }
     }
 
@@ -339,7 +350,7 @@ mod tests {
     fn has_every_flag_the_contract_gives_an_operation() {
         let root = Cli::command();
         for op in OPERATIONS {
-            let command = op.cli.iter().fold(&root, |c, word| c.find_subcommand(word).unwrap());
+            let command = command_for(&root, op.cli).unwrap();
             for input in op.inputs.iter().filter(|i| i.flag) {
                 let long = input.name.replace('_', "-");
                 let arg = command.get_arguments().find(|a| a.get_long() == Some(long.as_str()));

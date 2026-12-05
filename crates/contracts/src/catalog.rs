@@ -314,6 +314,7 @@ pub const OPERATIONS: &[Operation] = &[
         ],
     },
     catalog_logs::STREAM,
+    catalog_logs::WHOLE,
     catalog_runs::CREATE,
     catalog_runs::GET,
     catalog_logs::METRICS,

@@ -15,6 +15,13 @@ fn names_every_operation_once_on_every_surface() {
             );
         }
         assert!(op.path.starts_with("/v1/"), "{} is not versioned", op.id);
+        // A word that is a switch (`weft logs --whole`) ends the command: it is a switch on the words before it.
+        let switches = op.cli.iter().position(|word| word.starts_with("--"));
+        assert!(
+            switches.is_none_or(|at| at > 0 && at + 1 == op.cli.len()),
+            "{}: a switch ends a command",
+            op.id
+        );
     }
 }
 

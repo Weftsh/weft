@@ -1,5 +1,6 @@
-//! What a project's processes printed (decision 0008), each build's output (decision 0053), what its apps did
-//! by the minute (decision 0054), and whether its production answers (decision 0055).
+//! What a project's processes printed (decision 0008), all of it that its servers keep (decision 0085), each
+//! build's output (decision 0053), what its apps did by the minute (decision 0054), and whether its production
+//! answers (decision 0055).
 
 use crate::operations::{Guard, Input, Method, Operation};
 
@@ -28,6 +29,19 @@ pub(crate) const STREAM: Operation = Operation {
             flag: false,
         },
     ],
+};
+
+pub(crate) const WHOLE: Operation = Operation {
+    id: "logs.whole",
+    guard: Guard::Read,
+    method: Method::Get,
+    path: "/v1/projects/{name}/logs/whole",
+    cli: &["logs", "--whole"],
+    mcp_tool: "get_whole_log",
+    summary: "Read every line a project's processes printed that its servers still keep (14 days and 256 MB on each), \
+              with secrets redacted: a link to each server that routes one of its apps, read from that server's \
+              router, good for five minutes; `weft logs --whole` reads them all and merges their lines by time",
+    inputs: &[PROJECT],
 };
 
 pub(crate) const BUILD: Operation = Operation {

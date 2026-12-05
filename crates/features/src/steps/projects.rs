@@ -183,11 +183,7 @@ fn it_prints_json_listing(world: &mut Weft, name: String) {
 fn every_operation_has_every_surface(_world: &mut Weft) {
     let cli = weft_cli::Cli::command();
     for op in OPERATIONS {
-        let mut command = &cli;
-        for word in op.cli {
-            command =
-                command.find_subcommand(word).unwrap_or_else(|| panic!("no `weft {}`", op.cli.join(" ")));
-        }
+        assert!(weft_cli::command_for(&cli, op.cli).is_some(), "no `weft {}`", op.cli.join(" "));
         assert!(!op.mcp_tool.is_empty(), "{} has no MCP tool", op.id);
     }
 }

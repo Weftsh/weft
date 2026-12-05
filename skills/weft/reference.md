@@ -667,6 +667,18 @@ Read what a project's processes printed, every process in one stream, with secre
 | `after` | optional | Only lines after this one (a `seq`, or `next` from the last read), to follow the stream |
 | `lines` | optional | How many lines at most (default 100, at most 1000) |
 
+## `weft logs --whole`
+
+Read every line a project's processes printed that its servers still keep (14 days and 256 MB on each), with secrets redacted: a link to each server that routes one of its apps, read from that server's router, good for five minutes; `weft logs --whole` reads them all and merges their lines by time.
+
+- HTTP: `GET /v1/projects/{name}/logs/whole`
+- MCP tool: `get_whole_log`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
 ## `weft run`
 
 Run a shell command once against a deployment (a migration, a seed script), on the server that runs its app, in a copy of its build with its variables; then read what it prints and how it ended with `runs.get`.

@@ -23,6 +23,7 @@ mod firewall;
 mod jobs;
 mod link;
 mod login;
+mod logs;
 mod mcp;
 mod metrics;
 mod output;
@@ -40,12 +41,12 @@ mod uptime;
 use std::io::{BufRead, Write};
 
 use clap::Parser;
-use weft_contracts::{AddMember, ApiError, ErrorCode, ImportVercel, LogView, StartDeploy, StartRun};
+use weft_contracts::{AddMember, ApiError, ErrorCode, ImportVercel, StartDeploy, StartRun};
 
 pub use args::{
     AccessCommand, BlobsCommand, BypassCommand, Cli, CloudsCommand, Command, DeploymentsCommand,
     DomainsCommand, EnvCommand, FirewallCommand, GithubCommand, ImportCommand, JobsCommand, MembersCommand,
-    ProjectsCommand, TokensCommand,
+    ProjectsCommand, TokensCommand, command_for,
 };
 use client::{Client, segment};
 pub(crate) use done::{Done, LoggedIn};
@@ -60,6 +61,21 @@ pub fn run(
     input: &mut dyn BufRead,
     out: &mut dyn Write,
     err: &mut dyn Write,
+) -> i32 {
+    run_with(argv, env, input, out, err, &logs::open)
+}
+
+/// What reads a link a server's router answers (a whole log's): its body, or why not.
+pub type Open<'a> = &'a dyn Fn(&str) -> Result<Box<dyn std::io::Read>, String>;
+
+/// `run`, reading routers' links with `open`: tests reach their own routers by the names the links give.
+pub fn run_with(
+    argv: impl IntoIterator<Item = String>,
+    env: impl Fn(&str) -> Option<String>,
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    open: Open<'_>,
 ) -> i32 {
     let cli = match Cli::try_parse_from(argv) {
         Ok(cli) => cli,
@@ -91,8 +107,8 @@ pub fn run(
             error.code.exit_code()
         });
     }
-    if matches!(cli.command, Command::Logs { follow: true, .. }) {
-        return follow_logs(&cli, &env, out, err);
+    if matches!(cli.command, Command::Logs { follow: true, .. } | Command::Logs { whole: true, .. }) {
+        return logs::run(&cli, &env, open, out, err);
     }
     if matches!(cli.command, Command::Run { .. } | Command::Runs(_)) {
         return run_command(&cli, &env, out, err);
@@ -237,7 +253,7 @@ fn execute(
         Command::Domains(command) => project_commands::domains(&client, command),
         Command::Logs { project, lines, after, .. } => {
             let project = named(project)?;
-            client.get(&logs_path(&project, lines, after)).map(|view| Done::Logs(project, view))
+            client.get(&logs::path(&project, lines, after)).map(|view| Done::Logs(project, view))
         }
         Command::Metrics { project, deployment, minutes } => {
             project_commands::metrics(&client, named(project)?, deployment.as_deref(), minutes)
@@ -279,11 +295,6 @@ fn execute(
     }
 }
 
-fn logs_path(project: &str, lines: usize, after: Option<u64>) -> String {
-    let after = after.map_or_else(String::new, |seq| format!("&after={seq}"));
-    format!("/v1/projects/{}/logs?lines={lines}{after}", segment(project))
-}
-
 /// `weft run` and `weft runs get`, which print as the command prints and exit with its exit code.
 fn run_command(
     cli: &Cli,
@@ -308,49 +319,6 @@ fn run_command(
             let _ = writeln!(err, "error: {}", error.message);
             error.code.exit_code()
         }
-    }
-}
-
-/// `weft logs --follow`: prints the newest lines, then new ones as they arrive, until interrupted or the
-/// control plane stops answering.
-fn follow_logs(
-    cli: &Cli,
-    env: &impl Fn(&str) -> Option<String>,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> i32 {
-    let Command::Logs { project, lines, after, .. } = &cli.command else { return 2 };
-    let fail = |err: &mut dyn Write, error: ApiError| {
-        let _ = writeln!(err, "error: {}", error.message);
-        error.code.exit_code()
-    };
-    let project = match link::project_or_linked(project.clone(), &link::folder(env)) {
-        Ok(project) => project,
-        Err(error) => return fail(err, error),
-    };
-    let project = &project;
-    let client = match connect(cli, env) {
-        Ok(client) => client,
-        Err(error) => return fail(err, error),
-    };
-    let mut after = *after;
-    loop {
-        let view: LogView = match client.get(&logs_path(project, *lines, after)) {
-            Ok(view) => view,
-            Err(error) => return fail(err, error),
-        };
-        for line in &view.lines {
-            let printed = if cli.json {
-                serde_json::to_string(line).unwrap_or_default()
-            } else {
-                output::log_line(line)
-            };
-            if writeln!(out, "{printed}").and_then(|()| out.flush()).is_err() {
-                return 0;
-            }
-        }
-        after = Some(view.next);
-        std::thread::sleep(std::time::Duration::from_secs(1));
     }
 }
 
