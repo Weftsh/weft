@@ -79,6 +79,41 @@ fn a_node_server(world: &mut Weft, repo: String, greeting: String) {
     world.repository = Some((repo, files));
 }
 
+/// What Weft needs of Next.js, and no more: `next build` leaves `.next`, and `next start` serves it on `$PORT`.
+const NEXT_STAND_IN: &str = r#"#!/usr/bin/env node
+const fs = require("fs");
+const command = process.argv[2];
+if (command === "build") {
+  fs.mkdirSync(".next", { recursive: true });
+  fs.writeFileSync(".next/BUILD_ID", "b1");
+} else if (command === "start") {
+  const id = fs.readFileSync(".next/BUILD_ID", "utf8");
+  require("http")
+    .createServer((req, res) => res.end("Next.js build " + id + " at " + req.url))
+    .listen(Number(process.env.PORT), "127.0.0.1");
+} else {
+  process.exit(1);
+}
+"#;
+
+#[given(regex = r"^the repository (\S+) is a Next\.js app with no deploy config$")]
+fn a_nextjs_app(world: &mut Weft, repo: String) {
+    // Installing Next.js would need the network, so `next` is a package in the repository (a `file:` dependency,
+    // which npm installs offline) standing in for it. The real Next.js is flow 62 in docs/e2e.md (decision 0075).
+    let package = r#"{ "name": "shop", "private": true,
+  "scripts": { "build": "next build", "start": "next start" },
+  "dependencies": { "next": "file:./next" } }"#;
+    let files = vec![
+        ("package.json".to_owned(), package.to_owned()),
+        (
+            "next/package.json".to_owned(),
+            r#"{ "name": "next", "version": "15.5.0", "bin": { "next": "next.js" } }"#.to_owned(),
+        ),
+        ("next/next.js".to_owned(), NEXT_STAND_IN.to_owned()),
+    ];
+    world.repository = Some((repo, files));
+}
+
 #[given(regex = r"^the repository (\S+) is an Astro site whose vercel\.json sets only its install command$")]
 fn an_astro_site(world: &mut Weft, repo: String) {
     // Installing Astro would need the network, so the install is a no-op and the build script stands in for

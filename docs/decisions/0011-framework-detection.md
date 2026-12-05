@@ -39,4 +39,5 @@ detected, and how does what it finds combine with a config file?
 
 - Deploying from `.vercel/output` (the Build Output API), which the Vercel adapters of SvelteKit, Astro and
   Nuxt produce: done in decision 0023.
-- Next.js through an OpenNext-style adapter (image optimisation, ISR); today it runs with `next start`.
+- Next.js through an OpenNext-style adapter (image optimisation, ISR): Next.js runs as its own server instead, with
+  its own caches, which does what the PRD asks of it (decision 0075).

@@ -301,7 +301,8 @@ A repository needs no deploy config. Weft reads `package.json` and the lockfile,
 (npm, pnpm, Yarn or Bun) and the framework (Next.js, Astro, SvelteKit, React Router, Nuxt, Remix, Vite, Gatsby,
 Create React App, or a Node server with a `start` script), then installs, builds and serves it with that
 framework's preset, as Vercel does. A `vercel.json` or Procfile that leaves build settings out gets them from
-the same preset; what it sets always wins (decision 0011). A project in a monorepo names its directory, as
+the same preset; what it sets always wins (decision 0011). Next.js runs as its own server (`next start`), so ISR,
+`/_next/image` and route handlers work as Next.js defines them, their caches beside the revision (decision 0075). A project in a monorepo names its directory, as
 Vercel's Root Directory does: `weft projects create site --repo acme/monorepo --root-directory web/site`
 (`weft projects update` changes it for the next deploy). Its config is read, its commands run and what it
 serves is found there. Each project's production branch is the one it names, as

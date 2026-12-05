@@ -99,6 +99,11 @@ down gets paid for again.
   part of, not only the piece that changed. Say in the commit message what was run and what it showed. The
   core flows and how to run them are `docs/e2e.md`; a change to one of them runs that flow again and updates
   its "Last run" line. (Said 2 December 2026.)
+- A PRD feature built with other technology than the PRD names (runc for containerd, HTTPS calls for a
+  WebSocket, Node for workerd) is done once a decision records why and the feature works as the PRD promises it.
+  What counts is what a user can do: a feature that is missing, does not work, or does less than the PRD
+  promises is a gap, and a gap is built or turned on, never left standing as a recorded difference. (Said 5
+  December 2026.)
 
 ### Known fixes
 

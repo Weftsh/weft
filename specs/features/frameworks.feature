@@ -88,6 +88,16 @@ Feature: Framework detection
     Then the server built it and reported back
     And the router on that server answers "shop.weft.test/hi" with "Hello from Node at /hi"
 
+  Scenario: A Next.js app with no deploy config is built with `next build` and served by `next start`
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop is a Next.js app with no deploy config
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/pricing" with "Next.js build b1 at /pricing"
+
   Scenario: A static site's build is served from its framework's output directory
     Given the control plane is running
     And I ran `weft projects create shop --repo acme/shop`
