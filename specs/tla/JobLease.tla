@@ -143,6 +143,10 @@ AttemptsWithinLimit == attempts <= MaxAttempts
 \* A job's outcome is accepted once: a server that lost its lease cannot report over its successor.
 AcceptedOnce == accepted <= 1
 
+\* Never two servers at work on the job at once: what a run needs (decision 0083), which allows one attempt. A build,
+\* tried again when its server goes quiet, does not hold it: the quiet server may still be at work.
+NeverRunTwice == Cardinality(working) <= 1
+
 \* A finished job stays finished.
 FinishedStays == [][Settled => UNCHANGED state]_vars
 

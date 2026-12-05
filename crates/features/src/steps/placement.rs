@@ -51,6 +51,7 @@ pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
         updates_itself: false,
         went_back: None,
         moves: Vec::new(),
+        runs: false,
     };
     let body =
         agent_call(world, "POST", "/v1/agent/claim".to_owned(), Some(serde_json::to_value(hello).unwrap()));
@@ -72,7 +73,7 @@ async fn asks_for_work(world: &mut Weft, server: String) {
 #[then(expr = "{word} is given the build of {word}")]
 fn is_given_the_build_of(world: &mut Weft, _server: String, project: String) {
     let job = world.claimed.clone().and_then(|c| c.job).expect("it was given nothing");
-    let weft_contracts::Work::Build { repo, .. } = &job.work;
+    let weft_contracts::Work::Build { repo, .. } = &job.work else { panic!("a build") };
     assert_eq!(repo, &format!("acme/{project}"));
 }
 

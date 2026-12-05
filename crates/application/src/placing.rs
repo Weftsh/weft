@@ -12,14 +12,14 @@ use std::collections::BTreeSet;
 
 use weft_domain::moves::with_bookings;
 use weft_domain::{
-    EnvTarget, Job, JobKind, Need, NoPlacement, Placement, ProjectId, ServerId, TeamId, capacities, place,
+    EnvTarget, Job, Need, NoPlacement, Placement, ProjectId, ServerId, TeamId, capacities, place,
 };
 use weft_ports::{Clock, MoveStore, ServerStore, ServerStoreError};
 
 /// The app a job builds: its project, and production or previews, as its deploy was made (decision 0065).
 pub fn app_of(job: &Job) -> (ProjectId, EnvTarget) {
-    let JobKind::Build { project, environment, .. } = &job.kind;
-    (project.clone(), *environment)
+    let (project, environment) = job.kind.app();
+    (project.clone(), environment)
 }
 
 #[derive(Debug)]

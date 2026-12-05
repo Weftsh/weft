@@ -168,3 +168,34 @@ fn asks_for_a_rebuild_that_gave_up_again_in_the_next_round_but_never_two_at_once
     assert_eq!(Rebuild::round_at(minutes(9)), Rebuild::round_at(minutes(0)));
     assert_eq!(Rebuild::round_at(minutes(10)), Rebuild::round_at(minutes(0)) + 1);
 }
+
+#[test]
+fn keys_each_run_as_work_of_its_own_for_its_apps_server_alone() {
+    let run = |id: &str| JobKind::Run {
+        run: JobId::parse(id).unwrap(),
+        project: crate::ProjectId::parse("prj_1").unwrap(),
+        revision: crate::RevisionId::parse("rev_1").unwrap(),
+        environment: crate::EnvTarget::Preview,
+        command: crate::RunCommand::parse("node migrate.js").unwrap(),
+        server: server("s2"),
+    };
+    assert_eq!(run("run_a").idempotency_key(), "run:run_a");
+    assert_ne!(run("run_a").idempotency_key(), run("run_b").idempotency_key(), "the same command, run again");
+    assert_eq!(run("run_a").pending_key(), None);
+    assert_eq!(run("run_a").only_for(), Some(&server("s2")));
+    assert_eq!(run("run_a").app(), (&crate::ProjectId::parse("prj_1").unwrap(), crate::EnvTarget::Preview));
+    assert!(run("run_a").is_run());
+}
+
+#[test]
+fn never_hands_a_run_whose_server_went_quiet_to_another() {
+    let mut job = Lease::new(crate::RUN_ATTEMPTS, 10);
+    job.claim(&server("s1"), at(0), LEASE).unwrap();
+    assert_eq!(
+        job.claim(&server("s2"), at(31), LEASE),
+        Err(LeaseError::NotClaimable),
+        "the first may still run it"
+    );
+    assert!(job.expire(at(31)));
+    assert!(matches!(job.state, JobState::Failed { .. }));
+}

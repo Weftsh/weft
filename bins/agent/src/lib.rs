@@ -251,8 +251,9 @@ impl Agent {
                 // stop what it replaced.
                 self.sync()?;
                 // What it keeps for the next build, packed now: the next build waits for that, not the upload.
-                let Work::Build { revision, .. } = &job.work;
-                if let Some(cache) = worked.cache.as_ref().filter(|_| fresh) {
+                if let (Work::Build { revision, .. }, Some(cache)) =
+                    (&job.work, worked.cache.as_ref().filter(|_| fresh))
+                {
                     self.send_cache(cache, revision);
                 }
                 Ok(Turn::Worked(Done { job: job.id, outcome, reported: true }))

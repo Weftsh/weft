@@ -63,6 +63,9 @@ pub struct AgentHello {
     /// How far this server has got with each move its routing table gives it a part in (decision 0071).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moves: Vec<crate::MoveReport>,
+    /// The agent runs one-off commands (decision 0083): only such an agent is handed a run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub runs: bool,
 }
 
 /// A release a server tried and went back from, with why.
@@ -111,6 +114,9 @@ pub struct Report {
     /// What the build found it runs, when it succeeded (decision 0080).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub running: Option<weft_domain::Running>,
+    /// A run's exit code, when its command ran to its end (decision 0083); absent, `detail` says why it did not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,6 +150,10 @@ pub enum Work {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token: Option<RepoToken>,
     },
+    /// A command to run once against a deployment this server has the build of (decision 0083), in a copy of the
+    /// build, with the variables the server kept for it when it was built. Handed only to an agent that says it
+    /// takes runs.
+    Run { project: String, revision: String, command: String },
 }
 
 /// A job handed to an agent. Renew well inside `lease_seconds`, or another server may take it over.
@@ -171,6 +181,11 @@ impl AssignedJob {
                     token: None,
                 }
             }
+            JobKind::Run { project, revision, command, .. } => Work::Run {
+                project: project.to_string(),
+                revision: revision.to_string(),
+                command: command.to_string(),
+            },
         };
         Self { id: job.id.to_string(), work, lease_seconds }
     }
@@ -178,8 +193,9 @@ impl AssignedJob {
     /// The job, with the token its repository is read with.
     #[must_use]
     pub fn with_token(mut self, given: Option<RepoToken>) -> Self {
-        let Work::Build { token, .. } = &mut self.work;
-        *token = given;
+        if let Work::Build { token, .. } = &mut self.work {
+            *token = given;
+        }
         self
     }
 }

@@ -6,7 +6,7 @@ const COMMIT: &str = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
 const WHY: &str = "`true` exited 0: vercel.json's ignoreCommand skips this deploy";
 
 fn pushed(job: &Job) -> bool {
-    let JobKind::Build { pushed, .. } = &job.kind;
+    let JobKind::Build { pushed, .. } = &job.kind else { panic!("a build") };
     *pushed
 }
 

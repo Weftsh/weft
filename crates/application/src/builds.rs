@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use weft_domain::{
-    BuildEnd, EnvTarget, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project, ProjectId,
-    Revision, RevisionId, RevisionStatus, ServerId, TeamId,
+    BuildEnd, EnvTarget, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project, Revision,
+    RevisionId, RevisionStatus, ServerId, TeamId,
 };
 use weft_ports::{
     Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, ServerStoreError,
@@ -146,16 +146,16 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
     /// The next build for `server`, one of `team`'s, among the projects `ours` says are that team's (decision
     /// 0041): another team's builds are never placed on it or handed to it, and its team's are placed only on
     /// its team's servers.
+    /// `ours` also says which jobs the server takes: an agent from before runs is never handed one (decision 0083).
     pub async fn claim(
         &self,
         server: &ServerId,
         team: &TeamId,
-        ours: impl Fn(&ProjectId) -> bool + Send + Sync,
+        ours: impl Fn(&Job) -> bool + Send + Sync,
     ) -> Result<Option<Job>, BuildError> {
         self.expire().await?;
         let now = self.clock.now();
-        let theirs = |job: &Job| ours(&app_of(job).0);
-        let waiting: Vec<Job> = self.jobs.waiting(now).await?.into_iter().filter(|job| theirs(job)).collect();
+        let waiting: Vec<Job> = self.jobs.waiting(now).await?.into_iter().filter(|job| ours(job)).collect();
         if waiting.is_empty() {
             return Ok(None);
         }
@@ -164,7 +164,7 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
         let deploys: Vec<Job> = waiting.into_iter().filter(|job| job.kind.only_for().is_none()).collect();
         let mine = placing.apps_for(server, team, &deploys).await?;
         let eligible = |job: &Job| {
-            theirs(job)
+            ours(job)
                 && match job.kind.only_for() {
                     Some(asked) => asked == server,
                     None => mine.contains(&app_of(job)),
@@ -231,9 +231,9 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
         warnings: Vec<String>,
         built: Option<String>,
     ) -> Result<Revision, BuildError> {
-        let JobKind::Build { project, revision, again, .. } = &job.kind;
-        if again.is_some() {
-            // Built again on a server that lacked it: the deployment is as it was.
+        let (project, revision) = (job.kind.app().0, job.kind.revision());
+        if !matches!(job.kind, JobKind::Build { again: None, .. }) {
+            // Built again on a server that lacked it, or a command run against it: the deployment is as it was.
             return Ok(self.deployments().find(project, revision).await?);
         }
         let end = match &job.lease.state {

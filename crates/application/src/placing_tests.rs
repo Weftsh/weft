@@ -1,7 +1,7 @@
 use weft_adapter_fakes::{ManualClock, MemoryServers};
 use weft_domain::{
-    AgentReport, ConnectionKey, JobId, Lease, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement,
-    RepoRef, RevisionId, ServerConnection, ServerRecord, Standing, TeamId, Timestamp,
+    AgentReport, ConnectionKey, JobId, JobKind, Lease, Move, MoveCause, MoveEvent, MoveId, MovePhase,
+    Placement, RepoRef, RevisionId, ServerConnection, ServerRecord, Standing, TeamId, Timestamp,
 };
 use weft_testkit::block_on;
 

@@ -62,6 +62,7 @@ pub mod rollout;
 pub mod route_pattern;
 pub mod route_table;
 pub mod routing;
+pub mod run;
 pub mod running;
 pub mod server;
 pub mod server_key;
@@ -174,6 +175,7 @@ pub use rollout::{Health, Instruction, Rollout, RolloutError, Stage, TAKE_WITHIN
 pub use route_pattern::{Captures, PathPattern, PatternError, fill};
 pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};
 pub use routing::{RouterAction, route};
+pub use run::{InvalidCommand, LONGEST_COMMAND, RUN_ATTEMPTS, RunCommand, RunEnd, RunState};
 pub use running::{RUNNING_LIST_LIMIT, Running, Site, Worker};
 pub use server::{
     AgentReport, Connection, OFFLINE_AFTER, ServerRecord, Standing, Tell, came_back, went_offline,

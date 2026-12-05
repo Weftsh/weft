@@ -175,6 +175,7 @@ async fn the_server_claims(world: &mut Weft, name: String) {
         updates_itself: false,
         went_back: None,
         moves: Vec::new(),
+        runs: false,
     };
     let url = format!("{}/v1/agent/claim", world.api.clone().unwrap());
     let body = tokio::task::spawn_blocking(move || {
@@ -192,7 +193,7 @@ async fn the_server_claims(world: &mut Weft, name: String) {
 
 fn token_of(world: &mut Weft) -> Option<String> {
     let job = app(world).claimed.clone().expect("the server claimed nothing");
-    let Work::Build { token, .. } = job.work;
+    let Work::Build { token, .. } = job.work else { panic!("a build") };
     token.map(|t| t.reveal().to_owned())
 }
 

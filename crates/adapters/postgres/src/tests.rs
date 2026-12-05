@@ -167,8 +167,7 @@ fn reads_a_deploy_written_before_it_said_its_environment_as_main_meant_then() {
             stores.revisions(&project).await.unwrap().into_iter().map(|r| r.environment).collect();
         assert!(kept.contains(&EnvTarget::Production) && kept.contains(&EnvTarget::Preview), "{kept:?}");
         let job = stores.get(&weft_domain::JobId::parse("job_1").unwrap()).await.unwrap().unwrap();
-        let weft_domain::JobKind::Build { environment, .. } = job.kind;
-        assert_eq!(environment, EnvTarget::Production);
+        assert_eq!(job.kind.app().1, EnvTarget::Production);
     });
 }
 

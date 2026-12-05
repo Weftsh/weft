@@ -72,6 +72,7 @@ impl Client {
             updates_itself: self.updates_itself,
             went_back: None,
             moves: Vec::new(),
+            runs: false,
         }
     }
 
@@ -115,6 +116,7 @@ impl Client {
             commit,
             skipped,
             running,
+            exit_code: None,
         };
         let _: serde_json::Value = self.post(&format!("/v1/agent/jobs/{job}/report"), &report)?;
         Ok(())

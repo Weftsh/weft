@@ -88,7 +88,7 @@ impl Agent {
 
     /// Packs the job's build, made here, and sends it to the team's bucket on a thread of its own.
     pub(crate) fn keep(&self, job: &AssignedJob, commit: Option<String>) {
-        let Work::Build { project, revision, .. } = &job.work;
+        let Work::Build { project, revision, .. } = &job.work else { return };
         let Some(bucket) = self.bucket() else { return };
         let Some(key) = key(project, revision) else { return };
         let builds = self.config.data_dir.join("builds").join(project);

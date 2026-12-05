@@ -44,7 +44,7 @@ fn at(seconds: u64) -> Timestamp {
 
 pub async fn keeps_everything_a_job_asks_for(queue: &impl JobQueue) {
     let mut job = build_job("job_1", "rev_1", 1);
-    let JobKind::Build { commit, root, .. } = &mut job.kind;
+    let JobKind::Build { commit, root, .. } = &mut job.kind else { unreachable!("a build") };
     *commit = Some("0123abc".to_owned());
     *root = RootDirectory::parse("web/site").unwrap();
     queue.enqueue(job.clone()).await.unwrap();
@@ -58,10 +58,45 @@ pub async fn enqueues_the_same_work_once(queue: &impl JobQueue) {
     assert_eq!(queue.get(&JobId::parse("job_2").unwrap()).await.unwrap(), None);
 }
 
+/// A run of `command` against rev_1, for server s2 alone, tried once (decision 0083).
+pub fn run_job(id: &str, command: &str, created: u64) -> Job {
+    Job {
+        id: JobId::parse(id).unwrap(),
+        kind: JobKind::Run {
+            run: JobId::parse(id).unwrap(),
+            project: ProjectId::parse("prj_1").unwrap(),
+            revision: RevisionId::parse("rev_1").unwrap(),
+            environment: weft_domain::EnvTarget::Preview,
+            command: weft_domain::RunCommand::parse(command).unwrap(),
+            server: server("s2"),
+        },
+        lease: Lease::new(weft_domain::RUN_ATTEMPTS, 10),
+        created_at: Timestamp::from_millis(created),
+    }
+}
+
+pub async fn keeps_each_run_and_never_hands_one_out_twice(queue: &impl JobQueue) {
+    let command = "node scripts/migrate.js --to 'latest' && echo \"done\"\nline two";
+    let first = queue.enqueue(run_job("run_1", command, 1)).await.unwrap();
+    assert_eq!(queue.get(&first.id).await.unwrap().map(|j| j.kind), Some(run_job("run_1", command, 1).kind));
+    let second = queue.enqueue(run_job("run_2", command, 2)).await.unwrap();
+    assert_eq!(second.id.as_str(), "run_2", "the same command, asked again, is a run of its own");
+    queue.claim(&server("s2"), at(0), LEASE, &|job| job.id == first.id).await.unwrap().unwrap();
+    assert_eq!(queue.claim(&server("s2"), at(31), LEASE, &|job| job.id == first.id).await.unwrap(), None);
+    let expired = queue.expire(at(31)).await.unwrap();
+    assert_eq!(expired.iter().map(|j| j.id.as_str()).collect::<Vec<_>>(), ["run_1"]);
+    let failed = queue.get(&first.id).await.unwrap().unwrap();
+    assert!(matches!(failed.lease.state, JobState::Failed { .. }), "{failed:?}");
+    queue.claim(&server("s2"), at(32), LEASE, &any).await.unwrap().unwrap();
+    let reason = Err("the command exited with code 3".to_owned());
+    let done = queue.finish(&second.id, &server("s2"), at(33), reason).await.unwrap();
+    assert_eq!(done.lease.state, JobState::Failed { reason: "the command exited with code 3".to_owned() });
+}
+
 /// A rebuild of rev_1 for server s2, asked from `folder` in `round`.
 fn rebuild_job(id: &str, folder: &str, round: u64) -> Job {
     let mut job = build_job(id, "rev_1", 2);
-    let JobKind::Build { commit, again, .. } = &mut job.kind;
+    let JobKind::Build { commit, again, .. } = &mut job.kind else { unreachable!("a build") };
     *commit = Some("a".repeat(40));
     *again = Some(Rebuild { server: server("s2"), folder: folder.to_owned(), round });
     job
@@ -171,6 +206,7 @@ macro_rules! job_queue_contract {
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
                 renews_only_for_the_holder,
                 fails_jobs_whose_last_attempt_ran_out,
+                keeps_each_run_and_never_hands_one_out_twice,
                 hands_out_only_what_the_caller_accepts_and_lists_what_waits);
         }
     };
@@ -186,6 +222,7 @@ macro_rules! job_queue_contract {
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
                 renews_only_for_the_holder,
                 fails_jobs_whose_last_attempt_ran_out,
+                keeps_each_run_and_never_hands_one_out_twice,
                 hands_out_only_what_the_caller_accepts_and_lists_what_waits);
         }
     };

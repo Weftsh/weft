@@ -157,6 +157,7 @@ async fn claim(world: &Weft, server: &str, runs: &str, went_back: Option<WentBac
         updates_itself: true,
         went_back,
         moves: Vec::new(),
+        runs: false,
     };
     let body = super::placement::agent_call(
         world,

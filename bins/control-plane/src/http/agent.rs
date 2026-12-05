@@ -37,7 +37,7 @@ pub(super) async fn claim<S: Stores>(
     let until = tokio::time::Instant::now() + hold.unwrap_or_default();
     let answer = |job, changed| Ok(Json(Claimed { job, changed, update: None }));
     loop {
-        if let Some(job) = claim_one(&state, &agent.team, &server).await? {
+        if let Some(job) = claim_one(&state, &agent.team, &server, hello.runs).await? {
             return answer(Some(job), false);
         }
         if hold.is_none() || state.changes.closing() {
@@ -56,19 +56,24 @@ pub(super) async fn claim<S: Stores>(
 }
 
 /// One of the team's builds for `server`, with its variables and those Weft gives every app, if there is one to
-/// hand it.
+/// hand it; or a run, to an agent that `runs` them (decision 0083), which takes the variables its server kept.
 async fn claim_one<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     server: &ServerId,
+    runs: bool,
 ) -> Result<Option<AssignedJob>, Failure> {
     let names: std::collections::BTreeMap<_, _> =
         state.projects().list(team).await?.into_iter().map(|p| (p.id, p.name)).collect();
-    let Some(job) = state.builds().claim(server, team, |project| names.contains_key(project)).await? else {
+    let ours = |job: &weft_domain::Job| names.contains_key(job.kind.app().0) && (runs || !job.kind.is_run());
+    let Some(job) = state.builds().claim(server, team, ours).await? else {
         return Ok(None);
     };
+    let lease_seconds = state.build_policy.lease.as_secs();
     // Production's or a preview's variables, as the deploy was made (decision 0065).
-    let JobKind::Build { project, revision, repo, environment, .. } = &job.kind;
+    let JobKind::Build { project, revision, repo, environment, .. } = &job.kind else {
+        return Ok(Some(AssignedJob::of(&job, lease_seconds, std::collections::BTreeMap::new())));
+    };
     let target = *environment;
     let mut env = match state.env_vars().values(project, target).await {
         Ok(env) => env,
@@ -84,7 +89,6 @@ async fn claim_one<S: Stores>(
         let key = AppKey { team: team.clone(), project: name.clone(), environment: target };
         AppKeys { auth: state.app_keys.as_ref() }.give(&mut env, &key, &state.public_url);
     }
-    let lease_seconds = state.build_policy.lease.as_secs();
     // A private repository is read with a token for it alone, from the team's own installation (decision 0045).
     let token = super::github_app::token_for_build(state, team, project, revision.as_str(), repo).await;
     Ok(Some(AssignedJob::of(&job, lease_seconds, env).with_token(token)))

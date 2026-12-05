@@ -51,7 +51,11 @@ impl Agent {
     /// A build job, its output logged beside it and sent on as it is printed (decision 0053). Why it failed is
     /// redacted as its log is: it ends with what the build or the app printed, and it is kept on the deployment.
     pub(crate) fn work(&self, job: &AssignedJob, worked: &mut Worked) -> Result<(), String> {
-        let Work::Build { project, revision, env, .. } = &job.work;
+        let Work::Build { project, revision, env, .. } = &job.work else {
+            return Err(
+                "this agent does not run commands: only an agent that says it does is handed one".to_owned()
+            );
+        };
         let done =
             self.apps.build_logs.start(&self.config.data_dir, project, revision, env).and_then(|log| {
                 let done = self.build_and_launch(job, &log, worked);
@@ -62,7 +66,9 @@ impl Agent {
     }
 
     fn build_and_launch(&self, job: &AssignedJob, log: &Path, worked: &mut Worked) -> Result<(), String> {
-        let Work::Build { project, revision, env, production, .. } = &job.work;
+        let Work::Build { project, revision, env, production, .. } = &job.work else {
+            return Err("not a build".to_owned());
+        };
         let builds = self.config.data_dir.join("builds").join(project);
         let workdir = builds.join(revision);
         fresh(&workdir).map_err(|e| format!("cannot prepare {}: {e}", workdir.display()))?;
@@ -106,7 +112,10 @@ impl Agent {
         worked: &mut Worked,
     ) -> Result<Option<DeploySpec>, String> {
         let Work::Build { project, repo, branch, commit, env, root, token, pushed, production, .. } =
-            &job.work;
+            &job.work
+        else {
+            return Err("not a build".to_owned());
+        };
         let repo = RepoRef::parse(repo).map_err(|e| e.to_string())?;
         let root = RootDirectory::parse(root.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
         let open = |dir: &Path| -> Box<dyn RepoFiles> { Box::new(FsRepo::new(dir)) };

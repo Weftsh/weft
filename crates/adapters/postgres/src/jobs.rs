@@ -7,8 +7,8 @@ use std::time::Duration;
 use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row, Transaction};
 use weft_domain::{
-    Job, JobId, JobKind, JobState, Lease, ProjectId, Rebuild, RepoRef, RevisionId, RootDirectory, ServerId,
-    Timestamp,
+    Job, JobId, JobKind, JobState, Lease, ProjectId, Rebuild, RepoRef, RevisionId, RootDirectory, RunCommand,
+    ServerId, Timestamp,
 };
 use weft_ports::{JobQueue, JobQueueError};
 
@@ -19,7 +19,7 @@ macro_rules! columns {
     () => {
         "id, kind, project, revision, repo, branch, commit_sha, root_directory, state, holder, lease_until, \
          reason, attempts, max_attempts, renewals, max_renewals, created_at, rebuild_server, rebuild_folder, \
-         rebuild_round, environment, pushed"
+         rebuild_round, environment, pushed, command, run_server"
     };
 }
 
@@ -90,6 +90,19 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
             pushed: row.try_get("pushed").map_err(unavailable)?,
             again: again(row)?,
         },
+        "run" => {
+            let optional = |column: &str| -> Result<String, JobQueueError> {
+                Ok(row.try_get::<Option<String>, _>(column).map_err(unavailable)?.unwrap_or_default())
+            };
+            JobKind::Run {
+                run: JobId::parse(&text("id")?).map_err(|e| bad(&e))?,
+                project: ProjectId::parse(&text("project")?).map_err(|e| bad(&e))?,
+                revision: RevisionId::parse(&text("revision")?).map_err(|e| bad(&e))?,
+                environment: crate::environment(Some(&optional("environment")?), "").map_err(|e| bad(&e))?,
+                command: RunCommand::parse(&optional("command")?).map_err(|e| bad(&e))?,
+                server: ServerId::parse(&optional("run_server")?).map_err(|e| bad(&e))?,
+            }
+        }
         other => return Err(bad(&format!("kind `{other}`"))),
     };
     Ok(Job {
@@ -167,8 +180,12 @@ impl PgStores {
     /// Adds the job unless its work is there already, or a rebuild of the same folder is still queued or
     /// running (`jobs_one_pending`, a partial unique index): either conflict leaves the table as it was.
     async fn insert_job(&self, job: &Job, key: &str, pending: Option<&str>) -> Result<(), JobQueueError> {
-        let JobKind::Build { project, revision, repo, branch, environment, commit, root, pushed, again } =
-            &job.kind;
+        let (project, revision, repo, branch, environment, commit, root, pushed, again) = match &job.kind {
+            JobKind::Build { project, revision, repo, branch, environment, commit, root, pushed, again } => {
+                (project, revision, repo, branch, environment, commit, root, pushed, again)
+            }
+            JobKind::Run { .. } => return self.insert_run(job, key).await,
+        };
         sqlx::query(
             "INSERT INTO jobs (id, work_key, kind, project, revision, repo, branch, commit_sha, state, attempts, \
              max_attempts, renewals, max_renewals, created_at, root_directory, rebuild_server, rebuild_folder, \
@@ -194,6 +211,36 @@ impl PgStores {
         .bind(pending)
         .bind(environment.as_str())
         .bind(pushed)
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+}
+
+impl PgStores {
+    /// Adds a run (decision 0083) unless its work is there already: its command and its server in columns of their
+    /// own, and no repository or branch.
+    async fn insert_run(&self, job: &Job, key: &str) -> Result<(), JobQueueError> {
+        let JobKind::Run { run: _, project, revision, environment, command, server } = &job.kind else {
+            return Err(JobQueueError::Unavailable("only a run is added as one".to_owned()));
+        };
+        sqlx::query(
+            "INSERT INTO jobs (id, work_key, kind, project, revision, state, attempts, max_attempts, renewals, \
+             max_renewals, created_at, environment, pushed, command, run_server) \
+             VALUES ($1, $2, 'run', $3, $4, 'queued', 0, $5, 0, $6, $7, $8, false, $9, $10) \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(job.id.as_str())
+        .bind(key)
+        .bind(project.as_str())
+        .bind(revision.as_str())
+        .bind(number(job.lease.max_attempts))
+        .bind(number(job.lease.max_renewals))
+        .bind(millis(job.created_at))
+        .bind(environment.as_str())
+        .bind(command.as_str())
+        .bind(server.as_str())
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;

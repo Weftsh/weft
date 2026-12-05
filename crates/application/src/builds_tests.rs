@@ -113,9 +113,11 @@ fn never_hands_a_server_another_teams_build_nor_places_it_there() {
     assert_eq!(block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| false)).unwrap(), None);
     assert_eq!(block_on(world.servers.placements()).unwrap(), Vec::new(), "nothing was placed on s1");
     assert!(
-        block_on(world.builds().claim(&server("s2"), &TeamId::first(), |p| p == &project().id))
-            .unwrap()
-            .is_some()
+        block_on(
+            world.builds().claim(&server("s2"), &TeamId::first(), |job| job.kind.app().0 == &project().id)
+        )
+        .unwrap()
+        .is_some()
     );
 }
 
@@ -221,7 +223,7 @@ fn deploys_a_pushed_commit_once_however_often_it_is_delivered() {
     let first = block_on(world.builds().deploy_push(&project(), "feature/x", PUSHED)).unwrap();
     let (revision, job) = first.expect("the first delivery deploys");
     assert_eq!(revision.commit.as_deref(), Some(PUSHED));
-    let JobKind::Build { commit, .. } = &job.kind;
+    let JobKind::Build { commit, .. } = &job.kind else { panic!("a build") };
     assert_eq!(commit.as_deref(), Some(PUSHED));
     assert!(block_on(world.builds().deploy_push(&project(), "feature/x", PUSHED)).unwrap().is_none());
     // The same commit on another branch, or the next commit, is a deploy of its own.
@@ -321,7 +323,7 @@ fn builds_a_live_revision_again_from_its_commit_for_the_server_that_lacks_it_alo
     let revision = live_on_s1(&world, &commit);
     let job =
         block_on(world.builds().rebuild(&project(), &revision, &server("s1"), "folder-2")).unwrap().unwrap();
-    let JobKind::Build { commit: asked, again, .. } = &job.kind;
+    let JobKind::Build { commit: asked, again, .. } = &job.kind else { panic!("a build") };
     assert_eq!(asked.as_deref(), Some(commit.as_str()), "the same code, not the branch's tip today");
     assert_eq!(again.as_ref().map(|again| again.folder.as_str()), Some("folder-2"));
     let same =

@@ -10,6 +10,7 @@ use std::time::Duration;
 use crate::env::EnvTarget;
 use crate::ids::{JobId, ProjectId, RevisionId, ServerId};
 use crate::project::{RepoRef, RootDirectory};
+use crate::run::RunCommand;
 use crate::time::Timestamp;
 
 /// What a job asks an agent to do.
@@ -31,6 +32,17 @@ pub enum JobKind {
         pushed: bool,
         /// Set when a revision is built again on one server that lacks its build; none for a deploy.
         again: Option<Rebuild>,
+    },
+    /// Run a one-off command against a deployment (decision 0083), on the one server that runs its app, in a copy of
+    /// its build with its variables. `run` is the job's own id, so each run is work of its own.
+    Run {
+        run: JobId,
+        project: ProjectId,
+        revision: RevisionId,
+        /// Production's or a preview, as the deployment was made: who may ask for it (`Guard::Run`).
+        environment: EnvTarget,
+        command: RunCommand,
+        server: ServerId,
     },
 }
 
@@ -66,6 +78,7 @@ impl JobKind {
             Self::Build { revision, again: Some(again), .. } => {
                 format!("rebuild:{revision}:{}:{}:{}", again.server, again.folder, again.round)
             }
+            Self::Run { run, .. } => format!("run:{run}"),
         }
     }
 
@@ -74,18 +87,39 @@ impl JobKind {
     /// which its idempotency key already makes one.
     pub fn pending_key(&self) -> Option<String> {
         match self {
-            Self::Build { again: None, .. } => None,
+            Self::Build { again: None, .. } | Self::Run { .. } => None,
             Self::Build { revision, again: Some(again), .. } => {
                 Some(format!("rebuild:{revision}:{}:{}", again.server, again.folder))
             }
         }
     }
 
-    /// The server a rebuild is for; none for a deploy's build, which goes where its app is placed.
+    /// The server a rebuild or a run is for; none for a deploy's build, which goes where its app is placed.
     pub fn only_for(&self) -> Option<&ServerId> {
         match self {
             Self::Build { again, .. } => again.as_ref().map(|again| &again.server),
+            Self::Run { server, .. } => Some(server),
         }
+    }
+
+    /// The app the job is for: its project, and production or previews, as its deployment was made.
+    pub fn app(&self) -> (&ProjectId, EnvTarget) {
+        match self {
+            Self::Build { project, environment, .. } | Self::Run { project, environment, .. } => {
+                (project, *environment)
+            }
+        }
+    }
+
+    /// The deployment the job builds or runs a command against.
+    pub fn revision(&self) -> &RevisionId {
+        match self {
+            Self::Build { revision, .. } | Self::Run { revision, .. } => revision,
+        }
+    }
+
+    pub const fn is_run(&self) -> bool {
+        matches!(self, Self::Run { .. })
     }
 }
 
