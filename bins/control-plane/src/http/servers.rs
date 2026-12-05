@@ -182,7 +182,7 @@ pub(super) async fn install<S: Stores>(
     Team(team): Team,
     Path(id): Path<String>,
 ) -> Result<Json<ServerInstalled>, Failure> {
-    let installed = state.install().install(&id, &release(&state, &team)).await?;
+    let installed = state.install().install(&id, &release(&state, &team), None).await?;
     Ok(Json(ServerInstalled {
         id: installed.server.to_string(),
         system: installed.check.system,

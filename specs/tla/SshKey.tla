@@ -1,7 +1,7 @@
 -------------------------------- MODULE SshKey --------------------------------
 (***************************************************************************)
 (* A server's SSH key, rotated and revoked (decision 0070,                 *)
-(* crates/application/src/server_keys.rs). The control plane keeps the one *)
+(* crates/application/src/ssh_key.rs). The control plane keeps the one    *)
 (* key it holds for a server in its store, changed by compare-and-set. The *)
 (* server keeps the lines its sshd honours: the owner's own, and Weft's.   *)
 (* Each SSH run signs in with a key, which the server must honour then,    *)

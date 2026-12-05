@@ -37,8 +37,12 @@ fn world(facts: &'static str, script: (u32, &'static str)) -> World {
 }
 
 fn install(world: &World) -> Result<Installed, InstallError> {
+    install_with(world, None)
+}
+
+fn install_with(world: &World, password: Option<&str>) -> Result<Installed, InstallError> {
     let install = Install { store: &world.store, sealer: &world.sealer, shell: &world.servers };
-    block_on(install.install(world.connection.id.as_str(), &test_release()))
+    block_on(install.install(world.connection.id.as_str(), &test_release(), password))
 }
 
 fn commands(world: &World) -> Vec<String> {
@@ -120,7 +124,7 @@ fn installs_nothing_on_a_server_another_team_connected() {
     let install = Install { store: &world.store, sealer: &world.sealer, shell: &world.servers };
     let other = TeamId::parse("team_other").unwrap();
     let theirs = Release { team: &other, ..test_release() };
-    let refused = block_on(install.install(world.connection.id.as_str(), &theirs));
+    let refused = block_on(install.install(world.connection.id.as_str(), &theirs, None));
     assert!(matches!(refused, Err(InstallError::Connect(ConnectError::NotFound(_)))), "{refused:?}");
     assert!(commands(&world).is_empty(), "nothing ran on the server");
 }
@@ -131,7 +135,7 @@ fn says_when_the_key_was_never_added() {
     let fresh = FakeServers::default();
     fresh.add("203.0.113.10", |_, _| (0, Vec::new(), Vec::new()));
     let install = Install { store: &world.store, sealer: &world.sealer, shell: &fresh };
-    let refused = block_on(install.install(world.connection.id.as_str(), &test_release()));
+    let refused = block_on(install.install(world.connection.id.as_str(), &test_release(), None));
     assert!(matches!(refused, Err(InstallError::Remote(RemoteError::KeyRefused(_)))), "{refused:?}");
 }
 
@@ -149,5 +153,35 @@ fn a_server_whose_key_was_revoked_is_told_to_rotate_and_sent_nothing() {
     let refused = install(&world);
     assert!(matches!(&refused, Err(InstallError::NoKey(id)) if *id == world.connection.id), "{refused:?}");
     assert!(refused.unwrap_err().to_string().contains("weft servers rotate-key srv_"));
+    assert!(commands(&world).is_empty());
+}
+
+#[test]
+fn a_one_time_password_adds_weft_s_key_and_the_install_goes_on_with_the_key() {
+    let world = world(UBUNTU, (0, "Weft is installed"));
+    let key = world.connection.key.as_ref().unwrap().public_key.clone();
+    world.servers.unauthorize("203.0.113.10", "deploy", &key);
+    world.servers.set_password("203.0.113.10", "deploy", "one-time-secret");
+    install_with(&world, Some("one-time-secret")).unwrap();
+    assert_eq!(world.servers.authorized("203.0.113.10", "deploy"), [key]);
+    assert_eq!(commands(&world), [weft_ports::KEY_EDIT_COMMAND, FACTS_COMMAND, "bash -s 2>&1"]);
+    let said: Vec<u8> =
+        world.servers.ran().into_iter().flat_map(|r| [r.command.into_bytes(), r.stdin]).flatten().collect();
+    assert!(
+        !String::from_utf8_lossy(&said).contains("one-time-secret"),
+        "the password is sent to no command"
+    );
+    let kept = block_on(world.store.connection(&TeamId::first(), &world.connection.id)).unwrap().unwrap();
+    assert!(kept.host_key.is_some(), "the server's own key is kept from the first contact");
+}
+
+#[test]
+fn a_password_the_server_refuses_installs_nothing_and_is_not_repeated() {
+    let world = world(UBUNTU, (0, "Weft is installed"));
+    world.servers.set_password("203.0.113.10", "deploy", "one-time-secret");
+    let refused = install_with(&world, Some("guessed-wrong"));
+    assert!(matches!(refused, Err(InstallError::Remote(RemoteError::PasswordRefused(_)))), "{refused:?}");
+    let said = refused.unwrap_err().to_string();
+    assert!(said.contains("refused the password") && !said.contains("guessed-wrong"), "{said}");
     assert!(commands(&world).is_empty());
 }

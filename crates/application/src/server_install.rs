@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use weft_domain::{RootAccess, ServerCheck, ServerFacts, ServerId, TeamId, check_server};
-use weft_ports::{Credential, MessageAuth, Remote, RemoteError, RemoteShell, Sealer, ServerStore};
+use weft_ports::{Credential, KeyEdit, MessageAuth, Remote, RemoteError, RemoteShell, Sealer, ServerStore};
 
 use crate::connect::{ConnectError, ssh_key_context};
 use crate::install::{InstallSettings, UnsafeSetting, install_script};
@@ -136,8 +136,14 @@ pub struct Install<'a, S, X: ?Sized, R: ?Sized> {
 
 impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Install<'_, S, X, R> {
     /// Checks the server `id`, one the release's team connected, and, if it can run Weft, installs the agent
-    /// and router on it. Another team's connection is not found.
-    pub async fn install(&self, id: &str, release: &Release<'_>) -> Result<Installed, InstallError> {
+    /// and router on it. Another team's connection is not found. With a one-time `password`, Weft first signs in
+    /// with it to add its own key (decision 0070), and uses the key from then on; the password is not kept.
+    pub async fn install(
+        &self,
+        id: &str,
+        release: &Release<'_>,
+        password: Option<&str>,
+    ) -> Result<Installed, InstallError> {
         let server = ServerId::parse(id).map_err(|_| ConnectError::NotFound(id.to_owned()))?;
         let connection = self
             .store
@@ -151,10 +157,17 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Install<'_, S,
             .sealer
             .open(&key.sealed_key, &ssh_key_context(&server))
             .map_err(|_| InstallError::KeyDoesNotOpen)?;
+        let mut host_key = connection.host_key.clone();
+        if let Some(password) = password {
+            let credential = Credential::Password(password);
+            let once = Remote { target: &connection.target, credential, host_key: host_key.as_deref() };
+            let seen = self.shell.edit_keys(&once, KeyEdit::Add(&key.public_key), FACTS_LIMIT).await?;
+            host_key.get_or_insert(seen);
+        }
         let remote = Remote {
             target: &connection.target,
             credential: Credential::Key(&private),
-            host_key: connection.host_key.as_deref(),
+            host_key: host_key.as_deref(),
         };
         let asked = self.shell.run(&remote, FACTS_COMMAND, b"", FACTS_LIMIT).await?;
         if connection.host_key.is_none() {

@@ -86,8 +86,8 @@ pub enum RemoteError {
 /// - With `host_key` given, a server presenting any other key is `HostKeyChanged`, and nothing is run.
 /// - A server that does not accept the key is `KeyRefused`; one that does not accept the password,
 ///   `PasswordRefused`.
-/// - `edit_keys` changes the signed-in user's `authorized_keys` by one key, through `run`: every adapter runs the
-///   same script, so none provides its own.
+/// - `edit_keys` changes the signed-in user's `authorized_keys` by one key, through `run`, and returns the key the
+///   server presented: every adapter runs the same script, so none provides its own.
 pub trait RemoteShell: Send + Sync {
     fn run(
         &self,
@@ -102,7 +102,7 @@ pub trait RemoteShell: Send + Sync {
         remote: &Remote<'_>,
         edit: KeyEdit<'_>,
         limit: Duration,
-    ) -> impl Future<Output = Result<(), RemoteError>> + Send {
+    ) -> impl Future<Output = Result<String, RemoteError>> + Send {
         async move {
             let user = &remote.target.user;
             let script = edit.script().ok_or_else(|| {
@@ -110,7 +110,7 @@ pub trait RemoteShell: Send + Sync {
             })?;
             let ran = self.run(remote, KEY_EDIT_COMMAND, script.as_bytes(), limit).await?;
             if ran.status == Some(0) {
-                return Ok(());
+                return Ok(ran.host_key);
             }
             let said = String::from_utf8_lossy(&ran.stderr);
             Err(RemoteError::Failed(format!("could not change {user}'s authorized_keys: {}", said.trim())))
