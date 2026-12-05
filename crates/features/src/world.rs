@@ -132,6 +132,8 @@ pub(crate) struct Weft {
     pub(crate) pool: Option<crate::steps::pool::Pool>,
     /// Each person's GitHub organisations as GitHub would list them now, by login, once a step names them.
     pub(crate) orgs: std::collections::BTreeMap<String, Vec<String>>,
+    /// Where a pull request's comment showed its preview's screenshot: `<host>/_weft/screenshots/<token>.png`.
+    pub(crate) screenshot: Option<String>,
 }
 
 /// Requests that keep arriving: the flag that stops them, and what they were answered.

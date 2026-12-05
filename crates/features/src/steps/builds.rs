@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use cucumber::{given, then, when};
 use weft_adapter_fakes::{FixtureSource, ManualClock};
-use weft_adapter_process::{ProcessRuntime, ShellRunner};
+use weft_adapter_process::ProcessRuntime;
 use weft_agent::{Agent, Config};
 use weft_domain::ServerId;
 use weft_testkit::TempDir;
@@ -56,7 +56,7 @@ pub(super) async fn connect(world: &mut Weft) {
 fn equipped(world: &Weft, mut agent: Agent, data: &std::path::Path) -> Agent {
     // A Dockerfile's image is built by a builder that runs nothing (decision 0077), unless the scenario's server has none.
     if !world.server_without_images {
-        agent = agent.with_images(weft_adapter_fakes::FakeImageBuilder);
+        agent = agent.with_images(super::smoke::ChromeImages);
     }
     // Where the control plane names a release, the server takes releases itself (decision 0069).
     if let Some(published) = &world.published {
@@ -163,11 +163,11 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
         memory_mb: kit.memory_mb,
         runtime: weft_agent::config::RuntimeChoice::Processes,
         public_address: kit.address,
-        screenshot_image: None,
+        screenshot_image: Some(super::smoke::IMAGE.to_owned()),
     };
     let runtime = ProcessRuntime::new(data.path().join("run")).unwrap();
     let clock = Arc::new(ManualClock::at(0));
-    let agent = Agent::new(config, kit.source, Box::new(ShellRunner), Box::new(runtime))
+    let agent = Agent::new(config, kit.source, Box::new(super::smoke::Chrome), Box::new(runtime))
         .with_clock(Arc::clone(&clock));
     let agent = equipped(world, agent, data.path());
     agent.listen().unwrap();

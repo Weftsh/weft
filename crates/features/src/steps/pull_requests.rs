@@ -34,7 +34,11 @@ async fn a_pull_request_is_opened(world: &mut Weft, number: u64, fork: String, b
 }
 
 /// Waits for pull request `number`'s comments from Weft to satisfy `done`, and gives them.
-async fn comments_once(world: &Weft, number: u64, done: impl Fn(&[String]) -> bool) -> Vec<String> {
+pub(super) async fn comments_once(
+    world: &Weft,
+    number: u64,
+    done: impl Fn(&[String]) -> bool,
+) -> Vec<String> {
     let pulls = world.pull_requests.clone().expect("the control plane is not running");
     let since = Instant::now();
     loop {

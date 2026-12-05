@@ -8,7 +8,6 @@ Feature: A smoke test and a screenshot of each preview
     And I ran `weft projects create shop --repo acme/shop`
     And the repository acme/shop is an app that answers "hello"
 
-  @pending
   Scenario: A preview's pull request shows its smoke test and its screenshot
     Given a server is connected
     And pull request #7 from "feature/login" is open on acme/shop
@@ -19,7 +18,6 @@ Feature: A smoke test and a screenshot of each preview
     And pull request #7 has one comment from Weft showing the preview's screenshot
     And the router on that server serves the screenshot as a PNG to someone who has not signed in
 
-  @pending
   Scenario: The deployment keeps how its smoke test went
     Given a server is connected
     And I ran `weft deploy shop --branch feature/login`
@@ -28,7 +26,6 @@ Feature: A smoke test and a screenshot of each preview
     And I run `weft deployments list shop`
     Then it prints "smoke test: GET / answered 200 in"
 
-  @pending
   Scenario: A preview that fails says so
     Given the repository acme/shop is an app that answers every request with status 500
     And a server is connected
@@ -38,7 +35,6 @@ Feature: A smoke test and a screenshot of each preview
     And I run `weft deployments list shop`
     Then it prints "smoke test: GET / answered 500 in"
 
-  @pending
   Scenario: Production is not smoke-tested
     Given a server is connected
     And I ran `weft deploy shop`
@@ -47,11 +43,10 @@ Feature: A smoke test and a screenshot of each preview
     And I run `weft deployments list shop`
     Then it does not print "smoke test:"
 
-  @pending
   Scenario: A screenshot's address opens nothing else
     Given a server is connected
     And I ran `weft deploy shop --branch feature/login`
     And the server took its next job
     When the server smoke-tests its new previews
     Then the router on that server answers 404 for a screenshot address it never made
-    And a program asking for "feature-login--shop.weft.test/" with a grant the server did not make gets status 401
+    And a program asking for "feature-login--shop.preview.test/" with a grant the server did not make gets status 401

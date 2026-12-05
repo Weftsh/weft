@@ -193,7 +193,10 @@ commit: the project's production branch goes live when it is ready, other branch
 A skipped deploy says what skipped it and never goes live; a deploy someone asks for builds whatever the rules
 say (decision 0068). Give the control plane `WEFT_GITHUB_TOKEN` (a fine-grained token with "Pull requests: write" on the
 repositories) and every open pull request gets one comment with its preview's link and how its build stands,
-edited as builds finish (decision 0032).
+edited as builds finish (decision 0032). Once a preview is routed, the server that built it requests its front page
+through its router and takes a screenshot of it in headless Chrome, and the comment shows both; the deployment
+keeps how it answered (decision 0084). `WEFT_SCREENSHOT_IMAGE` on the agent names another Chrome image, or none
+when empty.
 
 Private repositories are read through Weft's GitHub App (decision 0045). Register a GitHub App with "Contents:
 read" and "Metadata: read", the push, pull request and installation events sent to the same webhook URL with the
