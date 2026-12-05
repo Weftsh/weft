@@ -55,3 +55,13 @@ Feature: Cron jobs
     And the server runs its crons
     Then the app was called at "/api/digest" once
     And a visitor from 127.0.0.1 gets status 403 from "shop.weft.test/"
+
+  Scenario: A cron runs on a production that asks people to sign in
+    Given I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft access protect-production shop on`
+    And the server refreshes its routes
+    When it is 08:00 UTC on the server
+    And the server runs its crons
+    Then the app was called at "/api/digest" once
+    And a visitor from 203.0.113.7 gets status 401 from "shop.weft.test/"

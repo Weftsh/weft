@@ -47,6 +47,15 @@ Feature: Background jobs
     When the server delivers its jobs
     Then the app was sent a job at "/api/email" 1 time
 
+  Scenario: Jobs reach a production that asks people to sign in
+    Given I ran `weft access protect-production shop on`
+    And the server refreshes its routes
+    And I ran `weft jobs enqueue shop --path /api/email`
+    Then a visitor from 203.0.113.7 gets status 401 from "shop.weft.test/"
+    When the server delivers its jobs
+    Then the app was sent a job at "/api/email" 1 time
+    And `weft jobs list shop` shows "done"
+
   Scenario: An app's key queues its own project's jobs from production, and does nothing else
     Given I ran `weft projects create blog --repo acme/blog`
     And I ran `weft deploy shop --branch feature/login`

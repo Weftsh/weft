@@ -150,6 +150,8 @@ pub(crate) struct Asked<'a> {
     pub(crate) method: &'a Method,
     pub(crate) uri: &'a Uri,
     pub(crate) headers: &'a HeaderMap,
+    /// Whether the firewall found the request to be this server's own (`firewall::ThisServer`).
+    pub(crate) this_server: bool,
 }
 
 /// What the gate decided, and on whose word: none for a host that asks nobody.
@@ -157,11 +159,15 @@ type Judged = (Option<Seen>, Result<Passed, Response>);
 
 /// What the gate decides about a request.
 fn judge(state: &RouterState, route: &HostRoute, asked: &Asked<'_>) -> Judged {
-    let Asked { method, uri, headers } = *asked;
+    let Asked { method, uri, headers, this_server } = *asked;
     let policy = state.access_of(&route.project);
     let production = route.environment == RouteEnvironment::Production;
     if production && !policy.protect_production {
         return (None, Ok(Passed::default()));
+    }
+    // Its crons and background jobs: the server's own requests, made with its own key, naming nobody.
+    if this_server {
+        return (Some(Seen::ThisServer), Ok(Passed::default()));
     }
     // Share links open previews only, never a protected production (decision 0020).
     if let Some(judged) = (!production).then(|| by_share(state, route, &policy, asked)).flatten() {
@@ -190,8 +196,9 @@ fn judge(state: &RouterState, route: &HostRoute, asked: &Asked<'_>) -> Judged {
             let refused = text(
                 StatusCode::UNAUTHORIZED,
                 &format!(
-                    "This preview is open to people who sign in with GitHub: open it in a browser. Automation \
-                     can send a bypass token (`weft bypass create`) in the {BYPASS_HEADER} header."
+                    "This {} is open to people who sign in with GitHub: open it in a browser. Automation can \
+                     send a bypass token (`weft bypass create`) in the {BYPASS_HEADER} header.",
+                    if production { "site" } else { "preview" }
                 ),
             );
             (Some(seen), Err(refused))

@@ -36,8 +36,9 @@ how? The router may sit behind a proxy (Cloudflare's, a load balancer), so whose
   seen on a dual-stack socket (`::ffff:203.0.113.7`) is read as IPv4.
 - **The server's own requests pass**: the agent's crons go through the router (decision 0021) carrying a key
   the agent writes beside the builds, where no app can read it, and the router lets a request from the server
-  itself with that key past the firewall, then takes the key off before the app sees the request. A project
-  that lets in its office alone still has its crons run. The key is 32 random bytes, made by the agent the first
+  itself with that key past the firewall, and past sign-in where production asks for it (decision 0059's access
+  log counts it as "this server's own request"), then takes the key off before the app sees the request. A
+  project that lets in its office alone, or protects production, still has its crons and background jobs run. The key is 32 random bytes, made by the agent the first
   time a cron runs and readable by its user alone (the router runs as the same user), and it counts only from a
   loopback connection: leaked, it opens nothing from elsewhere. A request whose connection's address the router
   does not know (none in production) is refused by any project with rules.

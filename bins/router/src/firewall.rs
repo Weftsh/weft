@@ -77,8 +77,14 @@ impl Loaded {
     }
 }
 
+/// Marks a request as this server's own: its crons and background jobs, which carry the key the agent keeps from
+/// this server itself. They pass the project's firewall, and its sign-in (`preview::gate`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ThisServer;
+
 /// Takes this server's own key off the request, so no app ever sees it; then, if the project has a firewall,
-/// the answer when it refuses the visitor. The server's own requests (its crons) carry the key and pass.
+/// the answer when it refuses the visitor. The server's own requests (its crons and jobs) carry the key and pass,
+/// marked as `ThisServer`.
 pub(crate) fn screen(
     state: &RouterState,
     project: &str,
@@ -86,10 +92,11 @@ pub(crate) fn screen(
     request: &mut Request,
 ) -> Option<Response> {
     let key = request.headers_mut().remove(LOCAL_KEY_HEADER);
-    let guard = guard?;
     if key.is_some_and(|key| from_this_server(state, request, &key)) {
+        request.extensions_mut().insert(ThisServer);
         return None;
     }
+    let guard = guard?;
     let Guard::Enforced(firewall) = guard else { return Some(refused()) };
     // A request whose address is unknown is nobody's this firewall could let in.
     let Some(Visitor(visitor)) = request.extensions().get::<Visitor>().copied() else {

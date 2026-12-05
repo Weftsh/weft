@@ -28,7 +28,7 @@ lose the network or answer late?
   0034's placement) claims due jobs, up to eight at a time, with a held claim like its builds' (decision 0043),
   woken when a job is queued and when the next one comes due. It POSTs each to the router on its own server, as
   its crons do (decision 0021): with the production host, the server's own key (so a firewall that lets in only an
-  office still lets the server's own requests through, decision 0056), `content-type: application/json` when the
+  office, or a production that asks people to sign in, still lets the server's own requests through, decision 0056), `content-type: application/json` when the
   payload is JSON, `user-agent: weft-jobs/1.0`, `x-weft-job-id`, `x-weft-job-attempt`, and `authorization: Bearer
   <WEFT_TOKEN>` with the app's own key, which the app compares with its `WEFT_TOKEN` to know the request is Weft's,
   as Vercel's crons send `CRON_SECRET`. A frozen production wakes for it as for any request. The agent asks

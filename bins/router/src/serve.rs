@@ -69,7 +69,8 @@ pub(crate) async fn for_route(
 ) -> Response {
     let (method, uri) = (request.method().clone(), request.uri().clone());
     let address = request.extensions().get::<Visitor>().map(|visitor| visitor.0);
-    let asked = preview::Asked { method: &method, uri: &uri, headers: request.headers() };
+    let this_server = request.extensions().get::<firewall::ThisServer>().is_some();
+    let asked = preview::Asked { method: &method, uri: &uri, headers: request.headers(), this_server };
     let passed = match preview::gate(state, &route, &asked, address) {
         Ok(passed) => passed,
         Err(answered) => return answered,

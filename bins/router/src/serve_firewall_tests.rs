@@ -177,3 +177,27 @@ async fn holds_each_address_to_its_rate_and_says_when_to_try_again() {
     clock.advance(Duration::from_secs(5));
     assert_eq!(send(&state, Some("203.0.113.7"), &[]).await.0, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn the_servers_own_requests_reach_a_protected_production_and_no_one_elses_do() {
+    // Its crons and background jobs are this server's own requests: a production behind sign-in still takes them.
+    let dir = data(Value::Null).await;
+    let mut routes: Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("routes.json")).unwrap()).unwrap();
+    routes["access"] = json!([{"project": "prj_1", "allowed": ["team-members"], "protect_production": true}]);
+    std::fs::write(dir.path().join("routes.json"), routes.to_string()).unwrap();
+    let state = Arc::new(RouterState::new(dir.path()));
+    let key = (weft_contracts::LOCAL_KEY_HEADER, KEY);
+    assert_eq!(
+        send(&state, Some("127.0.0.1"), &[key]).await,
+        (StatusCode::OK, "for 127.0.0.1 key -".to_owned())
+    );
+    assert_eq!(send(&state, Some("127.0.0.1"), &[]).await.0, StatusCode::UNAUTHORIZED, "this server, no key");
+    let wrong = (weft_contracts::LOCAL_KEY_HEADER, "0".repeat(KEY.len()));
+    assert_eq!(send(&state, Some("127.0.0.1"), &[(wrong.0, &wrong.1)]).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        send(&state, Some("203.0.113.7"), &[key]).await.0,
+        StatusCode::UNAUTHORIZED,
+        "the key from elsewhere"
+    );
+}

@@ -33,7 +33,8 @@ and when is it sent? What is an allow or a deny, where is the access log kept, a
   server, which runs their code anyway. An app moved to another server is started there with that server's key.
   The key is not served at a URL in v1: an app that fetched it from its own host would trust whatever answered.
 - **The access log is the project's log stream, by the minute.** Every decision the router makes on a protected host
-  is counted: allowed (a person signed in, a share link, a bypass token) or denied (a person the policy refuses, a
+  is counted: allowed (a person signed in, a share link, a bypass token, the server's own request: its crons and
+  background jobs, decision 0056) or denied (a person the policy refuses, a
   share link, sign-in link or bypass token that does not work, a browser sent to sign in, a program with no session
   or token). Each minute's counts become lines of the project's logs under the process `access`, one per host,
   outcome, person or credential, and address: `allowed octocat (GitHub) from 203.0.113.9 at main--shop.preview.weft.sh:
