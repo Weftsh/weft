@@ -131,6 +131,8 @@ fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
         "bins/control-plane/src/http/auth.rs",
         "crates/contracts/src/lib.rs",
         "tools/e2e/github.mjs",
+        "tools/e2e/github-app.mjs",
+        "tools/e2e/github-prs.mjs",
         "tools/e2e/cloud.mjs",
         "tools/e2e/vercel.mjs",
     ] {

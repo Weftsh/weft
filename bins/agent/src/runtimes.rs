@@ -22,14 +22,31 @@ const CGROUPS: &str = "/weft";
 type Runner = Box<dyn CommandRunner + Send + Sync>;
 
 /// What apps run in, and what builds' commands run in.
-pub(crate) fn chosen(config: &Config) -> std::io::Result<(Box<dyn Runtime + Send + Sync>, Runner)> {
+pub(crate) fn chosen(config: &Config) -> std::io::Result<(Box<dyn Runtime + Send + Sync>, Runner, bool)> {
     let runtime = pick(config)?;
     match runtime.snapshots() {
         Ok(()) => eprintln!("frozen apps are snapshotted with CRIU, and woken where they were"),
         Err(why) => eprintln!("frozen apps are stopped, and started afresh when woken: {why}"),
     }
-    let runner = if runtime.contained() { builds(config)? } else { plain(&runtime.why_plain) };
-    Ok((runtime.chosen, runner))
+    let contained = runtime.contained();
+    let runner = if contained { builds(config)? } else { plain(&runtime.why_plain) };
+    Ok((runtime.chosen, runner, contained))
+}
+
+/// The image previews' screenshots are taken with (decision 0084), where this server can take them: Chrome runs in a
+/// container, from an image buildah builds. The agent says which as it starts.
+pub(crate) fn screenshots(image: Option<String>, contained: bool, buildah: bool) -> Option<String> {
+    let why = match image {
+        None => "WEFT_SCREENSHOT_IMAGE is set empty",
+        Some(_) if !contained => "Chrome runs in a container, and commands here run as plain processes",
+        Some(_) if !buildah => "Chrome's image is built with buildah, which is not installed",
+        Some(image) => {
+            eprintln!("previews are smoke-tested with a screenshot, by Chrome from {image}");
+            return Some(image);
+        }
+    };
+    eprintln!("previews are smoke-tested without a screenshot: {why}");
+    None
 }
 
 /// Builds in containers beside the apps', or as plain processes where runc cannot run one: refused under

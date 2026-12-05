@@ -163,6 +163,7 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
         memory_mb: kit.memory_mb,
         runtime: weft_agent::config::RuntimeChoice::Processes,
         public_address: kit.address,
+        screenshot_image: None,
     };
     let runtime = ProcessRuntime::new(data.path().join("run")).unwrap();
     let clock = Arc::new(ManualClock::at(0));

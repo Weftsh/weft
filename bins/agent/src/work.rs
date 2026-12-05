@@ -100,7 +100,15 @@ impl Agent {
             return Ok(());
         }
         let replicas = self.apps.replicas_of_live(table.as_ref(), project, *production);
-        self.apps.launch(project, revision, &spec, replicas, *production)
+        self.apps.launch(project, revision, &spec, replicas, *production)?;
+        // A preview built here is smoke-tested once it is routed here (decision 0084).
+        if worked.fresh && !*production {
+            let noted = crate::smoke::later(&self.config.data_dir, project, revision, self.apps.now());
+            if let Err(why) = noted {
+                eprintln!("{revision}: {why}");
+            }
+        }
+        Ok(())
     }
 
     /// Clones the job's commit into `workdir` and builds it there; `None` when the project's own rules skip it.

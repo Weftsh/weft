@@ -29,7 +29,7 @@ pub(crate) enum Seen {
     Refused(String),
     ShareLink,
     BypassToken,
-    /// The server's own request: a cron or a background job, made with the key its agent keeps.
+    /// The server's own request: a cron, a background job or a smoke test, made with the key its agent keeps.
     ThisServer,
     SentToSignIn,
     NoCredential,
@@ -45,7 +45,9 @@ impl Seen {
             Self::Refused(login) => format!("refused {login} (GitHub)"),
             Self::ShareLink => "allowed a share link".to_owned(),
             Self::BypassToken => "allowed a bypass token".to_owned(),
-            Self::ThisServer => "allowed this server's own request (a cron or a background job)".to_owned(),
+            Self::ThisServer => {
+                "allowed this server's own request (a cron, a background job or a smoke test)".to_owned()
+            }
             Self::SentToSignIn => "sent a browser to sign in".to_owned(),
             Self::NoCredential => "refused a request with no session or token".to_owned(),
             Self::BadShareLink => "refused a share link that does not work".to_owned(),

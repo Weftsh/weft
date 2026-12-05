@@ -259,6 +259,11 @@ down gets paid for again.
   allowance was spent, 18 GB of it in `target/debug/build/<crate>/<hash>/`, one folder per build ever made. Free
   it with `find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin +240 -exec rm -rf {} +` (cargo rebuilds
   any it needs) and `rm -rf target/debug/incremental`, then remove `/tmp/weft-postgres-*` no Postgres runs in.
+- A preview's smoke test said "no screenshot: Chrome took longer than 60 s": chromedp's headless shell (158 and 159, in
+  runc, in a chroot or straight on the host, whatever flags) never draws in this cloud sandbox; every process just
+  waits. The sandbox's Chrome for Testing (`/opt/pw-browsers`) draws in 0.1 s. For a hand run, make a local image from
+  it with `tools/e2e/chrome-image.sh` and start the agent with `WEFT_SCREENSHOT_IMAGE=localhost/weft-try-cft:158`.
+  Build containers here have no DNS, so an image cannot be made with `RUN apt-get`.
 - A CI run was cancelled at its ten-minute limit while the dashboard's features ran (`28ddf29`): the push touched
   `Cargo.lock` and one spec, so every gate ran, TLC on all 25 models (135 s) for one new spec. TLC now checks only
   the models a changed spec reaches (`xtask/src/specs.rs`), and every model only when how the gates run changes;

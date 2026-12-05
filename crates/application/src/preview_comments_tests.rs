@@ -87,6 +87,23 @@ fn shows_how_the_preview_answered_its_smoke_test_and_what_it_showed() {
         "{body}"
     );
     assert!(!body.contains("_weft/screenshots"), "{body}");
+    // One that answered with no screenshot says why there is none.
+    let unpictured = Revision {
+        smoke: Some(weft_domain::SmokeTest {
+            status: Some(200),
+            millis: 4,
+            note: Some("no screenshot: Chrome took longer than 60 s".to_owned()),
+            screenshot: None,
+        }),
+        ..revision(RevisionStatus::Ready, None)
+    };
+    let body = comment_body(&note(&project, Some(&unpictured)));
+    assert!(
+        body.contains(
+            "Smoke test: `GET /` answered 200 in 4 ms; no screenshot: Chrome took longer than 60 s"
+        ),
+        "{body}"
+    );
     assert!(
         !comment_body(&note(&project, Some(&revision(RevisionStatus::Ready, None)))).contains("Smoke test")
     );

@@ -60,6 +60,13 @@ what browser, how do they get past its sign-in, and where does the picture live 
   then, though the preview itself asks them to sign in.
 - A firewall that keeps out GitHub's addresses keeps the picture out of the comment; the smoke test still shows.
 - The first screenshot on a server pulls the Chrome image (about 100 MB) and takes longer; later ones take seconds.
+- An image named by `WEFT_SCREENSHOT_IMAGE` without chromedp's `/headless-shell/headless-shell` is run by its
+  entrypoint, taken to be Chrome; one with neither has no screenshot, and says so. `WEFT_SCREENSHOT_IMAGE=""` turns
+  screenshots off. When `GET /` answered but there is no screenshot, the comment and the CLI say why ("…; no
+  screenshot: Chrome took longer than 60 s").
+- chromedp's builds of Chrome (158 and 159) never draw in Weft's cloud development sandbox: every process waits, while
+  Chrome for Testing 158 on the same machine draws in a fraction of a second. Hand runs there use a local image made
+  from that Chrome (`tools/e2e/chrome-image.sh`), so chromedp's own image has not been seen drawing a preview yet.
 - A preview frozen when its turn comes is woken by its smoke test, and freezes again when idle.
 - Nothing here can happen at once in a way that matters: each deployment's result is its own, a later report replaces
   an earlier one, and the comment already shows only the branch's newest deployment. No model is needed.

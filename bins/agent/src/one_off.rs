@@ -120,7 +120,7 @@ fn image_env(image: &ImageConfig, app: &BTreeMap<String, String>) -> Vec<(String
 
 /// A copy of `build` at `copy`, sharing its blocks where the filesystem can (`--reflink=auto`), its owners, modes
 /// and links kept.
-fn copy_build(build: &Path, copy: &Path) -> Result<(), String> {
+pub(crate) fn copy_build(build: &Path, copy: &Path) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(copy);
     let made = copy.parent().map_or(Ok(()), std::fs::create_dir_all);
     made.map_err(|e| format!("cannot make a folder for the run's copy of the build: {e}"))?;

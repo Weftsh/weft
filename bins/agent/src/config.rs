@@ -31,6 +31,9 @@ pub struct Config {
     /// Where the server is reached from the internet (`WEFT_PUBLIC_ADDRESS`), for a server behind NAT; `None`
     /// tells the control plane the address its route to the control plane leaves from (decision 0050).
     pub public_address: Option<std::net::IpAddr>,
+    /// The image headless Chrome comes from, for each preview's screenshot (`WEFT_SCREENSHOT_IMAGE`, decision 0084);
+    /// none, set empty, where the server takes no screenshots.
+    pub screenshot_image: Option<String>,
 }
 
 /// What apps run in.
@@ -94,6 +97,10 @@ impl Config {
                 .filter(|v| !v.is_empty())
                 .map(|text| text.trim().parse().map_err(|_| ConfigError::BadAddress(text)))
                 .transpose()?,
+            screenshot_image: match get("WEFT_SCREENSHOT_IMAGE") {
+                None => Some(crate::screenshot::DEFAULT_IMAGE.to_owned()),
+                Some(image) => Some(image.trim().to_owned()).filter(|image| !image.is_empty()),
+            },
         })
     }
 }
@@ -170,5 +177,20 @@ mod tests {
         assert_eq!(with("203.0.113.7").map(|c| c.public_address), Ok(Some("203.0.113.7".parse().unwrap())));
         assert_eq!(with("2001:db8::7").map(|c| c.public_address), Ok(Some("2001:db8::7".parse().unwrap())));
         assert_eq!(with("server.example.com"), Err(ConfigError::BadAddress("server.example.com".to_owned())));
+    }
+
+    #[test]
+    fn takes_screenshots_with_the_pinned_chrome_unless_told_otherwise() {
+        let base =
+            [("WEFT_CONTROL_PLANE", "http://cp"), ("WEFT_AGENT_TOKEN", "t"), ("WEFT_SERVER_ID", "srv_1")];
+        let with = |image: &str| {
+            let mut pairs = base.to_vec();
+            pairs.push(("WEFT_SCREENSHOT_IMAGE", image));
+            Config::from_env(env(&pairs)).map(|c| c.screenshot_image)
+        };
+        let pinned = Config::from_env(env(&base)).unwrap().screenshot_image.unwrap();
+        assert!(pinned.contains("chromedp/headless-shell") && pinned.contains("@sha256:"), "{pinned}");
+        assert_eq!(with("zenika/alpine-chrome:124"), Ok(Some("zenika/alpine-chrome:124".to_owned())));
+        assert_eq!(with(""), Ok(None), "set empty, none are taken");
     }
 }

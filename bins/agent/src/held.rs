@@ -1,7 +1,7 @@
 //! The agent as it runs on a server (decision 0043): claims held by the control plane until there is work or the
 //! routing table moves, crons checked every second, the apps reconciled and their log lines sent every second,
-//! and background jobs claimed and delivered as they come due, each on a thread of its own, so a held claim
-//! delays none of them.
+//! background jobs claimed and delivered as they come due, and new previews smoke-tested once routed here, each on
+//! a thread of its own, so a held claim delays none of them.
 
 use std::sync::TryLockError;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,6 +50,12 @@ impl Agent {
             scope.spawn(|| {
                 while !stop.load(Ordering::SeqCst) {
                     self.keep_house();
+                    pause(EVERY, stop);
+                }
+            });
+            scope.spawn(|| {
+                while !stop.load(Ordering::SeqCst) {
+                    self.smoke_test_previews();
                     pause(EVERY, stop);
                 }
             });

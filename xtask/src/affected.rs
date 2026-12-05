@@ -37,7 +37,8 @@ const DASHBOARD_INPUTS: [&str; 10] = [
     "specs/features/dashboard/",
     "bins/control-plane/src/http/",
     "crates/contracts/",
-    "tools/e2e/github.mjs",
+    // github.mjs and the modules it imports (github-app.mjs, github-prs.mjs).
+    "tools/e2e/github",
     "tools/e2e/cloud.mjs",
     "tools/e2e/vercel.mjs",
     "tools/e2e/s3.mjs",

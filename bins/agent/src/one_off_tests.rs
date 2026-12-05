@@ -38,6 +38,7 @@ fn built(data: &TempDir, spec: &DeploySpec) -> Agent {
         memory_mb: None,
         runtime: RuntimeChoice::Processes,
         public_address: None,
+        screenshot_image: None,
     };
     Agent::new(
         config,

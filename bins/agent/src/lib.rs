@@ -26,7 +26,9 @@ mod one_off;
 mod release_check;
 pub mod releases;
 mod runtimes;
+mod screenshot;
 mod shelf;
+mod smoke;
 mod socket;
 mod work;
 
@@ -178,11 +180,13 @@ impl Agent {
     /// The agent as it runs on a server: code from git, apps in containers where runc can make them (decision
     /// 0047), each build command in a container of its own beside them (decision 0062), and Dockerfiles built with
     /// buildah where it is installed (decision 0077).
-    pub fn standard(config: Config) -> std::io::Result<Self> {
+    pub fn standard(mut config: Config) -> std::io::Result<Self> {
         let source = Box::new(GitSource::new(config.git_base.clone()));
-        let (runtime, runner) = runtimes::chosen(&config)?;
+        let (runtime, runner, contained) = runtimes::chosen(&config)?;
+        let images = runtimes::images();
+        config.screenshot_image = runtimes::screenshots(config.screenshot_image, contained, images.is_some());
         let mut agent = Self::new(config, source, runner, runtime);
-        agent.images = runtimes::images();
+        agent.images = images;
         Ok(agent)
     }
 

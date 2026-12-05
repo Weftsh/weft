@@ -184,6 +184,12 @@ impl Client {
         Ok(())
     }
 
+    /// Says how a preview built here answered its smoke test (decision 0084).
+    pub(crate) fn smoke_test(&self, report: &weft_contracts::SmokeReport) -> Result<(), ApiError> {
+        let _: serde_json::Value = self.post("/v1/agent/smoke-tests", report)?;
+        Ok(())
+    }
+
     /// The routing table for this server, and its `ETag` (absent from a control plane that sends none).
     pub(crate) fn routes(&self) -> Result<(RoutingTable, Option<String>), ApiError> {
         // Server ids are `srv_` and letters and digits: nothing in one needs escaping in a query.

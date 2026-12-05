@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // A GitHub stand-in for the dashboard's browser tests and the flows in docs/e2e.md: GitHub's OAuth web flow and
 // the API calls signing in makes (`/user`, `/user/orgs`, `/user/teams`, `/user/memberships/orgs`), and Weft's
-// GitHub App with git over HTTP (github-app.mjs, which says how to set it up). Its sign-in page takes whatever
-// login is typed. Never for production: point a control plane at it with
+// GitHub App with git over HTTP (github-app.mjs, which says how to set it up), and pull requests' comments
+// (github-prs.mjs). Its sign-in page takes whatever login is typed. Never for production: point a control plane at it with
 //   WEFT_GITHUB_URL=http://127.0.0.1:4701 WEFT_GITHUB_API_URL=http://127.0.0.1:4701
 //   WEFT_GITHUB_CLIENT_ID=stand-in WEFT_GITHUB_CLIENT_SECRET=stand-in
 // Usage: node tools/e2e/github.mjs [port]   (4701 by default; 0 picks one and prints it)
@@ -10,6 +10,7 @@
 import http from "node:http";
 
 import { app, membershipsOf } from "./github-app.mjs";
+import { pullRequests } from "./github-prs.mjs";
 
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 
@@ -79,6 +80,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/user/teams") return send(res, 200, []);
   }
   if (await app(req, res, url)) return;
+  if (await pullRequests(req, res, url)) return;
   return send(res, 404, { message: "Not Found" });
 });
 

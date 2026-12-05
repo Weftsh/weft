@@ -26,15 +26,15 @@ pub struct SmokeTest {
 }
 
 impl SmokeTest {
-    /// What a person reads of it: `GET / answered 200 in 312 ms`.
+    /// What a person reads of it: `GET / answered 200 in 312 ms`, and why there is no screenshot when its server
+    /// says (`; no screenshot: ...`), or why nothing answered.
     pub fn said(&self) -> String {
-        match self.status {
-            Some(status) => format!("GET / answered {status} in {}", duration(self.millis)),
-            None => format!(
-                "GET / got no answer in {}{}",
-                duration(self.millis),
-                self.note.as_deref().map(|note| format!(": {note}")).unwrap_or_default()
-            ),
+        let took = duration(self.millis);
+        match (self.status, self.note.as_deref()) {
+            (Some(status), None) => format!("GET / answered {status} in {took}"),
+            (Some(status), Some(note)) => format!("GET / answered {status} in {took}; {note}"),
+            (None, None) => format!("GET / got no answer in {took}"),
+            (None, Some(note)) => format!("GET / got no answer in {took}: {note}"),
         }
     }
 

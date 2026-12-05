@@ -17,6 +17,15 @@ fn says_how_the_front_page_answered_and_how_long_it_took() {
 }
 
 #[test]
+fn says_why_a_front_page_that_answered_has_no_screenshot() {
+    let note = Some("no screenshot: Chrome took longer than 60 s");
+    assert_eq!(
+        answered(Some(200), 4, note).said(),
+        "GET / answered 200 in 4 ms; no screenshot: Chrome took longer than 60 s"
+    );
+}
+
+#[test]
 fn keeps_a_note_to_one_line_of_its_longest() {
     let long = format!("first\nsecond {}", "x".repeat(400));
     let kept = answered(None, 1, Some(&long)).bounded();
