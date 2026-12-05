@@ -30,6 +30,7 @@ fn record(standing: Standing) -> ServerRecord {
         standing,
         labels: ServerLabel::every(),
         updates_itself: false,
+        offline_since: None,
     }
 }
 

@@ -1,6 +1,7 @@
 Feature: Servers
   A server's agent calls the control plane every few seconds; that is how Weft knows the server is there.
-  A server that stops calling shows as offline, and its apps keep serving.
+  A server that stops calling shows as offline, and its apps keep serving. Its team is told once, in the
+  activity log, when it goes offline, and once more when it is back.
 
   Background:
     Given the control plane is running
@@ -22,3 +23,13 @@ Feature: Servers
     When two minutes pass
     And I run `weft servers list`
     Then it prints "offline"
+
+  Scenario: A server that goes offline is told once in the activity log, and once more when it is back
+    When two minutes pass
+    And Weft looks at its servers
+    And Weft looks at its servers
+    Then `weft activity` says once "srv_1 went offline: its apps keep serving as they were, and deploys to it wait until it is back"
+    When the server takes its next job
+    And Weft looks at its servers
+    And Weft looks at its servers
+    Then `weft activity` says once "srv_1 is back online after 2 minutes"

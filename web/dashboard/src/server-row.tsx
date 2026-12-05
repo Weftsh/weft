@@ -204,6 +204,13 @@ export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
           {seen(server)}
         </span>
       </div>
+      {/* What the red badge makes a person ask first: whether its apps went down with it (decision 0074). */}
+      {server.status === "offline" ? (
+        <p className="text-sm">
+          Its apps keep serving as they were; deploys to it wait until it is
+          back.
+        </p>
+      ) : null}
       {room ? <Memory room={room} /> : null}
       {running ? (
         <Apps apps={server.apps ?? []} takesApps={takesApps} />

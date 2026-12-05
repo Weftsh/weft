@@ -127,6 +127,9 @@ With several servers, each app (a project's production, or its previews) is plac
 free memory when it is first built, and is built and served only there from then on (decision 0024).
 `weft servers list` shows each server's memory, what its apps set aside, and which apps it holds. Agents
 report their server's memory; `WEFT_MEMORY_MB` on an agent offers apps less than the whole server. A server
+whose agent has not called for a minute shows as offline, and its team is told once in the activity log (`weft
+activity`), and once more when it is back: its apps keep serving as they were, and deploys to it wait until it is
+back (decision 0074). A server
 takes production apps, previews and builds until you say otherwise: `weft servers label srv_2 preview` keeps
 production off it. It also shows where each server is reached: its agent reports the address its route to the
 control plane leaves from, which on most servers is their public one, or `WEFT_PUBLIC_ADDRESS` on a server

@@ -16,6 +16,7 @@ pub mod job_upkeep;
 pub mod moving;
 pub mod names;
 mod names_settings;
+pub mod offline;
 mod pull_requests;
 mod refusals;
 mod scopes;

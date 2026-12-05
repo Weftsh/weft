@@ -12,6 +12,9 @@ use weft_ports::{AccountStore, DeploymentStore, JobQueue, ProjectStore};
 
 use super::*;
 
+#[path = "tests_offline.rs"]
+mod offline;
+
 /// Drives a test on a runtime of its own, as each test runs in its own process under nextest.
 fn run<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(future)

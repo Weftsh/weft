@@ -9,6 +9,10 @@ use weft_ports::ServerStore;
 mod connections;
 pub use connections::*;
 
+#[path = "server_store_offline.rs"]
+mod offline;
+pub use offline::*;
+
 pub(crate) fn server(id: &str) -> ServerId {
     ServerId::parse(id).unwrap()
 }
@@ -306,7 +310,10 @@ macro_rules! server_store_contract {
                 retires_only_a_draining_server_that_runs_no_apps,
                 buries_only_a_server_with_no_record,
                 says_which_servers_are_retired,
-                keeps_a_servers_labels_through_its_agents_calls);
+                keeps_a_servers_labels_through_its_agents_calls,
+                tells_a_team_once_its_server_goes_offline,
+                tells_a_team_once_its_server_is_back,
+                never_tells_a_team_its_retired_server_went_offline);
         }
     };
     ($make:expr) => {
@@ -331,7 +338,10 @@ macro_rules! server_store_contract {
                 retires_only_a_draining_server_that_runs_no_apps,
                 buries_only_a_server_with_no_record,
                 says_which_servers_are_retired,
-                keeps_a_servers_labels_through_its_agents_calls);
+                keeps_a_servers_labels_through_its_agents_calls,
+                tells_a_team_once_its_server_goes_offline,
+                tells_a_team_once_its_server_is_back,
+                never_tells_a_team_its_retired_server_went_offline);
         }
     };
 }

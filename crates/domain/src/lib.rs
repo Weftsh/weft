@@ -166,7 +166,9 @@ pub use rollout::{Health, Instruction, Rollout, RolloutError, Stage, TAKE_WITHIN
 pub use route_pattern::{Captures, PathPattern, PatternError, fill};
 pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};
 pub use routing::{RouterAction, route};
-pub use server::{AgentReport, Connection, OFFLINE_AFTER, ServerRecord, Standing};
+pub use server::{
+    AgentReport, Connection, OFFLINE_AFTER, ServerRecord, Standing, Tell, came_back, went_offline,
+};
 pub use server_key::ServerKey;
 pub use server_phase::{
     BOOT_DEADLINE, RESERVATION_SETTLES, ServerEvent, ServerPhase, lost, machine_name, phase_of, unsettled,

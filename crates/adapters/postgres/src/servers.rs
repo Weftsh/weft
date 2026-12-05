@@ -23,17 +23,41 @@ macro_rules! connection_columns {
 /// The columns a server is read from, in `ServerRow`'s order.
 macro_rules! server_columns {
     () => {
-        "id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address, updates_itself"
+        "id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address, updates_itself, \
+         offline_since"
     };
 }
 
 /// A server as `list` reads it: id, team, agent version, first and last call, memory, standing, labels,
-/// address, and whether its agent updates itself.
-type ServerRow =
-    (String, String, String, i64, i64, Option<i64>, String, Option<String>, Option<String>, bool);
+/// address, whether its agent updates itself, and when its team was told it went offline.
+type ServerRow = (
+    String,
+    String,
+    String,
+    i64,
+    i64,
+    Option<i64>,
+    String,
+    Option<String>,
+    Option<String>,
+    bool,
+    Option<i64>,
+);
 
 fn record(
-    (id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address, updates_itself): ServerRow,
+    (
+        id,
+        team,
+        agent_version,
+        first_seen,
+        last_seen,
+        memory_mb,
+        standing,
+        labels,
+        address,
+        updates_itself,
+        offline,
+    ): ServerRow,
 ) -> Result<ServerRecord, ServerStoreError> {
     let labels = match labels {
         None => ServerLabel::every(),
@@ -53,6 +77,7 @@ fn record(
         standing,
         labels,
         updates_itself,
+        offline_since: offline.map(timestamp),
     })
 }
 
@@ -292,5 +317,45 @@ impl ServerStore for PgStores {
 
     async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {
         crate::pool::placements(self).await
+    }
+
+    /// One conditional update, judged against `last_seen` as the row holds it: an agent's call in between makes it
+    /// change nothing.
+    async fn went_offline(
+        &self,
+        server: &ServerId,
+        cutoff: Timestamp,
+    ) -> Result<Option<Timestamp>, ServerStoreError> {
+        let last: Option<i64> = sqlx::query_scalar(
+            "UPDATE servers SET offline_since = last_seen \
+             WHERE id = $1 AND offline_since IS NULL AND standing <> 'retired' AND last_seen <= $2 \
+             RETURNING last_seen",
+        )
+        .bind(server.as_str())
+        .bind(millis(cutoff))
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(last.map(timestamp))
+    }
+
+    /// The row locked as it is read, so what it held is returned by the one update that cleared it.
+    async fn came_back(
+        &self,
+        server: &ServerId,
+        cutoff: Timestamp,
+    ) -> Result<Option<Timestamp>, ServerStoreError> {
+        let since: Option<Option<i64>> = sqlx::query_scalar(
+            "UPDATE servers AS s SET offline_since = NULL \
+             FROM (SELECT id, offline_since FROM servers WHERE id = $1 FOR UPDATE) AS old \
+             WHERE s.id = old.id AND s.offline_since IS NOT NULL AND s.last_seen > $2 \
+             RETURNING old.offline_since",
+        )
+        .bind(server.as_str())
+        .bind(millis(cutoff))
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(since.flatten().map(timestamp))
     }
 }

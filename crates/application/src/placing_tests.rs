@@ -184,6 +184,20 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     async fn retired(&self, s: &ServerId) -> Result<bool, ServerStoreError> {
         self.0.retired(s).await
     }
+    async fn went_offline(
+        &self,
+        s: &ServerId,
+        cutoff: Timestamp,
+    ) -> Result<Option<Timestamp>, ServerStoreError> {
+        self.0.went_offline(s, cutoff).await
+    }
+    async fn came_back(
+        &self,
+        s: &ServerId,
+        cutoff: Timestamp,
+    ) -> Result<Option<Timestamp>, ServerStoreError> {
+        self.0.came_back(s, cutoff).await
+    }
     async fn bury(&self, s: &ServerId, team: &TeamId, now: Timestamp) -> Result<bool, ServerStoreError> {
         self.0.bury(s, team, now).await
     }

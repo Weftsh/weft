@@ -1,0 +1,15 @@
+//! `servers.feature`: Weft looking at its servers once when the scenario says, in place of its half-minute timer
+//! (decision 0074).
+
+use cucumber::{given, when};
+
+use crate::world::Weft;
+
+#[given("Weft looked at its servers")]
+#[when("Weft looks at its servers")]
+async fn weft_looks_at_its_servers(world: &mut Weft) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    weft_control_plane::offline::look_at_every_server(state)
+        .await
+        .expect("Weft could not look at its servers");
+}

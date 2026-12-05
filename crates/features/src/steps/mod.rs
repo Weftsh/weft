@@ -44,6 +44,7 @@ mod rebuild;
 mod removal;
 mod replicas;
 mod routing;
+mod servers;
 mod sign_in;
 mod sign_up;
 mod ssh_keys;

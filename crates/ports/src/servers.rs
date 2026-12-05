@@ -48,6 +48,13 @@ pub enum ServerStoreError {
 ///   team had such a server; an agent's call never changes its labels either.
 /// - `retired` says whether a server is retired (removed, destroyed or buried): its key reaches nothing from then
 ///   on. A server with no record is not.
+/// - `went_offline` and `came_back` are compare-and-sets on what a server's team was last told of it (decision
+///   0074, `specs/tla/ServerOffline.tla`), each judged against its agent's last call as the store holds it then, not
+///   as the caller read it. `went_offline` keeps the last call as `offline_since` only if the team was told nothing
+///   since it was last online, the server is not retired, and its agent last called at `cutoff` or before; it
+///   returns that last call. `came_back` clears `offline_since` only if it is kept and the agent has called after
+///   `cutoff`; it returns what it was. Each returns `None` when it changed nothing, so of control planes looking at
+///   once one alone tells the team. An agent's call never changes it.
 pub trait ServerStore: Send + Sync {
     fn seen(
         &self,
@@ -133,4 +140,16 @@ pub trait ServerStore: Send + Sync {
     fn placements(&self) -> impl Future<Output = Result<Vec<Placement>, ServerStoreError>> + Send;
 
     fn retired(&self, server: &ServerId) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn went_offline(
+        &self,
+        server: &ServerId,
+        cutoff: Timestamp,
+    ) -> impl Future<Output = Result<Option<Timestamp>, ServerStoreError>> + Send;
+
+    fn came_back(
+        &self,
+        server: &ServerId,
+        cutoff: Timestamp,
+    ) -> impl Future<Output = Result<Option<Timestamp>, ServerStoreError>> + Send;
 }

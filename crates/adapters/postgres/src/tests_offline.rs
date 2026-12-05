@@ -1,0 +1,45 @@
+//! Real concurrency for what a server's team is told (decision 0074, `specs/tla/ServerOffline.tla`): control planes
+//! looking at once tell the team once that the server went offline, and once that it is back.
+
+use weft_domain::{AgentReport, ServerId, TeamId, Timestamp};
+use weft_ports::ServerStore;
+
+use super::{fresh, run};
+
+/// `n` control planes asking at once, through `ask`: how many the store answered with a change.
+async fn at_once<F, Fut>(n: usize, ask: F) -> usize
+where
+    F: Fn() -> Fut,
+    Fut: std::future::Future<Output = Option<Timestamp>> + Send + 'static,
+{
+    let tasks: Vec<_> = (0..n).map(|_| tokio::spawn(ask())).collect();
+    let mut changed = 0;
+    for task in tasks {
+        changed += usize::from(task.await.unwrap().is_some());
+    }
+    changed
+}
+
+#[test]
+fn twenty_control_planes_looking_at_once_tell_the_team_once_each_way() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        let srv = ServerId::parse("srv_1").unwrap();
+        let report = AgentReport::new("0.1.0", Some(2048));
+        let at = Timestamp::from_millis;
+        assert!(stores.seen(&srv, &TeamId::first(), &report, at(10_000)).await.unwrap());
+        let offline = at_once(20, || {
+            let (stores, srv) = (stores.clone(), srv.clone());
+            async move { stores.went_offline(&srv, at(70_000)).await.unwrap() }
+        })
+        .await;
+        assert_eq!(offline, 1, "told it went offline {offline} times");
+        assert!(stores.seen(&srv, &TeamId::first(), &report, at(90_000)).await.unwrap());
+        let back = at_once(20, || {
+            let (stores, srv) = (stores.clone(), srv.clone());
+            async move { stores.came_back(&srv, at(60_000)).await.unwrap() }
+        })
+        .await;
+        assert_eq!(back, 1, "told it is back {back} times");
+    });
+}

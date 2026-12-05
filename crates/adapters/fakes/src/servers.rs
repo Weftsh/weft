@@ -43,6 +43,7 @@ impl ServerStore for MemoryServers {
             standing: Standing::Active,
             labels: ServerLabel::every(),
             updates_itself: report.updates_itself,
+            offline_since: None,
         });
         if &record.team != team {
             return Ok(false);
@@ -69,6 +70,34 @@ impl ServerStore for MemoryServers {
 
     async fn retired(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
         Ok(lock(&self.0).get(server).is_some_and(|s| s.standing == Standing::Retired))
+    }
+
+    async fn went_offline(
+        &self,
+        server: &ServerId,
+        cutoff: Timestamp,
+    ) -> Result<Option<Timestamp>, ServerStoreError> {
+        let mut servers = lock(&self.0);
+        let Some(record) = servers.get_mut(server) else { return Ok(None) };
+        if record.offline_since.is_some() || record.standing == Standing::Retired || record.last_seen > cutoff
+        {
+            return Ok(None);
+        }
+        record.offline_since = Some(record.last_seen);
+        Ok(record.offline_since)
+    }
+
+    async fn came_back(
+        &self,
+        server: &ServerId,
+        cutoff: Timestamp,
+    ) -> Result<Option<Timestamp>, ServerStoreError> {
+        let mut servers = lock(&self.0);
+        let Some(record) = servers.get_mut(server) else { return Ok(None) };
+        if record.last_seen <= cutoff {
+            return Ok(None);
+        }
+        Ok(record.offline_since.take())
     }
 
     async fn connect(&self, connection: ServerConnection) -> Result<(), ServerStoreError> {
@@ -198,6 +227,7 @@ impl ServerStore for MemoryServers {
             standing: Standing::Retired,
             labels: ServerLabel::every(),
             updates_itself: false,
+            offline_since: None,
         };
         servers.insert(server.clone(), tombstone);
         Ok(true)

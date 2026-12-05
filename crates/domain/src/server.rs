@@ -9,6 +9,7 @@ use core::net::IpAddr;
 use crate::ids::{ServerId, TeamId};
 use crate::placement::ServerLabel;
 use crate::time::Timestamp;
+use crate::uptime::in_minutes;
 
 /// A server whose agent has not called for this long counts as offline. An agent's claim, held for at most
 /// twenty seconds, comes again as soon as it is answered (decision 0043).
@@ -34,6 +35,9 @@ pub struct ServerRecord {
     pub labels: BTreeSet<ServerLabel>,
     /// Whether its agent said, when it last called, that it can take a release itself (decision 0069).
     pub updates_itself: bool,
+    /// Its team was last told it went offline (decision 0074), its agent having last called then; `None` while the
+    /// team was last told it is online, or told nothing. Only the store's compare-and-sets change it.
+    pub offline_since: Option<Timestamp>,
 }
 
 /// What an agent says of its server each time it calls.
@@ -93,6 +97,42 @@ impl ServerRecord {
     pub fn connection(&self, now: Timestamp) -> Connection {
         if now.since(self.last_seen) < OFFLINE_AFTER { Connection::Online } else { Connection::Offline }
     }
+
+    /// What its team is to be told of it now (decision 0074), if what it was last told is no longer so. A retired
+    /// server is out of the pool: its going quiet is no news.
+    pub fn to_tell(&self, now: Timestamp) -> Option<Tell> {
+        match (self.connection(now), self.offline_since) {
+            (Connection::Offline, None) if self.standing != Standing::Retired => Some(Tell::WentOffline),
+            (Connection::Online, Some(_)) => Some(Tell::CameBack),
+            _ => None,
+        }
+    }
+}
+
+/// A change in a server's connection its team is told of, once (decision 0074, `specs/tla/ServerOffline.tla`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tell {
+    WentOffline,
+    CameBack,
+}
+
+/// The activity log's words for `server` going offline, its agent having last called at `last_call`: what
+/// happened, and why.
+pub fn went_offline(server: &ServerId, last_call: Timestamp, now: Timestamp) -> (String, String) {
+    (
+        format!(
+            "{server} went offline: its apps keep serving as they were, and deploys to it wait until it is back"
+        ),
+        format!("its agent has not called for {}", in_minutes(now.since(last_call))),
+    )
+}
+
+/// The activity log's words for `server` coming back, its team told at `since` that it went offline.
+pub fn came_back(server: &ServerId, since: Timestamp, now: Timestamp) -> (String, String) {
+    (
+        format!("{server} is back online after {}", in_minutes(now.since(since))),
+        "its agent is calling again".to_owned(),
+    )
 }
 
 #[cfg(test)]
@@ -112,8 +152,55 @@ mod tests {
             standing: Standing::Active,
             labels: ServerLabel::every(),
             updates_itself: false,
+            offline_since: None,
         };
         assert_eq!(record.connection(Timestamp::from_millis(69_999)), Connection::Online);
         assert_eq!(record.connection(Timestamp::from_millis(70_000)), Connection::Offline);
+    }
+
+    #[test]
+    fn tells_its_team_once_it_goes_offline_and_once_it_is_back() {
+        let at = Timestamp::from_millis;
+        let record = ServerRecord {
+            id: ServerId::parse("srv_1").unwrap(),
+            team: crate::ids::TeamId::first(),
+            agent_version: "0.1.0".into(),
+            first_seen: at(0),
+            last_seen: at(10_000),
+            memory_mb: None,
+            address: None,
+            standing: Standing::Active,
+            labels: ServerLabel::every(),
+            updates_itself: false,
+            offline_since: None,
+        };
+        assert_eq!(record.to_tell(at(69_999)), None, "still online");
+        assert_eq!(record.to_tell(at(70_000)), Some(Tell::WentOffline));
+        let told = ServerRecord { offline_since: Some(at(10_000)), ..record.clone() };
+        assert_eq!(told.to_tell(at(70_000)), None, "told already");
+        let back = ServerRecord { last_seen: at(700_000), ..told };
+        assert_eq!(back.to_tell(at(700_001)), Some(Tell::CameBack));
+        let retired = ServerRecord { standing: Standing::Retired, ..record.clone() };
+        assert_eq!(retired.to_tell(at(70_000)), None, "a retired server's going quiet is no news");
+        let draining = ServerRecord { standing: Standing::Draining, ..record };
+        assert_eq!(draining.to_tell(at(70_000)), Some(Tell::WentOffline), "its apps are still there");
+    }
+
+    #[test]
+    fn says_what_going_offline_means_for_its_apps_and_how_long_it_was_gone() {
+        let id = ServerId::parse("srv_1").unwrap();
+        let at = Timestamp::from_millis;
+        assert_eq!(
+            went_offline(&id, at(0), at(185_000)),
+            (
+                "srv_1 went offline: its apps keep serving as they were, and deploys to it wait until it is back"
+                    .to_owned(),
+                "its agent has not called for 3 minutes".to_owned()
+            )
+        );
+        assert_eq!(
+            came_back(&id, at(0), at(720_000)),
+            ("srv_1 is back online after 12 minutes".to_owned(), "its agent is calling again".to_owned())
+        );
     }
 }

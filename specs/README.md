@@ -20,6 +20,7 @@ Two kinds of specification live here, and both are executable.
 | `Lifecycle.tla` | One app across two servers (`crates/domain/src/lifecycle.rs`): build, serve, idle, checkpoint and upload, freeze, a wake that may land on the other server, the local restore when a request beats the upload, the cold-start fallback, crashes, redeploys, a lapsed subscription; requests arriving in every state and the router's hold timeout | **Yes**, every CI run: every state of `LifecycleMC` (689 of them, three requests, two servers), with held requests always answered. Marking Frozen before the upload is confirmed must break |
 | `Autoscaler.tla` | The server pool (`crates/domain/src/autoscale.rs`): two control-plane instances each deciding (scale out, drain, undrain, destroy) from what they read and applying later, while the scheduler places waiting apps and moves apps off draining servers, and new servers boot. Thresholds are abstracted: any proposal the policy's guards allow | **Yes**, every CI run: every state of `AutoscalerMC` (5,091 of them: three server ids against a limit of two, two apps, two instances), with every waiting app placed. Applying decisions without the re-check must break |
 | `CloudLimit.tla` | An account's server limit changed while servers are reserved under it (decision 0073; `crates/ports/src/clouds.rs`, both stores): control planes reading the account and then reserving a server, servers removed, and a person setting the limit at any moment | **Yes**, every CI run that touches a spec: every state of `CloudLimitMC` (3,459 of them: two planes, three server ids, limits of one to three), deadlock checking on. Two naive versions must break: a reservation against the limit its plane read before, and a limit set below the servers kept |
+| `ServerOffline.tla` | A server going offline and coming back, told to its team once each (decision 0074; `crates/ports/src/servers.rs`, both stores, `crates/application/src/offline.rs`): control planes looking at the server with no lock between them while its agent stops and starts calling | **Yes**, every CI run that touches a spec: every state of `ServerOfflineMC` (506 of them: two planes, the agent starting or stopping four times), deadlock checking on. Two naive versions must break: a plane that writes what it decided from its own read, and a store that takes the plane's read of the last call |
 | `AliasSwap.tla` | A project's production alias (`crates/domain/src/alias.rs`): builds finishing ready, failed or skipped, two actors each reading the alias and promoting or rolling back with a compare-and-set, a bounded rollback history, and image garbage collection alongside | **Yes**, every CI run that touches a spec: every state of `AliasSwapMC` (98,191 of them: three revisions, two actors, one revision kept for rollback), deadlock checking on. A collector deleting from what it read earlier must break |
 | `JobLease.tla` | One job handed to agents under leases (`crates/domain/src/job.rs`): agents claiming, renewing, finishing, crashing, and losing the network and coming back after their lease ran out; leases ticking down; the last attempt expiring | **Yes**, every CI run that touches a spec: every state of `JobLeaseMC` (601 of them: two agents, three attempts, two renewals per attempt), with every job settling. Accepting a report from any agent that was working on the job must break |
 | `BackgroundJobs.tla` | One background job delivered to its app (decision 0057; `crates/domain/src/background_job.rs`): agents claiming it once it is due, POSTing it to the app and reporting the answer; failures and leases that run out putting it back to wait out a backoff; the last attempt's failure making it dead; agents crashing, losing the network and answering long after; production moving between servers; a slow app answering a delivery its successor already replaced | **Yes**, every CI run that touches a spec: every state of `BackgroundJobsMC` (881 of them: two agents, three attempts), with every job settling. Three naive control planes must break: one that takes a report from any delivery still under way, one that retries for ever, and one that hands a job out before its backoff has passed |
@@ -314,6 +315,23 @@ reservations against the limit a control plane read with the account, as before 
 the read and the reservation is passed. `CloudLimitMC.must-fail-unchecked.cfg` lets a limit be set below the servers
 kept. The race the first must-fail finds is a test in the Postgres adapter
 (`a_limit_lowered_while_servers_are_reserved_is_never_passed`), which fails with the lock taken out.
+
+## What `ServerOffline` claims
+
+- `OnceEach`: the team is never told the same thing twice in a row: offline, then back, then offline, whatever the
+  number of control planes looking.
+- `NeverWrong`: the team is never told a server went offline while its agent was calling, nor that it is back while
+  it was not.
+- `ToldInTheEnd`: once the agent stops starting and stopping, what the team was last told is what is so.
+
+The store makes each change as one compare-and-set on the server's `offline_since`, judged against its agent's last
+call as the store holds it then, and only the plane whose change took writes the entry (decision 0074).
+`ServerOfflineMC.must-fail-unlocked.cfg` has each plane write what it decided from its own read: two planes tell the
+team the server went offline. `ServerOfflineMC.must-fail-stale.cfg` has the store check what the team was told but
+take the plane's word, read before, for the last call: an agent that called in between is told offline. The first is
+a test in the Postgres adapter (`twenty_control_planes_looking_at_once_tell_the_team_once_each_way`), which fails with
+the condition taken out; the second is a case of the store's contract (`tells_a_team_once_its_server_goes_offline`:
+a server whose agent called after the cutoff is not told offline).
 
 ## What `SignUp` claims
 

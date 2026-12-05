@@ -30,6 +30,7 @@ pub mod moving;
 mod moving_undrain;
 mod moving_words;
 pub mod names;
+pub mod offline;
 pub mod pinned;
 pub mod placing;
 pub mod preview_comments;
@@ -77,6 +78,7 @@ pub use metrics::{DEFAULT_MINUTES, MAX_ROWS_PER_BATCH, Metrics, MetricsError, Mi
 pub use moving::{Drained, MoveError, MoveStep, Moving};
 pub use moving_undrain::Undrained;
 pub use names::{Names, NamesError, Pass};
+pub use offline::{Offline, OfflineError, Told, WATCHER};
 pub use pinned::pinned_productions;
 pub use placing::{Placing, app_of};
 pub use preview_comments::{PreviewComments, PreviewNote, comment_body, marker};
