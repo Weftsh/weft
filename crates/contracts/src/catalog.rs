@@ -324,6 +324,8 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_servers::INSTALL,
     catalog_servers::LIST,
     catalog_servers::REMOVE,
+    catalog_servers::ROTATE_KEY,
+    catalog_servers::REVOKE_KEY,
     catalog_tokens::CREATE,
     catalog_tokens::LIST,
     catalog_tokens::REVOKE,

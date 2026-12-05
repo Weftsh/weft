@@ -32,6 +32,7 @@ mod projects;
 mod routing_table;
 mod servers;
 mod sign_in;
+mod ssh_keys;
 mod storage;
 mod team;
 mod tokens;
@@ -74,6 +75,8 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/servers/{id}/install-script", get(servers::install_script_of::<S>))
         .route("/v1/servers/{id}/install", post(servers::install::<S>))
         .route("/v1/servers/{id}/remove", post(servers::remove::<S>))
+        .route("/v1/servers/{id}/rotate-key", post(ssh_keys::rotate::<S>))
+        .route("/v1/servers/{id}/revoke-key", post(ssh_keys::revoke::<S>))
         .route("/v1/servers/{id}", delete(clouds::destroy_server::<S>))
         .route("/v1/servers/{id}/labels", put(servers::label::<S>))
         .route("/v1/clouds", get(clouds::list::<S>).post(clouds::connect::<S>))

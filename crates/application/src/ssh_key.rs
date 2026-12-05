@@ -31,7 +31,8 @@ pub enum KeyError {
          than ~/.ssh/authorized_keys"
     )]
     NewKeyRefused { server: ServerId, why: RemoteError },
-    #[error("could not reach {server} over SSH: {why}")]
+    /// `why` says what went wrong on the way to the server; this names the server.
+    #[error("{server}: {why}")]
     Remote { server: ServerId, why: RemoteError },
     #[error(
         "{0}'s key was rotated or revoked while this ran: Weft holds the newer one; try again if need be"

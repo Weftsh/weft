@@ -140,6 +140,10 @@ pub struct ServerView {
     /// `servers.connect` said, so it can be found again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub add_key: Option<String>,
+    /// For a server connected over SSH: `held` while Weft holds a key for it, `revoked` once `servers.revoke_key`
+    /// made it hold none. Absent for a server Weft made in a cloud.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_key: Option<String>,
 }
 
 /// `servers.label`'s input.
@@ -204,6 +208,50 @@ pub struct ServerRemoved {
     /// Whether Weft took itself off the server over SSH: its agent, router, apps and all they kept.
     pub taken_off: bool,
     /// When Weft could not, though it was installed there: why, and what to run on the server instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<String>,
+}
+
+/// What `servers.install` may be given: a one-time password for the user Weft connects as, which Weft signs in
+/// with once to add its own key and never keeps (decision 0070). The CLI reads it from `WEFT_SSH_PASSWORD` or one
+/// piped line, never from its arguments.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstallServer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+}
+
+impl std::fmt::Debug for InstallServer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InstallServer")
+            .field("password", &self.password.as_ref().map(|_| "<hidden>"))
+            .finish()
+    }
+}
+
+/// A server's SSH key rotated (decision 0070): Weft holds a new one, and the server lets it in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyRotated {
+    pub id: String,
+    /// Weft's new public key for the server.
+    pub public_key: String,
+    /// When Weft held no key to put the new one on with (it was revoked): the command that adds it, to run by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_key: Option<String>,
+    /// When the old key could not be taken off the server: why, and its line to remove by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<String>,
+}
+
+/// A server's SSH key revoked (decision 0070): Weft holds none for it now, and its agent carries on over its own
+/// connection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyRevoked {
+    pub id: String,
+    /// Whether the key was taken off the server as well.
+    pub taken_off: bool,
+    /// When it could not be: why, and its line to remove by hand. Neither this nor `taken_off` when Weft held no
+    /// key for the server already.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left: Option<String>,
 }

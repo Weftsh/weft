@@ -28,6 +28,7 @@ mod output;
 mod project_commands;
 mod reference;
 mod secret;
+mod servers;
 mod storage;
 mod tables;
 mod tokens;
@@ -36,12 +37,12 @@ mod uptime;
 use std::io::{BufRead, Write};
 
 use clap::Parser;
-use weft_contracts::{AddMember, ApiError, ConnectServer, ErrorCode, ImportVercel, LogView, StartDeploy};
+use weft_contracts::{AddMember, ApiError, ErrorCode, ImportVercel, LogView, StartDeploy};
 
 pub use args::{
     AccessCommand, BlobsCommand, BypassCommand, Cli, CloudsCommand, Command, DeploymentsCommand,
     DomainsCommand, EnvCommand, FirewallCommand, GithubCommand, ImportCommand, JobsCommand, MembersCommand,
-    ProjectsCommand, ServersCommand, TokensCommand,
+    ProjectsCommand, TokensCommand,
 };
 use client::{Client, segment};
 pub(crate) use done::{Done, LoggedIn};
@@ -218,7 +219,7 @@ fn execute(
         Command::Storage(command) => storage::execute(&client, command, env, input),
         Command::Activity => client.get("/v1/activity").map(Done::Activity),
         Command::Github(GithubCommand::Repos) => client.get("/v1/github/repositories").map(Done::GitHubRepos),
-        Command::Servers(command) => execute_servers(&client, command),
+        Command::Servers(command) => servers::execute(&client, command, env, input),
         Command::Agents(command) => agents::execute(&client, command),
         Command::Share { project, branch, days } => access::share(&client, &project, branch, days),
         Command::Members(command) => execute_members(&client, command),
@@ -320,7 +321,7 @@ fn follow_logs(
     }
 }
 
-/// `weft servers`: the servers apps run on.
+/// `weft members`: who belongs to the team.
 fn execute_members(client: &Client, command: MembersCommand) -> Result<Done, ApiError> {
     match command {
         MembersCommand::Add { login } => {
@@ -330,27 +331,6 @@ fn execute_members(client: &Client, command: MembersCommand) -> Result<Done, Api
         MembersCommand::Remove { login } => {
             client.delete(&format!("/v1/members/{}", segment(&login))).map(Done::MemberRemoved)
         }
-    }
-}
-
-fn execute_servers(client: &Client, command: ServersCommand) -> Result<Done, ApiError> {
-    match command {
-        ServersCommand::List => client.get("/v1/servers").map(|s| Done::Servers(s, now_millis())),
-        ServersCommand::Connect { host, user, port } => {
-            client.post("/v1/servers", &ConnectServer { host, user, port }).map(Done::ServerConnected)
-        }
-        ServersCommand::InstallScript { id } => {
-            client.get(&format!("/v1/servers/{}/install-script", segment(&id))).map(Done::InstallScript)
-        }
-        ServersCommand::Install { id } => client
-            .post(&format!("/v1/servers/{}/install", segment(&id)), &serde_json::json!({}))
-            .map(Done::Installed),
-        ServersCommand::Create { provider } => clouds::create(client, &provider),
-        ServersCommand::Destroy { id } => clouds::destroy(client, &id),
-        ServersCommand::Remove { id } => clouds::remove(client, &id),
-        ServersCommand::Label { id, labels } => client
-            .put(&format!("/v1/servers/{}/labels", segment(&id)), &weft_contracts::LabelServer { labels })
-            .map(|server| Done::Servers(vec![server], now_millis())),
     }
 }
 

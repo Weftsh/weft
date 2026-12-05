@@ -1,5 +1,5 @@
-//! `servers.list`, `servers.connect`, `servers.install_script` and `servers.install` (decision 0016), and
-//! `servers.remove` (decision 0063).
+//! `servers.list`, `servers.connect`, `servers.install_script` and `servers.install` (decision 0016, with a one-time
+//! password since decision 0070), and `servers.remove` (decision 0063).
 
 use std::collections::BTreeMap;
 
@@ -9,10 +9,10 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use weft_application::{CloudError, LabelServerError, Release, RemoveError, TakenOff, UNINSTALL_BY_HAND};
 use weft_contracts::{
-    ConnectServer, ErrorCode, InstallScript, LabelServer, ServerConnected, ServerInstalled, ServerRemoved,
-    ServerView,
+    ConnectServer, ErrorCode, InstallScript, InstallServer, LabelServer, ServerConnected, ServerInstalled,
+    ServerRemoved, ServerView,
 };
-use weft_domain::{Connection, EnvTarget, ServerConnection, ServerId, Standing, TeamId};
+use weft_domain::{Connection, EnvTarget, ServerConnection, ServerId, SshTarget, Standing, TeamId};
 use weft_ports::{ProjectStore, ServerStore};
 
 use super::Team;
@@ -52,6 +52,10 @@ pub(super) async fn list<S: Stores>(
     let host = |id: &weft_domain::ServerId| {
         connections.iter().find(|c| c.id == *id).map(|c| format!("{}@{}", c.target.user, c.target.host))
     };
+    let ssh_key = |id: &weft_domain::ServerId| {
+        let connection = connections.iter().find(|c| c.id == *id)?;
+        Some(if connection.key.is_some() { "held" } else { "revoked" }.to_owned())
+    };
     let mut views: Vec<ServerView> = servers
         .iter()
         .map(|(record, connection)| ServerView {
@@ -77,6 +81,7 @@ pub(super) async fn list<S: Stores>(
             apps: placed.get(&record.id).map(|(apps, _)| apps.clone()).unwrap_or_default(),
             labels: record.labels.iter().map(|l| l.as_str().to_owned()).collect(),
             add_key: None,
+            ssh_key: ssh_key(&record.id),
         })
         .collect();
     views.extend(connections.iter().filter(|c| servers.iter().all(|(r, _)| r.id != c.id)).map(|c| {
@@ -93,6 +98,7 @@ pub(super) async fn list<S: Stores>(
             apps: Vec::new(),
             labels: Vec::new(),
             add_key: add_key(c),
+            ssh_key: ssh_key(&c.id),
         }
     }));
     // Servers made in a cloud account are installing themselves until their agent calls.
@@ -115,6 +121,7 @@ pub(super) async fn list<S: Stores>(
         apps: Vec::new(),
         labels: Vec::new(),
         add_key: None,
+        ssh_key: None,
     }));
     views.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(Json(views))
@@ -143,14 +150,17 @@ pub(super) async fn connect<S: Stores>(
 
 /// The command that adds the server's own public key to the user Weft connects as, while Weft holds one.
 fn add_key(connection: &ServerConnection) -> Option<String> {
-    let public_key = &connection.key.as_ref()?.public_key;
-    let target = &connection.target;
+    Some(add_key_to(&connection.target, &connection.key.as_ref()?.public_key))
+}
+
+/// The command that adds `public_key` to the user Weft connects to `target` as.
+pub(super) fn add_key_to(target: &SshTarget, public_key: &str) -> String {
     let ssh = if target.port == 22 {
         format!("ssh {}@{}", target.user, target.host)
     } else {
         format!("ssh -p {} {}@{}", target.port, target.user, target.host)
     };
-    Some(format!("{ssh} \"mkdir -p ~/.ssh && echo '{public_key}' >> ~/.ssh/authorized_keys\""))
+    format!("{ssh} \"mkdir -p ~/.ssh && echo '{public_key}' >> ~/.ssh/authorized_keys\"")
 }
 
 /// What every server's install is given: where its agent calls, the server's own key, and what to download.
@@ -177,12 +187,15 @@ pub(super) async fn install_script_of<S: Stores>(
 }
 
 /// Installs Weft on the server over SSH: checks it first, and installs nothing on a server that cannot run it.
+/// With a one-time password, Weft signs in with it once to add its key (decision 0070), and keeps it nowhere.
 pub(super) async fn install<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path(id): Path<String>,
+    body: Result<Option<Json<InstallServer>>, JsonRejection>,
 ) -> Result<Json<ServerInstalled>, Failure> {
-    let installed = state.install().install(&id, &release(&state, &team), None).await?;
+    let password = body?.and_then(|Json(input)| input.password);
+    let installed = state.install().install(&id, &release(&state, &team), password.as_deref()).await?;
     Ok(Json(ServerInstalled {
         id: installed.server.to_string(),
         system: installed.check.system,

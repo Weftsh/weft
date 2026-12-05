@@ -80,6 +80,8 @@ pub(crate) enum Done {
     CloudServerCreated(weft_contracts::CloudServerCreated),
     CloudServerDestroyed(weft_contracts::CloudServerDestroyed),
     ServerRemoved(weft_contracts::ServerRemoved),
+    /// A server's SSH key rotated or revoked.
+    SshKey(crate::servers::KeyDone),
     CloudScaling(weft_contracts::CloudView),
     Activity(Vec<weft_contracts::ActivityView>),
     GitHubRepos(weft_contracts::GitHubRepositories),

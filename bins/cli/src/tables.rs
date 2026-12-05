@@ -65,8 +65,11 @@ pub(crate) fn servers(list: &[ServerView], now: u64) -> String {
         let takes =
             (!s.labels.is_empty() && s.labels.len() < 3).then(|| format!("takes {}", s.labels.join(", ")));
         let key = s.add_key.as_ref().map(|command| format!("add its key: {command}"));
-        let under: Vec<String> =
-            [(!s.apps.is_empty()).then(|| s.apps.join(", ")), takes, key].into_iter().flatten().collect();
+        let revoked = (s.ssh_key.as_deref() == Some("revoked")).then(|| "no SSH key".to_owned());
+        let under: Vec<String> = [(!s.apps.is_empty()).then(|| s.apps.join(", ")), takes, key, revoked]
+            .into_iter()
+            .flatten()
+            .collect();
         if under.is_empty() { row } else { format!("{row}\n    {}", under.join("; ")) }
     }));
     lines.join("\n")

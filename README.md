@@ -96,7 +96,13 @@ time, and a server that presents another later is sent nothing. `weft servers in
 root@<host> bash` does the same by hand. `weft servers remove <id>` takes a server back out of the team: refused while
 an app runs on it, it takes Weft off the server over SSH with the `weft-uninstall` every install leaves there, forgets
 the server's SSH key and refuses its agent's key from then on; a server it cannot reach is removed all the same, and
-the answer says to run `sudo weft-uninstall` there (decision 0063). Each server's agent gets a key of its own, naming its team and itself,
+the answer says to run `sudo weft-uninstall` there (decision 0063). `weft servers rotate-key <id>` replaces the key
+Weft holds for a server: the new one goes on and is checked before the old one comes off, so Weft is never locked out,
+and the server's other keys are left as they were. `weft servers revoke-key <id>` forgets it and takes it off the
+server; the agent carries on over its own connection, and rotating afterwards makes a key to add by hand. A server that
+lets its user in by password is installed with `weft servers install <id> --password`, the password read from
+`WEFT_SSH_PASSWORD` or one piped line: Weft signs in with it once to add its key and keeps it nowhere (decision 0070).
+Each server's agent gets a key of its own, naming its team and itself,
 signed by the control plane: it acts as that server and no other, and sees only its own team's work (decision
 0041). Each build and app gets one too, `WEFT_TOKEN`, naming its team, project and environment, beside
 `WEFT_API_URL` and `WEFT_PROJECT`: it is how an app queues its own background jobs (`weft jobs enqueue --path

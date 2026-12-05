@@ -142,6 +142,7 @@ fn shows_each_server_with_how_long_ago_it_called() {
         apps: Vec::new(),
         labels: Vec::new(),
         add_key: None,
+        ssh_key: None,
     };
     let printed = text(&Done::Servers(
         vec![server("srv_1", "online", 95_000), server("srv_2", "offline", 40_000)],
@@ -184,6 +185,7 @@ fn shows_where_each_server_is_once_one_says() {
         apps: Vec::new(),
         labels: Vec::new(),
         add_key: None,
+        ssh_key: None,
     };
     let printed =
         text(&Done::Servers(vec![server("srv_1", Some("203.0.113.7")), server("srv_2", None)], 100_000));

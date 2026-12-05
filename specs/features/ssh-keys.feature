@@ -10,7 +10,6 @@ Feature: A server's SSH key, rotated, revoked, or stood in for by a password
     Given the control plane is running
     And I ran `weft servers connect 203.0.113.10 --user deploy`
 
-  @pending
   Scenario: Rotating the key puts a new one on the server and takes the old one off
     Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key
     And deploy has a key of their own on the server at 203.0.113.10
@@ -21,7 +20,6 @@ Feature: A server's SSH key, rotated, revoked, or stood in for by a password
     And the server at 203.0.113.10 lets in Weft's new key for srv_1 and no other of Weft's
     And the server at 203.0.113.10 still lets in deploy's own key
 
-  @pending
   Scenario: Weft reaches the server with the new key after a rotation
     Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key
     And I ran `weft servers install srv_1`
@@ -30,7 +28,6 @@ Feature: A server's SSH key, rotated, revoked, or stood in for by a password
     Then the command succeeds
     And the server at 203.0.113.10 ran the install script as root, twice
 
-  @pending
   Scenario: A key the server no longer lets in is not rotated, and Weft says what to do
     Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key
     And I ran `weft servers install srv_1`
@@ -40,7 +37,6 @@ Feature: A server's SSH key, rotated, revoked, or stood in for by a password
     And it says "weft servers revoke-key srv_1"
     And Weft still holds the key it made for srv_1
 
-  @pending
   Scenario: Revoking the SSH key after install leaves deploys working over the agent connection
     Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key
     And deploy has a key of their own on the server at 203.0.113.10
@@ -56,7 +52,6 @@ Feature: A server's SSH key, rotated, revoked, or stood in for by a password
     And srv_1 asks for work
     Then srv_1 is given the build of shop
 
-  @pending
   Scenario: A server Weft cannot reach has its key forgotten all the same
     Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key
     And I ran `weft servers install srv_1`
@@ -66,7 +61,6 @@ Feature: A server's SSH key, rotated, revoked, or stood in for by a password
     And it prints "weft@srv_1"
     And `weft servers list` shows srv_1 with no SSH key
 
-  @pending
   Scenario: Rotating a revoked key makes a new one to add by hand
     Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key
     And I ran `weft servers install srv_1`
@@ -76,17 +70,16 @@ Feature: A server's SSH key, rotated, revoked, or stood in for by a password
     And it prints ">> ~/.ssh/authorized_keys"
     And the server at 203.0.113.10 lets in no key of Weft's
 
-  @pending
   Scenario: Removing a server whose key was revoked says what to run on it
     Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key
     And I ran `weft servers install srv_1`
+    And srv_1's agent has called in with 4096 MB
     And I ran `weft servers revoke-key srv_1`
     When I run `weft servers remove srv_1`
     Then the command succeeds
     And it prints "run `sudo weft-uninstall` on it"
     And the server at 203.0.113.10 never ran weft-uninstall
 
-  @pending
   Scenario: A one-time password installs Weft, which keeps its key and not the password
     Given the server at 203.0.113.10 runs Ubuntu 24.04 and lets deploy in with a password
     When I run `weft servers install srv_1 --password` with the password piped in
@@ -95,7 +88,6 @@ Feature: A server's SSH key, rotated, revoked, or stood in for by a password
     And the server at 203.0.113.10 lets in Weft's key for srv_1
     And nothing Weft shows holds the password
 
-  @pending
   Scenario: A password the server refuses installs nothing
     Given the server at 203.0.113.10 runs Ubuntu 24.04 and lets deploy in with a password
     When I run `weft servers install srv_1 --password` with "not-the-password" piped in
@@ -103,7 +95,6 @@ Feature: A server's SSH key, rotated, revoked, or stood in for by a password
     And it says "refused the password"
     And the server at 203.0.113.10 never ran the install script
 
-  @pending
   Scenario: A password is never taken as an argument
     When I run `weft servers install srv_1 --password hunter2`
     Then the command fails with exit code 2

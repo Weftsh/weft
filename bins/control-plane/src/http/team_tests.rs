@@ -114,6 +114,9 @@ async fn a_member_never_sees_nor_touches_another_teams_servers() {
     for (method, path, body) in [
         (Method::GET, format!("/v1/servers/{id}/install-script"), None),
         (Method::POST, format!("/v1/servers/{id}/install"), None),
+        (Method::POST, format!("/v1/servers/{id}/install"), Some(json!({"password": "guessed"}))),
+        (Method::POST, format!("/v1/servers/{id}/rotate-key"), None),
+        (Method::POST, format!("/v1/servers/{id}/revoke-key"), None),
         (Method::PUT, format!("/v1/servers/{id}/labels"), Some(json!({"labels": "preview"}))),
     ] {
         let (status, answer) = call(&app, method.clone(), &path, body, Some(&theirs)).await;
@@ -127,6 +130,7 @@ async fn a_member_never_sees_nor_touches_another_teams_servers() {
     let ours = call(&app, Method::GET, "/v1/servers", None, Some(TOKEN)).await.1;
     let ids: Vec<&str> = ours.as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
     assert_eq!(ids, [id.as_str()], "the other team's server is theirs alone");
+    assert_eq!(ours[0]["ssh_key"], "held", "their rotate and revoke reached nothing of ours");
 }
 
 #[tokio::test]

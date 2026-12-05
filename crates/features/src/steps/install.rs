@@ -4,25 +4,27 @@ use cucumber::{given, then, when};
 
 use crate::world::Weft;
 
-const UBUNTU: &str = "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n";
+pub(crate) const UBUNTU: &str = "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n";
 const CENTOS: &str = "PRETTY_NAME=\"CentOS Linux 7 (Core)\"\nVERSION_ID=\"7\"\nID=centos\n";
 
 /// The public key the scenario's `weft servers connect` printed.
-fn printed_key(world: &Weft) -> String {
+pub(crate) fn printed_key(world: &Weft) -> String {
     world
         .history
         .iter()
         .filter(|(command, _)| command.contains("servers connect"))
         .find_map(|(_, outcome)| {
             let start = outcome.stdout.find("ssh-ed25519 ")?;
-            Some(outcome.stdout.get(start..)?.split_whitespace().take(3).collect::<Vec<_>>().join(" "))
+            let line = outcome.stdout.get(start..)?.split_whitespace().take(3).collect::<Vec<_>>().join(" ");
+            // The end of the `echo '...'` that adds it.
+            Some(line.trim_end_matches(['\'', '"']).to_owned())
         })
         .expect("no `weft servers connect` printed a key")
 }
 
 /// A server at `host` with `os_release`, answering the facts as a fresh one would and the script with
 /// what the real one prints last.
-fn add_server(world: &mut Weft, host: &str, os_release: &'static str, root: &'static str) {
+pub(crate) fn add_server(world: &mut Weft, host: &str, os_release: &'static str, root: &'static str) {
     let servers = world.ssh.as_ref().expect("the control plane is not running");
     servers.add(host, move |command, _stdin| {
         if command == weft_application::FACTS_COMMAND {
@@ -65,12 +67,14 @@ fn server_with_sudo(world: &mut Weft, host: String, user: String) {
     world.ssh.as_ref().unwrap().authorize(&host, &user, &key);
 }
 
+#[given(regex = r"^the server at (\S+) presents another host key$")]
 #[when(regex = r"^the server at (\S+) presents another host key$")]
 fn server_rekeyed(world: &mut Weft, host: String) {
     world.ssh.as_ref().unwrap().rekey(&host).expect("no such server");
 }
 
-/// The install scripts `host` was sent, with the command each ran under.
+/// The install scripts `host` was sent, with the command each ran under: not the questions before them, a change to
+/// `authorized_keys`, nor a sign-in to check a key.
 fn scripts(world: &Weft, host: &str) -> Vec<(String, String)> {
     world
         .ssh
@@ -78,18 +82,19 @@ fn scripts(world: &Weft, host: &str) -> Vec<(String, String)> {
         .unwrap()
         .ran()
         .into_iter()
-        .filter(|ran| ran.host == host && ran.command != weft_application::FACTS_COMMAND)
+        .filter(|ran| ran.host == host && ran.command.contains("bash -s"))
         .map(|ran| (ran.command, String::from_utf8_lossy(&ran.stdin).into_owned()))
         .collect()
 }
 
-#[then(regex = r"^the server at (\S+) ran the install script as root, once$")]
-fn ran_as_root(world: &mut Weft, host: String) {
+#[then(regex = r"^the server at (\S+) ran the install script as root, (once|twice)$")]
+fn ran_as_root(world: &mut Weft, host: String, times: String) {
     let scripts = scripts(world, &host);
-    assert_eq!(scripts.len(), 1, "{scripts:?}");
-    let (command, script) = &scripts[0];
-    assert_eq!(command, "bash -s 2>&1");
-    assert!(script.contains("WEFT_SERVER_ID=srv_1\n") && script.contains("systemctl restart weft-agent"));
+    assert_eq!(scripts.len(), if times == "once" { 1 } else { 2 }, "{scripts:?}");
+    for (command, script) in &scripts {
+        assert_eq!(command, "bash -s 2>&1");
+        assert!(script.contains("WEFT_SERVER_ID=srv_1\n") && script.contains("systemctl restart weft-agent"));
+    }
 }
 
 #[then(regex = r"^the server at (\S+) ran the install script with sudo$")]

@@ -757,6 +757,7 @@ Install Weft on a connected server over SSH: check it first, then install the ag
 | Input | | What it is |
 | --- | --- | --- |
 | `id` | required | The server's id, from `weft servers connect` |
+| `password` | optional | A one-time password for the user Weft connects as, to add Weft's key with and never kept: `--password` reads it from WEFT_SSH_PASSWORD or one piped line, never an argument |
 
 ## `weft servers list`
 
@@ -772,6 +773,30 @@ Remove a server Weft did not make: refused while apps run on it; Weft takes itse
 
 - HTTP: `POST /v1/servers/{id}/remove`
 - MCP tool: `remove_server`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The server's id, from `weft servers list` |
+
+## `weft servers rotate-key`
+
+Replace the SSH key Weft holds for a server: the new one goes on and is checked before the old one comes off, so Weft is never locked out; after a revoke, says how to add the new one by hand.
+
+- HTTP: `POST /v1/servers/{id}/rotate-key`
+- MCP tool: `rotate_server_key`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The server's id, from `weft servers list` |
+
+## `weft servers revoke-key`
+
+Forget the SSH key Weft holds for a server and take it off the server; its agent carries on over its own connection, and a server Weft cannot reach has the key forgotten all the same.
+
+- HTTP: `POST /v1/servers/{id}/revoke-key`
+- MCP tool: `revoke_server_key`
 - Token: a person's or the operator's; never an agent token
 
 | Input | | What it is |

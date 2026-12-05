@@ -49,6 +49,7 @@ fn access_and_clouds(done: &Done) -> String {
         Done::CloudServerCreated(server) => crate::clouds::created(server),
         Done::CloudServerDestroyed(gone) => format!("Destroyed {} in {}.", gone.id, gone.provider),
         Done::ServerRemoved(gone) => crate::clouds::removed(gone),
+        Done::SshKey(done) => crate::servers::text(done),
         Done::CloudScaling(view) => crate::clouds::scaling(view),
         Done::Activity(entries) => crate::clouds::activity(entries, crate::now_millis()),
         Done::GitHubRepos(listed) => github_repos(listed),
@@ -159,6 +160,7 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::CloudServerCreated(_)
         | Done::CloudServerDestroyed(_)
         | Done::ServerRemoved(_)
+        | Done::SshKey(_)
         | Done::CloudScaling(_)
         | Done::Activity(_)
         | Done::GitHubRepos(_) => access_and_clouds(done),
@@ -252,6 +254,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::CloudServerCreated(server) => serde_json::to_string_pretty(server),
         Done::CloudServerDestroyed(gone) => serde_json::to_string_pretty(gone),
         Done::ServerRemoved(gone) => serde_json::to_string_pretty(gone),
+        Done::SshKey(done) => crate::servers::json(done),
         Done::Activity(entries) => serde_json::to_string_pretty(entries),
         Done::GitHubRepos(listed) => serde_json::to_string_pretty(listed),
         Done::MemberRemoved(removed) => serde_json::to_string_pretty(removed),

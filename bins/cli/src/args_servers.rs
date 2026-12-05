@@ -35,6 +35,22 @@ pub enum ServersCommand {
     Install {
         /// The server's id, from `weft servers connect`
         id: String,
+        /// Sign in once with a password to add Weft's key, which Weft never keeps: read from WEFT_SSH_PASSWORD or
+        /// one piped line, never an argument
+        #[arg(long)]
+        password: bool,
+    },
+    /// Replace the SSH key Weft holds for a server: the new one goes on and is checked before the old one comes
+    /// off, so Weft is never locked out; after a revoke, says how to add the new one by hand
+    RotateKey {
+        /// The server's id, from `weft servers list`
+        id: String,
+    },
+    /// Forget the SSH key Weft holds for a server and take it off the server; its agent carries on over its own
+    /// connection, and a server Weft cannot reach has the key forgotten all the same
+    RevokeKey {
+        /// The server's id, from `weft servers list`
+        id: String,
     },
     /// Create a server in a connected cloud account; it installs Weft on its first boot
     Create {

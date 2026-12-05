@@ -198,7 +198,19 @@ pub(crate) async fn weft(world: &Weft, command: &str, token: &str) -> Outcome {
 
 /// The same, with `extra` environment variables set (a provider's token, say).
 pub(crate) async fn weft_with(world: &Weft, command: &str, token: &str, extra: &[(&str, &str)]) -> Outcome {
+    weft_piped(world, command, token, extra, "").await
+}
+
+/// The same, with `piped` on its standard input, as `echo ... | weft ...` would give it.
+pub(crate) async fn weft_piped(
+    world: &Weft,
+    command: &str,
+    token: &str,
+    extra: &[(&str, &str)],
+    piped: &str,
+) -> Outcome {
     let argv = split(command);
+    let piped = piped.as_bytes().to_vec();
     let (api, token) = (world.api.clone(), token.to_owned());
     // Run in the scenario's folder when it has one, as a shell there would run it.
     let folder = world.folder.as_ref().map(|dir| dir.path().to_string_lossy().into_owned());
@@ -215,7 +227,7 @@ pub(crate) async fn weft_with(world: &Weft, command: &str, token: &str, extra: &
                 .map(|(_, v)| v.clone())
                 .or_else(|| folder.clone().filter(|_| other == "PWD")),
         };
-        let code = weft_cli::run(argv, env, &mut std::io::empty(), &mut out, &mut err);
+        let code = weft_cli::run(argv, env, &mut piped.as_slice(), &mut out, &mut err);
         Outcome {
             code,
             stdout: String::from_utf8_lossy(&out).into(),

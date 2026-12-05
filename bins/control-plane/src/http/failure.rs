@@ -44,6 +44,22 @@ impl From<ConnectError> for Failure {
     }
 }
 
+impl From<weft_application::KeyError> for Failure {
+    fn from(error: weft_application::KeyError) -> Self {
+        use weft_application::KeyError;
+        let code = match &error {
+            KeyError::Connect(inner) => return inner.clone().into(),
+            // A person has to look: the server, or another change to the key, stood in the way.
+            KeyError::OldKeyRefused { .. }
+            | KeyError::NewKeyRefused { .. }
+            | KeyError::Changed(_)
+            | KeyError::Remote { why: RemoteError::HostKeyChanged { .. }, .. } => ErrorCode::Conflict,
+            KeyError::Remote { .. } | KeyError::KeyDoesNotOpen => ErrorCode::Unavailable,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
 impl From<weft_application::RemoveError> for Failure {
     fn from(error: weft_application::RemoveError) -> Self {
         use weft_application::RemoveError;
@@ -65,9 +81,11 @@ impl From<InstallError> for Failure {
             // The server is not ready for Weft: what to change on it is in the message.
             InstallError::Unfit(_)
             | InstallError::NoKey(_)
-            | InstallError::Remote(RemoteError::KeyRefused(_) | RemoteError::HostKeyChanged { .. }) => {
-                ErrorCode::Conflict
-            }
+            | InstallError::Remote(
+                RemoteError::KeyRefused(_)
+                | RemoteError::PasswordRefused(_)
+                | RemoteError::HostKeyChanged { .. },
+            ) => ErrorCode::Conflict,
             InstallError::Remote(_)
             | InstallError::ScriptFailed { .. }
             | InstallError::Unsafe(_)

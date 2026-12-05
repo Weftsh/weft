@@ -8,6 +8,7 @@ use weft_adapter_ssh::SshShell;
 use weft_application::{
     Accounts, AgentUpdates, Autoscaling, BuildPolicy, Builds, Bypass, Clouds, Connect, Deployments,
     DomainRecords, Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, Projects, Removal, Servers,
+    SshKey,
 };
 use weft_contracts::Domains;
 use weft_domain::{CloudKind, TeamId};
@@ -253,6 +254,10 @@ impl<S: Stores> AppState<S> {
 
     pub fn install(&self) -> Install<'_, S::Servers, dyn Sealer, Shell> {
         Install { store: &self.servers, sealer: &*self.sealer, shell: &self.shell }
+    }
+
+    pub fn ssh_key(&self) -> SshKey<'_, S::Servers, dyn SshKeys, dyn Sealer, Shell> {
+        SshKey { store: &self.servers, keys: &*self.ssh_keys, sealer: &*self.sealer, shell: &self.shell }
     }
 
     pub fn removal(&self) -> Removal<'_, S::Servers, dyn Sealer, Shell> {

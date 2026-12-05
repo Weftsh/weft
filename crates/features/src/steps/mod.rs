@@ -44,6 +44,7 @@ mod replicas;
 mod routing;
 mod sign_in;
 mod sign_up;
+mod ssh_keys;
 mod storage;
 pub(crate) mod taking;
 mod uptime;

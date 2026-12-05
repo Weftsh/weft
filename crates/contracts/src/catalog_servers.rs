@@ -1,5 +1,6 @@
 //! Servers connected over SSH and the install that makes them Weft servers (decision 0016), the list of servers
-//! whose agents have called in, and removing one (decision 0063), listed in `OPERATIONS`.
+//! whose agents have called in, removing one (decision 0063), and rotating or revoking the SSH key Weft holds for
+//! one (decision 0070), listed in `OPERATIONS`.
 
 use crate::operations::{Guard, Input, Method, Operation};
 
@@ -47,12 +48,21 @@ pub(crate) const INSTALL: Operation = Operation {
     cli: &["servers", "install"],
     mcp_tool: "install_server",
     summary: "Install Weft on a connected server over SSH: check it first, then install the agent and router",
-    inputs: &[Input {
-        name: "id",
-        summary: "The server's id, from `weft servers connect`",
-        required: true,
-        flag: false,
-    }],
+    inputs: &[
+        Input {
+            name: "id",
+            summary: "The server's id, from `weft servers connect`",
+            required: true,
+            flag: false,
+        },
+        Input {
+            name: "password",
+            summary: "A one-time password for the user Weft connects as, to add Weft's key with and never kept: \
+                      `--password` reads it from WEFT_SSH_PASSWORD or one piped line, never an argument",
+            required: false,
+            flag: false,
+        },
+    ],
 };
 
 pub(crate) const LIST: Operation = Operation {
@@ -75,6 +85,40 @@ pub(crate) const REMOVE: Operation = Operation {
     mcp_tool: "remove_server",
     summary: "Remove a server Weft did not make: refused while apps run on it; Weft takes itself off it over SSH, \
               forgets its key and answers its agent no more",
+    inputs: &[Input {
+        name: "id",
+        summary: "The server's id, from `weft servers list`",
+        required: true,
+        flag: false,
+    }],
+};
+
+pub(crate) const ROTATE_KEY: Operation = Operation {
+    id: "servers.rotate_key",
+    guard: Guard::Team,
+    method: Method::Post,
+    path: "/v1/servers/{id}/rotate-key",
+    cli: &["servers", "rotate-key"],
+    mcp_tool: "rotate_server_key",
+    summary: "Replace the SSH key Weft holds for a server: the new one goes on and is checked before the old one \
+              comes off, so Weft is never locked out; after a revoke, says how to add the new one by hand",
+    inputs: &[Input {
+        name: "id",
+        summary: "The server's id, from `weft servers list`",
+        required: true,
+        flag: false,
+    }],
+};
+
+pub(crate) const REVOKE_KEY: Operation = Operation {
+    id: "servers.revoke_key",
+    guard: Guard::Team,
+    method: Method::Post,
+    path: "/v1/servers/{id}/revoke-key",
+    cli: &["servers", "revoke-key"],
+    mcp_tool: "revoke_server_key",
+    summary: "Forget the SSH key Weft holds for a server and take it off the server; its agent carries on over its \
+              own connection, and a server Weft cannot reach has the key forgotten all the same",
     inputs: &[Input {
         name: "id",
         summary: "The server's id, from `weft servers list`",
