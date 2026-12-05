@@ -100,7 +100,8 @@ impl Source for FixtureSource {
     }
 }
 
-/// Runs nothing: records each command and answers success, or failure for commands it was told to fail.
+/// Runs nothing: records each command and answers success, or failure for commands it was told to fail; writes
+/// the files it was told a command writes.
 #[derive(Debug, Default)]
 pub struct ScriptedRunner {
     ran: Mutex<Vec<String>>,
@@ -108,12 +109,24 @@ pub struct ScriptedRunner {
     dirs: Mutex<Vec<std::path::PathBuf>>,
     outputs: Mutex<Vec<Option<std::path::PathBuf>>>,
     failing: Mutex<Vec<(String, String)>>,
+    homes: Mutex<Vec<Option<std::path::PathBuf>>>,
+    writes: Mutex<Vec<(String, String, String)>>,
 }
 
 impl ScriptedRunner {
     /// Commands containing `needle` fail with `output`.
     pub fn fail_when(&self, needle: &str, output: &str) {
         lock(&self.failing).push((needle.to_owned(), output.to_owned()));
+    }
+
+    /// Commands containing `needle` write `text` to `path`, in the folder they run in, as they run.
+    pub fn writes_when(&self, needle: &str, path: &str, text: &str) {
+        lock(&self.writes).push((needle.to_owned(), path.to_owned(), text.to_owned()));
+    }
+
+    /// The home each command was given, in order.
+    pub fn homes(&self) -> Vec<Option<std::path::PathBuf>> {
+        lock(&self.homes).clone()
     }
 
     /// Every command run so far, in order.
@@ -143,6 +156,19 @@ impl CommandRunner for ScriptedRunner {
         lock(&self.env).push(spec.env.to_vec());
         lock(&self.dirs).push(spec.dir.to_path_buf());
         lock(&self.outputs).push(spec.output.map(std::path::Path::to_path_buf));
+        lock(&self.homes).push(spec.home.map(std::path::Path::to_path_buf));
+        let writes = lock(&self.writes).clone();
+        for (_, path, text) in writes.iter().filter(|(needle, _, _)| spec.command.contains(needle.as_str())) {
+            let file = spec.dir.join(path);
+            let written = file
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(&file, text));
+            written.map_err(|e| CommandError {
+                command: spec.command.to_owned(),
+                reason: format!("{}: {e}", file.display()),
+            })?;
+        }
         let failure =
             lock(&self.failing).iter().find(|(needle, _)| spec.command.contains(needle.as_str())).cloned();
         Ok(match failure {

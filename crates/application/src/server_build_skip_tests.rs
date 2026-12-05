@@ -24,7 +24,16 @@ fn deploy(source: &FixtureSource, runner: &ScriptedRunner, branch: &str, pushed:
     };
     run_build(
         &request,
-        &BuildTools { source, runner, open: &open, configs: &CONFIGS, detector: &PackageJson, images: None },
+        &BuildTools {
+            source,
+            runner,
+            open: &open,
+            configs: &CONFIGS,
+            detector: &PackageJson,
+            images: None,
+            cache: None,
+            say: &|_| {},
+        },
     )
 }
 

@@ -7,6 +7,7 @@ pub mod activity_store;
 pub mod analytics;
 pub mod background_jobs;
 pub mod blob_store;
+pub mod build_cache;
 pub mod bypass_store;
 pub mod certificate_authority;
 pub mod change_feed;

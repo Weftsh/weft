@@ -19,6 +19,10 @@ pub struct CommandSpec<'a> {
     /// A shell line to run in place of `command`, which runs it some other way (in a container of its own); the
     /// log and any error still name `command`, the repository's own words.
     pub wrapper: Option<&'a str>,
+    /// The folder that is the command's home (`HOME`), kept between a project's builds (decision 0079): a runner
+    /// that holds a build apart shows it this too, at the path it has on the server. None: a home of its own, gone
+    /// when the command ends.
+    pub home: Option<&'a Path>,
 }
 
 /// How a command ended. `output_tail` is the end of its combined output, for a failure a person can read.

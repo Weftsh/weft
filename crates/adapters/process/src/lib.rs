@@ -66,6 +66,8 @@ impl CommandRunner for ShellRunner {
             // A clean environment: the agent's own (its token among it) is not the build's business.
             .env_clear()
             .envs(passed_through())
+            // The project's build cache, before the project's own variables, which may name a home of their own.
+            .envs(spec.home.map(|home| ("HOME", home.as_os_str())))
             .envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -196,8 +198,25 @@ mod tests {
             timeout,
             output: None,
             wrapper: None,
+            home: None,
         };
         ShellRunner.run(&spec).unwrap()
+    }
+
+    #[test]
+    fn gives_a_build_the_home_it_is_handed() {
+        let (dir, home) = (TempDir::new("shell"), TempDir::new("home"));
+        let spec = CommandSpec {
+            command: "echo \"$HOME\"",
+            dir: dir.path(),
+            checkout: dir.path(),
+            env: &[],
+            timeout: Duration::from_secs(5),
+            output: None,
+            wrapper: None,
+            home: Some(home.path()),
+        };
+        assert_eq!(ShellRunner.run(&spec).unwrap().output_tail, home.path().display().to_string());
     }
 
     #[test]
@@ -269,6 +288,7 @@ mod tests {
             timeout: Duration::from_secs(10),
             output: Some(&log),
             wrapper: None,
+            home: None,
         };
         std::thread::scope(|scope| {
             let running = scope.spawn(|| ShellRunner.run(&spec).unwrap());
@@ -300,6 +320,7 @@ mod tests {
             timeout: Duration::from_secs(5),
             output: Some(&log),
             wrapper: Some("echo from the wrapper"),
+            home: None,
         };
         let outcome = ShellRunner.run(&spec).unwrap();
         assert_eq!(outcome.output_tail, "from the wrapper");

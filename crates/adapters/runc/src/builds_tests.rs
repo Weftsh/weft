@@ -76,8 +76,16 @@ impl Fixture {
 
     fn run_in(&self, checkout: &Path, command: &str, timeout: Duration) -> CommandOutcome {
         let env = [("GREETING".to_owned(), "hello".to_owned())];
-        let spec =
-            CommandSpec { command, dir: checkout, checkout, env: &env, timeout, output: None, wrapper: None };
+        let spec = CommandSpec {
+            command,
+            dir: checkout,
+            checkout,
+            env: &env,
+            timeout,
+            output: None,
+            wrapper: None,
+            home: None,
+        };
         self.runner.run(&spec).unwrap()
     }
 
@@ -190,6 +198,43 @@ fn gives_the_build_its_checkout_but_never_what_a_link_in_it_points_to() {
 }
 
 #[test]
+fn keeps_what_a_build_writes_in_its_home_for_the_next_and_shows_it_no_other_cache() {
+    let fixture = fixture();
+    let cache = fixture.dir.path().join("cache/prj_1");
+    let home = cache.join("production/home");
+    std::fs::create_dir_all(&home).unwrap();
+    let previews = cache.join("previews/home");
+    std::fs::create_dir_all(&previews).unwrap();
+    std::fs::write(previews.join("planted"), "from a branch\n").unwrap();
+    let run = |revision: &str, command: &str| {
+        let checkout = fixture.checkout(revision);
+        let spec = CommandSpec {
+            command,
+            dir: &checkout,
+            checkout: &checkout,
+            env: &[],
+            timeout: Duration::from_secs(30),
+            output: None,
+            wrapper: None,
+            home: Some(&home),
+        };
+        fixture.runner.run(&spec).unwrap()
+    };
+    let first =
+        run("rev_1", "mkdir -p \"$HOME/.npm\" && echo fetched > \"$HOME/.npm/package\" && echo \"$HOME\"");
+    assert_eq!((first.succeeded, first.output_tail.as_str()), (true, home.to_str().unwrap()));
+    // As nobody, as the checkout is: the next build, also nobody's, may change it.
+    assert_eq!(std::fs::metadata(home.join(".npm/package")).unwrap().uid(), 65_534);
+    let planted = previews.join("planted");
+    let second = run(
+        "rev_2",
+        &format!("cat \"$HOME/.npm/package\"; cat {} 2>/dev/null || echo unseen", planted.display()),
+    );
+    assert_eq!(second.output_tail, "fetched\nunseen", "{}", second.output_tail);
+    assert_eq!(fixture.left(), Vec::<String>::new());
+}
+
+#[test]
 fn refuses_a_folder_outside_its_checkout() {
     let fixture = fixture();
     let checkout = fixture.checkout("rev_1");
@@ -202,6 +247,7 @@ fn refuses_a_folder_outside_its_checkout() {
         timeout: Duration::from_secs(5),
         output: None,
         wrapper: None,
+        home: None,
     };
     assert!(fixture.runner.run(&spec).unwrap_err().reason.contains("not in its checkout"));
 }
@@ -225,6 +271,7 @@ fn removes_a_build_an_agent_that_stopped_mid_build_left_running() {
         timeout: Duration::from_secs(60),
         output: None,
         wrapper: None,
+        home: None,
     };
     let (bundle, _) = fixture.runner.prepare("build-left", &spec, NOBODY).unwrap();
     let state = fixture.runner.state();

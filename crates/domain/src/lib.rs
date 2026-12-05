@@ -18,6 +18,7 @@ pub mod base64url;
 pub mod blob;
 pub mod bucket;
 pub mod bucket_policy;
+pub mod build_cache;
 pub mod build_output;
 pub mod cloud;
 pub mod connect;

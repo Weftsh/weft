@@ -8,6 +8,7 @@ pub mod app_keys;
 pub mod autoscaling;
 pub mod background_jobs;
 pub mod blobs;
+mod build_cache;
 pub mod builds;
 pub mod bypass;
 pub mod clouds;

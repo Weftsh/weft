@@ -1,7 +1,9 @@
 //! What an agent does with a build job, on the customer's server: fetch the code, read its deploy
 //! configuration (whatever host it was written for), run its install and build commands, then its release
 //! command (a Procfile's `release:`, such as migrations): a revision takes traffic only if that succeeds. A
-//! deploy a push started is skipped first if the project's own rules say so (decision 0068).
+//! deploy a push started is skipped first if the project's own rules say so (decision 0068). Every command has
+//! the project's build cache's home, and the framework's cache is put back first and kept once all succeed
+//! (decision 0079).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -9,7 +11,7 @@ use std::time::Duration;
 
 use weft_domain::{ConfigKind, DeploySpec, RepoRef, RepoToken, RootDirectory};
 use weft_ports::{
-    CommandRunner, CommandSpec, ConfigSource, FrameworkDetector, ImageBuilder, RepoFiles, Source,
+    BuildCache, CommandRunner, CommandSpec, ConfigSource, FrameworkDetector, ImageBuilder, RepoFiles, Source,
 };
 
 use crate::deploy_config::resolve_deploy;
@@ -75,6 +77,10 @@ pub struct BuildTools<'a> {
     pub detector: &'a dyn FrameworkDetector,
     /// What builds an image from a Dockerfile; none where the server has nothing that can (decision 0077).
     pub images: Option<&'a dyn ImageBuilder>,
+    /// What the project's builds of this kind keep for the next one; none: each starts from nothing.
+    pub cache: Option<&'a dyn BuildCache>,
+    /// Adds a line of the build's own to its log, beside its commands' output.
+    pub say: &'a dyn Fn(&str),
 }
 
 impl std::fmt::Debug for BuildTools<'_> {
@@ -132,32 +138,11 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: &st
             .flatten()
             .cloned()
             .collect();
-    for command in &commands {
-        let run = CommandSpec {
-            command,
-            dir: &dir,
-            checkout: request.workdir,
-            env: &env,
-            timeout: request.timeout,
-            output: request.log,
-            wrapper: None,
-        };
-        let outcome = match tools.runner.run(&run) {
-            Ok(outcome) => outcome,
-            Err(error) => return failed(error.to_string(), Some(spec)),
-        };
-        if !outcome.succeeded {
-            let how = if outcome.timed_out {
-                format!("ran past its {}s time limit", request.timeout.as_secs())
-            } else {
-                format!(
-                    "exited with {}",
-                    outcome.exit_code.map_or_else(|| "a signal".to_owned(), |c| c.to_string())
-                )
-            };
-            return failed(format!("`{command}` {how}{}", tail(&outcome.output_tail)), Some(spec));
-        }
+    let caches = crate::build_cache::restore(request, tools, &spec);
+    if let Err(reason) = run_commands(request, tools, &commands, &dir, &env) {
+        return failed(reason, Some(spec));
     }
+    crate::build_cache::keep(request, tools, &caches);
     // Read again: what the build wrote is there now.
     match built_output(tools, &*(tools.open)(&dir), &spec) {
         Ok(Some(output)) => BuildOutcome::built(output),
@@ -171,6 +156,42 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: &st
         }
         Err(error) => failed(error.to_string(), Some(spec)),
     }
+}
+
+/// Runs each command in `dir`, in turn, with the build cache's home: why the first that failed failed.
+fn run_commands(
+    request: &BuildRequest<'_>,
+    tools: &BuildTools<'_>,
+    commands: &[String],
+    dir: &Path,
+    env: &[(String, String)],
+) -> Result<(), String> {
+    let home = tools.cache.map(|cache| cache.home());
+    for command in commands {
+        let run = CommandSpec {
+            command,
+            dir,
+            checkout: request.workdir,
+            env,
+            timeout: request.timeout,
+            output: request.log,
+            wrapper: None,
+            home: home.as_deref(),
+        };
+        let outcome = tools.runner.run(&run).map_err(|error| error.to_string())?;
+        if !outcome.succeeded {
+            let how = if outcome.timed_out {
+                format!("ran past its {}s time limit", request.timeout.as_secs())
+            } else {
+                format!(
+                    "exited with {}",
+                    outcome.exit_code.map_or_else(|| "a signal".to_owned(), |c| c.to_string())
+                )
+            };
+            return Err(format!("`{command}` {how}{}", tail(&outcome.output_tail)));
+        }
+    }
+    Ok(())
 }
 
 /// What a `.vercel/output` the build left says to serve (decision 0023), in place of what the config said:

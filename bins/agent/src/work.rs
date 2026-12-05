@@ -2,6 +2,7 @@
 //! from its commit; then its deploy spec saved beside it, its variables kept, and its processes started, unless
 //! it is an app moving here, which runs once it has arrived (decision 0071).
 
+use std::io::Write;
 use std::path::Path;
 
 use weft_adapter_config_dockerfile::Dockerfile;
@@ -21,6 +22,14 @@ const CONFIGS: [&dyn ConfigSource; 5] = [&BuildOutputApi, &PlatformJson, &Vercel
 
 /// What runs a build's Node functions (decision 0023), written beside a build that has some.
 const FUNCTION_HOST_SCRIPT: &str = include_str!("function-host.mjs");
+
+/// Adds a line of the agent's own to the build's log, where it is read with the build's output.
+pub(crate) fn say(log: &Path, text: &str) {
+    let file = std::fs::OpenOptions::new().append(true).create(true).open(log);
+    if let Err(error) = file.and_then(|mut file| writeln!(file, "{text}")) {
+        eprintln!("could not add a line to the build's log: {error}");
+    }
+}
 
 /// What a build job leaves for the report, and for keeping the build afterwards.
 #[derive(Debug, Default)]
@@ -103,6 +112,8 @@ impl Agent {
             configs: &CONFIGS,
             detector: &PackageJson,
             images: self.images.as_deref(),
+            cache: None,
+            say: &|text| say(log, text),
         };
         let image = format!("localhost/weft-{}", project.to_ascii_lowercase());
         let request = BuildRequest {

@@ -63,7 +63,16 @@ fn build_full(
     };
     run_build(
         &request,
-        &BuildTools { source, runner, open: &open, configs: &CONFIGS, detector: &PackageJson, images: None },
+        &BuildTools {
+            source,
+            runner,
+            open: &open,
+            configs: &CONFIGS,
+            detector: &PackageJson,
+            images: None,
+            cache: None,
+            say: &|_| {},
+        },
     )
 }
 
@@ -275,6 +284,8 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
         configs: &configs,
         detector: &PackageJson,
         images: None,
+        cache: None,
+        say: &|_| {},
     };
     let outcome = run_build(&request, &tools);
     assert_eq!(outcome.result, Ok(()));
@@ -295,3 +306,6 @@ mod skip;
 
 #[path = "server_build_image_tests.rs"]
 mod image;
+
+#[path = "server_build_cache_tests.rs"]
+mod cache;

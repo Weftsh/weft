@@ -39,6 +39,7 @@ pub(crate) fn skipped_by(
         timeout: request.timeout,
         output: request.log,
         wrapper: None,
+        home: None,
     };
     // Anything but exit 0 builds it, as on Vercel: another code, a signal, its time limit, or a command that
     // could not start, which the build's own commands then meet.

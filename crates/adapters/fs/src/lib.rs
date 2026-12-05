@@ -1,4 +1,4 @@
-//! `ObjectStore` on local disk.
+//! `ObjectStore` on local disk, and a project's build cache (`FsBuildCache`, decision 0079).
 //!
 //! Each object is a file named after its last key segment plus `~`, a character keys cannot contain, so the
 //! key `blobs/a` (file `blobs/a~`) and the key `blobs/a/b` (directory `blobs/a/`) never collide. Writes go
@@ -6,8 +6,10 @@
 //! new one and a crash never leaves half an object behind. Calls block the calling thread; the agent runs
 //! them on its blocking pool.
 
+mod build_cache;
 mod repo;
 
+pub use build_cache::FsBuildCache;
 pub use repo::FsRepo;
 
 use std::io::{ErrorKind, Write};

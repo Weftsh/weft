@@ -1,7 +1,8 @@
 //! A build's commands, each in a container of its own (decision 0062), made as an app's is (`config`): the
 //! system's programs, a few files of `/etc` and the language runtimes read-only, its own checkout read-write at
-//! the path it has on the server, and a `/tmp` of its own on the server's disk, which is its home too and holds
-//! what a package manager caches. Not `/etc/weft` (the agent's token), not the agent's data, not another build or
+//! the path it has on the server, and a `/tmp` of its own on the server's disk; its home is the project's build cache
+//! (decision 0079), read-write at the path it has on the server, where package managers keep what they fetch, or that
+//! `/tmp` when it is given none. Not `/etc/weft` (the agent's token), not the agent's data, not another build or
 //! app, not the server's other processes; no capabilities and no new privileges. The server's network, which an
 //! install needs. With a cgroup (the agent is root), each command is held to `AppLimits::BUILD`, and runs as
 //! nobody, who is given the checkout first; an agent that is not root runs it in a user namespace of its own user.
@@ -122,6 +123,7 @@ impl BuildContainers {
             timeout: Duration::from_secs(30),
             output: None,
             wrapper: None,
+            home: None,
         };
         let ran = self.run(&spec);
         drop(std::fs::remove_dir_all(&checkout));
@@ -183,6 +185,9 @@ impl CommandRunner for BuildContainers {
         if self.host.root {
             own(spec.checkout, user)
                 .map_err(|e| error(format!("cannot give the build its checkout: {e}")))?;
+            if let Some(home) = spec.home {
+                own(home, user).map_err(|e| error(format!("cannot give the build its home: {e}")))?;
+            }
         }
         let made = self.prepare(&id, spec, user);
         let (bundle, scratch) = made.map_err(|e| error(format!("cannot prepare its container: {e}")))?;
@@ -197,6 +202,7 @@ impl CommandRunner for BuildContainers {
             env: &[],
             timeout: spec.timeout.saturating_add(BACKSTOP),
             wrapper: Some(&line),
+            home: None,
             ..*spec
         };
         let (state, named) = (self.state(), id.as_str());
@@ -224,14 +230,24 @@ impl CommandRunner for BuildContainers {
 }
 
 /// The container's `config.json`: the command under `WRAPPER`, in its folder, with its variables, seeing the checkout
-/// read-write and `scratch` as its `/tmp`.
+/// and its home read-write and `scratch` as its `/tmp`.
 fn build_config(common: &Common<'_>, spec: &CommandSpec<'_>, rootfs: &Path, scratch: &Path) -> Value {
     let limit = common.cgroup.map(|_| common.limits.memory_mb.to_string()).unwrap_or_default();
     let args = json!(["sh", "-c", WRAPPER, "weft-build", spec.command, limit]);
-    let process = config::process(common, args, config::env(common, spec.env), spec.dir);
+    let mut env = config::env(common, spec.env);
+    if let Some(home) = spec.home {
+        // In place of the `/tmp` every container is given, before the project's own variables, which may name one.
+        if let Some(own) = env.iter_mut().find(|entry| entry.as_str() == "HOME=/tmp") {
+            *own = format!("HOME={}", home.display());
+        }
+    }
+    let process = config::process(common, args, env, spec.dir);
     let mut mounts = config::mounts(common, Some(scratch));
-    // Last, so it sits over a `/tmp` it may be in.
+    // Last, so they sit over a `/tmp` they may be in.
     mounts.push(config::writable(spec.checkout));
+    if let Some(home) = spec.home {
+        mounts.push(config::writable(home));
+    }
     config::document(common, process, rootfs, mounts, None)
 }
 

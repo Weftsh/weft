@@ -50,6 +50,8 @@ fn build_image(
         configs: &IMAGE_CONFIGS,
         detector: &PackageJson,
         images,
+        cache: None,
+        say: &|_| {},
     };
     let outcome = run_build(&request, &tools);
     (outcome, runner, dir)
