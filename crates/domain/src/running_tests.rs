@@ -1,0 +1,84 @@
+use super::*;
+use crate::build_output::BuildOutput;
+use crate::deploy_spec::{ConfigKind, Service};
+
+fn service(name: &str, command: &str, kind: ServiceKind) -> Service {
+    Service { name: name.to_owned(), command: command.to_owned(), kind }
+}
+
+#[test]
+fn says_the_router_serves_the_files_of_a_site_with_no_process() {
+    let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+    spec.build.output_directory = Some("out".to_owned());
+    let running = Running::of(&spec);
+    assert_eq!(running.site, Site::Files { directory: Some("out".to_owned()) });
+    assert!(running.functions.is_empty() && running.workers.is_empty() && running.crons.is_empty());
+}
+
+#[test]
+fn says_which_process_answers_and_which_run_beside_it() {
+    let mut spec = DeploySpec::empty(ConfigKind::Procfile);
+    spec.build.framework = Some("nextjs".to_owned());
+    spec.services = vec![
+        service("worker", "node worker.js", ServiceKind::Worker),
+        service("web", "npm start", ServiceKind::Web),
+        service("emails", "node mail.js", ServiceKind::Worker),
+    ];
+    spec.crons = vec![Cron { path: "/api/nightly".to_owned(), schedule: "0 3 * * *".to_owned() }];
+    let running = Running::of(&spec);
+    let server = Site::Server { command: "npm start".to_owned(), framework: Some("nextjs".to_owned()) };
+    assert_eq!(running.site, server);
+    let workers: Vec<&str> = running.workers.iter().map(|w| w.name.as_str()).collect();
+    assert_eq!(workers, ["worker", "emails"], "in the order the file names them, the web process apart");
+    assert_eq!(running.crons, spec.crons);
+}
+
+#[test]
+fn says_a_build_output_serves_with_its_functions() {
+    let mut spec = DeploySpec::empty(ConfigKind::BuildOutput);
+    spec.output = Some(BuildOutput {
+        functions: vec!["fn".to_owned(), "api/hello".to_owned()],
+        ..BuildOutput::default()
+    });
+    let running = Running::of(&spec);
+    assert_eq!(
+        (running.site, running.functions),
+        (Site::Output, vec!["fn".to_owned(), "api/hello".to_owned()])
+    );
+}
+
+#[test]
+fn says_a_dockerfile_s_image_runs_whatever_else_the_spec_holds() {
+    let mut spec = DeploySpec::empty(ConfigKind::Dockerfile);
+    spec.build.dockerfile = Some("Dockerfile".to_owned());
+    spec.services = vec![service("web", "node server.js", ServiceKind::Web)];
+    assert_eq!(Running::of(&spec).site, Site::Image { dockerfile: "Dockerfile".to_owned() });
+}
+
+#[test]
+fn holds_what_an_agent_says_to_what_a_deployment_keeps() {
+    let long = "x".repeat(1_000);
+    let running = Running {
+        site: Site::Server { command: long.clone(), framework: None },
+        functions: vec![long.clone(); RUNNING_LIST_LIMIT + 5],
+        workers: vec![Worker { name: long.clone(), command: long.clone() }],
+        crons: vec![Cron { path: long.clone(), schedule: long }],
+    }
+    .bounded();
+    let Site::Server { command, .. } = &running.site else { panic!("still a server") };
+    assert_eq!(command.chars().count(), 300);
+    assert_eq!(running.functions.len(), RUNNING_LIST_LIMIT);
+    assert!(running.functions.iter().all(|f| f.chars().count() == 300));
+    assert_eq!(running.workers[0].command.chars().count(), 300);
+    assert_eq!(running.crons[0].schedule.chars().count(), 300);
+}
+
+#[test]
+fn says_on_the_wire_what_kind_of_site_it_is() {
+    let running =
+        Running { site: Site::Output, functions: Vec::new(), workers: Vec::new(), crons: Vec::new() };
+    assert_eq!(serde_json::to_value(&running).unwrap(), serde_json::json!({ "site": { "kind": "output" } }));
+    let files = serde_json::json!({ "site": { "kind": "files", "directory": "out" }, "crons": [] });
+    let read: Running = serde_json::from_value(files).unwrap();
+    assert_eq!(read.site, Site::Files { directory: Some("out".to_owned()) });
+}

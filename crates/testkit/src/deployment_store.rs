@@ -1,6 +1,8 @@
 //! The `DeploymentStore` contract: `weft_testkit::deployment_store_contract!((store, guard))`.
 
-use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Timestamp};
+use weft_domain::{
+    Cron, ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, Site, Timestamp, Worker,
+};
 use weft_ports::{DeploymentStore, DeploymentStoreError};
 
 fn project(id: &str) -> ProjectId {
@@ -21,6 +23,7 @@ pub fn revision(id: &str, project_id: &str, status: RevisionStatus, at: u64) -> 
         status,
         failure: None,
         warnings: Vec::new(),
+        running: None,
         created_at: Timestamp::from_millis(at),
     }
 }
@@ -95,6 +98,31 @@ pub async fn records_how_a_build_finished(store: &impl DeploymentStore) {
     assert_eq!(missing, Err(DeploymentStoreError::UnknownRevision(rev("rev_9"))));
 }
 
+/// What a revision's build found it runs is kept whole, replaced when it is recorded again, and read back with it,
+/// in a list of many projects too.
+pub async fn keeps_what_a_revision_runs(store: &impl DeploymentStore) {
+    store.add_revision(revision("rev_1", "prj_a", RevisionStatus::Ready, 1)).await.unwrap();
+    let found = store.revision(&project("prj_a"), &rev("rev_1")).await.unwrap().unwrap();
+    assert_eq!(found.running, None, "nothing until its build says");
+    let server =
+        Site::Server { command: "python3 server.py".to_owned(), framework: Some("nextjs".to_owned()) };
+    let running = Running {
+        site: server,
+        functions: vec!["api/hello".to_owned()],
+        workers: vec![Worker { name: "emails".to_owned(), command: "python3 emails.py".to_owned() }],
+        crons: vec![Cron { path: "/api/nightly".to_owned(), schedule: "0 3 * * *".to_owned() }],
+    };
+    store.set_running(&project("prj_a"), &rev("rev_1"), running.clone()).await.unwrap();
+    let found = store.revision(&project("prj_a"), &rev("rev_1")).await.unwrap().unwrap();
+    assert_eq!(found.running.as_ref(), Some(&running));
+    let files = Running { site: Site::Files { directory: Some("out".to_owned()) }, ..running.clone() };
+    store.set_running(&project("prj_a"), &rev("rev_1"), files.clone()).await.unwrap();
+    let standing = store.standing(&[project("prj_a")]).await.unwrap();
+    assert_eq!(standing[0].newest.as_ref().and_then(|r| r.running.as_ref()), Some(&files));
+    let missing = store.set_running(&project("prj_a"), &rev("rev_9"), running).await;
+    assert_eq!(missing, Err(DeploymentStoreError::UnknownRevision(rev("rev_9"))));
+}
+
 pub async fn starts_every_project_with_an_empty_alias(store: &impl DeploymentStore) {
     let alias = store.alias(&project("prj_new")).await.unwrap();
     assert_eq!((alias.current(), alias.version()), (None, 0));
@@ -163,6 +191,7 @@ macro_rules! deployment_store_contract {
             use super::*;
             $crate::__contract_cases!(deployment_store; async $make, $run; lists_a_projects_revisions_newest_first,
                 records_how_a_build_finished,
+                keeps_what_a_revision_runs,
                 starts_every_project_with_an_empty_alias,
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
                 keeps_a_rollback_holding_until_something_is_promoted,
@@ -176,6 +205,7 @@ macro_rules! deployment_store_contract {
             use super::*;
             $crate::__contract_cases!(deployment_store; sync $make; lists_a_projects_revisions_newest_first,
                 records_how_a_build_finished,
+                keeps_what_a_revision_runs,
                 starts_every_project_with_an_empty_alias,
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
                 keeps_a_rollback_holding_until_something_is_promoted,

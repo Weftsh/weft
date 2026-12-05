@@ -4,7 +4,7 @@
 //! `specs/tla/AliasSwap.tla` models.
 
 use weft_domain::{
-    AliasError, BuildEnd, Project, ProjectId, RefError, Revision, RevisionId, RevisionStatus,
+    AliasError, BuildEnd, Project, ProjectId, RefError, Revision, RevisionId, RevisionStatus, Running,
     StatusChangeRefused, check_branch, check_commit,
 };
 use weft_ports::{Clock, DeploymentStore, DeploymentStoreError, Ids, Standing};
@@ -80,10 +80,25 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             status: RevisionStatus::Building,
             failure: None,
             warnings: Vec::new(),
+            running: None,
             created_at: self.clock.now(),
         };
         self.store.add_revision(revision.clone()).await?;
         Ok(revision)
+    }
+
+    /// Records what a revision's build found it runs (decision 0080), held to what a deployment keeps. Only a ready
+    /// build's: one that failed or was skipped runs nothing, and says nothing of what it would have run.
+    pub async fn describe(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+        running: Running,
+    ) -> Result<(), DeployError> {
+        if self.find(project, revision).await?.status != RevisionStatus::Ready {
+            return Ok(());
+        }
+        Ok(self.store.set_running(project, revision, running.bounded()).await?)
     }
 
     /// Records how a build ended. A ready build of the production branch goes live at once; a skipped one never

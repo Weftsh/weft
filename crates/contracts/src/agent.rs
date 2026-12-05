@@ -107,6 +107,9 @@ pub struct Report {
     /// that was never made live.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skipped: Option<String>,
+    /// What the build found it runs, when it succeeded (decision 0080).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running: Option<weft_domain::Running>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

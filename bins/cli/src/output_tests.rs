@@ -85,6 +85,7 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
         error: None,
         skipped: None,
         warnings: Vec::new(),
+        running: None,
         production,
         rolled_back: false,
         url: format!("https://{id}.test"),

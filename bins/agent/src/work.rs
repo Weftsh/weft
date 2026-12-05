@@ -43,6 +43,8 @@ pub(crate) struct Worked {
     pub(crate) skipped: Option<String>,
     /// What the build keeps for the next one, sent to the team's bucket once it is reported (decision 0079).
     pub(crate) cache: Option<crate::build_cache::ProjectCache>,
+    /// What the build runs, as its spec says, which the report carries (decision 0080).
+    pub(crate) running: Option<weft_domain::Running>,
 }
 
 impl Agent {
@@ -83,6 +85,7 @@ impl Agent {
             std::fs::write(builds.join(format!("{revision}.deploy.json")), json).map_err(|e| e.to_string())
         });
         saved.map_err(|e| format!("built, but could not save its deploy spec: {e}"))?;
+        worked.running = Some(weft_domain::Running::of(&spec));
         self.apps.save_env(project, revision, env)?;
         let table = self.last_routes();
         // An app moving here is built, not run, until it has arrived (decision 0071).

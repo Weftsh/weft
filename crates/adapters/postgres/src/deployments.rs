@@ -1,27 +1,43 @@
 use std::collections::HashMap;
 
-use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus};
+use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running};
 use weft_ports::{DeploymentStore, DeploymentStoreError, Standing};
 
 use crate::{PgStores, corrupt, millis, timestamp};
 
-type Row = (String, String, String, Option<String>, String, Option<String>, Vec<String>, i64, Option<String>);
+type Row = (
+    String,
+    String,
+    String,
+    Option<String>,
+    String,
+    Option<String>,
+    Vec<String>,
+    i64,
+    Option<String>,
+    Option<String>,
+);
 /// The columns a revision is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
     () => {
-        "id, project, branch, commit_sha, status, failure, warnings, created_at, environment"
+        "id, project, branch, commit_sha, status, failure, warnings, created_at, environment, running"
     };
 }
 
 /// The same columns, of `revisions` joined as `r`.
 macro_rules! joined_columns {
     () => {
-        "r.id, r.project, r.branch, r.commit_sha, r.status, r.failure, r.warnings, r.created_at, r.environment"
+        "r.id, r.project, r.branch, r.commit_sha, r.status, r.failure, r.warnings, r.created_at, r.environment, r.running"
     };
 }
 
 fn unavailable(error: impl std::fmt::Display) -> DeploymentStoreError {
     DeploymentStoreError::Unavailable(error.to_string())
+}
+
+/// What a revision runs, as its column keeps it: JSON, in the domain's own shape.
+fn json(running: &Running) -> Result<String, DeploymentStoreError> {
+    serde_json::to_string(running).map_err(unavailable)
 }
 
 fn status_text(status: RevisionStatus) -> &'static str {
@@ -34,7 +50,7 @@ fn status_text(status: RevisionStatus) -> &'static str {
 }
 
 fn revision(
-    (id, project, branch, commit, status, failure, warnings, created_at, environment): Row,
+    (id, project, branch, commit, status, failure, warnings, created_at, environment, running): Row,
 ) -> Result<Revision, DeploymentStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("revisions", e));
     Ok(Revision {
@@ -52,6 +68,7 @@ fn revision(
         },
         failure,
         warnings,
+        running: running.map(|json| serde_json::from_str(&json)).transpose().map_err(|e| bad(&e))?,
         created_at: timestamp(created_at),
     })
 }
@@ -64,7 +81,7 @@ impl DeploymentStore for PgStores {
         sqlx::query(concat!(
             "INSERT INTO revisions (",
             columns!(),
-            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
+            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
         ))
         .bind(r.id.as_str())
         .bind(r.project.as_str())
@@ -75,6 +92,7 @@ impl DeploymentStore for PgStores {
         .bind(&r.warnings)
         .bind(millis(r.created_at))
         .bind(r.environment.as_str())
+        .bind(r.running.as_ref().map(json).transpose()?)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -103,6 +121,25 @@ impl DeploymentStore for PgStores {
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
+        if done.rows_affected() == 0 {
+            return Err(DeploymentStoreError::UnknownRevision(revision.clone()));
+        }
+        Ok(())
+    }
+
+    async fn set_running(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+        running: Running,
+    ) -> Result<(), DeploymentStoreError> {
+        let done = sqlx::query("UPDATE revisions SET running = $3 WHERE project = $1 AND id = $2")
+            .bind(project.as_str())
+            .bind(revision.as_str())
+            .bind(json(&running)?)
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
         if done.rows_affected() == 0 {
             return Err(DeploymentStoreError::UnknownRevision(revision.clone()));
         }

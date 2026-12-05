@@ -22,6 +22,7 @@ fn revision(status: RevisionStatus, failure: Option<&str>) -> Revision {
         status,
         failure: failure.map(str::to_owned),
         warnings: Vec::new(),
+        running: None,
         created_at: Timestamp::from_millis(0),
     }
 }

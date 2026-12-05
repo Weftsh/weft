@@ -46,6 +46,7 @@ mod rebuild;
 mod removal;
 mod replicas;
 mod routing;
+mod running;
 mod servers;
 mod sign_in;
 mod sign_up;

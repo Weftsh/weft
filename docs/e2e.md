@@ -2044,6 +2044,26 @@ it removed again, a preview of `feature` said "started from what production's la
 previews have kept nothing yet", and the bucket then held `previews.tar.gz` too. No packed file was left in the cache
 folder. Last run 5 December 2026.
 
+### 67. What's running
+
+The stack of flow 66, built again from this tree, with its data in `/tmp/wn` started empty, and acme/jobsy: a Python
+web process, a worker `emails` that waits, and a cron, all in its `platform.json`; a branch `broken` whose
+`platform.json` gives `processes.web` a number.
+
+```sh
+weft projects create jobsy --repo acme/jobsy; weft deploy jobsy
+weft deployments list jobsy; weft --json deployments list jobsy
+weft deploy jobsy --branch broken; weft deployments list jobsy
+weft mcp     # initialize, then tools/call list_deployments {"name":"jobsy"}
+```
+
+The ready build listed three lines under it: "runs: a web process, `python3 server.py`", "runs: the worker emails,
+`python3 emails.py`" and "runs: a cron calling /api/nightly at 0 3 * * *"; `--json` gave the same as `running`
+(`site` of kind `server` with its command, one worker, one cron). The router answered at `jobsy.weft.localhost` and
+`ps` showed `python3 server.py` and `python3 emails.py`, one each. The broken branch's build failed with
+"platform.json: `processes.web` must be a string" and listed no `runs:` line, and its JSON had no `running`. The MCP
+tool `list_deployments` gave the ready deployment's `running` and none for the failed one. Last run 5 December 2026.
+
 ### 63. An app's port is closed to everyone but its server
 
 This tree's agent and router built as a static release with `WEFT_VERSION=0.3.0`, packed as the Release workflow packs

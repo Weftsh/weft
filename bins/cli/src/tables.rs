@@ -134,6 +134,9 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         for warning in &d.warnings {
             row.push_str(&format!("\n    warning: {warning}"));
         }
+        for line in d.running.iter().flat_map(crate::running::lines) {
+            row.push_str(&format!("\n    {line}"));
+        }
         row
     }));
     if list.iter().any(|d| d.production) {

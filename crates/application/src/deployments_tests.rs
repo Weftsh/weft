@@ -1,5 +1,5 @@
 use weft_adapter_fakes::{ManualClock, MemoryDeployments, SequentialIds};
-use weft_domain::{EnvTarget, ProductionAlias, RepoRef, TeamId, Timestamp};
+use weft_domain::{EnvTarget, ProductionAlias, RepoRef, Running, TeamId, Timestamp};
 use weft_testkit::block_on;
 
 use super::*;
@@ -188,6 +188,14 @@ impl DeploymentStore for AlwaysRacing {
     ) -> Result<(), DeploymentStoreError> {
         self.0.set_status(p, r, s, f, w, c).await
     }
+    async fn set_running(
+        &self,
+        p: &ProjectId,
+        r: &RevisionId,
+        running: Running,
+    ) -> Result<(), DeploymentStoreError> {
+        self.0.set_running(p, r, running).await
+    }
     async fn revision(
         &self,
         p: &ProjectId,
@@ -266,4 +274,27 @@ fn holds_a_rollback_while_builds_finish_until_a_person_promotes_one() {
         (Some(next), false),
         "promoting by hand lets builds go live"
     );
+}
+
+fn a_web_process() -> Running {
+    let site = weft_domain::Site::Server { command: "npm start".to_owned(), framework: None };
+    Running { site, functions: Vec::new(), workers: Vec::new(), crons: Vec::new() }
+}
+
+#[test]
+fn keeps_what_a_ready_build_runs_held_to_what_a_deployment_keeps() {
+    let world = World::new();
+    let ready = world.built("main", true);
+    let many = Running { functions: vec!["fn".to_owned(); 500], ..a_web_process() };
+    block_on(world.deployments().describe(&project().id, &ready, many)).unwrap();
+    let kept = block_on(world.store.revision(&project().id, &ready)).unwrap().unwrap().running.unwrap();
+    assert_eq!((kept.site, kept.functions.len()), (a_web_process().site, weft_domain::RUNNING_LIST_LIMIT));
+}
+
+#[test]
+fn keeps_nothing_of_what_a_failed_build_would_have_run() {
+    let world = World::new();
+    let failed = world.built("main", false);
+    block_on(world.deployments().describe(&project().id, &failed, a_web_process())).unwrap();
+    assert_eq!(block_on(world.store.revision(&project().id, &failed)).unwrap().unwrap().running, None);
 }

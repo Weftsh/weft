@@ -27,6 +27,7 @@ mod metrics;
 mod output;
 mod project_commands;
 mod reference;
+mod running;
 mod secret;
 mod servers;
 mod storage;

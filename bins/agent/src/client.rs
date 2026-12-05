@@ -104,6 +104,7 @@ impl Client {
         warnings: Vec<String>,
         commit: Option<String>,
         skipped: Option<String>,
+        running: Option<weft_domain::Running>,
     ) -> Result<(), ApiError> {
         // A skipped build is not a succeeded one to a control plane that does not know skipping (decision 0068).
         let report = Report {
@@ -113,6 +114,7 @@ impl Client {
             warnings,
             commit,
             skipped,
+            running,
         };
         let _: serde_json::Value = self.post(&format!("/v1/agent/jobs/{job}/report"), &report)?;
         Ok(())

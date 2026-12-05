@@ -57,6 +57,7 @@ impl World {
             status: RevisionStatus::Ready,
             failure: None,
             warnings: Vec::new(),
+            running: None,
             created_at: Timestamp::from_millis(0),
         }))
         .unwrap();

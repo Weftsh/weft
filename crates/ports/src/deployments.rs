@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus};
+use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DeploymentStoreError {
@@ -46,6 +46,14 @@ pub trait DeploymentStore: Send + Sync {
         failure: Option<String>,
         warnings: Vec<String>,
         commit: Option<String>,
+    ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
+
+    /// Records what a revision's build found it runs (decision 0080), in place of what was recorded before.
+    fn set_running(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+        running: Running,
     ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
 
     fn revision(

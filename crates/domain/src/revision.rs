@@ -22,6 +22,8 @@ pub struct Revision {
     pub failure: Option<String>,
     /// What its configuration asked for that Weft did not do, one line each (`vercel.json: regions: ...`).
     pub warnings: Vec<String>,
+    /// What its build found it runs, once a server has built it (decision 0080).
+    pub running: Option<crate::running::Running>,
     pub created_at: Timestamp,
 }
 

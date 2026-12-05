@@ -202,6 +202,10 @@ pub(super) async fn report<S: Stores>(
         BuildEnd::Ready | BuildEnd::Skipped(_) => None,
     };
     let revision = state.builds().report(&job, &server, end, warnings, report.commit).await?;
+    // What a ready build runs, for a person to see (decision 0080): the report was its lease holder's, or refused.
+    if let Some(running) = report.running {
+        state.deployments().describe(&revision.project, &revision.id, running).await?;
+    }
     if let Some(why) = failed {
         move_failed(&state, &agent.team, &server, &job, &why).await?;
     }
