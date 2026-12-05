@@ -1,0 +1,43 @@
+use std::path::Path;
+use std::time::Duration;
+
+use weft_domain::ImageConfig;
+
+/// An image to build from a Dockerfile (decision 0077), and where its filesystem goes.
+#[derive(Debug, Clone, Copy)]
+pub struct ImageBuild<'a> {
+    /// The build's context: the project's directory in the checkout.
+    pub context: &'a Path,
+    /// The Dockerfile, relative to `context`.
+    pub dockerfile: &'a str,
+    /// The image's name in the builder's own store, the same for every build of a project, so the next build
+    /// reuses the layers this one made.
+    pub tag: &'a str,
+    /// Build arguments: the project's build variables. As with Docker, only the `ARG`s the Dockerfile declares
+    /// see them.
+    pub args: &'a [(String, String)],
+    /// An empty folder for the image's filesystem, which the builder fills: each file owned by the user the
+    /// image gives it where the builder runs as root, and every file by the builder's own user where it does not.
+    pub rootfs: &'a Path,
+    pub timeout: Duration,
+    /// The build's log, added to as the builder prints, after a line naming what it builds.
+    pub output: Option<&'a Path>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ImageBuildError {
+    /// The Dockerfile did not build: the end of what the builder printed says why.
+    #[error("the image did not build: {0}")]
+    Failed(String),
+    #[error("the image took longer than {0} seconds to build, and was stopped")]
+    TimedOut(u64),
+    /// The builder could not be run at all (it is not installed, or this server cannot run it).
+    #[error("could not build the image: {0}")]
+    Unavailable(String),
+}
+
+/// Builds images from Dockerfiles on the server, with no daemon.
+pub trait ImageBuilder: Send + Sync {
+    /// Builds the image, fills `rootfs` with its filesystem, and says how it runs.
+    fn build(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError>;
+}

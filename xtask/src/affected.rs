@@ -142,6 +142,15 @@ pub(crate) fn needs_node(root: &Path, base: Option<&str>) -> Result<bool> {
 
 /// Whether the plan for what changed since `base` runs the container tests, so CI installs CRIU only then.
 pub(crate) fn needs_criu(root: &Path, base: Option<&str>) -> Result<bool> {
+    tests_crate(root, base, crate::containers::CRATE)
+}
+
+/// Whether the plan for what changed since `base` runs the image builder's tests, so CI sees to buildah only then.
+pub(crate) fn needs_buildah(root: &Path, base: Option<&str>) -> Result<bool> {
+    tests_crate(root, base, crate::images::CRATE)
+}
+
+fn tests_crate(root: &Path, base: Option<&str>, name: &str) -> Result<bool> {
     let changed = match base {
         Some(base) => changed_files(root, base)?,
         None => None,
@@ -150,7 +159,7 @@ pub(crate) fn needs_criu(root: &Path, base: Option<&str>) -> Result<bool> {
         Some(files) => plan_for(&files, &crate::metadata::workspace_packages(root)?),
         None => Plan::EVERYTHING,
     };
-    Ok(plan.rust.has(crate::containers::CRATE))
+    Ok(plan.rust.has(name))
 }
 
 pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {

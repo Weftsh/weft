@@ -1,0 +1,235 @@
+//! `ImageBuilder` over buildah (decision 0077): `buildah build` with the project's directory as the context, its
+//! layers kept in buildah's own store under the project's tag so the next build reuses them, and the image's
+//! filesystem exported to the folder runc runs it from; `buildah inspect` then says how the image runs.
+//!
+//! buildah runs as whoever runs the agent, with no daemon: rootless where the agent is not root. Build arguments
+//! (the project's build variables, secrets among them) go to it in a file only its user can read, never on its
+//! command line, and its environment is the agent's minus everything else (its token among it).
+
+mod run;
+
+use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::PathBuf;
+use std::process::Command;
+
+use serde::Deserialize;
+use weft_domain::ImageConfig;
+use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder};
+
+/// What buildah is given of the agent's environment: where its store and runtime files are, and how to reach a
+/// registry.
+const PASSED_THROUGH: [&str; 17] = [
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "TMPDIR",
+    "XDG_RUNTIME_DIR",
+    "XDG_DATA_HOME",
+    "XDG_CONFIG_HOME",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+];
+
+#[derive(Debug, Clone)]
+pub struct Buildah {
+    program: PathBuf,
+}
+
+impl Default for Buildah {
+    fn default() -> Self {
+        Self { program: PathBuf::from("buildah") }
+    }
+}
+
+impl Buildah {
+    /// Whether buildah can be run here.
+    pub fn available(&self) -> bool {
+        self.command().arg("--version").output().is_ok_and(|out| out.status.success())
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(&self.program);
+        command.env_clear().envs(PASSED_THROUGH.iter().filter_map(|k| std::env::var_os(k).map(|v| (k, v))));
+        command
+    }
+
+    fn inspect(&self, tag: &str) -> Result<ImageConfig, ImageBuildError> {
+        let out = self
+            .command()
+            .args(["inspect", "--type", "image", tag])
+            .output()
+            .map_err(|e| ImageBuildError::Unavailable(format!("buildah inspect: {e}")))?;
+        if !out.status.success() {
+            let why = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+            return Err(ImageBuildError::Failed(format!("the built image could not be read: {why}")));
+        }
+        let image: Inspected = serde_json::from_slice(&out.stdout).map_err(|e| {
+            ImageBuildError::Failed(format!("buildah described the image in a way Weft cannot read: {e}"))
+        })?;
+        Ok(image.oci.config.into())
+    }
+}
+
+impl ImageBuilder for Buildah {
+    fn build(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
+        let rootfs = build.rootfs.to_str().filter(|path| !path.contains(',')).ok_or_else(|| {
+            ImageBuildError::Unavailable(format!("{} cannot be named to buildah", build.rootfs.display()))
+        })?;
+        let args = ArgFile::write(build.args)
+            .map_err(|e| ImageBuildError::Unavailable(format!("build arguments: {e}")))?;
+        let mut command = self.command();
+        command
+            .args(["build", "--layers", "--pull=false", "--file"])
+            .arg(build.context.join(build.dockerfile))
+            .args(["--tag", build.tag, "--build-arg-file"])
+            .arg(args.path())
+            .arg("--output")
+            .arg(format!("type=local,dest={rootfs}"))
+            .arg(build.context)
+            .current_dir(build.context);
+        let label = format!("buildah build --file {} {}", build.dockerfile, build.context.display());
+        let outcome = run::run(command, &label, build.timeout, build.output)
+            .map_err(|e| ImageBuildError::Unavailable(format!("buildah: {e}")))?;
+        drop(args);
+        if outcome.timed_out {
+            return Err(ImageBuildError::TimedOut(build.timeout.as_secs()));
+        }
+        if !outcome.succeeded {
+            return Err(ImageBuildError::Failed(outcome.tail));
+        }
+        self.inspect(build.tag)
+    }
+}
+
+/// The build arguments in a file of their own (`KEY=value` lines), in a folder only this user may open, removed
+/// when dropped. A value buildah could not read from one line is left out.
+struct ArgFile {
+    dir: PathBuf,
+}
+
+impl ArgFile {
+    fn write(args: &[(String, String)]) -> std::io::Result<Self> {
+        let unique = format!("weft-buildah-{}-{}", std::process::id(), run::nanos());
+        let dir = std::env::temp_dir().join(unique);
+        std::fs::create_dir(&dir)?;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+        let file = Self { dir };
+        let mut out =
+            std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(file.path())?;
+        for (key, value) in args.iter().filter(|(k, v)| !k.contains('=') && !format!("{k}{v}").contains('\n'))
+        {
+            writeln!(out, "{key}={value}")?;
+        }
+        Ok(file)
+    }
+
+    fn path(&self) -> PathBuf {
+        self.dir.join("args")
+    }
+}
+
+impl Drop for ArgFile {
+    fn drop(&mut self) {
+        // Removed whether or not the build succeeded; a folder left behind is only readable by this user.
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// What `buildah inspect --type image` says, as far as Weft reads it.
+#[derive(Deserialize)]
+struct Inspected {
+    #[serde(rename = "OCIv1")]
+    oci: Oci,
+}
+
+#[derive(Deserialize)]
+struct Oci {
+    #[serde(default)]
+    config: OciConfig,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "PascalCase")]
+struct OciConfig {
+    #[serde(default)]
+    entrypoint: Option<Vec<String>>,
+    #[serde(default)]
+    cmd: Option<Vec<String>>,
+    #[serde(default)]
+    env: Option<Vec<String>>,
+    #[serde(default)]
+    working_dir: Option<String>,
+    #[serde(default)]
+    exposed_ports: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+impl From<OciConfig> for ImageConfig {
+    fn from(oci: OciConfig) -> Self {
+        let env = oci.env.unwrap_or_default();
+        let ports = oci.exposed_ports.unwrap_or_default();
+        Self {
+            entrypoint: oci.entrypoint.unwrap_or_default(),
+            cmd: oci.cmd.unwrap_or_default(),
+            env: ImageConfig::env_from_lines(env.iter().map(String::as_str)),
+            working_dir: oci.working_dir.filter(|dir| !dir.is_empty()),
+            exposed_ports: ImageConfig::tcp_ports(ports.keys().map(String::as_str)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    fn builder() -> Buildah {
+        let buildah = Buildah::default();
+        assert!(buildah.available(), "these tests need buildah: `apt install buildah` (decision 0077)");
+        buildah
+    }
+
+    weft_testkit::image_builder_contract!(builder());
+
+    #[test]
+    fn reads_how_an_image_runs_from_what_buildah_says() {
+        let text = r#"{"OCIv1": {"config": {"Entrypoint": ["docker-entrypoint.sh"], "Cmd": ["node", "server.js"],
+            "Env": ["PATH=/usr/local/bin:/usr/bin", "NODE_VERSION=22.11.0"], "WorkingDir": "/app",
+            "ExposedPorts": {"3000/tcp": {}, "9229/tcp": {}, "53/udp": {}}}}, "Docker": {}}"#;
+        let config: ImageConfig = serde_json::from_str::<Inspected>(text).unwrap().oci.config.into();
+        assert_eq!(config.args(), ["docker-entrypoint.sh", "node", "server.js"]);
+        assert_eq!(config.env.get(1), Some(&("NODE_VERSION".to_owned(), "22.11.0".to_owned())));
+        assert_eq!(
+            (config.working_dir(), config.exposed_ports.as_slice()),
+            ("/app", [3000, 9229].as_slice())
+        );
+        let bare: ImageConfig =
+            serde_json::from_str::<Inspected>(r#"{"OCIv1": {}}"#).unwrap().oci.config.into();
+        assert_eq!(bare, ImageConfig::default());
+    }
+
+    #[test]
+    fn hands_build_arguments_over_in_a_file_only_its_user_can_read() {
+        let args = [
+            ("TOKEN".to_owned(), "s3cr3t".to_owned()),
+            ("MULTI".to_owned(), "two\nlines".to_owned()),
+            ("A=B".to_owned(), "c".to_owned()),
+        ];
+        let file = ArgFile::write(&args).unwrap();
+        let path = file.path();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "TOKEN=s3cr3t\n");
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode(&path), mode(path.parent().unwrap())), (0o600, 0o700));
+        drop(file);
+        assert!(!path.exists(), "removed once the build is done");
+    }
+}

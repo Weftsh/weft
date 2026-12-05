@@ -26,17 +26,27 @@ run, on a server Weft does not own?
   revision's own copy, which it may change; its entrypoint and command; its variables, then the project's; its
   working directory; and the files Docker gives a container at run time (`/etc/hosts`, `/etc/hostname`,
   `/etc/resolv.conf`). It runs as the container's root, which is the agent's own unprivileged user on the server (a
-  user namespace when the agent is not root, the owner of its files, never root, when it is). The image's `USER` is
-  not switched to, and a warning says so: every file of the image is its own, so an app written for that user
-  still runs.
+  user namespace when the agent is not root, the owner of its files, never root, when it is), with no capabilities.
+  Every file of the image is that user's: rootless buildah exports them so, and where the agent is root, buildah
+  keeps the image's owners and the agent hands every file over before the first start. The image's `USER` is not
+  switched to, and a warning says so: every file is its own, so an app written for that user still runs. None of
+  the server's folders, programs or `/etc` files are shown to it, and none of the agent's settings are passed: the
+  image is its whole world. Its replicas share its filesystem, as other apps' replicas share their build, each with
+  a `/tmp` of its own in memory. Its output is runc's, which hands it to the process directly, since an image may
+  have no shell to open a file with.
 - **It has a network of its own.** Many Dockerfiles listen on a port of their own (`EXPOSE 3000`), and two apps on
   one server, or two replicas of one app (decision 0035), may name the same one. Each image app gets its own
   network namespace, joined to the server by pasta (passt, packaged by Ubuntu and Debian): the router reaches it at
   `127.0.0.1` on its port from Weft's range (decision 0076), forwarded to the port it listens on inside, the lowest
-  TCP port the image exposes (an image keeps them as a set, in no order), else 8080. `PORT` says that port, so an app that reads `PORT` and an app that listens
-  on its own both work. pasta listens on the server's loopback alone, so nothing outside reaches the app around the
-  router even without the firewall. Its outgoing connections leave as the server's own, and its DNS goes through
-  pasta's forwarder to the server's resolver.
+  TCP port the image exposes (an image keeps them as a set, in no order), else 8080. `PORT` says that port, so an
+  app that reads `PORT` and an app that listens on its own both work, and a port below 1024 (nginx's 80) is the
+  app's to listen on in its own network. pasta listens on the server's loopback alone, so nothing outside reaches
+  the app around the router even without the firewall, and maps nothing back (`--no-map-gw`): the app cannot reach
+  the server's own loopback, where the agent, the router and the other apps listen. Its outgoing connections leave
+  as the server's own, and its DNS goes through pasta's forwarder to the server's resolver. The agent counts it as
+  serving once something in its network listens on its port inside: pasta answers on the server's side at once, so a
+  connection there proves nothing (the check every app gets, that a socket of its own listens, read here from the
+  container's own table of sockets).
 - **The rest is every app's**: its limits (decision 0047), its logs, freezing (decision 0017), replicas, moves
   between servers (decision 0071) and its build kept in the team's bucket (decision 0046), where the revision's
   image is kept with its build. A frozen image app is stopped and started again from its filesystem when woken:

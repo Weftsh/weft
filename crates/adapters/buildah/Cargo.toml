@@ -1,0 +1,23 @@
+[package]
+name = "weft-adapter-buildah"
+description = "ImageBuilder over buildah: an image built from a Dockerfile on the server with no daemon, its build arguments handed over in a file of their own, its layers kept for the next build, its filesystem exported for runc and how it runs read from the image"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+weft-domain.workspace = true
+weft-ports.workspace = true
+
+[dev-dependencies]
+weft-testkit.workspace = true
+
+[lints]
+workspace = true

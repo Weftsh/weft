@@ -12,6 +12,7 @@ doctest = false
 
 [dependencies]
 rcgen.workspace = true
+serde_json.workspace = true
 weft-domain.workspace = true
 weft-ports.workspace = true
 

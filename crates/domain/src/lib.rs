@@ -37,6 +37,7 @@ pub mod grantee;
 pub mod hostname;
 pub mod idempotency;
 pub mod ids;
+pub mod image_config;
 pub mod images;
 pub mod ip_net;
 pub mod job;
@@ -137,6 +138,7 @@ pub use grantee::{Grantee, GranteeError};
 pub use hostname::{AppName, OurDomains, PreviewLabel, app_names, preview_host, production_host};
 pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{BackgroundJobId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, TeamId};
+pub use image_config::ImageConfig;
 pub use images::{
     DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource, answer_format,
     image_request,

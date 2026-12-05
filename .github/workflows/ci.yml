@@ -129,6 +129,17 @@ jobs:
             { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends criu nftables; }
           sudo criu check
           sudo nft --version
+      # The image builder's tests build images with buildah (decision 0077), as the runner's own user, rootless as
+      # an agent that is not root runs it: installed only when the plan runs them and the runner's image lacks it.
+      - name: Does this change reach the image builder's tests?
+        id: images
+        run: echo "runs=$(cargo xtask needs-buildah --base "$BASE")" >> "$GITHUB_OUTPUT"
+      - if: steps.images.outputs.runs == 'true'
+        name: buildah
+        run: |
+          command -v buildah || sudo apt-get install -y -qq buildah ||
+            { sudo apt-get update -qq && sudo apt-get install -y -qq buildah; }
+          buildah --version
       - name: The gates, on what changed
         run: cargo xtask ci --base "$BASE"
       # Like the Rust cache: only main writes it.

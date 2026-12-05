@@ -39,7 +39,7 @@
     "fake": {
       "description": "In-memory fakes of every port: for tests anywhere, and for local runs of the bins",
       "mayUse": ["domain", "ports"],
-      "external": ["rcgen"],
+      "external": ["rcgen", "serde_json"],
       "devMayUse": ["testkit"]
     },
     "testkit": {
@@ -130,6 +130,7 @@
     "weft-adapter-postgres": "adapter",
     "weft-adapter-process": "adapter",
     "weft-adapter-runc": "adapter",
+    "weft-adapter-buildah": "adapter",
     "weft-adapter-acme": "adapter",
     "weft-adapter-cloud": "adapter",
     "weft-adapter-cloudflare": "adapter",

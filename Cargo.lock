@@ -4378,6 +4378,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-adapter-buildah"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-adapter-cloud"
 version = "0.0.0"
 dependencies = [
@@ -4454,6 +4465,7 @@ name = "weft-adapter-fakes"
 version = "0.0.0"
 dependencies = [
  "rcgen",
+ "serde_json",
  "weft-domain",
  "weft-ports",
  "weft-testkit",

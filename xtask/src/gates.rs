@@ -11,7 +11,7 @@ use crate::containers::{self, AsRoot};
 use crate::metadata::{self, cargo};
 use crate::postgres::{self, Throwaway};
 use crate::specs::Specs;
-use crate::{Result, dashboard, map, scan, site, web_rules};
+use crate::{Result, dashboard, images, map, scan, site, web_rules};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -172,6 +172,7 @@ fn clippy(root: &Path, scope: &Scope) -> Result {
 fn tests(root: &Path, scope: &Scope, mode: Mode) -> Result {
     let (database, scope) = database_for(scope, mode)?;
     let env: Vec<(&str, &str)> = database.iter().map(|db| (postgres::URL_VAR, db.url.as_str())).collect();
+    let scope = images::scope_for(scope, mode)?;
     let (scope, sudo) = containers_for(&scope, mode)?;
     let leave_out = snapshots_for(scope.has(containers::CRATE) || sudo.is_some(), mode)?;
     let selected = selection(&scope);
