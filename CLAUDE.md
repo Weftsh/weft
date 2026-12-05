@@ -150,6 +150,12 @@ down gets paid for again.
   thread of its own (`held::running`), which was still dropping the runtime that stops its apps when the process
   ended. `Running` now waits, 15 s at most, for its thread when it is dropped. And after `N minutes pass`, agents in
   held claims look N minutes quiet (offline) until they call again: the step has the pool's servers call in.
+- A second agent started by hand failed every build with `sh: 1: npm: Permission denied`, and another said "path must be
+  shorter than SUN_LEN": a build runs as `nobody` in its container, which an agent started under `umask 077` left
+  unable to read its own checkout; and the agent's socket path, in its data directory, is held to 108 bytes. Start a
+  hand-run agent under `umask 022` (as systemd does, `tools/e2e/up.sh`) with a short data directory in `/tmp`. An
+  agent sent SIGTERM finishes the claim it holds first: wait for its pid to go before starting the next, or the old
+  one builds the next deploy.
 - Postgres will not run as root, and the `postgres` user cannot reach the session's scratchpad. The xtask
   launcher runs `initdb` and `pg_ctl` through `runuser -u postgres` when it is root, in a directory under the
   system temp dir that it hands to `postgres`.
