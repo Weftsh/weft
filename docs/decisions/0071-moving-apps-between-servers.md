@@ -24,9 +24,10 @@ while the app's names still point at the server it is leaving?
 - **Who moves apps.** The autoscaler, when it drains a server it made (its existing scale-in decision), and a person,
   with `weft servers drain <server>` (API `POST /v1/servers/{id}/drain`, MCP `drain_server`, a button on the server's
   row): the server takes no new apps, and each of its apps moves while the rest of the pool has room. When an app
-  fits nowhere, the drain stops there and says so; the apps already moved stay moved. A drained server is then
-  destroyed by the autoscaler, or removed by a person (decision 0063). Nothing else moves apps; placement itself
-  still never changes a placement (`specs/tla/Placement.tla`).
+  fits nowhere, or its move is cancelled, the drain stops there and says so, and the server takes apps again; the
+  apps already moved stay moved, and draining it again carries on. A drained server is then destroyed by the
+  autoscaler, or removed by a person (decision 0063). Nothing else moves apps; placement itself still never changes
+  a placement (`specs/tla/Placement.tla`).
 - **How a move goes** (`specs/tla/Moves.tla`):
   1. **Booked.** The control plane books the move with a compare-and-set on the app's placement: still on the server
      it leaves, the target still active and with room. The booking counts against the target's memory at once, so
@@ -62,7 +63,8 @@ while the app's names still point at the server it is leaving?
 - **A frozen app moves frozen.** It has no process to stop, so it is handed over at once, and the next request wakes
   it on the target. Its snapshot stays behind and is removed by the leaving agent's reconcile loop.
 - **One move per app, and per server at a time.** A server moves one app off it and takes one app moving onto it at
-  a time, so a drain never has a server staging several builds at once.
+  a time, until that app runs on its target, so a drain never has a server staging several builds at once. The
+  forwarding windows of apps that have moved may overlap: a server forwarding for one app hands over the next.
 - **A custom domain on an A record** (a zone's apex, decision 0064) points at the leaving server until its owner
   changes it. The autoscaler moves no production that has one. A person's drain moves it, says which record to change,
   and the domain's record in `weft domains list` is the new one; the leaving server forwards for that domain for as

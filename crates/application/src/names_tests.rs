@@ -204,3 +204,42 @@ fn a_name_the_publisher_refuses_holds_back_no_other_and_is_tried_again() {
     let again = block_on(world.names(false).reconcile(NOW)).unwrap();
     assert_eq!(again.refused.len(), 1, "the next pass tries the refused name again");
 }
+
+/// Once a pass has published where a moved app runs, its move records that its names point there (decision 0071).
+#[test]
+fn a_pass_records_that_a_moved_apps_names_point_at_its_new_server() {
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop", &["main"]);
+    world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
+    world.server("srv_b", "team_a", Some("95.217.0.2"), 0);
+    world.place(&shop, EnvTarget::Production, "srv_a");
+    let id = MoveId::parse("mov_1").unwrap();
+    let booking = weft_domain::Move {
+        id: id.clone(),
+        team: TeamId::parse("team_a").unwrap(),
+        project: shop,
+        environment: EnvTarget::Production,
+        from: ServerId::parse("srv_a").unwrap(),
+        to: ServerId::parse("srv_b").unwrap(),
+        memory_mb: 256,
+        phase: MovePhase::Booked,
+        cause: weft_domain::MoveCause::Drain,
+        booked_at: NOW,
+        changed_at: NOW,
+        names_at: None,
+        why: None,
+    };
+    assert!(block_on(world.servers.book(booking)).unwrap());
+    let names_at = || block_on(world.servers.find_move(&id)).unwrap().unwrap().names_at;
+    block_on(world.names(false).reconcile(NOW)).unwrap();
+    assert_eq!(names_at(), None, "booked: the app still runs on srv_a");
+    for event in [weft_domain::MoveEvent::Stage, weft_domain::MoveEvent::Switch] {
+        assert!(block_on(world.servers.advance(&id, event, NOW, None)).unwrap());
+    }
+    let later = Timestamp::from_millis(NOW.as_millis() + 30_000);
+    block_on(world.names(false).reconcile(later)).unwrap();
+    assert_eq!(world.dns.addresses("shop.weft.app"), ["95.217.0.2".parse::<IpAddr>().unwrap()]);
+    assert_eq!(names_at(), Some(later));
+    block_on(world.names(false).reconcile(Timestamp::from_millis(NOW.as_millis() + 60_000))).unwrap();
+    assert_eq!(names_at(), Some(later), "the first time is kept");
+}

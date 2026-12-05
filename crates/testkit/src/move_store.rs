@@ -104,6 +104,27 @@ pub async fn books_one_move_of_an_app_and_one_per_server_at_a_time(store: &(impl
     assert_eq!(ids, ["mov_2", "mov_3"], "in flight, oldest booking first");
 }
 
+/// A server leaves or takes the next app once the last runs on its target, while it still forwards for it.
+pub async fn books_the_next_move_once_the_last_app_runs_on_its_target(
+    store: &(impl ServerStore + MoveStore),
+) {
+    pool(store).await;
+    placed(store, "docs", "srv_1").await;
+    store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap();
+    for (event, ms) in [(MoveEvent::Stage, 6), (MoveEvent::Switch, 7)] {
+        assert!(!store.book(booking("mov_2", "docs", "srv_1", "srv_2", ms)).await.unwrap(), "{event:?}");
+        store.advance(&id("mov_1"), event, at(ms), None).await.unwrap();
+    }
+    assert!(
+        !store.book(booking("mov_2", "docs", "srv_1", "srv_2", 8)).await.unwrap(),
+        "shop is not running yet"
+    );
+    store.advance(&id("mov_1"), MoveEvent::Start, at(8), None).await.unwrap();
+    assert!(store.book(booking("mov_2", "docs", "srv_1", "srv_2", 9)).await.unwrap(), "shop runs on srv_2");
+    let ids: Vec<String> = store.moving().await.unwrap().iter().map(|m| m.id.to_string()).collect();
+    assert_eq!(ids, ["mov_1", "mov_2"], "srv_1 forwards for shop as it hands docs over");
+}
+
 /// Never onto a server that takes no new apps, one that never called in, or another team's.
 pub async fn books_onto_an_active_server_of_the_moves_team_alone(store: &(impl ServerStore + MoveStore)) {
     pool(store).await;
@@ -202,6 +223,7 @@ macro_rules! move_store_contract {
             $crate::__contract_cases!(move_store; async $make, $run;
                 books_a_move_only_of_an_app_placed_where_it_leaves,
                 books_one_move_of_an_app_and_one_per_server_at_a_time,
+                books_the_next_move_once_the_last_app_runs_on_its_target,
                 books_onto_an_active_server_of_the_moves_team_alone,
                 advances_only_as_the_table_allows,
                 records_why_a_move_was_cancelled,
@@ -217,6 +239,7 @@ macro_rules! move_store_contract {
             $crate::__contract_cases!(move_store; sync $make;
                 books_a_move_only_of_an_app_placed_where_it_leaves,
                 books_one_move_of_an_app_and_one_per_server_at_a_time,
+                books_the_next_move_once_the_last_app_runs_on_its_target,
                 books_onto_an_active_server_of_the_moves_team_alone,
                 advances_only_as_the_table_allows,
                 records_why_a_move_was_cancelled,

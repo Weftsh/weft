@@ -19,6 +19,13 @@ macro_rules! in_flight {
 }
 pub(crate) use in_flight;
 
+/// The phases of a move not yet running on its target (`MovePhase::under_way`).
+macro_rules! under_way {
+    () => {
+        "phase IN ('booked', 'staged', 'switched')"
+    };
+}
+
 /// The columns a move is read from, in `MoveRow`'s order.
 macro_rules! move_columns {
     () => {
@@ -100,9 +107,11 @@ async fn may_book(tx: &mut Tx, booking: &Move) -> Result<bool, ServerStoreError>
     let in_the_way = exists(
         tx,
         sqlx::query_scalar(concat!(
-            "SELECT EXISTS (SELECT 1 FROM moves WHERE ",
+            "SELECT EXISTS (SELECT 1 FROM moves WHERE (",
             in_flight!(),
-            " AND ((project = $1 AND environment = $2) OR from_server IN ($3, $4) OR to_server IN ($3, $4)))"
+            " AND project = $1 AND environment = $2) OR (",
+            under_way!(),
+            " AND (from_server IN ($3, $4) OR to_server IN ($3, $4))))"
         ))
         .bind(booking.project.as_str())
         .bind(booking.environment.as_str())

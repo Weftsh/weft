@@ -10,14 +10,15 @@
 use std::collections::BTreeSet;
 
 use weft_domain::autoscale::decide;
+use weft_domain::moves::with_bookings;
 use weft_domain::{
-    Activity, CloudAccount, CloudKind, CloudServer, Connection, EnvTarget, HoldReason, Job, Need, Placement,
-    Pool, PoolServer, PoolState, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerRecord, Standing,
-    TeamId, Timestamp, capacities, explain, place,
+    Activity, CloudAccount, CloudKind, CloudServer, Connection, EnvTarget, HoldReason, Job, Move, Need,
+    Placement, Pool, PoolServer, PoolState, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerRecord,
+    Standing, TeamId, Timestamp, capacities, explain, place,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, Clock, CloudStore, ComputeProvider, Ids, JobQueue, JobQueueError,
-    ProjectStore, ProjectStoreError, Sealer, ServerStore, ServerStoreError,
+    MoveStore, ProjectStore, ProjectStoreError, Sealer, ServerStore, ServerStoreError,
 };
 
 use crate::clouds::{CloudError, Clouds};
@@ -65,7 +66,7 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, X: ?Sized, I: ?Sized, C: ?Sized> {
 
 impl<Sv, Cl, Q, A, Pr, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, X, I, C>
 where
-    Sv: ServerStore,
+    Sv: ServerStore + MoveStore,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore,
@@ -109,8 +110,9 @@ where
             return self.write(&recent, note).await;
         }
         let placements = self.servers.placements().await?;
+        let moving = self.servers.moving().await?;
         let waiting = self.waiting(now).await?;
-        let pool = pool_of(&account, &made, &records, &placements, &waiting, now);
+        let pool = pool_of(&account, &made, &records, (&placements, &moving), &waiting, now);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = decide(&self.policy, &pool, last_action, now);
         let why = explain(&decision, &self.policy, &pool);
@@ -259,14 +261,15 @@ fn would(decision: &Scaling, kind: &str) -> String {
     }
 }
 
-/// The pool as the autoscaler sees it in `account`: online servers with what their apps set aside, and the
-/// servers Weft made there that have not called in yet. Only those Weft made may be removed, and only they
-/// count against the account's limit.
+/// The pool as the autoscaler sees it in `account`: online servers with what their apps set aside (and the room
+/// a booked move holds), and the servers Weft made there that have not called in yet. Only those Weft made may be
+/// removed, and only they count against the account's limit. An app moving off a server counts as one of its apps
+/// until its move is over, so the server is not destroyed while it still forwards (decision 0071).
 pub fn pool_of(
     account: &CloudAccount,
     made: &[CloudServer],
     records: &[ServerRecord],
-    placements: &[Placement],
+    (placements, moving): (&[Placement], &[Move]),
     waiting: &[Job],
     now: Timestamp,
 ) -> Pool {
@@ -275,7 +278,7 @@ pub fn pool_of(
         .filter(|r| r.connection(now) == Connection::Online && r.standing != Standing::Retired)
         .cloned()
         .collect();
-    let room = capacities(&online, placements, None, now);
+    let room = with_bookings(capacities(&online, placements, None, now), moving);
     let mut servers: Vec<PoolServer> = room
         .iter()
         .zip(&online)
@@ -289,7 +292,7 @@ pub fn pool_of(
             removable: made.iter().any(|m| m.id == c.id),
             memory_total_mb: c.memory_total_mb,
             memory_reserved_mb: c.memory_reserved_mb,
-            apps: u32::try_from(placements.iter().filter(|p| p.server == c.id).count()).unwrap_or(u32::MAX),
+            apps: u32::try_from(apps_on(&c.id, placements, moving)).unwrap_or(u32::MAX),
         })
         .collect();
     let called = |m: &&CloudServer| records.iter().any(|r| r.id == m.id);
@@ -315,6 +318,13 @@ pub fn pool_of(
     let waiting_mb =
         unplaceable.iter().map(|(_, environment)| Need::for_environment(*environment).memory_mb).sum();
     Pool { servers, waiting_mb, max_servers: u32::try_from(limit).unwrap_or(u32::MAX) }
+}
+
+/// The apps placed on `server`, with those moving off it whose move is not over.
+fn apps_on(server: &weft_domain::ServerId, placements: &[Placement], moving: &[Move]) -> usize {
+    let placed = placements.iter().filter(|p| &p.server == server).count();
+    let leaving = moving.iter().filter(|m| m.phase.in_flight() && &m.from == server);
+    placed + leaving.filter(|m| !placements.iter().any(|p| m.of(p) && &p.server == server)).count()
 }
 
 #[cfg(test)]

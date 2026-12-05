@@ -1,7 +1,7 @@
 use weft_adapter_fakes::{ManualClock, MemoryServers};
 use weft_domain::{
-    AgentReport, ConnectionKey, JobId, Lease, Placement, RepoRef, RevisionId, ServerConnection, ServerRecord,
-    Standing, TeamId, Timestamp,
+    AgentReport, ConnectionKey, JobId, Lease, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement,
+    RepoRef, RevisionId, ServerConnection, ServerRecord, Standing, TeamId, Timestamp,
 };
 use weft_testkit::block_on;
 
@@ -38,7 +38,10 @@ fn app(project: &str, environment: EnvTarget) -> (ProjectId, EnvTarget) {
     (ProjectId::parse(project).unwrap(), environment)
 }
 
-fn placing<'a, S: ServerStore>(store: &'a S, clock: &'a ManualClock) -> Placing<'a, S, ManualClock> {
+fn placing<'a, S: ServerStore + MoveStore>(
+    store: &'a S,
+    clock: &'a ManualClock,
+) -> Placing<'a, S, ManualClock> {
     Placing { servers: store, clock }
 }
 
@@ -197,6 +200,30 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     }
 }
 
+impl MoveStore for ReadBeforeAnotherPlaced {
+    async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
+        self.0.book(booking).await
+    }
+    async fn advance(
+        &self,
+        id: &MoveId,
+        event: MoveEvent,
+        now: Timestamp,
+        why: Option<&str>,
+    ) -> Result<bool, ServerStoreError> {
+        self.0.advance(id, event, now, why).await
+    }
+    async fn names_moved(&self, id: &MoveId, at: Timestamp) -> Result<bool, ServerStoreError> {
+        self.0.names_moved(id, at).await
+    }
+    async fn moving(&self) -> Result<Vec<Move>, ServerStoreError> {
+        self.0.moving().await
+    }
+    async fn find_move(&self, id: &MoveId) -> Result<Option<Move>, ServerStoreError> {
+        self.0.find_move(id).await
+    }
+}
+
 #[test]
 fn builds_nothing_of_an_app_another_server_placed_first() {
     let (store, clock) = (ReadBeforeAnotherPlaced(MemoryServers::default()), ManualClock::at(0));
@@ -213,4 +240,50 @@ fn builds_nothing_of_an_app_another_server_placed_first() {
             .unwrap();
     assert!(mine.is_empty(), "it chose itself from a stale read, but the other placement won");
     assert_eq!(block_on(store.0.placements()).unwrap(), [theirs]);
+}
+
+/// A move booked onto a server holds its room from the booking: a new app is not placed into it (decision 0071).
+#[test]
+fn places_no_new_app_in_the_room_a_booked_move_holds() {
+    let (store, clock) = (MemoryServers::default(), ManualClock::at(0));
+    for (id, memory_mb) in [("srv_1", 1024), ("srv_2", 1024)] {
+        block_on(store.seen(&server(id), &team(), &AgentReport::new("0.1.0", Some(memory_mb)), clock.now()))
+            .unwrap();
+    }
+    let docs = Placement {
+        project: ProjectId::parse("docs").unwrap(),
+        environment: EnvTarget::Production,
+        server: server("srv_1"),
+        memory_mb: 1024,
+        placed_at: clock.now(),
+    };
+    block_on(store.place(docs)).unwrap();
+    block_on(store.stand(&server("srv_1"), Standing::Active, Standing::Draining, false)).unwrap();
+    let booking = Move {
+        id: MoveId::parse("mov_1").unwrap(),
+        team: team(),
+        project: ProjectId::parse("docs").unwrap(),
+        environment: EnvTarget::Production,
+        from: server("srv_1"),
+        to: server("srv_2"),
+        memory_mb: 1024,
+        phase: MovePhase::Booked,
+        cause: MoveCause::Drain,
+        booked_at: clock.now(),
+        changed_at: clock.now(),
+        names_at: None,
+        why: None,
+    };
+    assert!(block_on(store.book(booking)).unwrap());
+    let chosen = block_on(placing(&store, &clock).server_for(
+        &team(),
+        &ProjectId::parse("prj_1").unwrap(),
+        EnvTarget::Production,
+    ))
+    .unwrap();
+    assert!(matches!(chosen, Err(NoPlacement::NotEnoughMemory { .. })), "{chosen:?}");
+    let mine =
+        block_on(placing(&store, &clock).apps_for(&server("srv_2"), &team(), &[build("prj_1", "main")]))
+            .unwrap();
+    assert!(mine.is_empty(), "srv_2's room is docs's");
 }

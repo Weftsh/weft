@@ -4,7 +4,7 @@
 //! model's `Transitions`, and a conformance test fails if the two differ.
 //!
 //! A move holds room on its target from its booking until the switch, so nothing placed meanwhile takes it; a
-//! server moves one app off it and takes one app moving onto it at a time.
+//! server moves one app off it and takes one app moving onto it at a time, until that app runs on its target.
 
 use std::time::Duration;
 
@@ -91,9 +91,14 @@ impl MovePhase {
         matches!(self, Self::Booked | Self::Staged)
     }
 
-    /// Not over yet: the app, the server it leaves and its target take no other move.
+    /// Not over yet: the app takes no other move, and neither server is removed (the one it left forwards).
     pub const fn in_flight(self) -> bool {
         matches!(self, Self::Booked | Self::Staged | Self::Switched | Self::Started)
+    }
+
+    /// Not running on the target yet: the server it leaves and its target take no other move.
+    pub const fn under_way(self) -> bool {
+        matches!(self, Self::Booked | Self::Staged | Self::Switched)
     }
 }
 
@@ -187,9 +192,10 @@ pub fn with_bookings(mut capacities: Vec<ServerCapacity>, moves: &[Move]) -> Vec
     capacities
 }
 
-/// Whether `server` is leaving or taking an app now: it takes no other move until that one is over.
+/// Whether `server` is leaving or taking an app now: it takes no other move until that app runs on its target, so
+/// it never stages two builds at once. Forwarding windows may overlap.
 pub fn busy(server: &ServerId, moves: &[Move]) -> bool {
-    moves.iter().any(|m| m.phase.in_flight() && m.touches(server))
+    moves.iter().any(|m| m.phase.under_way() && m.touches(server))
 }
 
 #[cfg(test)]

@@ -7,12 +7,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use core::net::IpAddr;
 
 use weft_domain::{
-    Connection, EnvTarget, OurDomains, Placement, ProjectId, ServerId, ServerRecord, Standing, TeamId,
-    Timestamp, Zone, ZoneChange, app_names, wanted_zone, zone_changes,
+    Connection, EnvTarget, MoveId, MovePhase, OurDomains, Placement, ProjectId, ServerId, ServerRecord,
+    Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, wanted_zone, zone_changes,
 };
 use weft_ports::{
-    DeploymentStore, DeploymentStoreError, Dns, DnsError, ProjectStore, ProjectStoreError, ServerStore,
-    ServerStoreError,
+    DeploymentStore, DeploymentStoreError, Dns, DnsError, MoveStore, ProjectStore, ProjectStoreError,
+    ServerStore, ServerStoreError,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -65,7 +65,7 @@ impl<P, D, S, N> Names<'_, P, D, S, N>
 where
     P: ProjectStore,
     D: DeploymentStore,
-    S: ServerStore,
+    S: ServerStore + MoveStore,
     N: Dns,
 {
     /// One pass: what is published is read first, then where apps run, and each name that differs is set or
@@ -73,8 +73,21 @@ where
     /// publisher cannot be reached) leaves the rest for the next, which
     /// reads what is published again rather than trusting what it did (`specs/tla/Names.tla`): another
     /// control plane may have changed it since.
+    ///
+    /// A pass that finishes records, for each move that had switched before it read where apps run, that the app's
+    /// names point at its new server from `now`: the leaving router's forwarding window runs from then (decision
+    /// 0071). A move that switches during the pass waits for the next. A name the publisher refuses is one its owner
+    /// holds, which no pass will move, so it holds back no move's end.
     pub async fn reconcile(&self, now: Timestamp) -> Result<Pass, NamesError> {
         let published = self.dns.published().await?;
+        let switched: Vec<MoveId> = self
+            .servers
+            .moving()
+            .await?
+            .into_iter()
+            .filter(|m| matches!(m.phase, MovePhase::Switched | MovePhase::Started) && m.names_at.is_none())
+            .map(|m| m.id)
+            .collect();
         let wanted = self.wanted(now).await?;
         let mut pass = Pass::default();
         for change in zone_changes(&published, &wanted, self.domains) {
@@ -85,6 +98,9 @@ where
                 // A provider that cannot be reached will not take the next name either.
                 Err(down @ DnsError::Unavailable(_)) => return Err(down.into()),
             }
+        }
+        for id in &switched {
+            self.servers.names_moved(id, now).await?;
         }
         Ok(pass)
     }

@@ -125,6 +125,8 @@ fn a_server_takes_one_move_at_a_time_either_way() {
     assert!(busy(&server("srv_1"), &moving));
     assert!(busy(&server("srv_2"), &moving));
     assert!(!busy(&server("srv_3"), &moving));
+    assert!(!busy(&server("srv_1"), &[a_move(MovePhase::Started)]), "it runs on srv_2: srv_1 only forwards");
+    assert!(!busy(&server("srv_2"), &[a_move(MovePhase::Started)]));
     assert!(!busy(&server("srv_1"), &[a_move(MovePhase::Done)]));
     assert!(!busy(&server("srv_2"), &[a_move(MovePhase::Cancelled)]));
 }

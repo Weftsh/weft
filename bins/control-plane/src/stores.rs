@@ -8,7 +8,7 @@ use weft_adapter_postgres::PgStores;
 use weft_application::Autoscaling;
 use weft_ports::{
     AccountStore, ActivityStore, BackgroundJobStore, BypassStore, Clock, CloudStore, DeploymentStore,
-    DomainStore, EnvStore, IdempotencyStore, Ids, JobQueue, LogStore, MetricStore, ProjectStore,
+    DomainStore, EnvStore, IdempotencyStore, Ids, JobQueue, LogStore, MetricStore, MoveStore, ProjectStore,
     RolloutStore, Sealer, ServerStore, StorageStore, UptimeStore,
 };
 
@@ -16,7 +16,7 @@ pub trait Stores: Send + Sync + 'static {
     type Projects: ProjectStore + 'static;
     type Deployments: DeploymentStore + 'static;
     type Jobs: JobQueue + 'static;
-    type Servers: ServerStore + 'static;
+    type Servers: ServerStore + MoveStore + 'static;
     type Env: EnvStore + 'static;
     type Logs: LogStore + 'static;
     type Domains: DomainStore + 'static;

@@ -173,7 +173,7 @@ impl ServerStore for MemoryServers {
         let moving: Vec<Move> = moves.values().cloned().collect();
         if record.standing != Standing::Draining
             || placements.values().any(|p| &p.server == server)
-            || weft_domain::moves::busy(server, &moving)
+            || moving.iter().any(|m| m.phase.in_flight() && m.touches(server))
         {
             return Ok(false);
         }

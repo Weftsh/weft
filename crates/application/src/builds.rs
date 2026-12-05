@@ -9,7 +9,9 @@ use weft_domain::{
     BuildEnd, EnvTarget, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project, ProjectId,
     Revision, RevisionId, RevisionStatus, ServerId, TeamId,
 };
-use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, ServerStore, ServerStoreError};
+use weft_ports::{
+    Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, ServerStoreError,
+};
 
 use crate::deployments::{DeployError, Deployments, check};
 use crate::placing::{Placing, app_of};
@@ -59,7 +61,7 @@ pub struct Builds<'a, Q, D, S, I: ?Sized, C: ?Sized> {
     pub policy: BuildPolicy,
 }
 
-impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock + ?Sized>
+impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Sized, C: Clock + ?Sized>
     Builds<'_, Q, D, S, I, C>
 {
     fn deployments(&self) -> Deployments<'_, D, I, C> {
