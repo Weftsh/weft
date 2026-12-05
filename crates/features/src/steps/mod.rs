@@ -8,6 +8,7 @@ mod agents;
 pub(crate) mod apps;
 mod autoscaling;
 mod blobs;
+mod build_cache;
 mod build_output;
 mod builds;
 mod bypass;

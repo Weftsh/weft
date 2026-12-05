@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-/// The most a project's build cache may hold once packed, as Vercel's: past it, it is dropped and the next build
-/// starts from nothing.
+/// The most a project's build cache may hold, as Vercel's: past it, it is dropped and the next build starts from
+/// nothing.
 pub const BUILD_CACHE_LIMIT_BYTES: u64 = 1 << 30;
 
 /// The project variable that starts a build from nothing, as on Vercel.
@@ -31,11 +31,11 @@ impl CacheKind {
         }
     }
 
-    /// Whose builds, in a person's words.
-    pub const fn whose(self) -> &'static str {
+    /// The build whose cache this is, in a person's words.
+    pub const fn last_build(self) -> &'static str {
         match self {
-            Self::Production => "production's",
-            Self::Previews => "previews'",
+            Self::Production => "production's last build",
+            Self::Previews => "the last preview's build",
         }
     }
 }

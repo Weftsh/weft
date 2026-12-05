@@ -312,6 +312,13 @@ update --production-branch`, or the dashboard's Settings tab, moves it from the 
 production's or a preview's from the moment it is made, and a build already under way stays what it was (decision
 0065).
 
+Each build starts from what the project's last one kept, as on Vercel (decision 0079): its package managers'
+downloads, in the home every command is given, and its framework's cache (`.next/cache` for Next.js), production's and
+previews' kept apart (a preview with nothing of its own starts from production's). Servers keep it under
+`<data>/cache/<project>`, and in the team's bucket too when one is connected, so a server new to the project starts
+warm. The build's log says which it started from; `VERCEL_FORCE_NO_BUILD_CACHE=1` among the project's variables starts
+from nothing, and a cache grown past 1 GB is dropped.
+
 A repository can instead say all of it in one file of Weft's own, `platform.json` (decision 0061): vercel.json's
 keys that Weft applies, said the same way, and a Procfile's processes as `processes` (`web` takes HTTP traffic,
 `release` runs before a revision takes traffic, any other name is a worker). It comes first: a `vercel.json` or

@@ -52,6 +52,9 @@ does it reach a server that has not built the project before?
   Vercel's build cache holds, under the same names.
 - Kept apart by environment, a branch cannot plant something in production's next build: previews are built from any
   branch anyone with push rights makes.
+- A cache holds only what the build's own commands wrote, in its home and its framework's folder, as its build holds what
+  they wrote in its checkout, and the build already goes to the team's bucket (decision 0046): the agent adds nothing of
+  its own to either, not the project's variables, which stay sealed on the control plane.
 - Two servers may send the same project's cache to the bucket at once. Each object is replaced whole, and any version
   of it is a cache a build may start from, so the last one sent wins and nothing needs ordering; on one server, a lock
   keeps a build and the packing of the last one's cache apart. No model is needed for that.

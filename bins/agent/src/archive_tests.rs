@@ -115,3 +115,23 @@ fn an_archive_with_no_manifest_or_a_linked_one_is_not_a_build() {
         assert!(!workdir.exists());
     }
 }
+
+/// A build cache (decision 0079): packed with nothing to say what was built, and unpacked in place of a folder.
+#[test]
+fn packs_and_unpacks_a_folder_with_its_links_and_modes() {
+    let dir = TempDir::new("archive-folder");
+    let cache = dir.path().join("production");
+    checkout(&cache.join("home"));
+    let packed = dir.path().join("cache.tar.gz");
+    pack_folder(&cache, &packed).unwrap();
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("stale"), "from before").unwrap();
+    unpack_folder(&packed, &elsewhere).unwrap();
+    assert!(!elsewhere.join("stale").exists());
+    assert_eq!(std::fs::read_to_string(elsewhere.join("home/index.html")).unwrap(), "<h1>v1</h1>");
+    let link = elsewhere.join("home/node_modules/left-pad");
+    assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+    let tool = std::fs::metadata(elsewhere.join("home/node_modules/.bin/tool")).unwrap();
+    assert_eq!(tool.permissions().mode() & 0o777, 0o755);
+}

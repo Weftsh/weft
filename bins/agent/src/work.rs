@@ -41,6 +41,8 @@ pub(crate) struct Worked {
     pub(crate) fresh: bool,
     /// What skipped it, when the project's own rules did (decision 0068): nothing was built or started.
     pub(crate) skipped: Option<String>,
+    /// What the build keeps for the next one, sent to the team's bucket once it is reported (decision 0079).
+    pub(crate) cache: Option<crate::build_cache::ProjectCache>,
 }
 
 impl Agent {
@@ -105,6 +107,7 @@ impl Agent {
         let repo = RepoRef::parse(repo).map_err(|e| e.to_string())?;
         let root = RootDirectory::parse(root.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
         let open = |dir: &Path| -> Box<dyn RepoFiles> { Box::new(FsRepo::new(dir)) };
+        let cache = self.project_cache(project, *production, env, log);
         let tools = BuildTools {
             source: &*self.source,
             runner: &*self.runner,
@@ -112,7 +115,7 @@ impl Agent {
             configs: &CONFIGS,
             detector: &PackageJson,
             images: self.images.as_deref(),
-            cache: None,
+            cache: Some(&cache),
             say: &|text| say(log, text),
         };
         let image = format!("localhost/weft-{}", project.to_ascii_lowercase());
@@ -141,6 +144,8 @@ impl Agent {
             worked.skipped = outcome.skipped;
             return Ok(None);
         }
+        cache.settle();
+        worked.cache = Some(cache);
         let spec = outcome.spec.unwrap_or_else(|| DeploySpec::empty(ConfigKind::Detected));
         if let Some(output) = spec.output.as_ref().filter(|output| !output.functions.is_empty()) {
             let dir = spec

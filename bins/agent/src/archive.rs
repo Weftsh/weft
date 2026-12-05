@@ -1,7 +1,8 @@
 //! A build as one file (decision 0046): `weft.json`, which says what was built (the commit and the deploy spec it
 //! followed), then the build's checkout under `build/`, without `.git`, gzipped tar. Modes and symbolic links are
 //! kept as they are (a package manager's links and executables work after unpacking), and nothing in an archive
-//! is written outside the folder it is unpacked into.
+//! is written outside the folder it is unpacked into. A project's build cache (decision 0079) is packed the same way,
+//! with no `weft.json`.
 
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
@@ -25,15 +26,26 @@ pub(crate) struct Built {
 
 /// Packs `workdir`, all but `.git`, and `built` into a new file at `archive`.
 pub(crate) fn pack(workdir: &Path, built: &Built, archive: &Path) -> std::io::Result<()> {
+    pack_with(workdir, Some(built), archive)
+}
+
+/// Packs everything in `folder` but `.git`, with nothing to say what was built: a build cache.
+pub(crate) fn pack_folder(folder: &Path, archive: &Path) -> std::io::Result<()> {
+    pack_with(folder, None, archive)
+}
+
+fn pack_with(workdir: &Path, built: Option<&Built>, archive: &Path) -> std::io::Result<()> {
     let gzip = GzEncoder::new(BufWriter::new(File::create(archive)?), Compression::fast());
     let mut tar = tar::Builder::new(gzip);
     tar.follow_symlinks(false);
-    let manifest = serde_json::to_vec(built).map_err(std::io::Error::other)?;
-    let mut header = tar::Header::new_gnu();
-    header.set_size(manifest.len() as u64);
-    header.set_mode(0o600);
-    header.set_cksum();
-    tar.append_data(&mut header, MANIFEST, manifest.as_slice())?;
+    if let Some(built) = built {
+        let manifest = serde_json::to_vec(built).map_err(std::io::Error::other)?;
+        let mut header = tar::Header::new_gnu();
+        header.set_size(manifest.len() as u64);
+        header.set_mode(0o600);
+        header.set_cksum();
+        tar.append_data(&mut header, MANIFEST, manifest.as_slice())?;
+    }
     let mut entries: Vec<_> = std::fs::read_dir(workdir)?.collect::<Result<_, _>>()?;
     entries.sort_by_key(std::fs::DirEntry::file_name);
     for entry in entries.into_iter().filter(|entry| entry.file_name() != ".git") {
@@ -52,10 +64,23 @@ pub(crate) fn pack(workdir: &Path, built: &Built, archive: &Path) -> std::io::Re
 /// Unpacks `archive` into `workdir`, which it replaces whole, and says what was built. An archive that is not
 /// one of Weft's leaves `workdir` as it was.
 pub(crate) fn unpack(archive: &Path, workdir: &Path) -> std::io::Result<Built> {
+    unpack_with(archive, workdir, read_manifest)
+}
+
+/// Unpacks a folder packed by `pack_folder` into `folder`, which it replaces whole.
+pub(crate) fn unpack_folder(archive: &Path, folder: &Path) -> std::io::Result<()> {
+    unpack_with(archive, folder, |_| Ok(()))
+}
+
+fn unpack_with<T>(
+    archive: &Path,
+    workdir: &Path,
+    read: impl FnOnce(&Path) -> std::io::Result<T>,
+) -> std::io::Result<T> {
     let staging = beside(workdir, "unpacking");
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging)?;
-    let unpacked = unpack_into(archive, &staging).and_then(|built| {
+    let unpacked = unpack_into(archive, &staging).and_then(|()| read(&staging)).and_then(|built| {
         // A real folder, never a link: `build` renamed into place as a link to `/etc` would serve `/etc`.
         let build = staging.join(BUILD);
         match std::fs::symlink_metadata(&build) {
@@ -75,11 +100,14 @@ pub(crate) fn unpack(archive: &Path, workdir: &Path) -> std::io::Result<Built> {
     unpacked
 }
 
-fn unpack_into(archive: &Path, staging: &Path) -> std::io::Result<Built> {
+fn unpack_into(archive: &Path, staging: &Path) -> std::io::Result<()> {
     let mut tar = tar::Archive::new(GzDecoder::new(BufReader::new(File::open(archive)?)));
     tar.set_preserve_permissions(true);
     // Entries that would land outside `staging` (`../`, an absolute path, through a link) are not written.
-    tar.unpack(staging)?;
+    tar.unpack(staging)
+}
+
+fn read_manifest(staging: &Path) -> std::io::Result<Built> {
     let manifest = staging.join(MANIFEST);
     if !std::fs::symlink_metadata(&manifest).is_ok_and(|found| found.is_file()) {
         return Err(not_weft(&format!("it has no {MANIFEST}")));

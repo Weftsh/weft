@@ -31,6 +31,39 @@ impl FsBuildCache {
     pub fn root(&self) -> &Path {
         &self.root
     }
+
+    /// Whether any build has kept anything here: in its home or a framework's cache.
+    pub fn holds_anything(&self) -> bool {
+        ["home", "kept"].iter().any(|part| {
+            std::fs::read_dir(self.root.join(part)).is_ok_and(|mut entries| entries.next().is_some())
+        })
+    }
+
+    /// Drops everything kept, for the next build to start from nothing.
+    pub fn clear(&self) -> std::io::Result<()> {
+        remove(&self.root)?;
+        std::fs::create_dir_all(self.root.join("home"))?;
+        std::fs::create_dir_all(self.root.join("kept"))
+    }
+
+    /// What it holds, in bytes: its files' sizes, links counted as themselves.
+    pub fn size(&self) -> std::io::Result<u64> {
+        size(&self.root)
+    }
+
+    /// Holds a copy of what `other` holds, in place of its own: a preview's cache started from production's.
+    pub fn copy_from(&self, other: &Self) -> std::io::Result<()> {
+        remove(&self.root)?;
+        copy(&other.root, &self.root, None)
+    }
+}
+
+fn size(path: &Path) -> std::io::Result<u64> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.is_dir() {
+        return Ok(meta.len());
+    }
+    std::fs::read_dir(path)?.try_fold(0, |total, item| Ok(total + size(&item?.path())?))
 }
 
 impl BuildCache for FsBuildCache {
@@ -155,6 +188,22 @@ mod tests {
         let dir = weft_testkit::TempDir::new("fs-build-cache");
         (FsBuildCache::new(dir.path().join("cache")).unwrap(), dir)
     });
+
+    #[test]
+    fn says_what_it_holds_and_drops_it_and_copies_another() {
+        let dir = weft_testkit::TempDir::new("fs-build-cache-whole");
+        let production = FsBuildCache::new(dir.path().join("production")).unwrap();
+        assert!(!production.holds_anything());
+        std::fs::write(production.home().join("builds"), "12345").unwrap();
+        assert!(production.holds_anything());
+        assert_eq!(production.size().unwrap(), 5);
+        let previews = FsBuildCache::new(dir.path().join("previews")).unwrap();
+        previews.copy_from(&production).unwrap();
+        assert_eq!(std::fs::read_to_string(previews.home().join("builds")).unwrap(), "12345");
+        production.clear().unwrap();
+        assert!(!production.holds_anything());
+        assert!(production.home().is_dir() && previews.holds_anything());
+    }
 
     /// Where the agent is root, the build runs as `nobody` and must be able to write to what was put back.
     #[test]

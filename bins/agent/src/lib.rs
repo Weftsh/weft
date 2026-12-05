@@ -11,6 +11,7 @@ mod address;
 mod app_ports;
 mod apps;
 mod archive;
+mod build_cache;
 mod client;
 pub mod config;
 mod crons;
@@ -33,7 +34,7 @@ use std::time::Duration;
 
 use weft_adapter_git::GitSource;
 use weft_adapter_system::SystemClock;
-use weft_contracts::{ApiError, AssignedJob, ErrorCode, RoutingTable};
+use weft_contracts::{ApiError, AssignedJob, ErrorCode, RoutingTable, Work};
 use weft_ports::{CommandRunner, ImageBuilder, Runtime, Source};
 
 use crate::apps::Apps;
@@ -237,6 +238,11 @@ impl Agent {
                 // A ready build may have gone live: tell the router now rather than on the next turn, and
                 // stop what it replaced.
                 self.sync()?;
+                // What it keeps for the next build, packed now: the next build waits for that, not the upload.
+                let Work::Build { revision, .. } = &job.work;
+                if let Some(cache) = worked.cache.as_ref().filter(|_| fresh) {
+                    self.send_cache(cache, revision);
+                }
                 Ok(Turn::Worked(Done { job: job.id, outcome, reported: true }))
             }
             Err(error) if error.code == ErrorCode::Conflict => {

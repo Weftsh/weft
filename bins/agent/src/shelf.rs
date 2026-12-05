@@ -54,7 +54,7 @@ fn key(project: &str, revision: &str) -> Option<ObjectKey> {
 
 impl Agent {
     /// The team's bucket, if one is connected and the control plane can be asked.
-    fn bucket(&self) -> Option<Arc<dyn Shelf>> {
+    pub(crate) fn bucket(&self) -> Option<Arc<dyn Shelf>> {
         let bucket = self.client.storage().ok()?.bucket?;
         (self.buckets)(&bucket).ok()
     }
@@ -120,7 +120,7 @@ impl Agent {
 }
 
 /// A line the agent writes in the revision's log, beside its build's.
-fn line(project: &str, revision: &str, text: &str) -> AgentLogLine {
+pub(crate) fn line(project: &str, revision: &str, text: &str) -> AgentLogLine {
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     AgentLogLine {
         project: project.to_owned(),
