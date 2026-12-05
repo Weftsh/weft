@@ -147,6 +147,26 @@ export interface Server {
   readonly labels?: readonly string[];
   /** For a server connected over SSH and not installed yet: the command that adds Weft's key to it. */
   readonly add_key?: string;
+  /** For a server connected over SSH: whether Weft holds a key for it (decision 0070). Absent for one made in a cloud. */
+  readonly ssh_key?: "held" | "revoked";
+}
+
+/** `KeyRotated`: Weft holds a new key, and the server lets it in. */
+export interface KeyRotated {
+  readonly id: string;
+  readonly public_key: string;
+  /** When Weft held no key to put the new one on with: the command that adds it, to run by hand. */
+  readonly add_key?: string;
+  /** When the old key could not be taken off: why, then on its own line the key to remove by hand. */
+  readonly left?: string;
+}
+
+/** `KeyRevoked`: Weft holds no key for the server now. */
+export interface KeyRevoked {
+  readonly id: string;
+  readonly taken_off: boolean;
+  /** When the key could not be taken off: why, then on its own line the key to remove by hand. */
+  readonly left?: string;
 }
 
 /** `ServerConnected` */
@@ -342,6 +362,8 @@ interface Known {
   "servers.create": CloudServerMade;
   "servers.destroy": { readonly id: string; readonly provider: string };
   "servers.remove": { readonly id: string; readonly taken_off: boolean; readonly left?: string };
+  "servers.rotate_key": KeyRotated;
+  "servers.revoke_key": KeyRevoked;
   "activity.list": readonly Activity[];
   "servers.list": readonly Server[];
   "servers.connect": ServerConnected;

@@ -205,6 +205,11 @@ down gets paid for again.
   `ROLLBACK` for a task to send later, so the row stayed locked and the next claim's `SKIP LOCKED` passed it by.
   Roll back explicitly (`tx.rollback().await`) before returning an error from a transaction that locked rows
   something else skips. Test it on one thread, asking from another (`free_to_lock` in the adapter's `tests.rs`).
+- A hand run's `cp.pid` landed in the repo root and was committed: in `(cd dir && cmd & echo $! > cp.pid)`, `&` sends
+  `cd dir && cmd` to a subshell as one list, so the `cd` never reaches the `echo`. Give a pid file an absolute path,
+  and read `git status` before `git add -A`.
+- The dashboard gate failed with "EADDRINUSE 127.0.0.1:4711": a control plane started by hand held the port its
+  Playwright features start their own on. Start a hand-run control plane on another port (4790, say).
 - The gates failed with "No space left on device" (Postgres first) while `df` showed room: the session's disk
   allowance was spent, 18 GB of it in `target/debug/build/<crate>/<hash>/`, one folder per build ever made. Free
   it with `find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin +240 -exec rm -rf {} +` (cargo rebuilds

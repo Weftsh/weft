@@ -3,9 +3,19 @@ import { test } from "node:test";
 
 import type { Server } from "@weft/sdk";
 
-import { inTeam, removed, roomOn, takes } from "./server-words.ts";
+import {
+  inTeam,
+  removed,
+  revokedKey,
+  roomOn,
+  rotatedKey,
+  takes,
+} from "./server-words.ts";
 
-const server = (memory_mb: number | undefined, reserved_mb: number): Server => ({
+const server = (
+  memory_mb: number | undefined,
+  reserved_mb: number,
+): Server => ({
   id: "srv_a",
   agent_version: "0.0.0",
   status: "online",
@@ -16,7 +26,11 @@ const server = (memory_mb: number | undefined, reserved_mb: number): Server => (
 });
 
 test("a server's room says how much its apps set aside of all it has, and how full that is", () => {
-  assert.deepEqual(roomOn(server(2048, 1024)), { text: "1,024 MB of 2,048 MB set aside", used: 0.5, full: false });
+  assert.deepEqual(roomOn(server(2048, 1024)), {
+    text: "1,024 MB of 2,048 MB set aside",
+    used: 0.5,
+    full: false,
+  });
 });
 
 test("a server with less free than the smallest app is full: new apps wait for another server", () => {
@@ -26,12 +40,18 @@ test("a server with less free than the smallest app is full: new apps wait for a
 });
 
 test("a server whose size is not known yet says only what is set aside, or nothing", () => {
-  assert.deepEqual(roomOn(server(undefined, 512)), { text: "512 MB set aside", full: false });
+  assert.deepEqual(roomOn(server(undefined, 512)), {
+    text: "512 MB set aside",
+    full: false,
+  });
   assert.equal(roomOn(server(undefined, 0)), undefined);
 });
 
 test("what a server takes reads as one phrase, in a fixed order", () => {
-  assert.equal(takes(["build", "prod", "preview"]), "Takes production apps, previews and builds");
+  assert.equal(
+    takes(["build", "prod", "preview"]),
+    "Takes production apps, previews and builds",
+  );
   assert.equal(takes(["preview", "build"]), "Takes previews and builds");
   assert.equal(takes(["prod"]), "Takes production apps");
 });
@@ -45,11 +65,51 @@ test("a removed server is the team's no more, though the API still lists it", ()
 });
 
 test("removing a server says what Weft did, and what is left to run there when it could not take itself off", () => {
-  assert.equal(removed({ id: "srv_a", taken_off: true }), "Removed srv_a and took Weft off it.");
+  assert.equal(
+    removed({ id: "srv_a", taken_off: true }),
+    "Removed srv_a and took Weft off it.",
+  );
   assert.equal(removed({ id: "srv_a", taken_off: false }), "Removed srv_a.");
-  const left = "Weft could not take itself off srv_a (no route to host): run `sudo weft-uninstall` on it";
+  const left =
+    "Weft could not take itself off srv_a (no route to host): run `sudo weft-uninstall` on it";
   assert.equal(
     removed({ id: "srv_a", taken_off: false, left }),
     `Removed srv_a: its agent is answered no more. ${left}.`,
   );
+});
+
+const LINE = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldKey weft@srv_a";
+const LEFT = `Weft could not take the key off srv_a (no route to host): remove this line from ~/.ssh/authorized_keys there:\n  ${LINE}`;
+
+test("rotating a key says what Weft did, the command that adds a key made after a revoke, or the old key left on", () => {
+  assert.deepEqual(rotatedKey({ id: "srv_a", public_key: "k" }), {
+    text: "Rotated srv_a's SSH key: the new one is on the server, checked, and the old one is off it.",
+  });
+  const add_key = `ssh deploy@203.0.113.7 "mkdir -p ~/.ssh && echo '${LINE}' >> ~/.ssh/authorized_keys"`;
+  const made = rotatedKey({ id: "srv_a", public_key: "k", add_key });
+  assert.equal(made.text, "Made a new SSH key for srv_a.");
+  assert.equal(made.command, add_key);
+  const left = rotatedKey({ id: "srv_a", public_key: "k", left: LEFT });
+  assert.equal(
+    left.caption,
+    "Weft could not take the key off srv_a (no route to host): remove this line from ~/.ssh/authorized_keys there:",
+  );
+  assert.equal(left.command, LINE, "the line alone, to copy");
+});
+
+test("revoking a key says it is forgotten, and the line to remove by hand when Weft could not reach the server", () => {
+  assert.match(
+    revokedKey({ id: "srv_a", taken_off: true }).text,
+    /^Weft holds no SSH key for srv_a now, and the key is off the server\./,
+  );
+  assert.equal(
+    revokedKey({ id: "srv_a", taken_off: false }).text,
+    "Weft held no SSH key for srv_a already.",
+  );
+  const left = revokedKey({ id: "srv_a", taken_off: false, left: LEFT });
+  assert.equal(
+    left.text,
+    "Weft holds no SSH key for srv_a now. Its agent carries on over its own connection.",
+  );
+  assert.equal(left.command, LINE);
 });

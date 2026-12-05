@@ -22,58 +22,89 @@ interface ServerView {
 // Scenarios run one at a time (workers: 1), so the server a Given connected can wait here for its Then.
 let connected: Connected | undefined;
 
-function thatServer(): Connected {
-  if (!connected) throw new Error("no server was connected in this scenario's Given");
+export function thatServer(): Connected {
+  if (!connected)
+    throw new Error("no server was connected in this scenario's Given");
   return connected;
 }
 
-const row = (page: Page, name: string) => page.getByRole("list", { name: "Servers" }).getByRole("listitem", { name });
+export const row = (page: Page, name: string) =>
+  page.getByRole("list", { name: "Servers" }).getByRole("listitem", { name });
 
-async function connect(request: Parameters<typeof asOperator>[0], host: string, port?: string): Promise<void> {
-  connected = (await asOperator(request, "POST", "/v1/servers", { host, ...(port ? { port } : {}) })) as Connected;
+export async function connect(
+  request: Parameters<typeof asOperator>[0],
+  host: string,
+  port?: string,
+): Promise<void> {
+  connected = (await asOperator(request, "POST", "/v1/servers", {
+    host,
+    ...(port ? { port } : {}),
+  })) as Connected;
 }
 
-Given("the team connected the server {string}", async ({ request }, host: string) => {
-  await connect(request, host);
-});
+Given(
+  "the team connected the server {string}",
+  async ({ request }, host: string) => {
+    await connect(request, host);
+  },
+);
 
-Given("the team connected the server {string} on port {string}", async ({ request }, host: string, port: string) => {
-  await connect(request, host, port);
-});
+Given(
+  "the team connected the server {string} on port {string}",
+  async ({ request }, host: string, port: string) => {
+    await connect(request, host, port);
+  },
+);
 
-Given("a server {string} with {int} MB has called in", async ({ request }, server: string, memory: number) => {
-  // Calling for work is how an agent says it is there; with so little memory it is given none.
-  await asAgent(request, "/v1/agent/claim", { server, memory_mb: memory });
-});
+Given(
+  "a server {string} with {int} MB has called in",
+  async ({ request }, server: string, memory: number) => {
+    // Calling for work is how an agent says it is there; with so little memory it is given none.
+    await asAgent(request, "/v1/agent/claim", { server, memory_mb: memory });
+  },
+);
 
-When("I open the servers signed in as {string}", async ({ page }, login: string) => {
-  await page.goto("/servers/");
-  await page.getByRole("link", { name: "Sign in with GitHub" }).click();
-  await page.getByLabel("GitHub login").fill(login);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("link", { name: "Servers", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-});
+When(
+  "I open the servers signed in as {string}",
+  async ({ page }, login: string) => {
+    await page.goto("/servers/");
+    await page.getByRole("link", { name: "Sign in with GitHub" }).click();
+    await page.getByLabel("GitHub login").fill(login);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(
+      page.getByRole("link", { name: "Servers", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  },
+);
 
-When("I connect the server {string} as {string} on port {string}", async ({ page }, host: string, user: string, port: string) => {
-  await reveal(page, "Add a server");
-  const form = page.getByRole("form", { name: "Connect a server" });
-  await form.getByRole("textbox", { name: "Host" }).fill(host);
-  await form.getByRole("textbox", { name: "User" }).fill(user);
-  await form.getByRole("textbox", { name: "Port" }).fill(port);
-  await form.getByRole("button", { name: "Connect" }).click();
-});
+When(
+  "I connect the server {string} as {string} on port {string}",
+  async ({ page }, host: string, user: string, port: string) => {
+    await reveal(page, "Add a server");
+    const form = page.getByRole("form", { name: "Connect a server" });
+    await form.getByRole("textbox", { name: "Host" }).fill(host);
+    await form.getByRole("textbox", { name: "User" }).fill(user);
+    await form.getByRole("textbox", { name: "Port" }).fill(port);
+    await form.getByRole("button", { name: "Connect" }).click();
+  },
+);
 
-When("I copy the command that adds that server's key", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  const server = row(page, thatServer().id);
-  await server.getByRole("button", { name: "Copy" }).click();
-  await expect(server.getByText("Copied.")).toBeVisible();
-});
+When(
+  "I copy the command that adds that server's key",
+  async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const server = row(page, thatServer().id);
+    await server.getByRole("button", { name: "Copy" }).click();
+    await expect(server.getByText("Copied.")).toBeVisible();
+  },
+);
 
 When("I ask for that server's install script", async ({ page }) => {
   const { id } = thatServer();
-  await row(page, id).getByRole("button", { name: `Show the install script for ${id}` }).click();
+  await row(page, id)
+    .getByRole("button", { name: `Show the install script for ${id}` })
+    .click();
 });
 
 // The control plane's answer to an install, held so a step can see the page while Weft tries; every step that reads
@@ -84,38 +115,56 @@ const letTheAnswerGo = () => answer?.();
 When("I install Weft on that server over SSH", async ({ page }) => {
   const { id } = thatServer();
   const held = new Promise<void>((resolve) => (answer = resolve));
-  await page.route(`**/v1/servers/${id}/install`, async (route) => held.then(() => route.continue()), { times: 1 });
-  await row(page, id).getByRole("button", { name: `Install over SSH on ${id}` }).click();
+  await page.route(
+    `**/v1/servers/${id}/install`,
+    async (route) => held.then(() => route.continue()),
+    { times: 1 },
+  );
+  await row(page, id)
+    .getByRole("button", { name: `Install over SSH on ${id}` })
+    .click();
 });
 
-Then("its install button says {string} while Weft tries, and cannot be pressed again", async ({ page }, words: string) => {
-  const { id } = thatServer();
-  const button = row(page, id).getByRole("button", { name: `Install over SSH on ${id}` });
-  await expect(button).toHaveText(words);
-  await expect(button).toHaveAttribute("aria-busy", "true");
-  await expect(button).toHaveAttribute("aria-disabled", "true");
-  letTheAnswerGo();
-  await expect(button).toHaveText("Install over SSH", { timeout: 30_000 });
-});
+Then(
+  "its install button says {string} while Weft tries, and cannot be pressed again",
+  async ({ page }, words: string) => {
+    const { id } = thatServer();
+    const button = row(page, id).getByRole("button", {
+      name: `Install over SSH on ${id}`,
+    });
+    await expect(button).toHaveText(words);
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await expect(button).toHaveAttribute("aria-disabled", "true");
+    letTheAnswerGo();
+    await expect(button).toHaveText("Install over SSH", { timeout: 30_000 });
+  },
+);
 
 /** Opens what a server takes, which its row folds into one line until asked. */
 async function changeTakes(page: Page, id: string) {
-  const change = row(page, id).getByRole("button", { name: `Change what ${id} takes` });
-  if ((await change.getAttribute("aria-expanded")) === "false") await change.click();
+  const change = row(page, id).getByRole("button", {
+    name: `Change what ${id} takes`,
+  });
+  if ((await change.getAttribute("aria-expanded")) === "false")
+    await change.click();
   // The form's code loads when it is first asked for: wait for it, or its checkboxes are not there to list.
   const form = row(page, id).getByRole("form", { name: `What ${id} takes` });
   await expect(form.getByRole("checkbox").first()).toBeVisible();
   return form;
 }
 
-When("I set {string} to take only {string} and {string}", async ({ page }, id: string, first: string, second: string) => {
-  const form = await changeTakes(page, id);
-  for (const kind of ["Production apps", "Previews", "Builds"]) {
-    const box = form.getByRole("checkbox", { name: kind });
-    if ((await box.isChecked()) !== [first, second].includes(kind)) await box.click();
-  }
-  await form.getByRole("button", { name: `Save what ${id} takes` }).click();
-});
+When(
+  "I set {string} to take only {string} and {string}",
+  async ({ page }, id: string, first: string, second: string) => {
+    const form = await changeTakes(page, id);
+    for (const kind of ["Production apps", "Previews", "Builds"]) {
+      const box = form.getByRole("checkbox", { name: kind });
+      if ((await box.isChecked()) !== [first, second].includes(kind))
+        await box.click();
+    }
+    await form.getByRole("button", { name: `Save what ${id} takes` }).click();
+  },
+);
 
 When("I set {string} to take nothing", async ({ page }, id: string) => {
   const form = await changeTakes(page, id);
@@ -125,69 +174,125 @@ When("I set {string} to take nothing", async ({ page }, id: string) => {
   await form.getByRole("button", { name: `Save what ${id} takes` }).click();
 });
 
-Then("the command that adds Weft's key over {string} is on the page once", async ({ page }, ssh: string) => {
-  const command = page.locator("pre").filter({ hasText: `${ssh} "mkdir -p ~/.ssh && echo 'ssh-ed25519 ` });
-  await expect(command).toHaveCount(1);
-  await expect(command).toContainText(">> ~/.ssh/authorized_keys");
-});
+Then(
+  "the command that adds Weft's key over {string} is on the page once",
+  async ({ page }, ssh: string) => {
+    const command = page
+      .locator("pre")
+      .filter({ hasText: `${ssh} "mkdir -p ~/.ssh && echo 'ssh-ed25519 ` });
+    await expect(command).toHaveCount(1);
+    await expect(command).toContainText(">> ~/.ssh/authorized_keys");
+  },
+);
 
 Then(
   "the server at {string} is listed as {string}, with the command that adds its key",
   async ({ page }, host: string, status: string) => {
-    const server = page.getByRole("list", { name: "Servers" }).getByRole("listitem").filter({ hasText: host });
+    const server = page
+      .getByRole("list", { name: "Servers" })
+      .getByRole("listitem")
+      .filter({ hasText: host });
     await expect(server.getByText(status, { exact: true })).toBeVisible();
-    await expect(server.locator("pre")).toContainText(">> ~/.ssh/authorized_keys");
+    await expect(server.locator("pre")).toContainText(
+      ">> ~/.ssh/authorized_keys",
+    );
   },
 );
 
-Then("the clipboard holds the command the API gives for that server", async ({ page }) => {
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(thatServer().add_key);
-});
+Then(
+  "the clipboard holds the command the API gives for that server",
+  async ({ page }) => {
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      thatServer().add_key,
+    );
+  },
+);
 
-Then("the page does not show that server's install script", async ({ page }) => {
-  await expect(page.getByText("WEFT_AGENT_TOKEN")).toHaveCount(0);
-});
+Then(
+  "the page does not show that server's install script",
+  async ({ page }) => {
+    await expect(page.getByText("WEFT_AGENT_TOKEN")).toHaveCount(0);
+  },
+);
 
-Then("I see that server's install script, as the API gives it", async ({ page, request }) => {
-  const { id } = thatServer();
-  const { script } = (await asOperator(request, "GET", `/v1/servers/${id}/install-script`)) as { script: string };
-  expect(script).toContain(`.${id}.`);
-  await expect(row(page, id).locator("pre").filter({ hasText: "WEFT_AGENT_TOKEN" })).toHaveText(script.trimEnd());
-});
+Then(
+  "I see that server's install script, as the API gives it",
+  async ({ page, request }) => {
+    const { id } = thatServer();
+    const { script } = (await asOperator(
+      request,
+      "GET",
+      `/v1/servers/${id}/install-script`,
+    )) as { script: string };
+    expect(script).toContain(`.${id}.`);
+    await expect(
+      row(page, id).locator("pre").filter({ hasText: "WEFT_AGENT_TOKEN" }),
+    ).toHaveText(script.trimEnd());
+  },
+);
 
 Then("I am told why Weft could not install it", async ({ page }) => {
   letTheAnswerGo();
-  await expect(row(page, thatServer().id).getByRole("alert")).toContainText(/\S/, { timeout: 30_000 });
+  await expect(row(page, thatServer().id).getByRole("alert")).toContainText(
+    /\S/,
+    { timeout: 30_000 },
+  );
 });
 
 Then("I am still told why Weft could not install it", async ({ page }) => {
   const server = row(page, thatServer().id);
-  await expect(server.locator("pre").filter({ hasText: "WEFT_AGENT_TOKEN" })).toBeVisible();
+  await expect(
+    server.locator("pre").filter({ hasText: "WEFT_AGENT_TOKEN" }),
+  ).toBeVisible();
   await expect(server.getByRole("alert")).toHaveCount(1);
 });
 
 Then("that server is still {string}", async ({ page }, status: string) => {
-  await expect(row(page, thatServer().id).getByText(status, { exact: true })).toBeVisible();
+  await expect(
+    row(page, thatServer().id).getByText(status, { exact: true }),
+  ).toBeVisible();
 });
 
-Then("the server {string} is {string}, running {string}", async ({ page }, id: string, status: string, app: string) => {
-  const server = row(page, id);
-  await expect(server.getByText(status, { exact: true })).toBeVisible();
-  await expect(server.getByRole("link", { name: app, exact: true })).toBeVisible();
-});
+Then(
+  "the server {string} is {string}, running {string}",
+  async ({ page }, id: string, status: string, app: string) => {
+    const server = row(page, id);
+    await expect(server.getByText(status, { exact: true })).toBeVisible();
+    await expect(
+      server.getByRole("link", { name: app, exact: true }),
+    ).toBeVisible();
+  },
+);
 
-Then("the server {string} shows how much of its {word} MB its apps set aside", async ({ page }, id: string, total: string) => {
-  await expect(row(page, id)).toContainText(new RegExp(`[\\d,]+ MB of ${total} MB set aside`));
-});
+Then(
+  "the server {string} shows how much of its {word} MB its apps set aside",
+  async ({ page }, id: string, total: string) => {
+    await expect(row(page, id)).toContainText(
+      new RegExp(`[\\d,]+ MB of ${total} MB set aside`),
+    );
+  },
+);
 
-Then("the API says {string} takes {string}", async ({ request }, id: string, labels: string) => {
-  const servers = (await asOperator(request, "GET", "/v1/servers")) as ServerView[];
-  expect(servers.find((server) => server.id === id)?.labels?.join(", ")).toBe(labels);
-});
+Then(
+  "the API says {string} takes {string}",
+  async ({ request }, id: string, labels: string) => {
+    const servers = (await asOperator(
+      request,
+      "GET",
+      "/v1/servers",
+    )) as ServerView[];
+    expect(servers.find((server) => server.id === id)?.labels?.join(", ")).toBe(
+      labels,
+    );
+  },
+);
 
-Then("the server {string} says {string}", async ({ page }, id: string, words: string) => {
-  await expect(row(page, id).getByText(words)).toBeVisible();
-});
+Then(
+  "the server {string} says {string}",
+  async ({ page }, id: string, words: string) => {
+    await expect(row(page, id).getByText(words)).toBeVisible();
+  },
+);
 
 Then(
   "what removing it said shows {string} as code, as the API wrote it between backticks",
@@ -198,11 +303,21 @@ Then(
   },
 );
 
-Then("the server {string} is no longer listed", async ({ page }, id: string) => {
-  await expect(row(page, id)).toHaveCount(0);
-});
+Then(
+  "the server {string} is no longer listed",
+  async ({ page }, id: string) => {
+    await expect(row(page, id)).toHaveCount(0);
+  },
+);
 
-Then("the API lists {string} as {string}", async ({ request }, id: string, status: string) => {
-  const servers = (await asOperator(request, "GET", "/v1/servers")) as ServerView[];
-  expect(servers.find((server) => server.id === id)?.status).toBe(status);
-});
+Then(
+  "the API lists {string} as {string}",
+  async ({ request }, id: string, status: string) => {
+    const servers = (await asOperator(
+      request,
+      "GET",
+      "/v1/servers",
+    )) as ServerView[];
+    expect(servers.find((server) => server.id === id)?.status).toBe(status);
+  },
+);
