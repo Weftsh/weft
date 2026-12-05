@@ -214,7 +214,10 @@ down gets paid for again.
   AppArmor profile lets it write only under `/tmp`, and resolves `/proc/self/fd/N` to the real path. It keeps no pid
   file now: pasta is the agent's child, and the holder is found as its child. To try a newer pasta here, link its
   binary from the package as `/usr/sbin/pasta` (found first on the agent's `PATH`) and `sysctl -w fs.protected_regular=2`;
-  this sandbox has no AppArmor, so what a profile refuses shows only on CI.
+  this sandbox has no AppArmor, so what a profile refuses shows only on CI. Then, on CI only, pasta said "Failed to start
+  command or shell: Permission denied" for the holder, `sleep`: its profile runs only `/{usr/,}bin/**`, judged by where a
+  link leads, and 26.04's coreutils are Rust's, links into `/usr/lib/cargo/bin/coreutils`. The holder is started through
+  `sh` (dash, a file in `/usr/bin`), which then runs unconfined; a test holds the holder's first program to the profile.
 - In the cloud sandbox, downloading a third-party server and running it (MinIO, workerd) is refused by the
   permission checker, twice each. Do not retry: use a stand-in (moto, `tools/e2e/*.mjs`) or ask the maintainer.
 - `cargo xtask check` refuses `std::net` in the domain, ports, application and contracts, even for a plain

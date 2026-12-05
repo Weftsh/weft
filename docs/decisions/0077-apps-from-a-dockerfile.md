@@ -50,7 +50,9 @@ run, on a server Weft does not own?
 - **pasta makes its namespaces, as the app's user.** pasta faces whatever the app sends, so it runs as the app's
   user, never root (the agent's own user where the agent is not root, as on an installed server), and makes them
   itself before the container is made: a user namespace whose root is the app's user and no one else, and a network
-  inside it, configured before pasta runs a holder there (`sleep`) for runc to join. A program of Weft's could not:
+  inside it, configured before pasta runs a holder there (`sleep`) for runc to join. The holder is started through
+  `sh`: pasta's profile runs only what is in `/usr/bin` or `/bin`, judged by where a link leads, and Ubuntu 26.04's
+  `sleep`, from Rust's coreutils, leads elsewhere. A program of Weft's could not:
   Ubuntu, from 24.04, gives a user namespace made by an unprivileged program no capabilities, and so no network of
   its own inside, unless an AppArmor profile lets that program make one, and pasta's does. pasta and the holder stay
   as long as the app: pasta ends when the holder does, which the agent ends with the app, and both pids are kept

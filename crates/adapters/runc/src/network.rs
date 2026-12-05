@@ -1,8 +1,8 @@
 //! An image app's network (decision 0077): namespaces of its own, joined to the server's network by pasta.
 //!
 //! pasta makes them, run as the user the app runs as on the server (never root): a user namespace whose root is
-//! that user and no one else, and a network inside it, which it configures and then runs a holder in (`sleep`) for
-//! the app's container to join. pasta, not a program of Weft's, makes them because Ubuntu (from 24.04) gives a user
+//! that user and no one else, and a network inside it, which it configures and then runs a holder in (`sleep`, see
+//! `HOLDING`) for the app's container to join. pasta, not a program of Weft's, makes them because Ubuntu (from 24.04) gives a user
 //! namespace made by an unprivileged program no capabilities, and so no network of its own inside, unless an
 //! AppArmor profile lets that program make one: pasta's does. pasta and the holder stay as long as the app: pasta
 //! ends when the holder does, which `disconnect` ends.
@@ -19,6 +19,12 @@ const PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
 /// The files in an image app's bundle that name pasta's pid and the holder's, for `disconnect`.
 const PASTA: &str = "pasta.pid";
 const HOLDER: &str = "holder.pid";
+
+/// What pasta runs to hold the namespaces: `sleep`, started by `sh`. pasta's AppArmor profile (Ubuntu 26.04) lets
+/// it run only a program in `/usr/bin` or `/bin`, judged by where a link leads, and 26.04's `sleep` is Rust's
+/// coreutils, a link into `/usr/lib/cargo/bin/coreutils`; `sh` (dash) is a file in `/usr/bin`, which the profile
+/// runs unconfined, and so free to run `sleep`.
+const HOLDING: [&str; 3] = ["sh", "-c", "exec sleep infinity"];
 
 /// Makes the namespaces an image app's container joins, owned by `user` on the server, joined to the server's
 /// network: pasta listens on the server's loopback on `port` and forwards to `inside`, answers DNS at `DNS` with the
@@ -48,7 +54,8 @@ pub(crate) fn connect(
         .env("PATH", PATH)
         .args(["--foreground", "--config-net", "--quiet", "--no-map-gw", "--dns-forward", DNS])
         .args(["--tcp-ports", &format!("127.0.0.1/{port}:{inside}")])
-        .args(["--udp-ports", "none", "--tcp-ns", "none", "--udp-ns", "none", "--", "sleep", "infinity"])
+        .args(["--udp-ports", "none", "--tcp-ns", "none", "--udp-ns", "none", "--"])
+        .args(HOLDING)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(errors.file().map_err(|e| format!("cannot open pasta's errors: {e}"))?);
@@ -220,6 +227,22 @@ mod tests {
         let folder = errors.0.clone();
         drop(errors);
         assert!(!folder.exists(), "removed once pasta has started");
+    }
+
+    /// pasta may run only what its AppArmor profile allows, `/{usr/,}bin/** Ux`, judged by where a link leads: the
+    /// holder's first program is found as pasta finds it, on its `PATH`, and must lead there. On Ubuntu 26.04
+    /// `sleep` does not (it leads into `/usr/lib/cargo/bin/coreutils`), and pasta said "Failed to start command or
+    /// shell: Permission denied".
+    #[test]
+    fn holds_the_network_with_a_program_pastas_apparmor_profile_lets_it_run() {
+        let program = HOLDING[0];
+        let found = PATH.split(':').map(|dir| Path::new(dir).join(program)).find(|path| path.is_file());
+        let real = std::fs::canonicalize(found.unwrap()).unwrap();
+        assert!(
+            real.starts_with("/usr/bin") || real.starts_with("/bin"),
+            "{program} leads to {}",
+            real.display()
+        );
     }
 
     /// The holder is found as pasta's own child by name, never another program's.
