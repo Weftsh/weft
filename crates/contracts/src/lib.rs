@@ -47,6 +47,7 @@ pub mod preview;
 pub mod projects;
 pub mod runs;
 pub mod share;
+pub mod smoke;
 pub mod storage;
 pub mod tokens;
 pub mod typescript;
@@ -104,6 +105,7 @@ pub use projects::{
 };
 pub use runs::{RunLine, RunOutput, RunView, StartRun, run_process};
 pub use share::{CreateShareLink, LONGEST_SHARE_DAYS, SHARE_COOKIE, SHARE_PATH, ShareLink, ShareLinkView};
+pub use smoke::SmokeReport;
 pub use storage::{AgentBucket, AgentStorage, ConnectStorage, StoragePolicy, StorageStatus, StorageView};
 pub use tokens::{CreateToken, TokenCreated, TokenRevoked, TokenView};
 pub use uptime::{CheckView, OutageView, UptimeView};

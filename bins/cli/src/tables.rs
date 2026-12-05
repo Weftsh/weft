@@ -137,6 +137,12 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         for line in d.running.iter().flat_map(crate::running::lines) {
             row.push_str(&format!("\n    {line}"));
         }
+        if let Some(smoke) = &d.smoke {
+            row.push_str(&format!("\n    smoke test: {}", smoke.said()));
+            if let Some(token) = &smoke.screenshot {
+                row.push_str(&format!(", screenshot at {}{}", d.url.trim_end_matches('/'), token.path()));
+            }
+        }
         for line in d.disk_writes.iter().flat_map(disk_writes) {
             row.push_str(&format!("\n    {line}"));
         }

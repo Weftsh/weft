@@ -116,6 +116,25 @@ fn says_what_an_app_wrote_to_its_servers_disk_and_where_such_files_belong() {
 }
 
 #[test]
+fn says_how_a_preview_answered_its_smoke_test_and_where_its_screenshot_is() {
+    let mut tested = deployment("rev_1", "feature/login", DeploymentStatus::Ready, false);
+    tested.smoke = Some(weft_domain::SmokeTest {
+        status: Some(200),
+        millis: 312,
+        note: None,
+        screenshot: Some(weft_domain::ScreenshotToken::parse("0123456789abcdef0123456789abcdef").unwrap()),
+    });
+    let printed = text(&Done::Deployments(vec![tested]));
+    assert!(
+        printed.ends_with(
+            "\n    smoke test: GET / answered 200 in 312 ms, screenshot at \
+             https://rev_1.test/_weft/screenshots/0123456789abcdef0123456789abcdef.png"
+        ),
+        "{printed}"
+    );
+}
+
+#[test]
 fn says_why_a_build_waits_for_a_server() {
     let mut waiting = deployment("rev_1", "main", DeploymentStatus::Building, false);
     waiting.waits = Some("no server labelled `prod` has 512 MB free (the most free is 0 MB)".to_owned());

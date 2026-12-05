@@ -38,6 +38,7 @@ mod runs;
 mod server_list;
 mod servers;
 mod sign_in;
+mod smoke;
 mod ssh_keys;
 mod storage;
 mod team;
@@ -55,6 +56,22 @@ use crate::state::{AppState, Stores};
 /// A project's firewall, background jobs, one-off commands and blobs, each module's own routes.
 fn project_parts<S: Stores>() -> Router<AppState<S>> {
     firewall::routes::<S>().merge(jobs::routes::<S>()).merge(runs::routes::<S>()).merge(blobs::routes::<S>())
+}
+
+/// What agents call (`weft_contracts::AGENT_ROUTES`), each with a server's key or the agents' token.
+fn agent_routes<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
+    Router::new()
+        .route("/v1/agent/routes", get(routing_table::routes::<S>))
+        .route("/v1/agent/claim", post(agent::claim::<S>))
+        .route("/v1/agent/jobs/{id}/renew", post(agent::renew::<S>))
+        .route("/v1/agent/jobs/{id}/report", post(agent::report::<S>))
+        .merge(deliveries::routes::<S>())
+        .route("/v1/agent/logs", post(logs::record::<S>))
+        .route("/v1/agent/metrics", post(metrics::record::<S>))
+        .route("/v1/agent/disk", post(disk::record::<S>))
+        .route("/v1/agent/smoke-tests", post(smoke::record::<S>))
+        .route("/v1/agent/storage", get(storage::for_agent::<S>))
+        .route_layer(middleware::from_fn_with_state(state.clone(), agent_caller::require_agent::<S>))
 }
 
 pub fn router<S: Stores>(state: AppState<S>) -> Router {
@@ -121,17 +138,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         // Outside the counting, so an answer given again is neither run nor counted twice (decision 0031).
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::idempotency::once_per_key::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require_token::<S>));
-    let agents = Router::new()
-        .route("/v1/agent/routes", get(routing_table::routes::<S>))
-        .route("/v1/agent/claim", post(agent::claim::<S>))
-        .route("/v1/agent/jobs/{id}/renew", post(agent::renew::<S>))
-        .route("/v1/agent/jobs/{id}/report", post(agent::report::<S>))
-        .merge(deliveries::routes::<S>())
-        .route("/v1/agent/logs", post(logs::record::<S>))
-        .route("/v1/agent/metrics", post(metrics::record::<S>))
-        .route("/v1/agent/disk", post(disk::record::<S>))
-        .route("/v1/agent/storage", get(storage::for_agent::<S>))
-        .route_layer(middleware::from_fn_with_state(state.clone(), agent_caller::require_agent::<S>));
+    let agents = agent_routes(&state);
     // GitHub's deliveries carry no token: their signature is their credential, checked in the handler.
     let webhooks = Router::new().route("/v1/webhooks/github", post(github::deliver::<S>));
     Router::new()
@@ -218,5 +225,7 @@ mod metrics_tests;
 mod moves_tests;
 #[cfg(test)]
 mod runs_tests;
+#[cfg(test)]
+mod smoke_tests;
 #[cfg(test)]
 mod uptime_tests;
