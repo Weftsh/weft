@@ -1,0 +1,59 @@
+# 0077: Apps from a Dockerfile
+
+Date: 2026-12-05. Status: accepted.
+
+## Question
+
+The PRD's v1 runs "web and worker processes as containers; any Dockerfile works", and its config precedence is
+`platform.json` → `vercel.json` → Procfile → Dockerfile → framework detection. Until now a Dockerfile was ignored:
+the repository was built by framework detection, or served as files. How is an app built from its Dockerfile, and
+run, on a server Weft does not own?
+
+## Decision
+
+- **A Dockerfile in the project's directory makes it an image app**, unless `platform.json`, `vercel.json` or a
+  Procfile is there too, which win, with a warning naming the Dockerfile. Framework detection fills nothing in: the
+  Dockerfile says how the app is built.
+- **The image is built on the server with buildah**, from the project's directory as the context, with the
+  project's build variables as build arguments (as with Docker, only the `ARG`s the Dockerfile declares see them).
+  Its filesystem is exported into the revision's folder (`.weft-image/rootfs`), how it runs (entrypoint, command,
+  variables, working directory, exposed ports) is kept in the revision's deploy spec, and its build output goes to
+  the build log. The build arguments reach buildah in a file only the agent's user can read, never on its command
+  line. buildah runs as the agent's user with no daemon; the layers stay in its store on the
+  server, so the next build of an unchanged Dockerfile reuses them. The PRD names rootless BuildKit: buildah reads
+  the same Dockerfiles, needs no daemon, and is packaged by Ubuntu and Debian, which BuildKit is not.
+- **The image runs in runc**, like every app (decision 0047), with its own filesystem as the container's root, the
+  revision's own copy, which it may change; its entrypoint and command; its variables, then the project's; its
+  working directory; and the files Docker gives a container at run time (`/etc/hosts`, `/etc/hostname`,
+  `/etc/resolv.conf`). It runs as the container's root, which is the agent's own unprivileged user on the server (a
+  user namespace when the agent is not root, the owner of its files, never root, when it is). The image's `USER` is
+  not switched to, and a warning says so: every file of the image is its own, so an app written for that user
+  still runs.
+- **It has a network of its own.** Many Dockerfiles listen on a port of their own (`EXPOSE 3000`), and two apps on
+  one server, or two replicas of one app (decision 0035), may name the same one. Each image app gets its own
+  network namespace, joined to the server by pasta (passt, packaged by Ubuntu and Debian): the router reaches it at
+  `127.0.0.1` on its port from Weft's range (decision 0076), forwarded to the port it listens on inside, the lowest
+  TCP port the image exposes (an image keeps them as a set, in no order), else 8080. `PORT` says that port, so an app that reads `PORT` and an app that listens
+  on its own both work. pasta listens on the server's loopback alone, so nothing outside reaches the app around the
+  router even without the firewall. Its outgoing connections leave as the server's own, and its DNS goes through
+  pasta's forwarder to the server's resolver.
+- **The rest is every app's**: its limits (decision 0047), its logs, freezing (decision 0017), replicas, moves
+  between servers (decision 0071) and its build kept in the team's bucket (decision 0046), where the revision's
+  image is kept with its build. A frozen image app is stopped and started again from its filesystem when woken:
+  CRIU would have to save pasta's side of its network, so it is not snapshotted.
+- **A server needs** buildah and passt (the install puts both in), subordinate ids for the `weft` user (the install
+  adds them, so a `RUN chown` in a Dockerfile works), and `/dev/net/tun` open to that user, as Ubuntu's and Debian's
+  own rules leave it. Under `WEFT_RUNTIME=processes` (a laptop, the scenarios) the image's command runs as a plain
+  process in its exported filesystem, with `PORT` the port the router uses, so only an app that reads `PORT` runs
+  there.
+- **`weft dev` still runs the folder's `dev` script** (decision 0033): a Dockerfile says how an app is built and
+  run on a server, not how it is worked on, so the CLI reads no Dockerfile.
+
+## Why
+
+- It is what "any Dockerfile works" asks: an image built from the Dockerfile as Docker would, run with what Docker
+  would give it, reached on whatever port it listens on.
+- buildah and pasta both run without root and without a daemon, as the agent does, and come from the
+  distribution's own archive, which is where the install takes runc and CRIU from.
+- One Dockerfile is one web process. Docker Compose files, a worker from a Dockerfile and a Dockerfile's
+  `HEALTHCHECK` are not part of v1; Weft checks an image app as it checks every app, by its port.

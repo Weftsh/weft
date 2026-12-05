@@ -101,6 +101,11 @@
     "weft-ports": "ports",
     "weft-application": "application",
     "weft-contracts": "contracts",
+    "weft-adapter-config-dockerfile": {
+      "layer": "adapter",
+      "importableBy": ["weft-application", "weft-agent", "weft-cli", "weft-control-plane", "weft-features"],
+      "reason": "host config formats stay behind ConfigSource: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility). The CLI composes them for `weft dev`, which must run what a deploy would (decision 0033)"
+    },
     "weft-adapter-config-procfile": {
       "layer": "adapter",
       "importableBy": ["weft-application", "weft-agent", "weft-cli", "weft-control-plane", "weft-features"],

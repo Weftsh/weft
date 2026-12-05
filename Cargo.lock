@@ -4405,6 +4405,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-adapter-config-dockerfile"
+version = "0.0.0"
+dependencies = [
+ "weft-adapter-fakes",
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-adapter-config-procfile"
 version = "0.0.0"
 dependencies = [
@@ -4678,6 +4688,7 @@ version = "0.0.0"
 dependencies = [
  "proptest",
  "thiserror",
+ "weft-adapter-config-dockerfile",
  "weft-adapter-config-procfile",
  "weft-adapter-config-vercel",
  "weft-adapter-fakes",
@@ -4777,6 +4788,7 @@ dependencies = [
  "tokio-rustls",
  "tower",
  "ureq",
+ "weft-adapter-config-dockerfile",
  "weft-adapter-config-procfile",
  "weft-adapter-config-vercel",
  "weft-adapter-crypto",

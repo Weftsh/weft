@@ -3,6 +3,7 @@
 
 use cucumber::gherkin::Step;
 use cucumber::{given, then, when};
+use weft_adapter_config_dockerfile::Dockerfile;
 use weft_adapter_config_procfile::Procfile;
 use weft_adapter_config_vercel::{PlatformJson, VercelJson};
 use weft_adapter_fakes::MemoryFiles;
@@ -14,8 +15,8 @@ use weft_ports::ConfigSource;
 
 use crate::world::Weft;
 
-/// Every config file a deploy reads before its build, as the agent reads them.
-pub(crate) const SOURCES: [&dyn ConfigSource; 3] = [&PlatformJson, &VercelJson, &Procfile];
+/// Every config file Weft reads before a build, in the order they win (decision 0077 for the Dockerfile).
+pub(crate) const SOURCES: [&dyn ConfigSource; 4] = [&PlatformJson, &VercelJson, &Procfile, &Dockerfile];
 
 fn docstring(step: &Step) -> String {
     step.docstring.clone().expect("this step needs a \"\"\" block").trim().to_owned()

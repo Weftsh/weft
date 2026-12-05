@@ -16,6 +16,7 @@ weft-domain.workspace = true
 weft-ports.workspace = true
 
 [dev-dependencies]
+weft-adapter-config-dockerfile.workspace = true
 weft-adapter-config-procfile.workspace = true
 weft-adapter-config-vercel.workspace = true
 weft-adapter-frameworks.workspace = true

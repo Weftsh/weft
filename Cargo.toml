@@ -6,6 +6,7 @@ members = [
   "crates/contracts",
   "crates/features",
   "crates/ports",
+  "crates/adapters/config-dockerfile",
   "crates/adapters/config-procfile",
   "crates/adapters/config-vercel",
   "crates/adapters/frameworks",
@@ -54,6 +55,7 @@ weft-adapter-nameserver = { path = "crates/adapters/nameserver" }
 weft-adapter-posthog = { path = "crates/adapters/posthog" }
 weft-adapter-route53 = { path = "crates/adapters/route53" }
 weft-adapter-s3 = { path = "crates/adapters/s3" }
+weft-adapter-config-dockerfile = { path = "crates/adapters/config-dockerfile" }
 weft-adapter-config-procfile = { path = "crates/adapters/config-procfile" }
 weft-adapter-config-vercel = { path = "crates/adapters/config-vercel" }
 weft-adapter-frameworks = { path = "crates/adapters/frameworks" }

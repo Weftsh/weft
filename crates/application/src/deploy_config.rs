@@ -2,7 +2,8 @@
 //! Procfile → Dockerfile → framework detection. After a build, `.vercel/output` comes first.
 //!
 //! Framework detection is also what fills in the build settings a config file leaves out, as Vercel's
-//! framework presets do: a `vercel.json` with only rewrites still installs, builds and serves its framework.
+//! framework presets do: a `vercel.json` with only rewrites still installs, builds and serves its framework. A
+//! Dockerfile is filled in by nothing: it says how its app is built and run (decision 0077).
 
 use weft_domain::DeploySpec;
 use weft_ports::{ConfigError, ConfigSource, FrameworkDetector, RepoFiles};
@@ -16,6 +17,10 @@ pub fn resolve_deploy(
     files: &dyn RepoFiles,
 ) -> Result<Option<DeploySpec>, ConfigError> {
     let chosen = resolve_config(sources, files)?;
+    if chosen.as_ref().is_some_and(|spec| spec.build.dockerfile.is_some()) {
+        // The Dockerfile says how the app is built and run (decision 0077).
+        return Ok(chosen);
+    }
     let named = chosen.as_ref().and_then(|spec| spec.build.framework.clone());
     let preset = detector.detect(files, named.as_deref())?;
     Ok(match (chosen, preset) {
@@ -55,6 +60,7 @@ pub fn resolve_config(
 
 #[cfg(test)]
 mod tests {
+    use weft_adapter_config_dockerfile::Dockerfile;
     use weft_adapter_config_procfile::Procfile;
     use weft_adapter_config_vercel::VercelJson;
     use weft_adapter_fakes::MemoryFiles;
@@ -120,6 +126,18 @@ mod tests {
         let spec = resolve_deploy(&SOURCES, &PackageJson, &files).unwrap().unwrap();
         assert_eq!(spec.build.framework.as_deref(), Some("other"));
         assert_eq!(spec.build.output_directory, None);
+    }
+
+    #[test]
+    fn fills_in_nothing_for_a_dockerfile_even_beside_a_package_json() {
+        let files = MemoryFiles::new(&[
+            ("Dockerfile", "FROM node:22\nCMD node server.js"),
+            ("package.json", r#"{"scripts": {"build": "tsc", "start": "node server.js"}}"#),
+        ]);
+        let spec = resolve_deploy(&[&Procfile, &Dockerfile], &PackageJson, &files).unwrap().unwrap();
+        assert_eq!(spec.source, ConfigKind::Dockerfile);
+        assert_eq!((spec.build.install_command, spec.build.build_command), (None, None));
+        assert!(spec.services.is_empty());
     }
 
     #[test]

@@ -16,6 +16,7 @@ mod config;
 mod connect;
 mod crons;
 mod deployments;
+mod dockerfile;
 mod domains;
 mod env;
 mod firewall;

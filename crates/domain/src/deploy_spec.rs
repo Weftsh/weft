@@ -52,6 +52,10 @@ pub struct BuildSettings {
     pub release_command: Option<String>,
     /// Build-time environment from the config file. Project environment variables take priority.
     pub env: BTreeMap<String, String>,
+    /// The Dockerfile the app's image is built from, relative to the project's directory (decision 0077): the
+    /// image says how it runs, and no preset fills anything in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dockerfile: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
