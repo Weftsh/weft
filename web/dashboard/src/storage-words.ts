@@ -14,7 +14,7 @@ export function connected(bucket: StorageView): string {
 /** What the section's heading says under it: where builds are kept, and what that buys. */
 export function kept(bucket: StorageView | null | undefined): string {
   if (!bucket) {
-    return "Builds stay on the server that made them, so an app that moves is built again. Keep them in your own S3-compatible bucket instead.";
+    return "Builds stay on the server that made them, so an app that moves is built again, and apps have nowhere but their server's disk to keep files. Keep both in your own S3-compatible bucket instead.";
   }
   return `Servers keep their builds in ${place(bucket)}, so an app moves to another server without building again.`;
 }

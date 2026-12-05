@@ -1,9 +1,9 @@
 "use client";
 
-// A project's deployments, newest first: how each build went (its output a click away), what each ready one runs,
-// which one production serves, and the address of each one an address serves; promote a ready one to production, or roll production
-// back, without rebuilding. Moving
-// production carries `data-agent-confirm`, so a browser agent leaves it to a person (decision 0042). "Deploy a
+// A project's deployments, newest first: how each build went (its output a click away), what each ready one runs (and a
+// warning when its app keeps files on its server's disk, decision 0082), which one production serves, and the address
+// of each one an address serves; promote a ready one to production, or roll production back, without rebuilding.
+// Moving production carries `data-agent-confirm`, so a browser agent leaves it to a person (decision 0042). "Deploy a
 // branch" opens its form above the list (most deploys come from a push or `weft deploy`). The list is read again
 // every two seconds while a build is running.
 
@@ -11,6 +11,7 @@ import { call, type Deployment, type Project } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState } from "react";
 
+import { later } from "./later.tsx";
 import { Reveal } from "./reveal.tsx";
 import { servesAt } from "./serves-at.ts";
 import { ToServers } from "./to-servers.tsx";
@@ -18,6 +19,8 @@ import { WhatItRuns } from "./whats-running.tsx";
 import { BuildOutput, DeployForm } from "./tab-code.ts";
 import { asApiError, useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
+
+const DiskWarning = later(() => import("./disk-warning.tsx").then((m) => m.DiskWarning), true);
 
 const MOVES_PRODUCTION = "Moves production to this deployment, without rebuilding";
 const ROLLS_BACK = "Moves production back to the deployment it served before, and holds it there";
@@ -114,6 +117,7 @@ function Row({ name, deployment, address, jobs, move }: RowProps) {
           </pre>
         ) : null}
         {deployment.running ? <WhatItRuns name={name} running={deployment.running} jobs={jobs} /> : null}
+        {deployment.disk_writes ? <DiskWarning writes={deployment.disk_writes} /> : null}
         <BuildOutputDetails name={name} deployment={deployment} />
         {deployment.warnings?.length ? (
           <details className="text-sm">

@@ -69,6 +69,14 @@ export interface Running {
   readonly crons?: readonly { readonly path: string; readonly schedule: string }[];
 }
 
+/** `DiskWrites`: what an app wrote to its server's disk since its build was kept there (decision 0082). */
+export interface DiskWrites {
+  readonly files: number;
+  readonly bytes: number;
+  /** Where: each file's folder cut to two levels (`data/uploads/`), or a file at the app's root; five at most. */
+  readonly places?: readonly string[];
+}
+
 /** `DeploymentView` */
 export interface Deployment {
   readonly id: string;
@@ -87,6 +95,8 @@ export interface Deployment {
   readonly url: string;
   readonly created_at: number;
   readonly waits?: string;
+  /** What its app wrote to its server's disk lately; absent when nothing, or no server said in ten minutes. */
+  readonly disk_writes?: DiskWrites;
 }
 
 /** `EnvVarView`: a variable's name and where it applies, never its value. */

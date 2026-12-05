@@ -29,7 +29,8 @@ their app did this. What counts as writing to local disk, who measures it, and w
   ten minutes, summed across servers: an app that moved away or stopped, whose server no longer says, says nothing.
 - **Every surface says it**: `disk_writes` on each deployment in the API (`deployments.list`), and so in the MCP tools;
   `weft deployments list` prints a `writes to its server's disk:` line under it; the dashboard warns on its row, with
-  what is lost and where such files belong instead.
+  what is lost and where such files belong instead, and its servers page, while the team has no bucket, says apps
+  have nowhere but their server's disk to keep files.
 
 ## Why
 

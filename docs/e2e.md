@@ -2144,8 +2144,13 @@ weft projects create jobsy --repo acme/jobsy && weft deploy jobsy   # writes not
 `<revision>.deploy.json` listed the same two files the agent counted, and nothing in jobsy's folder. The first deploy
 failed: the app could not open its database ("unable to open database file"). A build no command ran in stayed root's,
 and the app runs as `nobody`, so its own folder was read-only to it, against decision 0047; the runtime now hands such
-a build to `nobody` before the app starts, and the deploy after it was ready, its folder `nobody`'s. Last run 5
-December 2026.
+a build to `nobody` before the app starts, and the deploy after it was ready, its folder `nobody`'s.
+
+In the dashboard (`weft members add octocat`, then signed in through the GitHub stand-in), notes' Deployments tab
+warned on its row, under what it runs: "Writes to its server's disk: 2 files, 8.0 KB, in data/guestbook/ and
+db.sqlite3.", then what is lost and where such files belong. jobsy's row said nothing of its disk. The servers page's
+Storage section, with no bucket, said apps have nowhere but their server's disk to keep files. Looked at at 1280 and
+390 px; nothing scrolled sideways. Last run 5 December 2026.
 
 ### 63. An app's port is closed to everyone but its server
 

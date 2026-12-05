@@ -3,7 +3,8 @@ Feature: The dashboard: a project's deployments
   A member opens a project and drives its deployments from its page, as `weft deploy`, `weft promote` and
   `weft rollback` do: deploy a branch, watch its build finish, and move production between ready deployments without
   rebuilding, read what each build printed, following it while it runs (decision 0053), and what each ready one runs,
-  as its build found it (decision 0080). A build no server can take says why, and leads to the servers page, where a
+  as its build found it (decision 0080), and what its app wrote to its server's disk, which a move or the next deploy
+  loses (decision 0082). A build no server can take says why, and leads to the servers page, where a
   server is connected or told to take it. Moving production is marked for a person: a browser agent is left to ask
   (decision 0042). A server's agent is played by the steps, through the agent API, so builds print and finish when a
   scenario says.
@@ -105,6 +106,17 @@ Feature: The dashboard: a project's deployments
     And it lists "The worker emails, python3 emails.py"
     And it lists "A cron job calling /api/nightly at 0 3 * * *"
     And it lists "Background jobs the app queues, to /api/send"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
+  Scenario: A deployment whose app keeps files on its server's disk is warned of, with where they are
+    Given the team has a project "ledger" from "acme/ledger"
+    And "ledger" has two ready deployments of "main"
+    And the server says the newest deployment of "ledger" wrote 2 files of 8192 bytes, in "data/uploads/" and "db.sqlite3"
+    When I open the project "ledger" signed in as "octocat"
+    Then the newest deployment warns "Writes to its server's disk: 2 files, 8.0 KB, in data/uploads/ and db.sqlite3."
+    And it says the files are lost when it moves, and to keep them in a database or the team's bucket
+    And the deployment before the newest says nothing of its server's disk
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 

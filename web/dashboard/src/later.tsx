@@ -15,7 +15,8 @@ export interface Later<P> {
   preload(): void;
 }
 
-export function later<P extends object>(load: () => Promise<ComponentType<P>>): Later<P> {
+/** `quiet`: nothing is shown while its code loads, for a part too small to say it is loading (a line on a row). */
+export function later<P extends object>(load: () => Promise<ComponentType<P>>, quiet = false): Later<P> {
   let loaded: ComponentType<P> | undefined;
   let loading: Promise<ComponentType<P>> | undefined;
   const bring = (): Promise<ComponentType<P>> => {
@@ -33,7 +34,8 @@ export function later<P extends object>(load: () => Promise<ComponentType<P>>): 
     // Decided once per mount, so a part drawn while its code loaded is never swapped (and its state lost) after.
     const [ready] = useState(() => loaded);
     if (ready) return createElement(ready, props);
-    return createElement(Suspense, { fallback: createElement(Loading) }, createElement(Lazy as ComponentType<P>, props));
+    const fallback = quiet ? null : createElement(Loading);
+    return createElement(Suspense, { fallback }, createElement(Lazy as ComponentType<P>, props));
   }
   return Object.assign(Drawn, {
     preload: () => {
