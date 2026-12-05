@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use weft_domain::{RootAccess, ServerCheck, ServerFacts, ServerId, TeamId, check_server};
-use weft_ports::{MessageAuth, Remote, RemoteError, RemoteShell, Sealer, ServerStore};
+use weft_ports::{Credential, MessageAuth, Remote, RemoteError, RemoteShell, Sealer, ServerStore};
 
 use crate::connect::{ConnectError, ssh_key_context};
 use crate::install::{InstallSettings, UnsafeSetting, install_script};
@@ -147,7 +147,7 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Install<'_, S,
             .map_err(|_| InstallError::KeyDoesNotOpen)?;
         let remote = Remote {
             target: &connection.target,
-            private_key: &private,
+            credential: Credential::Key(&private),
             host_key: connection.host_key.as_deref(),
         };
         let asked = self.shell.run(&remote, FACTS_COMMAND, b"", FACTS_LIMIT).await?;

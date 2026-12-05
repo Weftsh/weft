@@ -1,7 +1,7 @@
 //! `RemoteShell` over SSH with russh (decision 0016). It signs in with the Ed25519 key Weft made for the
-//! server (its seed, as `Ed25519SshKeys` keeps it), trusts the server's own key the first time and holds to
-//! it after that, and feeds a command its standard input while reading what it says, so neither side waits
-//! on the other.
+//! server (its seed, as `Ed25519SshKeys` keeps it) or, once, a password its owner gave (decision 0070), trusts
+//! the server's own key the first time and holds to it after that, and feeds a command its standard input while
+//! reading what it says, so neither side waits on the other.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -10,7 +10,7 @@ use russh::client::{self, Handle, Msg};
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use russh::keys::{PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
 use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect};
-use weft_ports::{Ran, Remote, RemoteError, RemoteShell};
+use weft_ports::{Credential, Ran, Remote, RemoteError, RemoteShell};
 
 /// How long a server has to answer at all.
 const CONNECT_LIMIT: Duration = Duration::from_secs(20);
@@ -130,15 +130,22 @@ impl RemoteShell for SshShell {
         stdin: &[u8],
         limit: Duration,
     ) -> Result<Ran, RemoteError> {
-        let key = private_key(remote.private_key)?;
         let (mut session, host_key) = connect(remote, limit).await?;
         let target = remote.target;
-        let signed_in = session
-            .authenticate_publickey(target.user.as_str(), PrivateKeyWithHashAlg::new(Arc::new(key), None))
-            .await
-            .map_err(failed)?;
-        if !signed_in.success() {
-            return Err(RemoteError::KeyRefused(format!("{}@{}", target.user, target.host)));
+        let (user, whom) = (target.user.as_str(), format!("{}@{}", target.user, target.host));
+        let refused = match remote.credential {
+            Credential::Key(seed) => {
+                let key = PrivateKeyWithHashAlg::new(Arc::new(private_key(seed)?), None);
+                let signed_in = session.authenticate_publickey(user, key).await.map_err(failed)?;
+                (!signed_in.success()).then_some(RemoteError::KeyRefused(whom))
+            }
+            Credential::Password(password) => {
+                let signed_in = session.authenticate_password(user, password).await.map_err(failed)?;
+                (!signed_in.success()).then_some(RemoteError::PasswordRefused(whom))
+            }
+        };
+        if let Some(refused) = refused {
+            return Err(refused);
         }
         let ran = tokio::time::timeout(limit, exec(&session, command, stdin)).await;
         // The answer is already in hand; a server that drops the connection first loses nothing.

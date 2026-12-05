@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use weft_domain::{ServerConnection, ServerId, ServerRecord, Standing, TeamId, Timestamp};
-use weft_ports::{Remote, RemoteShell, Sealer, ServerStore, ServerStoreError};
+use weft_ports::{Credential, Remote, RemoteShell, Sealer, ServerStore, ServerStoreError};
 
 use crate::connect::ssh_key_context;
 
@@ -144,7 +144,7 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Removal<'_, S,
         };
         let remote = Remote {
             target: &connection.target,
-            private_key: &private,
+            credential: Credential::Key(&private),
             host_key: connection.host_key.as_deref(),
         };
         match self.shell.run(&remote, UNINSTALL_COMMAND, b"", UNINSTALL_LIMIT).await {

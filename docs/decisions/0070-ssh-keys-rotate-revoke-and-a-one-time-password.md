@@ -33,13 +33,15 @@ server, what does revoking leave working, and how is a password used without bei
   and needs none to run it: builds, deploys, freezing and waking go through the agent, which dials out with its
   own key (decision 0041). Installing again needs a key, so it says to rotate first; removing the server says
   what to run on it, as it does for one it cannot reach.
-- **Only exact lines.** Every change to `authorized_keys` adds or removes one whole line, exactly; every other
-  line, the owner's own among them, is kept as it was, and the file is written whole (a temporary file in `~/.ssh`
-  and a rename) with its mode. Weft never removes "every line marked as Weft's": the model (below) found that a
-  slow rotation tidying Weft's lines removes the key of the rotation that came after it, which the store holds.
-  A line of Weft's can be left on a server only by a control plane that stops in the middle of a rotation, and
-  nobody holds that key's private half: a new key's is kept only once it is stored, and an old key's goes when it
-  is replaced.
+- **One key at a time.** Every change to `authorized_keys` adds or removes the line of one key (a line holds a
+  key when one of its fields is the key itself, so a comment someone changed does not hide it); every other line,
+  the owner's own among them, is kept as it was, and the file is written whole (a temporary file beside it and a
+  rename) with its mode, through a symlink if it is one. Weft never removes "every line marked as Weft's": the
+  model (below) found that a slow rotation tidying Weft's lines removes the key of the rotation that came after it,
+  which the store holds. A line of Weft's can be left on a server only by a control plane that stops in the middle
+  of a rotation, and nobody holds that key's private half: a new key's is kept only once it is stored, and an old
+  key's goes when it is replaced. The script is `KeyEdit::script` in `weft-ports`, run with `sh -s` by every
+  adapter; it writes only a plain public key line, which needs no quoting.
 - **A one-time password**: `weft servers install <id> --password` reads it from `WEFT_SSH_PASSWORD` or one line on
   standard input, never from an argument (where `ps` and shell history would show it); the API takes `password`
   in the install's body; the dashboard has a password field beside Install. Weft signs in with it once, adds its
@@ -56,9 +58,9 @@ server, what does revoking leave working, and how is a password used without bei
 
 ## Consequences
 
-- `RemoteShell` signs in with a key or a password, and edits `authorized_keys` by one exact line through a short
-  script every adapter runs the same way; its contract suite holds the fake and the SSH adapter to both, the
-  SSH adapter against a real `sh` in a temporary home.
+- `RemoteShell` signs in with a key or a password, and edits `authorized_keys` by one key through a short script
+  every adapter runs the same way; its contract suite holds the fake and the SSH adapter to both, the SSH
+  adapter against a real `sh` in a temporary home, and the fake's `KeyEdit::apply` is tested against the script.
 - A server's connection may hold no key (`ServerStore::swap_key`, compare-and-set); Postgres's key columns allow
   nothing (an expand-only migration).
 - A rotation needs the server reachable; a revocation does not.

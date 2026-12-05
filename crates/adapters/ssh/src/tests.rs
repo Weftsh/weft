@@ -1,10 +1,15 @@
 //! The adapter against an SSH server in this process (russh's own), which answers as the contract's server
-//! does: no test reaches a real machine.
+//! does: no test reaches a real machine. The server lets `deploy` in with a key its `authorized_keys` holds, in a
+//! home of its own, or with its password, and runs a key edit's script with a real `sh` in that home, so the
+//! contract holds the script itself.
 
-use russh::keys::ssh_key::public::KeyData;
+use std::path::PathBuf;
+
 use russh::server::{self, Auth, Msg, Session, VerifiedPublicKey};
 use russh::{Channel, ChannelId};
 use weft_domain::SshTarget;
+use weft_ports::KEY_EDIT_COMMAND;
+use weft_testkit::TempDir;
 use weft_testkit::remote_shell::{TestServer, answer};
 
 use super::*;
@@ -13,24 +18,63 @@ const OURS: &str = "010101010101010101010101010101010101010101010101010101010101
 const THEIRS: &str = "0202020202020202020202020202020202020202020202020202020202020202";
 const HOST: &str = "0303030303030303030303030303030303030303030303030303030303030303";
 const OTHER_HOST: &str = "0404040404040404040404040404040404040404040404040404040404040404";
+const OWN: &str = "0505050505050505050505050505050505050505050505050505050505050505";
+const FRESH: &str = "0606060606060606060606060606060606060606060606060606060606060606";
+const PASSWORD: &str = "correct horse";
 
 fn public(seed: &str) -> PublicKey {
     private_key(seed).unwrap().public_key().clone()
 }
 
-/// One client's connection: the user `deploy` with `accepted`, and the command and input of its channel.
+fn line(seed: &str, comment: &str) -> String {
+    format!("{} {comment}", public(seed).to_openssh().unwrap())
+}
+
+/// One client's connection: the user `deploy`'s home, and the command and input of its channel.
 struct Stand {
-    accepted: KeyData,
+    home: Arc<PathBuf>,
     command: String,
     stdin: Vec<u8>,
+}
+
+impl Stand {
+    /// What a command does: a key edit's script runs in a real `sh`; anything else is answered as the contract's
+    /// server answers.
+    fn answer(&self) -> (u32, Vec<u8>, Vec<u8>) {
+        if self.command != KEY_EDIT_COMMAND {
+            return answer(&self.command, &self.stdin);
+        }
+        let ran = std::process::Command::new("sh")
+            .arg("-s")
+            .env("HOME", self.home.as_path())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .and_then(|mut child| {
+                if let Some(mut input) = child.stdin.take() {
+                    std::io::Write::write_all(&mut input, &self.stdin)?;
+                }
+                child.wait_with_output()
+            });
+        match ran {
+            Ok(out) => (out.status.code().map_or(255, |code| code as u32), out.stdout, out.stderr),
+            Err(error) => (255, Vec::new(), error.to_string().into_bytes()),
+        }
+    }
 }
 
 impl server::Handler for Stand {
     type Error = russh::Error;
 
     async fn auth_publickey(&mut self, user: &str, key: VerifiedPublicKey<'_>) -> Result<Auth, Self::Error> {
-        let ours = user == "deploy" && *key.public_key.key_data() == self.accepted;
-        Ok(if ours { Auth::Accept } else { Auth::reject() })
+        let file = std::fs::read_to_string(self.home.join(".ssh/authorized_keys")).unwrap_or_default();
+        let held = file.lines().any(|line| same_key(line, key.public_key));
+        Ok(if user == "deploy" && held { Auth::Accept } else { Auth::reject() })
+    }
+
+    async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
+        Ok(if user == "deploy" && password == PASSWORD { Auth::Accept } else { Auth::reject() })
     }
 
     async fn channel_open_session(
@@ -64,7 +108,7 @@ impl server::Handler for Stand {
     }
 
     async fn channel_eof(&mut self, channel: ChannelId, session: &mut Session) -> Result<(), Self::Error> {
-        let (status, stdout, stderr) = answer(&self.command, &self.stdin);
+        let (status, stdout, stderr) = self.answer();
         if !stdout.is_empty() {
             session.data(channel, stdout)?;
         }
@@ -84,15 +128,18 @@ async fn make() -> (SshShell, TestServer) {
         auth_rejection_time_initial: Some(Duration::ZERO),
         ..server::Config::default()
     });
+    let home = TempDir::new("ssh-stand");
+    std::fs::create_dir_all(home.path().join(".ssh")).unwrap();
+    let keys = format!("{}\n{}\n", line(OWN, "owner@laptop"), line(OURS, "weft@srv_1"));
+    std::fs::write(home.path().join(".ssh/authorized_keys"), keys).unwrap();
+    let home_path = Arc::new(home.path().to_path_buf());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port().to_string();
     tokio::spawn(async move {
+        // The home lives as long as the server does.
+        let _home = home;
         while let Ok((stream, _)) = listener.accept().await {
-            let stand = Stand {
-                accepted: public(OURS).key_data().clone(),
-                command: String::new(),
-                stdin: Vec::new(),
-            };
+            let stand = Stand { home: Arc::clone(&home_path), command: String::new(), stdin: Vec::new() };
             let config = Arc::clone(&config);
             tokio::spawn(async move {
                 if let Ok(session) = server::run_stream(config, stream, stand).await {
@@ -106,6 +153,10 @@ async fn make() -> (SshShell, TestServer) {
         key: OURS.to_owned(),
         stranger: THEIRS.to_owned(),
         other_host_key: public(OTHER_HOST).to_openssh().unwrap(),
+        own_key: OWN.to_owned(),
+        password: PASSWORD.to_owned(),
+        fresh_key: FRESH.to_owned(),
+        fresh_line: line(FRESH, "weft@srv_1"),
     };
     (SshShell, server)
 }
@@ -123,7 +174,7 @@ fn says_when_nothing_answers_at_the_address() {
         let port = free.local_addr().unwrap().port().to_string();
         drop(free);
         let target = SshTarget::parse("127.0.0.1", Some("deploy"), Some(&port)).unwrap();
-        let remote = Remote { target: &target, private_key: OURS, host_key: None };
+        let remote = Remote { target: &target, credential: Credential::Key(OURS), host_key: None };
         let refused = SshShell.run(&remote, "echo hello", b"", Duration::from_secs(5)).await;
         assert!(matches!(refused, Err(RemoteError::Unreachable(_))), "{refused:?}");
     });

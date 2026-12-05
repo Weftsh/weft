@@ -7,6 +7,7 @@
 pub mod accounts;
 pub mod activity;
 pub mod analytics;
+pub mod authorized_keys;
 pub mod background_jobs;
 pub mod blobs;
 pub mod bypass;
@@ -46,6 +47,7 @@ pub mod uptime;
 pub use accounts::{AccountStore, AccountStoreError};
 pub use activity::{ActivityStore, ActivityStoreError};
 pub use analytics::{Analytics, AnalyticsError};
+pub use authorized_keys::{KEY_EDIT_COMMAND, KeyEdit};
 pub use background_jobs::{BackgroundJobError, BackgroundJobStore};
 pub use blobs::{BlobInfo, BlobStore, Listed, SignedFor, SignedUrl, signed_until};
 pub use bypass::{BypassStore, BypassStoreError};
@@ -75,7 +77,7 @@ pub use metrics::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, Metric
 pub use object_store::{ObjectStore, StoreError, StoreOperation};
 pub use projects::{FirewallChanged, ProjectStore, ProjectStoreError};
 pub use pull_requests::{PullRequestError, PullRequests};
-pub use remote::{Ran, Remote, RemoteError, RemoteShell};
+pub use remote::{Credential, Ran, Remote, RemoteError, RemoteShell};
 pub use rollouts::{RolloutStore, RolloutStoreError};
 pub use runtime::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 pub use secrets::{MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, Tokens};

@@ -7,14 +7,42 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use weft_domain::SshTarget;
-use weft_ports::{Ran, Remote, RemoteError, RemoteShell};
+use weft_ports::{Credential, Ran, Remote, RemoteError, RemoteShell};
 
 type Running<'a> = Pin<Box<dyn Future<Output = Result<Ran, RemoteError>> + Send + 'a>>;
+
+/// What a call signs in with, owned.
+pub enum SignIn {
+    Key(String),
+    Password(String),
+}
+
+impl std::fmt::Debug for SignIn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.credential().fmt(f)
+    }
+}
+
+impl SignIn {
+    fn of(credential: Credential<'_>) -> Self {
+        match credential {
+            Credential::Key(key) => Self::Key(key.to_owned()),
+            Credential::Password(password) => Self::Password(password.to_owned()),
+        }
+    }
+
+    fn credential(&self) -> Credential<'_> {
+        match self {
+            Self::Key(key) => Credential::Key(key),
+            Self::Password(password) => Credential::Password(password),
+        }
+    }
+}
 
 /// One command on one server, everything it needs owned.
 pub struct Call {
     pub target: SshTarget,
-    pub private_key: String,
+    pub sign_in: SignIn,
     pub host_key: Option<String>,
     pub command: String,
     pub stdin: Vec<u8>,
@@ -39,7 +67,7 @@ impl<T: RemoteShell> RunRemote for T {
         Box::pin(async move {
             let remote = Remote {
                 target: &call.target,
-                private_key: &call.private_key,
+                credential: call.sign_in.credential(),
                 host_key: call.host_key.as_deref(),
             };
             self.run(&remote, &call.command, &call.stdin, call.limit).await
@@ -67,7 +95,7 @@ impl RemoteShell for Shell {
     ) -> impl Future<Output = Result<Ran, RemoteError>> + Send {
         self.0.run_owned(Call {
             target: remote.target.clone(),
-            private_key: remote.private_key.to_owned(),
+            sign_in: SignIn::of(remote.credential),
             host_key: remote.host_key.map(str::to_owned),
             command: command.to_owned(),
             stdin: stdin.to_vec(),
