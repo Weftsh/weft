@@ -27,10 +27,19 @@ impl ImageConfig {
     /// that set `PORT` assume.
     pub const DEFAULT_PORT: u16 = 8080;
 
+    /// Where in a revision's checkout its image's filesystem is put, and runs from.
+    pub const ROOTFS: &'static str = ".weft-image/rootfs";
+
     /// The program and its arguments: the entrypoint, then the command, as Docker runs them. Empty when the image
     /// names neither, and then there is nothing to run.
     pub fn args(&self) -> Vec<String> {
         self.entrypoint.iter().chain(&self.cmd).cloned().collect()
+    }
+
+    /// The program and its arguments as one command line, each word quoted as `sh` needs it: the app's web
+    /// process as the deploy names it, and how it runs as a plain process where there are no containers.
+    pub fn command(&self) -> String {
+        self.args().iter().map(|word| quoted(word)).collect::<Vec<_>>().join(" ")
     }
 
     /// The port the app listens on inside its network: the lowest TCP port the image exposes, else 8080.
@@ -70,9 +79,31 @@ impl ImageConfig {
     }
 }
 
+/// `word` as `sh` reads it back: as it is when it holds nothing the shell would read, else in single quotes.
+fn quoted(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_-./:=@%+,".contains(c);
+    if !word.is_empty() && word.chars().all(plain) {
+        return word.to_owned();
+    }
+    format!("'{}'", word.replace('\'', "'\\''"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_its_command_as_a_shell_reads_it_back() {
+        let config = ImageConfig {
+            entrypoint: vec!["/bin/sh".into(), "-c".into()],
+            cmd: vec!["exec node server.js --name \"it's\" $HOME".into(), String::new()],
+            ..ImageConfig::default()
+        };
+        assert_eq!(config.command(), r#"/bin/sh -c 'exec node server.js --name "it'\''s" $HOME' ''"#);
+        let plain =
+            ImageConfig { cmd: vec!["node".into(), "dist/server.js".into()], ..ImageConfig::default() };
+        assert_eq!(plain.command(), "node dist/server.js");
+    }
 
     #[test]
     fn runs_the_entrypoint_with_the_command_after_it() {

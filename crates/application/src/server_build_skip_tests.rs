@@ -20,10 +20,11 @@ fn deploy(source: &FixtureSource, runner: &ScriptedRunner, branch: &str, pushed:
         log: Some(Path::new(LOG)),
         pushed,
         production: branch == "main",
+        image: "localhost/weft-prj_shop",
     };
     run_build(
         &request,
-        &BuildTools { source, runner, open: &open, configs: &CONFIGS, detector: &PackageJson },
+        &BuildTools { source, runner, open: &open, configs: &CONFIGS, detector: &PackageJson, images: None },
     )
 }
 

@@ -90,7 +90,8 @@ impl Image<'_> {
             let from = build.context.join(source);
             let into_dir = sources.len() > 1 || dest.ends_with('/') || from.is_dir();
             let to = if into_dir && from.is_file() { target.join(file_name(source)) } else { target.clone() };
-            copy_tree(&from, &to).map_err(|e| ImageBuildError::Failed(format!("COPY {source}: {e}")))?;
+            copy_tree(&from, &to, build)
+                .map_err(|e| ImageBuildError::Failed(format!("COPY {source}: {e}")))?;
         }
         Ok(())
     }
@@ -100,12 +101,17 @@ fn file_name(source: &str) -> &str {
     source.rsplit('/').next().unwrap_or(source)
 }
 
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+/// Copies `from` to `to`, leaving out the folder the image's filesystem goes in where it is in the context: as
+/// buildah makes it only once the build is done, no `COPY` ever sees it.
+fn copy_tree(from: &Path, to: &Path, build: &ImageBuild<'_>) -> std::io::Result<()> {
+    if from != build.context && build.rootfs.starts_with(from) {
+        return Ok(());
+    }
     if from.is_dir() {
         std::fs::create_dir_all(to)?;
         for entry in std::fs::read_dir(from)? {
             let entry = entry?;
-            copy_tree(&entry.path(), &to.join(entry.file_name()))?;
+            copy_tree(&entry.path(), &to.join(entry.file_name()), build)?;
         }
         return Ok(());
     }

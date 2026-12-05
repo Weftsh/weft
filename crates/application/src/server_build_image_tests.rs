@@ -1,0 +1,122 @@
+//! Builds from a Dockerfile (decision 0077), through `run_build`, with the fake image builder.
+
+use weft_adapter_config_dockerfile::Dockerfile;
+use weft_adapter_fakes::FakeImageBuilder;
+use weft_domain::ImageConfig;
+
+use super::*;
+
+const IMAGE_CONFIGS: [&dyn ConfigSource; 3] = [&VercelJson, &Procfile, &Dockerfile];
+
+/// Reads the checkout from disk, Dockerfile and all.
+fn open_all(dir: &Path) -> Box<dyn RepoFiles> {
+    let files: Vec<(String, String)> = ["vercel.json", "Procfile", "package.json", "Dockerfile"]
+        .iter()
+        .filter_map(|name| std::fs::read_to_string(dir.join(name)).ok().map(|t| ((*name).to_owned(), t)))
+        .collect();
+    let pairs: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+    Box::new(MemoryFiles::new(&pairs))
+}
+
+/// Builds acme/shop with these files, the image built by `images`; the checkout is kept for a look.
+fn build_image(
+    files: &[(&str, &str)],
+    env: &BTreeMap<String, String>,
+    images: Option<&dyn ImageBuilder>,
+) -> (BuildOutcome, ScriptedRunner, TempDir) {
+    let source = FixtureSource::new("acme/shop", files);
+    let runner = ScriptedRunner::default();
+    let dir = TempDir::new("server-build-image");
+    let repo = RepoRef::parse("acme/shop").unwrap();
+    let log = dir.path().join("build.log");
+    let request = BuildRequest {
+        repo: &repo,
+        branch: "main",
+        commit: None,
+        token: None,
+        workdir: dir.path(),
+        root: None,
+        timeout: Duration::from_secs(60),
+        env,
+        log: Some(&log),
+        pushed: false,
+        production: true,
+        image: "localhost/weft-prj_shop",
+    };
+    let tools = BuildTools {
+        source: &source,
+        runner: &runner,
+        open: &open_all,
+        configs: &IMAGE_CONFIGS,
+        detector: &PackageJson,
+        images,
+    };
+    let outcome = run_build(&request, &tools);
+    (outcome, runner, dir)
+}
+
+const NODE_APP: &str =
+    "FROM node:22-alpine\nWORKDIR /app\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]";
+
+#[test]
+fn builds_the_image_and_runs_it_as_the_apps_one_web_process() {
+    let package = r#"{"scripts": {"build": "tsc", "start": "node dist/server.js"}}"#;
+    let files = [("Dockerfile", NODE_APP), ("server.js", "// the app"), ("package.json", package)];
+    let (outcome, runner, dir) = build_image(&files, &BTreeMap::new(), Some(&FakeImageBuilder));
+    assert_eq!(outcome.result, Ok(()));
+    assert!(runner.ran().is_empty(), "nothing from package.json runs: {:?}", runner.ran());
+    let spec = outcome.spec.unwrap();
+    let image = spec.image.clone().unwrap();
+    assert_eq!(
+        (image.args(), image.port(), image.working_dir()),
+        (vec!["node".into(), "server.js".into()], 3000, "/app")
+    );
+    let web: Vec<(&str, &str)> =
+        spec.services.iter().map(|s| (s.name.as_str(), s.command.as_str())).collect();
+    assert_eq!(web, [("web", "node server.js")]);
+    assert!(
+        dir.path().join(ImageConfig::ROOTFS).join("app/server.js").is_file(),
+        "its filesystem is in the checkout"
+    );
+    let log = std::fs::read_to_string(dir.path().join("build.log")).unwrap();
+    assert!(log.contains("STEP 3/5: COPY . ."), "the image's build is in the build log:\n{log}");
+}
+
+#[test]
+fn hands_the_projects_build_variables_to_the_dockerfiles_args() {
+    let dockerfile = "FROM node:22\nARG API_URL\nENV API_URL=$API_URL\nCMD node server.js";
+    let env = BTreeMap::from([("API_URL".to_owned(), "https://api.example.com".to_owned())]);
+    let (outcome, _, _) = build_image(&[("Dockerfile", dockerfile)], &env, Some(&FakeImageBuilder));
+    let image = outcome.spec.unwrap().image.unwrap();
+    assert_eq!(image.env, [("API_URL".to_owned(), "https://api.example.com".to_owned())]);
+    assert_eq!(image.args(), ["/bin/sh", "-c", "node server.js"], "a shell-form CMD runs in sh");
+}
+
+#[test]
+fn says_a_server_that_cannot_build_images_needs_buildah() {
+    let (outcome, _, _) = build_image(&[("Dockerfile", NODE_APP)], &BTreeMap::new(), None);
+    let failed = outcome.result.unwrap_err();
+    assert!(failed.contains("needs buildah"), "{failed}");
+    assert_eq!(outcome.spec.map(|spec| spec.source), Some(ConfigKind::Dockerfile));
+}
+
+#[test]
+fn refuses_an_image_that_names_nothing_to_run() {
+    let (outcome, _, _) =
+        build_image(&[("Dockerfile", "FROM scratch\nCOPY . /")], &BTreeMap::new(), Some(&FakeImageBuilder));
+    let failed = outcome.result.unwrap_err();
+    assert!(failed.contains("give it a CMD or an ENTRYPOINT"), "{failed}");
+}
+
+#[test]
+fn says_why_an_image_did_not_build() {
+    /// A builder whose every build fails as buildah's does, with the end of what it printed.
+    struct Refusing;
+    impl ImageBuilder for Refusing {
+        fn build(&self, _: &weft_ports::ImageBuild<'_>) -> Result<ImageConfig, weft_ports::ImageBuildError> {
+            Err(weft_ports::ImageBuildError::Failed("RUN npm ci: exit status 1".to_owned()))
+        }
+    }
+    let (outcome, _, _) = build_image(&[("Dockerfile", NODE_APP)], &BTreeMap::new(), Some(&Refusing));
+    assert_eq!(outcome.result, Err("the image did not build: RUN npm ci: exit status 1".to_owned()));
+}

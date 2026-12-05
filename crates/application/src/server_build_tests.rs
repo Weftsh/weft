@@ -59,10 +59,11 @@ fn build_full(
         log: Some(Path::new(LOG)),
         pushed: false,
         production: true,
+        image: "localhost/weft-prj_shop",
     };
     run_build(
         &request,
-        &BuildTools { source, runner, open: &open, configs: &CONFIGS, detector: &PackageJson },
+        &BuildTools { source, runner, open: &open, configs: &CONFIGS, detector: &PackageJson, images: None },
     )
 }
 
@@ -264,6 +265,7 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
         log: None,
         pushed: false,
         production: true,
+        image: "localhost/weft-prj_shop",
     };
     let runner = ScriptedRunner::default();
     let tools = BuildTools {
@@ -272,6 +274,7 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
         open: &open,
         configs: &configs,
         detector: &PackageJson,
+        images: None,
     };
     let outcome = run_build(&request, &tools);
     assert_eq!(outcome.result, Ok(()));
@@ -289,3 +292,6 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
 
 #[path = "server_build_skip_tests.rs"]
 mod skip;
+
+#[path = "server_build_image_tests.rs"]
+mod image;

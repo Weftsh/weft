@@ -8,7 +8,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use weft_domain::{ConfigKind, DeploySpec, RepoRef, RepoToken, RootDirectory};
-use weft_ports::{CommandRunner, CommandSpec, ConfigSource, FrameworkDetector, RepoFiles, Source};
+use weft_ports::{
+    CommandRunner, CommandSpec, ConfigSource, FrameworkDetector, ImageBuilder, RepoFiles, Source,
+};
 
 use crate::deploy_config::resolve_deploy;
 use crate::skip::skipped_by;
@@ -38,6 +40,9 @@ pub struct BuildRequest<'a> {
     pub pushed: bool,
     /// Production's build, or a preview's: what `VERCEL_ENV` says to an `ignoreCommand`.
     pub production: bool,
+    /// What the image is named on the server when the app is built from a Dockerfile (decision 0077): the same
+    /// for every build of the project, so the next one finds the layers this one made.
+    pub image: &'a str,
 }
 
 /// How a build went: the outcome to report, the configuration it followed (with its warnings), and the commit
@@ -52,11 +57,11 @@ pub struct BuildOutcome {
 }
 
 impl BuildOutcome {
-    fn failed(reason: String, spec: Option<DeploySpec>) -> Self {
+    pub(crate) fn failed(reason: String, spec: Option<DeploySpec>) -> Self {
         Self { result: Err(reason), spec, commit: None, skipped: None }
     }
 
-    fn built(spec: DeploySpec) -> Self {
+    pub(crate) fn built(spec: DeploySpec) -> Self {
         Self { result: Ok(()), spec: Some(spec), commit: None, skipped: None }
     }
 }
@@ -68,6 +73,8 @@ pub struct BuildTools<'a> {
     pub open: &'a dyn Fn(&Path) -> Box<dyn RepoFiles>,
     pub configs: &'a [&'a dyn ConfigSource],
     pub detector: &'a dyn FrameworkDetector,
+    /// What builds an image from a Dockerfile; none where the server has nothing that can (decision 0077).
+    pub images: Option<&'a dyn ImageBuilder>,
 }
 
 impl std::fmt::Debug for BuildTools<'_> {
@@ -115,6 +122,9 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: &st
     let env: Vec<(String, String)> = merged.into_iter().collect();
     if let Some(reason) = skipped_by(request, tools.runner, &spec, &dir, &env, Some(commit)) {
         return BuildOutcome { skipped: Some(reason), ..BuildOutcome::built(spec) };
+    }
+    if spec.build.dockerfile.is_some() {
+        return crate::image_build::build_image(request, tools.images, spec, &dir, &env);
     }
     let commands: Vec<String> =
         [&spec.build.install_command, &spec.build.build_command, &spec.build.release_command]

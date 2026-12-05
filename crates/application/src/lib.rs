@@ -21,6 +21,7 @@ pub mod env_vars;
 pub mod firewall;
 pub mod github_app;
 pub mod idempotency;
+mod image_build;
 pub mod import_plan;
 pub mod install;
 pub mod lingering;

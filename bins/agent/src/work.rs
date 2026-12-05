@@ -89,7 +89,8 @@ impl Agent {
         log: &Path,
         worked: &mut Worked,
     ) -> Result<Option<DeploySpec>, String> {
-        let Work::Build { repo, branch, commit, env, root, token, pushed, production, .. } = &job.work;
+        let Work::Build { project, repo, branch, commit, env, root, token, pushed, production, .. } =
+            &job.work;
         let repo = RepoRef::parse(repo).map_err(|e| e.to_string())?;
         let root = RootDirectory::parse(root.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
         let open = |dir: &Path| -> Box<dyn RepoFiles> { Box::new(FsRepo::new(dir)) };
@@ -99,7 +100,9 @@ impl Agent {
             open: &open,
             configs: &CONFIGS,
             detector: &PackageJson,
+            images: None,
         };
+        let image = format!("localhost/weft-{}", project.to_ascii_lowercase());
         let request = BuildRequest {
             repo: &repo,
             branch,
@@ -112,6 +115,7 @@ impl Agent {
             log: Some(log),
             pushed: *pushed,
             production: *production,
+            image: &image,
         };
         let outcome = run_build(&request, &tools);
         worked.built.clone_from(&outcome.commit);

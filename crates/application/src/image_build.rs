@@ -1,0 +1,48 @@
+//! A build from a Dockerfile (decision 0077): the image built on the server, its filesystem put in the revision's
+//! checkout, and how it runs kept in the deploy spec, with the one web process it is.
+
+use std::path::Path;
+
+use weft_domain::{DeploySpec, ImageConfig, Service, ServiceKind};
+use weft_ports::{ImageBuild, ImageBuilder};
+
+use crate::server_build::{BuildOutcome, BuildRequest};
+
+/// Builds the image `spec`'s Dockerfile describes, in `dir` (the project's directory), with `args` as its build
+/// arguments: the project's build variables, as every build's commands get them.
+pub(crate) fn build_image(
+    request: &BuildRequest<'_>,
+    builder: Option<&dyn ImageBuilder>,
+    mut spec: DeploySpec,
+    dir: &Path,
+    args: &[(String, String)],
+) -> BuildOutcome {
+    let Some(builder) = builder else {
+        let why = "this server cannot build a Dockerfile: it needs buildah, which Weft's install puts in";
+        return BuildOutcome::failed(why.to_owned(), Some(spec));
+    };
+    let dockerfile = spec.build.dockerfile.clone().unwrap_or_default();
+    let rootfs = request.workdir.join(ImageConfig::ROOTFS);
+    let build = ImageBuild {
+        context: dir,
+        dockerfile: &dockerfile,
+        tag: request.image,
+        args,
+        rootfs: &rootfs,
+        timeout: request.timeout,
+        output: request.log,
+    };
+    let config = match builder.build(&build) {
+        Ok(config) => config,
+        Err(error) => return BuildOutcome::failed(error.to_string(), Some(spec)),
+    };
+    if config.args().is_empty() {
+        let why =
+            format!("the image built from {dockerfile} names nothing to run: give it a CMD or an ENTRYPOINT");
+        return BuildOutcome::failed(why, Some(spec));
+    }
+    spec.services =
+        vec![Service { name: "web".to_owned(), command: config.command(), kind: ServiceKind::Web }];
+    spec.image = Some(config);
+    BuildOutcome::built(spec)
+}

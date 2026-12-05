@@ -187,6 +187,9 @@ pub struct DeploySpec {
     /// What a build's `.vercel/output` says to serve, when it made one (decision 0023): its routes decide.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<crate::build_output::BuildOutput>,
+    /// How the image built from `build.dockerfile` runs, once it is built (decision 0077).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<crate::image_config::ImageConfig>,
 }
 
 impl DeploySpec {
@@ -206,6 +209,7 @@ impl DeploySpec {
             branches: BranchRules { deployments_enabled: true, ..BranchRules::default() },
             warnings: Vec::new(),
             output: None,
+            image: None,
         }
     }
 
