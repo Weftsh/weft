@@ -1340,8 +1340,14 @@ The cgroup systemd hands an installed agent (cgroup v2, systemd 254 or later, th
 runner (Ubuntu 26.04) and nowhere `cargo xtask` cannot find one: a unit made as the install makes the agent's runs runc
 as `nobody` with the `config.json` the adapter writes for an agent that is not root and was handed that unit's cgroup;
 the container's `memory.max`, `pids.max` and `cpu.max` must hold its limits, a `runc update` as `nobody` must raise
-them, and a restart of the unit must leave the container running and held, with the new main process in the agent's
-subgroup. Last run 5 December 2026.
+them, and a restart of the unit must leave the container running, with the new main process in the agent's subgroup,
+and held to its raised limits again once the limits the runtime kept are set, as the next agent sets them: CI found
+that systemd's restart leaves them at `max` (decision 0078).
+
+By hand, with the agent as root: box's production container was held to 512 MB (`memory.limit_in_bytes` 536870912,
+and `512 1000 1024` kept in its `.limits` file). Its limit was set to 300 MB behind the agent's back and the agent was
+stopped and started again; the app's one process ran on, the new agent set 536870912 again, and box answered 200.
+Last run 5 December 2026.
 
 ## Not run here, and why
 
