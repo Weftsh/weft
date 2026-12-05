@@ -311,11 +311,13 @@ fn runs_a_command_against_an_image_with_its_filesystem_as_the_root_and_none_of_t
     let checkout = fixture.checkout("rev_1");
     let root = checkout.join(".weft-image/rootfs");
     crate::image::tests::image_of("/bin/sh", &root);
+    // An image of its own `/usr`, as one whose libraries are there has (`ldd` names them there on Ubuntu 26.04).
+    std::fs::create_dir_all(root.join("usr/lib")).unwrap();
     let dir = root.join("app");
     std::fs::create_dir_all(&dir).unwrap();
     let env = [("PATH".to_owned(), "/bin".to_owned()), ("GREETING".to_owned(), "hello".to_owned())];
     let spec = CommandSpec {
-        command: "echo \"$GREETING from $(pwd)\"; echo made > here.txt; test -e /usr || echo no-usr; test -e /etc/weft || echo no-etc-weft; test -e /package.json || echo no-checkout",
+        command: "echo \"$GREETING from $(pwd)\"; echo made > here.txt; test -e /usr/bin/env || echo none-of-the-servers-programs; test -e /etc/weft || echo no-etc-weft; test -e /package.json || echo no-checkout",
         dir: &dir,
         checkout: &checkout,
         env: &env,
@@ -327,7 +329,10 @@ fn runs_a_command_against_an_image_with_its_filesystem_as_the_root_and_none_of_t
     };
     let outcome = fixture.runner.run(&spec).unwrap();
     assert!(outcome.succeeded, "{}", outcome.output_tail);
-    assert_eq!(outcome.output_tail, "hello from /app\nno-usr\nno-etc-weft\nno-checkout");
+    assert_eq!(
+        outcome.output_tail,
+        "hello from /app\nnone-of-the-servers-programs\nno-etc-weft\nno-checkout"
+    );
     assert_eq!(
         std::fs::read_to_string(dir.join("here.txt")).unwrap(),
         "made\n",
