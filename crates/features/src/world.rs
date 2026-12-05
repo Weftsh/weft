@@ -128,6 +128,8 @@ pub(crate) struct Weft {
     pub(crate) published: Option<crate::steps::taking::Published>,
     /// Real servers side by side, for apps moving between them.
     pub(crate) pool: Option<crate::steps::pool::Pool>,
+    /// Each person's GitHub organisations as GitHub would list them now, by login, once a step names them.
+    pub(crate) orgs: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 /// Requests that keep arriving: the flag that stops them, and what they were answered.

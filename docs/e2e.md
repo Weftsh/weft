@@ -90,6 +90,9 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 53 | SSH keys: a server installed with a one-time password and no key added by hand, the password in no log, answer or list; `rotate-key` leaving one new line of Weft's beside the user's own; `revoke-key` taking it off with the agent still online; rotating with no key held printing the command that adds one; with sshd down, rotating refused and revoking forgetting the key and naming the line; a wrong password, none, and one on the command line refused; the same from the dashboard at 1280 and 390 px | 2026-12-05 | Pass (decision 0070), after two fixes found by looking: the row said Weft reached the server with its key before that key was there, and removing a server left Weft's own line in `authorized_keys` |
 | 54 | Moving apps off a server: the autoscaler, through the Hetzner stand-in, leaving a server it made alone while a production on it had an apex domain; the domain removed, draining it, moving blog and then shop to the team's own server one at a time as each agent said what it had reached, the server it left forwarding both through their windows, and then destroying it in the cloud | 2026-12-05 | Pass (decision 0071) |
 | 55 | A production with an apex domain moved by hand: blog, built on a server Weft made in the Hetzner stand-in with `blog.example` on its address, moved to the team's own server by `weft servers drain`, which said the A record to change; `weft domains list` naming the new address from the booking on; the server it left forwarding `blog.example` alone once the window closed, kept by the autoscaler though the pool was at 8%, and `weft servers destroy` saying the record still pointed there | 2026-12-05 | Pass (decision 0071) |
+| 56 | Moving apps between real servers, with requests flowing: a control plane with the Hetzner stand-in, srv_own and a made server as real agents and routers; shop, site and diag drained off the made server one at a time while a client asked for three names every 50 ms; shop.example answering 200 throughout through the forward; the made server destroyed once every move was over; then a later app's record named in the activity log | 2026-12-05 | Pass (decision 0071), after two fixes: a static site's move never said it ran, and only the drain's answer named a record |
+| 57 | Stopping a drain: `weft servers undrain` during a move (the move goes on, nothing more is booked), again (not draining), on an unknown server (exit 5); the dashboard's "Stop draining" as octocat at desktop and phone widths; `undrain_server` over `weft mcp` | 2026-12-05 | Pass (decision 0071) |
+| 58 | Membership read again on a refresh: monalisa and octocat of GitHub's acme opening a preview that lets acme in, in Chromium through a GitHub stand-in; grants running out an hour after GitHub was read; at 59 min both let in without GitHub; monalisa dropped from acme on GitHub; at 61 min both sent through GitHub, monalisa refused and octocat let in again; their first control-plane sessions ended by the new ones; the refusal in the access log | 2026-12-05 | Pass (decision 0072) |
 
 ### 1. A static site
 
@@ -439,7 +442,7 @@ December 2026.
 
 Then the Team page (`/team/`), with a second browser. Members lists hubot ("you"). Add `monalisa`: "Added monalisa:
 they can sign in with GitHub, use the API and open previews.", and monalisa, signing in elsewhere, sees the team's
-projects; remove her, typing her login, and on reload she sees "You are not on a team yet". On Tokens, make
+projects; remove monalisa, typing that login, and on reload monalisa sees "You are not on a team yet". On Tokens, make
 `claude` for `shop` for 3 days: "Made claude (tok_…): it reaches previews of shop, for 3 more days.", and the token
 given to the real CLI as `WEFT_TOKEN` answers `weft whoami` as that agent and lists shop's variables, but `weft
 members list` is refused ("an agent token cannot do this") and so is `weft projects get mono` ("this token reaches
@@ -545,13 +548,13 @@ greeting=from-vercel path=/cart`, and the activity log listed both imports and t
 
 From a fresh stack open to sign-up: `tools/e2e/down.sh --wipe`, then `WEFT_OPEN_SIGN_UP=1 tools/e2e/up.sh` and
 `tools/e2e/repos.sh`. In Chrome, sign in at `http://127.0.0.1:4700/` as `monalisa`, whom nobody added: the Projects
-page says "No projects yet" (not that she is on no team), and the Team page lists her alone, "you". Make `mona-site`
+page says "No projects yet" (not that they are on no team), and the Team page lists them alone, "you". Make `mona-site`
 from `acme/site`: `$W projects list` (the operator's, the first team) does not have it. On the Servers page connect
 `127.0.0.1`, user `deploy`, port `2222`, and show its install script: its key is `wsa1.team_gh_monalisa.<id>.…`, and
 `$W servers list` does not have the server. Start an agent as `<id>` with that key in its environment and a router
-on :8081 (as flow 16 does): the row comes online, and a deploy of `mona-site` from her page is claimed and built by
+on :8081 (as flow 16 does): the row comes online, and a deploy of `mona-site` from their page is claimed and built by
 that agent alone and goes "Ready"; `curl -H "Host: mona-site.weft.localhost" 127.0.0.1:8081` answers "site v1", and
-the first team's router on :8080 answers 404 for it. `$W activity` lists nothing of hers. Two tabs signing in as
+the first team's router on :8080 answers 404 for it. `$W activity` lists nothing of theirs. Two tabs signing in as
 `hubot2` at once leave one row for him in `members` (`team_gh_hubot2`). Her servers page has no sideways scroll at
 390 px. Last run 3 December 2026.
 
@@ -1099,7 +1102,7 @@ r shop.weft.localhost /who                                                      
 $W logs shop | grep ' access '
 ```
 
-`weft logs shop` had monalisa's line at once, from the control plane, which refused her before any grant (`refused
+`weft logs shop` had monalisa's line at once, from the control plane, which refused them before any grant (`refused
 monalisa (GitHub) at feature-who--shop.preview.weft.localhost as they signed in: the project's policy keeps them out`).
 The 02:27 minute came 6 s after it ended, from the router through the agent: `allowed octocat (GitHub) from 127.0.0.1
 at feature-who--shop.preview.weft.localhost: 3 requests`, `sent a browser to sign in ...: 2 requests` (octocat's and
@@ -1266,13 +1269,13 @@ stand-ins and wait for a run on a real machine:
 
 Driven by hand in Chromium (Playwright, a browser profile kept between steps, every console error and failed request
 noted), against the stack with open sign-up, the site's build served on :4321 and moto as the bucket. Someone new,
-monalisa, starts at the site and does everything from the dashboard; her server is a second agent (its own data folder)
+monalisa, starts at the site and does everything from the dashboard; their server is a second agent (its own data folder)
 whose router answers on 127.0.0.1:8081, as the install script gives one whose ports 80 and 443 are taken. Browsers
-resolve `*.localhost` to this machine, so `http://mona-shop.weft.localhost:8081` reaches her router.
+resolve `*.localhost` to this machine, so `http://mona-shop.weft.localhost:8081` reaches their router.
 
-The site's "Deploy with GitHub" led to sign-in; signing in as monalisa made her a team of her own. Servers: connected
+The site's "Deploy with GitHub" led to sign-in; signing in as monalisa made them a team of their own. Servers: connected
 `deploy@127.0.0.1:2222`, the form closed saying to add Weft's key and install from the server's row, and the row showed
-the command once; her agent, started with the token from the install script, showed online. Storage: connected
+the command once; their agent, started with the token from the install script, showed online. Storage: connected
 `mona-weft` under `weft`, the form closed with the check's result, and the secret was in no field. Projects: making
 mona-blog from `acme/shop` opened its page 68 ms after Deploy was pressed, and it was Ready in production at
 `mona-blog.weft.localhost` 2.6 s after; mona-shop's variable `GREETING` reached the app on the next deploy, the page never
@@ -1768,3 +1771,29 @@ srv_b, as it had begun to; nothing more moves off srv_a." above the list, and th
 on: within 20 s srv_b ran shop and site, srv_a held none, and both routers answered "site v1" (srv_a's by forwarding).
 `weft activity` named octocat as the one who stopped the drain. `weft mcp` listed `drain_server` and
 `undrain_server`, and `undrain_server` on srv_b answered `was_draining: false`. Last run 5 December 2026.
+
+### 58. Membership read again on a refresh
+
+A control plane on :4790 with data in memory, signing people in at a GitHub stand-in of its own on :4793
+(`WEFT_E2E_ADMINS=monalisa:acme,octocat:acme`: GitHub says both are in acme), and srv_a's agent and router, the router
+on 127.0.0.1:8091. The control plane and the router run under libfaketime (`apt-get install faketime`), with
+`FAKETIME_TIMESTAMP_FILE` naming a file that holds the clock's offset and `FAKETIME_DONT_FAKE_MONOTONIC=1`, so an hour
+passes by writing `+61m` to the file; the agent keeps the real clock.
+
+```sh
+weft projects create site --repo acme/site; weft access allow site org:acme; weft members add octocat
+weft deploy site --branch feature/login   # a branch made in a copy of tools/e2e/repos.sh's acme/site
+# in Chromium, as monalisa and as octocat in two contexts: open feature-login--site.preview.weft.localhost:8091
+# the clock to +59m: both open it again; the stand-in restarted saying only octocat is in acme
+# the clock to +61m: both open it again; /v1/me with each one's first session cookie, then octocat's new one
+```
+
+Both went through GitHub at first and saw "site v1"; each grant said acme and ran out 60 minutes after it was
+signed. At 59 minutes both opened the preview again without going through GitHub, and so did monalisa once GitHub no
+longer listed monalisa in acme: nothing tells Weft, and the grant still held. At 61 minutes octocat's first session still
+answered `/v1/me` with 200 (it lasts 12 hours for the dashboard and API). Then both browsers went through GitHub on
+their next page load (the stand-in asks for the login each time, where GitHub returns at once for an app already
+authorised): monalisa got "Not allowed: monalisa is not allowed to open this preview", and octocat saw "site v1"
+with a new grant, again for 60 minutes. Their first sessions then answered 401, and octocat's new one 200. At 62
+minutes octocat opened the preview without GitHub. `weft logs site` had "refused monalisa (GitHub) ... as they
+signed in: the project's policy keeps them out". Last run 5 December 2026.

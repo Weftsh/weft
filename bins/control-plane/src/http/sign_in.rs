@@ -154,6 +154,12 @@ pub(super) async fn callback<S: Stores>(
         Ok(token) => token,
         Err(error) => return refused(StatusCode::SERVICE_UNAVAILABLE, "Sign-in failed", &error.to_string()),
     };
+    // A refresh (decision 0072), or signing in again: the new session takes the old one's place, which ends.
+    if let Some(old) = cookies::read(&headers, SESSION)
+        && let Err(error) = state.accounts().sign_out(old).await
+    {
+        eprintln!("signing {login} in again: their previous session was not ended: {error}");
+    }
     signed_in_event(&state, &super::team::team_of(&state, &login).await, from);
     let session = cookies::set(SESSION, &token, "/", SESSION_LENGTH.as_secs(), &state.public_url);
     let cleared = cookies::set(OAUTH, "", "/v1/auth", 0, &state.public_url);

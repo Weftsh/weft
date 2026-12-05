@@ -34,6 +34,9 @@ pub(crate) async fn open_as(
     login: Option<String>,
     orgs: Vec<String>,
 ) -> Page {
+    if let Some(login) = &login {
+        world.orgs.insert(login.clone(), orgs.clone());
+    }
     let mut browser = browser(world);
     let github = world.github.clone();
     let url = format!("http://{target}");

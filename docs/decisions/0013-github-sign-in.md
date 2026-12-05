@@ -40,4 +40,4 @@ let them do?
   team first, so one team's builds never run on another's servers. That is the hosted product's gate.
 - Preview sign-in at the router, which uses the same identity and members (its own decision).
 - Organisation and team membership re-read on a session refresh; today it is read at sign-in, and sessions
-  last 12 hours.
+  last 12 hours. Done in decision 0072: what GitHub says counts for an hour, and a refresh signs in again.

@@ -1,9 +1,12 @@
 //! The team's members, and what proves who is calling (decision 0013).
 
+use std::time::Duration;
+
 use crate::agent_token::AgentScope;
 use crate::app_key::AppKey;
 use crate::github::{GitHubLogin, GitHubUser};
 use crate::ids::TeamId;
+use crate::session::SESSION_LENGTH;
 use crate::time::Timestamp;
 
 /// How long a token `weft login` makes works for (decision 0066).
@@ -21,12 +24,37 @@ pub struct Member {
     pub added_at: Timestamp,
 }
 
+/// How long GitHub's word on someone's organisations and teams counts (decision 0072): a preview grant runs out
+/// this long after GitHub said it, and the control plane signs none from a session that heard it longer ago,
+/// sending the browser through GitHub again first. Someone removed from an organisation is let in no more once
+/// this has passed (`specs/tla/MembershipRefresh.tla`).
+pub const REFRESH_WINDOW: Duration = Duration::from_secs(60 * 60);
+
 /// A browser signed in to the control plane: who GitHub said they were, and until when (12 hours, as a
 /// preview session).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignedIn {
     pub user: GitHubUser,
     pub until: Timestamp,
+}
+
+impl SignedIn {
+    /// When GitHub said who they are, with their organisations and teams. A session is never extended (a
+    /// refresh signs in again, which starts another), so this is one session's length before it ends.
+    pub fn read_at(&self) -> Timestamp {
+        self.until.minus(SESSION_LENGTH)
+    }
+
+    /// When what GitHub said stops counting: a refresh window after it was said, or the session's end if sooner.
+    /// A preview grant signed from this session runs out then.
+    pub fn refresh_by(&self) -> Timestamp {
+        self.read_at().plus(REFRESH_WINDOW).min(self.until)
+    }
+
+    /// Whether what GitHub said still counts at `now`; if not, the person goes through GitHub again.
+    pub fn fresh(&self, now: Timestamp) -> bool {
+        now < self.refresh_by()
+    }
 }
 
 /// An API token as kept: its digest, never the token. A personal one (`weft login`) acts for its login while
@@ -114,6 +142,30 @@ mod tests {
     fn app(team: &str, project: &str, environment: EnvTarget) -> Caller {
         let (team, project) = (TeamId::parse(team).unwrap(), ProjectSlug::parse(project).unwrap());
         Caller::App(AppKey { team, project, environment })
+    }
+
+    fn signed_in_at(at: Timestamp) -> SignedIn {
+        let user = GitHubUser {
+            id: 1,
+            login: GitHubLogin::parse("monalisa").unwrap(),
+            name: None,
+            orgs: ["acme".to_owned()].into(),
+            teams: std::collections::BTreeSet::new(),
+            admin_of: std::collections::BTreeSet::new(),
+        };
+        SignedIn { user, until: at.plus(SESSION_LENGTH) }
+    }
+
+    #[test]
+    fn what_github_said_counts_for_an_hour_of_a_twelve_hour_session() {
+        let at = Timestamp::from_millis(1_000_000);
+        let session = signed_in_at(at);
+        assert_eq!(session.read_at(), at);
+        assert_eq!(session.refresh_by(), at.plus(REFRESH_WINDOW));
+        assert!(session.fresh(at));
+        assert!(session.fresh(at.plus(REFRESH_WINDOW).minus(Duration::from_millis(1))));
+        assert!(!session.fresh(at.plus(REFRESH_WINDOW)), "an hour on, GitHub is asked again");
+        assert!(!session.fresh(at.plus(SESSION_LENGTH)));
     }
 
     #[test]

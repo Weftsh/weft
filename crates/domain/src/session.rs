@@ -5,13 +5,15 @@
 //! revocation; the control plane sends revocations to every router over the agent connection, and the router
 //! checks each request against what it has received, with no call out, so previews stay protected when the
 //! control plane is unreachable. `specs/tla/AuthSession.tla` models revocations racing requests.
+//! Removal from a GitHub organisation, which GitHub tells nobody of, is seen at the next refresh instead: what GitHub
+//! said counts for an hour (`REFRESH_WINDOW`, decision 0072, `specs/tla/MembershipRefresh.tla`).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use crate::time::Timestamp;
 
-/// How long a preview session lasts.
+/// How long a session lasts, at the control plane and at the router; never extended, so a refresh signs in again.
 pub const SESSION_LENGTH: Duration = Duration::from_secs(12 * 60 * 60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]

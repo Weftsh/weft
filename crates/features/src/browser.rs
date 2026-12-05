@@ -12,6 +12,8 @@ pub(crate) struct Page {
     pub(crate) url: String,
     pub(crate) status: u16,
     pub(crate) body: String,
+    /// Whether the browser went through GitHub's sign-in on the way.
+    pub(crate) via_github: bool,
 }
 
 #[derive(Debug)]
@@ -158,9 +160,10 @@ impl Browser {
         stop: impl Fn(&str) -> bool,
     ) -> Page {
         let (mut method, mut url, mut form) = ("GET", url.to_owned(), None::<String>);
+        let mut via_github = false;
         for _ in 0..20 {
             if stop(&url) {
-                return Page { url, status: 0, body: String::new() };
+                return Page { url, status: 0, body: String::new(), via_github };
             }
             let (status, location, body) = self.send(method, &url, form.as_deref());
             if let Some(location) = location.filter(|_| (300..400).contains(&status)) {
@@ -175,6 +178,7 @@ impl Browser {
                 (method, form) = ("GET", None);
                 url = match (host(&next).as_str(), person) {
                     ("github.test", Some(person)) => {
+                        via_github = true;
                         let code =
                             person.github.sign_in_as(person.id, person.login, person.orgs, &[]).unwrap();
                         let back = query(&next, "redirect_uri").unwrap();
@@ -182,7 +186,8 @@ impl Browser {
                     }
                     // Nobody is there to sign in: the browser waits on GitHub's page.
                     ("github.test", None) => {
-                        return Page { url: next, status: 200, body: "GitHub sign-in".to_owned() };
+                        let body = "GitHub sign-in".to_owned();
+                        return Page { url: next, status: 200, body, via_github: true };
                     }
                     _ => next,
                 };
@@ -200,7 +205,7 @@ impl Browser {
                 url = format!("{}/v1/auth/cli", url.split_once("/v1/").unwrap().0);
                 continue;
             }
-            return Page { url, status, body };
+            return Page { url, status, body, via_github };
         }
         panic!("more than 20 redirects from {url}");
     }
@@ -208,7 +213,7 @@ impl Browser {
     /// Takes another browser's GitHub round trip as its own: the code arrives here, with none of its cookies.
     pub(crate) fn arrive(&mut self, url: &str) -> Page {
         let (status, _, body) = self.send("GET", url, None);
-        Page { url: url.to_owned(), status, body }
+        Page { url: url.to_owned(), status, body, via_github: false }
     }
 
     /// Starts signing in and stops where GitHub would take over: the address GitHub would send it back to.

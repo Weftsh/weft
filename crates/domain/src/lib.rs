@@ -77,7 +77,8 @@ pub use access::{
     decide,
 };
 pub use account::{
-    AgentGrant, ApiToken, Caller, Member, PERSONAL_TOKEN_DAYS, SignedIn, personal_token_expires,
+    AgentGrant, ApiToken, Caller, Member, PERSONAL_TOKEN_DAYS, REFRESH_WINDOW, SignedIn,
+    personal_token_expires,
 };
 pub use activity::Activity;
 pub use address::is_public;

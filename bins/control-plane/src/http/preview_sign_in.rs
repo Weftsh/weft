@@ -1,7 +1,8 @@
 //! `GET /v1/auth/preview` (decisions 0014 and 0019): a router sends a browser here to sign in to a preview, or
 //! to a project's production when the project protects it. The person signs in with GitHub if they have not,
 //! the project's own policy decides, and an allowed person's browser goes back with a signed grant that counts
-//! only alongside the verifier its router kept.
+//! only alongside the verifier its router kept, until what GitHub said of them is a refresh window old
+//! (decision 0072).
 
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -9,8 +10,7 @@ use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
 use weft_contracts::{ACCESS_PROCESS, PREVIEW_AUTH_PATH, PreviewGrant, SIGN_IN_PATH};
 use weft_domain::{
-    AccessPolicy, Decision, Environment, PreviewLabel, Project, SESSION_LENGTH, Visitor, decide,
-    production_host,
+    AccessPolicy, Decision, Environment, PreviewLabel, Project, Visitor, decide, production_host,
 };
 
 use weft_ports::{DomainStore, NewLogLine};
@@ -120,11 +120,14 @@ pub(super) async fn sign_in<S: Stores>(
             &format!("{host} is public: open it directly."),
         );
     }
+    let now = state.clock.now();
     let session = match cookies::read(&headers, SESSION) {
         Some(token) => state.accounts().signed_in(token).await.ok().flatten(),
         None => None,
     };
-    let Some(session) = session else {
+    // What GitHub said of their organisations and teams counts for one refresh window (decision 0072): past it, the
+    // browser goes through GitHub again, which says it afresh, before a grant is signed.
+    let Some(session) = session.filter(|session| session.fresh(now)) else {
         let here = format!(
             "{SIGN_IN_PATH}?host={}&path={}&challenge={}&origin={}",
             query_value(&host),
@@ -137,7 +140,6 @@ pub(super) async fn sign_in<S: Stores>(
     };
     let login = session.user.login.clone();
     let member = state.accounts().is_member(&project.team, &login).await.unwrap_or(false);
-    let now = state.clock.now();
     let visitor = Visitor::GitHub(session.user.identity(member));
     match decide(&project.access, &project.id, environment, &visitor, now) {
         Decision::Allow(_) => {
@@ -148,7 +150,7 @@ pub(super) async fn sign_in<S: Stores>(
                 orgs: session.user.orgs.iter().cloned().collect(),
                 teams: session.user.teams.iter().cloned().collect(),
                 issued_at: now.as_millis(),
-                expires_at: session.until.min(now.plus(SESSION_LENGTH)).as_millis(),
+                expires_at: session.refresh_by().as_millis(),
                 challenge,
             };
             let token = grant.encode(|json| state.signer.sign(json));

@@ -19,7 +19,8 @@ preview, and what does the router check on each request without calling out?
   checks the host is a preview of one of the team's projects, and applies the project's access policy (team
   members by default, `weft_domain::decide`). If allowed, it signs a grant with Ed25519: the host, the
   project, the login with the organisations and teams GitHub listed, when it was issued, when it runs out
-  (12 hours, or the end of the control-plane session if sooner) and the challenge. The browser takes it to
+  (12 hours, or the end of the control-plane session if sooner; an hour after GitHub was read since decision
+  0072) and the challenge. The browser takes it to
   the preview's `/.weft/auth`. If not, the person is told, and nothing reaches the app.
 - **The router keeps it only for the browser that asked.** `/.weft/auth` checks the signature with the
   public key in the routing table, that the grant is for this host and still current, and that the digest

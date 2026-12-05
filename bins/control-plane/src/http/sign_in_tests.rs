@@ -194,3 +194,32 @@ async fn keeps_where_someone_came_from_through_sign_in() {
     assert_eq!(identify.properties["$anon_distinct_id"], "anon-1");
     assert_eq!(identify.distinct_id, signed.distinct_id);
 }
+
+/// Goes through GitHub as `login` with the browser's `session` cookie, if it has one: the session cookie it is given.
+async fn sign_in_again(state: &AppState<InMemory>, github: &FakeGitHub, session: Option<&str>) -> String {
+    let (_, location, cookies, _) = send(state, get("/v1/auth/github")).await;
+    let nonce = location.unwrap().split("state=").nth(1).unwrap().split('&').next().unwrap().to_owned();
+    let code = github.sign_in_as(1, "octocat", &["acme"], &[]).unwrap();
+    let mut back = get(&format!("/v1/auth/github/callback?code={code}&state={nonce}"));
+    let mut sent = vec![cookies.first().unwrap().split(';').next().unwrap().to_owned()];
+    sent.extend(session.map(|token| format!("weft_session={token}")));
+    back.headers_mut().insert(header::COOKIE, sent.join("; ").parse().unwrap());
+    let (status, _, cookies, _) = send(state, back).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let set = cookies.iter().find(|c| c.starts_with("weft_session=")).unwrap();
+    set.trim_start_matches("weft_session=").split(';').next().unwrap().to_owned()
+}
+
+/// A refresh signs in again (decision 0072): the new session takes the old one's place, so an old cookie, kept or
+/// copied, opens nothing.
+#[tokio::test]
+async fn signing_in_again_ends_the_browsers_previous_session() {
+    let github = Arc::new(FakeGitHub::default());
+    let state = state().with_github(Arc::clone(&github));
+    let first = sign_in_again(&state, &github, None).await;
+    assert!(state.accounts().signed_in(&first).await.unwrap().is_some());
+    let second = sign_in_again(&state, &github, Some(&first)).await;
+    assert_ne!(first, second);
+    assert!(state.accounts().signed_in(&first).await.unwrap().is_none(), "the old session ended");
+    assert!(state.accounts().signed_in(&second).await.unwrap().is_some());
+}
