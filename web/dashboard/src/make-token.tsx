@@ -8,6 +8,7 @@ import { call, type TokenMade } from "@weft/sdk";
 import { Button, CheckboxField, Command, Notice, SelectField, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { Advanced } from "./advanced.tsx";
 import { reaches, stops } from "./token-words.ts";
 import { asApiError, useOperation } from "./use-operation.ts";
 
@@ -44,7 +45,7 @@ export function MakeToken({ onMade }: { onMade: () => void }) {
 
   return (
     <form onSubmit={submit} aria-label="Make a token for an agent" className="grid gap-4">
-      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_8rem]">
+      <div className="grid gap-3 sm:grid-cols-2">
         <TextField name="name" label="Name" required autoComplete="off" spellCheck={false} placeholder="claude" hint="Say what the agent is called." />
         <SelectField
           name="project"
@@ -54,8 +55,10 @@ export function MakeToken({ onMade }: { onMade: () => void }) {
           options={projects.map((project) => ({ value: project.name, label: project.name }))}
           hint="Pick the project it reaches."
         />
-        <TextField name="days" label="Days" defaultValue="30" inputMode="numeric" pattern="[0-9]+" hint="A number of days, at most 365." />
       </div>
+      <Advanced defaults="it stops in 30 days">
+        <TextField name="days" label="Days" defaultValue="30" inputMode="numeric" pattern="[0-9]+" hint="A number of days, at most 365." />
+      </Advanced>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <CheckboxField name="production" value="yes" label="Production too" />
         <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>

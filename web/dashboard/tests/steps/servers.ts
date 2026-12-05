@@ -4,7 +4,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { asAgent, asOperator, reveal, test } from "./fixtures.ts";
+import { advanced, asAgent, asOperator, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -84,6 +84,7 @@ When(
     await reveal(page, "Add a server");
     const form = page.getByRole("form", { name: "Connect a server" });
     await form.getByRole("textbox", { name: "Host" }).fill(host);
+    await advanced(form);
     await form.getByRole("textbox", { name: "User" }).fill(user);
     await form.getByRole("textbox", { name: "Port" }).fill(port);
     await form.getByRole("button", { name: "Connect" }).click();

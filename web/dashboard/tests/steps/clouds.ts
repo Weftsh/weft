@@ -8,7 +8,7 @@ import { expect, type APIRequestContext } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { staysShutUntilTyped, startConfirming, typeAndConfirm } from "./confirm.ts";
-import { asOperator, heldByAField, reveal, test } from "./fixtures.ts";
+import { advanced, asOperator, heldByAField, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -54,6 +54,7 @@ async function connect(page: import("@playwright/test").Page, region: string, ma
   const form = page.getByRole("form", { name: "Connect a cloud account" });
   await form.getByRole("radio", { name: "Hetzner" }).click();
   await form.getByRole("textbox", { name: "Region" }).fill(region);
+  await advanced(form);
   await form.getByRole("textbox", { name: "Most servers" }).fill(String(max));
   await form.getByRole("textbox", { name: "API token" }).fill(secret);
   await form.getByRole("button", { name: "Connect" }).click();

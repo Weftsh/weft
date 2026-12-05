@@ -8,6 +8,7 @@ import { call } from "@weft/sdk";
 import { Button, Notice, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { Advanced } from "./advanced.tsx";
 import { asApiError } from "./use-operation.ts";
 
 export function ConnectServer({ onConnected }: { onConnected: (said: string) => void }) {
@@ -34,17 +35,17 @@ export function ConnectServer({ onConnected }: { onConnected: (said: string) => 
 
   return (
     <form onSubmit={submit} aria-label="Connect a server" className="grid gap-4">
-      <div className="grid gap-3 sm:grid-cols-[2fr_1fr_6rem]">
-        <TextField
-          name="host"
-          label="Host"
-          required
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="203.0.113.10"
-          description="Its address or host name."
-          hint="Say which server."
-        />
+      <TextField
+        name="host"
+        label="Host"
+        required
+        autoComplete="off"
+        spellCheck={false}
+        placeholder="203.0.113.10"
+        description="Its address or host name."
+        hint="Say which server."
+      />
+      <Advanced defaults="as root, on SSH's port 22">
         <TextField
           name="user"
           label="User"
@@ -54,7 +55,7 @@ export function ConnectServer({ onConnected }: { onConnected: (said: string) => 
           description="root, or a user with sudo."
         />
         <TextField name="port" label="Port" autoComplete="off" inputMode="numeric" placeholder="22" description="SSH's." />
-      </div>
+      </Advanced>
       <div>
         <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
           {pending ? "Connecting…" : "Connect"}

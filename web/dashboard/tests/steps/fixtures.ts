@@ -2,7 +2,7 @@
 // playwright.config.ts), and calls to the API as the operator, for what a scenario's Given sets up and its Then
 // checks behind the page.
 
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { test as base } from "playwright-bdd";
 
 export const URL = process.env.WEFT_TEST_URL ?? "";
@@ -103,4 +103,12 @@ export async function reveal(page: Page, action: string): Promise<void> {
   const button = page.getByRole("button", { name: action, exact: true });
   if ((await button.getAttribute("aria-expanded")) === "false") await button.click();
   await expect(button).toHaveAttribute("aria-expanded", "true");
+}
+
+/** Opens a form's "Advanced", where its settings with a working default wait, unless it is open already. */
+export async function advanced(form: Locator): Promise<void> {
+  // `has` is matched inside each details, so its locator starts from the page, not the form.
+  const details = form.locator("details").filter({ has: form.page().locator("summary", { hasText: /^Advanced:/ }) });
+  if ((await details.getAttribute("open")) === null) await details.locator("summary").click();
+  await expect(details).toHaveAttribute("open", "");
 }

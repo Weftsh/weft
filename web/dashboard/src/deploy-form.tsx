@@ -1,12 +1,14 @@
 "use client";
 
 // Deploying a branch: `deployments.create`, as `weft deploy` calls it. The project's production branch (decision
-// 0065), which the field starts with, goes live when its build is ready; any other branch gets its own preview.
+// 0065), which the field starts with, goes live when its build is ready; any other branch gets its own preview. A
+// commit other than the branch's latest waits under "Advanced".
 
 import { call } from "@weft/sdk";
 import { Button, Notice, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { Advanced } from "./advanced.tsx";
 import { asApiError } from "./use-operation.ts";
 
 export function DeployForm({ name, branch, onDeployed }: { name: string; branch: string; onDeployed: () => void }) {
@@ -31,7 +33,7 @@ export function DeployForm({ name, branch, onDeployed }: { name: string; branch:
   }
 
   return (
-    <form onSubmit={submit} aria-label="Deploy" className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-start">
+    <form onSubmit={submit} aria-label="Deploy" className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
       <TextField
         name="branch"
         label="Branch"
@@ -40,14 +42,17 @@ export function DeployForm({ name, branch, onDeployed }: { name: string; branch:
         spellCheck={false}
         description={`${branch} deploys to production; any other branch gets a preview of its own.`}
       />
-      <TextField name="commit" label="Commit" autoComplete="off" description="Its full id; the branch's latest when empty." />
-      <div className="sm:pt-[1.625rem]">
+      <Advanced defaults="the branch's latest commit" className="sm:col-span-2">
+        <TextField name="commit" label="Commit" autoComplete="off" spellCheck={false} description="Its full id." />
+      </Advanced>
+      {/* After Advanced, so a phone has it last; beside the branch from a desktop's width. */}
+      <div className="sm:col-start-2 sm:row-start-1 sm:pt-[1.625rem]">
         <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
           {pending ? "Deploying…" : "Deploy"}
         </Button>
       </div>
       {error ? (
-        <div className="sm:col-span-3">
+        <div className="sm:col-span-2">
           <Notice tone="error">{error}</Notice>
         </div>
       ) : null}

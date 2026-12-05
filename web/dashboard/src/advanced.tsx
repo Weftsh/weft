@@ -1,0 +1,24 @@
+// The knobs a form has a working default for, closed under "Advanced" (the PRD: "Advanced is never required"), saying
+// what they come to when left alone, so a person ships without opening it. What is typed in them is sent with the form
+// whether it is open or not. Nothing required goes here: a closed field the browser asks for could not be found.
+
+import { Words } from "@weft/ui";
+import type { ReactNode } from "react";
+
+interface Props {
+  /** What the fields come to when left alone, in words: "as root, on port 22". */
+  readonly defaults: string;
+  readonly children: ReactNode;
+  readonly className?: string;
+}
+
+export function Advanced({ defaults, children, className = "" }: Props) {
+  return (
+    <details className={`text-sm ${className}`}>
+      <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">
+        Advanced: <Words text={defaults} />
+      </summary>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">{children}</div>
+    </details>
+  );
+}

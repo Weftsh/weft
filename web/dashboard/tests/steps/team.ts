@@ -6,7 +6,7 @@ import { expect, type APIRequestContext } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { staysShutUntilTyped, startConfirming, typeAndConfirm } from "./confirm.ts";
-import { asOperator, reveal, test, URL } from "./fixtures.ts";
+import { advanced, asOperator, reveal, test, URL } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -80,6 +80,7 @@ When("I make a token {string} for {string} that lasts {int} days", async ({ page
   const form = page.getByRole("form", { name: "Make a token for an agent" });
   await form.getByRole("textbox", { name: "Name" }).fill(name);
   await form.getByRole("combobox", { name: "Project" }).selectOption(project);
+  await advanced(form);
   await form.getByRole("textbox", { name: "Days" }).fill(String(days));
   await form.getByRole("button", { name: "Make a token" }).click();
   await expect(form.locator("pre").or(form.getByRole("alert"))).toBeVisible();

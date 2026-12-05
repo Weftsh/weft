@@ -9,6 +9,7 @@ import { call, type ImportReport } from "@weft/sdk";
 import { Button, Card, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent, type ReactNode } from "react";
 
+import { Advanced } from "./advanced.tsx";
 import { projectHref } from "./links.ts";
 import { asApiError } from "./use-operation.ts";
 
@@ -84,24 +85,15 @@ export function ImportVercel({ onImported, other }: { onImported: () => void; ot
         <p className="text-sm text-muted-foreground">
           Its repository, root directory, variables for production and previews, and custom domains.
         </p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <TextField
-            name="vercel_project"
-            label="Vercel project"
-            required
-            autoComplete="off"
-            spellCheck={false}
-            description="Its name or id on Vercel."
-            hint="Say which Vercel project to import."
-          />
-          <TextField
-            name="vercel_team"
-            label="Vercel team"
-            autoComplete="off"
-            spellCheck={false}
-            description="Its id or slug, if the project is under a team."
-          />
-        </div>
+        <TextField
+          name="vercel_project"
+          label="Vercel project"
+          required
+          autoComplete="off"
+          spellCheck={false}
+          description="Its name or id on Vercel."
+          hint="Say which Vercel project to import."
+        />
         <TextField
           name="vercel_token"
           label="Vercel token"
@@ -112,13 +104,22 @@ export function ImportVercel({ onImported, other }: { onImported: () => void; ot
           description="One that can read the project. Used for this import and never kept."
           hint="Paste a Vercel token."
         />
-        <TextField
-          name="name"
-          label="Weft project"
-          autoComplete="off"
-          spellCheck={false}
-          description="Empty to use Vercel's name. Name a project the team has to import into it."
-        />
+        <Advanced defaults="a project of your own on Vercel, made here with its Vercel name">
+          <TextField
+            name="vercel_team"
+            label="Vercel team"
+            autoComplete="off"
+            spellCheck={false}
+            description="Its id or slug, if the project is under a team."
+          />
+          <TextField
+            name="name"
+            label="Weft project"
+            autoComplete="off"
+            spellCheck={false}
+            description="Empty to use Vercel's name. Name a project the team has to import into it."
+          />
+        </Advanced>
         <div>
           <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
             {pending ? "Importing…" : "Import"}

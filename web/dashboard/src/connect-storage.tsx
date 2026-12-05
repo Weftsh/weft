@@ -11,6 +11,7 @@ import { Button, Command, Notice, TextField } from "@weft/ui";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { connected } from "./storage-words.ts";
+import { Advanced } from "./advanced.tsx";
 import { asApiError } from "./use-operation.ts";
 
 /** How long the typing settles before the policy is asked for again. */
@@ -110,7 +111,7 @@ export function ConnectStorage({ onConnected }: { onConnected: (said?: string) =
         description="AWS S3, DigitalOcean Spaces, Cloudflare R2, Backblaze B2 or MinIO."
         hint="Give the bucket's S3 endpoint, with https://."
       />
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <TextField
           name="bucket"
           label="Bucket"
@@ -129,14 +130,6 @@ export function ConnectStorage({ onConnected }: { onConnected: (said?: string) =
           placeholder="eu-central-1"
           description="auto for R2."
           hint="Say the bucket's region."
-        />
-        <TextField
-          name="prefix"
-          label="Prefix"
-          defaultValue="weft"
-          autoComplete="off"
-          spellCheck={false}
-          description="Empty for the whole bucket."
         />
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -159,6 +152,16 @@ export function ConnectStorage({ onConnected }: { onConnected: (said?: string) =
           hint="Paste the key's secret."
         />
       </div>
+      <Advanced defaults="Weft keeps everything under `weft/` in the bucket">
+        <TextField
+          name="prefix"
+          label="Prefix"
+          defaultValue="weft"
+          autoComplete="off"
+          spellCheck={false}
+          description="Empty for the whole bucket."
+        />
+      </Advanced>
       <Policy bucket={typed.bucket} prefix={typed.prefix} />
       <div>
         <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>

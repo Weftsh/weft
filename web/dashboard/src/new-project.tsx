@@ -10,6 +10,7 @@ import { Button, Card, Notice, TextField } from "@weft/ui";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 
+import { Advanced } from "./advanced.tsx";
 import { projectHref } from "./links.ts";
 import { RepositoryField } from "./repository-field.tsx";
 import { asApiError } from "./use-operation.ts";
@@ -27,11 +28,16 @@ export function NewProject({ onMade, other }: { onMade: () => void; other?: Reac
     const form = event.currentTarget;
     const values = new FormData(form);
     const root = text(values, "root_directory");
+    const branch = text(values, "production_branch");
     setPending(true);
     setError(undefined);
     try {
       const inputs = { name: text(values, "name"), repo: text(values, "repo") };
-      const project = await call("projects.create", root ? { ...inputs, root_directory: root } : inputs);
+      const project = await call("projects.create", {
+        ...inputs,
+        ...(root ? { root_directory: root } : {}),
+        ...(branch ? { production_branch: branch } : {}),
+      });
       onMade();
       try {
         await call("deployments.create", { name: project.name });
@@ -51,7 +57,7 @@ export function NewProject({ onMade, other }: { onMade: () => void; other?: Reac
 
   return (
     <Card title="From a GitHub repository" actions={other}>
-      <form onSubmit={submit} aria-label="New project" className="grid gap-4 sm:grid-cols-2">
+      <form onSubmit={submit} aria-label="New project" className="grid gap-4 sm:grid-cols-2 sm:gap-x-3">
         <TextField
           name="name"
           label="Name"
@@ -61,14 +67,24 @@ export function NewProject({ onMade, other }: { onMade: () => void; other?: Reac
           hint="Give the project a name."
         />
         <RepositoryField />
-        <TextField
-          name="root_directory"
-          label="Root directory"
-          autoComplete="off"
-          placeholder="apps/web"
-          description="Leave it empty unless the app is in a folder of the repository."
-          className="sm:col-span-2"
-        />
+        <Advanced defaults="the repository's default branch deploys to production, built from its root" className="sm:col-span-2">
+          <TextField
+            name="root_directory"
+            label="Root directory"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="apps/web"
+            description="Leave it empty unless the app is in a folder of the repository."
+          />
+          <TextField
+            name="production_branch"
+            label="Production branch"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="main"
+            description="Its deploys go to production; every other branch gets a preview."
+          />
+        </Advanced>
         <div className="grid gap-3 sm:col-span-2">
           {error ? <Notice tone="error">{error}</Notice> : null}
           <div>

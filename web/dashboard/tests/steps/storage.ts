@@ -9,7 +9,7 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { staysShutUntilTyped, startConfirming, typeAndConfirm } from "./confirm.ts";
-import { asOperator, heldByAField, reveal, S3, test } from "./fixtures.ts";
+import { advanced, asOperator, heldByAField, reveal, S3, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -28,6 +28,7 @@ async function fill(page: Page, bucket: string, prefix: string, key: string): Pr
   await form(page).getByRole("textbox", { name: "Endpoint" }).fill(S3);
   await form(page).getByRole("textbox", { name: "Bucket" }).fill(bucket);
   await form(page).getByRole("textbox", { name: "Region" }).fill("eu-central-1");
+  await advanced(form(page));
   await form(page).getByRole("textbox", { name: "Prefix" }).fill(prefix);
   await form(page).getByRole("textbox", { name: "Access key id" }).fill(key);
   secret = randomBytes(16).toString("hex");

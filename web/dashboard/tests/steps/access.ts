@@ -4,7 +4,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { asOperator, reveal, test } from "./fixtures.ts";
+import { advanced, asOperator, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -41,6 +41,7 @@ When("I make a share link for {string} lasting {string} days", async ({ page }, 
   await reveal(page, "Share a preview");
   const form = page.getByRole("form", { name: "Make a share link" });
   await form.getByRole("textbox", { name: "Branch" }).fill(branch);
+  await advanced(form);
   await form.getByRole("textbox", { name: "Days" }).fill(days);
   await form.getByRole("button", { name: "Make a link" }).click();
 });

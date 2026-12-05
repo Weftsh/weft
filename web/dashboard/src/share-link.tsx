@@ -8,6 +8,7 @@ import { call } from "@weft/sdk";
 import { Button, Command, Notice, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { Advanced } from "./advanced.tsx";
 import { asApiError } from "./use-operation.ts";
 
 const DAY_MS = 86_400_000;
@@ -70,10 +71,10 @@ export function ShareLink({ name, branch, onChanged }: { name: string; branch: s
   return (
     <div className="grid gap-4">
       <form onSubmit={submit} aria-label="Make a share link" className="grid gap-4">
-        <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
-          <TextField name="branch" label="Branch" autoComplete="off" spellCheck={false} placeholder={branch} description="Whose preview it opens." />
+        <TextField name="branch" label="Branch" autoComplete="off" spellCheck={false} placeholder={branch} description="Whose preview it opens." />
+        <Advanced defaults="it lasts 7 days">
           <TextField name="days" label="Days" autoComplete="off" inputMode="numeric" placeholder="7" description="How long it lasts, up to 30." />
-        </div>
+        </Advanced>
         <div>
           <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
             {pending ? "Making…" : "Make a link"}
