@@ -51,6 +51,15 @@ export interface ServerDrained {
   readonly repoint?: readonly Domain[];
 }
 
+/** `ServerUndrained`: the server takes apps again; the move under way off it goes on to its end. */
+export interface ServerUndrained {
+  readonly id: string;
+  /** Whether it was draining; if not, nothing changed. */
+  readonly was_draining: boolean;
+  /** The move off it still under way, which goes on to its end. */
+  readonly moving?: Move;
+}
+
 /** `KeyRotated`: Weft holds a new key, and the server lets it in. */
 export interface KeyRotated {
   readonly id: string;

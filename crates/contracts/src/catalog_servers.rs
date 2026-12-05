@@ -110,6 +110,23 @@ pub(crate) const DRAIN: Operation = Operation {
     }],
 };
 
+pub(crate) const UNDRAIN: Operation = Operation {
+    id: "servers.undrain",
+    guard: Guard::Team,
+    method: Method::Post,
+    path: "/v1/servers/{id}/undrain",
+    cli: &["servers", "undrain"],
+    mcp_tool: "undrain_server",
+    summary: "Stop draining a server: it takes apps again; the move under way off it goes on to its end, nothing more \
+              moves off it, and the apps already moved stay moved",
+    inputs: &[Input {
+        name: "id",
+        summary: "The server's id, from `weft servers list`",
+        required: true,
+        flag: false,
+    }],
+};
+
 pub(crate) const ROTATE_KEY: Operation = Operation {
     id: "servers.rotate_key",
     guard: Guard::Team,

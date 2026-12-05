@@ -79,6 +79,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/servers/{id}/install", post(servers::install::<S>))
         .route("/v1/servers/{id}/remove", post(servers::remove::<S>))
         .route("/v1/servers/{id}/drain", post(drain::drain::<S>))
+        .route("/v1/servers/{id}/undrain", post(drain::undrain::<S>))
         .route("/v1/servers/{id}/rotate-key", post(ssh_keys::rotate::<S>))
         .route("/v1/servers/{id}/revoke-key", post(ssh_keys::revoke::<S>))
         .route("/v1/servers/{id}", delete(clouds::destroy_server::<S>))

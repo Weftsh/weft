@@ -5,7 +5,7 @@
 // the first thing to look at when a deploy waits for a server; the apps it runs; and what it takes, in one line,
 // changed only when asked for. A server not installed yet shows how to install it instead; one installed over SSH,
 // or whose key was revoked, the key Weft holds for it (decision 0070); one Weft made in a cloud account can be
-// destroyed, and any other removed (decision 0063). One running apps can be drained, and every move onto or off it,
+// destroyed, and any other removed (decision 0063). One running apps can be drained, and a draining one stopped; every move onto or off it,
 // and each custom domain it still forwards after a move, is named under its apps (decision 0071).
 
 import type { Server, ServerInstalled } from "@weft/sdk";
@@ -34,6 +34,9 @@ const RemoveServer = later(() =>
 const SshKey = later(() => import("./ssh-key.tsx").then((m) => m.SshKey));
 const DrainServer = later(() =>
   import("./drain-server.tsx").then((m) => m.DrainServer),
+);
+const UndrainServer = later(() =>
+  import("./drain-server.tsx").then((m) => m.UndrainServer),
 );
 
 const TONES: Record<string, Tone> = {
@@ -231,6 +234,9 @@ export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
         {(server.status === "online" || server.status === "offline") &&
         (server.apps?.length ?? 0) > 0 ? (
           <DrainServer id={server.id} onDrained={onRemoved} />
+        ) : null}
+        {server.status === "draining" ? (
+          <UndrainServer id={server.id} onUndrained={onRemoved} />
         ) : null}
         {cloud ? (
           <DestroyServer id={server.id} cloud={cloud} onDestroyed={onRemoved} />

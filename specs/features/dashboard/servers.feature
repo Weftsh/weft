@@ -5,7 +5,8 @@ Feature: The dashboard: a team's servers
   connect` and `weft servers install` do; then sees each server's state, the apps placed on it, how much of its
   memory they set aside (and when no other app fits, the first thing to know when a deploy waits for a server),
   and what it takes, and narrows that as `weft servers label` does; drains one, its apps moving to the team's other
-  servers as each row says, as `weft servers drain` does; and removes one, as `weft servers remove` does.
+  servers as each row says, as `weft servers drain` does, and stops the drain, as `weft servers undrain` does; and
+  removes one, as `weft servers remove` does.
 
   Background:
     Given octocat is a member of the team
@@ -89,6 +90,16 @@ Feature: The dashboard: a team's servers
     When the test server says it staged "drains", "srv_drained" that it stopped it, and the test server that it runs it
     Then the servers "srv_drained" and "srv_browser" each say "Moving drains from srv_drained to srv_browser: srv_drained forwards its requests until its names point at srv_browser."
     And the server "srv_drained" runs nothing, and says nothing of what it takes
+
+  Scenario: A member stops a drain with one press, and the server takes apps again
+    Given a server "srv_undrained" with 64 MB has called in
+    And the team drained "srv_undrained"
+    When I open the servers signed in as "octocat"
+    Then the server "srv_undrained" is "draining"
+    When I stop draining "srv_undrained"
+    Then I see "srv_undrained takes apps again. The apps already moved off it stay moved."
+    And the API lists "srv_undrained" as "online"
+    And the server "srv_undrained" is "online"
 
   Scenario: The servers page has nothing axe finds wrong, and nothing scrolls sideways on a phone
     Given the team connected the server "203.0.113.10"

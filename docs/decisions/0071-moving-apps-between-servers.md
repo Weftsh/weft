@@ -25,9 +25,13 @@ while the app's names still point at the server it is leaving?
   with `weft servers drain <server>` (API `POST /v1/servers/{id}/drain`, MCP `drain_server`, a button on the server's
   row): the server takes no new apps, and each of its apps moves while the rest of the pool has room. When an app
   fits nowhere, or its move is cancelled, the drain stops there and says so, and the server takes apps again; the
-  apps already moved stay moved, and draining it again carries on. A drained server is then destroyed by the
-  autoscaler, or removed by a person (decision 0063). Nothing else moves apps; placement itself still never changes
-  a placement (`specs/tla/Placement.tla`).
+  apps already moved stay moved, and draining it again carries on. A person stops a drain with `weft servers undrain
+  <server>` (API `POST /v1/servers/{id}/undrain`, MCP `undrain_server`, a "Stop draining" button on a draining
+  server's row), at any point: the server takes apps again, the move under way off it goes on to its end, since its
+  app may already be stopped there, and nothing more moves off it; the apps already moved stay moved. The autoscaler's
+  drain stops the same way, though the autoscaler may drain the server again while its load stays low. A drained
+  server is then destroyed by the autoscaler, or removed by a person (decision 0063). Nothing else moves apps;
+  placement itself still never changes a placement (`specs/tla/Placement.tla`).
 - **How a move goes** (`specs/tla/Moves.tla`):
   1. **Booked.** The control plane books the move with a compare-and-set on the app's placement: still on the server
      it leaves, the target still active and with room. The booking counts against the target's memory at once, so

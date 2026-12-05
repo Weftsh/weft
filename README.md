@@ -175,8 +175,8 @@ figures, beside every change people made, under who made it (decision 0029). `we
 you). When the load is low, a server Weft made is drained and then destroyed: its apps move to your other servers
 first, one at a time (decision 0071), unless one fits nowhere or is a production that a custom domain reaches by
 that server's address, which only you can point elsewhere; then it is kept, and `weft activity` says why. `weft
-servers drain <server>` moves a server's apps off by hand, and `weft servers destroy` refuses a server that still
-runs any. Servers you connected yourself are never removed. A server whose agent has not called in 15 minutes after it was made
+servers drain <server>` moves a server's apps off by hand (`weft servers undrain` stops it, letting the move under
+way finish), and `weft servers destroy` refuses a server that still runs any. Servers you connected yourself are never removed. A server whose agent has not called in 15 minutes after it was made
 is given up on and destroyed, and a server whose creation went unanswered keeps its place under the limit until
 the provider is asked what it holds, so nothing is billed unseen or made twice (decision 0038).
 

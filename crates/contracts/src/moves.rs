@@ -32,3 +32,14 @@ pub struct ServerDrained {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repoint: Vec<DomainView>,
 }
+
+/// What `servers.undrain` did: the server takes apps again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerUndrained {
+    pub id: String,
+    /// Whether it was draining; if not, nothing changed.
+    pub was_draining: bool,
+    /// The move off it still under way, which goes on to its end; none when no app was moving off it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moving: Option<MoveView>,
+}

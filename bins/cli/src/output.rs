@@ -50,6 +50,7 @@ fn access_and_clouds(done: &Done) -> String {
         Done::CloudServerDestroyed(gone) => crate::clouds::destroyed(gone),
         Done::ServerRemoved(gone) => crate::clouds::removed(gone),
         Done::ServerDrained(drained) => crate::servers::drained(drained),
+        Done::ServerUndrained(undrained) => crate::servers::undrained(undrained),
         Done::SshKey(done) => crate::servers::text(done),
         Done::CloudScaling(view) => crate::clouds::scaling(view),
         Done::Activity(entries) => crate::clouds::activity(entries, crate::now_millis()),
@@ -162,6 +163,7 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::CloudServerDestroyed(_)
         | Done::ServerRemoved(_)
         | Done::ServerDrained(_)
+        | Done::ServerUndrained(_)
         | Done::SshKey(_)
         | Done::CloudScaling(_)
         | Done::Activity(_)
@@ -257,6 +259,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::CloudServerDestroyed(gone) => serde_json::to_string_pretty(gone),
         Done::ServerRemoved(gone) => serde_json::to_string_pretty(gone),
         Done::ServerDrained(drained) => serde_json::to_string_pretty(drained),
+        Done::ServerUndrained(undrained) => serde_json::to_string_pretty(undrained),
         Done::SshKey(done) => crate::servers::json(done),
         Done::Activity(entries) => serde_json::to_string_pretty(entries),
         Done::GitHubRepos(listed) => serde_json::to_string_pretty(listed),

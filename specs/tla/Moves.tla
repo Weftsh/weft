@@ -205,6 +205,13 @@ Destroy ==
     /\ standing' = [standing EXCEPT ![A] = "gone"]
     /\ UNCHANGED <<place, booked, phase, move, reported, live, holding, stopped, forwarding, names, seen, req>>
 
+\* A person stops the drain (`weft servers undrain`): A takes apps again, at any point of the move. The move under way
+\* goes on to its end, and nothing more is booked off A.
+Undrain ==
+    /\ standing[A] = "draining"
+    /\ standing' = [standing EXCEPT ![A] = "active"]
+    /\ UNCHANGED <<place, booked, phase, move, reported, live, holding, stopped, forwarding, names, seen, req>>
+
 (* ---- requests ---- *)
 
 \* A request reaches server s, one a resolver may send it to. B's router holds a request for an app placed on it
@@ -235,7 +242,7 @@ GiveUp(r) ==
 
 Next ==
     \/ Book \/ Stage \/ Cancel \/ Switch \/ Running \/ PointNames \/ Forgotten \/ EndWindow
-    \/ Hold \/ Stop \/ Report \/ Restart \/ Start \/ PlaceOther \/ Destroy
+    \/ Hold \/ Stop \/ Report \/ Restart \/ Start \/ PlaceOther \/ Destroy \/ Undrain
     \/ \E r \in Requests : (\E s \in Servers : Arrive(r, s)) \/ Release(r) \/ GiveUp(r)
 
 \* Every step but a cancellation, a placement and a request's arrival or giving up is taken once it can be.

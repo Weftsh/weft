@@ -1,6 +1,6 @@
 Feature: Moving apps between servers
   An app moves whole to another of its team's servers that takes its kind and has room (decision 0071): when a
-  person drains a server, and when the autoscaler drains one it made as load drops. The server it leaves holds the
+  person drains a server (until they stop the drain), and when the autoscaler drains one it made as load drops. The server it leaves holds the
   app's requests while it stops it, so the app never runs on two servers, then forwards them to the new one until
   every resolver has forgotten the old address: no request fails. With the team's bucket connected the new server
   takes the app's build from it; without one it builds the same commit again.
@@ -20,6 +20,15 @@ Feature: Moving apps between servers
     And srv_1 stopped shop before srv_2 started it
     And no request for shop failed
     And `weft servers list` shows srv_1 as "draining", running nothing
+
+  Scenario: Stopping a drain lets the server take apps again, and the move under way goes on to its end
+    Given srv_1 with 1024 MB runs shop's production
+    And srv_2 with 1024 MB is connected
+    When I run `weft servers drain srv_1`
+    And I run `weft servers undrain srv_1`
+    Then it prints "srv_1 takes apps again"
+    And shop's production is served by srv_2
+    And `weft servers list` shows srv_1 as "online", running nothing
 
   Scenario: While an app moves, the servers list says so on both servers, and then what the one it left forwards
     Given srv_1 with 1024 MB runs shop's production

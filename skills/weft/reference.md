@@ -791,6 +791,18 @@ Drain a server: it takes no new apps, and its apps move to the team's other serv
 | --- | --- | --- |
 | `id` | required | The server's id, from `weft servers list` |
 
+## `weft servers undrain`
+
+Stop draining a server: it takes apps again; the move under way off it goes on to its end, nothing more moves off it, and the apps already moved stay moved.
+
+- HTTP: `POST /v1/servers/{id}/undrain`
+- MCP tool: `undrain_server`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The server's id, from `weft servers list` |
+
 ## `weft servers rotate-key`
 
 Replace the SSH key Weft holds for a server: the new one goes on and is checked before the old one comes off, so Weft is never locked out; after a revoke, says how to add the new one by hand.

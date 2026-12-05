@@ -235,6 +235,31 @@ fn says_what_a_drain_began_and_each_record_to_change_by_hand_last() {
 }
 
 #[test]
+fn says_a_server_takes_apps_again_and_which_move_goes_on() {
+    use weft_contracts::{MoveView, ServerUndrained};
+    let moving = MoveView {
+        id: "mov_1".to_owned(),
+        app: "shop's production".to_owned(),
+        from: "srv_1".to_owned(),
+        to: "srv_2".to_owned(),
+        phase: "staged".to_owned(),
+    };
+    let undrained = ServerUndrained { id: "srv_1".to_owned(), was_draining: true, moving: Some(moving) };
+    assert_eq!(
+        text(&Done::ServerUndrained(undrained.clone())),
+        "srv_1 takes apps again. shop's production still moves to srv_2, as it had begun to; nothing more moves off \
+         srv_1."
+    );
+    let idle = ServerUndrained { moving: None, ..undrained.clone() };
+    assert_eq!(
+        text(&Done::ServerUndrained(idle)),
+        "srv_1 takes apps again. The apps already moved off it stay moved."
+    );
+    let active = ServerUndrained { was_draining: false, moving: None, ..undrained };
+    assert_eq!(text(&Done::ServerUndrained(active)), "srv_1 was not draining: it takes apps.");
+}
+
+#[test]
 fn says_which_domain_still_pointed_at_a_server_removed_or_destroyed_last() {
     use weft_contracts::{CloudServerDestroyed, DomainRecord, DomainView, ServerRemoved};
     let record = DomainRecord {

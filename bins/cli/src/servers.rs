@@ -5,6 +5,7 @@ use std::io::BufRead;
 
 use weft_contracts::{
     ApiError, ConnectServer, InstallServer, KeyRevoked, KeyRotated, LabelServer, ServerDrained,
+    ServerUndrained,
 };
 
 use crate::args::ServersCommand;
@@ -55,6 +56,9 @@ pub(crate) fn execute(
         ServersCommand::Drain { id } => {
             client.post(&path(&id, "drain"), &serde_json::json!({})).map(Done::ServerDrained)
         }
+        ServersCommand::Undrain { id } => {
+            client.post(&path(&id, "undrain"), &serde_json::json!({})).map(Done::ServerUndrained)
+        }
         ServersCommand::Label { id, labels } => client
             .put(&path(&id, "labels"), &LabelServer { labels })
             .map(|server| Done::Servers(vec![server], now_millis())),
@@ -97,6 +101,19 @@ pub(crate) fn drained(drained: &ServerDrained) -> String {
         }
     }
     lines.join("\n")
+}
+
+/// What stopping a drain did, in words.
+pub(crate) fn undrained(undrained: &ServerUndrained) -> String {
+    let id = &undrained.id;
+    match (&undrained.moving, undrained.was_draining) {
+        (_, false) => format!("{id} was not draining: it takes apps."),
+        (None, true) => format!("{id} takes apps again. The apps already moved off it stay moved."),
+        (Some(moving), true) => format!(
+            "{id} takes apps again. {} still moves to {}, as it had begun to; nothing more moves off {id}.",
+            moving.app, moving.to
+        ),
+    }
 }
 
 /// What a rotation or revocation did, in words.

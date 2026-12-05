@@ -46,6 +46,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "servers.install": (p) => `installed Weft on ${p.id}`,
   "servers.remove": (p) => `removed ${p.id}`,
   "servers.drain": (p) => `drained ${p.id}`,
+  "servers.undrain": (p) => `stopped draining ${p.id}`,
   "servers.rotate_key": (p) => `rotated ${p.id}'s SSH key`,
   "servers.revoke_key": (p) => `revoked ${p.id}'s SSH key`,
   "tokens.create": () => "made a token",

@@ -331,7 +331,7 @@ where
         Ok(self.servers.moves_off(server).await?.first().map_or(MoveCause::Drain, |m| m.cause))
     }
 
-    async fn record(&self, server: &str) -> Result<ServerRecord, MoveError> {
+    pub(crate) async fn record(&self, server: &str) -> Result<ServerRecord, MoveError> {
         let records = self.servers.list(self.team).await?;
         let record = records.into_iter().find(|r| r.id.as_str() == server);
         let record = record.ok_or_else(|| MoveError::NotFound(server.to_owned()))?;
@@ -346,7 +346,7 @@ where
     }
 
     /// An app in a person's words: `shop's production`, `shop's previews`.
-    async fn app(
+    pub(crate) async fn app(
         &self,
         project: &weft_domain::ProjectId,
         environment: EnvTarget,
@@ -360,7 +360,7 @@ where
         })
     }
 
-    async fn log(&self, by: &str, what: String, why: String) -> Result<(), MoveError> {
+    pub(crate) async fn log(&self, by: &str, what: String, why: String) -> Result<(), MoveError> {
         let entry = Activity {
             team: self.team.clone(),
             at: self.clock.now(),

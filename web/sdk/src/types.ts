@@ -14,6 +14,7 @@ import type {
   ServerConnected,
   ServerDrained,
   ServerInstalled,
+  ServerUndrained,
 } from "./server-types.ts";
 import type { OperationId } from "./operations.ts";
 
@@ -300,6 +301,7 @@ interface Known {
     readonly repoint?: readonly Domain[];
   };
   "servers.drain": ServerDrained;
+  "servers.undrain": ServerUndrained;
   "servers.rotate_key": KeyRotated;
   "servers.revoke_key": KeyRevoked;
   "activity.list": readonly Activity[];

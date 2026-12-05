@@ -34,6 +34,19 @@ Given(
   },
 );
 
+Given("the team drained {string}", async ({ request }, id: string) => {
+  await asOperator(request, "POST", `/v1/servers/${id}/drain`);
+});
+
+When("I stop draining {string}", async ({ page }, id: string) => {
+  await row(page, id).getByRole("button", { name: `Stop draining ${id}` }).click();
+});
+
+Then("the server {string} is {string}", async ({ page }, id: string, status: string) => {
+  // The page reads the list again after a change, and every 5 s.
+  await expect(row(page, id).getByText(status, { exact: true })).toBeVisible({ timeout: 10_000 });
+});
+
 When("I start draining {string}", async ({ page }, id: string) => {
   await startConfirming(page, "Drain", id);
 });

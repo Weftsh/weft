@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { Server } from "@weft/sdk";
+import type { Move, Server } from "@weft/sdk";
 
 import {
   destroyed,
@@ -14,6 +14,7 @@ import {
   roomOn,
   rotatedKey,
   takes,
+  undrained,
 } from "./server-words.ts";
 
 const server = (
@@ -179,4 +180,17 @@ test("a drain says the move it began, the apps after it, and each record to chan
   );
   assert.match(drained({ id: "srv_a", apps: 3, moving: move }), /its other 2 apps move after it, one at a time\.$/);
   assert.equal(drained({ id: "srv_a", apps: 0 }), "srv_a is draining, and runs no apps.");
+});
+
+test("says a server takes apps again, and which move goes on, as the CLI does", () => {
+  const move: Move = { id: "mov_1", app: "shop's production", from: "srv_a", to: "srv_b", phase: "staged" };
+  assert.equal(
+    undrained({ id: "srv_a", was_draining: true, moving: move }),
+    "srv_a takes apps again. shop's production still moves to srv_b, as it had begun to; nothing more moves off srv_a.",
+  );
+  assert.equal(
+    undrained({ id: "srv_a", was_draining: true }),
+    "srv_a takes apps again. The apps already moved off it stay moved.",
+  );
+  assert.equal(undrained({ id: "srv_a", was_draining: false }), "srv_a was not draining: it takes apps.");
 });

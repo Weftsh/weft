@@ -75,6 +75,12 @@ pub enum ServersCommand {
         /// The server's id, from `weft servers list`
         id: String,
     },
+    /// Stop draining a server: it takes apps again; the move under way off it goes on to its end, nothing more
+    /// moves off it, and the apps already moved stay moved
+    Undrain {
+        /// The server's id, from `weft servers list`
+        id: String,
+    },
     /// Remove a server Weft did not make: refused while apps run on it; Weft takes itself off it over SSH, forgets
     /// its key and answers its agent no more
     Remove {

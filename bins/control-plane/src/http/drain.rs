@@ -1,11 +1,11 @@
 //! `servers.drain` (decision 0071): the server takes no new apps, and its apps move to the team's other servers,
-//! one at a time, as `Moving` books them.
+//! one at a time, as `Moving` books them; and `servers.undrain`, which stops that.
 
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, State};
 use axum::{Extension, Json};
-use weft_contracts::{DomainView, ErrorCode, MoveView, ServerDrained};
+use weft_contracts::{DomainView, ErrorCode, MoveView, ServerDrained, ServerUndrained};
 use weft_domain::{Caller, EnvTarget, Move, ServerId, TeamId};
 use weft_ports::{ProjectStore, ServerStore};
 
@@ -32,6 +32,22 @@ pub(super) async fn drain<S: Stores>(
     };
     let apps = u64::try_from(drained.apps).unwrap_or(u64::MAX);
     Ok(Json(ServerDrained { id: drained.server.to_string(), apps, moving, repoint }))
+}
+
+/// `servers.undrain`: a person stops a drain. The server takes apps again; the move under way off it goes on.
+pub(super) async fn undrain<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+) -> Result<Json<ServerUndrained>, Failure> {
+    let undrained = state.moving(&team).undrain(&id, &caller.named()).await?;
+    let moving = match &undrained.moving {
+        Some(moving) => Some(described(&state, &team, moving).await?.0),
+        None => None,
+    };
+    let id = undrained.server.to_string();
+    Ok(Json(ServerUndrained { id, was_draining: undrained.was_draining, moving }))
 }
 
 /// The move `booked` as the wire shows it, and, for a production, its custom domains that reach it by address with

@@ -1,7 +1,7 @@
 // What a server's row says of it, apart from the page so a test can hold it: how much of its memory its apps set
 // aside, and whether another app still fits, which is the first thing to look at when a deploy waits for a server.
 
-import type { Domain, KeyRevoked, KeyRotated, Move, Server, ServerDrained } from "@weft/sdk";
+import type { Domain, KeyRevoked, KeyRotated, Move, Server, ServerDrained, ServerUndrained } from "@weft/sdk";
 
 /** The least an app sets aside (a preview's 256 MB; production takes 512): a server with less free takes no more. */
 export const SMALLEST_APP_MB = 256;
@@ -202,4 +202,12 @@ export function revokedKey(done: KeyRevoked): KeySaid {
     };
   }
   return { text: `Weft held no SSH key for ${done.id} already.` };
+}
+
+/** What stopping a drain did, in the words `weft servers undrain` uses. */
+export function undrained(done: ServerUndrained): string {
+  const { id, moving: move } = done;
+  if (!done.was_draining) return `${id} was not draining: it takes apps.`;
+  if (!move) return `${id} takes apps again. The apps already moved off it stay moved.`;
+  return `${id} takes apps again. ${move.app} still moves to ${move.to}, as it had begun to; nothing more moves off ${id}.`;
 }

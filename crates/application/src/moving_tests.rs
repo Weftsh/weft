@@ -366,5 +366,7 @@ fn a_rebuild_that_fails_on_the_target_cancels_the_move_it_was_for() {
 mod lingering_forwards;
 #[path = "moving_stops_tests.rs"]
 mod stops;
+#[path = "moving_undrain_tests.rs"]
+mod undrain;
 #[path = "moving_words_tests.rs"]
 mod words;
