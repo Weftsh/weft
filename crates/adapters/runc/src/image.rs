@@ -133,6 +133,7 @@ fn env(image: &ImageConfig, given: &[(String, String)], id: &str) -> Vec<String>
 /// `/etc/resolv.conf`), and, where the agent is root, every file handed to the user the app runs as.
 pub(crate) fn prepare(rootfs: &Path, user: (u32, u32), root: bool) -> std::io::Result<()> {
     if root {
+        reachable(rootfs, user)?;
         hand_over(rootfs, user)?;
     }
     let etc = rootfs.join("etc");
@@ -151,6 +152,31 @@ pub(crate) fn prepare(rootfs: &Path, user: (u32, u32), root: bool) -> std::io::R
             std::os::unix::fs::lchown(&fresh, Some(user.0), Some(user.1))?;
         }
         std::fs::rename(&fresh, etc.join(name))?;
+    }
+    Ok(())
+}
+
+/// Whether `user` may pass through every folder above `rootfs`, as it must to start from it: in the namespace made
+/// for the app it is root of nothing on the server, so where the agent is root its folders are not the app's to
+/// pass. Says which is closed to it, where runc would say only "remount-private ... permission denied".
+fn reachable(rootfs: &Path, user: (u32, u32)) -> std::io::Result<()> {
+    for folder in rootfs.ancestors().skip(1).filter(|folder| !folder.as_os_str().is_empty()) {
+        let meta = folder.metadata()?;
+        let search = if meta.uid() == user.0 {
+            0o100
+        } else if meta.gid() == user.1 {
+            0o010
+        } else {
+            0o001
+        };
+        if meta.mode() & search == 0 {
+            let why = format!(
+                "{} is closed to the app's user ({}), who passes through it to start from the image's files",
+                folder.display(),
+                user.0
+            );
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, why));
+        }
     }
     Ok(())
 }

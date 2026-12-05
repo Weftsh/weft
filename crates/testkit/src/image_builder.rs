@@ -81,6 +81,20 @@ pub fn says_why_a_dockerfile_did_not_build(builder: &impl ImageBuilder) {
     }
 }
 
+/// The filesystem goes in a folder of the revision that may not be there yet (`.weft-image/rootfs`), and the
+/// app's user, never the agent's, must pass through every folder above it to start from it: the builder makes
+/// them as every folder of a build is made, not for its own user alone.
+pub fn makes_the_folders_above_the_filesystem_open_to_pass_through(builder: &impl ImageBuilder) {
+    use std::os::unix::fs::PermissionsExt;
+    let (context, outer) = context(&[("Dockerfile", DOCKERFILE), ("hello.txt", "hi\n")]);
+    let rootfs = outer.path().join(".weft-image/rootfs");
+    let tag = "localhost/weft-contract-folders:latest";
+    builder.build(&ImageBuild { rootfs: &rootfs, ..build(tag, &context, &outer, &[]) }).unwrap();
+    let mode = std::fs::metadata(rootfs.parent().unwrap()).unwrap().permissions().mode();
+    assert_eq!(mode & 0o011, 0o011, "{:o}: closed to the app's user", mode & 0o777);
+    assert!(rootfs.join("srv/hello.txt").is_file());
+}
+
 #[macro_export]
 macro_rules! image_builder_contract {
     ($make:expr) => {
@@ -101,6 +115,11 @@ macro_rules! image_builder_contract {
             #[test]
             fn says_why_a_dockerfile_did_not_build() {
                 $crate::image_builder::says_why_a_dockerfile_did_not_build(&$make);
+            }
+
+            #[test]
+            fn makes_the_folders_above_the_filesystem_open_to_pass_through() {
+                $crate::image_builder::makes_the_folders_above_the_filesystem_open_to_pass_through(&$make);
             }
         }
     };

@@ -84,6 +84,10 @@ impl ImageBuilder for Buildah {
         let rootfs = build.rootfs.to_str().filter(|path| !path.contains(',')).ok_or_else(|| {
             ImageBuildError::Unavailable(format!("{} cannot be named to buildah", build.rootfs.display()))
         })?;
+        // Made here, as every folder of the build is: buildah would make any that is missing for its own user
+        // alone, and the app's user passes through them to start from its filesystem.
+        std::fs::create_dir_all(build.rootfs)
+            .map_err(|e| ImageBuildError::Unavailable(format!("{}: {e}", build.rootfs.display())))?;
         let args = ArgFile::write(build.args)
             .map_err(|e| ImageBuildError::Unavailable(format!("build arguments: {e}")))?;
         let mut command = self.command();

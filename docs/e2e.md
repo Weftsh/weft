@@ -1249,6 +1249,56 @@ looks at the keys an object has before the keys it lacks. With the typo fixed, t
 found the project from its `origin`, and `weft dev` said `conf runs at http://conf.localhost ...: node server.js`
 and answered there. Last run 4 December 2026.
 
+### 64. An app built from its Dockerfile
+
+An in-memory control plane on :4790, an agent srv_dk and its router on :8090, first both run as `wefttry`, an
+ordinary user with subordinate ids (as an installed agent runs as `weft`), with data in `/tmp/wd`; then both as root,
+with data in `/tmp/wr`. acme/box, a bare repository the agent reads (`WEFT_GIT_BASE=file://...`), holds a Dockerfile
+and a Node server that listens on 3000 whatever `PORT` says:
+
+```dockerfile
+FROM node:22-alpine
+ARG GREETING=unset
+WORKDIR /app
+COPY . .
+RUN echo "built with GREETING=$GREETING" > /app/built.txt && chown -R node:node /app
+EXPOSE 3000
+CMD ["node", "server.js"]
+```
+
+```sh
+weft projects create box --repo acme/box
+weft env set box GREETING "hello from a build variable"
+weft deploy box; weft deployments logs box <its id>
+r(){ curl -s -H "Host: box.weft.localhost" "http://127.0.0.1:8090$1"; }
+r /hello; r /reach                   # /reach: whether 127.0.0.1:4790, the control plane, answers from inside
+weft deploy box                      # again, with requests every 50 ms through the router
+weft projects update box --freeze-production 1    # then wait, then r /woken
+kill -TERM <agent>; r /no-agent      # then the agent again
+```
+
+As `wefttry`, the agent said "Dockerfiles are built with buildah". The build ran `buildah build` as that user: the
+seven steps in the build log, the `RUN` with its `chown` through the subordinate ids, and `GREETING` as the build
+argument (buildah named the variables the Dockerfile left undeclared, `WEFT_TOKEN` among them, never a value). It was
+ready 9 s after the deploy, with the base image already in that user's store. Through the router: "Hello from the
+image at /hello: built with GREETING=hello from a build variable; uid 0; PORT=3000; os Alpine Linux v3.25", with no
+`WEFT_AGENT_TOKEN` and none of the server's folders (the `/home` it saw is the image's own, which holds `node`), and
+`/reach` was refused (`ECONNREFUSED`). pasta, the holder and `node` ran as `wefttry`: the app and the holder shared one
+user namespace (`0 995 1`) and one network, the app had no capabilities, and pasta listened on `127.0.0.1` alone. The
+next build took 2 s on cached layers; 637 requests during the switch to it were all 200, and the old pasta, holder and
+app were gone. `weft logs box` showed the app's own lines. Frozen after a minute idle, nothing of it ran; the next
+request woke it in 0.16 s. Run again with the holder started through `sh` (dc92861), it was ready 4 s after the
+deploy, kept answering with its agent stopped, and the agent started again kept the same processes.
+
+As root, the first deploy failed on git's "dubious ownership" of a repository the test had left owned by `wefttry`;
+owned by root, the build pulled `node:22-alpine` from Docker Hub and built, and runc refused to start it ("error
+preparing rootfs: remount-private ... .weft-image/rootfs ... permission denied"). buildah had made `.weft-image` for
+root alone (0700), and runc's first process, which runs as the app's user in the namespace pasta makes, could not pass
+through it. The buildah adapter now makes those folders as every folder of a build is made, and the runc adapter
+names a folder closed to the app's user. Then it was ready 5 s after the deploy: pasta, the holder and `node` ran as
+`nobody` (namespace `0 65534 1`, no capabilities, no new privileges), held to 512 MB, one CPU and 1024 processes;
+470 requests during a redeploy were all 200. Last run 5 December 2026.
+
 ## Not run here, and why
 
 The cloud sandbox these runs are made in cannot reach these, so they are covered by contract suites against

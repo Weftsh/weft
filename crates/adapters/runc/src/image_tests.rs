@@ -216,6 +216,22 @@ fn hands_every_file_of_the_image_to_the_apps_user_where_the_agent_is_root() {
     }
 }
 
+/// The app's user, root of nothing outside its namespace, passes through every folder above its filesystem to start
+/// from it: one closed to it is named, where runc would say only "remount-private ... permission denied".
+#[test]
+fn says_which_folder_above_the_image_is_closed_to_the_apps_user() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = weft_testkit::TempDir::new("image-reach");
+    let closed = dir.path().join(".weft-image");
+    let rootfs = closed.join("rootfs");
+    std::fs::create_dir_all(&rootfs).unwrap();
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let why = prepare(&rootfs, crate::config::NOBODY, true).unwrap_err().to_string();
+    assert!(why.contains(&format!("{} is closed to the app's user", closed.display())), "{why}");
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o711)).unwrap();
+    prepare(&rootfs, crate::config::NOBODY, true).unwrap();
+}
+
 #[test]
 fn finds_a_socket_listening_on_a_port_in_procs_table() {
     let header =

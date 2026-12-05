@@ -16,7 +16,8 @@ run, on a server Weft does not own?
   Dockerfile says how the app is built.
 - **The image is built on the server with buildah**, from the project's directory as the context, with the
   project's build variables as build arguments (as with Docker, only the `ARG`s the Dockerfile declares see them).
-  Its filesystem is exported into the revision's folder (`.weft-image/rootfs`), how it runs (entrypoint, command,
+  Its filesystem is exported into the revision's folder (`.weft-image/rootfs`, whose folders are made as every
+  folder of a build is, so the app's user can pass through them to start from it), how it runs (entrypoint, command,
   variables, working directory, exposed ports) is kept in the revision's deploy spec, and its build output goes to
   the build log. The build arguments reach buildah in a file only the agent's user can read, never on its command
   line. buildah runs as the agent's user with no daemon; the layers stay in its store on the
