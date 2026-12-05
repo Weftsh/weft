@@ -7,16 +7,17 @@ use std::collections::BTreeMap;
 use weft_domain::{CustomDomain, ProjectId, points_by_address};
 use weft_ports::{DomainStore, DomainStoreError};
 
-/// Each project whose production is pinned, with the first of its domains that pins it. `published`: whether this
-/// control plane publishes Weft's names, so a domain under its zone may follow production by a CNAME instead.
+/// Each project whose production is pinned, with every domain of it that reaches it by an address. `published`:
+/// whether this control plane publishes Weft's names, so a domain under its zone may follow production by a CNAME
+/// instead.
 pub async fn pinned_productions<D: DomainStore + ?Sized>(
     domains: &D,
     published: bool,
-) -> Result<BTreeMap<ProjectId, CustomDomain>, DomainStoreError> {
-    let mut pinned = BTreeMap::new();
+) -> Result<BTreeMap<ProjectId, Vec<CustomDomain>>, DomainStoreError> {
+    let mut pinned: BTreeMap<ProjectId, Vec<CustomDomain>> = BTreeMap::new();
     for (domain, project) in domains.all().await? {
         if points_by_address(&domain, published) {
-            pinned.entry(project).or_insert(domain);
+            pinned.entry(project).or_default().push(domain);
         }
     }
     Ok(pinned)
@@ -37,10 +38,16 @@ mod tests {
             block_on(domains.add(project, &CustomDomain::parse(domain, &[]).unwrap())).unwrap();
         };
         add(&shop, "shop.example");
+        add(&shop, "acme-shop.org");
         add(&blog, "www.blog.example");
         let pinned = block_on(pinned_productions(&domains, true)).unwrap();
-        let shown: Vec<_> = pinned.iter().map(|(p, d)| format!("{p}: {d}")).collect();
-        assert_eq!(shown, ["prj_shop: shop.example"], "www.blog.example follows production by a CNAME");
+        let shown: Vec<_> =
+            pinned.iter().flat_map(|(p, d)| d.iter().map(move |d| format!("{p}: {d}"))).collect();
+        assert_eq!(
+            shown,
+            ["prj_shop: acme-shop.org", "prj_shop: shop.example"],
+            "www.blog.example follows production by a CNAME"
+        );
         let unpublished = block_on(pinned_productions(&domains, false)).unwrap();
         assert_eq!(unpublished.len(), 2, "with no names published, every domain is an address");
     }

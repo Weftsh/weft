@@ -81,9 +81,9 @@ impl MoveStore for MemoryServers {
         Ok(lock(&self.3).get(id).cloned())
     }
 
-    async fn last_move_off(&self, server: &ServerId) -> Result<Option<Move>, ServerStoreError> {
-        let moves = lock(&self.3);
-        let off = moves.values().filter(|m| &m.from == server);
-        Ok(off.max_by(|a, b| a.booked_at.cmp(&b.booked_at).then_with(|| a.id.cmp(&b.id))).cloned())
+    async fn moves_off(&self, server: &ServerId) -> Result<Vec<Move>, ServerStoreError> {
+        let mut off: Vec<Move> = lock(&self.3).values().filter(|m| &m.from == server).cloned().collect();
+        off.sort_by(|a, b| b.booked_at.cmp(&a.booked_at).then_with(|| b.id.cmp(&a.id)));
+        Ok(off)
     }
 }

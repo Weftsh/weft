@@ -214,23 +214,28 @@ pub async fn retires_no_server_a_move_in_flight_leaves_or_takes(store: &(impl Se
     assert!(store.retire(&server("srv_1")).await.unwrap(), "the window has passed");
 }
 
-/// The newest move booked off a server, over or not: what says who drains it between two of its moves.
-pub async fn knows_the_newest_move_off_a_server_over_or_not(store: &(impl ServerStore + MoveStore)) {
+/// Every move booked off a server, over or not, newest first: the newest says who drains it between two of its
+/// moves, and those that are over which productions it still forwards for.
+pub async fn lists_the_moves_off_a_server_over_or_not_newest_first(store: &(impl ServerStore + MoveStore)) {
     pool(store).await;
     placed(store, "docs", "srv_1").await;
-    assert!(store.last_move_off(&server("srv_1")).await.unwrap().is_none(), "nothing moved off it yet");
+    assert!(store.moves_off(&server("srv_1")).await.unwrap().is_empty(), "nothing moved off it yet");
     store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap();
     for (event, ms) in
         [(MoveEvent::Stage, 6), (MoveEvent::Switch, 7), (MoveEvent::Start, 8), (MoveEvent::End, 9)]
     {
         store.advance(&id("mov_1"), event, at(ms), None).await.unwrap();
     }
-    let last = store.last_move_off(&server("srv_1")).await.unwrap().unwrap();
-    assert_eq!((last.id.as_str(), last.phase), ("mov_1", MovePhase::Done), "over, and still the newest");
+    let off = store.moves_off(&server("srv_1")).await.unwrap();
+    assert_eq!(off.iter().map(|m| m.phase).collect::<Vec<_>>(), [MovePhase::Done], "over, and still listed");
     store.book(booking("mov_2", "docs", "srv_1", "srv_3", 10)).await.unwrap();
-    let last = store.last_move_off(&server("srv_1")).await.unwrap().unwrap();
-    assert_eq!(last.id.as_str(), "mov_2");
-    assert!(store.last_move_off(&server("srv_2")).await.unwrap().is_none(), "moves onto it are not off it");
+    let off = store.moves_off(&server("srv_1")).await.unwrap();
+    assert_eq!(
+        off.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+        ["mov_2", "mov_1"],
+        "newest booking first"
+    );
+    assert!(store.moves_off(&server("srv_2")).await.unwrap().is_empty(), "moves onto it are not off it");
 }
 
 #[macro_export]
@@ -249,7 +254,7 @@ macro_rules! move_store_contract {
                 switches_the_placement_with_the_move_in_one_step,
                 records_when_the_names_moved_once,
                 retires_no_server_a_move_in_flight_leaves_or_takes,
-                knows_the_newest_move_off_a_server_over_or_not);
+                lists_the_moves_off_a_server_over_or_not_newest_first);
         }
     };
     ($make:expr) => {
@@ -266,7 +271,7 @@ macro_rules! move_store_contract {
                 switches_the_placement_with_the_move_in_one_step,
                 records_when_the_names_moved_once,
                 retires_no_server_a_move_in_flight_leaves_or_takes,
-                knows_the_newest_move_off_a_server_over_or_not);
+                lists_the_moves_off_a_server_over_or_not_newest_first);
         }
     };
 }

@@ -7,14 +7,14 @@
 //! account's limit (`CloudStore::reserve`, a compare-and-set), so two control planes ticking at once, or the
 //! autoscaler and a person, never pass the limit (`specs/tla/Autoscaler.tla`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use weft_domain::autoscale::decide;
 use weft_domain::moves::with_bookings;
 use weft_domain::{
-    Activity, CloudAccount, CloudKind, CloudServer, Connection, CustomDomain, EnvTarget, HoldReason, Job,
-    Move, MoveCause, Need, Placement, Pool, PoolServer, PoolState, ProjectId, Scaling, ScalingMode,
-    ScalingPolicy, ServerId, ServerRecord, Standing, TeamId, Timestamp, capacities, explain, place,
+    Activity, CloudAccount, CloudKind, CloudServer, Connection, EnvTarget, HoldReason, Job, MoveCause, Need,
+    Pool, PoolServer, PoolState, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerId, ServerRecord,
+    Standing, TeamId, Timestamp, capacities, explain, place,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, Clock, CloudStore, ComputeProvider, DomainStore, DomainStoreError,
@@ -24,10 +24,10 @@ use weft_ports::{
 
 use crate::clouds::{CloudError, Clouds};
 use crate::moving::{MoveError, Moving};
-use crate::pinned::pinned_productions;
 use crate::placing::app_of;
 use crate::server_install::Release;
 use crate::server_removal::{Kept, retire_empty};
+use crate::whereabouts::Whereabouts;
 
 /// Who the autoscaler is in the activity log.
 pub const AUTOSCALER: &str = "autoscaler";
@@ -134,11 +134,9 @@ where
         if let Some(note) = self.finish_retired(provider, &made, &records).await? {
             return self.write(&recent, note).await;
         }
-        let placements = self.servers.placements().await?;
-        let moving = self.servers.moving().await?;
         let waiting = self.waiting(now).await?;
-        let pinned = pinned_productions(self.domains, self.published).await?;
-        let pool = pool_of(&account, &made, &records, (&placements, &moving, &pinned), &waiting, now);
+        let whereabouts = self.moving().whereabouts().await?;
+        let pool = pool_of(&account, &made, &records, &whereabouts, &waiting, now);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = decide(&self.policy, &pool, last_action, now);
         let why = explain(&decision, &self.policy, &pool);
@@ -309,16 +307,18 @@ fn would(decision: &Scaling, kind: &str) -> String {
 /// The pool as the autoscaler sees it in `account`: online servers with what their apps set aside (and the room
 /// a booked move holds), and the servers Weft made there that have not called in yet. Only those Weft made may be
 /// removed, and only they count against the account's limit. An app moving off a server counts as one of its apps
-/// until its move is over, so the server is not destroyed while it still forwards (decision 0071); a server running
-/// a production that `pinned` names keeps its apps.
+/// until its move is over, and a pinned production that moved off it for as long as it forwards its domains, so
+/// the server is not destroyed while it still forwards (decision 0071); a server running a pinned production keeps
+/// its apps.
 pub fn pool_of(
     account: &CloudAccount,
     made: &[CloudServer],
     records: &[ServerRecord],
-    (placements, moving, pinned): (&[Placement], &[Move], &BTreeMap<ProjectId, CustomDomain>),
+    whereabouts: &Whereabouts,
     waiting: &[Job],
     now: Timestamp,
 ) -> Pool {
+    let Whereabouts { placements, moving, pinned, .. } = whereabouts;
     let keeps = |server: &ServerId| {
         placements.iter().any(|p| {
             &p.server == server && p.environment == EnvTarget::Production && pinned.contains_key(&p.project)
@@ -344,7 +344,7 @@ pub fn pool_of(
             movable: !keeps(&c.id),
             memory_total_mb: c.memory_total_mb,
             memory_reserved_mb: c.memory_reserved_mb,
-            apps: u32::try_from(apps_on(&c.id, placements, moving)).unwrap_or(u32::MAX),
+            apps: u32::try_from(apps_on(&c.id, whereabouts)).unwrap_or(u32::MAX),
         })
         .collect();
     let called = |m: &&CloudServer| records.iter().any(|r| r.id == m.id);
@@ -373,11 +373,13 @@ pub fn pool_of(
     Pool { servers, waiting_mb, max_servers: u32::try_from(limit).unwrap_or(u32::MAX) }
 }
 
-/// The apps placed on `server`, with those moving off it whose move is not over.
-fn apps_on(server: &weft_domain::ServerId, placements: &[Placement], moving: &[Move]) -> usize {
+/// The apps placed on `server`, with those moving off it whose move is not over and those it still forwards for.
+fn apps_on(server: &ServerId, whereabouts: &Whereabouts) -> usize {
+    let Whereabouts { placements, moving, lingering, .. } = whereabouts;
     let placed = placements.iter().filter(|p| &p.server == server).count();
     let leaving = moving.iter().filter(|m| m.phase.in_flight() && &m.from == server);
-    placed + leaving.filter(|m| !placements.iter().any(|p| m.of(p) && &p.server == server)).count()
+    let leaving = leaving.filter(|m| !placements.iter().any(|p| m.of(p) && &p.server == server)).count();
+    placed + leaving + lingering.iter().filter(|l| &l.from == server).count()
 }
 
 #[cfg(test)]

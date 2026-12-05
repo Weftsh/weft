@@ -11,10 +11,8 @@ impl World {
         let account = block_on(self.clouds.accounts(&self.team)).unwrap().remove(0);
         let made = block_on(self.clouds.servers(&self.team)).unwrap();
         let records = block_on(self.servers.list(&self.team)).unwrap();
-        let placements = block_on(self.servers.placements()).unwrap();
-        let moving = block_on(self.servers.moving()).unwrap();
-        let pinned = std::collections::BTreeMap::new();
-        let pool = pool_of(&account, &made, &records, (&placements, &moving, &pinned), &[], self.clock.now());
+        let whereabouts = block_on(self.autoscaling().moving().whereabouts()).unwrap();
+        let pool = pool_of(&account, &made, &records, &whereabouts, &[], self.clock.now());
         pool.servers.iter().find(|s| &s.id == server).unwrap().apps
     }
 
@@ -71,36 +69,8 @@ fn keeps_a_server_whose_production_a_custom_domain_on_its_address_pins() {
 #[test]
 fn destroys_no_server_an_app_has_moved_off_until_its_move_is_over() {
     let world = World::new(4096, "2", ScalingMode::On);
-    let made = world.made_and_called_in(4096);
-    let placement = Placement {
-        project: ProjectId::parse("prj_1").unwrap(),
-        environment: EnvTarget::Production,
-        server: made.id.clone(),
-        memory_mb: 512,
-        placed_at: world.clock.now(),
-    };
-    block_on(world.servers.place(placement)).unwrap();
-    block_on(world.servers.stand(&made.id, Standing::Active, Standing::Draining, true)).unwrap();
-    let moving = Move {
-        id: MoveId::parse("mov_1").unwrap(),
-        team: TeamId::first(),
-        project: ProjectId::parse("prj_1").unwrap(),
-        environment: EnvTarget::Production,
-        from: made.id.clone(),
-        to: id("srv_own"),
-        memory_mb: 512,
-        phase: MovePhase::Booked,
-        cause: MoveCause::Autoscaler,
-        booked_at: world.clock.now(),
-        changed_at: world.clock.now(),
-        names_at: None,
-        why: None,
-    };
-    assert!(block_on(world.servers.book(moving)).unwrap());
-    let step = |event| {
-        block_on(world.servers.advance(&MoveId::parse("mov_1").unwrap(), event, world.clock.now(), None))
-            .unwrap()
-    };
+    let made = world.made_running_an_app();
+    let step = world.drained_by(&made.id, MoveCause::Autoscaler);
     for event in [MoveEvent::Stage, MoveEvent::Switch, MoveEvent::Start] {
         assert!(step(event));
         assert_eq!(world.apps_on(&made.id), 1, "{event:?}: it still forwards");
@@ -111,4 +81,53 @@ fn destroys_no_server_an_app_has_moved_off_until_its_move_is_over() {
     assert_eq!(world.apps_on(&made.id), 0);
     let destroyed = world.tick().expect("it acts");
     assert_eq!(destroyed.what, format!("destroyed {} in hetzner", made.id));
+}
+
+/// A person drained a server Weft made of a production whose domain reaches it by the server's address: the server
+/// forwards for that domain once the move is over, so it stays until its owner points the domain elsewhere.
+#[test]
+fn keeps_a_server_that_still_forwards_a_custom_domain_on_its_address() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let made = world.made_running_an_app();
+    let apex = CustomDomain::parse("shop.example", &[]).unwrap();
+    let project = ProjectId::parse("prj_1").unwrap();
+    block_on(world.domains.add(&project, &apex)).unwrap();
+    let step = world.drained_by(&made.id, MoveCause::Drain);
+    for event in [MoveEvent::Stage, MoveEvent::Switch, MoveEvent::Start, MoveEvent::End] {
+        assert!(step(event));
+    }
+    assert_eq!(world.apps_on(&made.id), 1, "it forwards shop.example");
+    assert_eq!(world.tick(), None, "kept");
+    assert_eq!((world.machines(), world.standing(&made.id)), (1, Standing::Draining));
+    block_on(world.domains.remove(&project, &apex)).unwrap();
+    assert_eq!(world.apps_on(&made.id), 0);
+    let destroyed = world.tick().expect("it acts once nothing reaches it");
+    assert_eq!(destroyed.what, format!("destroyed {} in hetzner", made.id));
+}
+
+impl World {
+    /// `server`, draining, with prj_1's production booked to srv_own for `cause`: each step taken through `step`.
+    fn drained_by<'w>(&'w self, server: &ServerId, cause: MoveCause) -> impl Fn(MoveEvent) -> bool + 'w {
+        block_on(self.servers.stand(server, Standing::Active, Standing::Draining, true)).unwrap();
+        let moving = Move {
+            id: MoveId::parse("mov_1").unwrap(),
+            team: TeamId::first(),
+            project: ProjectId::parse("prj_1").unwrap(),
+            environment: EnvTarget::Production,
+            from: server.clone(),
+            to: id("srv_own"),
+            memory_mb: 512,
+            phase: MovePhase::Booked,
+            cause,
+            booked_at: self.clock.now(),
+            changed_at: self.clock.now(),
+            names_at: None,
+            why: None,
+        };
+        assert!(block_on(self.servers.book(moving)).unwrap());
+        move |event| {
+            block_on(self.servers.advance(&MoveId::parse("mov_1").unwrap(), event, self.clock.now(), None))
+                .unwrap()
+        }
+    }
 }

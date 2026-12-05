@@ -222,8 +222,8 @@ impl MoveStore for ReadBeforeAnotherPlaced {
     async fn find_move(&self, id: &MoveId) -> Result<Option<Move>, ServerStoreError> {
         self.0.find_move(id).await
     }
-    async fn last_move_off(&self, s: &ServerId) -> Result<Option<Move>, ServerStoreError> {
-        self.0.last_move_off(s).await
+    async fn moves_off(&self, s: &ServerId) -> Result<Vec<Move>, ServerStoreError> {
+        self.0.moves_off(s).await
     }
 }
 

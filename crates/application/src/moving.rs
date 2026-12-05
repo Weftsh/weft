@@ -205,7 +205,7 @@ where
         };
         if cause == MoveCause::Autoscaler && next.environment == EnvTarget::Production {
             let pinned = pinned_productions(self.domains, self.published).await?;
-            if let Some(domain) = pinned.get(&next.project) {
+            if let Some(domain) = pinned.get(&next.project).and_then(|domains| domains.first()) {
                 let app = self.app(&next.project, next.environment).await?;
                 return Err(MoveError::Pinned { server: from.to_string(), app, domain: domain.to_string() });
             }
@@ -327,7 +327,7 @@ where
     /// Who began the drain of `server`: the newest move booked off it, over or not, since a drain books its first
     /// move as it begins; a person, if none was.
     async fn cause_of(&self, server: &ServerId) -> Result<MoveCause, MoveError> {
-        Ok(self.servers.last_move_off(server).await?.map_or(MoveCause::Drain, |m| m.cause))
+        Ok(self.servers.moves_off(server).await?.first().map_or(MoveCause::Drain, |m| m.cause))
     }
 
     async fn record(&self, server: &str) -> Result<ServerRecord, MoveError> {

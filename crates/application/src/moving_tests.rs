@@ -362,5 +362,7 @@ fn a_rebuild_that_fails_on_the_target_cancels_the_move_it_was_for() {
     assert!(!failed("srv_2", "docs", EnvTarget::Production), "cancelled already");
 }
 
+#[path = "lingering_tests.rs"]
+mod lingering_forwards;
 #[path = "moving_stops_tests.rs"]
 mod stops;

@@ -240,16 +240,16 @@ impl MoveStore for PgStores {
         row.map(read).transpose()
     }
 
-    async fn last_move_off(&self, server: &ServerId) -> Result<Option<Move>, ServerStoreError> {
-        let row: Option<MoveRow> = sqlx::query_as(concat!(
+    async fn moves_off(&self, server: &ServerId) -> Result<Vec<Move>, ServerStoreError> {
+        let rows: Vec<MoveRow> = sqlx::query_as(concat!(
             "SELECT ",
             move_columns!(),
-            " FROM moves WHERE from_server = $1 ORDER BY booked_at DESC, id DESC LIMIT 1"
+            " FROM moves WHERE from_server = $1 ORDER BY booked_at DESC, id DESC"
         ))
         .bind(server.as_str())
-        .fetch_optional(&self.pool)
+        .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        row.map(read).transpose()
+        rows.into_iter().map(read).collect()
     }
 }

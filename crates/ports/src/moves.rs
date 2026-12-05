@@ -19,7 +19,8 @@ use crate::ServerStoreError;
 /// - `names_moved` records when the app's names were first seen pointing at the target, once, and says whether it
 ///   did.
 /// - `moving` lists the moves in flight, oldest booking first; `find_move` finds any move, over or not; and
-///   `last_move_off` the newest booked off a server, over or not, which says who drains it between two moves.
+///   `moves_off` every move booked off a server, over or not, newest booking first: the newest says who drains it
+///   between two moves, and those that are over which productions it still forwards for.
 /// - A server that a move in flight leaves or takes is never retired (`ServerStore::retire`).
 pub trait MoveStore: Send + Sync {
     fn book(&self, booking: Move) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
@@ -42,8 +43,8 @@ pub trait MoveStore: Send + Sync {
 
     fn find_move(&self, id: &MoveId) -> impl Future<Output = Result<Option<Move>, ServerStoreError>> + Send;
 
-    fn last_move_off(
+    fn moves_off(
         &self,
         server: &ServerId,
-    ) -> impl Future<Output = Result<Option<Move>, ServerStoreError>> + Send;
+    ) -> impl Future<Output = Result<Vec<Move>, ServerStoreError>> + Send;
 }
