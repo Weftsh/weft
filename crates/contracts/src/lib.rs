@@ -27,6 +27,7 @@ mod catalog_tokens;
 pub mod clouds;
 pub mod deployments;
 pub mod diagnosis;
+pub mod disk;
 pub mod domains;
 pub mod env;
 pub mod errors;
@@ -74,6 +75,7 @@ pub use clouds::{
 };
 pub use deployments::{DeployPlan, DeploymentStatus, DeploymentView, Domains, StartDeploy, url_of};
 pub use diagnosis::{AgentHealth, BucketNamed, DIAGNOSIS_ACTIVITY, PlacedApp, ServerDiagnosis, StorageKept};
+pub use disk::{AppDiskWrites, DiskReport};
 pub use domains::{AddDomain, DomainList, DomainRecord, DomainRemoved, DomainView};
 pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv, UnsetEnv};
 pub use errors::{ApiError, ErrorCode};

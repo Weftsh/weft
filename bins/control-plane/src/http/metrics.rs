@@ -74,26 +74,26 @@ pub(super) async fn record<S: Stores>(
         else {
             continue;
         };
-        let rows = of_its_deployments(&state, &project, rows).await?;
+        let known = known_deployments(&state, &project, rows.iter().map(|row| row.revision.as_str())).await?;
+        let rows: Vec<MetricRow> = rows.into_iter().filter(|row| known.contains(&row.revision)).collect();
         kept += rows.len();
         metrics.record(&project, rows).await?;
     }
     Ok(Json(serde_json::json!({ "kept": kept })))
 }
 
-/// The rows whose revision is one of `project`'s deployments.
-async fn of_its_deployments<S: Stores>(
+/// The revisions among `revisions` that are deployments of `project`.
+pub(super) async fn known_deployments<S: Stores>(
     state: &AppState<S>,
     project: &ProjectId,
-    rows: Vec<MetricRow>,
-) -> Result<Vec<MetricRow>, Failure> {
+    revisions: impl Iterator<Item = &str>,
+) -> Result<BTreeSet<String>, Failure> {
     let mut known = BTreeSet::new();
-    let revisions: BTreeSet<&str> = rows.iter().map(|row| row.revision.as_str()).collect();
-    for revision in revisions {
+    for revision in revisions.collect::<BTreeSet<_>>() {
         let Ok(id) = RevisionId::parse(revision) else { continue };
         if state.deployments().get(project, &id).await?.is_some() {
             known.insert(revision.to_owned());
         }
     }
-    Ok(rows.into_iter().filter(|row| known.contains(&row.revision)).collect())
+    Ok(known)
 }

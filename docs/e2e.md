@@ -2123,6 +2123,30 @@ weft-srv_nx-2026-12-05.json. Send it to support: nothing in it is secret." Nothi
 The first look had the button as a bordered one, larger than Drain and Remove, and stretched by what it said: it is
 drawn as they are now, and what it says has a line of its own. Last run 5 December 2026.
 
+### 70. Writes to local disk
+
+The stack of flow 69 started again from this tree: a control plane in memory on :4790, srv_nx's agent running apps in
+runc containers with its data in `/tmp/wn`, and its router on :8090. `acme/notes` is a bare repository the agent reads:
+a Procfile and a Python server that opens `db.sqlite3` beside itself as it starts, and appends to
+`data/guestbook/entries.txt` on each `GET /sign`.
+
+```sh
+weft projects create notes --repo acme/notes && weft deploy notes
+weft deployments list notes        # "writes to its server's disk: 1 file, 8 KiB, in db.sqlite3", then where such
+                                   # files belong: "a database or the team's bucket (`weft blobs`)"
+curl -H 'Host: notes.weft.localhost' http://127.0.0.1:8090/sign   # three times
+weft deployments list notes        # 56 s later: "2 files, 9 KiB, in data/guestbook/ and db.sqlite3"
+weft --json deployments list notes # "disk_writes": {"files": 2, "bytes": 8213, "places": [...]}
+weft projects create jobsy --repo acme/jobsy && weft deploy jobsy   # writes nothing: no line, no disk_writes
+```
+
+`weft mcp`'s `list_deployments`, called for notes, answered the same `disk_writes`. `find -newer` the build's
+`<revision>.deploy.json` listed the same two files the agent counted, and nothing in jobsy's folder. The first deploy
+failed: the app could not open its database ("unable to open database file"). A build no command ran in stayed root's,
+and the app runs as `nobody`, so its own folder was read-only to it, against decision 0047; the runtime now hands such
+a build to `nobody` before the app starts, and the deploy after it was ready, its folder `nobody`'s. Last run 5
+December 2026.
+
 ### 63. An app's port is closed to everyone but its server
 
 This tree's agent and router built as a static release with `WEFT_VERSION=0.3.0`, packed as the Release workflow packs

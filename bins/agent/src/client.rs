@@ -161,6 +161,15 @@ impl Client {
         Ok(())
     }
 
+    /// Sends what apps wrote to this server's disk (decision 0082).
+    pub(crate) fn disk(&self, apps: &[weft_contracts::AppDiskWrites]) -> Result<(), ApiError> {
+        for chunk in apps.chunks(1_000) {
+            let report = weft_contracts::DiskReport { server: self.server.clone(), apps: chunk.to_vec() };
+            let _: serde_json::Value = self.post("/v1/agent/disk", &report)?;
+        }
+        Ok(())
+    }
+
     /// The routing table for this server, and its `ETag` (absent from a control plane that sends none).
     pub(crate) fn routes(&self) -> Result<(RoutingTable, Option<String>), ApiError> {
         // Server ids are `srv_` and letters and digits: nothing in one needs escaping in a query.

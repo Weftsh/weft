@@ -47,6 +47,8 @@ pub struct AppState<S: Stores> {
     pub background_jobs: Arc<S::BackgroundJobs>,
     /// The agent rollout (decision 0069).
     pub rollouts: Arc<S::Rollouts>,
+    /// What each server's apps wrote to its disk (decision 0082).
+    pub disk_writes: Arc<S::DiskWrites>,
     pub buckets: crate::buckets::Opener,
     /// The providers servers are created with, one per kind.
     pub providers: Vec<(CloudKind, Cloud)>,
@@ -129,6 +131,7 @@ impl<S: Stores> AppState<S> {
             uptime,
             background_jobs,
             rollouts,
+            disk_writes,
         ) = stores;
         Self {
             projects: Arc::new(projects),
@@ -148,6 +151,7 @@ impl<S: Stores> AppState<S> {
             uptime: Arc::new(uptime),
             background_jobs: Arc::new(background_jobs),
             rollouts: Arc::new(rollouts),
+            disk_writes: Arc::new(disk_writes),
             buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
             providers: crate::cloud::providers(&config.cloud_apis),
             tokens: Arc::new(RandomTokens),
@@ -346,6 +350,7 @@ impl<S: Stores> Clone for AppState<S> {
             uptime: Arc::clone(&self.uptime),
             background_jobs: Arc::clone(&self.background_jobs),
             rollouts: Arc::clone(&self.rollouts),
+            disk_writes: Arc::clone(&self.disk_writes),
             buckets: self.buckets.clone(),
             providers: self.providers.clone(),
             tokens: Arc::clone(&self.tokens),

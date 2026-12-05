@@ -91,7 +91,27 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
         url: format!("https://{id}.test"),
         created_at: 1,
         waits: None,
+        disk_writes: None,
     }
+}
+
+#[test]
+fn says_what_an_app_wrote_to_its_servers_disk_and_where_such_files_belong() {
+    let mut writing = deployment("rev_1", "main", DeploymentStatus::Ready, true);
+    writing.disk_writes = Some(weft_domain::DiskWrites {
+        files: 3,
+        bytes: 5_000,
+        places: vec!["data/".to_owned(), "data/uploads/".to_owned(), "db.sqlite3".to_owned()],
+    });
+    let printed = text(&Done::Deployments(vec![writing]));
+    assert!(
+        printed
+            .contains("writes to its server's disk: 3 files, 5 KiB, in data/, data/uploads/ and db.sqlite3"),
+        "{printed}"
+    );
+    assert!(printed.contains("the team's bucket (`weft blobs`)"), "{printed}");
+    let quiet = text(&Done::Deployments(vec![deployment("rev_2", "main", DeploymentStatus::Ready, true)]));
+    assert!(!quiet.contains("disk"), "{quiet}");
 }
 
 #[test]

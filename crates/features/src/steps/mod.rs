@@ -17,6 +17,7 @@ mod config;
 mod connect;
 mod crons;
 mod deployments;
+mod disk_writes;
 mod dockerfile;
 mod domains;
 mod env;

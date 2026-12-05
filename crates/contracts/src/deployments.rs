@@ -90,6 +90,10 @@ pub struct DeploymentView {
     /// On a build no server can take yet, why it waits: no server has the room, or takes its kind, or is online.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits: Option<String>,
+    /// What its app wrote to its server's disk lately, which a move or the next deploy loses (decision 0082): absent
+    /// when it wrote nothing, or no server has said in the last ten minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_writes: Option<weft_domain::DiskWrites>,
 }
 
 /// The domains URLs are built on.
@@ -115,6 +119,7 @@ impl DeploymentView {
             url: url_of(project, &revision.branch, production, domains),
             created_at: revision.created_at.as_millis(),
             waits: None,
+            disk_writes: None,
         }
     }
 }

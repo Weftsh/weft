@@ -16,6 +16,7 @@ mod client;
 pub mod config;
 mod crons;
 mod deliveries;
+mod disk;
 mod held;
 mod listener;
 mod missing;
@@ -86,6 +87,8 @@ pub struct Agent {
     releases: Releases,
     /// What builds an app from its Dockerfile (decision 0077): none where nothing here can.
     images: Option<Box<dyn ImageBuilder>>,
+    /// What the routed apps wrote to this server's disk, and what of it was sent (decision 0082).
+    disk: disk::DiskWatch,
 }
 
 impl std::fmt::Debug for Agent {
@@ -134,6 +137,7 @@ impl Agent {
             keeping,
             releases,
             images: None,
+            disk: disk::DiskWatch::default(),
         }
     }
 
@@ -281,6 +285,7 @@ impl Agent {
         fetched?;
         self.ship_logs();
         self.ship_metrics();
+        self.ship_disk();
         Ok(())
     }
 

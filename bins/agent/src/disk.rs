@@ -1,0 +1,153 @@
+//! What each routed app wrote to this server's disk (decision 0082): its own folder (its build, or its image's root)
+//! walked at most once a minute, frozen ones included, counting the files changed since its build was kept there
+//! (its `<revision>.deploy.json`, written before its processes start). What changed since the control plane last
+//! took it is sent at once, and every five minutes all of it, so the control plane's word on it stays fresh.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
+
+use weft_contracts::{AppDiskWrites, RoutingTable, Upstreams};
+use weft_domain::{DeploySpec, DiskWrites, ImageConfig};
+
+use crate::Agent;
+
+const MINUTE_MS: u64 = 60_000;
+/// How often all that was measured is sent, changed or not.
+const ALL_EVERY_MS: u64 = 5 * MINUTE_MS;
+/// The most entries one walk looks at: a large image's root is cut short there.
+const MOST_ENTRIES: usize = 200_000;
+
+#[derive(Debug, Default)]
+pub(crate) struct DiskWatch(Mutex<Watched>);
+
+#[derive(Debug, Default)]
+struct Watched {
+    /// Each routed app's last measure, by `<project>/<revision>`, and when it was taken.
+    measured: BTreeMap<String, (u64, DiskWrites)>,
+    /// What the control plane last took of each.
+    sent: BTreeMap<String, DiskWrites>,
+    /// When all of it was last sent.
+    all_sent: Option<u64>,
+}
+
+/// What to send: the measures, and whether they are all of them.
+pub(crate) struct ToSend {
+    pub(crate) apps: Vec<AppDiskWrites>,
+    all: bool,
+}
+
+impl DiskWatch {
+    /// What to send at `now`: each routed app's measure that changed since the control plane took it (one that
+    /// came to nothing too, in place of what was sent before), and every five minutes each one with files in it.
+    /// An app measured within the last minute is not walked again; one with no build here is not measured.
+    pub(crate) fn to_send(&self, data_dir: &Path, table: &RoutingTable, now: u64) -> ToSend {
+        let routed: BTreeSet<(&str, &str)> =
+            table.routes.iter().map(|r| (r.project.as_str(), r.revision.as_str())).collect();
+        let keys: BTreeSet<String> = routed.iter().map(|(p, r)| Upstreams::key(p, r)).collect();
+        let mut watched = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        watched.measured.retain(|key, _| keys.contains(key));
+        watched.sent.retain(|key, _| keys.contains(key));
+        for (project, revision) in routed {
+            let key = Upstreams::key(project, revision);
+            if watched.measured.get(&key).is_some_and(|(at, _)| now.saturating_sub(*at) < MINUTE_MS) {
+                continue;
+            }
+            match measure(&data_dir.join("builds").join(project), revision) {
+                Some(writes) => watched.measured.insert(key, (now, writes)),
+                None => watched.measured.remove(&key),
+            };
+        }
+        let all = watched.all_sent.is_none_or(|at| now.saturating_sub(at) >= ALL_EVERY_MS);
+        let apps = watched.measured.iter().filter(|(key, (_, writes))| {
+            watched.sent.get(*key) != Some(writes) || (all && !writes.is_empty())
+        });
+        let apps = apps.filter_map(|(key, (_, writes))| {
+            let (project, revision) = key.split_once('/')?;
+            Some(AppDiskWrites {
+                project: project.to_owned(),
+                revision: revision.to_owned(),
+                writes: writes.clone(),
+            })
+        });
+        ToSend { apps: apps.collect(), all }
+    }
+
+    /// Remembers what the control plane took at `now`, so it is not sent again unless it changes.
+    pub(crate) fn sent(&self, taken: &ToSend, now: u64) {
+        let mut watched = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        for app in &taken.apps {
+            watched.sent.insert(Upstreams::key(&app.project, &app.revision), app.writes.clone());
+        }
+        if taken.all {
+            watched.all_sent = Some(now);
+        }
+    }
+}
+
+impl Agent {
+    /// Sends what the routed apps wrote to this server's disk, as far as it changed (decision 0082). What the
+    /// control plane does not take is sent again next turn.
+    pub(crate) fn ship_disk(&self) {
+        let Some(table) = self.last_routes() else { return };
+        let now = self.apps.now().as_millis();
+        let report = self.disk.to_send(&self.config.data_dir, &table, now);
+        if report.apps.is_empty() {
+            self.disk.sent(&report, now);
+            return;
+        }
+        match self.client.disk(&report.apps) {
+            Ok(()) => self.disk.sent(&report, now),
+            Err(error) => {
+                eprintln!("what apps wrote to disk not sent, trying again next turn: {}", error.message);
+            }
+        }
+    }
+}
+
+/// What the app built in `<builds>/<revision>` wrote there since its build was kept (its `<revision>.deploy.json`):
+/// in its image's root for an app from a Dockerfile. `None` when it has no build here.
+pub(crate) fn measure(builds: &Path, revision: &str) -> Option<DiskWrites> {
+    let kept = builds.join(format!("{revision}.deploy.json"));
+    let since = std::fs::metadata(&kept).and_then(|file| file.modified()).ok()?;
+    let spec = std::fs::read(&kept).ok().and_then(|bytes| serde_json::from_slice::<DeploySpec>(&bytes).ok());
+    let image = spec.is_some_and(|spec| spec.image.is_some());
+    let folder = builds.join(revision);
+    let root = if image { folder.join(ImageConfig::ROOTFS) } else { folder };
+    Some(walk(&root, since, image, MOST_ENTRIES))
+}
+
+/// The files under `root` changed after `since`, following no link, looking at no more than `most` entries.
+fn walk(root: &Path, since: SystemTime, image: bool, most: usize) -> DiskWrites {
+    let mut writes = DiskWrites::default();
+    let mut left = most;
+    let mut folders: Vec<(PathBuf, Vec<String>)> = vec![(root.to_path_buf(), Vec::new())];
+    while let Some((folder, names)) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+        for entry in entries.flatten() {
+            let Some(rest) = left.checked_sub(1) else { return writes };
+            left = rest;
+            // Neither the kind nor the metadata of a directory entry follows a link.
+            let Ok(kind) = entry.file_type() else { continue };
+            let mut path = names.clone();
+            path.push(entry.file_name().to_string_lossy().into_owned());
+            let parts: Vec<&str> = path.iter().map(String::as_str).collect();
+            if kind.is_dir() {
+                if DiskWrites::looks_in(&parts, image) {
+                    folders.push((entry.path(), path));
+                }
+            } else if kind.is_file() {
+                let Ok(file) = entry.metadata() else { continue };
+                if file.modified().is_ok_and(|at| at > since) {
+                    writes.count(&parts, file.len());
+                }
+            }
+        }
+    }
+    writes
+}
+
+#[cfg(test)]
+#[path = "disk_tests.rs"]
+mod tests;

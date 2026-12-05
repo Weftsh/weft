@@ -137,6 +137,9 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         for line in d.running.iter().flat_map(crate::running::lines) {
             row.push_str(&format!("\n    {line}"));
         }
+        for line in d.disk_writes.iter().flat_map(disk_writes) {
+            row.push_str(&format!("\n    {line}"));
+        }
         row
     }));
     if list.iter().any(|d| d.production) {
@@ -149,6 +152,22 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         );
     }
     lines.join("\n")
+}
+
+/// What a deployment's app wrote to its server's disk, and why that matters (decision 0082).
+fn disk_writes(writes: &weft_domain::DiskWrites) -> [String; 2] {
+    let files = if writes.files == 1 { "1 file".to_owned() } else { format!("{} files", writes.files) };
+    let places = match writes.places.split_last() {
+        Some((last, [])) => format!(", in {last}"),
+        Some((last, others)) => format!(", in {} and {last}", others.join(", ")),
+        None => String::new(),
+    };
+    [
+        format!("writes to its server's disk: {files}, {}{places}", bytes(writes.bytes)),
+        "lost when it moves or is deployed again, and unseen by its replicas on other servers: keep such files in a \
+         database or the team's bucket (`weft blobs`)"
+            .to_owned(),
+    ]
 }
 
 /// A size as a person reads it: `1 byte`, `16 bytes`, `3 KiB`, `12 MiB`, `2 GiB`, rounded up.

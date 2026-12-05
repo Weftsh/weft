@@ -16,6 +16,7 @@ mod dashboard;
 mod deliveries;
 mod deployments;
 mod diagnose;
+mod disk;
 mod domains;
 mod drain;
 mod env;
@@ -122,6 +123,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .merge(deliveries::routes::<S>())
         .route("/v1/agent/logs", post(logs::record::<S>))
         .route("/v1/agent/metrics", post(metrics::record::<S>))
+        .route("/v1/agent/disk", post(disk::record::<S>))
         .route("/v1/agent/storage", get(storage::for_agent::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), agent_caller::require_agent::<S>));
     // GitHub's deliveries carry no token: their signature is their credential, checked in the handler.
@@ -202,6 +204,8 @@ mod build_log_tests;
 mod deployment_tests;
 #[cfg(test)]
 mod diagnose_tests;
+#[cfg(test)]
+mod disk_tests;
 #[cfg(test)]
 mod metrics_tests;
 #[cfg(test)]
