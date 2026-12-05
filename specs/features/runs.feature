@@ -1,8 +1,9 @@
 Feature: One-off commands
   A migration, a seed script or a one-time fix runs against an app as it is deployed: `weft run` runs a shell
   command once, on the server that runs the app, in a copy of its build with the variables it runs with, prints what
-  the command prints, and exits with the command's own exit code (decision 0083). What it changes on disk is thrown
-  away with the copy; the app goes on serving what it served.
+  the command prints, and exits with the command's own exit code (decision 0083). An app built from a Dockerfile runs
+  it in its image, with the image's own shell. What it changes on disk is thrown away with the copy; the app goes on
+  serving what it served.
 
   Background:
     Given the control plane is running
@@ -58,6 +59,16 @@ Feature: One-off commands
     And the server is waiting for work
     When I run `weft run shop "echo seeded" --json`
     Then the run it printed succeeded with exit code 0 and printed "seeded"
+
+  Scenario: An app whose image has no shell says so rather than running the command
+    Given the repository acme/shop is an app built from a Dockerfile that answers "Hello from the image"
+    And a server is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And the server is waiting for work
+    When I run `weft run shop "ls"`
+    Then the command fails with exit code 7
+    And it says "the app's image has no /bin/sh to run the command with"
 
   Scenario: A run whose server goes quiet is failed and never run again
     Given a server is connected

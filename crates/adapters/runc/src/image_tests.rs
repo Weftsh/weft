@@ -252,7 +252,7 @@ fn finds_a_socket_listening_on_a_port_in_procs_table() {
 
 /// An image's filesystem in `rootfs` holding `program` at `/bin/<name>` and every library it loads, as `ldd` says:
 /// a real image, with nothing of the server's beside it.
-fn image_of(program: &str, rootfs: &Path) -> String {
+pub(crate) fn image_of(program: &str, rootfs: &Path) -> String {
     let copy = |from: &Path, to: &Path| {
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
         std::fs::copy(from, to).unwrap();

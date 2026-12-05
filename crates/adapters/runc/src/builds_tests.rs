@@ -85,6 +85,7 @@ impl Fixture {
             output: None,
             wrapper: None,
             home: None,
+            image_root: None,
         };
         self.runner.run(&spec).unwrap()
     }
@@ -217,6 +218,7 @@ fn keeps_what_a_build_writes_in_its_home_for_the_next_and_shows_it_no_other_cach
             output: None,
             wrapper: None,
             home: Some(&home),
+            image_root: None,
         };
         fixture.runner.run(&spec).unwrap()
     };
@@ -248,6 +250,7 @@ fn refuses_a_folder_outside_its_checkout() {
         output: None,
         wrapper: None,
         home: None,
+        image_root: None,
     };
     assert!(fixture.runner.run(&spec).unwrap_err().reason.contains("not in its checkout"));
 }
@@ -272,6 +275,7 @@ fn removes_a_build_an_agent_that_stopped_mid_build_left_running() {
         output: None,
         wrapper: None,
         home: None,
+        image_root: None,
     };
     let (bundle, _) = fixture.runner.prepare("build-left", &spec, NOBODY).unwrap();
     let state = fixture.runner.state();
@@ -299,4 +303,55 @@ fn an_app_may_change_its_own_build_even_one_left_roots() {
     let fixture = crate::runtime::tests::fixture();
     let said = crate::runtime::tests::output_of(&fixture, "echo kept > notes.txt && cat notes.txt && id -u");
     assert_eq!(said, "kept\n65534\n");
+}
+
+#[test]
+fn runs_a_command_against_an_image_with_its_filesystem_as_the_root_and_none_of_the_servers() {
+    let fixture = fixture();
+    let checkout = fixture.checkout("rev_1");
+    let root = checkout.join(".weft-image/rootfs");
+    crate::image::tests::image_of("/bin/sh", &root);
+    let dir = root.join("app");
+    std::fs::create_dir_all(&dir).unwrap();
+    let env = [("PATH".to_owned(), "/bin".to_owned()), ("GREETING".to_owned(), "hello".to_owned())];
+    let spec = CommandSpec {
+        command: "echo \"$GREETING from $(pwd)\"; echo made > here.txt; test -e /usr || echo no-usr; test -e /etc/weft || echo no-etc-weft; test -e /package.json || echo no-checkout",
+        dir: &dir,
+        checkout: &checkout,
+        env: &env,
+        timeout: Duration::from_secs(30),
+        output: None,
+        wrapper: None,
+        home: None,
+        image_root: Some(&root),
+    };
+    let outcome = fixture.runner.run(&spec).unwrap();
+    assert!(outcome.succeeded, "{}", outcome.output_tail);
+    assert_eq!(outcome.output_tail, "hello from /app\nno-usr\nno-etc-weft\nno-checkout");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("here.txt")).unwrap(),
+        "made\n",
+        "its copy is its own to change"
+    );
+    assert_eq!(fixture.left(), Vec::<String>::new());
+}
+
+#[test]
+fn refuses_an_image_root_outside_its_checkout() {
+    let fixture = fixture();
+    let checkout = fixture.checkout("rev_1");
+    let elsewhere = fixture.dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let spec = CommandSpec {
+        command: "true",
+        dir: &elsewhere,
+        checkout: &checkout,
+        env: &[],
+        timeout: Duration::from_secs(30),
+        output: None,
+        wrapper: None,
+        home: None,
+        image_root: Some(&elsewhere),
+    };
+    assert!(fixture.runner.run(&spec).unwrap_err().reason.contains("is not in its checkout"));
 }

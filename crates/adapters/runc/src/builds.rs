@@ -124,6 +124,7 @@ impl BuildContainers {
             output: None,
             wrapper: None,
             home: None,
+            image_root: None,
         };
         let ran = self.run(&spec);
         drop(std::fs::remove_dir_all(&checkout));
@@ -175,7 +176,9 @@ impl BuildContainers {
 impl CommandRunner for BuildContainers {
     fn run(&self, spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
         let error = |reason: String| CommandError { command: spec.command.to_owned(), reason };
-        if !spec.dir.starts_with(spec.checkout) {
+        if !spec.dir.starts_with(spec.image_root.unwrap_or(spec.checkout))
+            || !spec.image_root.is_none_or(|root| root.starts_with(spec.checkout))
+        {
             return Err(error(format!("{} is not in its checkout", spec.dir.display())));
         }
         let id = format!("build-{}-{}", std::process::id(), self.next.fetch_add(1, Ordering::SeqCst));
@@ -203,6 +206,7 @@ impl CommandRunner for BuildContainers {
             timeout: spec.timeout.saturating_add(BACKSTOP),
             wrapper: Some(&line),
             home: None,
+            image_root: None,
             ..*spec
         };
         let (state, named) = (self.state(), id.as_str());
@@ -232,8 +236,10 @@ impl CommandRunner for BuildContainers {
 /// The container's `config.json`: the command under `WRAPPER`, in its folder, with its variables, seeing the checkout
 /// and its home read-write and `scratch` as its `/tmp`.
 fn build_config(common: &Common<'_>, spec: &CommandSpec<'_>, rootfs: &Path, scratch: &Path) -> Value {
-    let limit = common.cgroup.map(|_| common.limits.memory_mb.to_string()).unwrap_or_default();
-    let args = json!(["sh", "-c", WRAPPER, "weft-build", spec.command, limit]);
+    let args = args(common, spec);
+    if let Some(image) = spec.image_root {
+        return image_config(common, spec, args, image, scratch);
+    }
     let mut env = config::env(common, spec.env);
     if let Some(home) = spec.home {
         // In place of the `/tmp` every container is given, before the project's own variables, which may name one.
@@ -249,6 +255,41 @@ fn build_config(common: &Common<'_>, spec: &CommandSpec<'_>, rootfs: &Path, scra
         mounts.push(config::writable(home));
     }
     config::document(common, process, rootfs, mounts, None)
+}
+
+/// The command under `WRAPPER`, which says, when the cgroup stopped it for its memory, how much it may use.
+fn args(common: &Common<'_>, spec: &CommandSpec<'_>) -> Value {
+    let limit = common.cgroup.map(|_| common.limits.memory_mb.to_string()).unwrap_or_default();
+    json!(["sh", "-c", WRAPPER, "weft-build", spec.command, limit])
+}
+
+/// A command run against an app built from a Dockerfile (decision 0083): its root is the image's filesystem, a copy
+/// it may change, run by the image's own `sh`, in the image's working directory, with the image's variables and the
+/// app's (`env`, which names its `PATH`) and none of the server's folders, settings or runtimes; the server's
+/// resolver, read-only, since it shares the server's network as a build does; and `scratch` as its `/tmp`.
+fn image_config(
+    common: &Common<'_>,
+    spec: &CommandSpec<'_>,
+    args: Value,
+    root: &Path,
+    scratch: &Path,
+) -> Value {
+    let inside = spec.dir.strip_prefix(root).unwrap_or_else(|_| Path::new(""));
+    let cwd = Path::new("/").join(inside);
+    let own = [("HOME", "/tmp"), ("TMPDIR", "/tmp")].map(|(k, v)| format!("{k}={v}"));
+    let env = own.into_iter().chain(spec.env.iter().map(|(k, v)| format!("{k}={v}"))).collect();
+    let process = config::process(common, args, env, &cwd);
+    let mut mounts = config::own_mounts(common, Some(scratch));
+    let resolver = Path::new("/etc/resolv.conf");
+    if resolver.exists() {
+        let options = ["rbind", "ro", "nosuid", "nodev"];
+        mounts.push(json!({"destination": resolver, "type": "bind", "source": resolver, "options": options}));
+    }
+    let mut document = config::document(common, process, root, mounts, None);
+    if let Some(root) = document.get_mut("root").and_then(Value::as_object_mut) {
+        root.insert("readonly".to_owned(), json!(false));
+    }
+    document
 }
 
 /// Hands a build no build command ran in (git made it the agent's) to the user its app runs as, where the agent is

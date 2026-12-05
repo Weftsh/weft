@@ -177,6 +177,7 @@ fn run_commands(
             output: request.log,
             wrapper: None,
             home: home.as_deref(),
+            image_root: None,
         };
         let outcome = tools.runner.run(&run).map_err(|error| error.to_string())?;
         if !outcome.succeeded {

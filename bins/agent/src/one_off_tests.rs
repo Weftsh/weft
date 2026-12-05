@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use weft_adapter_fakes::{FixtureSource, MemoryRuntime};
 use weft_contracts::{AssignedJob, Work};
-use weft_domain::{ConfigKind, DeploySpec};
+use weft_domain::{ConfigKind, DeploySpec, ImageConfig};
 use weft_testkit::TempDir;
 
 use crate::Agent;
@@ -117,21 +117,57 @@ fn stops_a_command_at_its_time_limit_with_no_exit_code() {
 }
 
 #[test]
-fn says_why_when_the_server_no_longer_has_the_build_or_it_is_an_image() {
+fn says_why_when_the_server_no_longer_has_the_build() {
     let data = TempDir::new("agent-run-gone");
     let agent = built(&data, &procfile());
     std::fs::remove_dir_all(data.path().join("builds/prj_1/rev_1")).unwrap();
     let (outcome, code, _) = ran(&agent, "ls");
     let gone = "this server no longer has the build of rev_1: run the command against a newer deployment";
     assert_eq!((outcome, code), (Err(gone.to_owned()), None));
+}
 
-    let data = TempDir::new("agent-run-image");
+/// A deploy spec for an app built from its Dockerfile, its image working in `/app`.
+fn image() -> DeploySpec {
     let mut spec = procfile();
-    spec.image = Some(weft_domain::ImageConfig::default());
-    let agent = built(&data, &spec);
-    let (outcome, _, _) = ran(&agent, "ls");
+    spec.image = Some(ImageConfig {
+        env: vec![
+            ("NODE_ENV".to_owned(), "production".to_owned()),
+            ("DATABASE_URL".to_owned(), "from-the-image".to_owned()),
+        ],
+        working_dir: Some("/app".to_owned()),
+        ..ImageConfig::default()
+    });
+    spec
+}
+
+#[test]
+fn runs_a_command_against_an_image_in_its_working_directory_with_its_variables_and_the_apps() {
+    let data = TempDir::new("agent-run-image");
+    let agent = built(&data, &image());
+    let rootfs = data.path().join("builds/prj_1/rev_1").join(ImageConfig::ROOTFS);
+    std::fs::create_dir_all(rootfs.join("app")).unwrap();
+    std::fs::create_dir_all(rootfs.join("bin")).unwrap();
+    // The process runner runs it on the server, not in the image: all a test without containers can hold.
+    std::os::unix::fs::symlink("/bin/sh", rootfs.join("bin/sh")).unwrap();
+    let (outcome, code, lines) = ran(&agent, "pwd; echo $NODE_ENV; printenv DATABASE_URL");
+    assert_eq!((outcome, code), (Ok(()), Some(0)));
+    let printed: Vec<&str> = lines.iter().map(|(_, text)| text.as_str()).skip(1).collect();
+    let app = data.path().join("runs/job_7").join(ImageConfig::ROOTFS).join("app");
     assert_eq!(
-        outcome,
-        Err("a command does not run against an app built from its Dockerfile yet".to_owned())
+        printed,
+        [app.display().to_string().as_str(), "production", "[redacted]"],
+        "the app's DATABASE_URL"
+    );
+}
+
+#[test]
+fn refuses_an_image_with_no_shell_to_run_the_command_with() {
+    let data = TempDir::new("agent-run-no-shell");
+    let agent = built(&data, &image());
+    std::fs::create_dir_all(data.path().join("builds/prj_1/rev_1").join(ImageConfig::ROOTFS)).unwrap();
+    let (outcome, code, _) = ran(&agent, "ls");
+    assert_eq!(
+        (outcome, code),
+        (Err("the app's image has no /bin/sh to run the command with".to_owned()), None)
     );
 }

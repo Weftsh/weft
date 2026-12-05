@@ -22,7 +22,7 @@ use crate::config::{self, Common, Launch, MARK};
 use crate::host::Host;
 use crate::runtime::RuncRuntime;
 
-const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+const PATH: &str = ImageConfig::PATH;
 
 /// Where an image app's DNS queries go inside: pasta answers there with the server's own resolver.
 pub(crate) const DNS: &str = "169.254.1.1";
@@ -244,4 +244,4 @@ fn listens_on(line: &str, port: u16) -> bool {
 
 #[cfg(test)]
 #[path = "image_tests.rs"]
-mod tests;
+pub(crate) mod tests;

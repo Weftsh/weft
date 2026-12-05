@@ -101,7 +101,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 64 | An app built from its Dockerfile: acme/box (node:22-alpine, an `ARG`, a `RUN chown`, `EXPOSE 3000`) built with buildah and run in runc behind pasta, by an agent run as an ordinary user, then as root, then installed by the real install script as `weft`; the build argument baked in, port 3000 reached through the router, no agent token or server folder inside, the control plane out of reach, redeploys with every request answered, frozen and woken, and `weft-uninstall` taking the user and its subordinate ids | 2026-12-05 | Pass (decision 0077) |
 | 65 | Apps held to their limits by an agent that is not root: as `wefttry` on this sandbox's cgroup v1, the agent saying why its apps and builds hold no limits and still serving acme/box from its container (200); as root, each held to its limits; the cgroup systemd hands an installed agent checked by the runc adapter's tests on CI | 2026-12-05 | Pass (decision 0078) |
 | 66 | The build cache, with the real Next.js app of flow 62: the first build started from nothing and kept npm's downloads (168 MB) and `.next/cache` (48 MB); the next put `.next/cache` back and installed in 6 s against 8; a preview started from a copy of production's, a build with `VERCEL_FORCE_NO_BUILD_CACHE=1` from nothing; with a moto bucket, what each build kept reached it a second after the build, and a server with no cache took production's from it for a production build and for a preview | 2026-12-05 | Pass (decision 0079) |
-| 71 | A one-off command: `weft run` against acme/notes in production on srv_nx, in a runc container seeing only a throwaway copy of the build (no other build, key or run of the agent's), as `nobody`, with the app's variables redacted and no `PORT`; its own exit code (3) back to the shell; `rm` in a run leaving the app serving and the next run's copy whole; lines in `weft logs` as `run:<id>`; `--json`, `--detach`, `weft runs get`, MCP's `run_command` and `get_run`; a previews token refused (exit 4); the agent paused with SIGSTOP mid-run, the run read as failed 31 s later, its late report refused | 2026-12-05 | Pass (decision 0083) |
+| 71 | A one-off command: `weft run` against acme/notes in production on srv_nx, in a runc container seeing only a throwaway copy of the build (no other build, key or run of the agent's), as `nobody`, with the app's variables redacted and no `PORT`; its own exit code (3) back to the shell; `rm` in a run leaving the app serving and the next run's copy whole; lines in `weft logs` as `run:<id>`; `--json`, `--detach`, `weft runs get`, MCP's `run_command` and `get_run`; a previews token refused (exit 4); the agent paused with SIGSTOP mid-run, the run read as failed 31 s later, its late report refused; then against acme/box, built from its Dockerfile: in `/app` in a copy of its image (its Alpine and node, its `PATH`), as `nobody`, changing its copy freely with none of the server's folders, exit 5 back, the app still serving | 2026-12-05 | Pass (decision 0083) |
 
 ### 1. A static site
 
@@ -2226,5 +2226,26 @@ lines. A token for notes' previews was refused with exit 4 ("this token reaches 
 agent paused by SIGSTOP while `sleep 45` ran, `weft runs get` read "running" until 31 s later, when it read "failed: the
 server stopped responding on every attempt": read once its lease had run out, with no other server to claim work
 (found by the scenario, fixed before this run). Resumed, the agent logged the run as not reported (its lease lost),
-the run stayed failed, and the next run succeeded. A run against an app built from its Dockerfile is refused for now,
-saying so (the agent's tests). Last run 5 December 2026.
+the run stayed failed, and the next run succeeded.
+
+Then against `acme/box` (flow 64's app: `node:22-alpine`, `WORKDIR /app`, built by the same agent with buildah), with
+`GREETING`, `DATABASE_URL` and `API_SECRET` set:
+
+```sh
+weft run box 'pwd; ls; cat built.txt; id; head -1 /etc/os-release; node --version; echo db=$DATABASE_URL port=${PORT:-none} home=$HOME; echo $PATH'
+weft run box 'touch /app/x /x; rm server.js; ls /; ls /tmp/wn; ls /etc/weft'
+weft run box 'ls server.js /x; wget -qO- --header "Host: box.weft.localhost" http://127.0.0.1:8090/; node -e "process.exit(5)"'; echo $?
+weft --json run box 'echo seeded from the image'
+weft mcp                                     # run_command and get_run on box: exit 4
+```
+
+The first answered in 1.0 s, in `/app` with the image's files (`Dockerfile`, `built.txt`, `server.js`), as `nobody`, on
+the image's Alpine with its node (v22.23.5), the variables redacted (`built with GREETING=[redacted]` too), no `PORT`,
+`HOME` `/tmp` and the image's `PATH`. The second changed its copy freely (`/x` made, `server.js` removed) and its `/`
+was the image's (`app bin dev etc ... x`): no `/tmp/wn`, no `/etc/weft`. The third found `server.js` back and no
+`/x`, reached the app through the router (the server's network, the server's `resolv.conf`), and its exit code 5 came
+back to the shell; the app went on answering. `--json` read `succeeded`, exit code 0; MCP's `get_run` read `failed`,
+exit code 4, its line naming Alpine. A run against notes still saw its build as `nobody`. `/tmp/wn/runs` was empty
+after each. The stack's data folder, made under `umask 077`, first kept box from starting ("/tmp/wn is closed to the
+app's user"), as flow 64 found; `chmod o+x /tmp/wn` let it through. An image with no `/bin/sh` fails its run saying so
+(the agent's tests and `runs.feature`). Last run 5 December 2026.

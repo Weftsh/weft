@@ -30,6 +30,9 @@ impl ImageConfig {
     /// Where in a revision's checkout its image's filesystem is put, and runs from.
     pub const ROOTFS: &'static str = ".weft-image/rootfs";
 
+    /// The `PATH` its programs are found on when the image names none, as Docker gives every container.
+    pub const PATH: &'static str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
     /// The program and its arguments: the entrypoint, then the command, as Docker runs them. Empty when the image
     /// names neither, and then there is nothing to run.
     pub fn args(&self) -> Vec<String> {

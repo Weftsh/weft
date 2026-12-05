@@ -199,6 +199,7 @@ mod tests {
             output: None,
             wrapper: None,
             home: None,
+            image_root: None,
         };
         ShellRunner.run(&spec).unwrap()
     }
@@ -215,6 +216,7 @@ mod tests {
             output: None,
             wrapper: None,
             home: Some(home.path()),
+            image_root: None,
         };
         assert_eq!(ShellRunner.run(&spec).unwrap().output_tail, home.path().display().to_string());
     }
@@ -289,6 +291,7 @@ mod tests {
             output: Some(&log),
             wrapper: None,
             home: None,
+            image_root: None,
         };
         std::thread::scope(|scope| {
             let running = scope.spawn(|| ShellRunner.run(&spec).unwrap());
@@ -321,6 +324,7 @@ mod tests {
             output: Some(&log),
             wrapper: Some("echo from the wrapper"),
             home: None,
+            image_root: None,
         };
         let outcome = ShellRunner.run(&spec).unwrap();
         assert_eq!(outcome.output_tail, "from the wrapper");

@@ -271,8 +271,9 @@ was not is in the project's logs from the process `access`, a line a minute for 
 
 A command runs once against an app as it is deployed (decision 0083): `weft run shop "npx prisma migrate deploy"`
 runs it on the server that runs production (or the deployment `--deployment` names), in a container that sees a
-throwaway copy of its build and nothing else of the server, with the variables the app was built with, prints what
-it prints, and exits with its exit code. What it changes on disk goes with the copy; what it changes in a database
+throwaway copy of its build and nothing else of the server (for an app built from its Dockerfile, a copy of its image,
+run by the image's own shell in its working directory), with the variables the app was built with, prints what it
+prints, and exits with its exit code. What it changes on disk goes with the copy; what it changes in a database
 stays. It is tried once: a server that goes quiet while it runs fails it rather than run it twice. `--detach` starts
 it and `weft runs get shop <id>` reads it; its lines are in `weft logs shop` as `run:<id>`, redacted; MCP's
 `run_command` and `get_run` do the same for agents.

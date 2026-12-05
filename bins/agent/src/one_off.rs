@@ -1,7 +1,9 @@
 //! One-off commands (decision 0083): a command run once against a deployment this server has the build of, in a
 //! throwaway copy of the build, held as a build command is (a container of its own where builds run in one), with
-//! the variables its app was built with and the server's public identity key, and no `PORT`. What it prints is sent
-//! as the process `run:<id>`, redacted with those variables, before its end is reported; the copy is removed then.
+//! the variables its app was built with and the server's public identity key, and no `PORT`. An app built from a
+//! Dockerfile runs it in a copy of its image's filesystem, as its root, with the image's variables too. What it
+//! prints is sent as the process `run:<id>`, redacted with those variables, before its end is reported; the copy is
+//! removed then.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -9,7 +11,7 @@ use std::path::{Path, PathBuf};
 use weft_adapter_crypto::IdentityKey;
 use weft_application::{redact, secrets};
 use weft_contracts::{AssignedJob, IDENTITY_KEY_FILE, IDENTITY_KEY_VARIABLE, Work, run_process};
-use weft_domain::DeploySpec;
+use weft_domain::{DeploySpec, ImageConfig};
 use weft_ports::CommandSpec;
 
 use crate::Agent;
@@ -72,13 +74,25 @@ impl Agent {
         let spec: Option<DeploySpec> = std::fs::read(builds.join(format!("{revision}.deploy.json")))
             .ok()
             .and_then(|json| serde_json::from_slice(&json).ok());
-        if spec.as_ref().is_some_and(|spec| spec.image.is_some()) {
-            return Err("a command does not run against an app built from its Dockerfile yet".to_owned());
-        }
         let root = spec.as_ref().map(DeploySpec::root).transpose().map_err(|e| e.to_string())?.flatten();
+        let image = spec.as_ref().and_then(|spec| spec.image.as_ref());
+        // The image's own `sh` runs the command, as `docker run --entrypoint sh` would: one with none cannot.
+        if image.is_some()
+            && std::fs::symlink_metadata(build.join(ImageConfig::ROOTFS).join("bin/sh")).is_err()
+        {
+            return Err("the app's image has no /bin/sh to run the command with".to_owned());
+        }
         copy_build(&build, copy)?;
-        let dir: PathBuf = root.map_or_else(|| copy.to_path_buf(), |root| copy.join(root.as_str()));
-        let env: Vec<(String, String)> = env.clone().into_iter().collect();
+        let image_root = image.map(|_| copy.join(ImageConfig::ROOTFS));
+        let (dir, env): (PathBuf, Vec<(String, String)>) = match (image, &image_root) {
+            (Some(image), Some(rootfs)) => {
+                (rootfs.join(image.working_dir().trim_start_matches('/')), image_env(image, env))
+            }
+            _ => (
+                root.map_or_else(|| copy.to_path_buf(), |root| copy.join(root.as_str())),
+                env.clone().into_iter().collect(),
+            ),
+        };
         let spec = CommandSpec {
             command,
             dir: &dir,
@@ -88,9 +102,20 @@ impl Agent {
             output: Some(log),
             wrapper: None,
             home: None,
+            image_root: image_root.as_deref(),
         };
         self.runner.run(&spec).map_err(|e| e.to_string())
     }
+}
+
+/// An image app's variables, as it runs with them: a `PATH`, the image's own, then the app's, which win.
+fn image_env(image: &ImageConfig, app: &BTreeMap<String, String>) -> Vec<(String, String)> {
+    let mut all: Vec<(String, String)> = vec![("PATH".to_owned(), ImageConfig::PATH.to_owned())];
+    for (key, value) in image.env.iter().cloned().chain(app.clone()) {
+        all.retain(|(k, _)| *k != key);
+        all.push((key, value));
+    }
+    all
 }
 
 /// A copy of `build` at `copy`, sharing its blocks where the filesystem can (`--reflink=auto`), its owners, modes

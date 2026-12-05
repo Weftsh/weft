@@ -23,6 +23,11 @@ pub struct CommandSpec<'a> {
     /// that holds a build apart shows it this too, at the path it has on the server. None: a home of its own, gone
     /// when the command ends.
     pub home: Option<&'a Path>,
+    /// An image's filesystem in `checkout`, for a command run against an app built from a Dockerfile (decision
+    /// 0083): a runner that holds a build apart runs the command with it as its root, in place of the server's
+    /// system, `dir` being the working directory in it, and `env` all the variables it has. One that does not runs
+    /// it in `dir` as any other command.
+    pub image_root: Option<&'a Path>,
 }
 
 /// How a command ended. `output_tail` is the end of its combined output, for a failure a person can read.
