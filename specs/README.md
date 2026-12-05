@@ -32,7 +32,7 @@ Two kinds of specification live here, and both are executable.
 | `Snapshots.tla` | A frozen app's snapshot on its server's disk, as the agent takes and restores it with CRIU (decision 0052; `bins/agent/src/freezing.rs`, `snapshots.rs`): freezing checkpoints the app's process and then records the image as whole, waking restores it or starts the app afresh, the reconcile loop stopping a frozen app's process and clearing what nothing will restore, the app's memory moving on as it serves and the process exiting, a checkpoint or restore that fails, and the agent crashing between any two of its steps (in a checkpoint, leaving it half written) while the container outlives it | **Yes**, every CI run that touches a spec: every state of `SnapshotsMC` (987 of them: the app serving twice between stops, the agent crashing twice), with every wake ending. Two naive orders must break: recording the snapshot before the checkpoint is whole, and forgetting it only after restoring it |
 | `Names.tla` | Weft's names in DNS (decision 0050; `crates/application/src/names.rs`): every control plane reconciling the published zone to the one derived from where apps run, with no lock between them; a pass reading what is published, then where apps run, then writing each name that differs; apps deployed, moved and removed meanwhile; writes that fail, or that succeed with their answer lost; the zone owner's own records beside ours | **Yes**, every CI run that touches a spec: every state of `NamesMC` (42,353 of them: one name of ours and one of the owner's, two places an app can run, two control planes, three changes, two failures), with liveness. Two naive designs must break: a plane that trusts its own record of what it wrote, and a pass that removes every name it does not want |
 | `Uptime.tla` | Uptime checks of one project's production (decision 0055; `crates/domain/src/uptime.rs`, `crates/application/src/uptime.rs`): every control plane running the loop with no lock between them, each claiming the minute's check in the store before making it, results moving the project's standing with a compare-and-set after any delay and in any order, control planes crashing with checks in flight | **Yes**, every CI run that touches a spec: every state of `UptimeMC` (30,876 of them: two control planes, four minutes, down after two failures, one crash), with liveness. Two naive designs must break: checking without claiming the minute (every control plane checks every minute), and applying each result as it arrives (a late success says production is up after newer checks found it down) |
-| `Moves.tla` | Moving an app from one server to another (decision 0071): the move booked onto the target by compare-and-set, its build staged there or the stage failing, the leaving router holding the app's requests while its agent stops it, the placement switched by compare-and-set, the app started on the target, its names pointed there and resolvers keeping the old answer for their TTL, the leaving router forwarding until they have forgotten it; requests arriving at whichever server a resolver may send them to, another app placed meanwhile, and the autoscaler destroying the drained server | **Yes**, every CI run that touches a spec: every state of `MovesMC` (126 of them: two requests, one app moving and another being placed, room for one app a server), with liveness. Six naive versions must break: starting on the target before the leaving server stops the app, stopping it before its router holds requests, forgetting the app at the switch, ending forwarding before resolvers forget the old address, destroying the drained server while it forwards, and a booking that holds no room |
+| `Moves.tla` | Moving an app from one server to another (decision 0071; `crates/domain/src/moves.rs`): the move booked onto the target by compare-and-set, its build staged there, the leaving router holding the app's requests while its agent stops it and reports so, naming the move, the placement switched by compare-and-set, the app started on the target (its router holding requests as during a wake), the names following the placement and resolvers keeping the old answer for their TTL, the leaving router forwarding until they have forgotten it; moves cancelled while booked or staged and booked again, the leaving server running the app again; requests arriving at whichever server a resolver may send them to, another app placed meanwhile, and the autoscaler destroying the drained server. The phases it moves through equal the domain's table (a conformance test) | **Yes**, every CI run that touches a spec: every state of `MovesMC` (1,084 of them: two requests, two moves, another app being placed, room for one app a server), with liveness. Eight naive versions must break: starting on the target as soon as the build is staged, stopping before the router holds, forgetting the app at the switch, ending forwarding early, destroying the drained server while it forwards, a booking that holds no room, a switch that is not a compare-and-set on the move, and a report that names no move |
 
 ## What `Idempotency` claims
 
@@ -379,15 +379,20 @@ removes a revoked key from the server before forgetting it, so the store holds a
 ## What `Moves` claims
 
 - `OneLiveInstance`: the app never runs on two servers. The target starts it only once the placement has moved,
-  and the placement moves only once the leaving server has stopped it.
+  and the placement moves only on the leaving agent's report that it stopped the app for this very move, while the
+  move is still staged. A move cancelled before then leaves the app placed where it was, which runs it again.
 - `NoneFailed`: no request is refused or lost, wherever a resolver sends it during the move: the leaving server
-  serves it, holds it, or forwards it, and once its names point at the target it forwards until no resolver can
-  still send a request its way. A held request is answered by the target or with a retryable 503 (`HeldAnswered`).
+  serves it, holds it, or forwards it, and the target holds what reaches it before the app is up, as during a wake.
+  Once the names point at the target the leaving server forwards until no resolver can still send a request its way.
+  A held request is answered (`HeldAnswered`), by the app or with a retryable 503.
 - `RoomKept`: no server holds more apps than it has room for. The booking counts against the target's room from
   the moment it is made, so nothing placed during the move takes the room it needs.
 - `LiveWherePlaced`, `NothingOnGone`: the target runs the app only where it is placed, and nothing is placed on a
   destroyed server.
-- `MoveEnds`: a move that is booked ends, done or cancelled with the app where it was.
+- `StepsInTable`: the move's phase changes only by the table `crates/domain/src/moves.rs` holds, and a new move
+  starts booked.
+- `MoveEnds`, `RunsAgain`: a move that is booked ends, done or cancelled, and after a cancellation the app runs on
+  the server it never left.
 
 `MovesMC.must-fail-overlap.cfg` starts the app on the target as soon as its build is staged: two copies run.
 `MovesMC.must-fail-unheld.cfg` stops it before the leaving router holds its requests, and one arriving then fails.
@@ -395,4 +400,7 @@ removes a revoked key from the server before forgetting it, so the store holds a
 there. `MovesMC.must-fail-early-end.cfg` stops forwarding once the target runs the app, before resolvers have
 forgotten the old address. `MovesMC.must-fail-early-destroy.cfg` destroys the drained server as soon as it runs
 nothing, while it still forwards. `MovesMC.must-fail-unbooked.cfg` books without holding room, and an app placed
-meanwhile overfills the target.
+meanwhile overfills the target. `MovesMC.must-fail-unfenced.cfg` switches on the agent's report whatever became of
+the move: a cancelled move is switched, its target overfilled. `MovesMC.must-fail-anonymous.cfg` takes a report
+that names no move: a report from a cancelled move switches the next one while the leaving server runs the app
+again, and two copies run.

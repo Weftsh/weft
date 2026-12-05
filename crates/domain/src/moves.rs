@@ -1,0 +1,197 @@
+//! Moving an app from one server to another, as `specs/tla/Moves.tla` models it (decision 0071): booked onto the
+//! target, its build staged there, handed over by the server it leaves, switched by compare-and-set, started on the
+//! target, then done once the leaving router's forwarding window has passed. `TRANSITIONS` is mirrored 1:1 by the
+//! model's `Transitions`, and a conformance test fails if the two differ.
+//!
+//! A move holds room on its target from its booking until the switch, so nothing placed meanwhile takes it; a
+//! server moves one app off it and takes one app moving onto it at a time.
+
+use std::time::Duration;
+
+use crate::env::EnvTarget;
+use crate::ids::{MoveId, ProjectId, ServerId, TeamId};
+use crate::placement::{Placement, ServerCapacity};
+use crate::time::Timestamp;
+
+/// How long the leaving router forwards after the app's names point at the target: well past the minute a resolver
+/// may keep the old answer (`crate::dns::RECORD_TTL_SECONDS`).
+pub const FORWARD_WINDOW: Duration = Duration::from_secs(10 * 60);
+
+/// How long a move may wait between its booking and the switch before it is cancelled: room for a build of the
+/// app on the target, and for the leaving server to hand it over.
+pub const SWITCH_DEADLINE: Duration = Duration::from_secs(45 * 60);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MovePhase {
+    None,
+    /// Room is held on the target; its agent is getting the build.
+    Booked,
+    /// The target has the build; the server it leaves is handing the app over.
+    Staged,
+    /// Placed on the target, which starts it; the server it left forwards to it.
+    Switched,
+    /// Running on the target; the server it left forwards until the window passes.
+    Started,
+    Done,
+    /// It never switched: the app stays where it was.
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MoveEvent {
+    Book,
+    Stage,
+    Cancel,
+    Switch,
+    Start,
+    End,
+}
+
+use MoveEvent as E;
+use MovePhase as P;
+
+/// Every step between two phases.
+pub const TRANSITIONS: &[(MovePhase, MoveEvent, MovePhase)] = &[
+    (P::None, E::Book, P::Booked),
+    (P::Booked, E::Stage, P::Staged),
+    (P::Booked, E::Cancel, P::Cancelled),
+    (P::Staged, E::Cancel, P::Cancelled),
+    (P::Staged, E::Switch, P::Switched),
+    (P::Switched, E::Start, P::Started),
+    (P::Started, E::End, P::Done),
+];
+
+impl MovePhase {
+    pub const ALL: [Self; 7] =
+        [Self::None, Self::Booked, Self::Staged, Self::Switched, Self::Started, Self::Done, Self::Cancelled];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Booked => "booked",
+            Self::Staged => "staged",
+            Self::Switched => "switched",
+            Self::Started => "started",
+            Self::Done => "done",
+            Self::Cancelled => "cancelled",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|phase| phase.as_str() == text)
+    }
+
+    /// Where `event` takes a move in this phase, if it may happen at all.
+    pub fn after(self, event: MoveEvent) -> Option<Self> {
+        TRANSITIONS.iter().find(|(from, on, _)| *from == self && *on == event).map(|(_, _, to)| *to)
+    }
+
+    /// Booked or staged: the target's room is held for it, and the app is still placed where it was.
+    pub const fn holds_room(self) -> bool {
+        matches!(self, Self::Booked | Self::Staged)
+    }
+
+    /// Not over yet: the app, the server it leaves and its target take no other move.
+    pub const fn in_flight(self) -> bool {
+        matches!(self, Self::Booked | Self::Staged | Self::Switched | Self::Started)
+    }
+}
+
+impl MoveEvent {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Book => "book",
+            Self::Stage => "stage",
+            Self::Cancel => "cancel",
+            Self::Switch => "switch",
+            Self::Start => "start",
+            Self::End => "end",
+        }
+    }
+}
+
+/// Who asked for a move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveCause {
+    /// A person draining a server.
+    Drain,
+    /// The autoscaler draining a server it made, as load drops.
+    Autoscaler,
+}
+
+impl MoveCause {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Drain => "drain",
+            Self::Autoscaler => "autoscaler",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Drain, Self::Autoscaler].into_iter().find(|cause| cause.as_str() == text)
+    }
+}
+
+/// One move of an app: a project's production, or its previews.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Move {
+    pub id: MoveId,
+    pub team: TeamId,
+    pub project: ProjectId,
+    pub environment: EnvTarget,
+    pub from: ServerId,
+    pub to: ServerId,
+    /// What the app sets aside, held on the target from the booking.
+    pub memory_mb: u64,
+    pub phase: MovePhase,
+    pub cause: MoveCause,
+    pub booked_at: Timestamp,
+    /// When the phase last changed.
+    pub changed_at: Timestamp,
+    /// When the app's names were first seen pointing at the target, from which the forwarding window runs.
+    pub names_at: Option<Timestamp>,
+    /// Why it was cancelled.
+    pub why: Option<String>,
+}
+
+impl Move {
+    /// Whether this move is of the app `placement` places.
+    pub fn of(&self, placement: &Placement) -> bool {
+        self.project == placement.project && self.environment == placement.environment
+    }
+
+    /// Whether the move touches `server`, leaving it or arriving.
+    pub fn touches(&self, server: &ServerId) -> bool {
+        &self.from == server || &self.to == server
+    }
+
+    /// Whether the forwarding window has passed: the app runs on the target and its names have pointed there for
+    /// `FORWARD_WINDOW`.
+    pub fn window_over(&self, now: Timestamp) -> bool {
+        self.phase == MovePhase::Started && self.names_at.is_some_and(|at| now.since(at) >= FORWARD_WINDOW)
+    }
+
+    /// Whether it has waited too long for the switch and is cancelled.
+    pub fn overdue(&self, now: Timestamp) -> bool {
+        self.phase.holds_room() && now.since(self.booked_at) >= SWITCH_DEADLINE
+    }
+}
+
+/// The servers' capacities with each booked move's room held on its target.
+pub fn with_bookings(mut capacities: Vec<ServerCapacity>, moves: &[Move]) -> Vec<ServerCapacity> {
+    for booked in moves.iter().filter(|m| m.phase.holds_room()) {
+        if let Some(target) = capacities.iter_mut().find(|c| c.id == booked.to) {
+            target.memory_reserved_mb = target.memory_reserved_mb.saturating_add(booked.memory_mb);
+        }
+    }
+    capacities
+}
+
+/// Whether `server` is leaving or taking an app now: it takes no other move until that one is over.
+pub fn busy(server: &ServerId, moves: &[Move]) -> bool {
+    moves.iter().any(|m| m.phase.in_flight() && m.touches(server))
+}
+
+#[cfg(test)]
+#[path = "moves_tests.rs"]
+mod tests;

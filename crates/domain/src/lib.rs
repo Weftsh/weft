@@ -42,6 +42,7 @@ pub mod job;
 pub mod lifecycle;
 pub mod limits;
 pub mod metrics;
+pub mod moves;
 pub mod names;
 pub mod negotiation;
 pub mod never_served;

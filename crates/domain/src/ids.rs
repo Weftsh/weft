@@ -54,6 +54,10 @@ id!(
     /// A background job an app or a person queued (decision 0057).
     BackgroundJobId
 );
+id!(
+    /// One move of an app from one server to another (decision 0071).
+    MoveId
+);
 
 impl TeamId {
     /// The team a fresh install starts with, before GitHub sign-in creates teams of their own.

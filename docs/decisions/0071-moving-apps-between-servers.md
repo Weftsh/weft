@@ -18,7 +18,7 @@ while the app's names still point at the server it is leaving?
 
 ## Decision
 
-- **One app moves at a time, whole**: a project's production, or one branch's preview, with all its processes. It
+- **One app moves at a time, whole**: a project's production, or its previews, with all their processes. It
   moves to another of the team's servers that takes its kind (its labels) and has room for it, by the placement rules
   (decision 0024): never to another team's server (decision 0041), never to a draining one.
 - **Who moves apps.** The autoscaler, when it drains a server it made (its existing scale-in decision), and a person,
@@ -33,19 +33,25 @@ while the app's names still point at the server it is leaving?
      nothing placed meanwhile takes the room it needs.
   2. **Staged.** The target's agent gets the app's build: from the team's bucket when one is connected (decision
      0046), so nothing is built again; otherwise it builds it again from the same commit (decision 0036). It reports
-     the build staged. Nothing of the app runs there yet. A failed or refused stage cancels the move and leaves the
-     app where it was, untouched.
-  3. **Handed over.** The leaving server's router starts holding the app's requests, as it does while an app wakes
-     (decision 0017), and its agent stops the app. Once the agent reports it stopped, the control plane moves the
-     placement to the target with a compare-and-set (still on the server it leaves, still booked for that target).
-     The app is never running on two servers: the leaving server stops it before the target may start it.
-  4. **Started.** The target starts the app afresh. No snapshot leaves the server it was taken on: a snapshot is the
-     app's memory, its secrets included, and goes into no bucket (decision 0052). The leaving router forwards what it
-     held, and every later request for the app, to the target. The app's names now point at the target (decision
-     0050).
+     the build staged. Nothing of the app runs there yet. A stage that fails, or a target that stops calling in,
+     cancels the move while it is booked or staged, and the app stays where it was: its server runs it again if it
+     had begun to hand it over.
+  3. **Handed over.** Seeing the move staged, the leaving server's router starts holding the app's requests, as it
+     does while an app wakes (decision 0017), and its agent stops the app and reports so, naming the move. On that
+     report the control plane moves the placement to the target with a compare-and-set: this move, still staged, the
+     app still on the server it leaves. A report for a move since cancelled switches nothing. The app is never
+     running on two servers: the leaving server stops it before the target may start it.
+  4. **Started.** The target starts the app afresh; its router holds what reaches it before the app is up, as during
+     a wake. No snapshot leaves the server it was taken on: a snapshot is the app's memory, its secrets included, and
+     goes into no bucket (decision 0052). The leaving router forwards what it held, and every later request for the
+     app, to the target. The app's names follow its placement to the target (decision 0050).
   5. **Done.** The leaving router forwards for ten minutes after the names point at the target, well past the minute
      resolvers may keep the old answer (`RECORD_TTL_SECONDS`), then forgets the app. A held request is answered by the
-     target once it starts, or with a retryable 503 after the wait a wake has (decision 0017), never dropped.
+     target once it starts, or with a retryable 503 after the wait a wake has (decision 0017), never dropped. Where
+     Weft publishes no names (no name server or DNS provider of its own, as in local runs), the window runs from the
+     switch.
+- **A move that never switches** within 45 minutes of its booking (`SWITCH_DEADLINE`: room for a build on the
+  target and the hand-over) is cancelled, as is one whose target stops calling in before the switch.
 - **Forwarding** is the leaving router acting as any client would: over HTTPS to the target's address with the app's
   name in SNI, the target's certificate checked for that name; over HTTP only where the routers themselves serve no
   TLS (local runs and tests). The leaving router screens the request first (the project's firewall and rate limit,

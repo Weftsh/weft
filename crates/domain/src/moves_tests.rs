@@ -1,0 +1,153 @@
+use std::collections::BTreeSet;
+
+use super::*;
+use crate::placement::ServerLabel;
+
+const SPEC: &str = include_str!("../../../specs/tla/Moves.tla");
+
+fn between<'a>(text: &'a str, start: &str, end: &str) -> &'a str {
+    let from = text.find(start).unwrap() + start.len();
+    let to = text[from..].find(end).unwrap() + from;
+    &text[from..to]
+}
+
+fn server(id: &str) -> ServerId {
+    ServerId::parse(id).unwrap()
+}
+
+fn a_move(phase: MovePhase) -> Move {
+    Move {
+        id: MoveId::parse("mov_1").unwrap(),
+        team: TeamId::first(),
+        project: ProjectId::parse("shop").unwrap(),
+        environment: EnvTarget::Production,
+        from: server("srv_1"),
+        to: server("srv_2"),
+        memory_mb: 512,
+        phase,
+        cause: MoveCause::Drain,
+        booked_at: Timestamp::from_millis(0),
+        changed_at: Timestamp::from_millis(0),
+        names_at: None,
+        why: None,
+    }
+}
+
+fn capacity(id: &str, reserved: u64) -> ServerCapacity {
+    ServerCapacity {
+        id: server(id),
+        labels: ServerLabel::every(),
+        online: true,
+        memory_total_mb: 1024,
+        memory_reserved_mb: reserved,
+    }
+}
+
+#[test]
+fn the_rust_table_equals_the_tla_model() {
+    let spec: BTreeSet<(String, String, String)> =
+        between(SPEC, "\\* BEGIN TRANSITIONS", "\\* END TRANSITIONS")
+            .split("<<")
+            .skip(1)
+            .map(|chunk| {
+                let parts: Vec<String> = chunk
+                    .split(">>")
+                    .next()
+                    .unwrap()
+                    .split(',')
+                    .map(|p| p.trim().trim_matches('"').to_owned())
+                    .collect();
+                (parts[0].clone(), parts[1].clone(), parts[2].clone())
+            })
+            .collect();
+    let code: BTreeSet<(String, String, String)> = TRANSITIONS
+        .iter()
+        .map(|(f, e, t)| (f.as_str().to_owned(), e.as_str().to_owned(), t.as_str().to_owned()))
+        .collect();
+    assert_eq!(code.len(), TRANSITIONS.len(), "the Rust table repeats an entry");
+    assert_eq!(code, spec, "moves.rs and Moves.tla disagree");
+}
+
+#[test]
+fn the_rust_phases_equal_the_tla_model() {
+    let spec: BTreeSet<String> =
+        between(SPEC, "Phases == {", "}").split(',').map(|s| s.trim().trim_matches('"').to_owned()).collect();
+    let code: BTreeSet<String> = MovePhase::ALL.iter().map(|p| p.as_str().to_owned()).collect();
+    assert_eq!(code, spec);
+}
+
+#[test]
+fn every_event_leads_one_way_from_where_it_starts() {
+    for (i, (from, event, _)) in TRANSITIONS.iter().enumerate() {
+        let again = TRANSITIONS.iter().skip(i + 1).any(|(f, e, _)| f == from && e == event);
+        assert!(!again, "{from:?} on {event:?} leads two ways");
+    }
+}
+
+#[test]
+fn a_move_switches_only_once_staged_and_is_cancelled_only_before_the_switch() {
+    assert_eq!(MovePhase::Staged.after(MoveEvent::Switch), Some(MovePhase::Switched));
+    assert_eq!(MovePhase::Booked.after(MoveEvent::Switch), None);
+    assert_eq!(MovePhase::Cancelled.after(MoveEvent::Switch), None);
+    assert_eq!(MovePhase::Booked.after(MoveEvent::Cancel), Some(MovePhase::Cancelled));
+    assert_eq!(MovePhase::Switched.after(MoveEvent::Cancel), None);
+    assert_eq!(MovePhase::Started.after(MoveEvent::Cancel), None);
+}
+
+#[test]
+fn phases_and_causes_read_back_as_written() {
+    for phase in MovePhase::ALL {
+        assert_eq!(MovePhase::parse(phase.as_str()), Some(phase));
+    }
+    for cause in [MoveCause::Drain, MoveCause::Autoscaler] {
+        assert_eq!(MoveCause::parse(cause.as_str()), Some(cause));
+    }
+    assert_eq!(MovePhase::parse("moving"), None);
+}
+
+#[test]
+fn a_booking_holds_room_on_its_target_until_the_switch() {
+    let servers = vec![capacity("srv_1", 512), capacity("srv_2", 0)];
+    for phase in [MovePhase::Booked, MovePhase::Staged] {
+        let held = with_bookings(servers.clone(), &[a_move(phase)]);
+        assert_eq!(held[1].memory_reserved_mb, 512, "{phase:?}");
+        assert_eq!(held[0].memory_reserved_mb, 512, "{phase:?}: the app is still placed where it was");
+    }
+    for phase in [MovePhase::Switched, MovePhase::Started, MovePhase::Done, MovePhase::Cancelled] {
+        let held = with_bookings(servers.clone(), &[a_move(phase)]);
+        assert_eq!(held[1].memory_reserved_mb, 0, "{phase:?}: the placement holds it now, or nothing does");
+    }
+}
+
+#[test]
+fn a_server_takes_one_move_at_a_time_either_way() {
+    let moving = [a_move(MovePhase::Switched)];
+    assert!(busy(&server("srv_1"), &moving));
+    assert!(busy(&server("srv_2"), &moving));
+    assert!(!busy(&server("srv_3"), &moving));
+    assert!(!busy(&server("srv_1"), &[a_move(MovePhase::Done)]));
+    assert!(!busy(&server("srv_2"), &[a_move(MovePhase::Cancelled)]));
+}
+
+#[test]
+fn the_window_runs_from_when_the_names_point_at_the_target() {
+    let mut started = a_move(MovePhase::Started);
+    assert!(!started.window_over(Timestamp::from_millis(3_600_000)), "the names never moved");
+    started.names_at = Some(Timestamp::from_millis(60_000));
+    assert!(!started.window_over(Timestamp::from_millis(60_000 + 599_999)));
+    assert!(started.window_over(Timestamp::from_millis(60_000 + 600_000)));
+    let mut switched = started;
+    switched.phase = MovePhase::Switched;
+    assert!(!switched.window_over(Timestamp::from_millis(3_600_000)), "not running on the target yet");
+}
+
+#[test]
+fn a_move_that_never_switches_is_overdue_after_the_deadline() {
+    let booked = a_move(MovePhase::Booked);
+    assert!(!booked.overdue(Timestamp::from_millis(45 * 60_000 - 1)));
+    assert!(booked.overdue(Timestamp::from_millis(45 * 60_000)));
+    assert!(
+        !a_move(MovePhase::Switched).overdue(Timestamp::from_millis(3_600_000)),
+        "past the switch, it ends"
+    );
+}
