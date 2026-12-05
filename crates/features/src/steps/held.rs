@@ -18,6 +18,8 @@ use crate::world::Weft;
 pub(crate) struct Running {
     stop: Arc<AtomicBool>,
     changes: Changes,
+    /// The loop's thread, which holds the agent: once it ends the agent is dropped, and with it the apps it runs.
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Running {
@@ -30,17 +32,33 @@ impl Running {
 /// Starts the connected server's own loop on a thread of its own, until the scenario ends or the agent stops itself.
 pub(super) fn run(world: &mut Weft) {
     let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
+    world.running = Some(running(world, agent));
+}
+
+/// `agent`'s own loop on a thread of its own, as on a server, until what this returns is dropped.
+pub(super) fn running(world: &Weft, agent: Arc<weft_agent::Agent>) -> Running {
     let stop = Arc::new(AtomicBool::new(false));
     let running = Arc::clone(&stop);
-    std::thread::spawn(move || agent.run_until(&running));
+    let thread = std::thread::spawn(move || agent.run_until(&running));
     let changes = world.control_plane.as_ref().expect("the control plane is not running").changes.clone();
-    world.running = Some(Running { stop, changes });
+    Running { stop, changes, thread: Some(thread) }
 }
 
 impl Drop for Running {
+    /// Stops the loop and waits, a while at most, for its thread to end: the agent it drops stops its apps, which
+    /// would otherwise outlive the run when the last scenario ends with the process. The runtime has other threads
+    /// to answer the claim the loop is in.
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         self.changes.close();
+        let Some(thread) = self.thread.take() else { return };
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !thread.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if thread.is_finished() {
+            let _ = thread.join();
+        }
     }
 }
 

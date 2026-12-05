@@ -109,25 +109,45 @@ fn routed(state: &RouterState, dir: &TempDir) -> Vec<String> {
     load.routed.into_iter().collect()
 }
 
+/// The server an app leaves forwards its requests from the switch, a claim before this server's own table says the
+/// app arrived: a request for an app on its way here is held, as during a wake, never told nothing is here.
 #[tokio::test]
-async fn serves_nothing_of_an_app_on_its_way_here_and_runs_one_that_has_arrived_once_it_is_up() {
+async fn holds_a_request_for_an_app_on_its_way_here_and_serves_it_once_the_app_has_arrived_and_is_up() {
     let upstream = app("srv_2").await;
     let dir = server(&json!({"part": "arriving", "id": "mov_1"}), None, &[]);
     let here = state(&dir, Forwarder::plain(1), Duration::from_secs(10));
-    let (status, body) = send(&here, visit("/")).await;
-    assert_eq!((status, body.as_str()), (StatusCode::NOT_FOUND, "No app is deployed at shop.example.com.\n"));
-    assert!(routed(&here, &dir).is_empty(), "nothing goes to it from here");
-    part(&dir, &json!({"part": "arrived", "id": "mov_1"}), &[]);
     let waiting = tokio::spawn({
         let here = Arc::clone(&here);
         async move { send(&here, visit("/cart")).await }
     });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!waiting.is_finished(), "held while the app is on its way here");
+    assert!(routed(&here, &dir).is_empty(), "nothing goes to it from here");
+    part(&dir, &json!({"part": "arrived", "id": "mov_1"}), &[]);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!waiting.is_finished(), "held while the app starts, as during a wake");
     assert_eq!(routed(&here, &dir), ["prj_1/rev_1"], "it may send to it now");
     listens(&dir, &upstream);
     let (status, body) = waiting.await.unwrap();
     assert_eq!((status, body.as_str()), (StatusCode::OK, "srv_2 | /cart | 198.51.100.7 | theme=dark"));
+}
+
+/// One whose move is cancelled while it waits goes nowhere: the app never came here, and runs where it was.
+#[tokio::test]
+async fn tells_a_request_for_an_app_that_never_arrives_to_try_again() {
+    let dir = server(&json!({"part": "arriving", "id": "mov_1"}), None, &[]);
+    let here = state(&dir, Forwarder::plain(1), Duration::from_millis(300));
+    let response = router(Arc::clone(&here)).oneshot(visit("/")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response.headers()["retry-after"], "2");
+    let held = tokio::spawn({
+        let here = Arc::clone(&here);
+        async move { send(&here, visit("/")).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    std::fs::write(dir.path().join("routes.json"), json!({"routes": []}).to_string()).unwrap();
+    let (status, body) = held.await.unwrap();
+    assert_eq!((status, body.as_str()), (StatusCode::NOT_FOUND, "No app is deployed at shop.example.com.\n"));
 }
 
 #[tokio::test]

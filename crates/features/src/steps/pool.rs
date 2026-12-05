@@ -1,0 +1,194 @@
+//! The real servers a scenario runs side by side, for apps moving between them (decision 0071): each the real agent
+//! on its own loop, with the real router beside it at an address of its own on the loopback (127.0.0.1, 127.0.0.2,
+//! ...), every router on the same port as on servers, so the one an app leaves forwards to the one it moved to for
+//! real. What each server's agent fetched is written down, and which servers run shop's processes is sampled.
+
+use std::net::{IpAddr, Ipv4Addr};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use weft_domain::{RepoRef, RepoToken, TeamId};
+use weft_ports::{Clock, ServerStore, Source, SourceError};
+
+use super::builds::{Kit, repository, start};
+use super::held::{Running, running};
+use crate::world::Weft;
+
+/// How long a scenario waits for servers to do their part, as they take turns on their own.
+pub(super) const WITHIN: Duration = Duration::from_secs(30);
+
+/// The real servers of a scenario, and the servers shop's processes were seen on, sampled until it ends.
+#[derive(Debug, Default)]
+pub(crate) struct Pool {
+    /// The port every router listens on, each at its own server's address.
+    port: Option<u16>,
+    pub(super) servers: Vec<Server>,
+    /// Where each server keeps its processes' records, by id, for the sampling.
+    runs: Arc<Mutex<Vec<(String, PathBuf)>>>,
+    /// The servers shop ran on, each time that changed.
+    pub(super) seen: Arc<Mutex<Vec<Vec<String>>>>,
+    /// Stops the sampling as the scenario ends.
+    done: Arc<AtomicBool>,
+    /// Requests arriving at a server until a step stops them, and what each was answered.
+    pub(super) traffic: Option<(Arc<AtomicBool>, tokio::task::JoinHandle<()>)>,
+    pub(super) answered: Arc<Mutex<Vec<(u16, String)>>>,
+}
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        self.done.store(true, Ordering::SeqCst);
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Server {
+    pub(super) id: String,
+    /// Its agent's own loop, stopped as the scenario ends.
+    _running: Running,
+    pub(super) router: Arc<weft_router::RouterState>,
+    pub(super) fetched: Fetches,
+    _data: weft_testkit::TempDir,
+}
+
+/// One fetch: the commit it asked for (none for its branch's newest) and the one it got.
+pub(super) type Fetch = (Option<String>, String);
+
+/// Every fetch a server's agent made.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Fetches(Arc<Mutex<Vec<Fetch>>>);
+
+impl Fetches {
+    pub(super) fn all(&self) -> Vec<Fetch> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+/// The scenario's repository as one server reads it, each fetch written down.
+#[derive(Debug)]
+struct Recorded {
+    source: weft_adapter_fakes::FixtureSource,
+    fetched: Fetches,
+}
+
+impl Source for Recorded {
+    fn fetch(
+        &self,
+        repo: &RepoRef,
+        branch: &str,
+        commit: Option<&str>,
+        token: Option<&RepoToken>,
+        into: &Path,
+    ) -> Result<String, SourceError> {
+        let got = self.source.fetch(repo, branch, commit, token, into)?;
+        self.fetched.0.lock().unwrap().push((commit.map(str::to_owned), got.clone()));
+        Ok(got)
+    }
+}
+
+pub(super) fn pool(world: &Weft) -> &Pool {
+    world.pool.as_ref().expect("no servers of this scenario's are running")
+}
+
+pub(super) fn server<'a>(world: &'a Weft, id: &str) -> &'a Server {
+    pool(world).servers.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("{id} is not running"))
+}
+
+/// A server of `memory_mb` joins the pool, at the next address on the loopback, and has called in once it returns.
+pub(super) async fn join(world: &mut Weft, id: &str, memory_mb: u64) {
+    let (count, port) = world.pool.as_ref().map_or((0, None), |p| (p.servers.len(), p.port));
+    let address = IpAddr::V4(Ipv4Addr::new(127, 0, 0, u8::try_from(count + 1).unwrap()));
+    let listener = tokio::net::TcpListener::bind((address, port.unwrap_or(0)))
+        .await
+        .unwrap_or_else(|e| panic!("{id}'s router cannot listen at {address}: {e}"));
+    let port = listener.local_addr().unwrap().port();
+    let fetched = Fetches::default();
+    let source = Recorded { source: repository(world), fetched: fetched.clone() };
+    let kit = Kit {
+        id: id.to_owned(),
+        memory_mb: Some(memory_mb),
+        address: Some(address),
+        listener: Some(listener),
+        forwarder: Some(weft_router::Forwarder::plain(port)),
+        authority: None,
+        source: Box::new(source),
+    };
+    let started = start(world, kit).await;
+    let loop_ = running(world, Arc::new(started.agent));
+    let run = started.data.path().join("run");
+    let pool = world.pool.get_or_insert_with(Pool::default);
+    pool.port = Some(port);
+    pool.runs.lock().unwrap().push((id.to_owned(), run));
+    pool.servers.push(Server {
+        id: id.to_owned(),
+        _running: loop_,
+        router: started.router_state,
+        fetched,
+        _data: started.data,
+    });
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let deadline = Instant::now() + WITHIN;
+    loop {
+        let records = state.servers.list(&TeamId::first()).await.unwrap();
+        if records.iter().any(|r| r.id.as_str() == id && r.memory_mb == Some(memory_mb)) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{id} never called in");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Samples, every few milliseconds until the scenario ends, which servers keep a record of a process of shop's.
+pub(super) async fn watch(world: &mut Weft) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let project = state.projects().get(&TeamId::first(), "shop").await.unwrap();
+    let pool = world.pool.as_mut().expect("no servers of this scenario's are running");
+    let (runs, seen, done) = (Arc::clone(&pool.runs), Arc::clone(&pool.seen), Arc::clone(&pool.done));
+    let prefix = format!("{}.", project.id);
+    // On a thread of its own: reading folders blocks, and the scenario's runtime has servers to run.
+    std::thread::spawn(move || {
+        while !done.load(Ordering::SeqCst) {
+            let runs = runs.lock().unwrap().clone();
+            let on: Vec<String> =
+                runs.into_iter().filter(|(_, run)| runs_one(run, &prefix)).map(|(id, _)| id).collect();
+            let mut seen = seen.lock().unwrap();
+            if seen.last() != Some(&on) {
+                seen.push(on);
+            }
+            drop(seen);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    });
+}
+
+/// Whether the process runtime keeps a record in `run` of a process whose id starts with `prefix`: written as it
+/// starts one, removed once it has stopped.
+fn runs_one(run: &Path, prefix: &str) -> bool {
+    std::fs::read_dir(run).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .any(|name| name.starts_with(prefix) && name.ends_with(".pid"))
+    })
+}
+
+/// Time passed for the pool's servers too: as they would have in that time, each calls in again, its held claim
+/// answered, so the control plane has heard from it since.
+pub(crate) async fn everyone_calls_in(world: &Weft) {
+    let Some(pool) = &world.pool else { return };
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let now = state.clock.now();
+    state.changes.announce(None).await;
+    let deadline = Instant::now() + WITHIN;
+    for server in &pool.servers {
+        loop {
+            let records = state.servers.list(&TeamId::first()).await.unwrap();
+            if records.iter().any(|r| r.id.as_str() == server.id && r.last_seen >= now) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{} did not call in again", server.id);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}

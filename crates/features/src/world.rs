@@ -126,6 +126,8 @@ pub(crate) struct Weft {
     pub(crate) fleet: Option<crate::steps::agent_updates::Fleet>,
     /// Where the scenario's releases are published, once its control plane names one.
     pub(crate) published: Option<crate::steps::taking::Published>,
+    /// Real servers side by side, for apps moving between them.
+    pub(crate) pool: Option<crate::steps::pool::Pool>,
 }
 
 /// Requests that keep arriving: the flag that stops them, and what they were answered.

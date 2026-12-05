@@ -70,9 +70,10 @@ while the app's names still point at the server it is leaving?
   point at the leaving server, it also passes on the HTTP-01 challenges for the app's names that it cannot answer
   itself, so the target gets certificates for them; routers look for hosts lacking one every ten seconds, so that
   takes seconds. Until the target has them, what the leaving router sends on over HTTPS waits, as during a wake, and
-  gets a retryable 503 when the wait runs out. An app arriving is answered nowhere on the target before the switch,
-  and asks for no certificate there: its names point elsewhere, and a refused request would hold up the next for an
-  hour.
+  gets a retryable 503 when the wait runs out. On the target, a request for an app still arriving is held the same
+  way until the app has arrived, then served: the leaving router forwards from the switch, a claim before the
+  target's own table says the app arrived, and a 404 then failed requests in the moves features. An app arriving asks
+  for no certificate there: its names point elsewhere, and a refused request would hold up the next for an hour.
 - **A frozen app moves frozen.** It has no process to stop, so it is handed over at once, and the next request wakes
   it on the target. Its snapshot stays behind and is removed by the leaving agent's reconcile loop.
 - **One move per app, and per server at a time.** A server moves one app off it and takes one app moving onto it at

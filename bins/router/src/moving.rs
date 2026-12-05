@@ -1,7 +1,8 @@
-//! Requests for an app moving between servers (decision 0071), as this server's part in the move says. An app
-//! arriving here is not reached here yet: nothing answers for it. One leaving is held, as during a wake, until it
-//! has moved; then, as for one that has moved, each request is sent on to the router at its new server, which
-//! decides who may open it. What waits past the wait a wake has gets a retryable 503, never nothing.
+//! Requests for an app moving between servers (decision 0071), as this server's part in the move says. One leaving is
+//! held, as during a wake, until it has moved; then, as for one that has moved, each request is sent on to the router
+//! at its new server, which decides who may open it. One arriving is held too: the server it leaves sends its
+//! requests here from the switch, a claim before this server's own table says it arrived. What waits past the wait
+//! a wake has gets a retryable 503, never nothing.
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -62,7 +63,7 @@ pub(crate) async fn answer(
                 }
                 Err(_) => {}
             },
-            Some(RouteMove::Leaving { .. }) => {}
+            Some(RouteMove::Leaving { .. } | RouteMove::Arriving { .. }) => {}
             _ => return (not_here(host), false),
         }
         if tokio::time::Instant::now() >= deadline {

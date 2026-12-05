@@ -146,6 +146,10 @@ down gets paid for again.
   agent's socket listener, a thread that blocks in `accept` for the life of the process, held `Arc<Apps>`, so
   the runtime that stops apps when dropped never was. It holds a `Weak` now. A thread that lives as long as
   the process holds nothing whose `Drop` does work. `pgrep -f server.py` after a run should find nothing.
+- A features run still left one `python3 server.py` behind, from its last scenario: that scenario's agent ran on a
+  thread of its own (`held::running`), which was still dropping the runtime that stops its apps when the process
+  ended. `Running` now waits, 15 s at most, for its thread when it is dropped. And after `N minutes pass`, agents in
+  held claims look N minutes quiet (offline) until they call again: the step has the pool's servers call in.
 - Postgres will not run as root, and the `postgres` user cannot reach the session's scratchpad. The xtask
   launcher runs `initdb` and `pg_ctl` through `runuser -u postgres` when it is root, in a directory under the
   system temp dir that it hands to `postgres`.
