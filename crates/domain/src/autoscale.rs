@@ -87,7 +87,11 @@ pub fn decide(
     last_action: Option<Timestamp>,
     now: Timestamp,
 ) -> Scaling {
-    if let Some(empty) = pool.servers.iter().find(|s| s.state == PoolState::Draining && s.apps == 0) {
+    // Only a server Weft made is its to destroy, or to put back to work: one the team connected and a person
+    // drained stays as they left it.
+    if let Some(empty) =
+        pool.servers.iter().find(|s| s.state == PoolState::Draining && s.apps == 0 && s.removable)
+    {
         return Scaling::Destroy(empty.id.clone());
     }
     if pool.servers.iter().any(|s| s.state == PoolState::Provisioning) {
@@ -96,7 +100,7 @@ pub fn decide(
     let cooling = last_action.is_some_and(|at| now.since(at) < policy.cooldown);
     let (reserved, total) = active_memory(pool, None);
     if pool.waiting_mb > 0 || above(reserved, total, policy.high_watermark) {
-        if let Some(draining) = lowest_id(pool, PoolState::Draining) {
+        if let Some(draining) = lowest_draining(pool) {
             return Scaling::Undrain(draining.id.clone());
         }
         return if pool_size(pool) >= pool.max_servers {
@@ -130,8 +134,10 @@ pub fn still_valid(decision: &Scaling, pool: &Pool) -> bool {
         Scaling::Drain(id) => {
             state_of(id).is_some_and(|s| s.state == PoolState::Active && s.movable) && active_count(pool) > 1
         }
-        Scaling::Undrain(id) => state_of(id).is_some_and(|s| s.state == PoolState::Draining),
-        Scaling::Destroy(id) => state_of(id).is_some_and(|s| s.state == PoolState::Draining && s.apps == 0),
+        Scaling::Undrain(id) => state_of(id).is_some_and(|s| s.state == PoolState::Draining && s.removable),
+        Scaling::Destroy(id) => {
+            state_of(id).is_some_and(|s| s.state == PoolState::Draining && s.apps == 0 && s.removable)
+        }
     }
 }
 
@@ -187,8 +193,12 @@ fn above(part: u64, whole: u64, percent: u8) -> bool {
     u128::from(part) * 100 > u128::from(whole) * u128::from(percent)
 }
 
-fn lowest_id(pool: &Pool, state: PoolState) -> Option<&PoolServer> {
-    pool.servers.iter().filter(|s| s.state == state).min_by(|a, b| a.id.cmp(&b.id))
+/// The draining server Weft made with the lowest id.
+fn lowest_draining(pool: &Pool) -> Option<&PoolServer> {
+    pool.servers
+        .iter()
+        .filter(|s| s.state == PoolState::Draining && s.removable)
+        .min_by(|a, b| a.id.cmp(&b.id))
 }
 
 /// The active server Weft may remove, and whose apps may move, that has the least set aside on it.

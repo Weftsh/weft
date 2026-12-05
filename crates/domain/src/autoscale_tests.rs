@@ -98,6 +98,15 @@ fn destroys_a_draining_server_once_it_is_empty() {
 }
 
 #[test]
+fn destroys_no_drained_server_the_team_connected_itself_and_carries_on() {
+    let mut theirs = server("s2", Draining, 4000, 0, 0);
+    theirs.removable = false;
+    let busy = pool(vec![server("s1", Active, 1000, 900, 3), theirs.clone()], 0, 5);
+    assert_eq!(decide_now(&busy), Scaling::ScaleOut, "a person drained it: only they remove it");
+    assert!(!still_valid(&Scaling::Destroy(id("s2")), &pool(vec![theirs], 0, 5)));
+}
+
+#[test]
 fn rejects_a_stale_destroy_once_the_server_has_an_app_again() {
     let decided = Scaling::Destroy(id("s2"));
     let now = pool(vec![server("s1", Active, 4000, 100, 1), server("s2", Active, 4000, 200, 1)], 0, 5);
