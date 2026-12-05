@@ -64,7 +64,7 @@ run, on a server Weft does not own?
   between servers (decision 0071) and its build kept in the team's bucket (decision 0046), where the revision's
   image is kept with its build. A frozen image app is stopped and started again from its filesystem when woken:
   CRIU would have to save pasta's side of its network, so it is not snapshotted.
-- **A server needs** buildah and passt (the install puts both in), util-linux's `setpriv` where the agent is root
+- **A server needs** buildah, passt and uidmap (the install puts them in), util-linux's `setpriv` where the agent is root
   (every Ubuntu and Debian has it), subordinate ids for the `weft` user (the install
   adds them, so a `RUN chown` in a Dockerfile works), and `/dev/net/tun` open to that user, as Ubuntu's and Debian's
   own rules leave it. Under `WEFT_RUNTIME=processes` (a laptop, the scenarios) the image's command runs as a plain

@@ -1,9 +1,9 @@
 #!/bin/bash
 # A stand-in for systemctl, for the cloud sandbox, which has no systemd (docs/e2e.md, flows 41 and 47): put its folder
 # first on the PATH of an install script and it starts each unit in /etc/systemd/system as systemd would, closely
-# enough for Weft's own units: as the unit's User, with its EnvironmentFile and Environment, its AmbientCapabilities
-# given through setpriv, its ExecStartPre before each start, its output in /var/log/<unit>.log, started again
-# RestartSec after it ends when Restart=always, and on stop or restart its main process alone signalled when
+# enough for Weft's own units: as the unit's User (with its HOME, USER and LOGNAME), with its EnvironmentFile and
+# Environment, its AmbientCapabilities given through setpriv, its ExecStartPre before each start, its output in
+# /var/log/<unit>.log, started again RestartSec after it ends when Restart=always, and on stop or restart its main process alone signalled when
 # KillMode=process (as the agent's is), else its whole process group. A Type=oneshot unit (the firewall's) runs to
 # its end before start returns, and stays active once it succeeded with RemainAfterExit=yes; a unit's Requires are
 # started first, and it does not start when one fails. daemon-reload does nothing; enable records nothing;
@@ -39,6 +39,8 @@ supervise() {
   for line in $(field "$unit" Environment); do vars+=("$line"); done
   local as=()
   if [ -n "$user" ]; then
+    # As systemd does for a unit's User: its home, name and login name.
+    vars+=("HOME=$(getent passwd "$user" | cut -d: -f6)" "USER=$user" "LOGNAME=$user")
     as=(setpriv --reuid "$user" --regid "$user" --init-groups)
     [ -z "$caps" ] || as+=(--inh-caps "$caps" --ambient-caps "$caps")
   fi

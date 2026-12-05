@@ -37,8 +37,13 @@ fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
     assert!(script.contains("WEFT_SERVER_ID=srv_abc\n"));
     assert!(script.contains("chmod 0640 /etc/weft/agent.env"));
     assert!(
-        script.contains("apt-get install -y -qq ca-certificates curl git iproute2 nftables runc"),
-        "apps run in containers, their ports closed to the outside"
+        script.contains(
+            "apt-get install -y -qq ca-certificates curl git iproute2 nftables runc buildah passt uidmap"
+        ),
+        "apps run in containers, their ports closed to the outside, and Dockerfiles are built and run"
+    );
+    assert!(
+        at(&script, "useradd") < at(&script, "subordinate_ids /etc/subuid\nsubordinate_ids /etc/subgid\n")
     );
     let router_unit = script.split("weft-router.service").nth(1).unwrap_or_default();
     assert!(router_unit.contains("AmbientCapabilities=CAP_NET_BIND_SERVICE"), "{router_unit}");
@@ -109,6 +114,33 @@ fn choose_port(held: &str) -> (String, String) {
         .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     (String::from_utf8(out.stdout).unwrap().trim().to_owned(), String::from_utf8(out.stderr).unwrap())
+}
+
+/// The weft user's subordinate ids, as the script gives them in a file holding `before`: what the file then holds.
+fn subordinate_ids(before: Option<&str>) -> String {
+    let script = script();
+    let function = &script[at(&script, "# subids: begin")..at(&script, "# subids: end")];
+    let dir = TempDir::new("install-subids");
+    let file = dir.path().join("subuid");
+    if let Some(text) = before {
+        std::fs::write(&file, text).unwrap();
+    }
+    let run = format!("set -euo pipefail\n{function}\nsubordinate_ids \"$1\"\nsubordinate_ids \"$1\"");
+    let out = Command::new("bash").args(["-c", &run, "subids"]).arg(&file).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::read_to_string(&file).unwrap()
+}
+
+#[test]
+fn gives_the_weft_user_subordinate_ids_after_every_range_given_before_once() {
+    let others = "ubuntu:100000:65536\nlxd:1000000:1000000000\n";
+    assert_eq!(subordinate_ids(Some(others)), format!("{others}weft:1001000000:65536\n"));
+    assert_eq!(subordinate_ids(None), "weft:100000:65536\n", "the first range, where there were none");
+    assert_eq!(
+        subordinate_ids(Some("weft:300000:65536\n")),
+        "weft:300000:65536\n",
+        "kept from an earlier install"
+    );
 }
 
 #[test]

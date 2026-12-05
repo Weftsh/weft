@@ -372,6 +372,17 @@ processes of the agent's user instead, as an agent with no runc does, and says s
 in 20000-29999, which the install closes to everyone but the server itself (nftables, decision 0076): an app that
 listens on every address is still reached only through the router, with its sign-in, firewall and rate limits.
 
+A repository with a Dockerfile, and no `platform.json`, `vercel.json` or Procfile, is built into an image on its
+server and runs as that image says (decision 0077). The agent builds it with buildah, as the `weft` user with no
+daemon, with the project's build variables as build arguments (only the `ARG`s it declares see them), keeping the
+layers for the next build; the build log shows each step. The image runs in runc on its own filesystem, with its own
+entrypoint, command, variables and working directory, in a network of its own that pasta joins to the server's: the
+router reaches it on its Weft port, forwarded to the lowest port the image exposes (else 8080), which `PORT` says
+too, so an app that listens on a port of its own works. It sees none of the server's folders and none of the agent's
+settings, cannot reach the server's own loopback, and runs as the container's root, which is `weft`, or `nobody`
+where the agent is root, never root on the server. The install puts in buildah, passt and uidmap, and gives `weft`
+subordinate ids so a Dockerfile's `RUN chown` works.
+
 A preview nobody has opened for 15 minutes is frozen, so one small server holds many; production stays on
 (decision 0017). The next request for it, once its sign-in or bypass check has passed, is held while the agent
 starts it again, and then answered; a browser waiting more than 2 s is shown a page saying it is waking, which

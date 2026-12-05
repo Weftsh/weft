@@ -69,8 +69,9 @@ command -v systemctl >/dev/null || { echo "Weft runs as systemd services, and sy
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 # runc: each app, and each build command, runs in a container of its own (decisions 0047 and 0062). nftables: the
-# apps' ports are closed to everything but this server (decision 0076).
-apt-get install -y -qq ca-certificates curl git iproute2 nftables runc >/dev/null
+# apps' ports are closed to everything but this server (decision 0076). buildah, passt and uidmap: an app with a
+# Dockerfile is built into an image here, and runs in a network of its own (decision 0077).
+apt-get install -y -qq ca-certificates curl git iproute2 nftables runc buildah passt uidmap >/dev/null
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 release="{releases}/v{version}"
@@ -86,6 +87,19 @@ fi
 tar -xzf "$tmp/$archive" -C "$tmp"
 id weft >/dev/null 2>&1 || useradd --system --home-dir /var/lib/weft --shell /usr/sbin/nologin weft
 install -d -o weft -g weft -m 0750 /var/lib/weft
+# subids: begin
+# Subordinate ids for the weft user, who builds images without root (decision 0077), so a Dockerfile's `RUN chown`
+# works: 65536 of them in $1 (/etc/subuid or /etc/subgid), after every range given before, once. userdel takes them.
+subordinate_ids() {
+  local start=""
+  grep -q '^weft:' "$1" 2>/dev/null && return 0
+  [ -f "$1" ] && start="$(awk -F: 'NF == 3 && $2 + $3 > end { end = $2 + $3 } END { printf "%.0f\n", end }' "$1")"
+  [ "${start:-0}" -ge 100000 ] || start=100000
+  echo "weft:$start:65536" >> "$1"
+}
+# subids: end
+subordinate_ids /etc/subuid
+subordinate_ids /etc/subgid
 releases=/var/lib/weft/releases
 weft_user=weft
 weft_group=weft

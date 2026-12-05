@@ -98,6 +98,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 61 | An offline server is told once: two control planes on one Postgres (migration 44), srv_p's agent stopped with SIGSTOP; the team told once in the activity log that it went offline, its app still served through the router, a deploy waiting, the Servers page saying what offline means at desktop and phone widths; the agent resumed, the team told once it is back, the waiting deploy built | 2026-12-05 | Pass (decision 0074) |
 | 62 | A Next.js app: the real Next.js 15.5 with no deploy config, built in a container and served through the router: a page, a route handler, an ISR page rendered again in its container, `/_next/image` answering WebP from its cache, then frozen after a minute idle and woken by the next request | 2026-12-05 | Pass (decision 0075) |
 | 63 | An app's port closed to all but its server: this tree's agent and router as release 0.3.0 installed by the real install script under the systemd stand-in, `weft-firewall` loaded before the agent; a Node app listening on every address answered on the server's own address only while the rules were off, the router and `127.0.0.1` always; a reinstall left one set of rules and the app serving; `weft-uninstall` took the rules off | 2026-12-05 | Pass (decision 0076) |
+| 64 | An app built from its Dockerfile: acme/box (node:22-alpine, an `ARG`, a `RUN chown`, `EXPOSE 3000`) built with buildah and run in runc behind pasta, by an agent run as an ordinary user, then as root, then installed by the real install script as `weft`; the build argument baked in, port 3000 reached through the router, no agent token or server folder inside, the control plane out of reach, redeploys with every request answered, frozen and woken, and `weft-uninstall` taking the user and its subordinate ids | 2026-12-05 | Pass (decision 0077) |
 
 ### 1. A static site
 
@@ -1297,7 +1298,17 @@ root alone (0700), and runc's first process, which runs as the app's user in the
 through it. The buildah adapter now makes those folders as every folder of a build is made, and the runc adapter
 names a folder closed to the app's user. Then it was ready 5 s after the deploy: pasta, the holder and `node` ran as
 `nobody` (namespace `0 65534 1`, no capabilities, no new privileges), held to 512 MB, one CPU and 1024 processes;
-470 requests during a redeploy were all 200. Last run 5 December 2026.
+470 requests during a redeploy were all 200.
+
+Then installed as a customer's server is: a control plane on :4790 handing out release 0.3.1 from a folder
+(`WEFT_RELEASES_URL=file:///srv/releases`), and the script `weft servers install-script` prints piped to `bash`
+through the systemd stand-in (`tools/e2e/systemctl`), done in 11 s. It put in buildah, passt and uidmap with the rest, made the `weft` user
+and gave it subordinate ids after every range already in `/etc/subuid` and `/etc/subgid` (`weft:1000065536:65536`,
+past an LXD range), and the agent, running as `weft`, said "Dockerfiles are built with buildah". The same deploy was
+ready within a minute, through the router on port 80: "built with GREETING=hello from a build variable; uid 0;
+PORT=3000; os Alpine Linux v3.25; agent token not seen", with pasta, the holder and `node` running as `weft`.
+`weft-uninstall` stopped them all and took the user, its subordinate ids, `/var/lib/weft` and its image store with it,
+leaving the control plane's own files in `/etc/weft` as they were. Last run 5 December 2026.
 
 ## Not run here, and why
 
