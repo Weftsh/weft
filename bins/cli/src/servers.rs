@@ -3,7 +3,9 @@
 
 use std::io::BufRead;
 
-use weft_contracts::{ApiError, ConnectServer, InstallServer, KeyRevoked, KeyRotated, LabelServer};
+use weft_contracts::{
+    ApiError, ConnectServer, InstallServer, KeyRevoked, KeyRotated, LabelServer, ServerDrained,
+};
 
 use crate::args::ServersCommand;
 use crate::client::{Client, segment};
@@ -50,10 +52,47 @@ pub(crate) fn execute(
         ServersCommand::Create { provider } => clouds::create(client, &provider),
         ServersCommand::Destroy { id } => clouds::destroy(client, &id),
         ServersCommand::Remove { id } => clouds::remove(client, &id),
+        ServersCommand::Drain { id } => {
+            client.post(&path(&id, "drain"), &serde_json::json!({})).map(Done::ServerDrained)
+        }
         ServersCommand::Label { id, labels } => client
             .put(&path(&id, "labels"), &LabelServer { labels })
             .map(|server| Done::Servers(vec![server], now_millis())),
     }
+}
+
+/// What a drain began, in words: the move, then each custom domain's record to change by hand, last, so each copies
+/// whole.
+pub(crate) fn drained(drained: &ServerDrained) -> String {
+    let id = &drained.id;
+    let mut lines = vec![match (&drained.moving, drained.apps) {
+        (_, 0) => format!("{id} is draining, and runs no apps."),
+        (Some(moving), 1) => format!("Moving {} from {} to {}.", moving.app, moving.from, moving.to),
+        (Some(moving), apps) => format!(
+            "Moving {} from {} to {}: {id} is draining, and its other {} apps move after it, one at a time.",
+            moving.app,
+            moving.from,
+            moving.to,
+            apps - 1
+        ),
+        (None, _) => format!("{id} is draining: its apps move off it one at a time, and one is moving now."),
+    }];
+    let to = drained.moving.as_ref().map_or("the new server", |moving| moving.to.as_str());
+    for domain in &drained.repoint {
+        match domain.records.as_slice() {
+            [] => lines.push(format!(
+                "point {}'s A record at {to}'s address, which its agent has not said yet",
+                domain.domain
+            )),
+            records => lines.extend(records.iter().map(|record| {
+                format!(
+                    "point {}'s {} record at {to}'s address, {}",
+                    domain.domain, record.kind, record.value
+                )
+            })),
+        }
+    }
+    lines.join("\n")
 }
 
 /// What a rotation or revocation did, in words.

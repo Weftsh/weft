@@ -11,7 +11,7 @@ use super::Team;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
 
-fn view((domain, records): (CustomDomain, Vec<DnsRecord>)) -> DomainView {
+pub(super) fn view((domain, records): (CustomDomain, Vec<DnsRecord>)) -> DomainView {
     let records = records
         .into_iter()
         .map(|r| DomainRecord {

@@ -254,3 +254,45 @@ fn writes_a_dotenv_file_quoting_only_what_needs_it() {
          TRICKY=\"say \\\"hi\\\"\\nthen \\$HOME\\\\\""
     );
 }
+
+#[test]
+fn says_what_a_drain_began_and_each_record_to_change_by_hand_last() {
+    use weft_contracts::{DomainRecord, DomainView, MoveView, ServerDrained};
+    let moving = MoveView {
+        id: "mov_1".to_owned(),
+        app: "shop".to_owned(),
+        from: "srv_1".to_owned(),
+        to: "srv_2".to_owned(),
+        phase: "booked".to_owned(),
+    };
+    let record = DomainRecord {
+        kind: "A".to_owned(),
+        name: "@".to_owned(),
+        zone: "example.com".to_owned(),
+        value: "203.0.113.2".to_owned(),
+    };
+    let domain = |records| DomainView {
+        domain: "example.com".to_owned(),
+        url: "https://example.com".to_owned(),
+        records,
+    };
+    let drained = ServerDrained {
+        id: "srv_1".to_owned(),
+        apps: 1,
+        moving: Some(moving),
+        repoint: vec![domain(vec![record])],
+    };
+    assert_eq!(
+        text(&Done::ServerDrained(drained.clone())),
+        "Moving shop from srv_1 to srv_2.\npoint example.com's A record at srv_2's address, 203.0.113.2"
+    );
+    let no_address = ServerDrained { repoint: vec![domain(Vec::new())], ..drained.clone() };
+    assert!(text(&Done::ServerDrained(no_address)).ends_with("which its agent has not said yet"));
+    let more = ServerDrained { apps: 3, repoint: Vec::new(), ..drained.clone() };
+    assert_eq!(
+        text(&Done::ServerDrained(more)),
+        "Moving shop from srv_1 to srv_2: srv_1 is draining, and its other 2 apps move after it, one at a time."
+    );
+    let empty = ServerDrained { apps: 0, moving: None, repoint: Vec::new(), ..drained };
+    assert_eq!(text(&Done::ServerDrained(empty)), "srv_1 is draining, and runs no apps.");
+}

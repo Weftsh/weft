@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 use core::net::IpAddr;
 
 use weft_domain::{
-    CustomDomain, DnsRecord, EnvTarget, Production, Project, Timestamp, production_host, records_for,
+    CustomDomain, DnsRecord, EnvTarget, Production, Project, Timestamp, points_by_address, production_host,
+    records_for,
 };
 use weft_ports::{DeploymentStore, ServerStore};
 
@@ -42,6 +43,28 @@ impl<D: DeploymentStore, S: ServerStore> DomainRecords<'_, D, S> {
                 (domain, records)
             })
             .collect())
+    }
+
+    /// Those of `domains` that reach `project`'s production by a server's address, each with the records it needs
+    /// once production runs at `to`: what a person changes by hand at the domain's DNS provider as production moves
+    /// there (decision 0071). Each has none while `to` has no address.
+    pub fn to_repoint(
+        &self,
+        project: &Project,
+        domains: Vec<CustomDomain>,
+        to: Option<IpAddr>,
+    ) -> Vec<(CustomDomain, Vec<DnsRecord>)> {
+        let host = production_host(&project.name, self.platform_domain);
+        let reached: BTreeSet<IpAddr> = to.into_iter().collect();
+        let production = Production { host: &host, published: self.published, addresses: &reached };
+        domains
+            .into_iter()
+            .filter(|domain| points_by_address(domain, self.published))
+            .map(|domain| {
+                let records = records_for(&domain, production);
+                (domain, records)
+            })
+            .collect()
     }
 
     /// The addresses production is reached at: its server's, once it is placed on one; live and placed nowhere,

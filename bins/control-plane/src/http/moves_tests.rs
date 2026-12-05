@@ -189,3 +189,46 @@ async fn the_loop_cancels_a_move_that_never_switched_and_then_has_nothing_to_tur
     assert_eq!(cancelled.why.as_deref(), Some("it did not switch within 45 minutes of its booking"));
     assert_eq!(crate::moving::step_every_team(&plane.state).await, Vec::new(), "no move, no server draining");
 }
+
+#[tokio::test]
+async fn a_drain_says_the_move_it_began_and_each_record_to_change_by_hand() {
+    let plane = plane().await;
+    let (status, drained) = authed(&plane.app, Method::POST, "/v1/servers/srv_1/drain", None).await;
+    assert_eq!(status, StatusCode::OK, "{drained}");
+    let id = drained["moving"]["id"].clone();
+    let moving = json!({"id": id, "app": "shop", "from": "srv_1", "to": "srv_2", "phase": "booked"});
+    assert_eq!(drained["moving"], moving);
+    assert_eq!(drained["apps"], 1);
+    // This control plane publishes no names, so the custom domain reaches production by its server's address.
+    let record = json!({"type": "A", "name": "shop", "zone": "example.com", "value": "203.0.113.2"});
+    assert_eq!(drained["repoint"][0]["domain"], "shop.example.com");
+    assert_eq!(drained["repoint"][0]["records"], json!([record]));
+
+    let (_, servers) = authed(&plane.app, Method::GET, "/v1/servers", None).await;
+    let srv_1 = servers.as_array().unwrap().iter().find(|s| s["id"] == "srv_1").cloned().unwrap();
+    assert_eq!(srv_1["status"], "draining");
+    let (_, again) = authed(&plane.app, Method::POST, "/v1/servers/srv_1/drain", None).await;
+    assert_eq!(again["moving"], Value::Null, "one app moves off it at a time: {again}");
+    assert_eq!(plane.state.servers.moving().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn refuses_a_drain_whose_app_fits_on_no_other_server_and_leaves_the_server_taking_apps() {
+    let plane = plane().await;
+    let (status, _) = authed(&plane.app, Method::POST, "/v1/servers/srv_2/drain", None).await;
+    assert_eq!(status, StatusCode::OK, "srv_2 runs nothing, and takes no new apps now");
+    let (status, refused) = authed(&plane.app, Method::POST, "/v1/servers/srv_1/drain", None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(refused["code"], "conflict");
+    let said = refused["message"].as_str().unwrap();
+    assert!(
+        said.starts_with(
+            "shop's production fits on no other server (every server labelled `prod` is offline or draining)"
+        ),
+        "{said}"
+    );
+    let (_, servers) = authed(&plane.app, Method::GET, "/v1/servers", None).await;
+    let srv_1 = servers.as_array().unwrap().iter().find(|s| s["id"] == "srv_1").cloned().unwrap();
+    assert_eq!(srv_1["status"], "online");
+    assert!(plane.state.servers.moving().await.unwrap().is_empty());
+}

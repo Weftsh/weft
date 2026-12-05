@@ -153,6 +153,16 @@ fn a_drain_whose_first_app_fits_nowhere_is_refused_and_leaves_the_server_as_it_w
 }
 
 #[test]
+fn a_drain_of_a_server_an_app_is_moving_onto_is_refused_until_it_runs_there() {
+    let world = pool();
+    world.drain("srv_1").unwrap();
+    let refused = world.drain("srv_2").unwrap_err();
+    let arriving = MoveError::Arriving { server: "srv_2".to_owned(), app: "docs's production".to_owned() };
+    assert_eq!(refused, arriving);
+    assert_eq!(world.standing("srv_2"), Standing::Active, "it still takes the app moving onto it");
+}
+
+#[test]
 fn a_drain_of_a_server_that_runs_nothing_only_stops_it_taking_apps() {
     let world = pool();
     let drained = world.drain("srv_3").unwrap();

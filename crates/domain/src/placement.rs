@@ -163,7 +163,7 @@ pub enum NoPlacement {
     NoServers,
     #[error("no server has the label `{0}`: label a server, or connect one")]
     NoServerWithLabel(String),
-    #[error("every server labelled `{0}` is offline")]
+    #[error("every server labelled `{0}` is offline or draining")]
     AllOffline(String),
     #[error("no server labelled `{label}` has {need_mb} MB free (the most free is {most_free_mb} MB)")]
     NotEnoughMemory { label: String, need_mb: u64, most_free_mb: u64 },

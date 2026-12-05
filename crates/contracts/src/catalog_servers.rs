@@ -1,6 +1,6 @@
 //! Servers connected over SSH and the install that makes them Weft servers (decision 0016), the list of servers
-//! whose agents have called in, removing one (decision 0063), and rotating or revoking the SSH key Weft holds for
-//! one (decision 0070), listed in `OPERATIONS`.
+//! whose agents have called in, removing one (decision 0063), draining one (decision 0071), and rotating or
+//! revoking the SSH key Weft holds for one (decision 0070), listed in `OPERATIONS`.
 
 use crate::operations::{Guard, Input, Method, Operation};
 
@@ -85,6 +85,23 @@ pub(crate) const REMOVE: Operation = Operation {
     mcp_tool: "remove_server",
     summary: "Remove a server Weft did not make: refused while apps run on it; Weft takes itself off it over SSH, \
               forgets its key and answers its agent no more",
+    inputs: &[Input {
+        name: "id",
+        summary: "The server's id, from `weft servers list`",
+        required: true,
+        flag: false,
+    }],
+};
+
+pub(crate) const DRAIN: Operation = Operation {
+    id: "servers.drain",
+    guard: Guard::Team,
+    method: Method::Post,
+    path: "/v1/servers/{id}/drain",
+    cli: &["servers", "drain"],
+    mcp_tool: "drain_server",
+    summary: "Drain a server: it takes no new apps, and its apps move to the team's other servers one at a time, \
+              with no request failing; refused when its next app fits on no other server, or one is moving onto it",
     inputs: &[Input {
         name: "id",
         summary: "The server's id, from `weft servers list`",

@@ -38,6 +38,7 @@ pub mod jobs;
 pub mod logs;
 pub mod members;
 pub mod metrics;
+pub mod moves;
 pub mod operations;
 pub mod preview;
 pub mod projects;
@@ -86,6 +87,7 @@ pub use jobs::{EnqueueJob, JobList, JobView, LastDeliveryView};
 pub use logs::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, LogBatch, LogLineView, LogView};
 pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
 pub use metrics::{AgentMinute, MetricBatch, MetricsView, MinuteView, RouterMinute};
+pub use moves::{MoveView, ServerDrained};
 pub use operations::{Guard, Input, Method, Operation, operation_at};
 pub use preview::{
     PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,

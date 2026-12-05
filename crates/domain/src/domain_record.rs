@@ -54,15 +54,26 @@ pub struct Production<'a> {
 /// there is nothing to point it at.
 pub fn records_for(domain: &CustomDomain, production: Production<'_>) -> Vec<DnsRecord> {
     let zone = domain.zone();
-    let name = domain.as_str().strip_suffix(zone).and_then(|rest| rest.strip_suffix('.')).unwrap_or("@");
+    let name = name_in_zone(domain);
     let record =
         |kind, value: String| DnsRecord { kind, name: name.to_owned(), zone: zone.to_owned(), value };
-    // DNS allows no CNAME at a zone's apex, beside the zone's own SOA and NS records.
-    if production.published && name != "@" {
+    if !points_by_address(domain, production.published) {
         return vec![record(RecordType::Cname, production.host.to_owned())];
     }
     let kind = |address: &IpAddr| if address.is_ipv4() { RecordType::A } else { RecordType::Aaaa };
     production.addresses.iter().map(|address| record(kind(address), address.to_string())).collect()
+}
+
+/// Whether `domain` reaches production by its servers' addresses, so its record has to be changed by hand at its own
+/// DNS provider whenever production moves to another server: always, unless Weft publishes production's name and
+/// the domain may be a CNAME to it, which DNS allows anywhere but at a zone's apex, beside the zone's own SOA and NS
+/// records.
+pub fn points_by_address(domain: &CustomDomain, published: bool) -> bool {
+    !published || name_in_zone(domain) == "@"
+}
+
+fn name_in_zone(domain: &CustomDomain) -> &str {
+    domain.as_str().strip_suffix(domain.zone()).and_then(|rest| rest.strip_suffix('.')).unwrap_or("@")
 }
 
 #[cfg(test)]
@@ -123,6 +134,13 @@ mod tests {
             shown(&records_for(&domain("www.shop.example"), production)),
             ["A www 10.0.0.5 in shop.example"]
         );
+    }
+
+    #[test]
+    fn says_which_domains_follow_production_on_their_own_and_which_by_hand() {
+        assert!(!points_by_address(&domain("www.shop.example"), true));
+        assert!(points_by_address(&domain("shop.example"), true));
+        assert!(points_by_address(&domain("www.shop.example"), false));
     }
 
     #[test]

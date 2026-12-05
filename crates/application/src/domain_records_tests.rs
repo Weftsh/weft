@@ -131,3 +131,30 @@ fn nothing_is_pointed_at_before_production_is_placed_or_live() {
     assert!(world.records("shop.example", true).is_empty());
     assert!(world.records("www.shop.example", false).is_empty());
 }
+
+#[test]
+fn a_move_names_only_the_domains_reached_by_address_with_the_address_they_move_to() {
+    let world = World::default();
+    let records = DomainRecords {
+        deployments: &world.deployments,
+        servers: &world.servers,
+        platform_domain: "weft.app",
+        published: true,
+    };
+    let domains = ["shop.example", "www.shop.example"].map(|d| CustomDomain::parse(d, &[]).unwrap());
+    let to = Some("95.217.0.2".parse().unwrap());
+    let shown = |found: Vec<(CustomDomain, Vec<DnsRecord>)>| -> Vec<String> {
+        let line =
+            |d: &CustomDomain, r: &DnsRecord| format!("{d}: {} {} {}", r.kind.as_str(), r.name, r.value);
+        found.iter().flat_map(|(d, records)| records.iter().map(move |r| line(d, r))).collect()
+    };
+    assert_eq!(shown(records.to_repoint(&shop(), domains.to_vec(), to)), ["shop.example: A @ 95.217.0.2"]);
+    let unpublished = DomainRecords { published: false, ..records };
+    assert_eq!(
+        shown(unpublished.to_repoint(&shop(), domains.to_vec(), to)),
+        ["shop.example: A @ 95.217.0.2", "www.shop.example: A www 95.217.0.2"]
+    );
+    let nowhere = unpublished.to_repoint(&shop(), domains.to_vec(), None);
+    assert_eq!(nowhere.len(), 2, "both still named, with nothing to point at yet");
+    assert!(nowhere.iter().all(|(_, records)| records.is_empty()));
+}

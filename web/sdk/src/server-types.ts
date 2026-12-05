@@ -1,0 +1,103 @@
+// The team's servers and the cloud accounts Weft makes them in, on the wire: each server as `weft servers list` shows
+// it, its SSH key, connecting and installing it, draining it (decision 0071), and cloud accounts (decision 0023).
+// Kept apart from `types.ts` so each file holds one part of the API.
+
+import type { Domain } from "./types.ts";
+
+/** `ServerView`: `status` is `online`, `offline`, `not installed`, `provisioning`, `draining` or `removed`. */
+export interface Server {
+  readonly id: string;
+  /** `-` until its agent has called. */
+  readonly agent_version: string;
+  readonly status: string;
+  readonly host?: string;
+  readonly first_seen: number;
+  readonly last_seen: number;
+  readonly memory_mb?: number;
+  /** Its public address, as its agent last said: where DNS points the names of its apps. */
+  readonly address?: string;
+  readonly reserved_mb: number;
+  /** Left out when there are none, as `labels` is. */
+  readonly apps?: readonly string[];
+  /** `prod`, `preview`, `build`; left out until its agent has called. */
+  readonly labels?: readonly string[];
+  /** For a server connected over SSH and not installed yet: the command that adds Weft's key to it. */
+  readonly add_key?: string;
+  /** For a server connected over SSH: whether Weft holds a key for it (decision 0070). Absent for one made in a cloud. */
+  readonly ssh_key?: "held" | "revoked";
+}
+
+/** `MoveView`: one app's move between two of the team's servers (decision 0071). */
+export interface Move {
+  readonly id: string;
+  /** `shop`, or `shop previews`. */
+  readonly app: string;
+  readonly from: string;
+  readonly to: string;
+  readonly phase: "booked" | "staged" | "switched" | "started" | "done" | "cancelled";
+}
+
+/** `ServerDrained`: the server takes no new apps, and its apps move off it one at a time. */
+export interface ServerDrained {
+  readonly id: string;
+  readonly apps: number;
+  /** The move the drain began; none when it runs no apps, or one is moving already. */
+  readonly moving?: Move;
+  /** The moving production's custom domains reached by address, each with the record to change by hand. */
+  readonly repoint?: readonly Domain[];
+}
+
+/** `KeyRotated`: Weft holds a new key, and the server lets it in. */
+export interface KeyRotated {
+  readonly id: string;
+  readonly public_key: string;
+  /** When Weft held no key to put the new one on with: the command that adds it, to run by hand. */
+  readonly add_key?: string;
+  /** When the old key could not be taken off: why, then on its own line the key to remove by hand. */
+  readonly left?: string;
+}
+
+/** `KeyRevoked`: Weft holds no key for the server now. */
+export interface KeyRevoked {
+  readonly id: string;
+  readonly taken_off: boolean;
+  /** When the key could not be taken off: why, then on its own line the key to remove by hand. */
+  readonly left?: string;
+}
+
+/** `ServerConnected` */
+export interface ServerConnected {
+  readonly id: string;
+  /** `user@host:port` */
+  readonly ssh: string;
+  readonly public_key: string;
+  readonly add_key: string;
+  readonly install: string;
+}
+
+/** `ServerInstalled` */
+export interface ServerInstalled {
+  readonly id: string;
+  readonly system: string;
+  readonly arch: string;
+  readonly warnings?: readonly string[];
+  readonly log: string;
+}
+
+/** `CloudView`: a connected cloud account, never its token. `scaling` is `on`, `dry-run` or `off`. */
+export interface Cloud {
+  readonly provider: string;
+  readonly region: string;
+  readonly max_servers: number;
+  readonly servers: readonly string[];
+  readonly scaling: string;
+}
+
+/** `CloudServerCreated`: a server made in a connected account; it installs Weft as it first boots. */
+export interface CloudServerMade {
+  readonly id: string;
+  readonly provider: string;
+  readonly region: string;
+  readonly machine: string;
+  readonly ipv4?: string;
+}

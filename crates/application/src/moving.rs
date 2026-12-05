@@ -25,6 +25,8 @@ pub enum MoveError {
     Removed(String),
     #[error("{app} fits on no other server ({why}): {server} keeps it")]
     FitsNowhere { server: String, app: String, why: String },
+    #[error("{app} is moving onto {server}: drain it once {app} runs there")]
+    Arriving { server: String, app: String },
     #[error("where apps run cannot be read right now: {0}")]
     Unavailable(String),
 }
@@ -88,9 +90,16 @@ where
     C: Clock + ?Sized,
 {
     /// A person drains `server`: it takes no new apps, and its apps move to the team's other servers, one at a
-    /// time. Refused when its first app fits nowhere, leaving it as it was. Draining it again carries on.
+    /// time. Refused when its first app fits nowhere, or an app is moving onto it, leaving it as it was. Draining it
+    /// again carries on.
     pub async fn drain(&self, server: &str, by: &str) -> Result<Drained, MoveError> {
         let record = self.record(server).await?;
+        let moving = self.servers.moving().await?;
+        if let Some(arriving) = moving.iter().find(|m| m.to == record.id && m.phase.under_way()) {
+            // Refused rather than moved twice: it would arrive only to move off again, or fit nowhere then.
+            let app = self.app(&arriving.project, arriving.environment).await?;
+            return Err(MoveError::Arriving { server: record.id.to_string(), app });
+        }
         let apps = self.apps_on(&record.id).await?.len();
         if record.standing == Standing::Active && apps > 0 {
             // Refused before it stops taking apps: a drain that could move nothing would only strand it.

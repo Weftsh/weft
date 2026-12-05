@@ -83,6 +83,7 @@ export interface Inputs {
   "servers.install": { id: string; password?: string };
   "servers.list": Record<string, never>;
   "servers.remove": { id: string };
+  "servers.drain": { id: string };
   "servers.rotate_key": { id: string };
   "servers.revoke_key": { id: string };
   "tokens.create": { name: string; project: string; reach?: string; days?: string };
@@ -157,6 +158,7 @@ export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, .
   "servers.install": ["POST", "/v1/servers/{id}/install", "id", "password?"],
   "servers.list": ["GET", "/v1/servers"],
   "servers.remove": ["POST", "/v1/servers/{id}/remove", "id"],
+  "servers.drain": ["POST", "/v1/servers/{id}/drain", "id"],
   "servers.rotate_key": ["POST", "/v1/servers/{id}/rotate-key", "id"],
   "servers.revoke_key": ["POST", "/v1/servers/{id}/revoke-key", "id"],
   "tokens.create": ["POST", "/v1/tokens", "name", "project", "reach?", "days?"],
@@ -228,6 +230,7 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "servers.install": { id: "servers.install", method: "POST", path: "/v1/servers/{id}/install", summary: "Install Weft on a connected server over SSH: check it first, then install the agent and router", inputs: [{ name: "id", summary: "The server's id, from `weft servers connect`", required: true, flag: false }, { name: "password", summary: "A one-time password for the user Weft connects as, to add Weft's key with and never kept: `--password` reads it from WEFT_SSH_PASSWORD or one piped line, never an argument", required: false, flag: false }] },
   "servers.list": { id: "servers.list", method: "GET", path: "/v1/servers", summary: "List the servers whose agents have connected, and whether each is online", inputs: [] },
   "servers.remove": { id: "servers.remove", method: "POST", path: "/v1/servers/{id}/remove", summary: "Remove a server Weft did not make: refused while apps run on it; Weft takes itself off it over SSH, forgets its key and answers its agent no more", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
+  "servers.drain": { id: "servers.drain", method: "POST", path: "/v1/servers/{id}/drain", summary: "Drain a server: it takes no new apps, and its apps move to the team's other servers one at a time, with no request failing; refused when its next app fits on no other server, or one is moving onto it", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
   "servers.rotate_key": { id: "servers.rotate_key", method: "POST", path: "/v1/servers/{id}/rotate-key", summary: "Replace the SSH key Weft holds for a server: the new one goes on and is checked before the old one comes off, so Weft is never locked out; after a revoke, says how to add the new one by hand", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
   "servers.revoke_key": { id: "servers.revoke_key", method: "POST", path: "/v1/servers/{id}/revoke-key", summary: "Forget the SSH key Weft holds for a server and take it off the server; its agent carries on over its own connection, and a server Weft cannot reach has the key forgotten all the same", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
   "tokens.create": { id: "tokens.create", method: "POST", path: "/v1/tokens", summary: "Make a token for an agent that reaches one project's previews, or its production too, for some days; shown once", inputs: [{ name: "name", summary: "What the agent is called, such as claude", required: true, flag: false }, { name: "project", summary: "The one project it reaches", required: true, flag: false }, { name: "reach", summary: "previews (the default) or production", required: false, flag: false }, { name: "days", summary: "How many days it works for (default 30, at most 365)", required: false, flag: false }] },

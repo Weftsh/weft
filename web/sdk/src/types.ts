@@ -5,6 +5,16 @@
 
 import type { Access, BypassMade, BypassToken, Firewall, ShareLinkMade } from "./access-types.ts";
 import type { Job, JobList } from "./job-types.ts";
+import type {
+  Cloud,
+  CloudServerMade,
+  KeyRevoked,
+  KeyRotated,
+  Server,
+  ServerConnected,
+  ServerDrained,
+  ServerInstalled,
+} from "./server-types.ts";
 import type { OperationId } from "./operations.ts";
 
 /** `ProjectView` */
@@ -128,66 +138,6 @@ export interface Activity {
   readonly done: boolean;
 }
 
-/** `ServerView`: `status` is `online`, `offline`, `not installed`, `provisioning`, `draining` or `removed`. */
-export interface Server {
-  readonly id: string;
-  /** `-` until its agent has called. */
-  readonly agent_version: string;
-  readonly status: string;
-  readonly host?: string;
-  readonly first_seen: number;
-  readonly last_seen: number;
-  readonly memory_mb?: number;
-  /** Its public address, as its agent last said: where DNS points the names of its apps. */
-  readonly address?: string;
-  readonly reserved_mb: number;
-  /** Left out when there are none, as `labels` is. */
-  readonly apps?: readonly string[];
-  /** `prod`, `preview`, `build`; left out until its agent has called. */
-  readonly labels?: readonly string[];
-  /** For a server connected over SSH and not installed yet: the command that adds Weft's key to it. */
-  readonly add_key?: string;
-  /** For a server connected over SSH: whether Weft holds a key for it (decision 0070). Absent for one made in a cloud. */
-  readonly ssh_key?: "held" | "revoked";
-}
-
-/** `KeyRotated`: Weft holds a new key, and the server lets it in. */
-export interface KeyRotated {
-  readonly id: string;
-  readonly public_key: string;
-  /** When Weft held no key to put the new one on with: the command that adds it, to run by hand. */
-  readonly add_key?: string;
-  /** When the old key could not be taken off: why, then on its own line the key to remove by hand. */
-  readonly left?: string;
-}
-
-/** `KeyRevoked`: Weft holds no key for the server now. */
-export interface KeyRevoked {
-  readonly id: string;
-  readonly taken_off: boolean;
-  /** When the key could not be taken off: why, then on its own line the key to remove by hand. */
-  readonly left?: string;
-}
-
-/** `ServerConnected` */
-export interface ServerConnected {
-  readonly id: string;
-  /** `user@host:port` */
-  readonly ssh: string;
-  readonly public_key: string;
-  readonly add_key: string;
-  readonly install: string;
-}
-
-/** `ServerInstalled` */
-export interface ServerInstalled {
-  readonly id: string;
-  readonly system: string;
-  readonly arch: string;
-  readonly warnings?: readonly string[];
-  readonly log: string;
-}
-
 /** `TokenView`: whose a token is, what it reaches and when it stops, never the token. An agent's has a `name`, a
  * `project`, a `reach` (`previews` or `production`) and an `expires_at`; a person's own (`weft login`) has none. */
 export interface Token {
@@ -203,24 +153,6 @@ export interface Token {
 /** `TokenCreated`: the token, this once, and what it is. */
 export interface TokenMade extends Token {
   readonly token: string;
-}
-
-/** `CloudView`: a connected cloud account, never its token. `scaling` is `on`, `dry-run` or `off`. */
-export interface Cloud {
-  readonly provider: string;
-  readonly region: string;
-  readonly max_servers: number;
-  readonly servers: readonly string[];
-  readonly scaling: string;
-}
-
-/** `CloudServerCreated`: a server made in a connected account; it installs Weft as it first boots. */
-export interface CloudServerMade {
-  readonly id: string;
-  readonly provider: string;
-  readonly region: string;
-  readonly machine: string;
-  readonly ipv4?: string;
 }
 
 /** `ImportReport`: what an import from Vercel made or added to, and what it left behind with what to do instead. */
@@ -362,6 +294,7 @@ interface Known {
   "servers.create": CloudServerMade;
   "servers.destroy": { readonly id: string; readonly provider: string };
   "servers.remove": { readonly id: string; readonly taken_off: boolean; readonly left?: string };
+  "servers.drain": ServerDrained;
   "servers.rotate_key": KeyRotated;
   "servers.revoke_key": KeyRevoked;
   "activity.list": readonly Activity[];

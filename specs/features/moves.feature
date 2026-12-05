@@ -53,7 +53,7 @@ Feature: Moving apps between servers
     Given srv_1 with 1024 MB runs shop's production
     When I run `weft servers drain srv_1`
     Then the command fails with exit code 6
-    And it says "shop fits on no other server"
+    And it says "shop's production fits on no other server"
     And shop's production is still served by srv_1
 
   @pending
