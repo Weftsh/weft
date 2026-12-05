@@ -43,7 +43,7 @@ export function SshKey({
     <div className="grid gap-2">
       <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
         {held
-          ? "Reached over SSH with a key of Weft's own"
+          ? "Weft holds an SSH key of its own for it"
           : "Weft holds no SSH key for it"}
         <Button
           variant="link"

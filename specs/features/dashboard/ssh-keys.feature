@@ -12,7 +12,7 @@ Feature: The dashboard: the SSH key Weft holds for a server
   Scenario: Rotating the key of a server Weft cannot reach says why, and Weft keeps the key it holds
     Given the team connected the server "127.0.0.1" on port "1", and its agent has called in
     When I open the servers signed in as "octocat"
-    Then that server says "Reached over SSH with a key of Weft's own"
+    Then that server says "Weft holds an SSH key of its own for it"
     When I rotate that server's SSH key
     Then I am told Weft could not reach that server
     And the API says that server's SSH key is "held"
