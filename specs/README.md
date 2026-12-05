@@ -37,6 +37,7 @@ Two kinds of specification live here, and both are executable.
 | `Names.tla` | Weft's names in DNS (decision 0050; `crates/application/src/names.rs`): every control plane reconciling the published zone to the one derived from where apps run, with no lock between them; a pass reading what is published, then where apps run, then writing each name that differs; apps deployed, moved and removed meanwhile; writes that fail, or that succeed with their answer lost; the zone owner's own records beside ours | **Yes**, every CI run that touches a spec: every state of `NamesMC` (42,353 of them: one name of ours and one of the owner's, two places an app can run, two control planes, three changes, two failures), with liveness. Two naive designs must break: a plane that trusts its own record of what it wrote, and a pass that removes every name it does not want |
 | `Uptime.tla` | Uptime checks of one project's production (decision 0055; `crates/domain/src/uptime.rs`, `crates/application/src/uptime.rs`): every control plane running the loop with no lock between them, each claiming the minute's check in the store before making it, results moving the project's standing with a compare-and-set after any delay and in any order, control planes crashing with checks in flight | **Yes**, every CI run that touches a spec: every state of `UptimeMC` (30,876 of them: two control planes, four minutes, down after two failures, one crash), with liveness. Two naive designs must break: checking without claiming the minute (every control plane checks every minute), and applying each result as it arrives (a late success says production is up after newer checks found it down) |
 | `Moves.tla` | Moving an app from one server to another (decision 0071; `crates/domain/src/moves.rs`, `crates/application/src/moving.rs`): the move booked onto the target by compare-and-set, its build staged there, the leaving router holding the app's requests while its agent stops it and reports so, naming the move, the placement switched by compare-and-set, the app started on the target (its router holding requests as during a wake), the names following the placement and resolvers keeping the old answer for their TTL, the leaving router forwarding until they have forgotten it; moves cancelled while booked or staged and booked again, the leaving server running the app again; requests arriving at whichever server a resolver may send them to, another app placed meanwhile, a person stopping the drain at any point (`weft servers undrain`), and the autoscaler destroying the drained server. The phases it moves through equal the domain's table (a conformance test) | **Yes**, every CI run that touches a spec: every state of `MovesMC` (2,556 of them: two requests, two moves, another app being placed, room for one app a server), with liveness. Eight naive versions must break: starting on the target as soon as the build is staged, stopping before the router holds, forgetting the app at the switch, ending forwarding early, destroying the drained server while it forwards, a booking that holds no room, a switch that is not a compare-and-set on the move, and a report that names no move |
+| `EdgeAddress.tla` | A team's edge address (decision 0086): the provider's floating address on two of the team's servers, the holder and the standby; servers failing and recovering (their agent quiet or their router stopped), starting to drain and, once drained, destroyed; two control planes each reading the record and the servers, choosing the holder and the standby, writing the record by compare-and-set and then routing the address to the holder at the provider | **Yes**, every CI run that touches a spec: every state of `EdgeAddressMC` (153,690 of them: three servers, two control planes, two failures, recoveries or drains), with liveness. Three naive versions must break: a write judged against the servers as its plane read them, a provider call and a destroy that each read and then act with anything between, and a pass that keeps the holder it read |
 
 ## What `Idempotency` claims
 
@@ -467,3 +468,21 @@ meanwhile overfills the target. `MovesMC.must-fail-unfenced.cfg` switches on the
 the move: a cancelled move is switched, its target overfilled. `MovesMC.must-fail-anonymous.cfg` takes a report
 that names no move: a report from a cancelled move switches the next one while the leaving server runs the app
 again, and two copies run.
+
+## What `EdgeAddress` claims
+
+- `TwoServers`: the holder and the standby are never the same server.
+- `NamesNoGone`: the record never names a server that has been destroyed.
+- `MovedFirst`: no server is destroyed while the provider routes the address to it: the address moves first.
+- `Converges`: once servers stop failing, recovering and draining, the address ends up routed to a server that is up
+  and active, while there is one.
+
+A pass writes the record by compare-and-set on its revision, judged against the servers as they stand at that moment,
+so a server that started draining after the pass read it is never written in. The provider call (read the holder,
+route the address to it) and the destroy (read where the address is routed, delete the machine when it may go) are
+each taken under the team's edge lock, so neither acts on what it read before the other acted.
+`EdgeAddressMC.must-fail-unchecked.cfg` judges the write against the plane's own read: a server drained and destroyed
+meanwhile is written in. `EdgeAddressMC.must-fail-unlocked.cfg` lets each read and then act: a call on a holder read
+before it drained routes the address to it after its destroy checked, and the address goes with the machine.
+`EdgeAddressMC.must-fail-sticky.cfg` keeps the holder a pass read, whatever became of it: the address stays on a
+server that stopped.

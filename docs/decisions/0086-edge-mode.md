@@ -1,0 +1,79 @@
+# 0086: Edge mode: one stable address on two of a team's cloud servers, which fail over between them
+
+Date: 2026-12-05. Status: accepted.
+
+## Question
+
+The PRD: "Edge mode (one stable IP) puts a floating IP on two existing app servers with headroom and fails over
+between them", and for larger fleets, "two or more servers take an edge role and share a floating IP through the
+provider adapter where the provider offers one, failing over between them." Until now each app's names pointed at the
+server that runs it (decision 0050), so an app that moves (decision 0071) changes address, and a custom domain at its
+apex needs an A record that follows it (decision 0064). How does a team get one address that never changes?
+
+## Decision
+
+- **Per team, in one connected cloud account.** `weft edge enable --cloud hetzner` (`edge.enable`, the MCP tool
+  `enable_edge`, and the dashboard's Servers page) asks that provider for an address it can move between servers (a
+  Hetzner Floating IP, a DigitalOcean Reserved IP, a Vultr Reserved IP) in the account's region, through the provider
+  adapter, and puts it on two of the team's servers in that account: the holder, to which the provider routes it, and
+  the standby. They are chosen as placement chooses (decision 0024): active, labelled `prod`, online, their router up,
+  most free memory first. With fewer than two such servers it is refused, saying how many there are; edge mode never
+  makes a server (`weft servers create` does). A server connected over SSH has no provider behind it, so it cannot
+  hold the address: the PRD's "where the provider offers one". `weft edge` (`edge.get`, `get_edge`) says where it is;
+  `weft edge disable` (`edge.disable`, `disable_edge`) gives it back.
+- **Every name of the team points at it.** While edge mode is on, Weft's DNS (decision 0050) answers each of the
+  team's names, production's and previews', with the edge address alone, and the record a custom domain needs
+  (decision 0064) is an A record to it. No move and no failover changes it.
+- **Both edge servers take every request for the team, and neither ends TLS for an app it does not run.** Each edge
+  server's routing table lists the hosts of the team's apps placed elsewhere, each with the address of the server that
+  runs it. Its router reads a connection's TLS ClientHello without answering it; for a host placed elsewhere, it opens
+  a connection to that server's HTTPS port, sends a PROXY protocol v2 header naming the visitor's address, and passes
+  the bytes both ways. TLS, certificates, sign-in, the firewall and rate limits stay where the app runs, as before. On
+  port 80 it passes the request on over HTTP with `X-Forwarded-For`, so ACME's challenges and the redirect to HTTPS are
+  answered where the app runs. A router believes a PROXY header, or `X-Forwarded-For`, only from the team's own edge
+  servers (its table's `forwarders`, as for moves); a PROXY header from anywhere else closes the connection.
+- **The address is on both servers where the provider needs it.** Hetzner and Vultr route the address to the server
+  and leave it to the server to answer for it; DigitalOcean delivers a Reserved IP to the droplet's own anchor address,
+  so there is nothing to add. The agent is not root: it writes the address to `<data>/edge/addresses`, and a unit the
+  install script makes as root (`weft-edge.path`, which starts `weft-edge.service`, which runs
+  `/usr/local/lib/weft/edge-addresses`) adds each IPv4 address listed there as a /32, labelled as Weft's, on the
+  interface of the default route, and removes each it added that is no longer listed: nothing else. Both edge servers
+  carry it, so a failover changes nothing on either server. An agent says in each call whether its server has that
+  unit; a server installed before it is not chosen for a provider that needs it.
+- **Fails over when the holder goes quiet or its router stops.** Every half minute the control plane looks at each
+  team's edge. The holder has failed when its agent has not called for a minute (offline, decision 0074) or last said
+  its router is down (the router writes `load.json` every second; older than 15 s is down), or when it leaves the pool
+  (below). The standby becomes the holder, and the next eligible server, if there is one, the standby; a standby that
+  fails is replaced the same way. The team's activity log says each change once. The record changes by compare-and-set
+  on its revision, judged against the servers as they stand at that moment, so it never names a server that is not
+  active. The provider is then brought to the record: where the address is routed is read, and moved to the holder
+  when it differs. A provider call that failed, or that crossed another control plane's, is put right on the next pass.
+- **A server leaves the edge before it leaves the pool.** A server that starts draining, is labelled away from
+  `prod`, or is removed is replaced in the edge at the next pass, and a retired server is not destroyed while the edge
+  names it or the provider routes the address to it.
+- **Turning it off** points every name back at its server's own address first, then gives the address back to the
+  provider, and the edge servers stop passing.
+
+`specs/tla/EdgeAddress.tla` models two control planes, the provider and servers that fail, recover, drain and are
+destroyed: the record never names a server that is gone, the address is never routed to a destroyed server while
+an active one is up, and a failed holder is replaced while another server is up.
+
+## Why
+
+The provider moves the address, so a failover is one call to its API, and nothing on either server has to change: the
+address is on both. Passing TLS through rather than ending it at the edge keeps each certificate where its app runs:
+nothing to copy between servers, no ACME challenge to forward, and a new holder needs nothing but its router. PROXY
+protocol v2 is the usual way (HAProxy, nginx, the clouds' own load balancers) to carry a visitor's address through such
+a pass; its header starts with twelve bytes that begin no TLS record, so a router can tell it from a ClientHello at a
+glance. Choosing edge servers as placement does keeps them where there is headroom, as the PRD asks.
+
+## Consequences
+
+- A request for an app that is not on the holder crosses two servers in the same region.
+- An edge server's router carries every request of its team. The PRD's dedicated edge servers come when routing and TLS
+  crowd out apps, at a threshold Phase 3's load tests set; until then edge servers run apps like any other.
+- A failover takes up to a minute and a half for a server that stops (a minute of quiet, then the next pass), and up
+  to fifty seconds for a router that stops while its agent runs.
+- The provider bills the address while edge mode is on.
+- A team whose servers are not in a connected cloud account cannot turn edge mode on: every server stays an entry
+  point, as DNS lists them.
