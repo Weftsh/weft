@@ -1,0 +1,79 @@
+# 0071: Moving apps between servers
+
+Date: 2026-12-05. Status: accepted.
+
+## Question
+
+The PRD: "Level 2, servers. When a server crosses its threshold, the autoscaler adds a server. In v1 whole apps move to
+it"; "Scale in quietly. Sustained low load moves apps off a server (snapshot restore from S3, or rebuild), drains it,
+then destroys it"; and two v1 features: "With S3 connected, an app moves to another server without a rebuild" and
+"When load drops, apps move off and the extra server is destroyed with no failed requests". Its lifecycle model holds
+that "an app is never Running on two servers" and that "a request held during Waking is served or gets a retryable
+error, never dropped".
+
+Until now an app stayed on the server it was first placed on (decision 0024). The autoscaler drained only a server
+that ran nothing (it logged "moving apps between servers is not built yet" for the rest), and removing a server that
+ran apps was refused (decision 0063). How does an app move, without two copies running and without a failed request,
+while the app's names still point at the server it is leaving?
+
+## Decision
+
+- **One app moves at a time, whole**: a project's production, or one branch's preview, with all its processes. It
+  moves to another of the team's servers that takes its kind (its labels) and has room for it, by the placement rules
+  (decision 0024): never to another team's server (decision 0041), never to a draining one.
+- **Who moves apps.** The autoscaler, when it drains a server it made (its existing scale-in decision), and a person,
+  with `weft servers drain <server>` (API `POST /v1/servers/{id}/drain`, MCP `drain_server`, a button on the server's
+  row): the server takes no new apps, and each of its apps moves while the rest of the pool has room. When an app
+  fits nowhere, the drain stops there and says so; the apps already moved stay moved. A drained server is then
+  destroyed by the autoscaler, or removed by a person (decision 0063). Nothing else moves apps; placement itself
+  still never changes a placement (`specs/tla/Placement.tla`).
+- **How a move goes** (`specs/tla/Moves.tla`):
+  1. **Booked.** The control plane books the move with a compare-and-set on the app's placement: still on the server
+     it leaves, the target still active and with room. The booking counts against the target's memory at once, so
+     nothing placed meanwhile takes the room it needs.
+  2. **Staged.** The target's agent gets the app's build: from the team's bucket when one is connected (decision
+     0046), so nothing is built again; otherwise it builds it again from the same commit (decision 0036). It reports
+     the build staged. Nothing of the app runs there yet. A failed or refused stage cancels the move and leaves the
+     app where it was, untouched.
+  3. **Handed over.** The leaving server's router starts holding the app's requests, as it does while an app wakes
+     (decision 0017), and its agent stops the app. Once the agent reports it stopped, the control plane moves the
+     placement to the target with a compare-and-set (still on the server it leaves, still booked for that target).
+     The app is never running on two servers: the leaving server stops it before the target may start it.
+  4. **Started.** The target starts the app afresh. No snapshot leaves the server it was taken on: a snapshot is the
+     app's memory, its secrets included, and goes into no bucket (decision 0052). The leaving router forwards what it
+     held, and every later request for the app, to the target. The app's names now point at the target (decision
+     0050).
+  5. **Done.** The leaving router forwards for ten minutes after the names point at the target, well past the minute
+     resolvers may keep the old answer (`RECORD_TTL_SECONDS`), then forgets the app. A held request is answered by the
+     target once it starts, or with a retryable 503 after the wait a wake has (decision 0017), never dropped.
+- **Forwarding** is the leaving router acting as any client would: over HTTPS to the target's address with the app's
+  name in SNI, the target's certificate checked for that name; over HTTP only where the routers themselves serve no
+  TLS (local runs and tests). The leaving router screens the request first (the project's firewall and rate limit,
+  decision 0056) and sends who it came from in `X-Forwarded-For`, which the target trusts from the team's own servers
+  for the forwarding window and from nobody else. Sign-in and the signed identity header stay the target's (decision
+  0059). While the names still point at the leaving server, it also forwards HTTP-01 challenges for the app's names,
+  so the target holds certificates before it serves the app.
+- **A frozen app moves frozen.** It has no process to stop, so it is handed over at once, and the next request wakes
+  it on the target. Its snapshot stays behind and is removed by the leaving agent's reconcile loop.
+- **One move per app, and per server at a time.** A server moves one app off it and takes one app moving onto it at
+  a time, so a drain never has a server staging several builds at once.
+- **A custom domain on an A record** (a zone's apex, decision 0064) points at the leaving server until its owner
+  changes it. The autoscaler moves no production that has one. A person's drain moves it, says which record to change,
+  and the domain's record in `weft domains list` is the new one; the leaving server forwards for that domain for as
+  long as it exists, and removing it says the domain still points there.
+- **A deploy during a move** builds where the app is placed when its build is claimed: on the leaving server before
+  the hand-over, which the target then builds again from the same commit or takes from the bucket (decision 0036),
+  and on the target after it.
+- **Visible and audited.** Each move is in the activity log (booked, started, done, or why it stopped), and the
+  server's row and `weft servers list` say what is moving.
+
+## Consequences
+
+- Moving takes the time of a stage plus a cold start: seconds with a bucket, the length of a build without one.
+  Requests wait only through the cold start, held as during a wake.
+- The leaving server must stay up through the forwarding window: the autoscaler destroys a drained server only ten
+  minutes after its last app moved, and a server whose apex custom domain still points at it is kept.
+- A move moves the app's processes, not what they wrote to local disk. The PRD's rule stands: apps are stateless, and
+  the dashboard warns when one writes to local disk.
+- Replicas across servers and a mesh between routers (Phase 4) replace the forwarding window: every router can then
+  reach every replica.
