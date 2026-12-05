@@ -32,6 +32,21 @@ When("its {string} process prints {string}", async ({ page, request }, process: 
   await print(request, name, process, [text]);
 });
 
+When("I ask for the whole log", async ({ page }) => {
+  await page.getByRole("button", { name: "Whole log" }).click();
+});
+
+Then(
+  "a link opens the whole log of {string} from its production address, in a tab of its own",
+  async ({ page }, name: string) => {
+    const link = page.getByRole("link", { name: "Open the whole log" });
+    const grant = String.raw`[0-9a-f]+\.[0-9a-f]+`;
+    await expect(link).toHaveAttribute("href", new RegExp(String.raw`^https://${name}\.[^/]+/\.weft/logs\?grant=${grant}$`));
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", "noreferrer");
+  },
+);
+
 When("I pause the logs", async ({ page }) => {
   await page.getByRole("button", { name: "Pause" }).click();
   await expect(page.getByText("Paused: new lines wait until you resume")).toBeVisible();

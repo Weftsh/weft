@@ -2,7 +2,8 @@
 Feature: The dashboard: a project's logs
   A member reads what a project's processes printed, every process in one stream, as `weft logs` shows it, and
   sees new lines arrive without reloading. Pausing holds the view still while they read; resuming catches up on
-  what was printed in the meantime (decision 0042).
+  what was printed in the meantime (decision 0042). What the stream has let go of is in the whole log, which each
+  server's router answers to a link that lasts five minutes (decision 0085).
 
   Background:
     Given octocat is a member of the team
@@ -32,6 +33,19 @@ Feature: The dashboard: a project's logs
     When I open the logs of "logs-none" signed in as "octocat"
     Then I see "Nothing printed yet"
     And I see "weft logs logs-none"
+
+  Scenario: The whole log opens from the server that keeps it, in a tab of its own
+    Given the team has a project "logs-whole" whose "web" process printed "booting" then "ready"
+    And "logs-whole" has two ready deployments of "main"
+    When I open the logs of "logs-whole" signed in as "octocat"
+    And I ask for the whole log
+    Then a link opens the whole log of "logs-whole" from its production address, in a tab of its own
+
+  Scenario: A project no server runs yet has no whole log, and says so
+    Given the team has a project "logs-unrun" from "acme/logs"
+    When I open the logs of "logs-unrun" signed in as "octocat"
+    And I ask for the whole log
+    Then I see "No server runs logs-unrun yet, so none keeps a whole log."
 
   Scenario: The logs page reads well for everyone, on a desktop and on a phone
     Given the team has a project "logs-read" whose "web" process printed "booting" then "a-line-with-no-spaces-in-it-that-is-longer-than-a-phone-is-wide-and-must-wrap-rather-than-scroll"

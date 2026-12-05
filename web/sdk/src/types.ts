@@ -160,6 +160,14 @@ export interface LogView {
   readonly next: number;
 }
 
+/** `WholeLogLink`: one server's whole log, read from its own router (decision 0085). */
+export interface WholeLogLink {
+  readonly server: string;
+  /** `https://<host>/.weft/logs?grant=…`: its grant opens the log until `expires_at`, five minutes on. */
+  readonly url: string;
+  readonly expires_at: number;
+}
+
 /** `WhoAmI` */
 export interface WhoAmI {
   readonly login?: string;
@@ -319,6 +327,7 @@ interface Known {
   "domains.add": Domain;
   "domains.remove": { readonly domain: string; readonly removed: boolean };
   "logs.get": LogView;
+  "logs.whole": { readonly links: readonly WholeLogLink[] };
   "metrics.get": MetricsView;
   "uptime.get": UptimeView;
   "jobs.enqueue": Job;

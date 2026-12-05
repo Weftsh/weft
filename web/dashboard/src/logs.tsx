@@ -2,7 +2,8 @@
 
 // A project's logs: every process in one stream (its builds, web, workers, crons), secrets already redacted, as
 // `weft logs` shows them. The newest lines first come in, oldest at the top; then, while following, whatever is
-// printed after the last line read, every two seconds. Pausing holds the view still; resuming catches up.
+// printed after the last line read, every two seconds. Pausing holds the view still; resuming catches up. What the
+// stream has let go of is in the whole log, on the servers (`whole-log.tsx`).
 
 import { call, type LogLine, type Project } from "@weft/sdk";
 import { Button, Notice, Words } from "@weft/ui";
@@ -10,6 +11,7 @@ import { useState } from "react";
 
 import { useLog, useNewestInView } from "./use-log.ts";
 import { at, clock } from "./when.ts";
+import { WholeLog } from "./whole-log.tsx";
 
 /** The newest lines the page starts with; then up to this many more at a time. */
 const FIRST = "200";
@@ -45,7 +47,8 @@ export function Logs({ project }: { project: Project }) {
         <h2 id="logs-heading" className="text-base font-semibold">
           Logs
         </h2>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <WholeLog name={name} />
           <p role="status" className="text-sm text-muted-foreground">
             {following ? "Following new lines" : "Paused: new lines wait until you resume"}
           </p>
