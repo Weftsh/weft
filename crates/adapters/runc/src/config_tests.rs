@@ -13,6 +13,7 @@ fn spec() -> ProcessSpec {
             ("DATABASE_URL".to_owned(), "postgres://db".to_owned()),
         ],
         limits: AppLimits::for_environment(EnvTarget::Preview),
+        image: None,
     }
 }
 

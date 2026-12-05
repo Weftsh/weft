@@ -15,6 +15,7 @@ fn spec(id: &str, command: &str, dir: &TempDir) -> ProcessSpec {
         dir: dir.path().to_path_buf(),
         env: vec![("GREETING".to_owned(), "hello".to_owned())],
         limits: weft_domain::AppLimits::for_environment(weft_domain::EnvTarget::Preview),
+        image: None,
     }
 }
 

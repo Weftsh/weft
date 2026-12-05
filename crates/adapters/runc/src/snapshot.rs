@@ -21,6 +21,10 @@ use crate::config::fingerprint;
 use crate::log;
 
 /// The file in a container's bundle that CRIU reads its options from.
+/// Why an image app is never snapshotted (decision 0077).
+const NOT_AN_IMAGE: &str =
+    "an app built from a Dockerfile is not snapshotted: CRIU would have to save its network's other end";
+
 pub(crate) const OPTIONS: &str = "criu.conf";
 
 /// What CRIU is told when it saves a container: its established connections too, or it refuses to.
@@ -70,6 +74,9 @@ pub(crate) fn missing_capabilities(status: &str) -> Result<Vec<&'static str>, St
 impl RuncRuntime {
     /// Saves a running container in `image` and stops it. Its bundle and record stay, for `bring_back`.
     pub(crate) fn save(&self, id: &str, image: &Path) -> Result<(), String> {
+        if self.bundle(id).join(crate::image::INSIDE).exists() {
+            return Err(NOT_AN_IMAGE.to_owned());
+        }
         self.snapshots.clone()?;
         if !self.known().contains(id) || self.status(id).as_deref() != Some("running") {
             return Err("it is not running".to_owned());
@@ -94,6 +101,9 @@ impl RuncRuntime {
 
     /// Runs again, from `image`, the container `save` stopped, held to `spec`'s limits as they are now.
     pub(crate) fn bring_back(&self, spec: &ProcessSpec, image: &Path) -> Result<(), String> {
+        if spec.image.is_some() {
+            return Err(NOT_AN_IMAGE.to_owned());
+        }
         self.snapshots.clone()?;
         let id = &spec.id;
         if !image.join("inventory.img").is_file() {
@@ -107,7 +117,7 @@ impl RuncRuntime {
             return Err("it is running already".to_owned());
         }
         let log = self
-            .write_config(spec)
+            .write_config(spec, None)
             .and_then(|()| std::fs::write(self.bundle(id).join(OPTIONS), RESTORING))
             .and_then(|()| File::options().append(true).open(self.log(id)))
             .map_err(|e| format!("cannot prepare its restore: {e}"))?;

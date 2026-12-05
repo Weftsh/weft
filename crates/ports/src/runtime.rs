@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use weft_domain::AppLimits;
+use weft_domain::{AppLimits, ImageConfig};
 
 /// One process to run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +26,20 @@ pub struct ProcessSpec {
     pub env: Vec<(String, String)>,
     /// What it may use of the server, which a runtime that holds processes to limits enforces.
     pub limits: AppLimits,
+    /// An app built from a Dockerfile (decision 0077). A runtime with containers runs the image itself: its own
+    /// root, command and network. One without runs `command` in `dir`, which the agent makes from the image.
+    pub image: Option<ImageProcess>,
+}
+
+/// An app's image, as a runtime with containers runs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageProcess {
+    /// The image's filesystem, in the revision's build: the container's root.
+    pub rootfs: PathBuf,
+    pub config: ImageConfig,
+    /// The port on the server's loopback the router reaches it on, forwarded to the port it listens on inside
+    /// (`config.port()`).
+    pub port: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,6 +112,14 @@ pub trait Runtime {
         None
     }
 
+    /// Whether the process `id` listens on its port, where its network is its own (an image app's): there a
+    /// connection on the server's side is answered by what joins the two networks, and proves nothing. `None`
+    /// when this runtime gives `id` no network of its own, for the server's own tables to say.
+    fn listening(&self, id: &str) -> Option<bool> {
+        let _ = id;
+        None
+    }
+
     /// Whether this runtime can snapshot processes on this server, and why not when it cannot: said once as
     /// the agent starts. A runtime that never can keeps this answer.
     fn snapshots(&self) -> Result<(), String> {
@@ -159,6 +181,10 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
 
     fn pids(&self, id: &str) -> Option<Vec<u32>> {
         (**self).pids(id)
+    }
+
+    fn listening(&self, id: &str) -> Option<bool> {
+        (**self).listening(id)
     }
 
     fn snapshots(&self) -> Result<(), String> {

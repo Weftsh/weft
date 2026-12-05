@@ -61,6 +61,7 @@ pub(crate) fn spec(id: &str, command: &str, build: &Path) -> ProcessSpec {
         dir: build.to_path_buf(),
         env: vec![("GREETING".to_owned(), "hello".to_owned())],
         limits: AppLimits::for_environment(EnvTarget::Preview),
+        image: None,
     }
 }
 

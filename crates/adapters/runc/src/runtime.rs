@@ -20,6 +20,7 @@ use crate::cli;
 use crate::config::{self, Launch, NOBODY, fingerprint};
 use crate::host::{self, Host};
 use crate::log;
+use crate::network::{self, Network};
 use crate::usage;
 
 /// How long an app gets to stop after `TERM` before it is killed.
@@ -27,7 +28,7 @@ const GRACE: Duration = Duration::from_secs(5);
 #[derive(Debug)]
 pub struct RuncRuntime {
     pub(crate) dir: PathBuf,
-    host: Host,
+    pub(crate) host: Host,
     /// The cgroup each container's own is made in, when the runtime holds limits (the agent is root).
     cgroups: Option<String>,
     passed: Vec<(String, String)>,
@@ -85,6 +86,7 @@ impl RuncRuntime {
             dir: build,
             env: Vec::new(),
             limits: AppLimits::for_environment(weft_domain::EnvTarget::Preview),
+            image: None,
         };
         let ran = self.start(&spec).map_err(|e| e.to_string()).and_then(|()| {
             let started = Instant::now();
@@ -150,26 +152,49 @@ impl RuncRuntime {
     fn make(&self, spec: &ProcessSpec) -> Result<(), String> {
         let bundle = self.bundle(&spec.id);
         let rootfs = bundle.join("rootfs");
-        let made = std::fs::remove_dir_all(&bundle)
+        std::fs::remove_dir_all(&bundle)
             .or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
             .and_then(|()| std::fs::create_dir_all(&rootfs))
             // The container's `/`: one anyone may pass through, whatever the agent's umask made it.
             .and_then(|()| std::fs::set_permissions(&rootfs, std::fs::Permissions::from_mode(0o755)))
             .and_then(|()| self.host.link(&rootfs))
             .and_then(|()| File::create(self.log(&spec.id)).map(drop))
-            .and_then(|()| self.write_config(spec))
+            .and_then(|()| crate::image::ready(self, spec))
+            .map_err(|e| format!("cannot prepare its container: {e}"))?;
+        // An image app's network, joined to the server's before its container is made to join it; its holder ends
+        // once runc is done, and pasta with the container if it was not started.
+        let network = crate::image::network(self, spec).inspect_err(|_| network::disconnect(&bundle))?;
+        let ran = self.run(spec, network.as_ref().map(Network::pid));
+        drop(network);
+        if ran.is_err() {
+            network::disconnect(&bundle);
+        }
+        ran?;
+        std::fs::write(self.record(&spec.id), fingerprint(spec)).map_err(|e| e.to_string())
+    }
+
+    /// Writes its `config.json` (joining the namespaces `holder` holds, for an image app) and has runc run it.
+    fn run(&self, spec: &ProcessSpec, holder: Option<u32>) -> Result<(), String> {
+        let log = self
+            .write_config(spec, holder)
             // runc gives the container's user its output file (it hands a process its own stdio), which is what
             // lets the wrapper open it again inside, at `OUTPUT`.
-            .and_then(|()| File::options().append(true).open(self.log(&spec.id)));
-        let log = made.map_err(|e| format!("cannot prepare its container: {e}"))?;
+            .and_then(|()| File::options().append(true).open(self.log(&spec.id)))
+            .map_err(|e| format!("cannot prepare its container: {e}"))?;
         let errors = log.try_clone().map_err(|e| e.to_string())?;
         // Under a umask of 022, whatever the agent's: the folders runc makes for mount points (`/etc`, the
-        // build's parents) must be ones the app's user can pass through.
+        // build's parents) must be ones the app's user can pass through. An image app inherits its open files'.
+        let raise = crate::image::open_files(&self.host, spec).map(|n| format!(" && ulimit -Sn {n}"));
         let ran = Command::new("sh")
-            .args(["-c", "umask 022 && exec runc \"$@\"", "runc", "--root"])
+            .args([
+                "-c",
+                &format!("umask 022{} && exec runc \"$@\"", raise.unwrap_or_default()),
+                "runc",
+                "--root",
+            ])
             .arg(self.dir.join("state"))
             .args(["run", "--detach", "--bundle"])
-            .arg(&bundle)
+            .arg(self.bundle(&spec.id))
             .arg(&spec.id)
             .stdin(Stdio::null())
             .stdout(log)
@@ -181,13 +206,20 @@ impl RuncRuntime {
             let said = log::tail(&self.log(&spec.id));
             return Err(if said.is_empty() { format!("runc exited with {ran}") } else { said });
         }
-        std::fs::write(self.record(&spec.id), fingerprint(spec)).map_err(|e| e.to_string())
+        Ok(())
     }
 
-    /// Writes the container's `config.json` into its bundle, as `spec` says it runs now.
-    pub(crate) fn write_config(&self, spec: &ProcessSpec) -> std::io::Result<()> {
+    /// Who the container's process runs as inside: for a rootful container the build's owner (never root), for a
+    /// rootless one the namespace's root, which is the agent's own user.
+    pub(crate) fn user_for(&self, spec: &ProcessSpec) -> (u32, u32) {
+        if self.host.root { owner(&spec.build) } else { (0, 0) }
+    }
+
+    /// Writes the container's `config.json` into its bundle, as `spec` says it runs now; an image app's joins the
+    /// namespaces `holder` holds.
+    pub(crate) fn write_config(&self, spec: &ProcessSpec, holder: Option<u32>) -> std::io::Result<()> {
         let bundle = self.bundle(&spec.id);
-        let user = if self.host.root { owner(&spec.build) } else { (0, 0) };
+        let user = self.user_for(spec);
         let launch = Launch {
             spec,
             host: &self.host,
@@ -198,7 +230,16 @@ impl RuncRuntime {
             output: &self.log(&spec.id),
             criu: &bundle.join(crate::snapshot::OPTIONS),
         };
-        let json = serde_json::to_vec_pretty(&config::config(&launch, &bundle.join("rootfs")))?;
+        let config = match (&spec.image, holder) {
+            (Some(image), Some(holder)) => crate::image::config(&launch, image, holder),
+            (Some(_), None) => {
+                return Err(std::io::Error::other(
+                    "an app built from a Dockerfile runs in a network made for it",
+                ));
+            }
+            (None, _) => config::config(&launch, &bundle.join("rootfs")),
+        };
+        let json = serde_json::to_vec_pretty(&config)?;
         std::fs::write(bundle.join("config.json"), json)
     }
 
@@ -210,7 +251,9 @@ impl RuncRuntime {
             std::thread::sleep(Duration::from_millis(20));
         }
         drop(self.call(["kill", id, "KILL"]));
-        self.call(["delete", "--force", id]).map(|_| ())
+        let deleted = self.call(["delete", "--force", id]).map(|_| ());
+        network::disconnect(&self.bundle(id));
+        deleted
     }
 }
 
@@ -299,6 +342,10 @@ impl Runtime for RuncRuntime {
 
     fn hand_over(&self) {
         self.handed_over.store(true, Ordering::SeqCst);
+    }
+
+    fn listening(&self, id: &str) -> Option<bool> {
+        crate::image::listening_in(self, id)
     }
 
     fn snapshots(&self) -> Result<(), String> {

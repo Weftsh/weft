@@ -42,7 +42,7 @@ const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 /// A CPU limit's accounting period, in microseconds.
 const PERIOD: u64 = 100_000;
 /// The most files a container may have open at once.
-const OPEN_FILES: u64 = 65_536;
+pub(crate) const OPEN_FILES: u64 = 65_536;
 /// Who an app runs as when its build belongs to root: nobody.
 pub(crate) const NOBODY: (u32, u32) = (65_534, 65_534);
 
@@ -66,7 +66,7 @@ pub(crate) struct Launch<'a> {
 }
 
 impl Launch<'_> {
-    fn common(&self) -> Common<'_> {
+    pub(crate) fn common(&self) -> Common<'_> {
         Common {
             host: self.host,
             cgroup: self.cgroup.as_deref(),
@@ -193,10 +193,16 @@ pub(crate) fn fingerprint(spec: &ProcessSpec) -> String {
     env.sort();
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let folders = [spec.dir.to_string_lossy().into_owned(), spec.build.to_string_lossy().into_owned()];
+    // An image app runs its image, not its command: what it runs and where it listens are in the image.
+    let image = spec.image.iter().map(|image| {
+        let config = serde_json::to_string(&image.config).unwrap_or_default();
+        format!("{}\n{}\n{config}", image.rootfs.display(), image.port)
+    });
     let parts = [spec.command.clone()]
         .into_iter()
         .chain(folders)
-        .chain(env.into_iter().map(|(k, v)| format!("{k}={v}")));
+        .chain(env.into_iter().map(|(k, v)| format!("{k}={v}")))
+        .chain(image);
     for part in parts {
         for byte in part.bytes().chain([0]) {
             hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
@@ -265,29 +271,12 @@ pub(crate) fn writable(path: &Path) -> Value {
     json!({"destination": path, "type": "bind", "source": path, "options": ["rbind", "rw", "nosuid", "nodev"]})
 }
 
-/// What every container sees: its own `/proc` and `/dev`, the server's `/sys` read-only, the system's folders,
-/// files of `/etc`, runtimes and certificates read-only, and a `/tmp`: a fresh one in memory, or `tmp`, a folder
-/// on the server's disk.
+/// What every container sees: its own (`own_mounts`), then the system's folders, files of `/etc`, runtimes and
+/// certificates read-only.
 pub(crate) fn mounts(common: &Common<'_>, tmp: Option<&Path>) -> Vec<Value> {
     let host = common.host;
-    // Without what the server mounts under it (configfs, debugfs, ...), which CRIU cannot all save; a container
-    // in a user namespace must take them too, since the kernel will not show a folder without what covers it.
-    let sys = if host.root { "bind" } else { "rbind" };
     let read_only = |path: &Path| json!({"destination": path, "type": "bind", "source": path, "options": ["rbind", "ro", "nosuid", "nodev"]});
-    let tmp = tmp.map_or_else(
-        || json!({"destination": "/tmp", "type": "tmpfs", "source": "tmpfs", "options": ["nosuid", "nodev", "mode=1777"]}),
-        |folder| json!({"destination": "/tmp", "type": "bind", "source": folder, "options": ["rbind", "rw", "nosuid", "nodev"]}),
-    );
-    let mut all = vec![
-        json!({"destination": "/proc", "type": "proc", "source": "proc"}),
-        json!({"destination": "/dev", "type": "tmpfs", "source": "tmpfs", "options": ["nosuid", "strictatime", "mode=755", "size=65536k"]}),
-        json!({"destination": "/dev/pts", "type": "devpts", "source": "devpts", "options": ["nosuid", "noexec", "newinstance", "ptmxmode=0666", "mode=0620"]}),
-        json!({"destination": "/dev/shm", "type": "tmpfs", "source": "shm", "options": ["nosuid", "noexec", "nodev", "mode=1777", "size=65536k"]}),
-        json!({"destination": "/dev/mqueue", "type": "mqueue", "source": "mqueue", "options": ["nosuid", "noexec", "nodev"]}),
-        json!({"destination": "/sys", "type": "bind", "source": "/sys", "options": [sys, "nosuid", "noexec", "nodev", "ro"]}),
-        json!({"destination": "/sys/fs/cgroup", "type": "cgroup", "source": "cgroup", "options": ["nosuid", "noexec", "nodev", "relatime", "ro"]}),
-        tmp,
-    ];
+    let mut all = own_mounts(common, tmp);
     for layout in &host.layout {
         if let Layout::Folder(path) = layout {
             all.push(read_only(path));
@@ -297,6 +286,29 @@ pub(crate) fn mounts(common: &Common<'_>, tmp: Option<&Path>) -> Vec<Value> {
     all.extend(host.tools.iter().map(|path| read_only(path)));
     all.extend(common.certificates.iter().map(|path| read_only(path)));
     all
+}
+
+/// What a container has of its own: its `/proc` and `/dev`, the server's `/sys` read-only, and a `/tmp`: a fresh
+/// one in memory, or `tmp`, a folder on the server's disk.
+pub(crate) fn own_mounts(common: &Common<'_>, tmp: Option<&Path>) -> Vec<Value> {
+    let host = common.host;
+    // Without what the server mounts under it (configfs, debugfs, ...), which CRIU cannot all save; a container
+    // in a user namespace must take them too, since the kernel will not show a folder without what covers it.
+    let sys = if host.root { "bind" } else { "rbind" };
+    let tmp = tmp.map_or_else(
+        || json!({"destination": "/tmp", "type": "tmpfs", "source": "tmpfs", "options": ["nosuid", "nodev", "mode=1777"]}),
+        |folder| json!({"destination": "/tmp", "type": "bind", "source": folder, "options": ["rbind", "rw", "nosuid", "nodev"]}),
+    );
+    vec![
+        json!({"destination": "/proc", "type": "proc", "source": "proc"}),
+        json!({"destination": "/dev", "type": "tmpfs", "source": "tmpfs", "options": ["nosuid", "strictatime", "mode=755", "size=65536k"]}),
+        json!({"destination": "/dev/pts", "type": "devpts", "source": "devpts", "options": ["nosuid", "noexec", "newinstance", "ptmxmode=0666", "mode=0620"]}),
+        json!({"destination": "/dev/shm", "type": "tmpfs", "source": "shm", "options": ["nosuid", "noexec", "nodev", "mode=1777", "size=65536k"]}),
+        json!({"destination": "/dev/mqueue", "type": "mqueue", "source": "mqueue", "options": ["nosuid", "noexec", "nodev"]}),
+        json!({"destination": "/sys", "type": "bind", "source": "/sys", "options": [sys, "nosuid", "noexec", "nodev", "ro"]}),
+        json!({"destination": "/sys/fs/cgroup", "type": "cgroup", "source": "cgroup", "options": ["nosuid", "noexec", "nodev", "relatime", "ro"]}),
+        tmp,
+    ]
 }
 
 #[cfg(test)]

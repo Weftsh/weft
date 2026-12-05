@@ -1,6 +1,7 @@
 //! The tests of `weft-adapter-runc` make real containers, with cgroups, so they run as root: as they are when
 //! the gates run as root, and under `sudo -n` when they do not (GitHub's runners, which allow it). A laptop
-//! with neither, or without runc, leaves that crate out, loudly; CI fails. Its snapshot tests need CRIU too, and
+//! with neither, or without runc or pasta (which joins an image app's network to the server's), leaves that
+//! crate out, loudly; CI fails. Its snapshot tests need CRIU too, and
 //! the capabilities CRIU needs to save another user's process: a machine without them leaves those tests out,
 //! loudly (this cloud sandbox, whose root lacks `CAP_SYS_RESOURCE`); CI installs CRIU and fails without it.
 
@@ -21,8 +22,10 @@ pub(crate) enum AsRoot {
 }
 
 pub(crate) fn as_root() -> Result<AsRoot, String> {
-    if !has_tool("runc", &["--version"]) {
-        return Err("runc is not installed".to_owned());
+    for tool in ["runc", "pasta"] {
+        if !has_tool(tool, &["--version"]) {
+            return Err(format!("{tool} is not installed"));
+        }
     }
     if Command::new("id").arg("-u").output().is_ok_and(|out| out.stdout.trim_ascii() == b"0") {
         return Ok(AsRoot::Already);

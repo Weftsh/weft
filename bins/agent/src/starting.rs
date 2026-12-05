@@ -105,6 +105,7 @@ impl Apps {
             build: checkout,
             env: env.into_iter().collect(),
             limits: self.held.limits(&Upstreams::key(&process.project, &process.revision)),
+            image: None,
         })
     }
 

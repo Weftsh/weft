@@ -83,7 +83,7 @@ pub use projects::{FirewallChanged, ProjectStore, ProjectStoreError};
 pub use pull_requests::{PullRequestError, PullRequests};
 pub use remote::{Credential, Ran, Remote, RemoteError, RemoteShell};
 pub use rollouts::{RolloutStore, RolloutStoreError};
-pub use runtime::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
+pub use runtime::{ImageProcess, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 pub use secrets::{MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, Tokens};
 pub use servers::{ServerStore, ServerStoreError};
 pub use signatures::{SignatureCheck, Signer};

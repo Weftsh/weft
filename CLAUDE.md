@@ -39,7 +39,7 @@ Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `carg
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
 for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
 root: under `sudo -n` when the gates are not root (decision 0047), with nftables (`nft`) for the test that closes an
-app's port (decision 0076), and CRIU for its snapshot tests (Ubuntu's own package
+app's port (decision 0076), pasta (`passt`) for an image app's network (decision 0077), and CRIU for its snapshot tests (Ubuntu's own package
 from 26.04, CRIU's PPA on 24.04; left out where root lacks the capabilities CRIU needs, decision 0052). `weft-features` runs a build output's function host under Node 18 or
 later (every CI runner has it). The web packages (`web/site`, `web/dashboard`) need Node (pinned in `web/.node-version`),
 pnpm (`corepack enable`; the version is pinned in `web/package.json`) and Google Chrome (`CHROME_PATH`). A local
@@ -200,6 +200,14 @@ down gets paid for again.
   An app now counts as serving only on a socket its own processes hold (`bins/agent/src/listener.rs`, by
   `Runtime::pids`), and otherwise goes on another port. Found by running the scenario in a loop beside CPU burners
   with each app's answer naming its own folder: the folder that answered was another scenario's.
+- pasta would not join an image app's container started by a root agent ("Couldn't open user namespace ...: Permission
+  denied", then "Couldn't switch to pasta namespaces", then "Couldn't enter user namespace"): pasta started as root
+  drops to another user, losing every capability, before it joins anything, so it can join only namespaces that user
+  owns, and runc as root makes root's. A holder process made as the app's user makes them first; pasta and runc join
+  it (`crates/adapters/runc/src/network.rs`). runc then said "error setting rlimit type 7: operation not permitted":
+  it sets the limit from outside, which takes `CAP_SYS_RESOURCE` (this sandbox's root lacks it) for a namespace root
+  does not own; the app inherits the limit instead. pasta's AppArmor profile (Ubuntu 26.04) lets it write its pid
+  file only under `/tmp`, and resolves `/proc/self/fd/N` to the real path, so that trick does not get round it.
 - In the cloud sandbox, downloading a third-party server and running it (MinIO, workerd) is refused by the
   permission checker, twice each. Do not retry: use a stand-in (moto, `tools/e2e/*.mjs`) or ask the maintainer.
 - `cargo xtask check` refuses `std::net` in the domain, ports, application and contracts, even for a plain

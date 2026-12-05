@@ -15,6 +15,7 @@ pub fn long_running(id: &str, dir: &TempDir) -> ProcessSpec {
         dir: dir.path().to_path_buf(),
         env: vec![("GREETING".to_owned(), "hello".to_owned())],
         limits: AppLimits::for_environment(EnvTarget::Preview),
+        image: None,
     }
 }
 
