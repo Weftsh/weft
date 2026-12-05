@@ -107,9 +107,10 @@ impl Apps {
     }
 
     /// The processes a wake would start (the first replica of the web process, and each worker), where the
-    /// runtime can take snapshots.
+    /// runtime can take snapshots: never an image app's, whose network pasta joins (decision 0077).
     fn to_snapshot(&self, project: &str, revision: &str) -> BTreeSet<String> {
         let spec = self.runtime.snapshots().ok().and_then(|()| self.spec(project, revision));
+        let spec = spec.filter(|spec| spec.image.is_none());
         let Some(spec) = spec else { return BTreeSet::new() };
         wanted_processes([(project, revision, &spec)], |_, _| 1).into_iter().map(|p| p.id).collect()
     }

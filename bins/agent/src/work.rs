@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use weft_adapter_config_dockerfile::Dockerfile;
 use weft_adapter_config_procfile::Procfile;
 use weft_adapter_config_vercel::{BuildOutputApi, FUNCTION_HOST, FUNCTION_LIMITS, PlatformJson, VercelJson};
 use weft_adapter_frameworks::PackageJson;
@@ -15,7 +16,8 @@ use weft_ports::{ConfigSource, RepoFiles};
 
 use crate::Agent;
 
-const CONFIGS: [&dyn ConfigSource; 4] = [&BuildOutputApi, &PlatformJson, &VercelJson, &Procfile];
+/// Every file a deploy is configured by, in the order they win (decision 0077 for the Dockerfile).
+const CONFIGS: [&dyn ConfigSource; 5] = [&BuildOutputApi, &PlatformJson, &VercelJson, &Procfile, &Dockerfile];
 
 /// What runs a build's Node functions (decision 0023), written beside a build that has some.
 const FUNCTION_HOST_SCRIPT: &str = include_str!("function-host.mjs");
@@ -100,7 +102,7 @@ impl Agent {
             open: &open,
             configs: &CONFIGS,
             detector: &PackageJson,
-            images: None,
+            images: self.images.as_deref(),
         };
         let image = format!("localhost/weft-{}", project.to_ascii_lowercase());
         let request = BuildRequest {

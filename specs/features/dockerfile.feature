@@ -55,3 +55,25 @@ Feature: Apps from a Dockerfile
       """
     When Weft reads its deploy configuration
     Then reading it fails with "Dockerfile" and "line 2 has `NPM`, which is not a Dockerfile instruction"
+
+  Scenario: An app built from its Dockerfile serves its URL from its server
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop is an app built from a Dockerfile that answers "Hello from the image"
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the latest deployment's build log shows "STEP 3/5: COPY . ."
+    And the router on that server answers "shop.weft.test/anything" with "Hello from the image at /anything"
+    And the router on that server answers "shop.weft.test/Dockerfile" with "Hello from the image at /Dockerfile"
+
+  Scenario: A server that cannot build an image says what it needs
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop is an app built from a Dockerfile that answers "Hello from the image"
+    And a server that cannot build images is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server reported "this server cannot build a Dockerfile: it needs buildah"
+    And nothing is in production

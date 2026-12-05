@@ -54,6 +54,10 @@ pub(super) async fn connect(world: &mut Weft) {
 
 /// The scenario's agent, with what the scenario gives its server: the team's bucket, and its releases.
 fn equipped(world: &Weft, mut agent: Agent, data: &std::path::Path) -> Agent {
+    // A Dockerfile's image is built by a builder that runs nothing (decision 0077), unless the scenario's server has none.
+    if !world.server_without_images {
+        agent = agent.with_images(weft_adapter_fakes::FakeImageBuilder);
+    }
     // Where the control plane names a release, the server takes releases itself (decision 0069).
     if let Some(published) = &world.published {
         agent = agent.with_releases(published.installed(data));

@@ -33,8 +33,8 @@ use std::time::Duration;
 
 use weft_adapter_git::GitSource;
 use weft_adapter_system::SystemClock;
-use weft_contracts::{AgentLogLine, ApiError, AssignedJob, ErrorCode, RoutingTable};
-use weft_ports::{CommandRunner, Runtime, Source};
+use weft_contracts::{ApiError, AssignedJob, ErrorCode, RoutingTable};
+use weft_ports::{CommandRunner, ImageBuilder, Runtime, Source};
 
 use crate::apps::Apps;
 use crate::client::Client;
@@ -83,6 +83,8 @@ pub struct Agent {
     keeping: Arc<Mutex<()>>,
     /// The releases this agent takes and goes back between (decision 0069).
     releases: Releases,
+    /// What builds an app from its Dockerfile (decision 0077): none where nothing here can.
+    images: Option<Box<dyn ImageBuilder>>,
 }
 
 impl std::fmt::Debug for Agent {
@@ -130,7 +132,15 @@ impl Agent {
             buckets,
             keeping,
             releases,
+            images: None,
         }
+    }
+
+    /// The same agent, building Dockerfiles with `images` (buildah on a server, a fake in tests).
+    #[must_use]
+    pub fn with_images(mut self, images: impl ImageBuilder + 'static) -> Self {
+        self.images = Some(Box::new(images));
+        self
     }
 
     /// The same agent, opening the team's bucket with `open` instead of over S3 (tests keep it in memory).
@@ -160,11 +170,14 @@ impl Agent {
     }
 
     /// The agent as it runs on a server: code from git, apps in containers where runc can make them (decision
-    /// 0047), and each build command in a container of its own beside them (decision 0062).
+    /// 0047), each build command in a container of its own beside them (decision 0062), and Dockerfiles built with
+    /// buildah where it is installed (decision 0077).
     pub fn standard(config: Config) -> std::io::Result<Self> {
         let source = Box::new(GitSource::new(config.git_base.clone()));
         let (runtime, runner) = runtimes::chosen(&config)?;
-        Ok(Self::new(config, source, runner, runtime))
+        let mut agent = Self::new(config, source, runner, runtime);
+        agent.images = runtimes::images();
+        Ok(agent)
     }
 
     /// Refreshes the routes and the apps, then claims one job and runs it. `None` when there was nothing
@@ -231,44 +244,6 @@ impl Agent {
             }
             Err(error) => Err(error),
         }
-    }
-
-    /// Calls the crons whose time came round since the last check, for the production builds on this
-    /// server (`crons`). The calls run on threads of their own; their handles are returned so a caller can
-    /// wait for them, and the agent's loop lets them run. Routes come fresh from the control plane, or from
-    /// the last table when it cannot be reached: production cannot move while it is down.
-    pub fn run_crons(&self) -> Vec<std::thread::JoinHandle<()>> {
-        let now = self.apps.now();
-        let Some(window) = self.crons.window(now) else { return Vec::new() };
-        let Some(table) = self.client.routes().ok().map(|(table, _)| table).or_else(|| self.last_routes())
-        else {
-            return Vec::new();
-        };
-        let due = match self.crons.take(&table, window) {
-            Ok(due) => due,
-            Err(reason) => {
-                eprintln!("{reason}");
-                return Vec::new();
-            }
-        };
-        due.into_iter()
-            .map(|due| {
-                let secret = self.apps.env(&due.project, &due.revision).remove("CRON_SECRET");
-                let (crons, notes) = (Arc::clone(&self.crons), self.apps.notes());
-                let at = now.as_millis();
-                std::thread::spawn(move || {
-                    let text = crons.call(&due, secret.as_deref());
-                    let line = AgentLogLine {
-                        project: due.project,
-                        revision: due.revision,
-                        process: "cron".to_owned(),
-                        at,
-                        text,
-                    };
-                    notes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(line);
-                })
-            })
-            .collect()
     }
 
     /// Leaves this server's apps running when the agent stops, for the next agent to take over: what an

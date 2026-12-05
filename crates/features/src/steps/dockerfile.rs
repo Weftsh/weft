@@ -1,11 +1,29 @@
 //! `dockerfile.feature`: a Dockerfile read through the real adapter, with the precedence and warnings a deploy
-//! gets (decision 0077).
+//! gets, and an app built from one by the real agent, its image made by a builder that runs nothing (decision 0077).
 
 use cucumber::gherkin::Step;
 use cucumber::{given, then};
 use weft_domain::ConfigKind;
 
 use crate::world::Weft;
+
+/// An app whose image copies in the server `apps.feature`'s apps run, and runs it: as a plain process in the image's
+/// filesystem, where the scenarios run apps, which listens on the `PORT` the agent gives it.
+#[given(regex = r#"^the repository (\S+) is an app built from a Dockerfile that answers "([^"]+)"$"#)]
+fn an_app_built_from_a_dockerfile(world: &mut Weft, repo: String, greeting: String) {
+    let mut files = super::apps::app_files(&greeting);
+    files.retain(|(path, _)| path != "Procfile");
+    let dockerfile =
+        "FROM python:3-alpine\nWORKDIR /srv\nCOPY . .\nEXPOSE 8000\nCMD [\"python3\", \"server.py\"]\n";
+    files.push(("Dockerfile".to_owned(), dockerfile.to_owned()));
+    world.repository = Some((repo, files));
+}
+
+#[given("a server that cannot build images is connected")]
+async fn a_server_without_images(world: &mut Weft) {
+    world.server_without_images = true;
+    super::builds::connect(world).await;
+}
 
 #[given("a repository whose Dockerfile is")]
 fn a_repository_whose_dockerfile_is(world: &mut Weft, step: &Step) {

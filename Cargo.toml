@@ -48,6 +48,7 @@ license-file = "LICENSE.md"
 [workspace.dependencies]
 # Internal crates. Every dependency between them must also be allowed by architecture.json.
 weft-adapter-acme = { path = "crates/adapters/acme" }
+weft-adapter-buildah = { path = "crates/adapters/buildah" }
 weft-adapter-cloud = { path = "crates/adapters/cloud" }
 weft-adapter-cloudflare = { path = "crates/adapters/cloudflare" }
 weft-adapter-fetch = { path = "crates/adapters/fetch" }

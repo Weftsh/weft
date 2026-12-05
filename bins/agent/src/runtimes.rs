@@ -9,9 +9,10 @@
 
 use std::path::Path;
 
+use weft_adapter_buildah::Buildah;
 use weft_adapter_process::{ProcessRuntime, ShellRunner};
 use weft_adapter_runc::{BuildContainers, RuncRuntime};
-use weft_ports::{CommandRunner, Runtime};
+use weft_ports::{CommandRunner, ImageBuilder, Runtime};
 
 use crate::config::{Config, RuntimeChoice};
 
@@ -50,6 +51,19 @@ fn builds(config: &Config) -> std::io::Result<Runner> {
         }
         Err(error) if config.runtime == RuntimeChoice::Either => Ok(plain(&error.to_string())),
         Err(error) => Err(std::io::Error::new(error.kind(), format!("WEFT_RUNTIME=containers: {error}"))),
+    }
+}
+
+/// What builds an app from its Dockerfile (decision 0077): buildah, where it is installed. The agent says which as
+/// it starts, since a Dockerfile's build fails without it.
+pub(crate) fn images() -> Option<Box<dyn ImageBuilder>> {
+    let buildah = Buildah::default();
+    if buildah.available() {
+        eprintln!("Dockerfiles are built with buildah");
+        Some(Box::new(buildah))
+    } else {
+        eprintln!("Dockerfiles cannot be built here: buildah is not installed (Weft's install puts it in)");
+        None
     }
 }
 

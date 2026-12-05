@@ -4676,6 +4676,8 @@ dependencies = [
  "tar",
  "thiserror",
  "ureq",
+ "weft-adapter-buildah",
+ "weft-adapter-config-dockerfile",
  "weft-adapter-config-procfile",
  "weft-adapter-config-vercel",
  "weft-adapter-crypto",

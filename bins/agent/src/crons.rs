@@ -11,11 +11,12 @@ use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use weft_application::{DueCron, Production, due_crons, minute_of, window};
-use weft_contracts::{LOCAL_KEY_FILE, LOCAL_KEY_HEADER, RouteEnvironment, RoutingTable};
+use weft_contracts::{AgentLogLine, LOCAL_KEY_FILE, LOCAL_KEY_HEADER, RouteEnvironment, RoutingTable};
 use weft_domain::{DeploySpec, Timestamp};
 
 const WATERMARK: &str = "crons.json";
@@ -148,6 +149,46 @@ pub(crate) fn own_key(data_dir: &std::path::Path) -> std::io::Result<String> {
     file.sync_all()?;
     std::fs::rename(&temp, &path)?;
     Ok(key)
+}
+
+impl crate::Agent {
+    /// Calls the crons whose time came round since the last check, for the production builds on this
+    /// server (`crons`). The calls run on threads of their own; their handles are returned so a caller can
+    /// wait for them, and the agent's loop lets them run. Routes come fresh from the control plane, or from
+    /// the last table when it cannot be reached: production cannot move while it is down.
+    pub fn run_crons(&self) -> Vec<std::thread::JoinHandle<()>> {
+        let now = self.apps.now();
+        let Some(window) = self.crons.window(now) else { return Vec::new() };
+        let Some(table) = self.client.routes().ok().map(|(table, _)| table).or_else(|| self.last_routes())
+        else {
+            return Vec::new();
+        };
+        let due = match self.crons.take(&table, window) {
+            Ok(due) => due,
+            Err(reason) => {
+                eprintln!("{reason}");
+                return Vec::new();
+            }
+        };
+        due.into_iter()
+            .map(|due| {
+                let secret = self.apps.env(&due.project, &due.revision).remove("CRON_SECRET");
+                let (crons, notes) = (Arc::clone(&self.crons), self.apps.notes());
+                let at = now.as_millis();
+                std::thread::spawn(move || {
+                    let text = crons.call(&due, secret.as_deref());
+                    let line = AgentLogLine {
+                        project: due.project,
+                        revision: due.revision,
+                        process: "cron".to_owned(),
+                        at,
+                        text,
+                    };
+                    notes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(line);
+                })
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]

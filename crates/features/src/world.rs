@@ -90,6 +90,8 @@ pub(crate) struct Weft {
     pub(crate) ssh: Option<weft_adapter_fakes::FakeServers>,
     /// The memory the scenario's real agent reports, when the scenario gives one.
     pub(crate) server_memory_mb: Option<u64>,
+    /// The scenario's real agent has nothing to build a Dockerfile with, as a server without buildah.
+    pub(crate) server_without_images: bool,
     /// The public address the connected server's agent is told it has (`WEFT_PUBLIC_ADDRESS`).
     pub(crate) server_address: Option<std::net::IpAddr>,
     /// How long the scenario's real agent waits between claims a control plane answers at once.

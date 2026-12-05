@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use weft_adapter_crypto::IdentityKey;
 use weft_application::WantedProcess;
 use weft_contracts::{IDENTITY_KEY_FILE, IDENTITY_KEY_VARIABLE, Upstreams};
-use weft_ports::{ProcessSpec, ProcessStatus};
+use weft_domain::{DeploySpec, ImageConfig};
+use weft_ports::{ImageProcess, ProcessSpec, ProcessStatus};
 
 use super::Apps;
 use crate::listener::Owner;
@@ -96,16 +97,25 @@ impl Apps {
             Err(error) => eprintln!("{} starts without {IDENTITY_KEY_VARIABLE}: {error}", process.id),
         }
         let checkout = self.data_dir.join("builds").join(&process.project).join(&process.revision);
-        let root = self.spec(&process.project, &process.revision).map(|spec| spec.root()).transpose();
+        let spec = self.spec(&process.project, &process.revision);
+        let root = spec.as_ref().map(DeploySpec::root).transpose();
         let root = root.map_err(|e| format!("not starting {}: {e}", process.id))?.flatten();
+        let mut dir = root.map_or_else(|| checkout.clone(), |root| checkout.join(root.as_str()));
+        // An image app's web process (decision 0077); a runtime with no containers runs its command in the image's
+        // working directory, in its filesystem.
+        let image = spec.and_then(|spec| spec.image).zip(port).map(|(config, port)| {
+            let rootfs = checkout.join(ImageConfig::ROOTFS);
+            dir = rootfs.join(config.working_dir().trim_start_matches('/'));
+            ImageProcess { rootfs, config, port }
+        });
         Ok(ProcessSpec {
             id: process.id.clone(),
             command: process.service.command.clone(),
-            dir: root.map_or_else(|| checkout.clone(), |root| checkout.join(root.as_str())),
+            dir,
             build: checkout,
             env: env.into_iter().collect(),
             limits: self.held.limits(&Upstreams::key(&process.project, &process.revision)),
-            image: None,
+            image,
         })
     }
 
@@ -123,16 +133,22 @@ impl Apps {
     }
 
     /// Waits for a web process to accept connections on its port, on a socket of its own; fails, with its output,
-    /// if it exits first or takes longer than the start timeout, and at once if another program listens there.
+    /// if it exits first or takes longer than the start timeout, and at once if another program listens there. In
+    /// a network of its own (an image app's), what joins it to the server's answers there at once, so the runtime
+    /// says when it listens inside.
     fn wait_until_listening(&self, id: &str, port: u16) -> Result<(), NotServing> {
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         let started = Instant::now();
         loop {
-            if TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_ok() {
-                return match crate::listener::owner(port, self.runtime.pids(id).as_deref()) {
-                    Owner::Ours | Owner::Unknown => Ok(()),
-                    Owner::Stranger => Err(NotServing::Taken(port)),
-                };
+            match self.runtime.listening(id) {
+                Some(true) => return Ok(()),
+                None if TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_ok() => {
+                    return match crate::listener::owner(port, self.runtime.pids(id).as_deref()) {
+                        Owner::Ours | Owner::Unknown => Ok(()),
+                        Owner::Stranger => Err(NotServing::Taken(port)),
+                    };
+                }
+                Some(false) | None => {}
             }
             let exited = self.runtime.processes().into_iter().find_map(|(found, status)| match status {
                 ProcessStatus::Exited { code, output_tail } if found == id => Some((code, output_tail)),
