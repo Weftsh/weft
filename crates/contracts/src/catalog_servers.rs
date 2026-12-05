@@ -1,6 +1,7 @@
 //! Servers connected over SSH and the install that makes them Weft servers (decision 0016), the list of servers
 //! whose agents have called in, removing one (decision 0063), draining one (decision 0071), and rotating or
-//! revoking the SSH key Weft holds for one (decision 0070), listed in `OPERATIONS`.
+//! revoking the SSH key Weft holds for one (decision 0070), and diagnosing one for support (decision 0081), listed in
+//! `OPERATIONS`.
 
 use crate::operations::{Guard, Input, Method, Operation};
 
@@ -74,6 +75,23 @@ pub(crate) const LIST: Operation = Operation {
     mcp_tool: "list_servers",
     summary: "List the servers whose agents have connected, and whether each is online",
     inputs: &[],
+};
+
+pub(crate) const DIAGNOSE: Operation = Operation {
+    id: "servers.diagnose",
+    guard: Guard::Team,
+    method: Method::Get,
+    path: "/v1/servers/{id}/diagnose",
+    cli: &["servers", "diagnose"],
+    mcp_tool: "diagnose_server",
+    summary: "Bundle what Weft knows of a server for support: its agent's health, the apps on it and what is moving, \
+              where the team's builds are kept, and the recent activity that names it; nothing secret",
+    inputs: &[Input {
+        name: "id",
+        summary: "The server's id, from `weft servers list`",
+        required: true,
+        flag: false,
+    }],
 };
 
 pub(crate) const REMOVE: Operation = Operation {

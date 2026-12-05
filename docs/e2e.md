@@ -2095,6 +2095,26 @@ limit under "Weft runs at most 3 servers there", an agent's token its Days under
 from Vercel its team and Weft name. A share link's Days, under "it lasts 7 days", is held by its browser scenario.
 Last run 5 December 2026.
 
+### 69. Diagnose a server
+
+The stack of flow 68, its control plane started again from this tree (in memory, so octocat added again), and
+`jobsy` made from acme/jobsy and deployed until its revision was ready on srv_nx. Then:
+
+```sh
+weft servers diagnose srv_nx    # "srv_nx: online", "Its agent runs 0.0.0, and last called 19s ago.",
+                                # "Takes prod, preview and build.", "512 of 4096 MB set aside for its apps.",
+                                # "Runs jobsy (512 MB).", "Builds are kept on each server's own disk: ...",
+                                # and the line that saves it for support with --json
+weft servers label srv_nx prod,preview,build
+weft servers diagnose srv_nx    # now "Recent activity that names it": the label, by the operator's token
+weft --json servers diagnose srv_nx > srv_nx.json   # no add_key; neither the operator's token, the agent's,
+                                # nor the control plane's key in it (each searched for by its value)
+weft servers diagnose srv_nope  # "no server srv_nope in this team", exit code 5
+```
+
+`weft mcp`, initialised and asked for its tools, listed `diagnose_server` with one input, `id`; called for srv_nx it
+answered the same bundle, jobsy on it. Last run 5 December 2026.
+
 ### 63. An app's port is closed to everyone but its server
 
 This tree's agent and router built as a static release with `WEFT_VERSION=0.3.0`, packed as the Release workflow packs

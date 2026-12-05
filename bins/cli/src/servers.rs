@@ -31,6 +31,9 @@ pub(crate) fn execute(
     let path = |id: &str, what: &str| format!("/v1/servers/{}/{what}", segment(id));
     match command {
         ServersCommand::List => client.get("/v1/servers").map(|s| Done::Servers(s, now_millis())),
+        ServersCommand::Diagnose { id } => {
+            client.get(&path(&id, "diagnose")).map(|d| Done::Diagnosis(Box::new(d)))
+        }
         ServersCommand::Connect { host, user, port } => {
             client.post("/v1/servers", &ConnectServer { host, user, port }).map(Done::ServerConnected)
         }

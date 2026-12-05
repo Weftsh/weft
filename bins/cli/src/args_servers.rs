@@ -15,6 +15,12 @@ pub enum AgentsCommand {
 pub enum ServersCommand {
     /// List the servers whose agents have connected, and whether each is online
     List,
+    /// Bundle what Weft knows of a server for support: its agent's health, the apps on it and what is moving, where
+    /// the team's builds are kept, and the recent activity that names it; nothing secret
+    Diagnose {
+        /// The server's id, from `weft servers list`
+        id: String,
+    },
     /// Connect a server over SSH: Weft makes it a key of its own and says how to add it
     Connect {
         /// The server's host name or IP address

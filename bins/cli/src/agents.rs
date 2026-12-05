@@ -84,7 +84,8 @@ fn took(t: &TookView, release: &str, now: u64) -> Vec<String> {
     vec![t.server.clone(), t.previous.clone(), ago(now.saturating_sub(t.at)), health]
 }
 
-fn ago(seconds: u64) -> String {
+/// How long ago, shortly: `4s ago`, `3m ago`.
+pub(crate) fn ago(seconds: u64) -> String {
     match seconds {
         0..=59 => format!("{seconds}s ago"),
         60..=3599 => format!("{}m ago", seconds / 60),

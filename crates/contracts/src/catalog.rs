@@ -324,6 +324,7 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_servers::INSTALL_SCRIPT,
     catalog_servers::INSTALL,
     catalog_servers::LIST,
+    catalog_servers::DIAGNOSE,
     catalog_servers::REMOVE,
     catalog_servers::DRAIN,
     catalog_servers::UNDRAIN,

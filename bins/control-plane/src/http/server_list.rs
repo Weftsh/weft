@@ -82,9 +82,14 @@ pub(super) async fn list<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
 ) -> Result<Json<Vec<ServerView>>, Failure> {
-    let servers = state.servers().list(&team).await.map_err(unavailable)?;
-    let mut held = held(&state, &team).await?;
-    let connections = state.servers.connections(&team).await.map_err(unavailable)?;
+    Ok(Json(views(&state, &team).await?))
+}
+
+/// Every server of `team` as `servers.list` shows it, by id.
+pub(super) async fn views<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<Vec<ServerView>, Failure> {
+    let servers = state.servers().list(team).await.map_err(unavailable)?;
+    let mut held = held(state, team).await?;
+    let connections = state.servers.connections(team).await.map_err(unavailable)?;
     let ssh = |id: &ServerId| connections.iter().find(|c| c.id == *id);
     let mut views: Vec<ServerView> = servers
         .iter()
@@ -95,14 +100,14 @@ pub(super) async fn list<S: Stores>(
     views.extend(connections.iter().filter(|c| servers.iter().all(|(r, _)| r.id != c.id)).map(not_installed));
     // Servers made in a cloud account are installing themselves until their agent calls.
     let made = state
-        .clouds(&team)
+        .clouds(team)
         .accounts()
         .await
         .map(|accounts| accounts.into_iter().flat_map(|(_, s)| s).collect());
     let made: Vec<CloudServer> = made.unwrap_or_default();
     views.extend(made.iter().filter(|c| servers.iter().all(|(r, _)| r.id != c.id)).map(provisioning));
     views.sort_by(|a, b| a.id.cmp(&b.id));
-    Ok(Json(views))
+    Ok(views)
 }
 
 fn of_record(

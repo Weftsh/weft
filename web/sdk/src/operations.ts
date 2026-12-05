@@ -83,6 +83,7 @@ export interface Inputs {
   "servers.install_script": { id: string };
   "servers.install": { id: string; password?: string };
   "servers.list": Record<string, never>;
+  "servers.diagnose": { id: string };
   "servers.remove": { id: string };
   "servers.drain": { id: string };
   "servers.undrain": { id: string };
@@ -160,6 +161,7 @@ export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, .
   "servers.install_script": ["GET", "/v1/servers/{id}/install-script", "id"],
   "servers.install": ["POST", "/v1/servers/{id}/install", "id", "password?"],
   "servers.list": ["GET", "/v1/servers"],
+  "servers.diagnose": ["GET", "/v1/servers/{id}/diagnose", "id"],
   "servers.remove": ["POST", "/v1/servers/{id}/remove", "id"],
   "servers.drain": ["POST", "/v1/servers/{id}/drain", "id"],
   "servers.undrain": ["POST", "/v1/servers/{id}/undrain", "id"],
@@ -234,6 +236,7 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "servers.install_script": { id: "servers.install_script", method: "GET", path: "/v1/servers/{id}/install-script", summary: "The script that installs Weft on a connected server, to run there as root", inputs: [{ name: "id", summary: "The server's id, from `weft servers connect`", required: true, flag: false }] },
   "servers.install": { id: "servers.install", method: "POST", path: "/v1/servers/{id}/install", summary: "Install Weft on a connected server over SSH: check it first, then install the agent and router", inputs: [{ name: "id", summary: "The server's id, from `weft servers connect`", required: true, flag: false }, { name: "password", summary: "A one-time password for the user Weft connects as, to add Weft's key with and never kept: `--password` reads it from WEFT_SSH_PASSWORD or one piped line, never an argument", required: false, flag: false }] },
   "servers.list": { id: "servers.list", method: "GET", path: "/v1/servers", summary: "List the servers whose agents have connected, and whether each is online", inputs: [] },
+  "servers.diagnose": { id: "servers.diagnose", method: "GET", path: "/v1/servers/{id}/diagnose", summary: "Bundle what Weft knows of a server for support: its agent's health, the apps on it and what is moving, where the team's builds are kept, and the recent activity that names it; nothing secret", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
   "servers.remove": { id: "servers.remove", method: "POST", path: "/v1/servers/{id}/remove", summary: "Remove a server Weft did not make: refused while apps run on it; Weft takes itself off it over SSH, forgets its key and answers its agent no more", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
   "servers.drain": { id: "servers.drain", method: "POST", path: "/v1/servers/{id}/drain", summary: "Drain a server: it takes no new apps, and its apps move to the team's other servers one at a time, with no request failing; refused when its next app fits on no other server, or one is moving onto it", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
   "servers.undrain": { id: "servers.undrain", method: "POST", path: "/v1/servers/{id}/undrain", summary: "Stop draining a server: it takes apps again; the move under way off it goes on to its end, nothing more moves off it, and the apps already moved stay moved", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },

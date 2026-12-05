@@ -15,6 +15,7 @@ mod cookies;
 mod dashboard;
 mod deliveries;
 mod deployments;
+mod diagnose;
 mod domains;
 mod drain;
 mod env;
@@ -76,6 +77,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/domains/{domain}", axum::routing::delete(domains::remove::<S>))
         .route("/v1/servers", get(server_list::list::<S>).post(servers::connect::<S>))
         .route("/v1/servers/{id}/install-script", get(servers::install_script_of::<S>))
+        .route("/v1/servers/{id}/diagnose", get(diagnose::diagnose::<S>))
         .route("/v1/servers/{id}/install", post(servers::install::<S>))
         .route("/v1/servers/{id}/remove", post(servers::remove::<S>))
         .route("/v1/servers/{id}/drain", post(drain::drain::<S>))
@@ -198,6 +200,8 @@ mod agent_updates_tests;
 mod build_log_tests;
 #[cfg(test)]
 mod deployment_tests;
+#[cfg(test)]
+mod diagnose_tests;
 #[cfg(test)]
 mod metrics_tests;
 #[cfg(test)]

@@ -16,6 +16,7 @@ mod client;
 mod clouds;
 mod credentials;
 mod dev;
+mod diagnose;
 mod domain_words;
 mod done;
 mod firewall;

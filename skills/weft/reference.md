@@ -780,6 +780,18 @@ List the servers whose agents have connected, and whether each is online.
 - MCP tool: `list_servers`
 - Token: a person's or the operator's; never an agent token
 
+## `weft servers diagnose`
+
+Bundle what Weft knows of a server for support: its agent's health, the apps on it and what is moving, where the team's builds are kept, and the recent activity that names it; nothing secret.
+
+- HTTP: `GET /v1/servers/{id}/diagnose`
+- MCP tool: `diagnose_server`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The server's id, from `weft servers list` |
+
 ## `weft servers remove`
 
 Remove a server Weft did not make: refused while apps run on it; Weft takes itself off it over SSH, forgets its key and answers its agent no more.
