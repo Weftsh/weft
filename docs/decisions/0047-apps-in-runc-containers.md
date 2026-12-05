@@ -31,7 +31,8 @@ memory. What runs an app, what may it see, and what may it use?
 - **Isolated.** Its own process, IPC, host name, mount and cgroup namespaces; no capabilities; no new privileges;
   `/proc`'s sensitive files masked or read-only, as runc's own defaults do. The server's network, because the
   router reaches each replica on its `PORT` on the loopback. The app runs as its build's owner, never as root
-  (a build that is root's runs as `nobody`).
+  (a build that is root's runs as `nobody`, and is handed to `nobody` first, as a build no command ran in is left:
+  its build is the one folder of the server it may change, and a build it could not write was read-only to it).
 - **Limited** (`AppLimits`, in the domain). Memory is what placement sets aside for each replica (`Need`: 512 MB
   in production, 256 MB for a preview), swap included where the kernel counts it, so an app never uses more than
   the scheduler made room for; a whole core in production and half of one for a preview; 1024 processes and

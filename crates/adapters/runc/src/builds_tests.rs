@@ -291,3 +291,12 @@ fn keeps_a_builds_output_and_errors_in_the_order_they_were_written() {
         assert_eq!(fixture.run("echo one; echo two >&2; echo three").output_tail, "one\ntwo\nthree");
     }
 }
+
+/// Its build is the one folder of the server an app may change (decision 0047), even one no build command ran in,
+/// which git left the agent's: the app is not root, so the build is handed to the user it runs as.
+#[test]
+fn an_app_may_change_its_own_build_even_one_left_roots() {
+    let fixture = crate::runtime::tests::fixture();
+    let said = crate::runtime::tests::output_of(&fixture, "echo kept > notes.txt && cat notes.txt && id -u");
+    assert_eq!(said, "kept\n65534\n");
+}

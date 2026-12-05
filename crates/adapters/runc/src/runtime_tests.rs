@@ -83,7 +83,7 @@ pub(crate) fn eventually(mut condition: impl FnMut() -> bool) {
 }
 
 /// Runs `command` in a container until it exits, and answers what it printed.
-fn output_of(fixture: &Fixture, command: &str) -> String {
+pub(crate) fn output_of(fixture: &Fixture, command: &str) -> String {
     let runtime = fixture.runtime();
     let build = build(fixture, "rev_1");
     runtime.start(&spec("prj_1.rev_1.web", command, &build)).unwrap();

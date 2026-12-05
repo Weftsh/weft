@@ -183,6 +183,7 @@ impl RuncRuntime {
             .and_then(|()| std::fs::set_permissions(&rootfs, std::fs::Permissions::from_mode(0o755)))
             .and_then(|()| self.host.link(&rootfs))
             .and_then(|()| File::create(self.log(&spec.id)).map(drop))
+            .and_then(|()| crate::builds::hand_to_its_app(spec, self.host.root))
             .and_then(|()| crate::image::ready(self, spec))
             .map_err(|e| format!("cannot prepare its container: {e}"))
     }

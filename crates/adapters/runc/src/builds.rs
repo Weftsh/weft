@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use weft_domain::AppLimits;
-use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec};
+use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec, ProcessSpec};
 
 use crate::cli::{self, quote};
 use crate::config::{self, Common, NOBODY};
@@ -249,6 +249,17 @@ fn build_config(common: &Common<'_>, spec: &CommandSpec<'_>, rootfs: &Path, scra
         mounts.push(config::writable(home));
     }
     config::document(common, process, rootfs, mounts, None)
+}
+
+/// Hands a build no build command ran in (git made it the agent's) to the user its app runs as, where the agent is
+/// root: it is the one folder of the server the app may change (decision 0047). A build one ran in is that user's
+/// already, and an image app's root is handed over on its own (`image`).
+pub(crate) fn hand_to_its_app(spec: &ProcessSpec, root: bool) -> std::io::Result<()> {
+    // A build that is not there is runc's to say so.
+    match std::fs::symlink_metadata(&spec.build) {
+        Ok(top) if root && spec.image.is_none() && top.uid() == 0 => own(&spec.build, NOBODY),
+        _ => Ok(()),
+    }
 }
 
 /// Gives `checkout` and everything in it to `user`, unless it is theirs already (a fresh clone is the agent's, and
