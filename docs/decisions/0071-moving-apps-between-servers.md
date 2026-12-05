@@ -53,6 +53,13 @@ while the app's names still point at the server it is leaving?
      switch.
 - **A move that never switches** within 45 minutes of its booking (`SWITCH_DEADLINE`: room for a build on the
   target and the hand-over) is cancelled, as is one whose target stops calling in before the switch.
+- **On the wire.** Each route of a moving app in a server's routing table says that server's part in the move, by
+  its phase: `arriving` (booked or staged: get the build, run nothing), `leaving` (staged: hold, stop, report),
+  `arrived` (switched: run it, holding what comes first) or `forwarding` with the target's address (from the switch
+  until the move is done). An agent says how far it got (`staged`, `stopped`, `running`) with every claim until its
+  table moves on; the control plane takes each step once, from the one server it is for. A stage fails when the
+  target's build of the app again fails. Every control plane takes a turn over the moves each half minute: it cancels,
+  ends and books them as above, each step a compare-and-set, so two at once never take a step twice.
 - **Forwarding** is the leaving router acting as any client would: over HTTPS to the target's address with the app's
   name in SNI, the target's certificate checked for that name; over HTTP only where the routers themselves serve no
   TLS (local runs and tests). The leaving router screens the request first (the project's firewall and rate limit,

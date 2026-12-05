@@ -1,11 +1,12 @@
 //! A revision built again on a server that lacks its build (decision 0036): a server whose data folder is new,
-//! and in time a server an app moves to. The server says which routed revisions it has no build for; each is
-//! built again there from the commit it was first built from, so it is the same code, and the deployment is
-//! left as it is. Only a ready revision of an app placed on that server is rebuilt, and only that server may
-//! take the job, so `specs/tla/Placement.tla`'s "built where placed" still holds.
+//! or a server an app moves to (decision 0071). The server says which routed revisions it has no build for; each
+//! is built again there from the commit it was first built from, so it is the same code, and the deployment is
+//! left as it is. Only a ready revision of an app placed on that server, or moving to it with room held there, is
+//! rebuilt, and only that server may take the job, so `specs/tla/Placement.tla`'s "built where placed" still
+//! holds: the move places it there once it switches.
 
 use weft_domain::{Job, JobId, JobKind, Lease, Project, Rebuild, RevisionId, RevisionStatus, ServerId};
-use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, ServerStore};
+use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore};
 
 use crate::builds::{BuildError, Builds};
 use crate::deployments::DeployError;
@@ -13,11 +14,11 @@ use crate::deployments::DeployError;
 /// The most rebuilds one server asks for at once.
 pub const MOST_AT_ONCE: usize = 50;
 
-impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock + ?Sized>
+impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Sized, C: Clock + ?Sized>
     Builds<'_, Q, D, S, I, C>
 {
     /// A build of `revision` again, for `server` alone, which lacks it in the data folder `folder`. None when
-    /// it is not a ready revision of an app placed on `server`, its commit is not known (a deploy from before
+    /// it is not a ready revision of an app placed on `server` or moving to it with room held there, its commit is not known (a deploy from before
     /// commits were kept: deploy again), or `folder` is not a plain name. Asking again from the same folder
     /// yields the same job while it is queued or running, and in the round it gave up in; a rebuild that gave
     /// up is queued again in the next round (decision 0039).
@@ -41,7 +42,16 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
             .await?
             .iter()
             .any(|p| p.project == project.id && p.environment == environment && &p.server == server);
-        if !placed_here {
+        let arriving = || async {
+            let moving = self.servers.moving().await?;
+            Ok::<_, BuildError>(moving.iter().any(|m| {
+                m.phase.holds_room()
+                    && m.project == project.id
+                    && m.environment == environment
+                    && &m.to == server
+            }))
+        };
+        if !placed_here && !arriving().await? {
             return Ok(None);
         }
         let id =

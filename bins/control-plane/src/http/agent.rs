@@ -5,10 +5,10 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, State};
 use std::time::Duration;
 
-use weft_application::AppKeys;
-use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, MAX_HOLD_SECONDS, Report};
+use weft_application::{AppKeys, MoveStep};
+use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, MAX_HOLD_SECONDS, MoveReached, Report};
 use weft_domain::{AppKey, BuildEnd, EnvTarget, JobId, JobKind, RevisionStatus, ServerId, TeamId};
-use weft_ports::ServerStore;
+use weft_ports::{JobQueue, ServerStore};
 
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
@@ -27,6 +27,7 @@ pub(super) async fn claim<S: Stores>(
     let server = agent.as_server(&hello.server)?;
     let mut changes = state.changes.subscribe(&agent.team);
     heartbeat(&state, &agent.team, &server, &hello).await?;
+    take_moves(&state, &agent.team, &server, &hello).await?;
     // Moving the agent comes before any work: it is told with no job, so it is idle when it acts (decision 0069).
     if let Some(update) = super::agent_updates::update_for(&state, &server, &hello).await {
         return Ok(Json(Claimed { job: None, changed: false, update: Some(update) }));
@@ -109,6 +110,35 @@ async fn rebuild_missing<S: Stores>(
     Ok(())
 }
 
+/// What the agent says of the moves its routing table shows it (decision 0071), said again with every claim until
+/// the table moves on: a step already taken is refused quietly, and one taken moves routing tables, so the team's
+/// held claims look again.
+async fn take_moves<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    server: &ServerId,
+    hello: &AgentHello,
+) -> Result<(), Failure> {
+    let mut moved = false;
+    for report in hello.moves.iter().take(MOST_MOVES) {
+        let Ok(id) = weft_domain::MoveId::parse(&report.id) else { continue };
+        let step = match report.reached {
+            MoveReached::Staged => MoveStep::Staged,
+            MoveReached::Stopped => MoveStep::Stopped,
+            MoveReached::Running => MoveStep::Running,
+            MoveReached::Unknown => continue,
+        };
+        moved |= state.moving(team).report(server, &id, step).await?;
+    }
+    if moved {
+        state.changes.announce(Some(team)).await;
+    }
+    Ok(())
+}
+
+/// The most move reports one claim is read for: a server takes part in a few moves at once at most.
+const MOST_MOVES: usize = 16;
+
 /// Every claim is a heartbeat: it is how the control plane knows the server is there. A server's first one is
 /// the funnel's `server_connected` (decision 0028), looked for only when analytics are on.
 async fn heartbeat<S: Stores>(
@@ -167,7 +197,14 @@ pub(super) async fn report<S: Stores>(
     let warnings: Vec<String> =
         report.warnings.into_iter().take(MAX_WARNINGS).map(|w| w.chars().take(500).collect()).collect();
     let (job, server) = (job(&id)?, agent.as_server(&report.server)?);
+    let failed = match &end {
+        BuildEnd::Failed(why) => Some(why.clone()),
+        BuildEnd::Ready | BuildEnd::Skipped(_) => None,
+    };
     let revision = state.builds().report(&job, &server, end, warnings, report.commit).await?;
+    if let Some(why) = failed {
+        move_failed(&state, &agent.team, &server, &job, &why).await?;
+    }
     // A build that went live moves routing tables: the team's held claims look again (decision 0043).
     state.changes.announce(Some(&agent.team)).await;
     state.tell_pull_requests(&revision.project, &revision.branch);
@@ -175,6 +212,23 @@ pub(super) async fn report<S: Stores>(
         live_url_event(&state, &agent.team, &revision).await;
     }
     Ok(Json(serde_json::json!({ "revision": revision.id.to_string() })))
+}
+
+/// A rebuild that failed on a server an app was moving to is that move's stage failing (decision 0071): the move is
+/// cancelled and the app stays where it was.
+async fn move_failed<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    server: &ServerId,
+    job: &JobId,
+    why: &str,
+) -> Result<(), Failure> {
+    let Some(job) = state.jobs.get(job).await.map_err(unavailable)? else { return Ok(()) };
+    let JobKind::Build { project, environment, again: Some(again), .. } = &job.kind else { return Ok(()) };
+    if &again.server == server && state.moving(team).stage_failed(server, project, *environment, why).await? {
+        state.changes.announce(Some(team)).await;
+    }
+    Ok(())
 }
 
 /// The funnel's last step (decision 0028): production went live, the project's first time or again.

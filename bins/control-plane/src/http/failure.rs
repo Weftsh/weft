@@ -288,3 +288,15 @@ impl From<weft_application::AutoscaleError> for Failure {
         }
     }
 }
+
+impl From<weft_application::MoveError> for Failure {
+    fn from(error: weft_application::MoveError) -> Self {
+        use weft_application::MoveError;
+        let code = match &error {
+            MoveError::NotFound(_) => ErrorCode::NotFound,
+            MoveError::Removed(_) | MoveError::FitsNowhere { .. } => ErrorCode::Conflict,
+            MoveError::Unavailable(_) => ErrorCode::Unavailable,
+        };
+        Self::new(code, error.to_string())
+    }
+}

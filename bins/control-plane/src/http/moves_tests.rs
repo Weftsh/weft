@@ -1,0 +1,180 @@
+//! Apps moving between servers (decision 0071), as the control plane tells each server its part in a move and
+//! takes what their agents say of it.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+use weft_adapter_fakes::ManualClock;
+use weft_domain::{MoveId, MovePhase, ServerId, Standing, TeamId};
+use weft_ports::{MoveStore, ServerStore};
+
+use super::router;
+use super::tests::{AGENT_TOKEN, State, agent, authed, call, state};
+
+struct Plane {
+    state: State,
+    app: Router,
+    clock: Arc<ManualClock>,
+    /// shop's production.
+    revision: String,
+}
+
+impl Plane {
+    /// What `server`'s routing table says of the move of the app on `host`, if anything.
+    async fn part(&self, server: &str, host: &str) -> Option<Value> {
+        let path = format!("/v1/agent/routes?server={server}");
+        let (status, table) = call(&self.app, Method::GET, &path, None, Some(AGENT_TOKEN)).await;
+        assert_eq!(status, StatusCode::OK, "{table}");
+        let routes = table["routes"].as_array().unwrap();
+        let route =
+            routes.iter().find(|r| r["host"] == host).unwrap_or_else(|| panic!("{server} has no {host}"));
+        route.get("moving").cloned()
+    }
+
+    async fn routed(&self, server: &str, host: &str) -> bool {
+        let path = format!("/v1/agent/routes?server={server}");
+        let (_, table) = call(&self.app, Method::GET, &path, None, Some(AGENT_TOKEN)).await;
+        table["routes"].as_array().unwrap().iter().any(|r| r["host"] == host)
+    }
+
+    /// `server` calls in, saying where it is, as an agent does every time, and that it reached `reached` in move `id`.
+    async fn says(&self, server: &str, id: &MoveId, reached: &str) {
+        let address = if server == "srv_1" { "203.0.113.1" } else { "203.0.113.2" };
+        let moves = json!([{"id": id.as_str(), "reached": reached}]);
+        let hello = json!({"server": server, "address": address, "moves": moves});
+        let (status, claimed) = agent(&self.app, "/v1/agent/claim", hello).await;
+        assert_eq!(status, StatusCode::OK, "{claimed}");
+    }
+
+    async fn phase(&self, id: &MoveId) -> MovePhase {
+        self.state.servers.find_move(id).await.unwrap().unwrap().phase
+    }
+
+    /// srv_1 starts draining: shop's production is booked onto srv_2.
+    async fn drain(&self) -> MoveId {
+        let drained = self.state.moving(&TeamId::first()).drain("srv_1", "octocat").await.unwrap();
+        drained.moving.unwrap().id
+    }
+}
+
+fn server(id: &str) -> ServerId {
+    ServerId::parse(id).unwrap()
+}
+
+/// shop's production, built and running on srv_1, at 203.0.113.1, beside srv_2, at 203.0.113.2, with more room.
+async fn plane() -> Plane {
+    let mut state = state();
+    let clock = Arc::new(ManualClock::at(1_000));
+    state.clock = clock.clone();
+    let app = router(state.clone());
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
+    authed(&app, Method::POST, "/v1/projects/shop/domains", Some(json!({"domain": "shop.example.com"})))
+        .await;
+    let (_, started) = authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    let first = json!({"server": "srv_1", "memory_mb": 2048, "address": "203.0.113.1"});
+    let (_, claimed) = agent(&app, "/v1/agent/claim", first).await;
+    let job = claimed["job"]["id"].as_str().unwrap();
+    let built = json!({"server": "srv_1", "succeeded": true, "commit": "c".repeat(40)});
+    agent(&app, &format!("/v1/agent/jobs/{job}/report"), built).await;
+    let second = json!({"server": "srv_2", "memory_mb": 4096, "address": "203.0.113.2"});
+    agent(&app, "/v1/agent/claim", second).await;
+    let revision = started["id"].as_str().unwrap().to_owned();
+    Plane { state, app, clock, revision }
+}
+
+#[tokio::test]
+async fn tells_each_server_its_part_in_a_move_on_every_name_the_app_answers_on() {
+    let plane = plane().await;
+    assert!(!plane.routed("srv_2", "shop.weft.test").await, "shop runs on srv_1 alone");
+    let id = plane.drain().await;
+    let arriving = json!({"part": "arriving", "id": id.as_str()});
+    assert_eq!(plane.part("srv_1", "shop.weft.test").await, None, "booked: srv_1 serves it as before");
+    assert_eq!(plane.part("srv_2", "shop.weft.test").await, Some(arriving.clone()), "srv_2 stages it");
+    assert_eq!(plane.part("srv_2", "shop.example.com").await, Some(arriving));
+
+    plane.says("srv_2", &id, "staged").await;
+    let leaving = json!({"part": "leaving", "id": id.as_str()});
+    assert_eq!(
+        plane.part("srv_1", "shop.weft.test").await,
+        Some(leaving.clone()),
+        "srv_1 holds and stops it"
+    );
+    assert_eq!(plane.part("srv_1", "shop.example.com").await, Some(leaving));
+
+    plane.says("srv_1", &id, "stopped").await;
+    let forwarding = json!({"part": "forwarding", "id": id.as_str(), "to": "203.0.113.2"});
+    assert_eq!(plane.part("srv_1", "shop.weft.test").await, Some(forwarding.clone()));
+    assert_eq!(
+        plane.part("srv_2", "shop.weft.test").await,
+        Some(json!({"part": "arrived", "id": id.as_str()}))
+    );
+    let placed = plane.state.servers.placements().await.unwrap();
+    assert_eq!(placed.iter().map(|p| p.server.as_str()).collect::<Vec<_>>(), ["srv_2"], "switched");
+
+    plane.says("srv_2", &id, "running").await;
+    assert_eq!(plane.phase(&id).await, MovePhase::Started);
+    assert_eq!(plane.part("srv_2", "shop.weft.test").await, None, "srv_2 runs it as its own");
+    assert_eq!(
+        plane.part("srv_1", "shop.example.com").await,
+        Some(forwarding),
+        "until the window has passed"
+    );
+}
+
+#[tokio::test]
+async fn takes_each_step_only_from_the_server_it_is_for_however_often_it_is_said() {
+    let plane = plane().await;
+    let id = plane.drain().await;
+    plane.says("srv_1", &id, "staged").await;
+    plane.says("srv_2", &id, "stopped").await;
+    assert_eq!(plane.phase(&id).await, MovePhase::Booked, "srv_2 stages it, and srv_1 hands it over");
+    plane.says("srv_2", &id, "staged").await;
+    plane.says("srv_2", &id, "staged").await;
+    assert_eq!(plane.phase(&id).await, MovePhase::Staged, "said again with every claim, taken once");
+    let unknown = json!({"server": "srv_2", "moves": [{"id": "not an id", "reached": "running"}]});
+    let (status, _) = agent(&plane.app, "/v1/agent/claim", unknown).await;
+    assert_eq!(status, StatusCode::OK, "a report of no move is passed over");
+    let newer = json!({"server": "srv_2", "moves": [{"id": id.as_str(), "reached": "teleported"}]});
+    let (status, _) = agent(&plane.app, "/v1/agent/claim", newer).await;
+    assert_eq!(status, StatusCode::OK, "a step from a newer agent is passed over, and the heartbeat taken");
+    assert_eq!(plane.phase(&id).await, MovePhase::Staged);
+}
+
+#[tokio::test]
+async fn builds_the_app_again_for_its_target_and_a_build_that_fails_there_cancels_the_move() {
+    let plane = plane().await;
+    let id = plane.drain().await;
+    let missing = json!({"server": "srv_2", "folder": "f2",
+        "missing": [{"project": "prj_1", "revision": plane.revision}]});
+    let (_, claimed) = agent(&plane.app, "/v1/agent/claim", missing).await;
+    let job = claimed["job"]["id"].as_str().expect("srv_2 builds shop again, for the move").to_owned();
+    assert_eq!(claimed["job"]["work"]["commit"], "c".repeat(40), "from the commit it was first built from");
+    let failed = json!({"server": "srv_2", "succeeded": false, "detail": "`npm ci` exited with 1"});
+    let (status, _) = agent(&plane.app, &format!("/v1/agent/jobs/{job}/report"), failed).await;
+    assert_eq!(status, StatusCode::OK);
+    let cancelled = plane.state.servers.find_move(&id).await.unwrap().unwrap();
+    assert_eq!(cancelled.phase, MovePhase::Cancelled);
+    assert_eq!(cancelled.why.as_deref(), Some("srv_2 could not stage its build: `npm ci` exited with 1"));
+    assert!(!plane.routed("srv_2", "shop.weft.test").await, "shop stays on srv_1");
+    let records = plane.state.servers.list(&TeamId::first()).await.unwrap();
+    let srv_1 = records.iter().find(|r| r.id == server("srv_1")).unwrap();
+    assert_eq!(srv_1.standing, Standing::Active, "the drain stopped: srv_1 takes apps again");
+}
+
+#[tokio::test]
+async fn the_loop_cancels_a_move_that_never_switched_and_then_has_nothing_to_turn() {
+    let plane = plane().await;
+    let id = plane.drain().await;
+    let turns = crate::moving::step_every_team(&plane.state).await;
+    assert_eq!(turns, vec![(TeamId::first(), Ok(false))], "booked a moment ago: nothing to do yet");
+    plane.clock.advance(Duration::from_secs(46 * 60));
+    agent(&plane.app, "/v1/agent/claim", json!({"server": "srv_2"})).await;
+    let turns = crate::moving::step_every_team(&plane.state).await;
+    assert_eq!(turns, vec![(TeamId::first(), Ok(true))]);
+    let cancelled = plane.state.servers.find_move(&id).await.unwrap().unwrap();
+    assert_eq!(cancelled.why.as_deref(), Some("it did not switch within 45 minutes of its booking"));
+    assert_eq!(crate::moving::step_every_team(&plane.state).await, Vec::new(), "no move, no server draining");
+}

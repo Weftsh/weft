@@ -298,6 +298,21 @@ impl<S: Stores> AppState<S> {
         }
     }
 
+    /// Apps moving between `team`'s servers (decision 0071).
+    pub fn moving<'a>(
+        &'a self,
+        team: &'a TeamId,
+    ) -> weft_application::Moving<'a, S::Servers, S::Projects, S::Activity, dyn Ids, dyn Clock> {
+        weft_application::Moving {
+            team,
+            servers: &self.servers,
+            projects: &self.projects,
+            activity: &self.activity,
+            ids: &*self.ids,
+            clock: &*self.clock,
+        }
+    }
+
     pub fn builds(&self) -> Builds<'_, S::Jobs, S::Deployments, S::Servers, dyn Ids, dyn Clock> {
         Builds {
             jobs: &self.jobs,

@@ -71,6 +71,7 @@ impl Client {
             routes: None,
             updates_itself: self.updates_itself,
             went_back: None,
+            moves: Vec::new(),
         }
     }
 

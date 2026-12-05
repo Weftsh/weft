@@ -59,6 +59,9 @@ pub struct AgentHello {
     /// checked. Said on every call until the server next takes a release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub went_back: Option<WentBack>,
+    /// How far this server has got with each move its routing table gives it a part in (decision 0071).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<crate::MoveReport>,
 }
 
 /// A release a server tried and went back from, with why.
@@ -208,6 +211,9 @@ pub struct HostRoute {
     /// absent. Previews freeze, production stays on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freeze_after_seconds: Option<u64>,
+    /// The asking server's part in moving this route's app, while it moves (decision 0071).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moving: Option<crate::RouteMove>,
 }
 
 /// What every router should serve: production for each project, and the latest ready build of each branch;

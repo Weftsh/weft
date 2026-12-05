@@ -15,6 +15,7 @@ use weft_ports::{BypassStore, DomainStore, ServerStore};
 use super::agent::unavailable;
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
+use super::routing_moves::Parts;
 use crate::state::{AppState, Stores};
 
 pub(super) async fn routes<S: Stores>(
@@ -41,20 +42,23 @@ pub(super) fn tagged<S: Stores>(state: &AppState<S>, table: &RoutingTable) -> (V
 }
 
 /// Production for every project, on its own host and every custom domain, and the newest ready build of
-/// each branch as its preview. A server asking gets only the apps placed on it, and those placed nowhere
-/// yet (deployed before placement, decision 0024). Everything in it is the team's own (decision 0041).
+/// each branch as its preview. A server asking gets only the apps placed on it, those placed nowhere
+/// yet (deployed before placement, decision 0024), and those moving through it, each route saying its part in the
+/// move (decision 0071). Everything in it is the team's own (decision 0041).
 pub(super) async fn table_for<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     asking: Option<&ServerId>,
 ) -> Result<RoutingTable, Failure> {
     let placements = state.servers.placements().await.map_err(unavailable)?;
+    let parts = Parts::of(state, team, asking).await?;
     let serves = |project: &weft_domain::ProjectId, environment: EnvTarget| {
         let Some(asking) = asking else { return true };
-        placements
-            .iter()
-            .find(|p| &p.project == project && p.environment == environment)
-            .is_none_or(|p| &p.server == asking)
+        parts.part(project, environment).is_some()
+            || placements
+                .iter()
+                .find(|p| &p.project == project && p.environment == environment)
+                .is_none_or(|p| &p.server == asking)
     };
     let mut routes = Vec::new();
     let mut live_of = std::collections::BTreeMap::new();
@@ -84,9 +88,13 @@ pub(super) async fn table_for<S: Stores>(
             let live = list.production.as_ref() == Some(&name.revision);
             let freezes_as = if live { EnvTarget::Production } else { name.environment };
             let freeze_after_seconds = project.freeze.after_seconds(freezes_as, state.freeze_previews_after);
+            let moving = parts.part(&project.id, name.environment).cloned();
             if production {
-                // Its custom domains freeze it no sooner and no later than its own name does.
-                live_of.insert(project.id.clone(), (name.revision.clone(), freeze_after_seconds));
+                // Its custom domains freeze it no sooner and no later than its own name does, and move with it.
+                live_of.insert(
+                    project.id.clone(),
+                    (name.revision.clone(), freeze_after_seconds, moving.clone()),
+                );
             }
             routes.push(HostRoute {
                 host: name.host,
@@ -98,19 +106,21 @@ pub(super) async fn table_for<S: Stores>(
                     RouteEnvironment::Preview
                 },
                 freeze_after_seconds,
+                moving,
             });
         }
     }
     let domains = state.custom_domains.all().await.map_err(unavailable)?;
     for (domain, project) in domains {
         // A project with nothing in production yet answers nowhere, on its domains as on its own host.
-        if let Some((live, freeze_after_seconds)) = live_of.get(&project) {
+        if let Some((live, freeze_after_seconds, moving)) = live_of.get(&project) {
             routes.push(HostRoute {
                 host: domain.to_string(),
                 project: project.to_string(),
                 revision: live.to_string(),
                 environment: RouteEnvironment::Production,
                 freeze_after_seconds: *freeze_after_seconds,
+                moving: moving.clone(),
             });
         }
     }

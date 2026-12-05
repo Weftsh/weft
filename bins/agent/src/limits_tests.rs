@@ -8,6 +8,7 @@ fn route(revision: &str, environment: RouteEnvironment) -> HostRoute {
         revision: revision.to_owned(),
         environment,
         freeze_after_seconds: None,
+        moving: None,
     }
 }
 

@@ -137,6 +137,19 @@ impl MoveCause {
     }
 }
 
+/// A server's part in a move, by the move's phase: what its agent and router do with the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MovePart {
+    /// The target, before the switch: it gets the app's build, and neither runs nor serves it.
+    Arriving,
+    /// The server it leaves, once staged: its router holds the app's requests, and its agent stops it.
+    Leaving,
+    /// The target, switched: it starts the app, holding requests until it is up.
+    Arrived,
+    /// The server it left, from the switch to the end: it sends the app's requests to the target.
+    Forwarding,
+}
+
 /// One move of an app: a project's production, or its previews.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Move {
@@ -174,6 +187,19 @@ impl Move {
     /// `FORWARD_WINDOW`.
     pub fn window_over(&self, now: Timestamp) -> bool {
         self.phase == MovePhase::Started && self.names_at.is_some_and(|at| now.since(at) >= FORWARD_WINDOW)
+    }
+
+    /// `server`'s part in this move now, if it has one. The server it leaves runs the app as ever while the move
+    /// is booked, and the target serves it as any app placed there once it has started.
+    pub fn part_of(&self, server: &ServerId) -> Option<MovePart> {
+        let (leaves, takes) = (&self.from == server, &self.to == server);
+        match self.phase {
+            MovePhase::Booked | MovePhase::Staged if takes => Some(MovePart::Arriving),
+            MovePhase::Staged if leaves => Some(MovePart::Leaving),
+            MovePhase::Switched if takes => Some(MovePart::Arrived),
+            MovePhase::Switched | MovePhase::Started if leaves => Some(MovePart::Forwarding),
+            _ => None,
+        }
     }
 
     /// Whether it has waited too long for the switch and is cancelled.

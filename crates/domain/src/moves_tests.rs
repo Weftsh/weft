@@ -153,3 +153,23 @@ fn a_move_that_never_switches_is_overdue_after_the_deadline() {
         "past the switch, it ends"
     );
 }
+
+/// The app runs on one server at a time: the one it leaves until it stops (it holds once staged), the target from
+/// the switch; the one it left forwards from the switch to the end.
+#[test]
+fn each_server_has_its_part_by_the_moves_phase() {
+    let (from, to, other) = (server("srv_1"), server("srv_2"), server("srv_3"));
+    let parts = [
+        (MovePhase::Booked, None, Some(MovePart::Arriving)),
+        (MovePhase::Staged, Some(MovePart::Leaving), Some(MovePart::Arriving)),
+        (MovePhase::Switched, Some(MovePart::Forwarding), Some(MovePart::Arrived)),
+        (MovePhase::Started, Some(MovePart::Forwarding), None),
+        (MovePhase::Done, None, None),
+        (MovePhase::Cancelled, None, None),
+    ];
+    for (phase, leaving, taking) in parts {
+        let moving = a_move(phase);
+        assert_eq!((moving.part_of(&from), moving.part_of(&to)), (leaving, taking), "{phase:?}");
+        assert_eq!(moving.part_of(&other), None, "{phase:?}");
+    }
+}

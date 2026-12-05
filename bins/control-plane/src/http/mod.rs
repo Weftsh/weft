@@ -29,6 +29,7 @@ mod metrics;
 mod pages;
 mod preview_sign_in;
 mod projects;
+mod routing_moves;
 mod routing_table;
 mod servers;
 mod sign_in;
@@ -194,5 +195,7 @@ mod build_log_tests;
 mod deployment_tests;
 #[cfg(test)]
 mod metrics_tests;
+#[cfg(test)]
+mod moves_tests;
 #[cfg(test)]
 mod uptime_tests;

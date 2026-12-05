@@ -10,7 +10,7 @@
 use weft_domain::moves::{busy, with_bookings};
 use weft_domain::{
     Activity, Connection, EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Need, Placement, Project,
-    ServerId, ServerRecord, Standing, TeamId, capacities, place,
+    ProjectId, ServerId, ServerRecord, Standing, TeamId, capacities, place,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, Clock, Ids, MoveStore, ProjectStore, ProjectStoreError, ServerStore,
@@ -178,8 +178,10 @@ where
     /// calling in, is cancelled; the names' move is recorded once seen (`names_published`: whether Weft publishes
     /// names at all; if not, the window runs from the switch, or from the start where this loop first sees the move
     /// started); each whose window has passed ends; and each draining server leaving no app now books its next.
-    pub async fn step(&self, names_published: bool) -> Result<(), MoveError> {
+    /// Whether it changed where an app runs or is going: a move cancelled, ended or booked, or a drain stopped.
+    pub async fn step(&self, names_published: bool) -> Result<bool, MoveError> {
         let now = self.clock.now();
+        let mut changed = false;
         let records = self.servers.list(self.team).await?;
         for moving in self.servers.moving().await?.iter().filter(|m| &m.team == self.team) {
             let target_lost =
@@ -190,7 +192,7 @@ where
                 } else {
                     "it did not switch within 45 minutes of its booking".to_owned()
                 };
-                self.cancel(moving, &why).await?;
+                changed |= self.cancel(moving, &why).await?;
             } else if matches!(moving.phase, MovePhase::Switched | MovePhase::Started)
                 && moving.names_at.is_none()
                 && !names_published
@@ -199,6 +201,7 @@ where
             } else if moving.window_over(now)
                 && self.servers.advance(&moving.id, MoveEvent::End, now, None).await?
             {
+                changed = true;
                 let app = self.app(&moving.project, moving.environment).await?;
                 let what = format!("moved {app} from {} to {}", moving.from, moving.to);
                 self.log(moving.cause.as_str(), what, "it runs there, and the names point there".to_owned())
@@ -210,11 +213,12 @@ where
         for draining in records.iter().filter(|r| r.standing == Standing::Draining) {
             let cause = self.cause_of(&draining.id).await?;
             match self.next(&draining.id, cause, cause.as_str()).await {
-                Ok(_) | Err(MoveError::FitsNowhere { .. }) => {}
+                Ok(booked) => changed |= booked.is_some(),
+                Err(MoveError::FitsNowhere { .. }) => changed = true,
                 Err(other) => return Err(other),
             }
         }
-        Ok(())
+        Ok(changed)
     }
 
     /// Takes what `server`'s agent says of move `id`: only from the move's target (staged, running, failed) or the
@@ -237,6 +241,23 @@ where
             return self.cancel(&moving, &format!("{} could not stage its build: {why}", moving.to)).await;
         }
         Ok(self.servers.advance(id, event, self.clock.now(), None).await?)
+    }
+
+    /// A build of `project`'s `environment` again for `server` failed: if it was for a move onto `server` that still
+    /// holds room there, the move is cancelled as if `server` had said it could not stage it.
+    pub async fn stage_failed(
+        &self,
+        server: &ServerId,
+        project: &ProjectId,
+        environment: EnvTarget,
+        why: &str,
+    ) -> Result<bool, MoveError> {
+        let moving = self.servers.moving().await?;
+        let arriving = moving.into_iter().find(|m| {
+            m.phase.holds_room() && &m.to == server && &m.project == project && m.environment == environment
+        });
+        let Some(arriving) = arriving else { return Ok(false) };
+        self.report(server, &arriving.id, MoveStep::Failed(why.to_owned())).await
     }
 
     /// Cancels `moving`, which stops the drain it was part of, as an app that fits nowhere does: the server it was

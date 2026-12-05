@@ -140,7 +140,7 @@ pub use job::{Job, JobKind, JobState, Lease, LeaseError, REBUILD_ROUND, Rebuild}
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
 pub use metrics::{Latencies, MinuteTotals};
-pub use moves::{FORWARD_WINDOW, Move, MoveCause, MoveEvent, MovePhase, SWITCH_DEADLINE};
+pub use moves::{FORWARD_WINDOW, Move, MoveCause, MoveEvent, MovePart, MovePhase, SWITCH_DEADLINE};
 pub use names::{BranchLabel, NameError, ProjectSlug};
 pub use never_served::never_served;
 pub use placement::{

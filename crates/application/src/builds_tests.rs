@@ -392,3 +392,6 @@ fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {
 
 #[path = "builds_skip_tests.rs"]
 mod skip;
+
+#[path = "builds_move_tests.rs"]
+mod moves;

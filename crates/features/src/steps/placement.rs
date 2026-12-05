@@ -50,6 +50,7 @@ pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
         routes: None,
         updates_itself: false,
         went_back: None,
+        moves: Vec::new(),
     };
     let body =
         agent_call(world, "POST", "/v1/agent/claim".to_owned(), Some(serde_json::to_value(hello).unwrap()));

@@ -6,6 +6,7 @@ pub mod access;
 pub mod activity;
 pub mod agent;
 pub mod agent_jobs;
+pub mod agent_moves;
 pub mod agents;
 pub mod blobs;
 pub mod bypass;
@@ -55,6 +56,7 @@ pub use agent::{
     RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, Upstreams, WEBHOOK_ROUTES, WentBack, Work,
 };
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
+pub use agent_moves::{MoveReached, MoveReport, RouteMove};
 pub use agents::{RolloutView, StuckView, TookView, Update};
 pub use blobs::{
     BlobList, BlobListQuery, BlobPathQuery, BlobRemoved, BlobUrlQuery, BlobView, SignedBlob, UploadBlob,

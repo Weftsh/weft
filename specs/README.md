@@ -319,7 +319,9 @@ control plane before decision 0041) has another team's server place the app on i
 
 A server that lacks a build of an app placed on it builds it again (decision 0036). Its rebuild job is queued
 only for the server the app is placed on, only that server may claim it, and it places nothing. So the model
-needs no change: a rebuild is one more build, by the same server, of an app already placed there.
+needs no change: a rebuild is one more build, by the same server, of an app already placed there. A server an
+app is moving to builds it again too, before the switch places it there (decision 0071): that is `Moves`'s stage,
+which holds room on the target from the booking, places nothing, and runs nothing until the switch.
 
 ## What `Autoscaler` claims
 

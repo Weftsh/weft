@@ -179,6 +179,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
     }
     tokio::spawn(weft_control_plane::autoscaler::run(state.clone()));
     tokio::spawn(weft_control_plane::job_upkeep::run(state.clone()));
+    tokio::spawn(weft_control_plane::moving::run(state.clone()));
     let probe = weft_control_plane::uptime::probe(std::env::var("WEFT_UPTIME_VIA").ok().as_deref())
         .map_err(anyhow::Error::msg)?;
     tokio::spawn(weft_control_plane::uptime::run(state.clone(), probe));

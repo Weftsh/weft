@@ -83,8 +83,9 @@ impl World {
         block_on(self.moving().report(&server(from), id, step)).unwrap()
     }
 
-    fn step(&self) {
-        block_on(self.moving().step(true)).unwrap();
+    /// One turn of the loop: whether it changed where an app runs or is going.
+    fn step(&self) -> bool {
+        block_on(self.moving().step(true)).unwrap()
     }
 
     fn standing(&self, id: &str) -> Standing {
@@ -204,14 +205,14 @@ fn a_move_forwards_until_its_names_have_pointed_at_the_target_for_the_window() {
         world.report(from, &docs, step);
     }
     world.clock.advance(Duration::from_secs(30 * 60));
-    world.step();
+    assert!(world.step(), "docs runs on srv_2, so shop's move is booked");
     assert_eq!(world.phase(&docs), MovePhase::Started, "the names never moved");
     assert!(block_on(world.servers.names_moved(&docs, world.clock.now())).unwrap());
     world.clock.advance(Duration::from_secs(9 * 60));
-    world.step();
+    assert!(!world.step(), "a turn with nothing to do says so");
     assert_eq!(world.phase(&docs), MovePhase::Started);
     world.clock.advance(Duration::from_secs(60));
-    world.step();
+    assert!(world.step(), "docs's move ended");
     assert_eq!(world.phase(&docs), MovePhase::Done);
     assert!(
         world.log().contains(
@@ -349,4 +350,23 @@ fn a_drain_stops_where_the_next_app_fits_nowhere() {
         "{said}"
     );
     assert!(said.ends_with("srv_1 keeps it, and takes apps again)"), "{said}");
+}
+
+/// A rebuild for the target that fails is its stage failing; one for any other server or app moves nothing.
+#[test]
+fn a_rebuild_that_fails_on_the_target_cancels_the_move_it_was_for() {
+    let world = pool();
+    let docs = world.drain("srv_1").unwrap().moving.unwrap().id;
+    let failed = |on: &str, project: &str, environment| {
+        let project = ProjectId::parse(project).unwrap();
+        block_on(world.moving().stage_failed(&server(on), &project, environment, "npm ci failed")).unwrap()
+    };
+    assert!(!failed("srv_1", "docs", EnvTarget::Production), "srv_1 is the server docs leaves");
+    assert!(!failed("srv_2", "docs", EnvTarget::Preview), "docs's previews are not moving");
+    assert!(!failed("srv_2", "shop", EnvTarget::Production), "shop is not moving");
+    assert_eq!(world.phase(&docs), MovePhase::Booked);
+    assert!(failed("srv_2", "docs", EnvTarget::Production));
+    let cancelled = block_on(world.servers.find_move(&docs)).unwrap().unwrap();
+    assert_eq!(cancelled.why.as_deref(), Some("srv_2 could not stage its build: npm ci failed"));
+    assert!(!failed("srv_2", "docs", EnvTarget::Production), "cancelled already");
 }
