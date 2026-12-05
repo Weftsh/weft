@@ -44,7 +44,8 @@ pub(super) fn tagged<S: Stores>(state: &AppState<S>, table: &RoutingTable) -> (V
 /// Production for every project, on its own host and every custom domain, and the newest ready build of
 /// each branch as its preview. A server asking gets only the apps placed on it, those placed nowhere
 /// yet (deployed before placement, decision 0024), and those moving through it, each route saying its part in the
-/// move (decision 0071). Everything in it is the team's own (decision 0041).
+/// move, or forwarded on from it once moved, on a custom domain on its address (decision 0071). Everything in it is
+/// the team's own (decision 0041).
 pub(super) async fn table_for<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
@@ -62,20 +63,9 @@ pub(super) async fn table_for<S: Stores>(
     };
     let mut routes = Vec::new();
     let mut live_of = std::collections::BTreeMap::new();
-    let mut access = Vec::new();
-    let mut firewalls = Vec::new();
     let projects = state.projects().list(team).await?;
+    let (access, firewalls) = guards(&projects);
     for project in &projects {
-        if project.access != weft_domain::AccessPolicy::default() {
-            access.push(ProjectAccess {
-                project: project.id.to_string(),
-                allowed: project.access.grantees().iter().map(ToString::to_string).collect(),
-                protect_production: project.access.protect_production,
-            });
-        }
-        if !project.firewall.is_open() {
-            firewalls.push(ProjectFirewall::of(project.id.as_str(), &project.firewall));
-        }
         let list = state.deployments().list(&project.id).await?;
         let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
         for name in app_names(&project.name, list.production.as_ref(), &list.revisions, ours) {
@@ -110,6 +100,11 @@ pub(super) async fn table_for<S: Stores>(
                 moving,
             });
         }
+        if let Some(live) = &list.production {
+            let freeze_after_seconds =
+                project.freeze.after_seconds(EnvTarget::Production, state.freeze_previews_after);
+            routes.extend(parts.forwarded(&project.id, live, freeze_after_seconds));
+        }
     }
     let domains = state.custom_domains.all().await.map_err(unavailable)?;
     for (domain, project) in domains {
@@ -130,6 +125,25 @@ pub(super) async fn table_for<S: Stores>(
     let key = Some(state.signer.public_key());
     let forwarders = parts.forwarders;
     Ok(RoutingTable { routes, bypass, sign_in, access, firewalls, key, forwarders })
+}
+
+/// Each project's access policy and firewall, for those that set one.
+fn guards(projects: &[weft_domain::Project]) -> (Vec<ProjectAccess>, Vec<ProjectFirewall>) {
+    let access = projects
+        .iter()
+        .filter(|project| project.access != weft_domain::AccessPolicy::default())
+        .map(|project| ProjectAccess {
+            project: project.id.to_string(),
+            allowed: project.access.grantees().iter().map(ToString::to_string).collect(),
+            protect_production: project.access.protect_production,
+        })
+        .collect();
+    let firewalls = projects
+        .iter()
+        .filter(|project| !project.firewall.is_open())
+        .map(|project| ProjectFirewall::of(project.id.as_str(), &project.firewall))
+        .collect();
+    (access, firewalls)
 }
 
 /// Who may open a preview besides the project's policy: the bypass tokens of the team's own projects (`ours`),

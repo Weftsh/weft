@@ -16,7 +16,8 @@ pub enum RouteMove {
     /// during a wake, and say `running` once it is.
     Arrived { id: String },
     /// The app has moved to the server at `to`: run nothing of it, and send what reaches this server for it
-    /// there, until the move is over.
+    /// there, until the move is over; on a production's custom domain that reaches it by this server's address,
+    /// for as long as this server is the team's, keeping its own certificate for that domain.
     Forwarding { id: String, to: core::net::IpAddr },
 }
 

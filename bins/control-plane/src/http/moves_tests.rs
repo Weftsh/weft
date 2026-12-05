@@ -232,3 +232,32 @@ async fn refuses_a_drain_whose_app_fits_on_no_other_server_and_leaves_the_server
     assert_eq!(srv_1["status"], "online");
     assert!(plane.state.servers.moving().await.unwrap().is_empty());
 }
+
+/// shop.example.com reaches shop by srv_1's address (this control plane publishes no names): once shop's move is over,
+/// srv_1 still forwards that domain to srv_2, which still believes who asked from srv_1, and nothing else of shop.
+#[tokio::test]
+async fn the_server_production_left_forwards_a_domain_on_its_address_after_the_move() {
+    let plane = plane().await;
+    let id = plane.drain().await;
+    for (server, reached) in [("srv_2", "staged"), ("srv_1", "stopped"), ("srv_2", "running")] {
+        plane.says(server, &id, reached).await;
+    }
+    plane.clock.advance(Duration::from_secs(11 * 60));
+    for (server, address) in [("srv_1", "203.0.113.1"), ("srv_2", "203.0.113.2")] {
+        agent(&plane.app, "/v1/agent/claim", json!({"server": server, "address": address})).await;
+    }
+    // The first turn records when the names moved (with none published, at the switch), the next ends the move.
+    for _ in 0..2 {
+        crate::moving::step_every_team(&plane.state).await;
+    }
+    assert_eq!(plane.phase(&id).await, MovePhase::Done);
+    let forwarding = json!({"part": "forwarding", "id": id.as_str(), "to": "203.0.113.2"});
+    assert_eq!(plane.part("srv_1", "shop.example.com").await, Some(forwarding));
+    assert!(!plane.routed("srv_1", "shop.weft.test").await, "Weft's own names point at srv_2 now");
+    assert_eq!(plane.part("srv_2", "shop.example.com").await, None, "srv_2 runs it as its own");
+    assert_eq!(plane.forwarders("srv_2").await, json!(["203.0.113.1"]));
+
+    authed(&plane.app, Method::DELETE, "/v1/projects/shop/domains/shop.example.com", None).await;
+    assert!(!plane.routed("srv_1", "shop.example.com").await, "nothing left to forward");
+    assert_eq!(plane.forwarders("srv_2").await, json!([]));
+}
