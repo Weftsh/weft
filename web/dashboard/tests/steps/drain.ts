@@ -1,0 +1,88 @@
+// Steps for draining a server from the dashboard (decision 0071): an app placed on a server of the scenario's own,
+// moved to the test server, `srv_browser`, as each agent says what it reached. The move goes to srv_browser so that
+// no server the scenario made is left with room for later scenarios' apps: the one drained takes none.
+
+import { expect } from "@playwright/test";
+import { createBdd } from "playwright-bdd";
+
+import { startConfirming, staysShutUntilTyped, typeAndConfirm } from "./confirm.ts";
+import { MEMORY_MB, SERVER, SERVER_ADDRESS, asAgent, asOperator, test } from "./fixtures.ts";
+import { row } from "./servers.ts";
+
+const { Given, When, Then } = createBdd(test);
+
+/** More than the test server has free, so the scenario's app is placed on the server it drains. */
+const ROOMIEST_MB = 4 * MEMORY_MB;
+const DRAINED_ADDRESS = "203.0.113.31";
+
+interface Listed {
+  readonly id: string;
+  readonly moving?: readonly { readonly id: string; readonly app: string }[];
+}
+
+Given(
+  "{string} runs on the server {string}, which has more room than any other",
+  async ({ request }, project: string, server: string) => {
+    const hello = { server, memory_mb: ROOMIEST_MB, address: DRAINED_ADDRESS };
+    await asAgent(request, "/v1/agent/claim", hello);
+    await asOperator(request, "POST", "/v1/projects", { name: project, repo: `acme/${project}` });
+    await asOperator(request, "POST", `/v1/projects/${project}/deployments`);
+    const { job } = (await asAgent(request, "/v1/agent/claim", hello)) as { job?: { id: string } };
+    if (!job) throw new Error(`${server} was given no build of ${project}`);
+    const built = { server, succeeded: true, commit: "d".repeat(40) };
+    await asAgent(request, `/v1/agent/jobs/${job.id}/report`, built);
+  },
+);
+
+When("I start draining {string}", async ({ page }, id: string) => {
+  await startConfirming(page, "Drain", id);
+});
+
+Then("draining stays shut until {string} is typed", async ({ page }, id: string) => {
+  await staysShutUntilTyped(page, "Drain", id);
+});
+
+When("I type {string} and drain it", async ({ page }, id: string) => {
+  await typeAndConfirm(page, "Drain", id);
+});
+
+Then(
+  "the servers {string} and {string} each say {string}",
+  async ({ page }, from: string, to: string, words: string) => {
+    // The page reads the list again every 5 s, so a move an agent just reported shows within the next read.
+    for (const id of [from, to]) {
+      const moves = row(page, id).getByRole("list", { name: `Moves on ${id}` });
+      await expect(moves).toHaveText(words, { timeout: 10_000 });
+    }
+  },
+);
+
+When(
+  "the test server says it staged {string}, {string} that it stopped it, and the test server that it runs it",
+  async ({ request }, app: string, from: string) => {
+    const servers = (await asOperator(request, "GET", "/v1/servers")) as Listed[];
+    const move = servers.find((s) => s.id === from)?.moving?.find((m) => m.app === app);
+    if (!move) throw new Error(`no move of ${app} off ${from}`);
+    const says = async (server: string, reached: string) => {
+      const where =
+        server === SERVER
+          ? { memory_mb: MEMORY_MB, address: SERVER_ADDRESS }
+          : { memory_mb: ROOMIEST_MB, address: DRAINED_ADDRESS };
+      await asAgent(request, "/v1/agent/claim", { server, ...where, moves: [{ id: move.id, reached }] });
+    };
+    await says(SERVER, "staged");
+    await says(from, "stopped");
+    await says(SERVER, "running");
+  },
+);
+
+// A draining server takes no new apps: it never says it runs nothing "yet", nor offers to change what it takes.
+Then(
+  "the server {string} runs nothing, and says nothing of what it takes",
+  async ({ page }, id: string) => {
+    const server = row(page, id);
+    await expect(server.getByText("Runs nothing", { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(server.getByText(/^Takes /)).toHaveCount(0);
+    await expect(server.getByRole("button", { name: `Change what ${id} takes` })).toHaveCount(0);
+  },
+);

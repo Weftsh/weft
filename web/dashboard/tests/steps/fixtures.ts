@@ -69,7 +69,7 @@ export interface Claimed {
 }
 
 /** What the test server says it has: room for every app the whole run places on it, 512 MB a production. */
-const MEMORY_MB = 65_536;
+export const MEMORY_MB = 65_536;
 
 /** Plays a server's agent claiming the next waiting build, if there is one. */
 export async function claim(request: APIRequestContext): Promise<Claimed | undefined> {

@@ -5,7 +5,10 @@ import type { Server } from "@weft/sdk";
 
 import {
   destroyed,
+  drained,
+  forwards,
   inTeam,
+  moving,
   removed,
   revokedKey,
   roomOn,
@@ -137,4 +140,43 @@ test("revoking a key says it is forgotten, and the line to remove by hand when W
     "Weft holds no SSH key for srv_a now. Its agent carries on over its own connection.",
   );
   assert.equal(left.command, LINE);
+});
+
+test("a move says where the app goes and what it waits for now, as `weft servers list` says it", () => {
+  const move = { id: "mov_1", app: "shop", from: "srv_a", to: "srv_b" } as const;
+  assert.equal(
+    moving({ ...move, phase: "booked" }),
+    "Moving shop from srv_a to srv_b: srv_b is getting its build.",
+  );
+  assert.equal(moving({ ...move, phase: "staged" }), "Moving shop from srv_a to srv_b: srv_a is handing it over.");
+  assert.equal(moving({ ...move, phase: "switched" }), "Moving shop from srv_a to srv_b: srv_b is starting it.");
+  assert.equal(
+    moving({ ...move, phase: "started" }),
+    "Moving shop from srv_a to srv_b: srv_a forwards its requests until its names point at srv_b.",
+  );
+});
+
+test("a domain a server still forwards says the record that ends it, or what that waits for", () => {
+  const record = { type: "A", name: "@", zone: "shop.example", value: "203.0.113.2" } as const;
+  const domain = { domain: "shop.example", url: "https://shop.example" };
+  assert.deepEqual(forwards({ ...domain, records: [record] }), [
+    "Forwards shop.example until its A record points at 203.0.113.2.",
+  ]);
+  assert.match(forwards(domain)[0] ?? "", /whose agent has not said its address yet\.$/);
+});
+
+test("a drain says the move it began, the apps after it, and each record to change last", () => {
+  const move = { id: "mov_1", app: "shop", from: "srv_a", to: "srv_b", phase: "booked" } as const;
+  const record = { type: "A", name: "@", zone: "shop.example", value: "203.0.113.2" } as const;
+  const repoint = [{ domain: "shop.example", url: "https://shop.example", records: [record] }];
+  assert.equal(
+    drained({ id: "srv_a", apps: 1, moving: move, repoint }),
+    "Moving shop from srv_a to srv_b. Point shop.example's A record at srv_b's address, 203.0.113.2.",
+  );
+  assert.equal(
+    drained({ id: "srv_a", apps: 2, moving: move }),
+    "Moving shop from srv_a to srv_b: srv_a is draining, and its other app moves after it.",
+  );
+  assert.match(drained({ id: "srv_a", apps: 3, moving: move }), /its other 2 apps move after it, one at a time\.$/);
+  assert.equal(drained({ id: "srv_a", apps: 0 }), "srv_a is draining, and runs no apps.");
 });

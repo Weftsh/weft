@@ -4,7 +4,8 @@ Feature: The dashboard: a team's servers
   page a member connects one over SSH, adds the key Weft made for it, and installs Weft on it, as `weft servers
   connect` and `weft servers install` do; then sees each server's state, the apps placed on it, how much of its
   memory they set aside (and when no other app fits, the first thing to know when a deploy waits for a server),
-  and what it takes, and narrows that as `weft servers label` does; and removes one, as `weft servers remove` does.
+  and what it takes, and narrows that as `weft servers label` does; drains one, its apps moving to the team's other
+  servers as each row says, as `weft servers drain` does; and removes one, as `weft servers remove` does.
 
   Background:
     Given octocat is a member of the team
@@ -74,6 +75,20 @@ Feature: The dashboard: a team's servers
     And what removing it said shows "sudo weft-uninstall" as code, as the API wrote it between backticks
     And the server "srv_gone" is no longer listed
     And the API lists "srv_gone" as "removed"
+
+  Scenario: A member drains a server after typing its id, and both servers' rows name the move as it goes
+    Given "drains" runs on the server "srv_drained", which has more room than any other
+    When I open the servers signed in as "octocat"
+    Then the server "srv_drained" is "online", running "drains"
+    When I start draining "srv_drained"
+    Then draining stays shut until "srv_drained" is typed
+    When I type "srv_drained" and drain it
+    Then I see "Moving drains from srv_drained to srv_browser."
+    And the API lists "srv_drained" as "draining"
+    And the servers "srv_drained" and "srv_browser" each say "Moving drains from srv_drained to srv_browser: srv_browser is getting its build."
+    When the test server says it staged "drains", "srv_drained" that it stopped it, and the test server that it runs it
+    Then the servers "srv_drained" and "srv_browser" each say "Moving drains from srv_drained to srv_browser: srv_drained forwards its requests until its names point at srv_browser."
+    And the server "srv_drained" runs nothing, and says nothing of what it takes
 
   Scenario: The servers page has nothing axe finds wrong, and nothing scrolls sideways on a phone
     Given the team connected the server "203.0.113.10"

@@ -5,7 +5,8 @@
 // the first thing to look at when a deploy waits for a server; the apps it runs; and what it takes, in one line,
 // changed only when asked for. A server not installed yet shows how to install it instead; one installed over SSH,
 // or whose key was revoked, the key Weft holds for it (decision 0070); one Weft made in a cloud account can be
-// destroyed, and any other removed (decision 0063).
+// destroyed, and any other removed (decision 0063). One running apps can be drained, and every move onto or off it,
+// and each custom domain it still forwards after a move, is named under its apps (decision 0071).
 
 import type { Server, ServerInstalled } from "@weft/sdk";
 import { Badge, Button, cx, type Tone } from "@weft/ui";
@@ -13,7 +14,7 @@ import { useState } from "react";
 
 import { projectHref } from "./links.ts";
 import { later } from "./later.tsx";
-import { roomOn, takes, type Room } from "./server-words.ts";
+import { forwards, moving, roomOn, takes, type Room } from "./server-words.ts";
 import { ago, at } from "./when.ts";
 
 // The forms load after the list (see servers-page.tsx).
@@ -31,6 +32,9 @@ const RemoveServer = later(() =>
   import("./remove-server.tsx").then((m) => m.RemoveServer),
 );
 const SshKey = later(() => import("./ssh-key.tsx").then((m) => m.SshKey));
+const DrainServer = later(() =>
+  import("./drain-server.tsx").then((m) => m.DrainServer),
+);
 
 const TONES: Record<string, Tone> = {
   online: "good",
@@ -83,11 +87,18 @@ function Memory({ room }: { room: Room }) {
   );
 }
 
-function Apps({ apps }: { apps: readonly string[] }) {
+/** The apps placed on a server; with none, whether it will take some: a draining server never will. */
+function Apps({
+  apps,
+  takesApps,
+}: {
+  apps: readonly string[];
+  takesApps: boolean;
+}) {
   return (
     <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
       <span className="text-muted-foreground">
-        {apps.length ? "Runs" : "Runs nothing yet"}
+        {apps.length ? "Runs" : takesApps ? "Runs nothing yet" : "Runs nothing"}
       </span>
       {apps.map((app) => (
         <a
@@ -99,6 +110,25 @@ function Apps({ apps }: { apps: readonly string[] }) {
         </a>
       ))}
     </p>
+  );
+}
+
+/** Each move onto or off the server and what it waits for, then each custom domain it still forwards and the record
+ * that ends that (decision 0071). */
+function Moves({ server }: { server: Server }) {
+  const lines = [
+    ...(server.moving ?? []).map(moving),
+    ...(server.forwards ?? []).flatMap(forwards),
+  ];
+  if (lines.length === 0) return null;
+  return (
+    <ul aria-label={`Moves on ${server.id}`} className="grid gap-1 text-sm">
+      {lines.map((line) => (
+        <li key={line} className="text-busy">
+          {line}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -144,6 +174,8 @@ export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
     server.agent_version !== "-" ? `agent ${server.agent_version}` : undefined;
   const running =
     server.status !== "not installed" && server.status !== "provisioning";
+  // A draining server takes no new apps whatever its labels say, so it says nothing of what it takes.
+  const takesApps = server.status !== "draining" && server.status !== "removed";
   return (
     <li aria-label={server.id} className="grid gap-3 px-4 py-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -170,7 +202,10 @@ export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
         </span>
       </div>
       {room ? <Memory room={room} /> : null}
-      {running ? <Apps apps={server.apps ?? []} /> : null}
+      {running ? (
+        <Apps apps={server.apps ?? []} takesApps={takesApps} />
+      ) : null}
+      <Moves server={server} />
       {installed ? <Installed installed={installed} /> : null}
       {server.add_key ? (
         <InstallServer
@@ -183,7 +218,7 @@ export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
           }}
         />
       ) : null}
-      {server.labels?.length ? (
+      {takesApps && server.labels?.length ? (
         <What server={server} onChanged={onChanged} />
       ) : null}
       {/* Not installed yet, the install above says how to add the key: only then is there something to say of it. */}
@@ -191,11 +226,18 @@ export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
       (server.ssh_key === "held" && !server.add_key) ? (
         <SshKey server={server} onChanged={onChanged} />
       ) : null}
-      {cloud ? (
-        <DestroyServer id={server.id} cloud={cloud} onDestroyed={onRemoved} />
-      ) : (
-        <RemoveServer id={server.id} onRemoved={onRemoved} />
-      )}
+      <div className="flex flex-wrap gap-2">
+        {/* Only an active server with apps on it has something to move off. */}
+        {(server.status === "online" || server.status === "offline") &&
+        (server.apps?.length ?? 0) > 0 ? (
+          <DrainServer id={server.id} onDrained={onRemoved} />
+        ) : null}
+        {cloud ? (
+          <DestroyServer id={server.id} cloud={cloud} onDestroyed={onRemoved} />
+        ) : (
+          <RemoveServer id={server.id} onRemoved={onRemoved} />
+        )}
+      </div>
     </li>
   );
 }

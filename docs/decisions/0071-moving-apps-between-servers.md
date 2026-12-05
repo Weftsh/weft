@@ -90,8 +90,10 @@ while the app's names still point at the server it is leaving?
 - **A deploy during a move** builds where the app is placed when its build is claimed: on the leaving server before
   the hand-over, which the target then builds again from the same commit or takes from the bucket (decision 0036),
   and on the target after it.
-- **Visible and audited.** Each move is in the activity log (booked, started, done, or why it stopped), and the
-  server's row and `weft servers list` say what is moving.
+- **Visible and audited.** Each move is in the activity log (booked, started, done, or why it stopped). `weft servers
+  list` and each server's row in the dashboard name every move onto or off the server and what it waits for now, count
+  a booked move's room on its target, and name each custom domain a server still forwards with the record that ends
+  it.
 
 ## Consequences
 

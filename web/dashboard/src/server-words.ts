@@ -1,7 +1,7 @@
 // What a server's row says of it, apart from the page so a test can hold it: how much of its memory its apps set
 // aside, and whether another app still fits, which is the first thing to look at when a deploy waits for a server.
 
-import type { Domain, KeyRevoked, KeyRotated, Server } from "@weft/sdk";
+import type { Domain, KeyRevoked, KeyRotated, Move, Server, ServerDrained } from "@weft/sdk";
 
 /** The least an app sets aside (a preview's 256 MB; production takes 512): a server with less free takes no more. */
 export const SMALLEST_APP_MB = 256;
@@ -79,6 +79,59 @@ function withRepoint(said: string, id: string, repoint: readonly Domain[] = []):
     );
   });
   return [said, ...changes].join(" ");
+}
+
+/** A move under way, and what it waits for now (decision 0071), in the words `weft servers list` uses. */
+export function moving(move: Move): string {
+  const now =
+    move.phase === "booked"
+      ? `${move.to} is getting its build`
+      : move.phase === "staged"
+        ? `${move.from} is handing it over`
+        : move.phase === "switched"
+          ? `${move.to} is starting it`
+          : `${move.from} forwards its requests until its names point at ${move.to}`;
+  return `Moving ${move.app} from ${move.from} to ${move.to}: ${now}.`;
+}
+
+/** A custom domain a server still forwards after its production moved off it, until its record changes: one
+ * sentence per record to make. */
+export function forwards(domain: Domain): readonly string[] {
+  const records = domain.records ?? [];
+  if (records.length === 0) {
+    return [
+      `Forwards ${domain.domain} until its A record points at the server production runs on, whose agent has not said its address yet.`,
+    ];
+  }
+  return records.map(
+    (record) => `Forwards ${domain.domain} until its ${record.type} record points at ${record.value}.`,
+  );
+}
+
+/** What draining a server began, in the words `weft servers drain` uses, each record to change by hand last. */
+export function drained(done: ServerDrained): string {
+  const { id, apps, moving: move } = done;
+  const began =
+    apps === 0
+      ? `${id} is draining, and runs no apps.`
+      : !move
+        ? `${id} is draining: its apps move off it one at a time, and one is moving now.`
+        : apps === 1
+          ? `Moving ${move.app} from ${move.from} to ${move.to}.`
+          : apps === 2
+            ? `Moving ${move.app} from ${move.from} to ${move.to}: ${id} is draining, and its other app moves after it.`
+            : `Moving ${move.app} from ${move.from} to ${move.to}: ${id} is draining, and its other ${apps - 1} apps move after it, one at a time.`;
+  const to = move?.to ?? "the new server";
+  const changes = (done.repoint ?? []).flatMap((domain) => {
+    const records = domain.records ?? [];
+    if (records.length === 0) {
+      return [`Point ${domain.domain}'s A record at ${to}'s address, which its agent has not said yet.`];
+    }
+    return records.map(
+      (record) => `Point ${domain.domain}'s ${record.type} record at ${to}'s address, ${record.value}.`,
+    );
+  });
+  return [began, ...changes].join(" ");
 }
 
 const KINDS: Record<string, string> = {
