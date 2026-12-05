@@ -6,9 +6,11 @@ use weft_domain::{
     EnvTarget, Job, JobId, JobKind, JobState, Lease, LeaseError, Project, ProjectId, RUN_ATTEMPTS,
     RevisionId, RevisionStatus, RunCommand, RunEnd, RunState, ServerId, Timestamp,
 };
-use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, ServerStore, ServerStoreError};
+use weft_ports::{
+    Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, ServerStoreError,
+};
 
-use crate::builds::BuildPolicy;
+use crate::builds::{BuildError, BuildPolicy, Builds};
 use crate::deployments::{DeployError, Deployments};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -29,6 +31,16 @@ pub enum RunError {
     NotPlaced { project: String, environment: &'static str },
     #[error("no run {0} in this project")]
     Unknown(JobId),
+}
+
+impl From<BuildError> for RunError {
+    fn from(error: BuildError) -> Self {
+        match error {
+            BuildError::Queue(error) => Self::Queue(error),
+            BuildError::Deploy(error) => Self::Deploy(error),
+            BuildError::Servers(error) => Self::Servers(error),
+        }
+    }
 }
 
 /// A run, as its job has it.
@@ -74,7 +86,7 @@ pub struct Runs<'a, Q, D, S, I: ?Sized, C: ?Sized> {
     pub policy: BuildPolicy,
 }
 
-impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock + ?Sized>
+impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Sized, C: Clock + ?Sized>
     Runs<'_, Q, D, S, I, C>
 {
     fn deployments(&self) -> Deployments<'_, D, I, C> {
@@ -133,9 +145,16 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore, I: Ids + ?Sized, C: Clock 
         deployments.get(&project.id, &id).await?.ok_or_else(|| DeployError::UnknownRevision(id).into())
     }
 
-    /// One of `project`'s runs.
+    /// One of `project`'s runs. A run whose server went quiet is failed as it is read once its lease has run out,
+    /// as the next claim would fail it: with one server in the pool, and that one quiet, no claim comes.
     pub async fn get(&self, project: &ProjectId, id: &JobId) -> Result<Run, RunError> {
-        let job = self.jobs.get(id).await?;
+        let mut job = self.jobs.get(id).await?;
+        if job.as_ref().is_some_and(|job| job.lease.ran_out(self.clock.now())) {
+            let (jobs, deployments, servers, ids, clock) =
+                (self.jobs, self.deployments, self.servers, self.ids, self.clock);
+            Builds { jobs, deployments, servers, ids, clock, policy: self.policy }.expire().await?;
+            job = self.jobs.get(id).await?;
+        }
         job.as_ref()
             .and_then(Run::of)
             .filter(|run| &run.project == project)

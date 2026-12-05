@@ -1,4 +1,3 @@
-@pending
 Feature: One-off commands
   A migration, a seed script or a one-time fix runs against an app as it is deployed: `weft run` runs a shell
   command once, on the server that runs the app, in a copy of its build with the variables it runs with, prints what
@@ -11,7 +10,7 @@ Feature: One-off commands
     And the repository acme/shop is an app that answers "hello"
 
   Scenario: A command runs against production, with its variables, and prints what it printed
-    Given I ran `weft env set shop DATABASE_URL=postgres://db.internal/shop`
+    Given I ran `weft env set shop DATABASE_URL postgres://db.internal/shop`
     And a server is connected
     And I ran `weft deploy shop`
     And the server took its next job
@@ -39,10 +38,10 @@ Feature: One-off commands
     And I ran `weft run shop "rm server.py Procfile"`
     When I run `weft run shop "ls server.py"`
     Then the command succeeds
-    And the router on that server answers "shop.weft.test/" with "hello"
+    And the router on that server answers "shop.weft.test/" with "hello at /"
 
   Scenario: Its variables are redacted from what it prints
-    Given I ran `weft env set shop STRIPE_KEY=sk_live_abcdef123456`
+    Given I ran `weft env set shop STRIPE_KEY sk_live_abcdef123456`
     And a server is connected
     And I ran `weft deploy shop`
     And the server took its next job

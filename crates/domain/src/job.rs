@@ -212,10 +212,15 @@ impl Lease {
         Ok(())
     }
 
+    /// Whether its last allowed attempt has run out of lease, which `expire` fails.
+    pub fn ran_out(&self, now: Timestamp) -> bool {
+        matches!(&self.state, JobState::Leased { until, .. } if *until <= now)
+            && self.attempts >= self.max_attempts
+    }
+
     /// Fails a job whose last allowed attempt ran out of lease. Returns whether it did.
     pub fn expire(&mut self, now: Timestamp) -> bool {
-        let out_of_attempts = matches!(&self.state, JobState::Leased { until, .. } if *until <= now)
-            && self.attempts >= self.max_attempts;
+        let out_of_attempts = self.ran_out(now);
         if out_of_attempts {
             self.state =
                 JobState::Failed { reason: "the server stopped responding on every attempt".to_owned() };

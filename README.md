@@ -269,6 +269,14 @@ was not is in the project's logs from the process `access`, a line a minute for 
 (`allowed octocat (GitHub) from 203.0.113.9 at feature-login--shop.preview.weft.sh: 14 requests`), and never a path:
 `weft logs shop`, its MCP tool and the dashboard show them with the app's own lines.
 
+A command runs once against an app as it is deployed (decision 0083): `weft run shop "npx prisma migrate deploy"`
+runs it on the server that runs production (or the deployment `--deployment` names), in a container that sees a
+throwaway copy of its build and nothing else of the server, with the variables the app was built with, prints what
+it prints, and exits with its exit code. What it changes on disk goes with the copy; what it changes in a database
+stays. It is tried once: a server that goes quiet while it runs fails it rather than run it twice. `--detach` starts
+it and `weft runs get shop <id>` reads it; its lines are in `weft logs shop` as `run:<id>`, redacted; MCP's
+`run_command` and `get_run` do the same for agents.
+
 Each project has a firewall at the router (decision 0056): `weft firewall block shop 203.0.113.0/24` refuses a
 range, `weft firewall allow shop 198.51.100.0/24` lets in that range alone (a block inside it still wins), `weft
 firewall limit shop 100 --per 60` holds each address to 100 requests a minute (`off` to stop), `weft firewall

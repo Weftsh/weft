@@ -21,6 +21,8 @@ pub(crate) struct BuildLogs {
 struct Building {
     project: String,
     revision: String,
+    /// The process its lines are sent as: `build`, or a run's `run:<id>` (decision 0083).
+    process: String,
     path: PathBuf,
     env: BTreeMap<String, String>,
     finished: bool,
@@ -51,23 +53,53 @@ impl BuildLogs {
         env: &BTreeMap<String, String>,
     ) -> Result<PathBuf, String> {
         let path = data_dir.join("builds").join(project).join(format!("{revision}.build.log"));
+        self.started(&path, key(project, revision), (project, revision, BUILD_PROCESS), env)?;
+        Ok(path)
+    }
+
+    /// A run starting (decision 0083): its log at `path`, sent as `process` as it grows, as a build's is, and
+    /// known by its process.
+    pub(crate) fn start_as(
+        &self,
+        path: &Path,
+        project: &str,
+        revision: &str,
+        process: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        self.started(path, process.to_owned(), (project, revision, process), env)
+    }
+
+    fn started(
+        &self,
+        path: &Path,
+        key: String,
+        (project, revision, process): (&str, &str, &str),
+        env: &BTreeMap<String, String>,
+    ) -> Result<(), String> {
         let made =
-            path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, ""));
-        made.map_err(|e| format!("cannot start the build's log at {}: {e}", path.display()))?;
+            path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(path, ""));
+        made.map_err(|e| format!("cannot start the log at {}: {e}", path.display()))?;
         let building = Building {
             project: project.to_owned(),
             revision: revision.to_owned(),
-            path: path.clone(),
+            process: process.to_owned(),
+            path: path.to_path_buf(),
             env: env.clone(),
             finished: false,
         };
-        self.lock().insert(key(project, revision), building);
-        Ok(path)
+        self.lock().insert(key, building);
+        Ok(())
     }
 
     /// A build that has ended: its log grows no more, and is forgotten once all of it has been sent.
     pub(crate) fn finish(&self, project: &str, revision: &str) {
-        if let Some(building) = self.lock().get_mut(&key(project, revision)) {
+        self.finish_as(&key(project, revision));
+    }
+
+    /// A log that has ended, by what it is known by: a build's key, or a run's process.
+    pub(crate) fn finish_as(&self, key: &str) {
+        if let Some(building) = self.lock().get_mut(key) {
             building.finished = true;
         }
     }
@@ -82,7 +114,7 @@ impl BuildLogs {
                 collected.lines.push(AgentLogLine {
                     project: building.project.clone(),
                     revision: building.revision.clone(),
-                    process: BUILD_PROCESS.to_owned(),
+                    process: building.process.clone(),
                     at: now_ms,
                     text: redact(line, secrets(&building.env)),
                 });
@@ -96,11 +128,14 @@ impl BuildLogs {
         collected
     }
 
-    /// Forgets builds whose logs have all been sent.
+    /// Forgets builds whose logs have all been sent. A run's log goes with it: its lines are the project's now,
+    /// and nothing on the server reads them again (a build's stays beside its build).
     pub(crate) fn forget(&self, done: &[String]) {
         let mut building = self.lock();
         for key in done {
-            building.remove(key);
+            if let Some(gone) = building.remove(key).filter(|gone| gone.process != BUILD_PROCESS) {
+                let _ = std::fs::remove_file(&gone.path);
+            }
         }
     }
 

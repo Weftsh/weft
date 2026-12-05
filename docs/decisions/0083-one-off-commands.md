@@ -28,7 +28,9 @@ person but a build. Where does a run happen, with what, how often, and how does 
 - **Tried once.** A build that loses its server is tried again elsewhere; a command is not, since running a migration
   twice is worse than not at all. Its job allows one attempt: an agent that goes quiet while it runs fails it, saying
   the server stopped responding, and nothing runs it again (`specs/tla/RunOnceMC.cfg`: never two servers at work on
-  one run; a build's three attempts must break that).
+  one run; a build's three attempts must break that). It fails once its lease has run out, as soon as anything reads
+  it (`runs.get`) or any server asks for work, whichever comes first: a pool whose one server went quiet makes no
+  claim, and the person following the run would otherwise wait on it for ever.
 - **Its output** is sent as the build's is (decision 0053), redacted with the app's variables, as the process
   `run:<id>` in the project's log stream, where `weft logs` shows it too; `runs.get` reads the run's own lines after
   a given one, out of that stream, and says where to read from next, past the other processes' lines it passed

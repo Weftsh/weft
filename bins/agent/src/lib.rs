@@ -22,6 +22,7 @@ mod listener;
 mod missing;
 mod moves;
 mod moving;
+mod one_off;
 mod release_check;
 pub mod releases;
 mod runtimes;
@@ -234,14 +235,14 @@ impl Agent {
         }
         let fresh = outcome.is_ok() && worked.fresh && worked.skipped.is_none();
         let running = worked.running.filter(|_| outcome.is_ok());
-        match self.client.report(
-            &job.id,
-            &outcome,
-            worked.warnings,
-            worked.built.clone(),
-            worked.skipped,
+        let ending = client::Ending {
+            warnings: worked.warnings,
+            commit: worked.built.clone(),
+            skipped: worked.skipped,
             running,
-        ) {
+            exit_code: worked.exit_code,
+        };
+        match self.client.report(&job.id, &outcome, ending) {
             Ok(()) => {
                 // A build made here is kept in the team's bucket, once it is live, for any server that lacks it.
                 if fresh {
@@ -381,7 +382,7 @@ fn pause(length: Duration, stop: &AtomicBool) {
 
 fn describe(done: &Done) -> String {
     let what = match &done.outcome {
-        Ok(()) => "built".to_owned(),
+        Ok(()) => "succeeded".to_owned(),
         Err(reason) => format!("failed: {reason}"),
     };
     if done.reported { what } else { format!("{what} (not reported: the lease was lost)") }

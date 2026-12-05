@@ -129,6 +129,20 @@ fn tries_a_run_once_and_fails_it_when_its_server_goes_quiet() {
 }
 
 #[test]
+fn fails_a_quiet_run_as_it_is_read_once_its_lease_has_run_out_though_no_server_asked_for_work() {
+    let world = World::new();
+    world.deployed("main", "s1");
+    let run = block_on(world.runs().start(&project(), None, command("node migrate.js"))).unwrap();
+    world.claim("s1", true).unwrap();
+    world.wait(29);
+    assert_eq!(block_on(world.runs().get(&project().id, &run.id)).unwrap().state, RunState::Running);
+    world.wait(2);
+    let got = block_on(world.runs().get(&project().id, &run.id)).unwrap();
+    let quiet = RunEnd::Stopped("the server stopped responding on every attempt".to_owned());
+    assert_eq!(got.state, RunState::Ended(quiet));
+}
+
+#[test]
 fn never_hands_a_run_to_an_agent_from_before_runs() {
     let world = World::new();
     world.deployed("main", "s1");

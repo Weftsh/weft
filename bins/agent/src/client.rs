@@ -23,6 +23,20 @@ pub(crate) struct Client {
     agent: ureq::Agent,
 }
 
+/// What a job's report says besides its outcome.
+#[derive(Debug, Default)]
+pub(crate) struct Ending {
+    pub(crate) warnings: Vec<String>,
+    /// The commit a build built.
+    pub(crate) commit: Option<String>,
+    /// Why a build was skipped (decision 0068).
+    pub(crate) skipped: Option<String>,
+    /// What a build runs (decision 0080).
+    pub(crate) running: Option<weft_domain::Running>,
+    /// A run's exit code (decision 0083).
+    pub(crate) exit_code: Option<i32>,
+}
+
 impl std::fmt::Debug for Client {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Client")
@@ -72,7 +86,7 @@ impl Client {
             updates_itself: self.updates_itself,
             went_back: None,
             moves: Vec::new(),
-            runs: false,
+            runs: true,
         }
     }
 
@@ -102,11 +116,9 @@ impl Client {
         &self,
         job: &str,
         outcome: &Result<(), String>,
-        warnings: Vec<String>,
-        commit: Option<String>,
-        skipped: Option<String>,
-        running: Option<weft_domain::Running>,
+        ending: Ending,
     ) -> Result<(), ApiError> {
+        let Ending { warnings, commit, skipped, running, exit_code } = ending;
         // A skipped build is not a succeeded one to a control plane that does not know skipping (decision 0068).
         let report = Report {
             server: self.server.clone(),
@@ -116,7 +128,7 @@ impl Client {
             commit,
             skipped,
             running,
-            exit_code: None,
+            exit_code,
         };
         let _: serde_json::Value = self.post(&format!("/v1/agent/jobs/{job}/report"), &report)?;
         Ok(())

@@ -101,6 +101,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 64 | An app built from its Dockerfile: acme/box (node:22-alpine, an `ARG`, a `RUN chown`, `EXPOSE 3000`) built with buildah and run in runc behind pasta, by an agent run as an ordinary user, then as root, then installed by the real install script as `weft`; the build argument baked in, port 3000 reached through the router, no agent token or server folder inside, the control plane out of reach, redeploys with every request answered, frozen and woken, and `weft-uninstall` taking the user and its subordinate ids | 2026-12-05 | Pass (decision 0077) |
 | 65 | Apps held to their limits by an agent that is not root: as `wefttry` on this sandbox's cgroup v1, the agent saying why its apps and builds hold no limits and still serving acme/box from its container (200); as root, each held to its limits; the cgroup systemd hands an installed agent checked by the runc adapter's tests on CI | 2026-12-05 | Pass (decision 0078) |
 | 66 | The build cache, with the real Next.js app of flow 62: the first build started from nothing and kept npm's downloads (168 MB) and `.next/cache` (48 MB); the next put `.next/cache` back and installed in 6 s against 8; a preview started from a copy of production's, a build with `VERCEL_FORCE_NO_BUILD_CACHE=1` from nothing; with a moto bucket, what each build kept reached it a second after the build, and a server with no cache took production's from it for a production build and for a preview | 2026-12-05 | Pass (decision 0079) |
+| 71 | A one-off command: `weft run` against acme/notes in production on srv_nx, in a runc container seeing only a throwaway copy of the build (no other build, key or run of the agent's), as `nobody`, with the app's variables redacted and no `PORT`; its own exit code (3) back to the shell; `rm` in a run leaving the app serving and the next run's copy whole; lines in `weft logs` as `run:<id>`; `--json`, `--detach`, `weft runs get`, MCP's `run_command` and `get_run`; a previews token refused (exit 4); the agent paused with SIGSTOP mid-run, the run read as failed 31 s later, its late report refused | 2026-12-05 | Pass (decision 0083) |
 
 ### 1. A static site
 
@@ -2187,3 +2188,43 @@ held one `inet weft` table with its two drops, and the app (the same process) ke
 `weft-uninstall` said "Weft is off this server", and left no `inet weft` table, no `weft-firewall` unit or
 `firewall.nft`, no `weft` user and no app; `/etc/weft`'s self-host files checked unchanged against their sums. Last run
 5 December 2026.
+
+### 71. A one-off command
+
+The stack of flow 62 rebuilt from this tree: a control plane in memory on :4790, agent srv_nx (root, so builds and
+apps run in runc containers) with its data in `/tmp/wn`, its router on :8090, and `acme/notes` (a Procfile and a
+Python server) from a bare repository the agent reads (`WEFT_GIT_BASE=file://...`).
+
+```sh
+weft projects create notes --repo acme/notes
+weft env set notes DATABASE_URL postgres://db.internal/notes && weft env set notes STRIPE_KEY sk_live_...
+weft deploy notes
+weft run notes 'printenv DATABASE_URL >/dev/null && echo migrated 3 tables; ls; id -un; echo key=$STRIPE_KEY port=${PORT:-none}; pwd'
+weft run notes 'ls -a /tmp/wn /tmp/wn/runs; ls /tmp/wn/builds; touch /usr/x; echo $HOME'
+weft run notes 'echo nothing to migrate; exit 3'; echo $?
+weft run notes 'rm server.py Procfile' && weft run notes 'ls server.py'
+curl -H 'Host: notes.weft.localhost' http://127.0.0.1:8090/
+weft logs notes
+weft --json run notes 'echo seeded'
+weft run notes 'sleep 2; echo later' --detach && weft runs get notes <id>
+weft mcp                                     # run_command, then get_run until it ends
+WEFT_TOKEN=<a token made with --project notes> weft run notes ls
+weft run notes 'sleep 45' --detach; kill -STOP <agent>; weft runs get notes <id>; kill -CONT <agent>
+```
+
+The first run answered in 0.5 s: "migrated 3 tables" (its variable was there), the build's `Procfile`, `db.sqlite3` and
+`server.py`, `nobody`, `key=[redacted] port=none`, and `/tmp/wn/runs/<id>`, a copy of the build mounted at its own path.
+In it `/tmp/wn` held only `runs`, and `runs` only its own copy: no `builds`, no identity key, no other run;
+`/usr` was read-only and `HOME` was `/tmp`. `exit 3` came back to the shell as 3, after "nothing to migrate". A run
+that removed `server.py` and `Procfile` succeeded, the next run still found `server.py`, and the router still
+answered "notes: ok": each run has a copy of its own. `/tmp/wn/runs` was empty after every run (the copy and its log
+removed once sent). `weft logs notes` showed each run's lines as `run:<id>` beside the deployment's. `--json` printed
+the run (`succeeded`, exit code 0, srv_nx, production) and its two lines; `--detach` said the run's id and how to read
+it, and `weft runs get` read "running", then "succeeded" with "later". Through `weft mcp`, `run_command` queued a run
+of `echo from an agent; exit 4` and `get_run` read it "failed", exit code 4, "the command exited with code 4", with its
+lines. A token for notes' previews was refused with exit 4 ("this token reaches the previews of notes only"). With the
+agent paused by SIGSTOP while `sleep 45` ran, `weft runs get` read "running" until 31 s later, when it read "failed: the
+server stopped responding on every attempt": read once its lease had run out, with no other server to claim work
+(found by the scenario, fixed before this run). Resumed, the agent logged the run as not reported (its lease lost),
+the run stayed failed, and the next run succeeded. A run against an app built from its Dockerfile is refused for now,
+saying so (the agent's tests). Last run 5 December 2026.

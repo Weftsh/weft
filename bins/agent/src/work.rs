@@ -45,16 +45,16 @@ pub(crate) struct Worked {
     pub(crate) cache: Option<crate::build_cache::ProjectCache>,
     /// What the build runs, as its spec says, which the report carries (decision 0080).
     pub(crate) running: Option<weft_domain::Running>,
+    /// A run's exit code, when its command ran to its end (decision 0083).
+    pub(crate) exit_code: Option<i32>,
 }
 
 impl Agent {
-    /// A build job, its output logged beside it and sent on as it is printed (decision 0053). Why it failed is
+    /// A build job (or a run, decision 0083), its output logged beside it and sent on as it is printed (decision 0053). Why it failed is
     /// redacted as its log is: it ends with what the build or the app printed, and it is kept on the deployment.
     pub(crate) fn work(&self, job: &AssignedJob, worked: &mut Worked) -> Result<(), String> {
         let Work::Build { project, revision, env, .. } = &job.work else {
-            return Err(
-                "this agent does not run commands: only an agent that says it does is handed one".to_owned()
-            );
+            return self.run_command(job, worked);
         };
         let done =
             self.apps.build_logs.start(&self.config.data_dir, project, revision, env).and_then(|log| {
