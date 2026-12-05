@@ -66,12 +66,15 @@ async fn refuses_an_apps_key_every_operation_with_why() {
 async fn knows_no_apps_key_with_another_team_project_or_environment_written_in() {
     let (app, env) = claimed_env("main").await;
     let key = key_in(&env);
+    // Another signature: its last two digits changed, to `00` unless they already were (1 key in 256).
+    let other = if key.ends_with("00") { "ff" } else { "00" };
     for forged in [
         key.replace("team_default", "team_other"),
         key.replace(".shop.", ".blog."),
         key.replace(".production.", ".preview."),
-        format!("{}00", &key[..key.len() - 2]),
+        format!("{}{other}", &key[..key.len() - 2]),
     ] {
+        assert_ne!(forged, key);
         let (status, _) = call(&app, Method::GET, "/v1/projects", None, Some(&forged)).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{forged}");
     }
