@@ -145,12 +145,20 @@ fn time(line: Option<&str>) -> &str {
     line.and_then(|line| line.split(' ').next()).unwrap_or_default()
 }
 
-/// Reads a whole log's link: its body when the router answers 200, following no redirect. What went wrong never
-/// repeats the link, since its grant opens the log for five minutes.
-pub(crate) fn open(url: &str) -> Result<Box<dyn Read>, String> {
+/// Reads a whole log's link: its body when the router answers 200, following no redirect. Through `via`
+/// (`WEFT_LINKS_VIA`, `http://203.0.113.9:8080`) when given, with the link's host as the `Host`, for a server whose
+/// names do not resolve to it yet. What went wrong never repeats the link, since its grant opens the log for five
+/// minutes.
+pub(crate) fn open(url: &str, via: Option<&str>) -> Result<Box<dyn Read>, String> {
     let agent: ureq::Agent =
         ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).build().into();
-    match agent.get(url).call() {
+    let request = match via.zip(url.strip_prefix("https://").and_then(|rest| rest.split_once('/'))) {
+        Some((via, (host, path))) => {
+            agent.get(format!("{}/{path}", via.trim_end_matches('/'))).header("host", host)
+        }
+        None => agent.get(url),
+    };
+    match request.call() {
         Ok(response) if response.status() == 200 => Ok(Box::new(response.into_body().into_reader())),
         Ok(response) => Err(format!("its router answered {}", response.status().as_u16())),
         Err(error) => {

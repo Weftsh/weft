@@ -272,6 +272,15 @@ was not is in the project's logs from the process `access`, a line a minute for 
 (`allowed octocat (GitHub) from 203.0.113.9 at feature-login--shop.preview.weft.sh: 14 requests`), and never a path:
 `weft logs shop`, its MCP tool and the dashboard show them with the app's own lines.
 
+The control plane keeps a project's newest 5,000 lines and each build's 2,000; its servers keep all of them, 14 days
+and 256 MB a project on each (decision 0085). `weft logs shop --whole` reads every line from each server that routes
+one of the project's apps, through a link the control plane signs for five minutes, and prints them merged by time,
+so `| grep` works as on one machine; `--json` prints the links, MCP's `get_whole_log` gives them to agents, and the
+dashboard's Logs tab opens them in a tab of their own. Each server's router answers its own part, at
+`/.weft/logs?grant=…` on a host it routes, to that link alone. Where a server's names do not resolve to it yet,
+`WEFT_LINKS_VIA=http://203.0.113.9:8080` has the CLI read each link through that address, with the link's host as
+its `Host`.
+
 A command runs once against an app as it is deployed (decision 0083): `weft run shop "npx prisma migrate deploy"`
 runs it on the server that runs production (or the deployment `--deployment` names), in a container that sees a
 throwaway copy of its build and nothing else of the server (for an app built from its Dockerfile, a copy of its image,

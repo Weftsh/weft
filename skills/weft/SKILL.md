@@ -29,7 +29,9 @@ unreachable: try again.
    from its first command on, is kept with the deployment: `weft deployments logs shop <id> --json` (MCP
    `get_build_log`). For an app that built but misbehaves, read its processes: `weft logs shop --lines 200
    --json` (MCP `get_logs`), where builds show too, as `build`. Values of the project's variables are already
-   redacted in both.
+   redacted in both. For lines older than those (the control plane keeps a project's newest 5,000 and a build's
+   2,000), `weft logs shop --whole` prints all of them, 14 days, from the servers that keep them, oldest first, to
+   pipe through `grep` (MCP `get_whole_log` gives a link to each, good for five minutes).
 4. **Fix it in the repository**, push to the same branch (a push deploys it again when the repository is
    connected) or run `weft deploy shop --branch fix/login --json` again, and go back to step 2.
 5. **Test the preview as a visitor would.** Previews need GitHub sign-in, which you cannot do. Make a bypass

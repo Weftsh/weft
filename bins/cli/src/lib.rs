@@ -62,7 +62,8 @@ pub fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
-    run_with(argv, env, input, out, err, &logs::open)
+    let via = env("WEFT_LINKS_VIA");
+    run_with(argv, env, input, out, err, &|url| logs::open(url, via.as_deref()))
 }
 
 /// What reads a link a server's router answers (a whole log's): its body, or why not.

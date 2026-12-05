@@ -2,7 +2,7 @@ use std::io::{BufReader, Cursor, Read};
 
 use weft_contracts::{ErrorCode, WholeLogLink, WholeLogLinks};
 
-use super::{merge, whole_log};
+use super::{merge, open, whole_log};
 
 fn body(text: &str) -> BufReader<Box<dyn Read>> {
     BufReader::new(Box::new(Cursor::new(text.as_bytes().to_vec())))
@@ -67,4 +67,45 @@ fn says_so_when_no_server_keeps_any() {
     let error = whole_log("shop", links(&[]), false, &open, &mut out, &mut err).unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
     assert!(error.message.contains("no server routes an app of shop"), "{}", error.message);
+}
+
+/// A router that answers one request with `answer`, and says what it was asked.
+fn one_answer(answer: &'static str) -> (String, std::thread::JoinHandle<String>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let asked = std::thread::spawn(move || {
+        use std::io::{BufRead, Write};
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut asked = String::new();
+        while reader.read_line(&mut asked).unwrap() > 2 && !asked.ends_with("\r\n\r\n") {}
+        stream.write_all(answer.as_bytes()).unwrap();
+        asked
+    });
+    (address, asked)
+}
+
+#[test]
+fn reads_a_link_through_another_address_with_its_host_when_told_to() {
+    let (via, asked) = one_answer(
+        "HTTP/1.1 200 OK\r\ncontent-length: 26\r\nconnection: close\r\n\r\n2026-12-02T14:00:01Z web a",
+    );
+    let mut body = String::new();
+    open("https://shop.weft.test/.weft/logs?grant=g.s", Some(&via))
+        .unwrap()
+        .read_to_string(&mut body)
+        .unwrap();
+    assert_eq!(body, "2026-12-02T14:00:01Z web a");
+    let asked = asked.join().unwrap().to_ascii_lowercase();
+    assert!(asked.starts_with("get /.weft/logs?grant=g.s http/1.1\r\n"), "{asked}");
+    assert!(asked.contains("\r\nhost: shop.weft.test\r\n"), "{asked}");
+}
+
+#[test]
+fn says_what_a_router_answered_and_never_the_link() {
+    let (via, _) = one_answer("HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+    let refused = open("https://shop.weft.test/.weft/logs?grant=g.s", Some(&via)).err().unwrap();
+    assert_eq!(refused, "its router answered 404");
+    let unreachable = open("https://127.0.0.1:1/.weft/logs?grant=secret.sig", None).err().unwrap();
+    assert!(!unreachable.contains("secret"), "{unreachable}");
 }

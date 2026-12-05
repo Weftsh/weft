@@ -30,7 +30,10 @@ control plane?
   the server shows. The answer is never stored (`no-store`), never sniffed as anything but text, sandboxed if a
   browser renders it, and sends no referrer: the grant is in its address.
 - **The CLI reads every link** and prints the lines of all the servers merged by time, so `weft logs shop --whole |
-  grep` works as on one machine; `--json` prints the links. The dashboard opens each in a new tab.
+  grep` works as on one machine; `--json` prints the links. The dashboard opens each in a new tab. Where a server's
+  names do not resolve to it yet (a test stack, a server being set up), `WEFT_LINKS_VIA=<http://address:port>` has
+  the CLI read each link through that address with the link's host as its `Host`, as `WEFT_UPTIME_VIA` does for the
+  control plane's checks.
 
 ## Why
 
