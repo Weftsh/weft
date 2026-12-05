@@ -208,6 +208,11 @@ down gets paid for again.
   it sets the limit from outside, which takes `CAP_SYS_RESOURCE` (this sandbox's root lacks it) for a namespace root
   does not own; the app inherits the limit instead. pasta's AppArmor profile (Ubuntu 26.04) lets it write its pid
   file only under `/tmp`, and resolves `/proc/self/fd/N` to the real path, so that trick does not get round it.
+  On CI (26.04) it then said "Couldn't open PID file /tmp/...: Permission denied" for a file made for the app's user:
+  26.04's pasta opens it as root before it drops (24.04's after), and Ubuntu forbids root to open another user's file
+  in `/tmp` (`fs.protected_regular = 2`). pasta now makes the file itself, in a folder of its own under `/tmp` that
+  root owns and the app's group may write in. To try a newer pasta here, link its binary from the package as
+  `/usr/sbin/pasta` (found first on the agent's `PATH`) and `sysctl -w fs.protected_regular=2`.
 - In the cloud sandbox, downloading a third-party server and running it (MinIO, workerd) is refused by the
   permission checker, twice each. Do not retry: use a stand-in (moto, `tools/e2e/*.mjs`) or ask the maintainer.
 - `cargo xtask check` refuses `std::net` in the domain, ports, application and contracts, even for a plain

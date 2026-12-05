@@ -6,7 +6,6 @@
 //! (never root) and can join only namespaces its user owns; runc, as root or as that same user, joins them too.
 //! The agent writes the namespace's user map from outside, so the holder does nothing but exist.
 
-use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -129,7 +128,8 @@ fn join(
     root: bool,
     (port, inside): (u16, u16),
 ) -> Result<(), String> {
-    let written = Written::make(user, root).map_err(|e| format!("cannot make pasta's pid file: {e}"))?;
+    let written =
+        Written::make(user, root).map_err(|e| format!("cannot make a folder for pasta's pid: {e}"))?;
     let mut pasta = Command::new("pasta");
     pasta
         .env_clear()
@@ -137,7 +137,7 @@ fn join(
         .args(["--config-net", "--quiet", "--no-map-gw", "--no-netns-quit", "--dns-forward", DNS])
         .args(["--tcp-ports", &format!("127.0.0.1/{port}:{inside}")])
         .args(["--udp-ports", "none", "--tcp-ns", "none", "--udp-ns", "none", "--pid"])
-        .arg(&written.0)
+        .arg(written.file())
         .stdin(Stdio::null());
     if root {
         pasta.arg("--runas").arg(format!("{}:{}", user.0, user.1));
@@ -147,33 +147,43 @@ fn join(
         let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
         return Err(format!("pasta could not join the app's network to the server's: {said}"));
     }
-    let pid = std::fs::read_to_string(&written.0).unwrap_or_default();
+    let pid = std::fs::read_to_string(written.file()).unwrap_or_default();
     let pid: u32 = pid.trim().parse().map_err(|_| "pasta started but did not say its pid".to_owned())?;
     std::fs::write(bundle.join(PASTA), pid.to_string()).map_err(|e| e.to_string())
 }
 
-/// The file pasta writes its pid to as it starts, removed once read. It is under `/tmp`, the one folder Ubuntu's
-/// AppArmor profile for pasta (from 26.04) lets it write in whatever user it runs as, made by the agent for
-/// `user`, since pasta opens it once it runs as that user.
+/// A folder of its own for the file pasta writes its pid to as it starts, removed once read. It is under `/tmp`, the
+/// one folder Ubuntu's AppArmor profile for pasta (from 26.04) lets it write in whatever user it runs as. pasta
+/// makes the file itself: as root before it becomes `user` (26.04's), or as `user` (24.04's). So the folder is the
+/// agent's, which root may write in without overriding anyone's permissions (the profile grants it no such
+/// capability), and open to `user`'s group, nothing else; and the file is never one another user made, which
+/// Ubuntu forbids root to open in `/tmp` itself (`fs.protected_regular`).
 struct Written(std::path::PathBuf);
 
 impl Written {
     fn make(user: (u32, u32), root: bool) -> std::io::Result<Self> {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        let name = format!("weft-pasta-{}-{}.pid", std::process::id(), nanos.as_nanos());
+        let name = format!("weft-pasta-{}-{}", std::process::id(), nanos.as_nanos());
         let path = Path::new("/tmp").join(name);
-        let file = File::options().write(true).create_new(true).open(&path)?;
+        // Made here, never one that was there: another user's would be refused, not followed.
+        std::fs::DirBuilder::new().mode(0o700).create(&path)?;
         let written = Self(path);
         if root {
-            std::os::unix::fs::fchown(&file, Some(user.0), Some(user.1))?;
+            std::os::unix::fs::lchown(&written.0, None, Some(user.1))?;
+            std::fs::set_permissions(&written.0, std::fs::Permissions::from_mode(0o770))?;
         }
         Ok(written)
+    }
+
+    fn file(&self) -> std::path::PathBuf {
+        self.0.join(PASTA)
     }
 }
 
 impl Drop for Written {
     fn drop(&mut self) {
-        drop(std::fs::remove_file(&self.0));
+        drop(std::fs::remove_dir_all(&self.0));
     }
 }
 
@@ -220,6 +230,28 @@ mod tests {
             ["setgroups: deny", "uid_map: 0 1001 1", "gid_map: 0 1002 1"],
             "setgroups first: a map of groups is refused after it"
         );
+    }
+
+    /// pasta makes its pid file there, as root (Ubuntu 26.04's) or as the app's user (24.04's): where the agent is
+    /// root, a folder root owns and the app's group may write in, which no one else may enter; otherwise the agent's
+    /// alone, as pasta runs as the agent's user.
+    #[test]
+    fn makes_a_folder_for_pastas_pid_that_root_and_the_apps_group_alone_write_in() {
+        use std::os::unix::fs::MetadataExt;
+        let me = std::fs::metadata("/proc/self").unwrap();
+        let root = me.uid() == 0;
+        let written = Written::make((1001, 1002), root).unwrap();
+        let meta = std::fs::metadata(&written.0).unwrap();
+        let wanted = if root { (0, 1002, 0o770) } else { (me.uid(), me.gid(), 0o700) };
+        assert_eq!((meta.uid(), meta.gid(), meta.mode() & 0o7777), wanted);
+        assert!(
+            !written.file().exists(),
+            "pasta makes the file: one it did not make, root may not open in /tmp"
+        );
+        std::fs::write(written.file(), "42").unwrap();
+        let folder = written.0.clone();
+        drop(written);
+        assert!(!folder.exists(), "removed once read");
     }
 
     #[test]

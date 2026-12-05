@@ -54,8 +54,9 @@ run, on a server Weft does not own?
   (`setpriv`), because Ubuntu from 24.04 gives a user namespace made without it no capabilities, and so no network
   inside. The agent writes the user map from outside, pasta joins as the app's user, runc joins both, and the
   holder ends: from then on the container's processes hold them. pasta's pid is kept beside the container, so it
-  is ended with it; pasta writes it to a file under `/tmp` first, the one folder its AppArmor profile (Ubuntu
-  26.04) lets it write in. The app inherits its limit on open files from runc rather than have runc set it from
+  is ended with it; pasta writes it to a file it makes under `/tmp` first, the one folder its AppArmor profile
+  (Ubuntu 26.04) lets it write in, in a folder of its own that root owns and the app's group may write in (26.04's
+  pasta makes the file as root, before it becomes the app's user; 24.04's as that user). The app inherits its limit on open files from runc rather than have runc set it from
   outside, which takes every capability for a namespace root does not own.
 - **The rest is every app's**: its limits (decision 0047), its logs, freezing (decision 0017), replicas, moves
   between servers (decision 0071) and its build kept in the team's bucket (decision 0046), where the revision's
