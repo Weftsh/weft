@@ -1,6 +1,7 @@
-//! The pool's compare-and-sets on Postgres (`specs/tla/Placement.tla`, `specs/tla/Autoscaler.tla`): placing an
-//! app, a server's standing changing, and a server retiring each run in a transaction that holds one advisory
-//! lock, so none of them reads what another is half-way through changing.
+//! The pool's compare-and-sets on Postgres (`specs/tla/Placement.tla`, `specs/tla/Autoscaler.tla`,
+//! `specs/tla/Moves.tla`): placing an app, a server's standing changing, a server retiring, and booking or advancing a
+//! move (`crate::moves`) each run in a transaction that holds one advisory lock, so none of them reads what another
+//! is half-way through changing.
 
 use weft_domain::{EnvTarget, Placement, ProjectId, ServerId, Standing};
 use weft_ports::ServerStoreError;
@@ -42,7 +43,9 @@ pub(crate) fn megabytes(mb: u64) -> i64 {
     i64::try_from(mb).unwrap_or(i64::MAX)
 }
 
-async fn locked(stores: &PgStores) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, ServerStoreError> {
+pub(crate) async fn locked(
+    stores: &PgStores,
+) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, ServerStoreError> {
     let mut tx = stores.pool.begin().await.map_err(unavailable)?;
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(POOL)
@@ -136,11 +139,15 @@ pub(crate) async fn stand(
 
 pub(crate) async fn retire(stores: &PgStores, server: &ServerId) -> Result<bool, ServerStoreError> {
     let mut tx = locked(stores).await?;
-    let (hosting,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM placements WHERE server = $1)")
-        .bind(server.as_str())
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(unavailable)?;
+    let (hosting,): (bool,) = sqlx::query_as(concat!(
+        "SELECT EXISTS (SELECT 1 FROM placements WHERE server = $1) OR EXISTS (SELECT 1 FROM moves WHERE ",
+        crate::moves::in_flight!(),
+        " AND (from_server = $1 OR to_server = $1))"
+    ))
+    .bind(server.as_str())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(unavailable)?;
     let allowed = !hosting && standing_of(&mut tx, server).await? == Some(Standing::Draining);
     if allowed {
         sqlx::query("UPDATE servers SET standing = 'retired' WHERE id = $1")

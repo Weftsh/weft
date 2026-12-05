@@ -38,8 +38,9 @@ pub enum ServerStoreError {
 ///   `placements` lists them all, by project, then environment by name.
 /// - `stand` and `retire` are the autoscaler's compare-and-sets (`specs/tla/Autoscaler.tla`): `stand` moves a
 ///   server from one standing to another only if it stands as `from` and, with `keep_one_active`, another
-///   server of the same team stays active; `retire` moves a draining server on which no app is placed to retired. Each says
-///   whether it did. An agent's call (`seen`) never changes a server's standing.
+///   server of the same team stays active; `retire` moves a draining server on which no app is placed, and that no
+///   move in flight leaves or takes (`MoveStore`), to retired. Each says whether it did. An agent's call (`seen`)
+///   never changes a server's standing.
 /// - `bury` gives up on a server whose agent never called in (`specs/tla/ServerLifecycle.tla`): it writes a
 ///   record for it, retired and its team's, only if there is none, and says whether it did. An agent that calls in first keeps
 ///   its server; one that calls in after finds it retired, and nothing is placed on it.

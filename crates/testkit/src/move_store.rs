@@ -1,0 +1,228 @@
+//! The `MoveStore` contract: `weft_testkit::move_store_contract!((store, guard))`, for a store that keeps servers
+//! and placements too.
+
+use weft_domain::{
+    AgentReport, EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ProjectId, Standing,
+    TeamId, Timestamp,
+};
+use weft_ports::{MoveStore, ServerStore};
+
+use crate::server_store::{ours, server, team};
+
+fn at(ms: u64) -> Timestamp {
+    Timestamp::from_millis(ms)
+}
+
+fn id(text: &str) -> MoveId {
+    MoveId::parse(text).unwrap()
+}
+
+/// `project`'s production, moving from `from` to `to`, booked at `ms`.
+fn booking(name: &str, project: &str, from: &str, to: &str, ms: u64) -> Move {
+    Move {
+        id: id(name),
+        team: ours(),
+        project: ProjectId::parse(project).unwrap(),
+        environment: EnvTarget::Production,
+        from: server(from),
+        to: server(to),
+        memory_mb: 512,
+        phase: MovePhase::Booked,
+        cause: MoveCause::Drain,
+        booked_at: at(ms),
+        changed_at: at(ms),
+        names_at: None,
+        why: None,
+    }
+}
+
+async fn called_in(store: &impl ServerStore, id: &str, of: &TeamId) {
+    store.seen(&server(id), of, &AgentReport::new("0.1.0", Some(4096)), at(1)).await.unwrap();
+}
+
+async fn placed(store: &impl ServerStore, project: &str, on: &str) {
+    let placement = Placement {
+        project: ProjectId::parse(project).unwrap(),
+        environment: EnvTarget::Production,
+        server: server(on),
+        memory_mb: 512,
+        placed_at: at(2),
+    };
+    assert!(store.place(placement).await.unwrap().is_some_and(|p| p.server == server(on)));
+}
+
+/// Three servers of ours, `shop` placed on srv_1 and `blog` on srv_3.
+async fn pool(store: &(impl ServerStore + MoveStore)) {
+    for id in ["srv_1", "srv_2", "srv_3"] {
+        called_in(store, id, &ours()).await;
+    }
+    placed(store, "shop", "srv_1").await;
+    placed(store, "blog", "srv_3").await;
+}
+
+async fn phase(store: &impl MoveStore, name: &str) -> MovePhase {
+    store.find_move(&id(name)).await.unwrap().map_or(MovePhase::None, |m| m.phase)
+}
+
+async fn where_is(store: &impl ServerStore, project: &str) -> String {
+    let all = store.placements().await.unwrap();
+    all.iter().find(|p| p.project.as_str() == project).map(|p| p.server.to_string()).unwrap_or_default()
+}
+
+pub async fn books_a_move_only_of_an_app_placed_where_it_leaves(store: &(impl ServerStore + MoveStore)) {
+    pool(store).await;
+    assert!(
+        !store.book(booking("mov_0", "shop", "srv_3", "srv_2", 5)).await.unwrap(),
+        "shop is not on srv_3"
+    );
+    assert!(
+        !store.book(booking("mov_0", "docs", "srv_1", "srv_2", 5)).await.unwrap(),
+        "docs is placed nowhere"
+    );
+    assert!(store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap());
+    let moving = store.moving().await.unwrap();
+    assert_eq!(moving.len(), 1);
+    assert_eq!(
+        (moving[0].id.as_str(), moving[0].phase, moving[0].memory_mb),
+        ("mov_1", MovePhase::Booked, 512)
+    );
+    assert_eq!(where_is(store, "shop").await, "srv_1", "booked, still placed where it was");
+}
+
+/// One move of an app at a time, and a server leaves or takes one app at a time.
+pub async fn books_one_move_of_an_app_and_one_per_server_at_a_time(store: &(impl ServerStore + MoveStore)) {
+    pool(store).await;
+    called_in(store, "srv_4", &ours()).await;
+    assert!(store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap());
+    assert!(!store.book(booking("mov_2", "shop", "srv_1", "srv_4", 6)).await.unwrap(), "shop is moving");
+    assert!(!store.book(booking("mov_2", "blog", "srv_3", "srv_2", 6)).await.unwrap(), "srv_2 takes shop");
+    assert!(!store.book(booking("mov_2", "blog", "srv_3", "srv_1", 6)).await.unwrap(), "srv_1 leaves shop");
+    assert!(store.book(booking("mov_2", "blog", "srv_3", "srv_4", 6)).await.unwrap(), "two other servers");
+    assert!(store.advance(&id("mov_1"), MoveEvent::Cancel, at(7), Some("the build failed")).await.unwrap());
+    assert!(store.book(booking("mov_3", "shop", "srv_1", "srv_2", 8)).await.unwrap(), "booked again");
+    let ids: Vec<String> = store.moving().await.unwrap().iter().map(|m| m.id.to_string()).collect();
+    assert_eq!(ids, ["mov_2", "mov_3"], "in flight, oldest booking first");
+}
+
+/// Never onto a server that takes no new apps, one that never called in, or another team's.
+pub async fn books_onto_an_active_server_of_the_moves_team_alone(store: &(impl ServerStore + MoveStore)) {
+    pool(store).await;
+    called_in(store, "srv_theirs", &team("team_b")).await;
+    assert!(!store.book(booking("mov_1", "shop", "srv_1", "srv_theirs", 5)).await.unwrap(), "another team's");
+    assert!(
+        !store.book(booking("mov_1", "shop", "srv_1", "srv_unknown", 5)).await.unwrap(),
+        "never called in"
+    );
+    store.stand(&server("srv_2"), Standing::Active, Standing::Draining, true).await.unwrap();
+    assert!(!store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap(), "draining");
+    assert!(store.moving().await.unwrap().is_empty());
+}
+
+pub async fn advances_only_as_the_table_allows(store: &(impl ServerStore + MoveStore)) {
+    pool(store).await;
+    store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap();
+    let steps = [
+        (MoveEvent::Switch, false, "not staged yet"),
+        (MoveEvent::Book, false, "booking is book's"),
+        (MoveEvent::Stage, true, "staged"),
+        (MoveEvent::Stage, false, "staged once"),
+        (MoveEvent::End, false, "not started"),
+        (MoveEvent::Cancel, true, "cancelled"),
+        (MoveEvent::Switch, false, "cancelled: a late report switches nothing"),
+    ];
+    for (event, allowed, why) in steps {
+        assert_eq!(store.advance(&id("mov_1"), event, at(9), None).await.unwrap(), allowed, "{why}");
+    }
+    assert_eq!(where_is(store, "shop").await, "srv_1");
+    assert!(!store.advance(&id("mov_9"), MoveEvent::Stage, at(9), None).await.unwrap(), "no such move");
+}
+
+pub async fn records_why_a_move_was_cancelled(store: &(impl ServerStore + MoveStore)) {
+    pool(store).await;
+    store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap();
+    store.advance(&id("mov_1"), MoveEvent::Stage, at(6), None).await.unwrap();
+    let said = Some("srv_2 stopped calling in");
+    assert!(store.advance(&id("mov_1"), MoveEvent::Cancel, at(10), said).await.unwrap());
+    let cancelled = store.find_move(&id("mov_1")).await.unwrap().unwrap();
+    assert_eq!(
+        (cancelled.phase, cancelled.why.as_deref(), cancelled.changed_at),
+        (MovePhase::Cancelled, said, at(10))
+    );
+    assert!(store.moving().await.unwrap().is_empty(), "over");
+}
+
+/// The switch moves the placement in the same step, and the move goes on to its end.
+pub async fn switches_the_placement_with_the_move_in_one_step(store: &(impl ServerStore + MoveStore)) {
+    pool(store).await;
+    store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap();
+    store.advance(&id("mov_1"), MoveEvent::Stage, at(6), None).await.unwrap();
+    assert!(store.advance(&id("mov_1"), MoveEvent::Switch, at(7), None).await.unwrap());
+    assert!(
+        !store.advance(&id("mov_1"), MoveEvent::Cancel, at(8), Some("too late")).await.unwrap(),
+        "switched"
+    );
+    let shop = store.placements().await.unwrap().into_iter().find(|p| p.project.as_str() == "shop").unwrap();
+    assert_eq!((shop.server.as_str(), shop.memory_mb, shop.placed_at), ("srv_2", 512, at(7)));
+    assert!(store.advance(&id("mov_1"), MoveEvent::Start, at(8), None).await.unwrap());
+    assert!(store.advance(&id("mov_1"), MoveEvent::End, at(9), None).await.unwrap());
+    assert_eq!(phase(store, "mov_1").await, MovePhase::Done);
+    assert!(store.moving().await.unwrap().is_empty(), "over");
+    assert_eq!(where_is(store, "shop").await, "srv_2");
+}
+
+pub async fn records_when_the_names_moved_once(store: &(impl ServerStore + MoveStore)) {
+    pool(store).await;
+    store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap();
+    assert!(store.names_moved(&id("mov_1"), at(60_000)).await.unwrap());
+    assert!(!store.names_moved(&id("mov_1"), at(90_000)).await.unwrap(), "the first time is kept");
+    let moved = store.find_move(&id("mov_1")).await.unwrap().unwrap();
+    assert_eq!(moved.names_at, Some(at(60_000)));
+}
+
+/// The server an app left keeps forwarding until its move is over: it is not retired before.
+pub async fn retires_no_server_a_move_in_flight_leaves_or_takes(store: &(impl ServerStore + MoveStore)) {
+    pool(store).await;
+    store.stand(&server("srv_1"), Standing::Active, Standing::Draining, true).await.unwrap();
+    store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap();
+    store.advance(&id("mov_1"), MoveEvent::Stage, at(6), None).await.unwrap();
+    store.advance(&id("mov_1"), MoveEvent::Switch, at(7), None).await.unwrap();
+    assert!(!store.retire(&server("srv_1")).await.unwrap(), "it still forwards");
+    store.advance(&id("mov_1"), MoveEvent::Start, at(8), None).await.unwrap();
+    assert!(!store.retire(&server("srv_1")).await.unwrap(), "it still forwards");
+    store.advance(&id("mov_1"), MoveEvent::End, at(9), None).await.unwrap();
+    assert!(store.retire(&server("srv_1")).await.unwrap(), "the window has passed");
+}
+
+#[macro_export]
+macro_rules! move_store_contract {
+    (async $make:expr, $run:path) => {
+        mod move_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(move_store; async $make, $run;
+                books_a_move_only_of_an_app_placed_where_it_leaves,
+                books_one_move_of_an_app_and_one_per_server_at_a_time,
+                books_onto_an_active_server_of_the_moves_team_alone,
+                advances_only_as_the_table_allows,
+                records_why_a_move_was_cancelled,
+                switches_the_placement_with_the_move_in_one_step,
+                records_when_the_names_moved_once,
+                retires_no_server_a_move_in_flight_leaves_or_takes);
+        }
+    };
+    ($make:expr) => {
+        mod move_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(move_store; sync $make;
+                books_a_move_only_of_an_app_placed_where_it_leaves,
+                books_one_move_of_an_app_and_one_per_server_at_a_time,
+                books_onto_an_active_server_of_the_moves_team_alone,
+                advances_only_as_the_table_allows,
+                records_why_a_move_was_cancelled,
+                switches_the_placement_with_the_move_in_one_step,
+                records_when_the_names_moved_once,
+                retires_no_server_a_move_in_flight_leaves_or_takes);
+        }
+    };
+}

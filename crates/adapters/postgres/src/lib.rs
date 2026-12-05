@@ -19,6 +19,7 @@ mod jobs;
 mod logs;
 mod metrics;
 mod migrate;
+mod moves;
 mod pool;
 mod projects;
 mod rollouts;

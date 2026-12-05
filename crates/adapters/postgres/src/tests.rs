@@ -41,6 +41,7 @@ weft_testkit::account_store_contract!(async fresh(), run);
 weft_testkit::deployment_store_contract!(async fresh(), run);
 weft_testkit::job_queue_contract!(async fresh(), run);
 weft_testkit::server_store_contract!(async fresh(), run);
+weft_testkit::move_store_contract!(async fresh(), run);
 weft_testkit::env_store_contract!(async fresh(), run);
 weft_testkit::log_store_contract!(async fresh(), run);
 weft_testkit::metric_store_contract!(async fresh(), run);

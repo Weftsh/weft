@@ -45,6 +45,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (38, "agent_rollouts", include_str!("../migrations/0038_agent_rollouts.sql")),
     (39, "agents_update_themselves", include_str!("../migrations/0039_agents_update_themselves.sql")),
     (40, "ssh_keys_may_be_revoked", include_str!("../migrations/0040_ssh_keys_may_be_revoked.sql")),
+    (41, "moves", include_str!("../migrations/0041_moves.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.

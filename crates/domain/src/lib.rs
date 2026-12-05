@@ -130,7 +130,7 @@ pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused
 pub use grantee::{Grantee, GranteeError};
 pub use hostname::{AppName, OurDomains, PreviewLabel, app_names, preview_host, production_host};
 pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
-pub use ids::{BackgroundJobId, InvalidId, JobId, ProjectId, RevisionId, ServerId, TeamId};
+pub use ids::{BackgroundJobId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, TeamId};
 pub use images::{
     DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource, answer_format,
     image_request,
@@ -140,6 +140,7 @@ pub use job::{Job, JobKind, JobState, Lease, LeaseError, REBUILD_ROUND, Rebuild}
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
 pub use metrics::{Latencies, MinuteTotals};
+pub use moves::{FORWARD_WINDOW, Move, MoveCause, MoveEvent, MovePhase, SWITCH_DEADLINE};
 pub use names::{BranchLabel, NameError, ProjectSlug};
 pub use never_served::never_served;
 pub use placement::{

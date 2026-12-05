@@ -1,0 +1,83 @@
+//! The moves of apps between servers, kept beside the placements in `MemoryServers` and changed under the same
+//! locks, servers first, then placements, then moves, as one transaction would.
+
+use weft_domain::moves::busy;
+use weft_domain::{Move, MoveEvent, MoveId, MovePhase, Standing, Timestamp};
+use weft_ports::{MoveStore, ServerStoreError};
+
+use crate::lock;
+use crate::servers::MemoryServers;
+
+impl MoveStore for MemoryServers {
+    async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
+        let servers = lock(&self.0);
+        let placements = lock(&self.2);
+        let mut moves = lock(&self.3);
+        let placed_there = placements.values().any(|p| booking.of(p) && p.server == booking.from);
+        let target_takes_it = servers
+            .get(&booking.to)
+            .is_some_and(|s| s.standing == Standing::Active && s.team == booking.team);
+        let moving: Vec<Move> = moves.values().cloned().collect();
+        let app_moving = moving.iter().any(|m| {
+            m.phase.in_flight() && m.project == booking.project && m.environment == booking.environment
+        });
+        if !placed_there
+            || !target_takes_it
+            || app_moving
+            || busy(&booking.from, &moving)
+            || busy(&booking.to, &moving)
+            || moves.contains_key(&booking.id)
+        {
+            return Ok(false);
+        }
+        moves.insert(booking.id.clone(), Move { phase: MovePhase::Booked, ..booking });
+        Ok(true)
+    }
+
+    async fn advance(
+        &self,
+        id: &MoveId,
+        event: MoveEvent,
+        now: Timestamp,
+        why: Option<&str>,
+    ) -> Result<bool, ServerStoreError> {
+        let _servers = lock(&self.0);
+        let mut placements = lock(&self.2);
+        let mut moves = lock(&self.3);
+        let Some(moving) = moves.get_mut(id) else { return Ok(false) };
+        let Some(next) = moving.phase.after(event).filter(|_| event != MoveEvent::Book) else {
+            return Ok(false);
+        };
+        if event == MoveEvent::Switch {
+            let Some(placement) = placements.values_mut().find(|p| moving.of(p) && p.server == moving.from)
+            else {
+                return Ok(false);
+            };
+            placement.server = moving.to.clone();
+            placement.placed_at = now;
+        }
+        moving.phase = next;
+        moving.changed_at = now;
+        if event == MoveEvent::Cancel {
+            moving.why = why.map(str::to_owned);
+        }
+        Ok(true)
+    }
+
+    async fn names_moved(&self, id: &MoveId, at: Timestamp) -> Result<bool, ServerStoreError> {
+        let mut moves = lock(&self.3);
+        let Some(moving) = moves.get_mut(id).filter(|m| m.names_at.is_none()) else { return Ok(false) };
+        moving.names_at = Some(at);
+        Ok(true)
+    }
+
+    async fn moving(&self) -> Result<Vec<Move>, ServerStoreError> {
+        let mut moving: Vec<Move> = lock(&self.3).values().filter(|m| m.phase.in_flight()).cloned().collect();
+        moving.sort_by(|a, b| a.booked_at.cmp(&b.booked_at).then_with(|| a.id.cmp(&b.id)));
+        Ok(moving)
+    }
+
+    async fn find_move(&self, id: &MoveId) -> Result<Option<Move>, ServerStoreError> {
+        Ok(lock(&self.3).get(id).cloned())
+    }
+}

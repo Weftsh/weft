@@ -29,6 +29,7 @@ mod jobs;
 mod logs;
 mod message_auth;
 mod metrics;
+mod moves;
 mod object_store;
 mod projects;
 mod pull_requests;

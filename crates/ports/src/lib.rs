@@ -31,6 +31,7 @@ pub mod import;
 pub mod jobs;
 pub mod logs;
 pub mod metrics;
+pub mod moves;
 pub mod object_store;
 pub mod projects;
 pub mod pull_requests;
@@ -74,6 +75,7 @@ pub use logs::{
     NewLogLine,
 };
 pub use metrics::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError};
+pub use moves::MoveStore;
 pub use object_store::{ObjectStore, StoreError, StoreOperation};
 pub use projects::{FirewallChanged, ProjectStore, ProjectStoreError};
 pub use pull_requests::{PullRequestError, PullRequests};

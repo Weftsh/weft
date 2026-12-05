@@ -2,18 +2,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{
-    AgentReport, ConnectionKey, EnvTarget, Placement, ProjectId, ServerConnection, ServerId, ServerLabel,
-    ServerRecord, Standing, TeamId, Timestamp,
+    AgentReport, ConnectionKey, EnvTarget, Move, MoveId, Placement, ProjectId, ServerConnection, ServerId,
+    ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
 use crate::lock;
 
+/// Servers, their connections, the placements of apps on them and the moves between them (`crate::moves`).
 #[derive(Debug, Default)]
 pub struct MemoryServers(
-    Mutex<BTreeMap<ServerId, ServerRecord>>,
+    pub(crate) Mutex<BTreeMap<ServerId, ServerRecord>>,
     Mutex<BTreeMap<ServerId, ServerConnection>>,
-    Mutex<BTreeMap<(ProjectId, &'static str), Placement>>,
+    pub(crate) Mutex<BTreeMap<(ProjectId, &'static str), Placement>>,
+    pub(crate) Mutex<BTreeMap<MoveId, Move>>,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
@@ -117,7 +119,8 @@ impl ServerStore for MemoryServers {
         Ok(true)
     }
 
-    // Every compare-and-set takes the servers' lock, then the placements', as one transaction would.
+    // Every compare-and-set takes the servers' lock, then the placements', then the moves', as one transaction
+    // would.
     async fn place(&self, placement: Placement) -> Result<Option<Placement>, ServerStoreError> {
         let servers = lock(&self.0);
         let mut placements = lock(&self.2);
@@ -165,8 +168,13 @@ impl ServerStore for MemoryServers {
     async fn retire(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
         let mut servers = lock(&self.0);
         let placements = lock(&self.2);
+        let moves = lock(&self.3);
         let Some(record) = servers.get_mut(server) else { return Ok(false) };
-        if record.standing != Standing::Draining || placements.values().any(|p| &p.server == server) {
+        let moving: Vec<Move> = moves.values().cloned().collect();
+        if record.standing != Standing::Draining
+            || placements.values().any(|p| &p.server == server)
+            || weft_domain::moves::busy(server, &moving)
+        {
             return Ok(false);
         }
         record.standing = Standing::Retired;
@@ -205,4 +213,5 @@ mod tests {
     use super::*;
 
     weft_testkit::server_store_contract!((MemoryServers::default(), ()));
+    weft_testkit::move_store_contract!((MemoryServers::default(), ()));
 }
