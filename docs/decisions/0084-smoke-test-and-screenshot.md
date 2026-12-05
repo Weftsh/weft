@@ -27,15 +27,17 @@ what browser, how do they get past its sign-in, and where does the picture live 
   so.
 - **Past sign-in as the server's own request.** The smoke test carries the server's own key, as its crons and jobs do
   (decision 0056). Chrome cannot send a header, so the agent gives it a grant instead: the time it runs out (two
-  minutes on) and an HMAC-SHA256 of the host and that time under the server's own key, in a query parameter
-  (`weft-smoke`). The router takes it only from the server itself, for that host alone, until it runs out: it answers
-  with a redirect to the same address without it and a cookie (`HttpOnly`) that holds it, and takes the cookie off
-  every request before the app sees it. Such a request is the server's own, past the firewall and sign-in, counted in
-  the access log as one.
-- **The picture stays on the customer's server.** The agent keeps it beside the builds and the router serves it on the
-  preview's own host at `/_weft/screenshots/<token>.png`, the token 128 random bits, to anyone who has that address
-  and through the project's firewall, without sign-in: GitHub shows a comment's images through its own proxy, which
-  signs in to nothing. The control plane keeps the address, never the picture.
+  minutes on) and an HMAC-SHA256 of the host and that time under a key derived from the server's own (so those bytes
+  sign nothing else), in a query parameter (`weft-smoke=<until>.<tag>`). The router takes it only from the server
+  itself, for that host alone, until it runs out, and refuses one that claims to hold longer than two minutes: it
+  answers with a redirect (303) to the same address without it and a cookie (`weft_smoke`, `HttpOnly`) that holds it,
+  and takes that cookie off every request, whoever sends it, before an app sees it. Such a request is the server's
+  own, past the firewall and sign-in, counted in the access log as one.
+- **The picture stays on the customer's server.** The agent keeps it in its data directory
+  (`screenshots/<deployment>/<token>.png`) and the router serves it on a host that routes to that deployment, at
+  `/_weft/screenshots/<token>.png`, the token 128 random bits, to anyone who has that address and through the
+  project's firewall, without sign-in and without waking the app: GitHub shows a comment's images through its own
+  proxy, which signs in to nothing. The control plane keeps the address, never the picture.
 - **The deployment keeps the result** (`smoke` on each deployment in `deployments.list`, and so in the MCP tools), from
   the report of a server of the deployment's own team, for a preview deployment of one of its projects
   (`POST /v1/agent/smoke-tests`); a second report replaces the first. `weft deployments list` prints a `smoke test:`

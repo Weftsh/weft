@@ -105,7 +105,10 @@ pub use projects::{
 };
 pub use runs::{RunLine, RunOutput, RunView, StartRun, run_process};
 pub use share::{CreateShareLink, LONGEST_SHARE_DAYS, SHARE_COOKIE, SHARE_PATH, ShareLink, ShareLinkView};
-pub use smoke::SmokeReport;
+pub use smoke::{
+    SCREENSHOTS_DIR, SMOKE_COOKIE, SMOKE_GRANT_PARAM, SMOKE_GRANT_PURPOSE, SMOKE_GRANT_SECONDS, SmokeReport,
+    screenshot_file, smoke_grant, smoke_grant_holds,
+};
 pub use storage::{AgentBucket, AgentStorage, ConnectStorage, StoragePolicy, StorageStatus, StorageView};
 pub use tokens::{CreateToken, TokenCreated, TokenRevoked, TokenView};
 pub use uptime::{CheckView, OutageView, UptimeView};

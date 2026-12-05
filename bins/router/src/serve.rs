@@ -44,10 +44,15 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
     };
     let app = Upstreams::key(&route.project, &route.revision);
     // The project's firewall first (decision 0056): before sign-in, the build's routes or a wake, or a move's hold.
-    let (mut response, ours) = match firewall::screen(&state, &route.project, guard.as_deref(), &mut request)
-    {
+    let screened = firewall::screen(&state, &host, (&route.project, guard.as_deref()), &mut request);
+    let screenshot = weft_domain::ScreenshotToken::of_path(request.uri().path());
+    let (mut response, ours) = match screened {
         Some(refused) => (refused, true),
         None => match matched {
+            // A preview's screenshot is for anyone its firewall lets in, signed in or not (decision 0084).
+            Some(_) if let Some(token) = screenshot => {
+                (crate::screenshots::answer(&state, &route, &token, request.method()).await, true)
+            }
             Some(matched) => (for_route(&state, &host, route, matched, request).await, true),
             // Moving through this server (decision 0071): what it sends on is counted where it is answered.
             None => moving::answer(&state, &host, route, request).await,
@@ -355,3 +360,7 @@ mod identity_tests;
 #[cfg(test)]
 #[path = "serve_access_tests.rs"]
 mod access_tests;
+
+#[cfg(test)]
+#[path = "serve_smoke_tests.rs"]
+mod smoke_tests;

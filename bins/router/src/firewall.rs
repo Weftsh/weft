@@ -15,6 +15,7 @@ use weft_contracts::{LOCAL_KEY_FILE, LOCAL_KEY_HEADER, RoutingTable};
 use weft_domain::{Firewall, IpNet, canonical, client_address};
 
 use crate::proxy::plain as text;
+use crate::smoke::Smoke;
 use crate::state::RouterState;
 
 /// Whose request it is: the connection's address, or the one a proxy the server trusts forwarded.
@@ -85,16 +86,23 @@ pub(crate) struct ThisServer;
 /// Takes this server's own key off the request, so no app ever sees it; then, if the project has a firewall,
 /// the answer when it refuses the visitor. The server's own requests (its crons and jobs) carry the key and pass,
 /// marked as `ThisServer`.
+/// Its smoke test of a preview (decision 0084) carries a grant instead, made with the same key (`smoke`).
 pub(crate) fn screen(
     state: &RouterState,
-    project: &str,
-    guard: Option<&Guard>,
+    host: &str,
+    route: (&str, Option<&Guard>),
     request: &mut Request,
 ) -> Option<Response> {
+    let (project, guard) = route;
     let key = request.headers_mut().remove(LOCAL_KEY_HEADER);
-    if key.is_some_and(|key| from_this_server(state, request, &key)) {
+    let here = on_this_server(request);
+    let smoke = crate::smoke::admit(state, host, here, request);
+    if matches!(smoke, Smoke::Ours) || key.is_some_and(|key| here && carries_local_key(state, &key)) {
         request.extensions_mut().insert(ThisServer);
         return None;
+    }
+    if let Smoke::Keep(redirect) = smoke {
+        return Some(redirect);
     }
     let guard = guard?;
     let Guard::Enforced(firewall) = guard else { return Some(refused()) };
@@ -109,17 +117,20 @@ pub(crate) fn screen(
     state.limiter.take(project, visitor, limit, state.clock.now()).err().map(too_many)
 }
 
-/// Whether a request with `key` came from this server with the key the agent keeps in the data directory.
-fn from_this_server(state: &RouterState, request: &Request, key: &HeaderValue) -> bool {
-    let local = request
+/// Whether the request's connection is from this server itself.
+fn on_this_server(request: &Request) -> bool {
+    request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .is_some_and(|info| canonical(info.0.ip()).is_loopback());
-    local
-        && std::fs::read(state.data_dir().join(LOCAL_KEY_FILE)).is_ok_and(|ours| {
-            let ours = ours.trim_ascii();
-            !ours.is_empty() && same(ours, key.as_bytes())
-        })
+        .is_some_and(|info| canonical(info.0.ip()).is_loopback())
+}
+
+/// Whether `key` is the one the agent keeps in the data directory.
+fn carries_local_key(state: &RouterState, key: &HeaderValue) -> bool {
+    std::fs::read(state.data_dir().join(LOCAL_KEY_FILE)).is_ok_and(|ours| {
+        let ours = ours.trim_ascii();
+        !ours.is_empty() && same(ours, key.as_bytes())
+    })
 }
 
 /// Compares in time that depends only on the length, so the key cannot be guessed byte by byte.
