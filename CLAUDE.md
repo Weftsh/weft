@@ -224,6 +224,12 @@ down gets paid for again.
   allowance was spent, 18 GB of it in `target/debug/build/<crate>/<hash>/`, one folder per build ever made. Free
   it with `find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin +240 -exec rm -rf {} +` (cargo rebuilds
   any it needs) and `rm -rf target/debug/incremental`, then remove `/tmp/weft-postgres-*` no Postgres runs in.
+- A CI run was cancelled at its ten-minute limit while the dashboard's features ran (`28ddf29`): the push touched
+  `Cargo.lock` and one spec, so every gate ran, TLC on all 25 models (135 s) for one new spec. TLC now checks only
+  the models a changed spec reaches (`xtask/src/specs.rs`), and every model only when how the gates run changes;
+  and `tools/check-specs.sh` checks its 94 configurations side by side, one per processor (each is a JVM that mostly
+  starts up), each with its own temp folder (TLC copies Naturals.tla there; shared, a run read it half written):
+  every model in under a minute where it took 113 s. A full run was 470 to 510 s: a gate that grows a minute meets the limit.
 
 ## Map
 
@@ -395,14 +401,14 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Unit, property, contract (fakes, and Postgres on a throwaway server), conformance tests (nextest) | | Affected crates |
 | Cucumber features in `specs/features` (one nextest test in `weft-features`) | | When a scenario or anything the runner uses changed |
 | cargo-deny: licences, advisories, bans, sources | | When a manifest changed |
-| TLA+ model check, including every `must-fail` config breaking | | When a spec changed |
+| TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`); every model when `.github/`, `xtask/` or `tools/check-specs.sh` changed |
 | Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, `.github/` or `xtask/` changed |
 | Marketing site (`web/site`): build, Playwright (every call to action sends its event, copy rules, attribution, axe at desktop and phone widths, no sideways scroll), Lighthouse on every page as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) | | When `web/`, `.github/` or `xtask/` changed |
 
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.
 A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`,
-`rustfmt.toml`, `.cargo/`, `.unslop/`, `.github/`, `xtask/`, except the marketing site's gate, which a Rust-wide
-input leaves alone. `xtask/src/affected.rs` holds those lists; a
+`rustfmt.toml`, `.cargo/`, `.unslop/`, `.github/`, `xtask/`, except the web gates and TLC, which a Rust-wide
+input leaves alone: they build with Node, and TLC reads the specs and nothing else. `xtask/src/affected.rs` holds those lists; a
 crate that reads files outside its own directory at compile time is listed there too (`READ_BY`), so a change
 to `specs/tla` reruns the domain's conformance test.
 

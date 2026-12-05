@@ -7,10 +7,13 @@ use std::process::Command;
 
 use crate::Result;
 use crate::metadata::Package;
+use crate::specs::Specs;
 
 /// Files whose change can alter how every crate builds, lints or is checked: these force a full run.
 const GLOBAL_FILES: [&str; 4] = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml"];
 const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", ".github/", "xtask/"];
+/// What decides how every gate runs, the TLA+ one included; the other global inputs are Rust's alone.
+const HOW_GATES_RUN: [&str; 3] = [".github/", "xtask/", "tools/check-specs.sh"];
 
 /// What every web package shares, and how the gates run: inputs of both web gates.
 const WEB_SHARED: [&str; 6] = [
@@ -83,8 +86,8 @@ impl Scope {
 pub(crate) struct Plan {
     /// Which crates clippy and the tests run on.
     pub(crate) rust: Scope,
-    /// Whether TLC runs.
-    pub(crate) specs: bool,
+    /// Which TLA+ models TLC checks.
+    pub(crate) specs: Specs,
     /// Whether cargo-deny runs.
     pub(crate) deny: bool,
     /// Whether the marketing site's gate runs (build, browser tests, Lighthouse).
@@ -95,7 +98,7 @@ pub(crate) struct Plan {
 
 impl Plan {
     pub(crate) const EVERYTHING: Self =
-        Self { rust: Scope::Everything, specs: true, deny: true, site: true, dashboard: true };
+        Self { rust: Scope::Everything, specs: Specs::All, deny: true, site: true, dashboard: true };
 }
 
 /// The files that differ between `base` and the working tree (committed or not, new files included), or
@@ -159,8 +162,14 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
         changed.iter().any(|file| inputs.iter().chain(&WEB_SHARED).any(|dir| file.starts_with(dir)))
     };
     let (site, dashboard) = (reaches(&SITE_INPUTS), reaches(&DASHBOARD_INPUTS));
+    // TLC reads the specs and nothing of Rust's: only a change to how the gates run checks every model.
+    let specs = if changed.iter().any(|file| HOW_GATES_RUN.iter().any(|how| file.starts_with(how))) {
+        Specs::All
+    } else {
+        Specs::of(changed)
+    };
     if global {
-        return Plan { site, dashboard, ..Plan::EVERYTHING };
+        return Plan { site, dashboard, specs, ..Plan::EVERYTHING };
     }
     let mut touched = BTreeSet::new();
     for file in changed {
@@ -175,7 +184,7 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     }
     Plan {
         rust: Scope::Packages(with_dependents(touched, packages)),
-        specs: changed.iter().any(|f| f.starts_with("specs/tla/") || f == "tools/check-specs.sh"),
+        specs,
         deny: changed.iter().any(|f| f.ends_with("Cargo.toml") || f.ends_with("deny.toml")),
         site,
         dashboard,

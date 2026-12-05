@@ -4,12 +4,30 @@
 # check that could never fail does not pass for proof. Adapted from Unslop's tools/check-specs.sh.
 #
 #   tools/check-specs.sh            (or: cargo xtask specs)
+#   tools/check-specs.sh CloudLimitMC UptimeMC   (only these models, with their must-fail configs: what CI
+#                                                 checks when only the specs they reach changed)
 #
-# Needs Java 11 or later (`JAVA=/path/to/java` to choose one). TLC is fetched once, at a pinned release, into a
+# Configurations are checked side by side, one per processor (`TLC_JOBS=1` for one at a time), and reported in
+# order. Needs Java 11 or later (`JAVA=/path/to/java` to choose one). TLC is fetched once, at a pinned release, into a
 # cache outside the repo, and refused unless its hash matches. Never pin a TLA+ pre-release: those are rebuilt
 # nightly under the same name, so their hash changes. Deadlock checking is on: a state with no way on fails the
 # run unless the spec says it is a place to rest.
 set -euo pipefail
+
+# One configuration checked, for the run below, which starts several at once: $2 the config, $3 the module. TLC's
+# output and exit code go beside the config in the working copy, and each run keeps its own metadata folder, so two
+# started in the same second never share one, and its own temp folder: TLC copies its standard modules (Naturals,
+# FiniteSets) there, and two runs writing the same /tmp/Naturals.tla at once read it half written.
+if [ "${1:-}" = "--one" ]; then
+  cd "$WEFT_TLC_WORK"
+  mkdir -p "tmp-$2"
+  status=0
+  "$WEFT_TLC_JAVA" -XX:+UseParallelGC -Xss4m -Djava.io.tmpdir="$WEFT_TLC_WORK/tmp-$2" -cp "$WEFT_TLC_JAR" \
+    tlc2.TLC -workers 1 -cleanup -metadir "meta-$2" -config "$2.cfg" "$3.tla" >"$2.out" 2>&1 || status=$?
+  echo "$status" >"$2.code"
+  exit 0
+fi
+
 VERSION=1.7.4
 SHA256=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -45,12 +63,33 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp "$specs"/*.tla "$specs"/*.cfg "$work"/
-tlc() { (cd "$work" && "$java" -XX:+UseParallelGC -Xss4m -cp "$jar" tlc2.TLC -workers auto -cleanup "$@"); }
+holds=()
+breaks=()
+if [ $# -gt 0 ]; then
+  for name in "$@"; do
+    if [ ! -f "$specs/$name.cfg" ]; then
+      echo "no model $name in specs/tla" >&2
+      exit 1
+    fi
+    holds+=("$work/$name.cfg")
+    for cfg in "$work/$name".must-fail*.cfg; do breaks+=("$cfg"); done
+  done
+else
+  holds=("$work"/*MC.cfg)
+  breaks=("$work"/*MC.must-fail*.cfg)
+fi
+# Every configuration at once, as many at a time as there are processors: each is a JVM of its own, and most of
+# the time each takes is the JVM starting.
+for cfg in "${holds[@]}" ${breaks[@]+"${breaks[@]}"}; do
+  config=$(basename "$cfg" .cfg)
+  printf '%s %s\n' "$config" "${config%%.*}"
+done | WEFT_TLC_WORK="$work" WEFT_TLC_JAVA="$java" WEFT_TLC_JAR="$jar" \
+  xargs -P "${TLC_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}" -n 2 bash "$root/tools/check-specs.sh" --one
 
 failed=0
-for cfg in "$work"/*MC.cfg; do
+for cfg in "${holds[@]}"; do
   name=$(basename "$cfg" .cfg)
-  if tlc -config "$name.cfg" "$name.tla" >"$work/$name.out" 2>&1 && grep -q "No error has been found" "$work/$name.out"; then
+  if [ "$(cat "$work/$name.code")" = 0 ] && grep -q "No error has been found" "$work/$name.out"; then
     states=$(grep -oE '[0-9,]+ distinct states found' "$work/$name.out" | tail -1 || true)
     echo "$name: holds ($states)"
   else
@@ -62,10 +101,8 @@ for cfg in "$work"/*MC.cfg; do
 done
 
 # A model may keep several naive versions: <Name>MC.must-fail.cfg, <Name>MC.must-fail-<what>.cfg, ...
-for cfg in "$work"/*MC.must-fail*.cfg; do
+for cfg in ${breaks[@]+"${breaks[@]}"}; do
   config=$(basename "$cfg" .cfg)
-  name=${config%%.must-fail*}
-  tlc -config "$config.cfg" "$name.tla" >"$work/$config.out" 2>&1 || true
   broken=$(grep -oE "Invariant [A-Za-z0-9_]+ is violated|Temporal properties were violated|Action property [A-Za-z0-9_]+ (.* )?is violated" "$work/$config.out" | head -1 || true)
   if [ -n "$broken" ]; then
     echo "$config: breaks, as it must ($broken)"

@@ -45,7 +45,7 @@ fn crates(list: &[&str]) -> Scope {
 fn runs_a_changed_crate_and_everything_that_depends_on_it() {
     let plan = plan_for(&files(&["crates/ports/src/lib.rs"]), &workspace());
     assert_eq!(plan.rust, crates(&["weft-adapter-fakes", "weft-application", "weft-ports", "weft-testkit"]));
-    assert!(!plan.specs && !plan.deny);
+    assert!(!plan.specs.runs() && !plan.deny);
 }
 
 #[test]
@@ -64,13 +64,16 @@ fn tells_nested_crates_apart() {
 fn runs_nothing_rust_for_a_docs_or_architecture_change() {
     let plan =
         plan_for(&files(&["docs/decisions/0003-x.md", "architecture.json", "CLAUDE.md"]), &workspace());
-    assert_eq!(plan, Plan { rust: crates(&[]), specs: false, deny: false, site: false, dashboard: false });
+    assert_eq!(
+        plan,
+        Plan { rust: crates(&[]), specs: Specs::Skip, deny: false, site: false, dashboard: false }
+    );
 }
 
 #[test]
 fn checks_the_specs_and_their_conformance_test_when_a_spec_changes() {
     let plan = plan_for(&files(&["specs/tla/Lifecycle.tla"]), &workspace());
-    assert!(plan.specs);
+    assert_eq!(plan.specs, Specs::Touching(BTreeSet::from(["Lifecycle".to_owned()])));
     assert_eq!(
         plan.rust,
         crates(&["weft-adapter-fakes", "weft-application", "weft-domain", "weft-ports", "weft-testkit"])
@@ -88,17 +91,31 @@ fn runs_everything_when_a_global_input_changes() {
     for global in [".github/workflows/ci.yml", "xtask/src/gates.rs"] {
         assert_eq!(plan_for(&files(&[global]), &workspace()), Plan::EVERYTHING, "{global}");
     }
-    // A Rust-wide input runs every Rust gate, but not the site's, which builds with Node.
+    // A Rust-wide input runs every Rust gate, but not the web ones, which build with Node, nor TLC, which reads
+    // the specs alone.
     for rust_wide in ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".unslop/clippy.toml"] {
         let plan = plan_for(&files(&[rust_wide]), &workspace());
-        assert_eq!(plan, Plan { site: false, dashboard: false, ..Plan::EVERYTHING }, "{rust_wide}");
+        let rust_only = Plan { site: false, dashboard: false, specs: Specs::Skip, ..Plan::EVERYTHING };
+        assert_eq!(plan, rust_only, "{rust_wide}");
     }
+}
+
+#[test]
+fn checks_every_model_only_when_how_the_gates_run_changes() {
+    for how in [".github/workflows/ci.yml", "xtask/src/gates.rs", "tools/check-specs.sh"] {
+        assert_eq!(plan_for(&files(&[how]), &workspace()).specs, Specs::All, "{how}");
+    }
+    let with_a_spec = plan_for(&files(&["Cargo.lock", "specs/tla/CloudLimitMC.cfg"]), &workspace());
+    assert_eq!(with_a_spec.specs, Specs::Touching(BTreeSet::from(["CloudLimitMC".to_owned()])));
 }
 
 #[test]
 fn runs_only_the_site_gate_when_only_the_site_changes() {
     let plan = plan_for(&files(&["web/site/src/pages/index.astro"]), &workspace());
-    assert_eq!(plan, Plan { rust: crates(&[]), specs: false, deny: false, site: true, dashboard: false });
+    assert_eq!(
+        plan,
+        Plan { rust: crates(&[]), specs: Specs::Skip, deny: false, site: true, dashboard: false }
+    );
 }
 
 #[test]
@@ -106,7 +123,7 @@ fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
     for changed in ["web/sdk/src/client.ts", "web/dashboard/app/page.tsx", "web/ui/src/button.tsx"] {
         let plan = plan_for(&files(&[changed]), &workspace());
         let only_dashboard =
-            Plan { rust: crates(&[]), specs: false, deny: false, site: false, dashboard: true };
+            Plan { rust: crates(&[]), specs: Specs::Skip, deny: false, site: false, dashboard: true };
         assert_eq!(plan, only_dashboard, "{changed}");
     }
     // What its browser features run against: the control plane's wire, the contract, the stand-ins.

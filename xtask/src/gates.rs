@@ -10,6 +10,7 @@ use crate::architecture::Architecture;
 use crate::containers::{self, AsRoot};
 use crate::metadata::{self, cargo};
 use crate::postgres::{self, Throwaway};
+use crate::specs::Specs;
 use crate::{Result, dashboard, map, scan, site, web_rules};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,8 +49,8 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     if plan.deny {
         step("licences, advisories, bans", || deny(root, mode))?;
     }
-    if plan.specs {
-        step("TLA+ specs", || specs(root, mode))?;
+    if plan.specs.runs() {
+        step("TLA+ specs", || check_specs(root, mode, &plan.specs))?;
     }
     if plan.site {
         step("marketing site", || site::gate(root, mode))?;
@@ -74,7 +75,7 @@ fn describe(changed: Option<&[String]>, plan: &Plan) {
             println!(
                 "      cargo-deny: {}; TLA+: {}; marketing site: {}; dashboard: {}",
                 ran(plan.deny),
-                ran(plan.specs),
+                ran(plan.specs.runs()),
                 ran(plan.site),
                 ran(plan.dashboard)
             );
@@ -132,11 +133,32 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     Err(format!("{} static check(s) failed", problems.len()).into())
 }
 
+/// Every TLA+ model, as `cargo xtask specs` checks them.
 pub(crate) fn specs(root: &Path, mode: Mode) -> Result {
+    check_specs(root, mode, &Specs::All)
+}
+
+/// The models `which` asks for: every one, or those that reach a changed spec.
+fn check_specs(root: &Path, mode: Mode, which: &Specs) -> Result {
+    let models = match which {
+        Specs::Skip => return skip("no spec changed"),
+        Specs::All => Vec::new(),
+        Specs::Touching(touched) => {
+            let uses = crate::specs::uses(&crate::specs::sources(&root.join("specs/tla"))?);
+            let models = crate::specs::models_touching(&uses, touched);
+            if models.is_empty() {
+                return skip("no model reaches the specs that changed");
+            }
+            println!("  models: {}", models.join(", "));
+            models
+        }
+    };
     if !has_tool("java", &["-version"]) {
         return missing("java (for TLC)", mode);
     }
-    run(root, "bash", &["tools/check-specs.sh"])
+    let mut args = vec!["tools/check-specs.sh"];
+    args.extend(models.iter().map(String::as_str));
+    run(root, "bash", &args)
 }
 
 fn clippy(root: &Path, scope: &Scope) -> Result {

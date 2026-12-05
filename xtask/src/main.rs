@@ -11,6 +11,7 @@ mod metadata;
 mod postgres;
 mod scan;
 mod site;
+mod specs;
 mod web_rules;
 
 use std::path::{Path, PathBuf};
