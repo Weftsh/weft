@@ -213,6 +213,8 @@ pub(crate) async fn weft_piped(
     let folder = world.folder.as_ref().map(|dir| dir.path().to_string_lossy().into_owned());
     let extra: Vec<(String, String)> =
         extra.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+    // A router's link (a whole log's) is read from the scenario's own router, whatever host it names.
+    let open = super::whole_logs::opener(world.router.clone());
     tokio::task::spawn_blocking(move || {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let env = move |key: &str| match key {
@@ -224,7 +226,7 @@ pub(crate) async fn weft_piped(
                 .map(|(_, v)| v.clone())
                 .or_else(|| folder.clone().filter(|_| other == "PWD")),
         };
-        let code = weft_cli::run(argv, env, &mut piped.as_slice(), &mut out, &mut err);
+        let code = weft_cli::run_with(argv, env, &mut piped.as_slice(), &mut out, &mut err, &open);
         Outcome {
             code,
             stdout: String::from_utf8_lossy(&out).into(),

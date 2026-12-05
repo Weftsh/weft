@@ -7,19 +7,17 @@ Feature: A project's whole log, read from its own servers
     Given the control plane is running
     And I ran `weft projects create shop --repo acme/shop`
 
-  @pending
   Scenario: The whole log reaches back past what the control plane keeps
     Given the repository acme/shop builds with "echo first-line; for n in $(seq 1 6000); do echo filler $n; done; echo last-line"
     And a server is connected
     And I ran `weft deploy shop`
     And the server took its next job
-    And the latest deployment's build log does not show "first-line"
     When I run `weft logs shop --whole`
     Then it prints "build first-line"
     And it prints "build filler 3000"
     And it prints "build last-line"
+    And the latest deployment's build log does not show "first-line"
 
-  @pending
   Scenario: A secret an app prints is redacted in the whole log too
     Given the repository acme/shop is an app that prints its DATABASE_URL variable
     And a server is connected
@@ -31,7 +29,6 @@ Feature: A project's whole log, read from its own servers
     Then it prints "web connecting to [redacted]"
     And it does not print "hunter2"
 
-  @pending
   Scenario: Each server's link is on a host it routes, and lasts five minutes
     Given the repository acme/shop is an app that answers "hello"
     And a server is connected
@@ -41,7 +38,6 @@ Feature: A project's whole log, read from its own servers
     Then it prints "https://shop.weft.test/.weft/logs?grant="
     And it prints "srv_1"
 
-  @pending
   Scenario: A link opens nothing once it has run out, on another host, or changed
     Given the repository acme/shop is an app that answers "hello"
     And a server is connected
@@ -49,6 +45,7 @@ Feature: A project's whole log, read from its own servers
     And the server took its next job
     And I ran `weft deploy shop --branch feature/login`
     And the server took its next job
+    And I ran `weft access allow shop share-links`
     And I have the link to shop's whole log
     Then the link gets status 200
     And the link asked on "feature-login--shop.preview.test" gets status 404

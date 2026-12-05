@@ -57,3 +57,4 @@ mod ssh_keys;
 mod storage;
 pub(crate) mod taking;
 mod uptime;
+mod whole_logs;

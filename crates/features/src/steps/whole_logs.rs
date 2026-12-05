@@ -1,0 +1,90 @@
+//! `whole-logs.feature` (decision 0085): `weft logs --whole` and its links, read from the scenario's own router as
+//! if each link's host were that router's address.
+
+use std::io::Read;
+use std::time::Duration;
+
+use cucumber::{given, then};
+use weft_contracts::WholeLogLinks;
+
+use super::projects::weft;
+use crate::world::{TOKEN, Weft};
+
+/// Reads `url` from the router at `router` (`127.0.0.1:<port>`), its host sent as `host`, or the link's own: its
+/// status and body.
+fn get(router: &str, url: &str, host: Option<&str>) -> Result<(u16, Box<dyn Read>), String> {
+    let rest = url.strip_prefix("https://").ok_or_else(|| format!("not a link a router answers: {url}"))?;
+    let (named, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let http: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .timeout_global(Some(Duration::from_secs(10)))
+        .build()
+        .into();
+    let response = http
+        .get(format!("http://{router}/{path}"))
+        .header("host", host.unwrap_or(named))
+        .call()
+        .map_err(|e| e.to_string())?;
+    Ok((response.status().as_u16(), Box::new(response.into_body().into_reader())))
+}
+
+/// What the CLI reads a router's link with in a scenario: the scenario's router, whatever host the link names.
+pub(crate) fn opener(router: Option<String>) -> impl Fn(&str) -> Result<Box<dyn Read>, String> {
+    move |url: &str| {
+        let router = router.as_deref().ok_or("no router is running in this scenario")?;
+        match get(router, url, None)? {
+            (200, body) => Ok(body),
+            (status, _) => Err(format!("its router answered {status}")),
+        }
+    }
+}
+
+fn status(world: &Weft, url: &str, host: Option<&str>) -> u16 {
+    let router = world.router.as_deref().expect("no router is running");
+    get(router, url, host).unwrap().0
+}
+
+fn link(world: &Weft) -> &str {
+    world.whole_log.as_deref().expect("no link to a whole log yet")
+}
+
+#[given("I have the link to shop's whole log")]
+async fn the_link(world: &mut Weft) {
+    let outcome = weft(world, "weft --json logs shop --whole", TOKEN).await;
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    let links: WholeLogLinks = serde_json::from_str(&outcome.stdout).unwrap();
+    let [only] = links.links.as_slice() else { panic!("one link, one server: {links:?}") };
+    world.whole_log = Some(only.url.clone());
+}
+
+#[then(expr = "the link gets status {int}")]
+fn the_link_gets(world: &mut Weft, expected: u16) {
+    assert_eq!(status(world, link(world), None), expected);
+}
+
+#[then(expr = "the link asked on {string} gets status {int}")]
+fn the_link_on_another_host_gets(world: &mut Weft, host: String, expected: u16) {
+    assert_eq!(status(world, link(world), Some(&host)), expected);
+}
+
+#[then(expr = "the link with its grant changed gets status {int}")]
+fn the_changed_link_gets(world: &mut Weft, expected: u16) {
+    let url = link(world);
+    let (start, grant) = url.split_once("grant=").unwrap();
+    // A digit of the grant's JSON, hex-encoded, turned into another: still hex, no longer what was signed.
+    let (at, digit) = grant.char_indices().nth(20).unwrap();
+    let changed =
+        format!("{start}grant={}{}{}", &grant[..at], if digit == '0' { '1' } else { '0' }, &grant[at + 1..]);
+    assert_eq!(status(world, &changed, None), expected);
+}
+
+#[then(expr = "a link with a share link for its grant gets status {int}")]
+async fn a_share_link_for_a_grant_gets(world: &mut Weft, expected: u16) {
+    let outcome = weft(world, "weft --json share shop", TOKEN).await;
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    let shared: serde_json::Value = serde_json::from_str(&outcome.stdout).unwrap();
+    let token = shared["url"].as_str().and_then(|url| url.split_once("link=")).unwrap().1.to_owned();
+    let (start, _) = link(world).split_once("grant=").unwrap();
+    assert_eq!(status(world, &format!("{start}grant={token}"), None), expected);
+}
