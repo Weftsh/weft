@@ -350,3 +350,27 @@ fn reads_what_a_running_app_has_used_from_its_cgroup() {
     runtime.stop("prj_1.rev_1.web").unwrap();
     assert_eq!(runtime.usage("prj_1.rev_1.web"), None);
 }
+
+#[test]
+fn says_which_processes_a_running_app_is_from_its_cgroup() {
+    let fixture = fixture();
+    let runtime = fixture.runtime();
+    let build = build(&fixture, "rev_1");
+    runtime.start(&spec("prj_1.rev_1.web", "sleep 61 & sleep 62", &build)).unwrap();
+    let command_lines = || -> Vec<String> {
+        let pids = runtime.pids("prj_1.rev_1.web").unwrap_or_default();
+        pids.iter()
+            .filter_map(|pid| std::fs::read(format!("/proc/{pid}/cmdline")).ok())
+            .map(|c| c.escape_ascii().to_string())
+            .collect()
+    };
+    // The server's own pids, as the agent reads their open files: the app and what it started.
+    eventually(|| {
+        let lines = command_lines();
+        lines.iter().any(|l| l.contains("sleep\\x0061")) && lines.iter().any(|l| l.contains("sleep\\x0062"))
+    });
+    assert!(!runtime.pids("prj_1.rev_1.web").unwrap().contains(&std::process::id()), "not the agent's own");
+    assert_eq!(runtime.pids("prj_1.rev_2.web"), None, "an app it does not run");
+    runtime.stop("prj_1.rev_1.web").unwrap();
+    assert_eq!(runtime.pids("prj_1.rev_1.web"), None);
+}

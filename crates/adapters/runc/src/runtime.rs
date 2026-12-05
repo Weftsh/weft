@@ -284,6 +284,15 @@ impl Runtime for RuncRuntime {
         usage::of(&format!("{parent}/{id}"))
     }
 
+    /// Every process in its cgroup; none known without cgroups of its own (an agent not running as root).
+    fn pids(&self, id: &str) -> Option<Vec<u32>> {
+        let parent = self.cgroups.as_ref()?;
+        if !self.known().contains(id) {
+            return None;
+        }
+        usage::pids(&format!("{parent}/{id}"))
+    }
+
     fn read_output(&self, id: &str, from: u64) -> (String, u64) {
         if self.known().contains(id) { log::read(&self.log(id), from) } else { (String::new(), from) }
     }

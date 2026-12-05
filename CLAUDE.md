@@ -188,6 +188,12 @@ down gets paid for again.
   (which binds port 0 too) took it first, the health check took that router for the app, and requests went
   to it. Apps' ports now come from outside the kernel's ephemeral range, chosen at random
   (`bins/agent/src/app_ports.rs`). A 404 or a wrong answer that names another app points here.
+- A jobs scenario's delivery was answered (200, or the 500 it asked for) while its own app was sent nothing (`calls: []`),
+  about once in 150 runs under load: two agents on one machine picked the same free app port at once, the second app
+  could not listen, and the second agent's health check, a bare TCP connect, was answered by the first agent's app.
+  An app now counts as serving only on a socket its own processes hold (`bins/agent/src/listener.rs`, by
+  `Runtime::pids`), and otherwise goes on another port. Found by running the scenario in a loop beside CPU burners
+  with each app's answer naming its own folder: the folder that answered was another scenario's.
 - In the cloud sandbox, downloading a third-party server and running it (MinIO, workerd) is refused by the
   permission checker, twice each. Do not retry: use a stand-in (moto, `tools/e2e/*.mjs`) or ask the maintainer.
 - `cargo xtask check` refuses `std::net` in the domain, ports, application and contracts, even for a plain
@@ -217,7 +223,9 @@ down gets paid for again.
   something else skips. Test it on one thread, asking from another (`free_to_lock` in the adapter's `tests.rs`).
 - A hand run's `cp.pid` landed in the repo root and was committed: in `(cd dir && cmd & echo $! > cp.pid)`, `&` sends
   `cd dir && cmd` to a subshell as one list, so the `cd` never reaches the `echo`. Give a pid file an absolute path,
-  and read `git status` before `git add -A`.
+  and read `git status` before `git add -A`. In `cd dir && (exec cmd) & echo $!`, `$!` is that subshell's pid, not
+  the program's, so a kill by it leaves the program running (two agents once shared a data directory that way): run
+  `cd dir` on its own first, then `(exec cmd) &`, and check `ps -o comm= -p $pid` names the program.
 - The dashboard gate failed with "EADDRINUSE 127.0.0.1:4711": a control plane started by hand held the port its
   Playwright features start their own on. Start a hand-run control plane on another port (4790, say).
 - The gates failed with "No space left on device" (Postgres first) while `df` showed room: the session's disk

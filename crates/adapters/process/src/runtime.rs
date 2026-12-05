@@ -181,6 +181,14 @@ impl Runtime for ProcessRuntime {
         crate::usage::of(pids.filter(|pid| ours(*pid, id)))
     }
 
+    /// Every process in its group: the shell's pid is the group's, for those this runtime started and those it took
+    /// over alike.
+    fn pids(&self, id: &str) -> Option<Vec<u32>> {
+        let started = self.table().get(id).map(Child::id);
+        let group = started.or_else(|| self.taken().get(id).map(|earlier| earlier.group))?;
+        crate::group::members(group)
+    }
+
     fn read_output(&self, id: &str, from: u64) -> (String, u64) {
         if !self.known(id) {
             return (String::new(), from);

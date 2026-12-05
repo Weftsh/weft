@@ -91,6 +91,13 @@ pub trait Runtime {
     /// it cannot tell.
     fn usage(&self, id: &str) -> Option<Usage>;
 
+    /// The processes `id` runs as now, by pid: its own and everything it started. What tells its listening socket
+    /// from another program's on the same port. `None` when this runtime cannot tell, or does not run `id`.
+    fn pids(&self, id: &str) -> Option<Vec<u32>> {
+        let _ = id;
+        None
+    }
+
     /// Whether this runtime can snapshot processes on this server, and why not when it cannot: said once as
     /// the agent starts. A runtime that never can keeps this answer.
     fn snapshots(&self) -> Result<(), String> {
@@ -148,6 +155,10 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
 
     fn usage(&self, id: &str) -> Option<Usage> {
         (**self).usage(id)
+    }
+
+    fn pids(&self, id: &str) -> Option<Vec<u32>> {
+        (**self).pids(id)
     }
 
     fn snapshots(&self) -> Result<(), String> {

@@ -1,9 +1,9 @@
 //! Ports for apps' web processes. They come from outside the range the kernel hands out for `bind(0)` and for
-//! outbound connections (its ephemeral range, 32768–60999 by default). A port from inside it can be taken by
-//! any process between the agent choosing it and the app listening on it; the app then cannot listen, the
-//! health check finds whatever took the port listening, and the router sends the app's traffic there. Ports
-//! are chosen at random, so agents sharing a machine (as the scenarios' do) rarely choose the same one; never
-//! one this agent's apps already use, and only one that is free when chosen.
+//! outbound connections (its ephemeral range, 32768–60999 by default), where any process could take one between
+//! the agent choosing it and the app listening on it. Ports are chosen at random, so agents sharing a machine
+//! (as the scenarios' do) rarely choose the same one; never one this agent's apps already use, and only one that
+//! is free when chosen. Rarely is not never: an app counts as serving only on a socket of its own (`listener`),
+//! and goes on another port when a program took its own first.
 
 use std::collections::BTreeSet;
 use std::hash::BuildHasher;

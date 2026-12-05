@@ -1,6 +1,6 @@
 //! What a container has used, from its cgroup (decision 0054): its CPU time since it started and the memory the
 //! cgroup holds now, from cgroup v2's `cpu.stat` and `memory.current`, or v1's `cpuacct.usage` and
-//! `memory.usage_in_bytes`, whichever the server has.
+//! `memory.usage_in_bytes`, whichever the server has; and the processes it runs, from `cgroup.procs`.
 
 use std::path::Path;
 
@@ -20,6 +20,16 @@ pub(crate) fn of(group: &str) -> Option<Usage> {
     let nanos = read_number(&Path::new(ROOT).join("cpuacct").join(group).join("cpuacct.usage"))?;
     let bytes = read_number(&Path::new(ROOT).join("memory").join(group).join("memory.usage_in_bytes"))?;
     Some(Usage { cpu_ms: nanos / 1_000_000, memory_mb: megabytes(bytes) })
+}
+
+/// The pids in the cgroup `group` (`/weft/<id>`), from v2's `cgroup.procs` or v1's memory controller's; `None`
+/// when neither can be read.
+pub(crate) fn pids(group: &str) -> Option<Vec<u32>> {
+    let group = group.trim_start_matches('/');
+    let procs = std::fs::read_to_string(Path::new(ROOT).join(group).join("cgroup.procs"))
+        .or_else(|_| std::fs::read_to_string(Path::new(ROOT).join("memory").join(group).join("cgroup.procs")))
+        .ok()?;
+    Some(procs.lines().filter_map(|line| line.trim().parse().ok()).collect())
 }
 
 /// `usage_usec` from a cgroup v2 `cpu.stat`.

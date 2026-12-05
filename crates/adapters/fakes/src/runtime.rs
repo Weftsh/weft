@@ -26,6 +26,8 @@ pub struct MemoryRuntime {
     restored: Mutex<Vec<String>>,
     /// What tests say each process has used.
     usage: Mutex<BTreeMap<String, Usage>>,
+    /// The pids tests say each process runs as.
+    pids: Mutex<BTreeMap<String, Vec<u32>>>,
 }
 
 impl MemoryRuntime {
@@ -45,6 +47,11 @@ impl MemoryRuntime {
     /// Makes a process have used `usage` so far, until it stops.
     pub fn set_usage(&self, id: &str, usage: Usage) {
         lock(&self.usage).insert(id.to_owned(), usage);
+    }
+
+    /// Says process `id` runs as `pids`: until then the runtime cannot tell.
+    pub fn set_pids(&self, id: &str, pids: Vec<u32>) {
+        lock(&self.pids).insert(id.to_owned(), pids);
     }
 
     /// Makes it a runtime that cannot snapshot, as one on a server without CRIU.
@@ -123,6 +130,10 @@ impl Runtime for MemoryRuntime {
     fn usage(&self, id: &str) -> Option<Usage> {
         let running = matches!(lock(&self.processes).get(id), Some((_, ProcessStatus::Running)));
         running.then(|| lock(&self.usage).get(id).copied()).flatten()
+    }
+
+    fn pids(&self, id: &str) -> Option<Vec<u32>> {
+        lock(&self.pids).get(id).cloned()
     }
 
     fn snapshots(&self) -> Result<(), String> {

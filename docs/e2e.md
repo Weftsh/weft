@@ -94,6 +94,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 57 | Stopping a drain: `weft servers undrain` during a move (the move goes on, nothing more is booked), again (not draining), on an unknown server (exit 5); the dashboard's "Stop draining" as octocat at desktop and phone widths; `undrain_server` over `weft mcp` | 2026-12-05 | Pass (decision 0071) |
 | 58 | Membership read again on a refresh: monalisa and octocat of GitHub's acme opening a preview that lets acme in, in Chromium through a GitHub stand-in; grants running out an hour after GitHub was read; at 59 min both let in without GitHub; monalisa dropped from acme on GitHub; at 61 min both sent through GitHub, monalisa refused and octocat let in again; their first control-plane sessions ended by the new ones; the refusal in the access log | 2026-12-05 | Pass (decision 0072) |
 | 59 | The server limit, what it costs, and raising it: a Hetzner account connected through the cloud stand-in with its price; the autoscaler's entry near the limit, written once; the list near and at the limit; a limit below the servers kept refused (CLI, MCP, connecting again); raised by the CLI, by MCP and by one click on the Servers page at desktop and phone widths; the price and limit kept in Postgres (migration 43) | 2026-12-05 | Pass (decision 0073) |
+| 60 | An app's port taken by another program: shop served from its container, its socket held by a pid in its cgroup; slow's `PORT` taken by a stranger before slow listened, the agent seeing the socket was not slow's and starting it on another port, every request through the router answered by slow and none by the stranger | 2026-12-05 | Pass |
 
 ### 1. A static site
 
@@ -1830,3 +1831,24 @@ more server and Weft adds no more." and the button "Raise to 5 · up to €22.55
 phone width; the click said "hetzner may now run up to 5 servers, about €22.55 a month at most: €4.51 each." and the
 row became "2 of at most 5 servers running · up to €22.55 a month". The activity log had each change of the limit, by
 the operator's token (CLI and MCP) and by octocat (the page), and none of the refused ones. Last run 5 December 2026.
+
+### 60. An app's port taken by another program
+
+A control plane on :4790 (data in memory), an agent srv_p running apps in containers (as root, runc installed) with
+its data in `/tmp/wp`, its router on :8090, and two repositories served from files: acme/shop, and acme/slow, a Node
+server that listens on its `PORT` only eight seconds after it starts. Beside them, a stranger: a script that watches
+the agent's cgroups for a new web container, reads `PORT` from its processes' environment, listens on that port
+first, and writes down each connection it takes.
+
+```sh
+weft projects create shop --repo acme/shop; weft deploy shop   # then the router with Host: shop.weft.localhost
+weft projects create slow --repo acme/slow; weft deploy slow   # the stranger takes its port before it listens
+curl -H 'Host: slow.weft.localhost' http://127.0.0.1:8090/     # five times
+```
+
+Shop was built and served in its container ("shop v1 greeting=undefined path=/"), its node process among the pids in
+its cgroup's `cgroup.procs` and holding the socket on its port, so the agent took it for the app's own. For slow, the
+stranger took port 21640 and was connected to once; the agent said "prj_….web: another program listens on port 21640;
+starting it on another", and all five requests through the router were answered "slow on port 11562", by the app,
+none by the stranger. Before this change the agent took any answer on the port for the app's, and the router would
+have sent slow's requests to the stranger. Last run 5 December 2026.

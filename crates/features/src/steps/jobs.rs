@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 
 use super::builds::answer;
 use super::crons::calls;
-use crate::world::Weft;
+use super::projects::weft;
+use crate::world::{TOKEN, Weft};
 
 /// `GET /queue?path=<hex>&payload=<hex>` queues a job with the app's own key and answers with the control
 /// plane's status. `GET /keep?path=<hex>&body=<hex>` asks for an upload URL with the same key and puts the body
@@ -100,9 +101,14 @@ fn the_app_was_sent(world: &mut Weft, payload: String, path: String, agent: Stri
 }
 
 #[then(regex = r#"^the app was sent a job at "([^"]+)" (\d+) times?$"#)]
-fn the_app_was_sent_times(world: &mut Weft, path: String, times: usize) {
+async fn the_app_was_sent_times(world: &mut Weft, path: String, times: usize) {
     let calls = calls(world);
-    assert_eq!(calls.iter().filter(|call| call.first() == Some(&path)).count(), times, "{calls:?}");
+    let sent = calls.iter().filter(|call| call.first() == Some(&path)).count();
+    if sent != times {
+        // What each delivery came to (answered, or why no answer came), so a failure says where it stopped.
+        let jobs = weft(world, "weft jobs list shop", TOKEN).await;
+        panic!("the app was sent {sent} at {path}, not {times}: {calls:?}\n{}{}", jobs.stdout, jobs.stderr);
+    }
 }
 
 /// The key the app of `environment` (production or preview) was given, from the variables the agent keeps for

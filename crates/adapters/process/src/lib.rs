@@ -6,6 +6,7 @@
 //! inside a container of its own (`weft-adapter-runc`'s `BuildContainers`, which hands this runner the line that
 //! starts it as a `wrapper`), so a build sees nothing of the server's but its own checkout.
 
+mod group;
 mod runtime;
 mod usage;
 
