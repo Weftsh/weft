@@ -46,6 +46,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (39, "agents_update_themselves", include_str!("../migrations/0039_agents_update_themselves.sql")),
     (40, "ssh_keys_may_be_revoked", include_str!("../migrations/0040_ssh_keys_may_be_revoked.sql")),
     (41, "moves", include_str!("../migrations/0041_moves.sql")),
+    (42, "moves_off_a_server", include_str!("../migrations/0042_moves_off_a_server.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.
@@ -87,6 +88,20 @@ mod tests {
             assert_eq!(usize::try_from(*version).unwrap(), i + 1);
             assert!(!name.is_empty() && !sql.trim().is_empty());
         }
+    }
+
+    #[test]
+    fn lists_every_migration_file() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        let mut files: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".sql"))
+            .collect();
+        files.sort();
+        let listed: Vec<String> =
+            MIGRATIONS.iter().map(|(version, name, _)| format!("{version:04}_{name}.sql")).collect();
+        assert_eq!(listed, files, "a migration file that is not listed here never runs");
     }
 
     #[test]
