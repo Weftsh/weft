@@ -31,7 +31,9 @@ hosts get certificates, from whom, and what happens while one is on its way?
 - **Plain HTTP goes to HTTPS once a host has a certificate** (308, path and query kept). Until then, and for
   names that cannot have one, the host is served over HTTP as before, so a new custom domain works from the
   moment its DNS points at the server. Apps are told how the visitor came (`X-Forwarded-Proto`), and preview
-  sign-in sends people back over HTTPS.
+  sign-in sends people back over HTTPS. The server's own requests stay on plain HTTP: its crons and background
+  jobs (decision 0056), and its smoke tests (decision 0084), sent from the server itself to the router beside it,
+  follow no redirect and never cross a network.
 - **No TLA+ model**: one router issues for its own server, one host at a time, and a certificate is swapped in
   by replacing one entry. Two servers asking for the same name can only cost a refusal (its DNS points at one
   of them), which the hour's wait bounds.

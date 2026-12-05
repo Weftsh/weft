@@ -80,8 +80,15 @@ fn keep(state: &RouterState, request: &Request, grant: &str) -> Response {
     response
 }
 
-/// Takes the grant's cookie out of the request's cookies, and returns it.
-fn take_cookie(request: &mut Request) -> Option<String> {
+/// Whether the request brings a grant this router takes for `host`, in its query or its cookie (whoever sent it:
+/// the caller asks only of a request from this server).
+pub(crate) fn brought(state: &RouterState, host: &str, request: &Request) -> bool {
+    let good = |grant: String| holds(state, host, &grant);
+    asked(request).is_some_and(good) || cookies(request).0.is_some_and(good)
+}
+
+/// The grant's cookie, if the request sends one, and its other cookies.
+fn cookies(request: &Request) -> (Option<String>, Vec<String>) {
     let mut kept = None;
     let mut others = Vec::new();
     for value in request.headers().get_all(header::COOKIE) {
@@ -92,6 +99,12 @@ fn take_cookie(request: &mut Request) -> Option<String> {
             }
         }
     }
+    (kept, others)
+}
+
+/// Takes the grant's cookie out of the request's cookies, and returns it.
+fn take_cookie(request: &mut Request) -> Option<String> {
+    let (kept, others) = cookies(request);
     if kept.is_some() {
         request.headers_mut().remove(header::COOKIE);
         let rest = Some(others.join("; ")).filter(|rest| !rest.is_empty());

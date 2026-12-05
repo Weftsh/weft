@@ -176,3 +176,47 @@ async fn renews_thirty_days_before_a_certificate_runs_out_and_keeps_it_across_re
     again.issue_certificates().await;
     assert_eq!(restarted.issued(), ["shop.example.com"], "not renewed with 29 days left");
 }
+
+/// Plain HTTP for `host` from `peer`, carrying `key` as this server's own key when given.
+async fn from(
+    state: &Arc<RouterState>,
+    peer: &str,
+    (host, path): (&str, &str),
+    key: Option<&str>,
+) -> StatusCode {
+    let mut request = Request::builder().uri(path).header("host", host);
+    if let Some(key) = key {
+        request = request.header(weft_contracts::LOCAL_KEY_HEADER, key);
+    }
+    let mut request = request.body(Body::empty()).unwrap();
+    let peer = std::net::SocketAddr::new(peer.parse().unwrap(), 50_000);
+    request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
+    router(Arc::clone(state)).oneshot(request).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn keeps_the_servers_own_requests_on_plain_http_where_they_were_sent() {
+    let dir = site();
+    std::fs::write(dir.path().join(weft_contracts::LOCAL_KEY_FILE), "our-key\n").unwrap();
+    let state = state(&dir, TestCa::new().unwrap(), &Arc::new(ManualClock::at(0)));
+    state.issue_certificates().await;
+    let shop = ("shop.example.com", "/");
+    // Its crons and background jobs follow no redirect: sent on to HTTPS, they would never reach the app.
+    assert_eq!(from(&state, "127.0.0.1", shop, Some("our-key")).await, StatusCode::OK);
+    assert_eq!(from(&state, "::1", shop, Some("our-key")).await, StatusCode::OK);
+    // Nor does its smoke test's browser leave the port it was sent to: its grant is kept, on plain HTTP.
+    let sign = |message: &[u8]| {
+        use weft_ports::MessageAuth;
+        weft_adapter_crypto::HmacSha256::derived_from("our-key", weft_contracts::SMOKE_GRANT_PURPOSE)
+            .sign(message)
+    };
+    let smoke = format!("/?weft-smoke={}", weft_contracts::smoke_grant("shop.example.com", 60, sign));
+    let with_grant = ("shop.example.com", smoke.as_str());
+    assert_eq!(from(&state, "127.0.0.1", with_grant, None).await, StatusCode::SEE_OTHER);
+    // Anyone else, or the server without its key, is sent to HTTPS as before.
+    let redirect = StatusCode::PERMANENT_REDIRECT;
+    assert_eq!(from(&state, "203.0.113.9", shop, Some("our-key")).await, redirect);
+    assert_eq!(from(&state, "203.0.113.9", with_grant, None).await, redirect);
+    assert_eq!(from(&state, "127.0.0.1", shop, Some("not-our-key")).await, redirect);
+    assert_eq!(from(&state, "127.0.0.1", shop, None).await, redirect);
+}

@@ -117,6 +117,14 @@ pub(crate) fn screen(
     state.limiter.take(project, visitor, limit, state.clock.now()).err().map(too_many)
 }
 
+/// Whether the request is this server's own, from this server itself with its key or its smoke grant: plain HTTP
+/// stays plain for it (`challenges::first`), since its crons, jobs and smoke tests follow no redirect to HTTPS.
+pub(crate) fn from_ourselves(state: &RouterState, host: &str, request: &Request) -> bool {
+    on_this_server(request)
+        && (request.headers().get(LOCAL_KEY_HEADER).is_some_and(|key| carries_local_key(state, key))
+            || crate::smoke::brought(state, host, request))
+}
+
 /// Whether the request's connection is from this server itself.
 fn on_this_server(request: &Request) -> bool {
     request

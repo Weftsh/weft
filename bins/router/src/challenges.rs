@@ -1,6 +1,7 @@
 //! With TLS on, what a request meets before anything else (decision 0018): the authority's HTTP-01 challenges,
 //! answered for any host, or sent on to the server an app moved to when this router has no answer (decision 0071);
-//! and plain HTTP sent to HTTPS for every host with a certificate.
+//! and plain HTTP sent to HTTPS for every host with a certificate, but for the server's own requests (its crons,
+//! background jobs and smoke tests), which follow no redirect and never leave the server.
 
 use axum::extract::Request;
 use axum::http::{StatusCode, header};
@@ -34,7 +35,10 @@ pub(crate) async fn first(state: &RouterState, request: Request, host: &str) -> 
             None => text(StatusCode::NOT_FOUND, "No such challenge."),
         });
     }
-    if request.extensions().get::<Secure>().is_some() || !certificates.has(host) {
+    if request.extensions().get::<Secure>().is_some()
+        || !certificates.has(host)
+        || crate::firewall::from_ourselves(state, host, &request)
+    {
         return First::Carry(request);
     }
     let path = request.uri().path_and_query().map_or("/", |p| p.as_str());
