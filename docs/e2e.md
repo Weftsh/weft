@@ -89,6 +89,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 52 | Agents update themselves: a server installed by its script under the stand-in for systemd, its agent and router 0.2.0 started from `/var/lib/weft/releases/current` as `weft`, releases signed with a key made for the run and served over HTTP; 0.2.1 named, checked, taken, started again and called in on, 0.2.0 kept to go back to; 0.2.2, whose agent will not start, started three times and then put back to 0.2.1 by the watchdog, the rollout halted saying why, 0.2.0 pruned; 0.2.0 taken and then `weft agents halt`, the server back on 0.2.1; 0.2.3, signed with another key, refused with nothing kept and the rollout halted; `weft-uninstall` taking the releases and the watchdog away and leaving `/etc/weft`'s self-host files as they were | 2026-12-04 | Pass (decision 0069), after a fix: two of the agent's threads saving `apps.json` at once could tear it, and one said "cannot keep apps.json" as 0.2.1 started |
 | 53 | SSH keys: a server installed with a one-time password and no key added by hand, the password in no log, answer or list; `rotate-key` leaving one new line of Weft's beside the user's own; `revoke-key` taking it off with the agent still online; rotating with no key held printing the command that adds one; with sshd down, rotating refused and revoking forgetting the key and naming the line; a wrong password, none, and one on the command line refused; the same from the dashboard at 1280 and 390 px | 2026-12-05 | Pass (decision 0070), after two fixes found by looking: the row said Weft reached the server with its key before that key was there, and removing a server left Weft's own line in `authorized_keys` |
 | 54 | Moving apps off a server: the autoscaler, through the Hetzner stand-in, leaving a server it made alone while a production on it had an apex domain; the domain removed, draining it, moving blog and then shop to the team's own server one at a time as each agent said what it had reached, the server it left forwarding both through their windows, and then destroying it in the cloud | 2026-12-05 | Pass (decision 0071) |
+| 55 | A production with an apex domain moved by hand: blog, built on a server Weft made in the Hetzner stand-in with `blog.example` on its address, moved to the team's own server by `weft servers drain`, which said the A record to change; `weft domains list` naming the new address from the booking on; the server it left forwarding `blog.example` alone once the window closed, kept by the autoscaler though the pool was at 8%, and `weft servers destroy` saying the record still pointed there | 2026-12-05 | Pass (decision 0071) |
 
 ### 1. A static site
 
@@ -1658,3 +1659,30 @@ the window runs from the switch), the log said "autoscaler: moved blog's product
 there, and the names point there)", then the same of shop, and 30 seconds later "autoscaler: destroyed srv_… in
 hetzner (srv_… is draining and runs no apps)": the list showed it removed, srv_own running blog and shop, and the
 stand-in held no servers. Last run 5 December 2026.
+
+### 55. A production with an apex domain moved by hand
+
+The control plane and the Hetzner stand-in as in flow 54, and the same two servers played through the agent API:
+`srv_own` (4096 MB, 127.0.0.1) and one Weft made (8192 MB, 127.0.0.2). The autoscaler's scaling was `dry-run`
+while blog was set up, so the made server stayed long enough to take its build.
+
+```sh
+weft clouds scaling hetzner dry-run; weft servers create hetzner      # the made server calls in
+weft projects create blog --repo acme/blog; weft deploy blog          # claimed and built by the made server
+weft domains add blog blog.example     # an apex: "A @ 127.0.0.2"
+weft servers drain srv_…               # the made server
+weft clouds scaling hetzner on
+# the move: srv_own says staged, the made server stopped, srv_own running
+weft servers destroy srv_…             # once the move was over and its window closed
+```
+
+The drain answered "Moving blog from srv_… to srv_own." and "point blog.example's A record at srv_own's address,
+127.0.0.1", and `weft domains list blog` said `A @ 127.0.0.1` from then on, though blog still ran on the made server.
+Once srv_own said running, its routing table had 127.0.0.2 as a forwarder, and the made server's forwarded
+`blog.weft.localhost`, its preview name and `blog.example` to 127.0.0.1. When the window closed, ten minutes after the
+switch, the activity log said "drain: moved blog's production from srv_… to srv_own". The made server's table then
+kept `blog.example` alone (`{"part":"forwarding","to":"127.0.0.1"}`), and srv_own's kept 127.0.0.2 as a forwarder.
+75 seconds later, with scaling on and the pool at 8%, the made server was still listed as draining, with no apps,
+and the autoscaler had not destroyed it. `weft servers destroy` said "Destroyed srv_… in hetzner." then
+"blog.example still pointed at srv_…: point its A record at 127.0.0.1". srv_own's table no longer named a forwarder,
+and the stand-in held no servers. Last run 5 December 2026.

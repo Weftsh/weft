@@ -1,7 +1,7 @@
 // What a server's row says of it, apart from the page so a test can hold it: how much of its memory its apps set
 // aside, and whether another app still fits, which is the first thing to look at when a deploy waits for a server.
 
-import type { KeyRevoked, KeyRotated, Server } from "@weft/sdk";
+import type { Domain, KeyRevoked, KeyRotated, Server } from "@weft/sdk";
 
 /** The least an app sets aside (a preview's 256 MB; production takes 512): a server with less free takes no more. */
 export const SMALLEST_APP_MB = 256;
@@ -36,19 +36,49 @@ export function inTeam(servers: readonly Server[]): readonly Server[] {
   return servers.filter((server) => server.status !== "removed");
 }
 
-/** What removing a server did, in the words `weft servers remove` uses: what is left to run there, when anything is. */
+/** What removing a server did, in the words `weft servers remove` uses: what is left to run there, when anything is,
+ * and each custom domain that still pointed at it. */
 export function removed(done: {
   readonly id: string;
   readonly taken_off: boolean;
   readonly left?: string | undefined;
+  readonly repoint?: readonly Domain[] | undefined;
 }): string {
-  if (done.left && done.taken_off)
-    return `Removed ${done.id} and took Weft off it. ${done.left}`;
-  if (done.left)
-    return `Removed ${done.id}: its agent is answered no more. ${done.left}.`;
-  return done.taken_off
-    ? `Removed ${done.id} and took Weft off it.`
-    : `Removed ${done.id}.`;
+  const said =
+    done.left && done.taken_off
+      ? `Removed ${done.id} and took Weft off it. ${done.left}`
+      : done.left
+        ? `Removed ${done.id}: its agent is answered no more. ${done.left}.`
+        : done.taken_off
+          ? `Removed ${done.id} and took Weft off it.`
+          : `Removed ${done.id}.`;
+  return withRepoint(said, done.id, done.repoint);
+}
+
+/** What destroying a server Weft made did, in the words `weft servers destroy` uses. */
+export function destroyed(done: {
+  readonly id: string;
+  readonly provider: string;
+  readonly repoint?: readonly Domain[] | undefined;
+}): string {
+  return withRepoint(`Destroyed ${done.id} in ${done.provider}.`, done.id, done.repoint);
+}
+
+/** `said`, then each custom domain that still pointed at server `id`, which forwarded it to production until now
+ * (decision 0071), with the record to change by hand at its DNS provider. */
+function withRepoint(said: string, id: string, repoint: readonly Domain[] = []): string {
+  const changes = repoint.flatMap((domain) => {
+    const records = domain.records ?? [];
+    if (records.length === 0) {
+      return [
+        `${domain.domain} still pointed at ${id}: point its A record at the server production runs on, whose agent has not said its address yet.`,
+      ];
+    }
+    return records.map(
+      (record) => `${domain.domain} still pointed at ${id}: point its ${record.type} record at ${record.value}.`,
+    );
+  });
+  return [said, ...changes].join(" ");
 }
 
 const KINDS: Record<string, string> = {

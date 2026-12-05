@@ -98,13 +98,40 @@ pub(crate) fn remove(client: &Client, id: &str) -> Result<Done, ApiError> {
 }
 
 pub(crate) fn removed(gone: &weft_contracts::ServerRemoved) -> String {
-    match (&gone.left, gone.taken_off) {
+    let said = match (&gone.left, gone.taken_off) {
         // Its key's line, last, so it copies whole.
         (Some(left), true) => format!("Removed {} and took Weft off it.\n{left}", gone.id),
         (Some(left), false) => format!("Removed {}: its agent is answered no more.\n{left}.", gone.id),
         (None, true) => format!("Removed {} and took Weft off it.", gone.id),
         (None, false) => format!("Removed {}.", gone.id),
+    };
+    with_repoint(said, &gone.id, &gone.repoint)
+}
+
+pub(crate) fn destroyed(gone: &weft_contracts::CloudServerDestroyed) -> String {
+    with_repoint(format!("Destroyed {} in {}.", gone.id, gone.provider), &gone.id, &gone.repoint)
+}
+
+/// `said`, then each custom domain that still pointed at the server `id`, which forwarded it until now, with the
+/// record to make by hand (decision 0071).
+fn with_repoint(said: String, id: &str, repoint: &[weft_contracts::DomainView]) -> String {
+    let mut lines = vec![said];
+    for domain in repoint {
+        match domain.records.as_slice() {
+            [] => lines.push(format!(
+                "{} still pointed at {id}: point its A record at the server production runs on, whose agent has not \
+                 said its address yet",
+                domain.domain
+            )),
+            records => lines.extend(records.iter().map(|record| {
+                format!(
+                    "{} still pointed at {id}: point its {} record at {}",
+                    domain.domain, record.kind, record.value
+                )
+            })),
+        }
     }
+    lines.join("\n")
 }
 
 pub(crate) fn connected(view: &CloudView) -> String {

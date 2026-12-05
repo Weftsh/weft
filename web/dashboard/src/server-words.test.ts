@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { Server } from "@weft/sdk";
 
 import {
+  destroyed,
   inTeam,
   removed,
   revokedKey,
@@ -82,6 +83,23 @@ test("removing a server says what Weft did, and what is left to run there when i
     removed({ id: "srv_a", taken_off: true, left: key }),
     `Removed srv_a and took Weft off it. ${key}`,
     "the key's line last, with no full stop after it",
+  );
+});
+
+test("removing or destroying a server says each custom domain that still pointed at it, last", () => {
+  const domain = {
+    domain: "example.com",
+    url: "https://example.com",
+    records: [{ type: "A" as const, name: "@", zone: "example.com", value: "203.0.113.2" }],
+  };
+  assert.equal(
+    removed({ id: "srv_a", taken_off: true, repoint: [domain] }),
+    "Removed srv_a and took Weft off it. example.com still pointed at srv_a: point its A record at 203.0.113.2.",
+  );
+  assert.equal(destroyed({ id: "srv_b", provider: "hetzner" }), "Destroyed srv_b in hetzner.");
+  assert.match(
+    destroyed({ id: "srv_b", provider: "hetzner", repoint: [{ ...domain, records: [] }] }),
+    /whose agent has not said its address yet\.$/,
   );
 });
 

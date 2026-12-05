@@ -58,6 +58,9 @@ pub struct CloudServerCreated {
 pub struct CloudServerDestroyed {
     pub id: String,
     pub provider: String,
+    /// Custom domains that still reached a production by this server's address, as `ServerRemoved` says.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repoint: Vec<crate::DomainView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

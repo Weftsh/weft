@@ -128,6 +128,10 @@ Then("the API lists no servers in hetzner", async ({ request }) => {
   expect((await hetzner(request))?.servers).toEqual([]);
 });
 
+Then("I see that the new server was destroyed in hetzner", async ({ page }) => {
+  await expect(page.getByText(`Destroyed ${newServer} in hetzner.`)).toBeVisible();
+});
+
 Then("the new server is listed as {string}, made in hetzner", async ({ page }, status: string) => {
   const row = page.getByRole("list", { name: "Servers" }).getByRole("listitem", { name: newServer });
   await expect(row).toContainText(status);

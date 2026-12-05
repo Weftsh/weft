@@ -150,7 +150,9 @@ pub(super) async fn destroy_server<S: Stores>(
 ) -> Result<Json<CloudServerDestroyed>, Failure> {
     let server = state.clouds(&team).server(&id).await?;
     let (_, cloud) = kind_and_provider(&state, server.kind.as_str())?;
+    let repoint = super::drain::forwarded_by(&state, &team, server.id.as_str()).await?;
     // Drained and retired first, as the autoscaler does: refused while an app is placed on it.
     state.autoscaling(&team).remove(cloud, &server).await?;
-    Ok(Json(CloudServerDestroyed { id: server.id.to_string(), provider: server.kind.as_str().to_owned() }))
+    let (id, provider) = (server.id.to_string(), server.kind.as_str().to_owned());
+    Ok(Json(CloudServerDestroyed { id, provider, repoint }))
 }

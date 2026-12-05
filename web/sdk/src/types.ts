@@ -292,8 +292,13 @@ interface Known {
   "clouds.scaling": Cloud;
   "clouds.disconnect": { readonly provider: string };
   "servers.create": CloudServerMade;
-  "servers.destroy": { readonly id: string; readonly provider: string };
-  "servers.remove": { readonly id: string; readonly taken_off: boolean; readonly left?: string };
+  "servers.destroy": { readonly id: string; readonly provider: string; readonly repoint?: readonly Domain[] };
+  "servers.remove": {
+    readonly id: string;
+    readonly taken_off: boolean;
+    readonly left?: string;
+    readonly repoint?: readonly Domain[];
+  };
   "servers.drain": ServerDrained;
   "servers.rotate_key": KeyRotated;
   "servers.revoke_key": KeyRevoked;

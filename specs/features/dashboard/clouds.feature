@@ -40,7 +40,8 @@ Feature: The dashboard: a team's cloud accounts
     When I start destroying the new server
     Then destroying stays shut until the new server's id is typed
     When I type the new server's id and destroy it
-    Then the API lists no servers in hetzner
+    Then I see that the new server was destroyed in hetzner
+    And the API lists no servers in hetzner
 
   Scenario: An account still running servers is not disconnected, and says why
     Given the team has a Hetzner account in "nbg1" with a server in it

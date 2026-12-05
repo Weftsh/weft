@@ -296,3 +296,31 @@ fn says_what_a_drain_began_and_each_record_to_change_by_hand_last() {
     let empty = ServerDrained { apps: 0, moving: None, repoint: Vec::new(), ..drained };
     assert_eq!(text(&Done::ServerDrained(empty)), "srv_1 is draining, and runs no apps.");
 }
+
+#[test]
+fn says_which_domain_still_pointed_at_a_server_removed_or_destroyed_last() {
+    use weft_contracts::{CloudServerDestroyed, DomainRecord, DomainView, ServerRemoved};
+    let record = DomainRecord {
+        kind: "A".to_owned(),
+        name: "@".to_owned(),
+        zone: "example.com".to_owned(),
+        value: "203.0.113.2".to_owned(),
+    };
+    let domain = DomainView {
+        domain: "example.com".to_owned(),
+        url: "https://example.com".to_owned(),
+        records: vec![record],
+    };
+    let removed =
+        ServerRemoved { id: "srv_1".to_owned(), taken_off: true, left: None, repoint: vec![domain.clone()] };
+    assert_eq!(
+        text(&Done::ServerRemoved(removed)),
+        "Removed srv_1 and took Weft off it.\nexample.com still pointed at srv_1: point its A record at 203.0.113.2"
+    );
+    let gone =
+        CloudServerDestroyed { id: "srv_2".to_owned(), provider: "hetzner".to_owned(), repoint: Vec::new() };
+    assert_eq!(text(&Done::CloudServerDestroyed(gone.clone())), "Destroyed srv_2 in hetzner.");
+    let unsaid = DomainView { records: Vec::new(), ..domain };
+    let pointed = CloudServerDestroyed { repoint: vec![unsaid], ..gone };
+    assert!(text(&Done::CloudServerDestroyed(pointed)).ends_with("whose agent has not said its address yet"));
+}

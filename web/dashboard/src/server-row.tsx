@@ -192,7 +192,7 @@ export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
         <SshKey server={server} onChanged={onChanged} />
       ) : null}
       {cloud ? (
-        <DestroyServer id={server.id} cloud={cloud} onDestroyed={onChanged} />
+        <DestroyServer id={server.id} cloud={cloud} onDestroyed={onRemoved} />
       ) : (
         <RemoveServer id={server.id} onRemoved={onRemoved} />
       )}

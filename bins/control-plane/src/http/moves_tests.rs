@@ -60,6 +60,24 @@ impl Plane {
         self.state.servers.find_move(id).await.unwrap().unwrap().phase
     }
 
+    /// srv_1 is drained, and shop's production goes the whole way to srv_2: its move is over.
+    async fn moved_off_srv_1(&self) -> MoveId {
+        let id = self.drain().await;
+        for (server, reached) in [("srv_2", "staged"), ("srv_1", "stopped"), ("srv_2", "running")] {
+            self.says(server, &id, reached).await;
+        }
+        self.clock.advance(Duration::from_secs(11 * 60));
+        for (server, address) in [("srv_1", "203.0.113.1"), ("srv_2", "203.0.113.2")] {
+            agent(&self.app, "/v1/agent/claim", json!({"server": server, "address": address})).await;
+        }
+        // The first turn records when the names moved (with none published, at the switch), the next ends the move.
+        for _ in 0..2 {
+            crate::moving::step_every_team(&self.state).await;
+        }
+        assert_eq!(self.phase(&id).await, MovePhase::Done);
+        id
+    }
+
     /// srv_1 starts draining: shop's production is booked onto srv_2.
     async fn drain(&self) -> MoveId {
         let drained = self.state.moving(&TeamId::first()).drain("srv_1", "octocat").await.unwrap();
@@ -238,19 +256,7 @@ async fn refuses_a_drain_whose_app_fits_on_no_other_server_and_leaves_the_server
 #[tokio::test]
 async fn the_server_production_left_forwards_a_domain_on_its_address_after_the_move() {
     let plane = plane().await;
-    let id = plane.drain().await;
-    for (server, reached) in [("srv_2", "staged"), ("srv_1", "stopped"), ("srv_2", "running")] {
-        plane.says(server, &id, reached).await;
-    }
-    plane.clock.advance(Duration::from_secs(11 * 60));
-    for (server, address) in [("srv_1", "203.0.113.1"), ("srv_2", "203.0.113.2")] {
-        agent(&plane.app, "/v1/agent/claim", json!({"server": server, "address": address})).await;
-    }
-    // The first turn records when the names moved (with none published, at the switch), the next ends the move.
-    for _ in 0..2 {
-        crate::moving::step_every_team(&plane.state).await;
-    }
-    assert_eq!(plane.phase(&id).await, MovePhase::Done);
+    let id = plane.moved_off_srv_1().await;
     let forwarding = json!({"part": "forwarding", "id": id.as_str(), "to": "203.0.113.2"});
     assert_eq!(plane.part("srv_1", "shop.example.com").await, Some(forwarding));
     assert!(!plane.routed("srv_1", "shop.weft.test").await, "Weft's own names point at srv_2 now");
@@ -260,4 +266,18 @@ async fn the_server_production_left_forwards_a_domain_on_its_address_after_the_m
     authed(&plane.app, Method::DELETE, "/v1/projects/shop/domains/shop.example.com", None).await;
     assert!(!plane.routed("srv_1", "shop.example.com").await, "nothing left to forward");
     assert_eq!(plane.forwarders("srv_2").await, json!([]));
+}
+
+/// Removing the server production left ends its forwarding, and says which record to change: the domain still
+/// pointed there.
+#[tokio::test]
+async fn removing_the_server_says_the_domain_it_forwarded_still_points_there() {
+    let plane = plane().await;
+    plane.moved_off_srv_1().await;
+    let (status, removed) = authed(&plane.app, Method::POST, "/v1/servers/srv_1/remove", None).await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    let record = json!({"type": "A", "name": "shop", "zone": "example.com", "value": "203.0.113.2"});
+    assert_eq!(removed["repoint"][0]["domain"], "shop.example.com");
+    assert_eq!(removed["repoint"][0]["records"], json!([record]));
+    assert_eq!(plane.forwarders("srv_2").await, json!([]), "srv_1 forwards nothing now");
 }

@@ -82,8 +82,11 @@ while the app's names still point at the server it is leaving?
   decision 0064) points at the leaving server until its owner changes it. The autoscaler moves no production that has
   one: it does not drain a server that runs one, and a drain of its own that reaches one stops there, as for an app
   that fits nowhere. A person's drain moves it, says which record to change,
-  and the domain's record in `weft domains list` is the new one; the leaving server forwards for that domain for as
-  long as it exists, and removing it says the domain still points there.
+  and the domain's record in `weft domains list` is the new one from the booking; once the move is over, the leaving
+  server's table keeps a forwarding route for that domain alone (Weft's own names point at the target), its router
+  keeps the domain's certificate, and the target keeps it among its forwarders, for as long as the server is the
+  team's or the domain the project's. The autoscaler counts such a forward as one of the server's apps, so it never
+  destroys it; removing or destroying it by hand says the domain still pointed there, and the record to make.
 - **A deploy during a move** builds where the app is placed when its build is claimed: on the leaving server before
   the hand-over, which the target then builds again from the same commit or takes from the bucket (decision 0036),
   and on the target after it.

@@ -47,7 +47,7 @@ fn access_and_clouds(done: &Done) -> String {
         Done::Clouds(views) => crate::clouds::listed(views),
         Done::CloudDisconnected(gone) => format!("Disconnected {}: its token is forgotten.", gone.provider),
         Done::CloudServerCreated(server) => crate::clouds::created(server),
-        Done::CloudServerDestroyed(gone) => format!("Destroyed {} in {}.", gone.id, gone.provider),
+        Done::CloudServerDestroyed(gone) => crate::clouds::destroyed(gone),
         Done::ServerRemoved(gone) => crate::clouds::removed(gone),
         Done::ServerDrained(drained) => crate::servers::drained(drained),
         Done::SshKey(done) => crate::servers::text(done),

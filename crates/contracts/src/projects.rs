@@ -211,6 +211,11 @@ pub struct ServerRemoved {
     /// could, but not take its SSH key's line out of `authorized_keys`: that line, to take out by hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left: Option<String>,
+    /// Custom domains that still reached a production by this server's address, which it forwarded to where
+    /// production runs now until it was removed (decision 0071): each with the record to make there, by hand at the
+    /// domain's DNS provider. None while that server has no address.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repoint: Vec<crate::DomainView>,
 }
 
 /// What `servers.install` may be given: a one-time password for the user Weft connects as, which Weft signs in

@@ -62,3 +62,28 @@ async fn described<S: Stores>(
     let repoint = state.domain_records().to_repoint(&project, domains, to).into_iter().map(view).collect();
     Ok((moving, repoint))
 }
+
+/// The custom domains `server` forwards on for productions that moved off it (decision 0071), each with the record
+/// it needs at the server production runs on now: what removing `server` leaves a person to change by hand. Read
+/// before it is removed, which ends the forwarding.
+pub(super) async fn forwarded_by<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    server: &str,
+) -> Result<Vec<DomainView>, Failure> {
+    let lingering = state.moving(team).lingering().await?;
+    let forwards: Vec<_> = lingering.into_iter().filter(|l| l.from.as_str() == server).collect();
+    if forwards.is_empty() {
+        return Ok(Vec::new());
+    }
+    let projects = state.projects.list(team).await.map_err(unavailable)?;
+    let servers = state.servers.list(team).await.map_err(unavailable)?;
+    let records = state.domain_records();
+    let mut repoint = Vec::new();
+    for forward in forwards {
+        let Some(project) = projects.iter().find(|p| p.id == forward.project) else { continue };
+        let to = servers.iter().find(|s| s.id == forward.to).and_then(|s| s.address);
+        repoint.extend(records.to_repoint(project, forward.domains, to).into_iter().map(view));
+    }
+    Ok(repoint)
+}
