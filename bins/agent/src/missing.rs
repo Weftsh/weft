@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use weft_contracts::{MissingBuild, RoutingTable};
+use weft_contracts::{MissingBuild, RouteMove, RoutingTable};
 use weft_domain::{ProjectId, RevisionId};
 use weft_ports::Ids;
 
@@ -23,10 +23,15 @@ pub(crate) fn folder_id(data_dir: &Path) -> Option<String> {
     Some(id)
 }
 
-/// The revisions `table` routes here that have no build in `data_dir`.
+/// The revisions `table` routes here that have no build in `data_dir`: not one whose app moved off this server,
+/// whose requests the router sends on to where it runs now (decision 0071).
 pub(crate) fn missing(data_dir: &Path, table: &RoutingTable) -> Vec<MissingBuild> {
-    let routed: BTreeSet<(&str, &str)> =
-        table.routes.iter().map(|r| (r.project.as_str(), r.revision.as_str())).collect();
+    let routed: BTreeSet<(&str, &str)> = table
+        .routes
+        .iter()
+        .filter(|r| !matches!(r.moving, Some(RouteMove::Forwarding { .. })))
+        .map(|r| (r.project.as_str(), r.revision.as_str()))
+        .collect();
     routed
         .into_iter()
         // Ids from the control plane, checked before they become a path.
@@ -65,7 +70,9 @@ mod tests {
             {"host": "shop.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production"},
             {"host": "www.shop.test", "project": "prj_1", "revision": "rev_1", "environment": "production"},
             {"host": "blog.weft.test", "project": "prj_2", "revision": "rev_2", "environment": "production"},
-            {"host": "x.weft.test", "project": "../etc", "revision": "rev_3", "environment": "production"}
+            {"host": "x.weft.test", "project": "../etc", "revision": "rev_3", "environment": "production"},
+            {"host": "docs.example", "project": "prj_3", "revision": "rev_4", "environment": "production",
+             "moving": {"part": "forwarding", "id": "mov_1", "to": "203.0.113.2"}}
         ]});
         let table: RoutingTable = serde_json::from_value(routes).unwrap();
         let built = data.path().join("builds/prj_2");

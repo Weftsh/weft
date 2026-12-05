@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use weft_adapter_crypto::RandomTokens;
-use weft_contracts::{HostRoute, PreviewSignIn, Upstreams};
+use weft_contracts::{HostRoute, PreviewSignIn, RouteMove, Upstreams};
 use weft_domain::Timestamp;
 use weft_domain::{AccessPolicy, DeploySpec, Grantee, OutputRoutes, RouteTable, TokenScope};
 use weft_ports::{Clock, ImageFetcher, ImageOptimizer, Tokens};
@@ -174,10 +174,14 @@ impl RouterState {
     pub async fn issue_certificates(&self) {
         let Some(certificates) = &self.certificates else { return };
         let routes = self.table(|table| table.routes.clone());
-        // The hosts it serves: an app arriving is not reached here yet, and one that left is the target's to certify.
+        // The hosts it serves, and those it forwards on, which may reach it by this server's address for as long as it
+        // is the team's (decision 0071), whatever build they run now. An app arriving is not reached here yet.
         let mut hosts: Vec<String> = routes
             .iter()
-            .filter(|route| crate::moving::served_here(route) && self.compiled(route).is_ok())
+            .filter(|route| match route.moving {
+                Some(RouteMove::Forwarding { .. }) => true,
+                _ => crate::moving::served_here(route) && self.compiled(route).is_ok(),
+            })
             .map(|route| route.host.to_ascii_lowercase())
             .collect();
         hosts.sort();

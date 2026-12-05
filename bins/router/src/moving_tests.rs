@@ -221,7 +221,10 @@ async fn passes_the_authoritys_challenges_on_to_the_server_an_app_moved_to() {
         "sent on whole: who may open it is the target's call"
     );
     here.issue_certificates().await;
-    assert!(!certificates.has(HOST), "a host that left is the target's to certify");
+    assert!(
+        certificates.has(HOST),
+        "it keeps its own certificate for a host that may still reach it by its address"
+    );
 }
 
 #[tokio::test]
@@ -256,4 +259,22 @@ async fn sends_requests_on_over_https_only_to_a_router_whose_certificate_is_for_
         StatusCode::SERVICE_UNAVAILABLE,
         "a certificate it cannot check is a server it does not trust"
     );
+}
+
+/// A production that moved off this server may still reach it on a custom domain on its address (decision 0071):
+/// its certificate is kept here, whatever build production runs now; an app arriving here is not reached here yet.
+#[tokio::test]
+async fn certifies_a_host_it_forwards_on_whatever_it_runs_now_and_none_arriving() {
+    let dir = server(&Value::Null, None, &[]);
+    let forwarded = json!({"host": HOST, "project": "prj_1", "revision": "rev_9", "environment": "production",
+                           "moving": {"part": "forwarding", "id": "mov_1", "to": "127.0.0.2"}});
+    let arriving = json!({"host": "blog.example.com", "project": "prj_1", "revision": "rev_1",
+                          "environment": "production", "moving": {"part": "arriving", "id": "mov_2"}});
+    let table = json!({"routes": [forwarded, arriving]});
+    std::fs::write(dir.path().join("routes.json"), table.to_string()).unwrap();
+    let authority = Arc::new(TestCa::new().unwrap());
+    let certificates = Arc::new(Certificates::load(dir.path().join("certs"), Arc::clone(&authority)));
+    let here = Arc::new(RouterState::new(dir.path()).with_tls(Arc::clone(&certificates)));
+    here.issue_certificates().await;
+    assert_eq!(authority.issued(), [HOST], "rev_9's build is not here, and it need not be");
 }
