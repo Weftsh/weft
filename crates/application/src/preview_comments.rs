@@ -2,7 +2,7 @@
 //! (decision 0032). One comment per project and pull request, edited as builds start and finish; a
 //! repository that builds several projects gets one comment for each.
 
-use weft_domain::{ProjectSlug, RepoRef, Revision, RevisionStatus};
+use weft_domain::{ProjectSlug, RepoRef, Revision, RevisionStatus, SmokeTest};
 use weft_ports::{PullRequestError, PullRequests};
 
 /// Where a branch's preview stands, for its comment.
@@ -40,15 +40,31 @@ pub fn comment_body(note: &PreviewNote<'_>) -> String {
         Some(commit) => format!("`{}` at `{}`", r.id, commit.get(..7).unwrap_or(commit)),
         None => format!("`{}`", r.id),
     });
+    let smoke = note
+        .latest
+        .and_then(|r| r.smoke.as_ref())
+        .map_or_else(String::new, |test| smoke_lines(note.url, test));
     format!(
         "{marker}\n**Weft preview** of `{branch}` for **{project}**\n\n| Status | Preview | Deployment |\n| --- | --- | \
-         --- |\n| {status} | {url} | {deployment} |\n\nIt opens for people signed in with GitHub who may see \
+         --- |\n| {status} | {url} | {deployment} |\n\n{smoke}It opens for people signed in with GitHub who may see \
          {project}. Its logs: `weft logs {project}`.",
         marker = marker(note.project),
         branch = note.branch,
         project = note.project,
         url = note.url,
     )
+}
+
+/// How the preview answered its smoke test, and its screenshot linked to the preview (decision 0084), as a paragraph.
+fn smoke_lines(url: &str, test: &SmokeTest) -> String {
+    // A note is the server's words about the app's answer: nothing in it is read as markup.
+    let said = test.said().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let said = said.strip_prefix("GET / ").map_or_else(|| said.clone(), |rest| format!("`GET /` {rest}"));
+    let picture = test.screenshot.as_ref().map_or_else(String::new, |token| {
+        let base = url.trim_end_matches('/');
+        format!("\n\n[![The preview's front page]({base}{})]({url})", token.path())
+    });
+    format!("Smoke test: {said}{picture}\n\n")
 }
 
 #[derive(Debug)]

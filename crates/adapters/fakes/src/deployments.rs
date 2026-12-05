@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running};
+use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest};
 use weft_ports::{DeploymentStore, DeploymentStoreError};
 
 use crate::lock;
@@ -53,6 +53,19 @@ impl DeploymentStore for MemoryDeployments {
         let found =
             data.revisions.get_mut(project).and_then(|all| all.iter_mut().find(|r| &r.id == revision));
         found.ok_or_else(|| DeploymentStoreError::UnknownRevision(revision.clone()))?.running = Some(running);
+        Ok(())
+    }
+
+    async fn set_smoke(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+        smoke: SmokeTest,
+    ) -> Result<(), DeploymentStoreError> {
+        let mut data = lock(&self.0);
+        let found =
+            data.revisions.get_mut(project).and_then(|all| all.iter_mut().find(|r| &r.id == revision));
+        found.ok_or_else(|| DeploymentStoreError::UnknownRevision(revision.clone()))?.smoke = Some(smoke);
         Ok(())
     }
 

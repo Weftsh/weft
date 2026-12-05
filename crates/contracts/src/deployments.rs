@@ -78,6 +78,10 @@ pub struct DeploymentView {
     /// What it runs, as its build found it: its site, functions, other processes and crons (decision 0080).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub running: Option<weft_domain::Running>,
+    /// How its preview answered its smoke test, once its server took one (decision 0084): its screenshot is served at
+    /// its URL with the screenshot's path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smoke: Option<weft_domain::SmokeTest>,
     /// Whether production serves this deployment now.
     pub production: bool,
     /// On the deployment production serves: a person rolled back to it, and builds of the production branch
@@ -114,6 +118,7 @@ impl DeploymentView {
             skipped: revision.failure.clone().filter(|_| revision.status == RevisionStatus::Skipped),
             warnings: revision.warnings.clone(),
             running: revision.running.clone(),
+            smoke: revision.smoke.clone(),
             production,
             rolled_back: false,
             url: url_of(project, &revision.branch, production, domains),

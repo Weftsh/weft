@@ -58,6 +58,7 @@ impl World {
                 failure: None,
                 warnings: Vec::new(),
                 running: None,
+                smoke: None,
                 created_at: Timestamp::from_millis(i as u64),
             }))
             .unwrap();

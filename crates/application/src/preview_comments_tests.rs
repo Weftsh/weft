@@ -23,6 +23,7 @@ fn revision(status: RevisionStatus, failure: Option<&str>) -> Revision {
         failure: failure.map(str::to_owned),
         warnings: Vec::new(),
         running: None,
+        smoke: None,
         created_at: Timestamp::from_millis(0),
     }
 }
@@ -48,6 +49,47 @@ fn says_where_the_preview_is_and_how_its_build_stands() {
     let body = comment_body(&note(&project, Some(&skipped)));
     assert!(body.contains("| Skipped: `git diff --quiet HEAD^ HEAD` exited 0 |"), "{body}");
     assert!(comment_body(&note(&project, None)).contains("| Waiting for its first build |"));
+}
+
+#[test]
+fn shows_how_the_preview_answered_its_smoke_test_and_what_it_showed() {
+    let project = shop();
+    let token = "0123456789abcdef0123456789abcdef";
+    let tested = Revision {
+        smoke: Some(weft_domain::SmokeTest {
+            status: Some(200),
+            millis: 312,
+            note: None,
+            screenshot: Some(weft_domain::ScreenshotToken::parse(token).unwrap()),
+        }),
+        ..revision(RevisionStatus::Ready, None)
+    };
+    let body = comment_body(&note(&project, Some(&tested)));
+    let picture = format!(
+        "[![The preview's front page](https://feature-login--shop.preview.test/_weft/screenshots/{token}.png)](https://feature-login--shop.preview.test)"
+    );
+    for part in ["Smoke test: `GET /` answered 200 in 312 ms", picture.as_str()] {
+        assert!(body.contains(part), "{part} is not in {body}");
+    }
+    // One that got no answer says why, with no picture; one that is yet to come says nothing.
+    let unanswered = Revision {
+        smoke: Some(weft_domain::SmokeTest {
+            status: None,
+            millis: 30_000,
+            note: Some("no answer in 30 s <img src=x>".to_owned()),
+            screenshot: None,
+        }),
+        ..revision(RevisionStatus::Ready, None)
+    };
+    let body = comment_body(&note(&project, Some(&unanswered)));
+    assert!(
+        body.contains("Smoke test: `GET /` got no answer in 30.0 s: no answer in 30 s &lt;img src=x&gt;"),
+        "{body}"
+    );
+    assert!(!body.contains("_weft/screenshots"), "{body}");
+    assert!(
+        !comment_body(&note(&project, Some(&revision(RevisionStatus::Ready, None)))).contains("Smoke test")
+    );
 }
 
 #[test]

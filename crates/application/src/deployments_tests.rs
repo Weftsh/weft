@@ -196,6 +196,14 @@ impl DeploymentStore for AlwaysRacing {
     ) -> Result<(), DeploymentStoreError> {
         self.0.set_running(p, r, running).await
     }
+    async fn set_smoke(
+        &self,
+        p: &ProjectId,
+        r: &RevisionId,
+        smoke: weft_domain::SmokeTest,
+    ) -> Result<(), DeploymentStoreError> {
+        self.0.set_smoke(p, r, smoke).await
+    }
     async fn revision(
         &self,
         p: &ProjectId,
@@ -297,4 +305,37 @@ fn keeps_nothing_of_what_a_failed_build_would_have_run() {
     let failed = world.built("main", false);
     block_on(world.deployments().describe(&project().id, &failed, a_web_process())).unwrap();
     assert_eq!(block_on(world.store.revision(&project().id, &failed)).unwrap().unwrap().running, None);
+}
+
+#[test]
+fn keeps_how_a_ready_previews_smoke_test_went_and_no_one_elses() {
+    let world = World::new();
+    let preview = world.built("feature", true);
+    let test = weft_domain::SmokeTest {
+        status: None,
+        millis: 30_000,
+        note: Some(format!("nothing answered\n{}", "x".repeat(500))),
+        screenshot: None,
+    };
+    let kept = block_on(world.deployments().record_smoke(&project().id, &preview, test.clone())).unwrap();
+    let note = kept.smoke.and_then(|smoke| smoke.note).unwrap();
+    assert!(note.starts_with("nothing answered x"), "{note}");
+    assert_eq!(note.chars().count(), weft_domain::LONGEST_SMOKE_NOTE);
+
+    // Production is checked by its uptime checks, a failed build serves nothing, and another project's is not ours.
+    let production = world.built("main", true);
+    let failed = world.built("broken", false);
+    for refused in [production, failed] {
+        assert_eq!(
+            block_on(world.deployments().record_smoke(&project().id, &refused, test.clone())),
+            Err(DeployError::NotSmokeTested(refused.clone()))
+        );
+        let kept = block_on(world.deployments().get(&project().id, &refused)).unwrap().unwrap();
+        assert_eq!(kept.smoke, None);
+    }
+    let elsewhere = ProjectId::parse("prj_2").unwrap();
+    assert_eq!(
+        block_on(world.deployments().record_smoke(&elsewhere, &preview, test)),
+        Err(DeployError::UnknownRevision(preview))
+    );
 }

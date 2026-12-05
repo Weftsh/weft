@@ -153,6 +153,7 @@ mod tests {
             failure: None,
             warnings: Vec::new(),
             running: None,
+            smoke: None,
             created_at: crate::time::Timestamp::from_millis(0),
         }
     }

@@ -1,7 +1,8 @@
 //! The `DeploymentStore` contract: `weft_testkit::deployment_store_contract!((store, guard))`.
 
 use weft_domain::{
-    Cron, ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, Site, Timestamp, Worker,
+    Cron, ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, ScreenshotToken, Site,
+    SmokeTest, Timestamp, Worker,
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError};
 
@@ -24,6 +25,7 @@ pub fn revision(id: &str, project_id: &str, status: RevisionStatus, at: u64) -> 
         failure: None,
         warnings: Vec::new(),
         running: None,
+        smoke: None,
         created_at: Timestamp::from_millis(at),
     }
 }
@@ -183,6 +185,30 @@ pub async fn says_where_many_projects_stand_at_once(store: &impl DeploymentStore
     assert_eq!(store.standing(&[]).await.unwrap(), Vec::new());
 }
 
+/// How a revision's preview answered its smoke test is kept whole, replaced when it is recorded again, and read back
+/// with it, in a list of many projects too.
+pub async fn keeps_how_a_previews_smoke_test_went(store: &impl DeploymentStore) {
+    store.add_revision(revision("rev_1", "prj_a", RevisionStatus::Ready, 1)).await.unwrap();
+    let found = store.revision(&project("prj_a"), &rev("rev_1")).await.unwrap().unwrap();
+    assert_eq!(found.smoke, None, "nothing until its server says");
+    let token = ScreenshotToken::parse("0123456789abcdef0123456789abcdef").unwrap();
+    let answered = SmokeTest { status: Some(200), millis: 312, note: None, screenshot: Some(token) };
+    store.set_smoke(&project("prj_a"), &rev("rev_1"), answered.clone()).await.unwrap();
+    let found = store.revision(&project("prj_a"), &rev("rev_1")).await.unwrap().unwrap();
+    assert_eq!(found.smoke.as_ref(), Some(&answered));
+    let silent = SmokeTest {
+        status: None,
+        millis: 30_000,
+        note: Some("nothing answered".to_owned()),
+        screenshot: None,
+    };
+    store.set_smoke(&project("prj_a"), &rev("rev_1"), silent.clone()).await.unwrap();
+    let standing = store.standing(&[project("prj_a")]).await.unwrap();
+    assert_eq!(standing[0].newest.as_ref().and_then(|r| r.smoke.as_ref()), Some(&silent));
+    let missing = store.set_smoke(&project("prj_a"), &rev("rev_9"), answered).await;
+    assert_eq!(missing, Err(DeploymentStoreError::UnknownRevision(rev("rev_9"))));
+}
+
 #[macro_export]
 macro_rules! deployment_store_contract {
     (async $make:expr, $run:path) => {
@@ -192,6 +218,7 @@ macro_rules! deployment_store_contract {
             $crate::__contract_cases!(deployment_store; async $make, $run; lists_a_projects_revisions_newest_first,
                 records_how_a_build_finished,
                 keeps_what_a_revision_runs,
+                keeps_how_a_previews_smoke_test_went,
                 starts_every_project_with_an_empty_alias,
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
                 keeps_a_rollback_holding_until_something_is_promoted,
@@ -206,6 +233,7 @@ macro_rules! deployment_store_contract {
             $crate::__contract_cases!(deployment_store; sync $make; lists_a_projects_revisions_newest_first,
                 records_how_a_build_finished,
                 keeps_what_a_revision_runs,
+                keeps_how_a_previews_smoke_test_went,
                 starts_every_project_with_an_empty_alias,
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
                 keeps_a_rollback_holding_until_something_is_promoted,

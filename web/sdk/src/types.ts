@@ -77,6 +77,17 @@ export interface DiskWrites {
   readonly places?: readonly string[];
 }
 
+/** `SmokeTest`: how a preview answered `GET /` once its server routed it (decision 0084). */
+export interface SmokeTest {
+  /** The status it answered with; absent when nothing answered. */
+  readonly status?: number;
+  readonly millis: number;
+  /** Why nothing answered, or why there is no screenshot. */
+  readonly note?: string;
+  /** Its screenshot's name: served at the deployment's URL + `/_weft/screenshots/<name>.png`. */
+  readonly screenshot?: string;
+}
+
 /** `DeploymentView` */
 export interface Deployment {
   readonly id: string;
@@ -89,6 +100,8 @@ export interface Deployment {
   readonly warnings?: readonly string[];
   /** What it runs, once its build is ready; absent for a build made before Weft kept it. */
   readonly running?: Running;
+  /** How its preview answered its smoke test, once its server took one. */
+  readonly smoke?: SmokeTest;
   /** Whether production serves it now. */
   readonly production: boolean;
   readonly rolled_back?: boolean;

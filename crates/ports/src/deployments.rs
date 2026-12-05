@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running};
+use weft_domain::{ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DeploymentStoreError {
@@ -54,6 +54,14 @@ pub trait DeploymentStore: Send + Sync {
         project: &ProjectId,
         revision: &RevisionId,
         running: Running,
+    ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
+
+    /// Records how a revision's preview answered its smoke test (decision 0084), in place of what was recorded before.
+    fn set_smoke(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+        smoke: SmokeTest,
     ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
 
     fn revision(

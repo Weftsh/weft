@@ -24,6 +24,8 @@ pub struct Revision {
     pub warnings: Vec<String>,
     /// What its build found it runs, once a server has built it (decision 0080).
     pub running: Option<crate::running::Running>,
+    /// How its preview answered its smoke test, once its server took one (decision 0084).
+    pub smoke: Option<crate::smoke::SmokeTest>,
     pub created_at: Timestamp,
 }
 

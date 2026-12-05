@@ -4,8 +4,8 @@
 //! `specs/tla/AliasSwap.tla` models.
 
 use weft_domain::{
-    AliasError, BuildEnd, Project, ProjectId, RefError, Revision, RevisionId, RevisionStatus, Running,
-    StatusChangeRefused, check_branch, check_commit,
+    AliasError, BuildEnd, EnvTarget, Project, ProjectId, RefError, Revision, RevisionId, RevisionStatus,
+    Running, SmokeTest, StatusChangeRefused, check_branch, check_commit,
 };
 use weft_ports::{Clock, DeploymentStore, DeploymentStoreError, Ids, Standing};
 
@@ -22,6 +22,8 @@ pub enum DeployError {
     Alias(#[from] AliasError),
     #[error("{0}")]
     Status(#[from] StatusChangeRefused),
+    #[error("{0} is not a ready preview: only those are smoke-tested")]
+    NotSmokeTested(RevisionId),
     #[error("production changed {ATTEMPTS} times while this was being applied: try again")]
     Busy,
     #[error("deployments are unavailable right now: {0}")]
@@ -81,6 +83,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             failure: None,
             warnings: Vec::new(),
             running: None,
+            smoke: None,
             created_at: self.clock.now(),
         };
         self.store.add_revision(revision.clone()).await?;
@@ -229,6 +232,23 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             production: alias.current().cloned(),
             rolled_back: alias.rolled_back(),
         })
+    }
+
+    /// Keeps how a ready preview answered its smoke test (decision 0084), replacing any it kept before, and returns
+    /// the deployment as it is now. Production has its uptime checks instead.
+    pub async fn record_smoke(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+        test: SmokeTest,
+    ) -> Result<Revision, DeployError> {
+        let found = self.find(project, revision).await?;
+        if found.environment != EnvTarget::Preview || found.status != RevisionStatus::Ready {
+            return Err(DeployError::NotSmokeTested(revision.clone()));
+        }
+        let test = test.bounded();
+        self.store.set_smoke(project, revision, test.clone()).await?;
+        Ok(Revision { smoke: Some(test), ..found })
     }
 
     /// Where each of `projects` stands: its newest revision and the one production serves, in the order asked.
