@@ -55,6 +55,7 @@ pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
         weft_adapter_fakes::MemoryBackgroundJobs::default(),
         weft_adapter_fakes::MemoryRollouts::default(),
         weft_adapter_fakes::MemoryDiskWrites::default(),
+        weft_adapter_fakes::MemoryBilling::default(),
     );
     let clock = std::sync::Arc::new(ManualClock::at(1_000));
     world.clock = Some(std::sync::Arc::clone(&clock));
@@ -124,6 +125,7 @@ fn config(address: std::net::SocketAddr, open_sign_up: bool) -> Config {
         vercel_api: None,
         open_sign_up,
         private_buckets: false,
+        stripe: None,
         github_urls: weft_control_plane::config::GitHubUrls::github_com(),
     }
 }

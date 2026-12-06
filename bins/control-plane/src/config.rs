@@ -3,6 +3,7 @@
 use std::net::SocketAddr;
 
 pub use crate::cloud::CloudApis;
+pub use crate::stripe_settings::StripeSettings;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -67,6 +68,9 @@ pub struct Config {
     /// MinIO on the operator's own network). Off, the control plane checks only buckets on the public internet,
     /// so a bucket's endpoint can never point it at its own network (decision 0046).
     pub private_buckets: bool,
+    /// The operator's Stripe (`WEFT_STRIPE_SECRET_KEY`, `WEFT_STRIPE_WEBHOOK_SECRET`, `WEFT_STRIPE_PRICE`, and
+    /// `WEFT_STRIPE_API`), decision 0087; without it nothing is ever charged, asked for or refused for billing.
+    pub stripe: Option<StripeSettings>,
 }
 
 /// A PostHog project: where, and its key (public by design: it can send events, not read them).
@@ -138,6 +142,12 @@ pub enum ConfigError {
     BadOpenSignUp(String),
     #[error("{0} `{1}` is not 1 (on) or 0 (off)")]
     BadSwitch(&'static str, String),
+    #[error(
+        "set all of WEFT_STRIPE_SECRET_KEY, WEFT_STRIPE_WEBHOOK_SECRET and WEFT_STRIPE_PRICE (to bill), or none"
+    )]
+    HalfStripe,
+    #[error("{0} must be {1}")]
+    BadStripe(&'static str, &'static str),
 }
 
 /// A switch that is off unless it says on.
@@ -159,7 +169,10 @@ fn open_sign_up(value: Option<&str>) -> Result<bool, ConfigError> {
 }
 
 /// A vendor's API at another address, when `name` is set.
-fn api_url(get: &impl Fn(&str) -> Option<String>, name: &'static str) -> Result<Option<String>, ConfigError> {
+pub(crate) fn api_url(
+    get: &impl Fn(&str) -> Option<String>,
+    name: &'static str,
+) -> Result<Option<String>, ConfigError> {
     match get(name).filter(|u| !u.is_empty()) {
         None => Ok(None),
         Some(u) if u.starts_with("http://") || u.starts_with("https://") => {
@@ -237,7 +250,7 @@ impl Config {
     /// `WEFT_GITHUB_CLIENT_ID`, `WEFT_GITHUB_CLIENT_SECRET`, `WEFT_GITHUB_APP_ID`, `WEFT_GITHUB_APP_SLUG`,
     /// `WEFT_GITHUB_APP_KEY`, `WEFT_RELEASES_URL`, `WEFT_RELEASE_VERSION`,
     /// `WEFT_FREEZE_PREVIEWS_AFTER`, `WEFT_DASHBOARD_DIR`, `WEFT_GITHUB_URL`, `WEFT_GITHUB_API_URL`,
-    /// `WEFT_STORAGE_PRIVATE_ENDPOINTS` and each `WEFT_<PROVIDER>_API_URL` through `get`.
+    /// `WEFT_STORAGE_PRIVATE_ENDPOINTS`, `WEFT_STRIPE_*` and each `WEFT_<PROVIDER>_API_URL` through `get`.
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let listen_text = get("WEFT_LISTEN").unwrap_or_else(|| Self::DEFAULT_LISTEN.to_owned());
         let listen = listen_text.parse().map_err(|_| ConfigError::BadListen(listen_text))?;
@@ -302,6 +315,7 @@ impl Config {
                 "WEFT_STORAGE_PRIVATE_ENDPOINTS",
                 get("WEFT_STORAGE_PRIVATE_ENDPOINTS").as_deref(),
             )?,
+            stripe: crate::stripe_settings::stripe(&get)?,
             posthog: get("WEFT_POSTHOG_KEY").filter(|key| !key.is_empty()).map(|key| PostHogSettings {
                 host: get("WEFT_POSTHOG_HOST").unwrap_or_else(|| "https://us.i.posthog.com".to_owned()),
                 key,

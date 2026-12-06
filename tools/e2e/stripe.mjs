@@ -9,7 +9,7 @@
 // `price_weft_plan`, the plan's graduated tiers. Never for production: point a control plane at it with
 //   WEFT_STRIPE_API=http://127.0.0.1:4704 WEFT_STRIPE_PRICE=price_weft_plan
 // Usage: STRIPE_WEBHOOK_SECRET=whsec_... node tools/e2e/stripe.mjs [port] [webhook url]
-//   (4704 and http://127.0.0.1:4700/v1/billing/stripe by default; port 0 picks one and prints it)
+//   (4704 and http://127.0.0.1:4700/v1/webhooks/stripe by default; port 0 picks one and prints it)
 // Tests move it as Stripe would: POST /_stand-in/subscriptions/<id> with status=past_due (or unpaid, canceled, ...),
 // POST /_stand-in/sessions/<id>/expire, and GET /_stand-in/subscriptions/<id> for its prorations.
 
@@ -23,7 +23,7 @@ const PRICE = {
   tiers: [{ up_to: 2, flat_amount: 500, unit_amount: 0 }, { up_to: null, flat_amount: null, unit_amount: 300 }],
 };
 const SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? "";
-const WEBHOOK = process.argv[3] ?? "http://127.0.0.1:4700/v1/billing/stripe";
+const WEBHOOK = process.argv[3] ?? "http://127.0.0.1:4700/v1/webhooks/stripe";
 const MONTH = 30 * 24 * 3600;
 
 const sessions = new Map();
@@ -154,12 +154,15 @@ async function api(req, res, url) {
       prorations.get(found.id).push({ from: item.quantity, to: quantity, cents, at: now() });
     }
     item.quantity = quantity;
-    await deliver("customer.subscription.updated", found);
-    return send(res, 200, found);
+    // Stripe answers the call, then sends its events: a caller holding a lock while it asks is never kept waiting
+    // on its own webhook.
+    send(res, 200, found);
+    return deliver("customer.subscription.updated", found);
   }
   if (req.method === "DELETE" && sub) {
-    await setStatus(found, "canceled");
-    return send(res, 200, found);
+    found.status = "canceled";
+    send(res, 200, found);
+    return deliver("customer.subscription.deleted", found);
   }
   if (req.method === "POST" && path === "/v1/billing_portal/sessions") {
     const customer = asked.get("customer");

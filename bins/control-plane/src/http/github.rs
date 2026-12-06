@@ -173,7 +173,7 @@ async fn installation<S: Stores>(
 }
 
 /// Lowercase or uppercase hexadecimal to bytes; `None` for anything else.
-fn hex(text: &str) -> Option<Vec<u8>> {
+pub(super) fn hex(text: &str) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(2) {
         return None;
     }

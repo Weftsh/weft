@@ -53,6 +53,7 @@ async fn main() -> anyhow::Result<()> {
                 s.clone(),
                 s.clone(),
                 s.clone(),
+                s.clone(),
                 s,
             );
             // Claims held here hear of changes made on the other control planes on this database (decision 0043).
@@ -89,6 +90,7 @@ async fn main() -> anyhow::Result<()> {
                 weft_adapter_fakes::MemoryBackgroundJobs::default(),
                 weft_adapter_fakes::MemoryRollouts::default(),
                 weft_adapter_fakes::MemoryDiskWrites::default(),
+                weft_adapter_fakes::MemoryBilling::default(),
             );
             let state = AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config);
             let state = with_weft_app(state, &config, weft_adapter_fakes::MemoryInstallations::default())?;
@@ -173,13 +175,50 @@ fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
     }
 }
 
+/// Hosted billing (decision 0087), when the operator gave Stripe's settings: refuses to start when the price is not
+/// the plan, so what people are shown is what Stripe charges; starts when Stripe cannot be reached, and a checkout
+/// checks again.
+async fn bill<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<AppState<S>> {
+    let Some(stripe) = &config.stripe else {
+        eprintln!("billing is off: nothing is charged, asked for or refused (set WEFT_STRIPE_* to bill)");
+        return Ok(state);
+    };
+    let client = std::sync::Arc::new(weft_adapter_stripe::Stripe::at(&stripe.api, &stripe.secret_key));
+    let state = state.with_stripe(client, &stripe.webhook_secret, &stripe.price);
+    let checked = match state.plan() {
+        Some(plan) => plan.price_is_the_plan().await,
+        None => Ok(true),
+    };
+    match checked {
+        Ok(true) => eprintln!(
+            "teams are billed through Stripe at {}: $5.00 a month with 2 servers, $3.00 for each after; Stripe's \
+             webhook is {}/v1/webhooks/stripe",
+            stripe.price, config.public_url
+        ),
+        Ok(false) => anyhow::bail!(
+            "WEFT_STRIPE_PRICE {} is not the plan: make it monthly and graduated, the first 2 units for a flat $5.00 \
+             and each after for $3.00 (decision 0087)",
+            stripe.price
+        ),
+        Err(weft_application::PlanError::Unreachable(why)) => {
+            eprintln!("billing is on, but Stripe could not be reached to check WEFT_STRIPE_PRICE: {why}");
+        }
+        Err(error) => anyhow::bail!("WEFT_STRIPE_PRICE {}: {error}", stripe.price),
+    }
+    Ok(state)
+}
+
 async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<()> {
+    let state = bill(state, config).await?;
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     eprintln!("weft control plane on http://{}", listener.local_addr()?);
     if config.agent_token.is_none() {
         eprintln!("servers' agents call in with their own keys; set WEFT_AGENT_TOKEN to start one by hand");
     }
     tokio::spawn(weft_control_plane::autoscaler::run(state.clone()));
+    if state.plan().is_some() {
+        tokio::spawn(weft_control_plane::billing::run(state.clone()));
+    }
     tokio::spawn(weft_control_plane::edge::run(state.clone()));
     tokio::spawn(weft_control_plane::job_upkeep::run(state.clone()));
     tokio::spawn(weft_control_plane::moving::run(state.clone()));

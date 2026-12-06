@@ -40,6 +40,9 @@ export interface Inputs {
   "servers.label": { id: string; labels: string };
   "servers.create": { provider: string };
   "servers.destroy": { id: string };
+  "billing.show": Record<string, never>;
+  "billing.checkout": Record<string, never>;
+  "billing.portal": Record<string, never>;
   "edge.show": Record<string, never>;
   "edge.enable": { cloud: string };
   "edge.disable": Record<string, never>;
@@ -124,6 +127,9 @@ export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, .
   "servers.label": ["PUT", "/v1/servers/{id}/labels", "labels"],
   "servers.create": ["POST", "/v1/clouds/{provider}/servers"],
   "servers.destroy": ["DELETE", "/v1/servers/{id}"],
+  "billing.show": ["GET", "/v1/billing"],
+  "billing.checkout": ["POST", "/v1/billing/checkout"],
+  "billing.portal": ["POST", "/v1/billing/portal"],
   "edge.show": ["GET", "/v1/edge"],
   "edge.enable": ["POST", "/v1/edge", "cloud"],
   "edge.disable": ["DELETE", "/v1/edge"],
@@ -205,6 +211,9 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "servers.label": { id: "servers.label", method: "PUT", path: "/v1/servers/{id}/labels", summary: "Set what a server takes: prod, preview and build apps, or some of them", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }, { name: "labels", summary: "prod, preview or build, comma separated", required: true, flag: false }] },
   "servers.create": { id: "servers.create", method: "POST", path: "/v1/clouds/{provider}/servers", summary: "Create a server in a connected cloud account; it installs Weft on its first boot", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }] },
   "servers.destroy": { id: "servers.destroy", method: "DELETE", path: "/v1/servers/{id}", summary: "Destroy a server Weft created in a cloud account", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
+  "billing.show": { id: "billing.show", method: "GET", path: "/v1/billing", summary: "Show the team's plan: whether this control plane bills, where the plan stands, the servers it counts, what a month costs, and whether the team may deploy now", inputs: [] },
+  "billing.checkout": { id: "billing.checkout", method: "POST", path: "/v1/billing/checkout", summary: "Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link", inputs: [] },
+  "billing.portal": { id: "billing.portal", method: "POST", path: "/v1/billing/portal", summary: "Get a link to Stripe's billing portal, where the card is changed, invoices read and the plan cancelled", inputs: [] },
   "edge.show": { id: "edge.show", method: "GET", path: "/v1/edge", summary: "Show edge mode: the one address every app of the team answers at, and the servers that hold it", inputs: [] },
   "edge.enable": { id: "edge.enable", method: "POST", path: "/v1/edge", summary: "Turn edge mode on: an address the cloud moves between two of the team's servers there, which every app answers at, and which survives either server", inputs: [{ name: "cloud", summary: "The connected account whose servers hold it: digitalocean, hetzner or vultr", required: true, flag: false }] },
   "edge.disable": { id: "edge.disable", method: "DELETE", path: "/v1/edge", summary: "Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes later", inputs: [] },

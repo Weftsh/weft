@@ -10,6 +10,7 @@ mod args_firewall;
 mod args_jobs;
 mod args_project;
 mod args_servers;
+mod billing;
 mod blobs;
 mod changes;
 mod client;
@@ -242,6 +243,7 @@ fn execute(
         Command::Clouds(command) => clouds::execute(&client, command, env, input),
         Command::Storage(command) => storage::execute(&client, command, env, input),
         Command::Edge(args) => edge::execute(&client, args.command),
+        Command::Billing(args) => billing::execute(&client, args.command),
         Command::Activity => client.get("/v1/activity").map(Done::Activity),
         Command::Github(GithubCommand::Repos) => client.get("/v1/github/repositories").map(Done::GitHubRepos),
         Command::Servers(command) => servers::execute(&client, command, env, input),

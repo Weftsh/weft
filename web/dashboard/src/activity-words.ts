@@ -27,6 +27,8 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "clouds.limit": (p) => `changed the server limit in ${p.provider}`,
   "edge.enable": () => "turned edge mode on",
   "edge.disable": () => "turned edge mode off",
+  "billing.checkout": () => "opened a checkout for the plan",
+  "billing.portal": () => "opened Stripe's billing portal",
   "storage.connect": () => "connected the team's bucket",
   "storage.disconnect": () => "disconnected the team's bucket",
   "servers.label": (p) => `changed what ${p.id} takes`,

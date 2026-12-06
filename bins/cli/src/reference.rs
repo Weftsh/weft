@@ -14,8 +14,9 @@ pub(crate) fn markdown() -> String {
          `weft` command and one MCP tool (`weft mcp`), so what one can do, the others can. Add `--json` to any \
          command for machine-readable output. Exit codes: 0 done, 2 the command was mistyped, 3 an input was \
          refused, 4 the token was refused or does not reach this, 5 no such thing, 6 it conflicts with what is \
-         there, 7 the control plane is unreachable. A write may carry an idempotency key \
-         (`--idempotency-key`, MCP `idempotency_key`, header `Idempotency-Key`): sent again, it happens once.\n",
+         there, 7 the control plane is unreachable, 8 it needs the team's plan (`weft billing checkout`). A write \
+         may carry an idempotency key (`--idempotency-key`, MCP `idempotency_key`, header `Idempotency-Key`): \
+         sent again, it happens once.\n",
     );
     for op in OPERATIONS {
         operation(&mut out, op);

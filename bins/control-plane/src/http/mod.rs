@@ -7,6 +7,7 @@ mod agent;
 mod agent_caller;
 mod agent_updates;
 mod auth;
+mod billing;
 mod blobs;
 mod bypass;
 mod cli_login;
@@ -120,6 +121,9 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/clouds/{provider}/limit", put(clouds::limit::<S>))
         .route("/v1/activity", get(clouds::activity::<S>))
         .route("/v1/edge", get(edge::show::<S>).post(edge::enable::<S>).delete(edge::disable::<S>))
+        .route("/v1/billing", get(billing::show::<S>))
+        .route("/v1/billing/checkout", post(billing::checkout::<S>))
+        .route("/v1/billing/portal", post(billing::portal::<S>))
         .route("/v1/github/repositories", get(github_app::repositories::<S>))
         .route(
             "/v1/storage",
@@ -144,8 +148,10 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::idempotency::once_per_key::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require_token::<S>));
     let agents = agent_routes(&state);
-    // GitHub's deliveries carry no token: their signature is their credential, checked in the handler.
-    let webhooks = Router::new().route("/v1/webhooks/github", post(github::deliver::<S>));
+    // GitHub's and Stripe's deliveries carry no token: their signature is their credential, checked in the handler.
+    let webhooks = Router::new()
+        .route("/v1/webhooks/github", post(github::deliver::<S>))
+        .route("/v1/webhooks/stripe", post(billing::deliver::<S>));
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .merge(api)

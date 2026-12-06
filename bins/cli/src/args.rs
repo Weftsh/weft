@@ -198,6 +198,8 @@ pub enum Command {
     Storage(StorageCommand),
     /// One address for every app of the team, on two of its servers in a connected cloud, that survives either
     Edge(EdgeArgs),
+    /// The team's plan on a hosted control plane: where it stands, a link to pay, and Stripe's portal
+    Billing(crate::billing::BillingArgs),
     /// What the platform did on its own, or would have done, and why: every autoscaling action
     Activity,
     /// Weft's GitHub App: the repositories it reads for the team, private ones included

@@ -1,6 +1,6 @@
 # Weft reference: every command and MCP tool
 
-Generated from the contract by `weft reference`; do not edit. Every operation is one HTTP route, one `weft` command and one MCP tool (`weft mcp`), so what one can do, the others can. Add `--json` to any command for machine-readable output. Exit codes: 0 done, 2 the command was mistyped, 3 an input was refused, 4 the token was refused or does not reach this, 5 no such thing, 6 it conflicts with what is there, 7 the control plane is unreachable. A write may carry an idempotency key (`--idempotency-key`, MCP `idempotency_key`, header `Idempotency-Key`): sent again, it happens once.
+Generated from the contract by `weft reference`; do not edit. Every operation is one HTTP route, one `weft` command and one MCP tool (`weft mcp`), so what one can do, the others can. Add `--json` to any command for machine-readable output. Exit codes: 0 done, 2 the command was mistyped, 3 an input was refused, 4 the token was refused or does not reach this, 5 no such thing, 6 it conflicts with what is there, 7 the control plane is unreachable, 8 it needs the team's plan (`weft billing checkout`). A write may carry an idempotency key (`--idempotency-key`, MCP `idempotency_key`, header `Idempotency-Key`): sent again, it happens once.
 
 ## `weft access show`
 
@@ -241,6 +241,30 @@ Destroy a server Weft created in a cloud account.
 | Input | | What it is |
 | --- | --- | --- |
 | `id` | required | The server's id, from `weft servers list` |
+
+## `weft billing`
+
+Show the team's plan: whether this control plane bills, where the plan stands, the servers it counts, what a month costs, and whether the team may deploy now.
+
+- HTTP: `GET /v1/billing`
+- MCP tool: `show_billing`
+- Token: a person's or the operator's; never an agent token
+
+## `weft billing checkout`
+
+Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link.
+
+- HTTP: `POST /v1/billing/checkout`
+- MCP tool: `start_checkout`
+- Token: a person's or the operator's; never an agent token
+
+## `weft billing portal`
+
+Get a link to Stripe's billing portal, where the card is changed, invoices read and the plan cancelled.
+
+- HTTP: `POST /v1/billing/portal`
+- MCP tool: `open_billing_portal`
+- Token: a person's or the operator's; never an agent token
 
 ## `weft edge`
 

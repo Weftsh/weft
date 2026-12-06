@@ -1,0 +1,157 @@
+//! The use cases over the state's stores and ports, each borrowing what it needs for one request.
+
+use std::sync::atomic::Ordering;
+
+use weft_application::{
+    Accounts, AgentUpdates, Autoscaling, Builds, Bypass, Clouds, Connect, Deployments, DomainRecords,
+    Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, Projects, Removal, Servers, SshKey,
+};
+use weft_domain::{CloudKind, TeamId};
+use weft_ports::{Clock, Ids, Sealer, SshKeys, Tokens};
+
+use crate::cloud::Cloud;
+use crate::shell::Shell;
+use crate::state::{AppState, AutoscalingOf, MovingOf, Stores};
+
+impl<S: Stores> AppState<S> {
+    /// The provider for `kind`.
+    pub(crate) fn provider(&self, kind: CloudKind) -> Option<&Cloud> {
+        self.providers.iter().find(|(k, _)| *k == kind).map(|(_, p)| p)
+    }
+
+    /// `team`'s cloud accounts and the servers Weft made in them (decision 0041).
+    pub fn clouds<'a>(&'a self, team: &'a TeamId) -> Clouds<'a, S::Clouds, dyn Sealer, dyn Ids, dyn Clock> {
+        Clouds { team, store: &self.clouds, sealer: &*self.sealer, ids: &*self.ids, clock: &*self.clock }
+    }
+
+    pub fn accounts(&self) -> Accounts<'_, S::Accounts, dyn Tokens, dyn Clock, dyn Ids> {
+        Accounts {
+            store: &self.accounts,
+            tokens: &*self.tokens,
+            clock: &*self.clock,
+            ids: &*self.ids,
+            open_sign_up: self.open_sign_up,
+        }
+    }
+
+    pub fn projects(&self) -> Projects<'_, S::Projects, dyn Ids, dyn Clock> {
+        Projects { store: &self.projects, ids: &*self.ids, clock: &*self.clock }
+    }
+
+    pub fn deployments(&self) -> Deployments<'_, S::Deployments, dyn Ids, dyn Clock> {
+        Deployments { store: &self.deployments, ids: &*self.ids, clock: &*self.clock }
+    }
+
+    pub fn env_vars(&self) -> EnvVars<'_, S::Env, dyn Sealer, dyn Clock> {
+        EnvVars { store: &self.env, sealer: &*self.sealer, clock: &*self.clock }
+    }
+
+    /// Custom domains; the platform's and the previews' domains are never a project's to claim.
+    pub fn domain_records(&self) -> DomainRecords<'_, S::Deployments, S::Servers> {
+        DomainRecords {
+            deployments: &self.deployments,
+            servers: &self.servers,
+            platform_domain: &self.domains.platform,
+            published: self.names_published.load(Ordering::Relaxed),
+        }
+    }
+
+    pub fn custom_domains(&self) -> CustomDomains<'_, S::Domains, S::Projects> {
+        CustomDomains {
+            domains: &self.custom_domains,
+            projects: &self.projects,
+            platform_domains: [&self.domains.platform, &self.domains.previews],
+        }
+    }
+
+    pub fn bypass(&self) -> Bypass<'_, S::Bypass, dyn Tokens, dyn Ids, dyn Clock> {
+        Bypass { store: &self.bypass_tokens, tokens: &*self.tokens, ids: &*self.ids, clock: &*self.clock }
+    }
+
+    pub fn logs(&self) -> Logs<'_, S::Logs> {
+        Logs { store: &self.logs }
+    }
+
+    pub fn connect(&self) -> Connect<'_, S::Servers, dyn SshKeys, dyn Sealer, dyn Ids, dyn Clock> {
+        Connect {
+            store: &self.servers,
+            keys: &*self.ssh_keys,
+            sealer: &*self.sealer,
+            ids: &*self.ids,
+            clock: &*self.clock,
+        }
+    }
+
+    pub fn install(&self) -> Install<'_, S::Servers, dyn Sealer, Shell> {
+        Install { store: &self.servers, sealer: &*self.sealer, shell: &self.shell }
+    }
+
+    pub fn ssh_key(&self) -> SshKey<'_, S::Servers, dyn SshKeys, dyn Sealer, Shell> {
+        SshKey { store: &self.servers, keys: &*self.ssh_keys, sealer: &*self.sealer, shell: &self.shell }
+    }
+
+    pub fn removal(&self) -> Removal<'_, S::Servers, dyn Sealer, Shell> {
+        Removal { store: &self.servers, sealer: &*self.sealer, shell: &self.shell }
+    }
+
+    pub fn idempotency(&self) -> Idempotency<'_, S::Idempotency, dyn Sealer, dyn Clock> {
+        Idempotency { store: &self.idempotency, sealer: &*self.sealer, clock: &*self.clock }
+    }
+
+    pub fn servers(&self) -> Servers<'_, S::Servers, dyn Clock> {
+        Servers { store: &self.servers, clock: &*self.clock }
+    }
+
+    /// Each server's agent moved to `WEFT_RELEASE_VERSION` in stages (decision 0069).
+    pub fn agent_updates(&self) -> AgentUpdates<'_, S::Rollouts, S::Servers, dyn Clock> {
+        AgentUpdates {
+            rollouts: &self.rollouts,
+            servers: &self.servers,
+            clock: &*self.clock,
+            release: &self.release_version,
+        }
+    }
+
+    /// `team`'s pool (decision 0041).
+    pub fn autoscaling<'a>(&'a self, team: &'a TeamId) -> AutoscalingOf<'a, S> {
+        Autoscaling {
+            team,
+            servers: &self.servers,
+            clouds: &self.clouds,
+            jobs: &self.jobs,
+            activity: &self.activity,
+            projects: &self.projects,
+            domains: &self.custom_domains,
+            published: self.names_published.load(Ordering::Relaxed),
+            sealer: &*self.sealer,
+            ids: &*self.ids,
+            clock: &*self.clock,
+            policy: weft_domain::ScalingPolicy::default(),
+        }
+    }
+
+    /// Apps moving between `team`'s servers (decision 0071).
+    pub fn moving<'a>(&'a self, team: &'a TeamId) -> MovingOf<'a, S> {
+        weft_application::Moving {
+            team,
+            servers: &self.servers,
+            projects: &self.projects,
+            activity: &self.activity,
+            domains: &self.custom_domains,
+            published: self.names_published.load(Ordering::Relaxed),
+            ids: &*self.ids,
+            clock: &*self.clock,
+        }
+    }
+
+    pub fn builds(&self) -> Builds<'_, S::Jobs, S::Deployments, S::Servers, dyn Ids, dyn Clock> {
+        Builds {
+            jobs: &self.jobs,
+            deployments: &self.deployments,
+            servers: &self.servers,
+            ids: &*self.ids,
+            clock: &*self.clock,
+            policy: self.build_policy,
+        }
+    }
+}

@@ -4779,6 +4779,7 @@ dependencies = [
  "weft-adapter-route53",
  "weft-adapter-s3",
  "weft-adapter-ssh",
+ "weft-adapter-stripe",
  "weft-adapter-system",
  "weft-adapter-vercel",
  "weft-application",

@@ -3,9 +3,9 @@
 
 use crate::operations::{Guard, Input, Method, Operation};
 use crate::{
-    catalog_access, catalog_agents, catalog_blobs, catalog_clouds, catalog_edge, catalog_firewall,
-    catalog_github, catalog_jobs, catalog_logs, catalog_members, catalog_projects, catalog_runs,
-    catalog_servers, catalog_storage, catalog_tokens,
+    catalog_access, catalog_agents, catalog_billing, catalog_blobs, catalog_clouds, catalog_edge,
+    catalog_firewall, catalog_github, catalog_jobs, catalog_logs, catalog_members, catalog_projects,
+    catalog_runs, catalog_servers, catalog_storage, catalog_tokens,
 };
 
 const ENV_KEY: Input = Input {
@@ -46,6 +46,9 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_clouds::LABEL_SERVER,
     catalog_clouds::CREATE_SERVER,
     catalog_clouds::DESTROY_SERVER,
+    catalog_billing::SHOW,
+    catalog_billing::CHECKOUT,
+    catalog_billing::PORTAL,
     catalog_edge::SHOW,
     catalog_edge::ENABLE,
     catalog_edge::DISABLE,

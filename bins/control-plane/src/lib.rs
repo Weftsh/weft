@@ -3,6 +3,7 @@
 
 mod analytics;
 pub mod autoscaler;
+pub mod billing;
 pub mod buckets;
 pub mod changes;
 mod cloud;
@@ -23,8 +24,10 @@ mod refusals;
 mod scopes;
 mod shell;
 pub mod state;
+mod state_uses;
 mod state_with;
 mod stores;
+mod stripe_settings;
 pub mod uptime;
 
 pub use config::{CloudApis, Config};

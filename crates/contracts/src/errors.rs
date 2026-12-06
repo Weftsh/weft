@@ -13,6 +13,9 @@ pub enum ErrorCode {
     Conflict,
     Unavailable,
     Internal,
+    /// What was asked needs the hosted plan: a build once the team's first app is live, or a third server
+    /// (decision 0087).
+    BillingRequired,
 }
 
 impl ErrorCode {
@@ -25,6 +28,7 @@ impl ErrorCode {
             Self::Conflict => 409,
             Self::Unavailable => 503,
             Self::Internal => 500,
+            Self::BillingRequired => 402,
         }
     }
 
@@ -38,6 +42,7 @@ impl ErrorCode {
             Self::NotFound => 5,
             Self::Conflict => 6,
             Self::Unavailable => 7,
+            Self::BillingRequired => 8,
         }
     }
 }
@@ -76,11 +81,18 @@ mod tests {
             ErrorCode::Conflict,
             ErrorCode::Unavailable,
             ErrorCode::Internal,
+            ErrorCode::BillingRequired,
         ];
         let mut exits: Vec<i32> = codes.iter().map(|c| c.exit_code()).collect();
         exits.sort_unstable();
         exits.dedup();
         assert_eq!(exits.len(), codes.len());
         assert!(!exits.contains(&0) && !exits.contains(&2));
+    }
+
+    #[test]
+    fn a_build_that_needs_the_plan_is_payment_required() {
+        assert_eq!(ErrorCode::BillingRequired.http_status(), 402);
+        assert_eq!(serde_json::to_string(&ErrorCode::BillingRequired).unwrap(), r#""billing_required""#);
     }
 }

@@ -23,8 +23,10 @@ pub const AGENT_ROUTES: &[(Method, &str)] = &[
     (Method::Get, "/v1/agent/storage"),
 ];
 
-/// Routes others call that are not user operations either: GitHub's webhook, authenticated by its signature.
-pub const WEBHOOK_ROUTES: &[(Method, &str)] = &[(Method::Post, "/v1/webhooks/github")];
+/// Routes others call that are not user operations either: GitHub's webhook and Stripe's (decision 0087), each
+/// authenticated by its signature.
+pub const WEBHOOK_ROUTES: &[(Method, &str)] =
+    &[(Method::Post, "/v1/webhooks/github"), (Method::Post, "/v1/webhooks/stripe")];
 
 /// Who is calling: the server the agent runs on, and the agent's version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

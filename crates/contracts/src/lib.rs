@@ -8,11 +8,13 @@ pub mod agent;
 pub mod agent_jobs;
 pub mod agent_moves;
 pub mod agents;
-pub mod blobs;
+pub mod billing;
+mod blobs;
 pub mod bypass;
 pub mod catalog;
 mod catalog_access;
 mod catalog_agents;
+mod catalog_billing;
 mod catalog_blobs;
 mod catalog_clouds;
 mod catalog_edge;
@@ -67,6 +69,7 @@ pub use agent::{
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
 pub use agent_moves::{MoveReached, MoveReport, RouteMove};
 pub use agents::{RolloutView, StuckView, TookView, Update};
+pub use billing::{BillingView, CheckoutLink, PortalLink};
 pub use blobs::{
     BlobList, BlobListQuery, BlobPathQuery, BlobRemoved, BlobUrlQuery, BlobView, SignedBlob, UploadBlob,
 };

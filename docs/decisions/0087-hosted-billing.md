@@ -59,7 +59,7 @@ does not?
   the first app is live, and nothing else. `incomplete`: not on yet. A plan set to cancel at the period's end is on
   until then, and `weft billing` says when it ends.
 - **The standing comes from Stripe, never from a webhook's body.** Stripe sends `checkout.session.completed` and
-  `customer.subscription.created`, `.updated` and `.deleted` to `POST /v1/billing/stripe`, a webhook route like
+  `customer.subscription.created`, `.updated` and `.deleted` to `POST /v1/webhooks/stripe`, a webhook route like
   GitHub's. The control plane checks the `Stripe-Signature` header (HMAC-SHA256 of `<t>.<body>` with the webhook
   secret, compared in constant time, `t` within five minutes, any of its `v1` signatures may match) and refuses a
   bad one with `400`. Then it takes the event as a prompt only: under the team's billing lock (a Postgres advisory
