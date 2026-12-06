@@ -7,6 +7,8 @@ pub mod agent_updates;
 pub mod app_keys;
 pub mod autoscaling;
 pub mod background_jobs;
+pub mod billing;
+pub mod billing_stripe;
 pub mod blobs;
 mod build_cache;
 pub mod builds;
@@ -63,6 +65,8 @@ pub use agent_updates::{AgentUpdateError, AgentUpdates, Calling, RolloutOverview
 pub use app_keys::AppKeys;
 pub use autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 pub use background_jobs::{BackgroundJobs, JobsError};
+pub use billing::{Billing, PlanError, PlanMoved, PlanShown, STRIPE};
+pub use billing_stripe::{Checkout, Kept, Prompt, plan_words};
 pub use blobs::{Blob, BlobListing, Blobs, BlobsError};
 pub use builds::{BuildError, BuildPolicy, Builds, DeployPlan};
 pub use bypass::{Bypass, BypassError};
