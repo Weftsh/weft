@@ -2501,8 +2501,8 @@ Then the dashboard: `$W members add octocat`, `$W abuse takedown site --reason "
 octocat signed in at the stand-in. The projects list showed site with a red dot, "Taken down · Phishing for a bank's
 customers", and no link to its address (its name's is the row's only link). Its page showed no address or uptime badge
 under the name, and above the tabs: "site was taken down by this control plane's operator: Phishing for a bank's
-customers. It serves nothing; ask the operator if this is wrong." The deployment card below still links to
-site.weft.localhost. weft.sh's footer, built with `pnpm --dir web/site build`, ends "Source on GitHub · Docs · Report
+customers. It serves nothing; ask the operator if this is wrong." The deployment card below ("Ready", "Production",
+main) links to no address: before the follow-up it still linked to site.weft.localhost. weft.sh's footer, built with `pnpm --dir web/site build`, ends "Source on GitHub · Docs · Report
 abuse", the last linking to `/report` (`PUBLIC_REPORT_URL`). Every screen was looked at at 1280 and 390 px, in light
 and dark; nothing scrolled sideways. The only failed responses were the 401s of `/v1/me` and `/v1/projects` before
 signing in. Last run 6 December 2026.

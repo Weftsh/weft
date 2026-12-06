@@ -42,6 +42,7 @@ Feature: The dashboard: signing in and projects
     And the project "down-shop" links to no address
     When I open the project "down-shop" from the list
     Then I see "down-shop was taken down by this control plane's operator: Phishing for a bank's customers."
+    And the newest deployment shows no address
     And axe finds nothing wrong at desktop and phone widths
 
   Scenario: Someone on no team is told how to join one

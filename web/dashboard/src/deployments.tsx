@@ -21,6 +21,7 @@ import { asApiError, useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
 
 const DiskWarning = later(() => import("./disk-warning.tsx").then((m) => m.DiskWarning), true);
+const ConfigWarnings = later(() => import("./config-warnings.tsx").then((m) => m.ConfigWarnings), true);
 
 const MOVES_PRODUCTION = "Moves production to this deployment, without rebuilding";
 const ROLLS_BACK = "Moves production back to the deployment it served before, and holds it there";
@@ -119,18 +120,7 @@ function Row({ name, deployment, address, jobs, move }: RowProps) {
         {deployment.running ? <WhatItRuns name={name} running={deployment.running} jobs={jobs} /> : null}
         {deployment.disk_writes ? <DiskWarning writes={deployment.disk_writes} /> : null}
         <BuildOutputDetails name={name} deployment={deployment} />
-        {deployment.warnings?.length ? (
-          <details className="text-sm">
-            <summary className="cursor-pointer text-busy">
-              {deployment.warnings.length} configuration {deployment.warnings.length === 1 ? "warning" : "warnings"}
-            </summary>
-            <ul className="mt-1 list-disc pl-5 text-muted-foreground">
-              {deployment.warnings.map((warning) => (
-                <li key={warning}>{warning}</li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
+        {deployment.warnings?.length ? <ConfigWarnings warnings={deployment.warnings} /> : null}
       </div>
       {move ? (
         <div>
@@ -172,7 +162,8 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
     }
     reload();
   };
-  const addresses = servesAt(data ?? []);
+  // A project taken down serves nothing (decision 0089): no row offers an address that answers nothing.
+  const addresses = servesAt(project.taken_down ? [] : (data ?? []));
   const another = (data?.filter((d) => d.status === "ready").length ?? 0) > 1;
   const moveFrom = (deployment: Deployment): RowProps["move"] => {
     if (deployment.production) {

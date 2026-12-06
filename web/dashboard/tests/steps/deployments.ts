@@ -147,10 +147,30 @@ Then("every control that moves production is marked for a person to confirm", as
   }
 });
 
+Given("a server built {string}, warning {string}", async ({ request }, name: string, warning: string) => {
+  await buildEverything(request);
+  await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch: "main" });
+  const job = await claim(request);
+  if (!job) throw new Error("no build was waiting");
+  await report(request, job, { succeeded: true, warnings: [warning] });
+});
+
+When("I open the newest deployment's configuration warnings", async ({ page }) => {
+  await newest(page).getByText(/configuration warnings?$/).click();
+});
+
+Then("its warnings list {string}", async ({ page }, warning: string) => {
+  await expect(newest(page).getByRole("listitem").filter({ hasText: warning })).toBeVisible();
+});
+
 // An address on a row opens that deployment: production's on the one it serves, a branch's preview on the newest
 // ready deployment of that branch, and none on an older one, whose branch's address now shows something newer.
 Then("the newest deployment shows production's address", async ({ page }) => {
   await expect(newest(page).getByRole("link")).toHaveCount(1);
+});
+
+Then("the newest deployment shows no address", async ({ page }) => {
+  await expect(newest(page).getByRole("link")).toHaveCount(0);
 });
 
 Then("the deployment before the newest shows no address", async ({ page }) => {

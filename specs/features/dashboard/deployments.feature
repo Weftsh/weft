@@ -120,6 +120,14 @@ Feature: The dashboard: a project's deployments
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 
+  Scenario: A deployment says what of its configuration Weft read but does not do, folded under a count
+    Given the team has a project "warned" from "acme/warned"
+    And a server built "warned", warning "regions: Weft runs every app on the team's own servers"
+    When I open the project "warned" signed in as "octocat"
+    Then the newest deployment says "1 configuration warning"
+    When I open the newest deployment's configuration warnings
+    Then its warnings list "regions: Weft runs every app on the team's own servers"
+
   Scenario: A project that is not the team's is not found
     When I open the project "nowhere" signed in as "octocat"
     Then I see "no project called nowhere"
