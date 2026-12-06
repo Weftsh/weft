@@ -53,6 +53,7 @@ async fn claim(world: &Weft) -> Claimed {
         server: "srv_1".to_owned(),
         version: None,
         memory_mb: None,
+        cpus: None,
         address: None,
         folder: None,
         missing: Vec::new(),

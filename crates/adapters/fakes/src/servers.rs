@@ -41,6 +41,7 @@ impl ServerStore for MemoryServers {
             first_seen: now,
             last_seen: now,
             memory_mb: report.memory_mb,
+            cpus: report.cpus,
             address: report.address,
             standing: Standing::Active,
             labels: ServerLabel::every(),
@@ -55,6 +56,7 @@ impl ServerStore for MemoryServers {
         record.agent_version.clone_from(&report.agent_version);
         record.last_seen = now;
         record.memory_mb = report.memory_mb;
+        record.cpus = report.cpus;
         record.address = report.address;
         record.updates_itself = report.updates_itself;
         record.router_down = report.router_down;
@@ -229,6 +231,7 @@ impl ServerStore for MemoryServers {
             first_seen: now,
             last_seen: Timestamp::from_millis(0),
             memory_mb: None,
+            cpus: None,
             address: None,
             standing: Standing::Retired,
             labels: ServerLabel::every(),

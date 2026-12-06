@@ -26,6 +26,9 @@ pub struct Config {
     /// The memory placement may count on (`WEFT_MEMORY_MB`), when apps should not have the whole server;
     /// `None` offers what `/proc/meminfo` says the server has.
     pub memory_mb: Option<u64>,
+    /// The processors the autoscaler weighs apps' CPU against (`WEFT_CPUS`, decision 0093), when apps should not
+    /// have them all; `None` offers what the system gives the agent.
+    pub cpus: Option<u32>,
     /// What apps run in (`WEFT_RUNTIME`, decision 0047).
     pub runtime: RuntimeChoice,
     /// Where the server is reached from the internet (`WEFT_PUBLIC_ADDRESS`), for a server behind NAT; `None`
@@ -64,6 +67,8 @@ pub enum ConfigError {
     BadSeconds(&'static str),
     #[error("WEFT_MEMORY_MB must be a whole number of megabytes")]
     BadMemory,
+    #[error("WEFT_CPUS must be a whole number of processors, at least one")]
+    BadCpus,
     #[error("WEFT_RUNTIME is `containers` or `processes`, not `{0}`")]
     BadRuntime(String),
     #[error("WEFT_PUBLIC_ADDRESS is an IPv4 or IPv6 address, not `{0}`")]
@@ -93,6 +98,10 @@ impl Config {
             memory_mb: get("WEFT_MEMORY_MB")
                 .filter(|v| !v.is_empty())
                 .map(|text| text.parse().map_err(|_| ConfigError::BadMemory))
+                .transpose()?,
+            cpus: get("WEFT_CPUS")
+                .filter(|v| !v.is_empty())
+                .map(|text| text.parse().ok().filter(|cpus| *cpus > 0).ok_or(ConfigError::BadCpus))
                 .transpose()?,
             runtime: match get("WEFT_RUNTIME").filter(|v| !v.is_empty()).as_deref() {
                 None => RuntimeChoice::Either,
@@ -160,6 +169,24 @@ mod tests {
         };
         assert_eq!(with("3072").map(|c| c.memory_mb), Ok(Some(3072)));
         assert_eq!(with("3 GB"), Err(ConfigError::BadMemory));
+    }
+
+    #[test]
+    fn offers_the_autoscaler_only_the_processors_it_is_told_to() {
+        let base = [
+            ("WEFT_CONTROL_PLANE", "https://cp.example"),
+            ("WEFT_AGENT_TOKEN", "t"),
+            ("WEFT_SERVER_ID", "srv_1"),
+        ];
+        assert_eq!(Config::from_env(env(&base)).map(|c| c.cpus), Ok(None), "the system's, unless told");
+        let with = |cpus: &'static str| {
+            let mut pairs = base.to_vec();
+            pairs.push(("WEFT_CPUS", cpus));
+            Config::from_env(env(&pairs)).map(|c| c.cpus)
+        };
+        assert_eq!(with("2"), Ok(Some(2)));
+        assert_eq!(with("0"), Err(ConfigError::BadCpus));
+        assert_eq!(with("two"), Err(ConfigError::BadCpus));
     }
 
     #[test]

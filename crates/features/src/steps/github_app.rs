@@ -167,6 +167,7 @@ async fn the_server_claims(world: &mut Weft, name: String) {
         server,
         version: Some("0.1.0".to_owned()),
         memory_mb: None,
+        cpus: None,
         address: None,
         folder: None,
         missing: Vec::new(),

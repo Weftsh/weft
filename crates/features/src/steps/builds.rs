@@ -134,6 +134,7 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
         git_base: "unused".to_owned(),
         router: format!("http://{router_address}"),
         memory_mb: kit.memory_mb,
+        cpus: None,
         runtime: weft_agent::config::RuntimeChoice::Processes,
         public_address: kit.address,
         screenshot_image: Some(super::smoke::IMAGE.to_owned()),

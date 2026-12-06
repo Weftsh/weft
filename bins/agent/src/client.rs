@@ -14,6 +14,8 @@ pub(crate) struct Client {
     server: String,
     /// What it tells the control plane its server has, for placement.
     memory_mb: Option<u64>,
+    /// What it tells the control plane its server's processors are, for the autoscaler (decision 0093).
+    cpus: Option<u32>,
     /// Where it tells the control plane its server is reached, for DNS.
     address: Option<std::net::IpAddr>,
     /// Its data folder, where the router beside it writes its load report (decision 0086).
@@ -55,7 +57,7 @@ impl Client {
         base: &str,
         token: &str,
         server: &str,
-        memory_mb: Option<u64>,
+        (memory_mb, cpus): (Option<u64>, Option<u32>),
         address: Option<std::net::IpAddr>,
         data_dir: &std::path::Path,
     ) -> Self {
@@ -75,6 +77,7 @@ impl Client {
             token,
             server,
             memory_mb,
+            cpus,
             address,
             data_dir,
             started_ms,
@@ -96,6 +99,7 @@ impl Client {
             server: self.server.clone(),
             version: Some(weft_contracts::VERSION.to_owned()),
             memory_mb: self.memory_mb,
+            cpus: self.cpus,
             address: self.address,
             folder: self.folder.clone(),
             missing: Vec::new(),
@@ -265,6 +269,12 @@ impl Client {
 
 /// The server's memory from `/proc/meminfo`, in megabytes; `None` where there is none (a laptop that is not
 /// Linux), and the control plane then takes the server to have room.
+/// The processors the system gives this agent, and so its apps (they run in its cgroup): its CPU quota and the
+/// processors it may run on, where they are fewer than the server's.
+pub(crate) fn processors_on_this_server() -> Option<u32> {
+    std::thread::available_parallelism().ok().and_then(|n| u32::try_from(n.get()).ok())
+}
+
 pub(crate) fn memory_on_this_server() -> Option<u64> {
     let info = std::fs::read_to_string("/proc/meminfo").ok()?;
     let line = info.lines().find(|line| line.starts_with("MemTotal:"))?;

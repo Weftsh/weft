@@ -27,6 +27,8 @@ pub struct ServerRecord {
     pub last_seen: Timestamp,
     /// The server's memory, as its agent last said; `None` from an agent that cannot tell.
     pub memory_mb: Option<u64>,
+    /// Its processors, as its agent last said (decision 0093); `None` from an agent that cannot tell.
+    pub cpus: Option<u32>,
     /// Where it is reached, as its agent last said: where DNS points its apps' names (decision 0050).
     pub address: Option<IpAddr>,
     /// Whether apps may be placed on it (decision 0025). Its agent's calls never change this.
@@ -51,6 +53,8 @@ pub struct AgentReport {
     pub agent_version: String,
     /// The server's memory; `None` from an agent that cannot tell.
     pub memory_mb: Option<u64>,
+    /// The server's processors; `None` from an agent that cannot tell.
+    pub cpus: Option<u32>,
     /// The server's public address; `None` from an agent that cannot tell.
     pub address: Option<IpAddr>,
     /// Whether the agent can take a release itself (decision 0069): built with Weft's release key, and run from
@@ -64,11 +68,13 @@ pub struct AgentReport {
 }
 
 impl AgentReport {
-    /// An agent that says its version and memory, not where it is, and that it cannot update itself.
+    /// An agent that says its version and memory, not its processors nor where it is, and that it cannot update
+    /// itself.
     pub fn new(agent_version: &str, memory_mb: Option<u64>) -> Self {
         Self {
             agent_version: agent_version.to_owned(),
             memory_mb,
+            cpus: None,
             address: None,
             updates_itself: false,
             router_down: false,
@@ -165,6 +171,7 @@ mod tests {
             first_seen: Timestamp::from_millis(0),
             last_seen: Timestamp::from_millis(10_000),
             memory_mb: None,
+            cpus: None,
             address: None,
             standing: Standing::Active,
             labels: ServerLabel::every(),
@@ -187,6 +194,7 @@ mod tests {
             first_seen: at(0),
             last_seen: at(10_000),
             memory_mb: None,
+            cpus: None,
             address: None,
             standing: Standing::Active,
             labels: ServerLabel::every(),

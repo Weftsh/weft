@@ -36,6 +36,7 @@ fn built(data: &TempDir, spec: &DeploySpec) -> Agent {
         git_base: "unused".to_owned(),
         router: "http://127.0.0.1:1".to_owned(),
         memory_mb: None,
+        cpus: None,
         runtime: RuntimeChoice::Processes,
         public_address: None,
         screenshot_image: None,

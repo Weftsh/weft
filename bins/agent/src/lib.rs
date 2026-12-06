@@ -110,10 +110,17 @@ impl Agent {
         runtime: Box<dyn Runtime + Send + Sync>,
     ) -> Self {
         let memory_mb = config.memory_mb.or_else(client::memory_on_this_server);
+        let cpus = config.cpus.or_else(client::processors_on_this_server);
         let address = config.public_address.or_else(|| address::towards(&config.control_plane));
         let server = config.server.as_str();
-        let mut client =
-            Client::new(&config.control_plane, &config.token, server, memory_mb, address, &config.data_dir);
+        let mut client = Client::new(
+            &config.control_plane,
+            &config.token,
+            server,
+            (memory_mb, cpus),
+            address,
+            &config.data_dir,
+        );
         let releases = Releases::standard(&config.data_dir);
         client.updates_itself(releases.updates_itself());
         let apps = Arc::new(Apps::new(

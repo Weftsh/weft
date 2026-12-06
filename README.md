@@ -126,7 +126,8 @@ server that goes back halts the rollout, and `weft agents halt` does the same: e
 With several servers, each app (a project's production, or its previews) is placed on the one with the most
 free memory when it is first built, and is built and served only there from then on (decision 0024).
 `weft servers list` shows each server's memory, what its apps set aside, and which apps it holds. Agents
-report their server's memory; `WEFT_MEMORY_MB` on an agent offers apps less than the whole server. A server
+report their server's memory and processors; `WEFT_MEMORY_MB` and `WEFT_CPUS` on an agent offer apps less than the
+whole server (the autoscaler weighs apps' CPU against the processors, decision 0093). A server
 whose agent has not called for a minute shows as offline, and its team is told once in the activity log (`weft
 activity`), and once more when it is back: its apps keep serving as they were, and deploys to it wait until it is
 back (decision 0074). A server

@@ -65,11 +65,10 @@ pub async fn keeps_each_server_its_teams_and_refuses_another_teams_agent(store: 
 }
 
 pub async fn keeps_the_first_contact_and_updates_the_rest(store: &impl ServerStore) {
-    store
-        .seen(&server("srv_1"), &ours(), &AgentReport::new("0.1.0", Some(2048)), Timestamp::from_millis(5))
-        .await
-        .unwrap();
+    let report = AgentReport { cpus: Some(4), ..AgentReport::new("0.1.0", Some(2048)) };
+    store.seen(&server("srv_1"), &ours(), &report, Timestamp::from_millis(5)).await.unwrap();
     let first = store.list(&ours()).await.unwrap().remove(0);
+    assert_eq!((first.memory_mb, first.cpus), (Some(2048), Some(4)));
     assert!(!first.updates_itself, "an agent that says nothing does not");
     assert!(!first.router_down && !first.edge_ready, "nor has a router down, nor can add an edge address");
     let updating = AgentReport {
@@ -81,7 +80,7 @@ pub async fn keeps_the_first_contact_and_updates_the_rest(store: &impl ServerSto
     store.seen(&server("srv_1"), &ours(), &updating, Timestamp::from_millis(9)).await.unwrap();
     let record = store.list(&ours()).await.unwrap().remove(0);
     assert_eq!((record.first_seen.as_millis(), record.last_seen.as_millis()), (5, 9));
-    assert_eq!((record.agent_version.as_str(), record.memory_mb), ("0.2.0", None));
+    assert_eq!((record.agent_version.as_str(), record.memory_mb, record.cpus), ("0.2.0", None, None));
     assert!(record.updates_itself, "as its agent said last");
     assert!(record.router_down && record.edge_ready, "as its agent said last");
     store

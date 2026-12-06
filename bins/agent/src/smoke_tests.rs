@@ -95,6 +95,7 @@ fn agent(data: &TempDir, router: &str, control_plane: &str, clock: &Arc<ManualCl
         git_base: "unused".to_owned(),
         router: router.to_owned(),
         memory_mb: None,
+        cpus: None,
         runtime: RuntimeChoice::Processes,
         public_address: None,
         screenshot_image: None,

@@ -37,6 +37,10 @@ pub struct AgentHello {
     /// The server's memory, which placement weighs (decision 0024); absent from an agent that cannot tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
+    /// The server's processors, which the autoscaler weighs its apps' CPU against (decision 0093); absent from an
+    /// agent that cannot tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpus: Option<u32>,
     /// The server's public address, which DNS points its apps' names at (decision 0050); absent from an agent
     /// that cannot tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]

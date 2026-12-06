@@ -163,6 +163,7 @@ async fn heartbeat<S: Stores>(
     let report = weft_domain::AgentReport {
         agent_version: hello.version.clone().unwrap_or_else(|| "unknown".to_owned()),
         memory_mb: hello.memory_mb,
+        cpus: hello.cpus,
         address: hello.address,
         updates_itself: hello.updates_itself,
         router_down: hello.router_down,

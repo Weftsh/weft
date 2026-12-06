@@ -28,6 +28,7 @@ async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
         server: server.to_owned(),
         version: Some("0.1.0".to_owned()),
         memory_mb: Some(memory_mb),
+        cpus: None,
         address: Some(core::net::IpAddr::from([198, 51, 100, u8::try_from(memory_mb / 1024).unwrap()])),
         folder: None,
         missing: Vec::new(),
