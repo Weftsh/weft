@@ -56,6 +56,11 @@ impl Forwarder {
         Self { plain, tls }
     }
 
+    /// The port routers take HTTPS on, when they serve it.
+    pub(crate) fn tls_port(&self) -> Option<u16> {
+        self.tls.as_ref().map(|(port, _)| *port)
+    }
+
     /// A connection to the router at `to` for requests to `host`: over HTTPS when routers serve it, unless `plain`
     /// (an authority's challenge). Connected before anything is sent, so a router that does not answer yet leaves
     /// the request to be sent later.

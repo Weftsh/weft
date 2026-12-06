@@ -20,10 +20,14 @@
 //!
 //! An app moving between the team's servers (`moving`, decision 0071) is held as it leaves, then sent on to the
 //! router at its new server (`forward`), which decides who may open it; until then, it serves nothing of it.
+//!
+//! An edge server (`edge`, decision 0086) passes on each connection for an app on another of its team's servers, its
+//! TLS untouched, after a PROXY header naming the visitor (`proxy_v2`), and each plain request with who sent it.
 
 mod access;
 mod challenges;
 pub mod config;
+mod edge;
 mod files;
 mod firewall;
 pub mod forward;
@@ -38,8 +42,10 @@ mod meter;
 mod middleware;
 mod moving;
 mod output;
+mod prefixed;
 mod preview;
 mod proxy;
+mod proxy_v2;
 mod remote_images;
 mod screenshots;
 mod serve;

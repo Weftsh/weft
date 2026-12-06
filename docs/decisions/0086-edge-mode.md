@@ -34,7 +34,10 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   the bytes both ways. TLS, certificates, sign-in, the firewall and rate limits stay where the app runs, as before. On
   port 80 it passes the request on over HTTP with `X-Forwarded-For`, so ACME's challenges and the redirect to HTTPS are
   answered where the app runs. A router believes a PROXY header, or `X-Forwarded-For`, only from the team's own edge
-  servers (its table's `forwarders`, as for moves); a PROXY header from anywhere else closes the connection.
+  servers (its table's `forwarders`, as for moves); a PROXY header from anywhere else closes the connection. A
+  connection passed to a router is never passed on again, nor is a request an edge server sent on, so two servers whose
+  tables disagree for a moment about where an app runs cannot pass it round between them. A connection has 10 seconds
+  and 16 KiB to send its ClientHello, or a passing server its header, before it is closed.
 - **The address is on both servers where the provider needs it.** Hetzner and Vultr route the address to the server
   and leave it to the server to answer for it; DigitalOcean delivers a Reserved IP to the droplet's own anchor address,
   so there is nothing to add. The agent is not root: it writes the address to `<data>/edge/addresses`, and a unit the

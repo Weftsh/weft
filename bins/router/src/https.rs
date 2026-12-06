@@ -1,5 +1,6 @@
 //! The HTTPS listener (decision 0018): each connection's certificate is picked by the name the browser asks
-//! for, then its requests go through the same router as plain HTTP's, marked as having come over TLS.
+//! for, then its requests go through the same router as plain HTTP's, marked as having come over TLS. An edge server
+//! first passes on the connections for apps on its team's other servers (decision 0086, `edge`).
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt;
 
+use crate::edge::{Here, Passed};
 use crate::state::RouterState;
 use crate::tls::Certificates;
 
@@ -31,16 +33,24 @@ pub async fn serve(listener: TcpListener, state: Arc<RouterState>, certificates:
     let mut config = config.with_no_client_auth().with_cert_resolver(certificates);
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     let acceptor = TlsAcceptor::from(Arc::new(config));
-    let app = crate::router(state);
+    let app = crate::router(Arc::clone(&state));
     loop {
-        let Ok((stream, visitor)) = listener.accept().await else { continue };
-        let (acceptor, app) = (acceptor.clone(), app.clone());
+        let Ok((stream, peer)) = listener.accept().await else { continue };
+        let (acceptor, app, state) = (acceptor.clone(), app.clone(), Arc::clone(&state));
         tokio::spawn(async move {
+            // An edge server passes on a connection for an app on another server, and one an edge server passed here
+            // names its visitor first (decision 0086).
+            let Some(Here { stream, visitor, passed }) = crate::edge::open(&state, stream, peer).await else {
+                return;
+            };
             // A browser asking for a name this server has no certificate for is turned away here.
             let Ok(stream) = acceptor.accept(stream).await else { return };
             let service = hyper::service::service_fn(move |mut request: hyper::Request<Incoming>| {
                 request.extensions_mut().insert(ConnectInfo::<SocketAddr>(visitor));
                 request.extensions_mut().insert(Secure);
+                if passed {
+                    request.extensions_mut().insert(Passed);
+                }
                 app.clone().oneshot(request.map(Body::new))
             });
             // `with_upgrades`: a WebSocket switches protocol on the visitor's connection.

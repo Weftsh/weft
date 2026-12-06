@@ -1,0 +1,198 @@
+//! A router's part in its team's edge (decision 0086). The edge address reaches its holder for every host of the
+//! team's, so an edge server's router reads each connection's TLS ClientHello before answering it: one asking for a
+//! host whose app runs on another of the team's servers is passed there whole, to its HTTPS port, after a PROXY
+//! protocol header naming the visitor, and the TLS is answered there, with that server's certificate; any other is
+//! answered here. A connection that starts with a PROXY header is believed only from the team's edge servers (the
+//! table's forwarders, as for moves), and closed from anywhere else; and one passed here is never passed on again. On
+//! port 80 a request for such a host is sent on over HTTP with `X-Forwarded-For`, as a moved app's requests are.
+
+use std::net::{IpAddr, SocketAddr};
+use std::time::Duration;
+
+use axum::extract::{ConnectInfo, Request};
+use axum::http::StatusCode;
+use axum::response::Response;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+use crate::firewall;
+use crate::https::Secure;
+use crate::prefixed::Prefixed;
+use crate::proxy::{Via, plain as text};
+use crate::proxy_v2;
+use crate::state::RouterState;
+
+/// How long a connection has to send its ClientHello, and a passing server its header, before it is closed.
+const HELLO_WITHIN: Duration = Duration::from_secs(10);
+
+/// The most read of a connection before deciding what it is: a ClientHello is a few kilobytes at most.
+const MOST_READ: usize = 16 * 1024;
+
+/// How long the server an app runs on may take to take a connection passed to it.
+const CONNECT_WITHIN: Duration = Duration::from_secs(5);
+
+/// Marks a request on a connection an edge server passed here: it is never passed on again.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Passed;
+
+/// A connection for this router's own TLS.
+pub(crate) struct Here {
+    /// The connection, with what was read of it put back.
+    pub(crate) stream: Prefixed<TcpStream>,
+    /// Whose it is: the visitor a PROXY header named, or whoever connected.
+    pub(crate) visitor: SocketAddr,
+    /// Whether an edge server passed it here.
+    pub(crate) passed: bool,
+}
+
+/// What a connection is, once enough of it was read.
+enum Decision {
+    Here { visitor: SocketAddr, passed: bool },
+    Pass { visitor: SocketAddr, to: IpAddr },
+}
+
+/// The connection `stream` from `peer`, read as far as deciding what it is: one for this router's own TLS, or
+/// nothing once it was passed on and has ended, or was closed.
+pub(crate) async fn open(state: &RouterState, mut stream: TcpStream, peer: SocketAddr) -> Option<Here> {
+    let mut read = Vec::new();
+    let decided = tokio::time::timeout(HELLO_WITHIN, decide(state, &mut stream, peer, &mut read)).await;
+    match decided.ok().flatten()? {
+        Decision::Here { visitor, passed } => {
+            Some(Here { stream: Prefixed::new(read, stream), visitor, passed })
+        }
+        Decision::Pass { visitor, to } => {
+            let local = stream.local_addr().ok()?;
+            let port = state.forwarder.tls_port().unwrap_or(local.port());
+            pass(stream, read, (visitor, local), SocketAddr::new(to, port)).await;
+            None
+        }
+    }
+}
+
+async fn decide(
+    state: &RouterState,
+    stream: &mut TcpStream,
+    peer: SocketAddr,
+    read: &mut Vec<u8>,
+) -> Option<Decision> {
+    more(stream, read).await?;
+    if read.starts_with(proxy_v2::SIGNATURE.get(..1).unwrap_or_default()) {
+        if !from_edge_server(state, peer.ip()) {
+            return None;
+        }
+        let (taken, visitor) = loop {
+            match proxy_v2::read(read) {
+                Ok(Some(header)) => break header,
+                Ok(None) => more(stream, read).await?,
+                Err(proxy_v2::NotAHeader) => return None,
+            }
+        };
+        read.drain(..taken);
+        return Some(Decision::Here { visitor: visitor.unwrap_or(peer), passed: true });
+    }
+    let passes_any = state.table(|table| table.edge.as_ref().is_some_and(|edge| !edge.passes.is_empty()));
+    let to = match passes_any {
+        true => server_name(stream, read).await?.and_then(|host| passed_to(state, &host)),
+        false => None,
+    };
+    Some(
+        to.map_or(Decision::Here { visitor: peer, passed: false }, |to| Decision::Pass { visitor: peer, to }),
+    )
+}
+
+/// The name the ClientHello at the start of `read` asks for, reading more of `stream` as it needs: none for a hello
+/// that names none or that rustls cannot read (answered here, where TLS says why); nothing once the connection ends.
+async fn server_name(stream: &mut TcpStream, read: &mut Vec<u8>) -> Option<Option<String>> {
+    let mut acceptor = rustls::server::Acceptor::default();
+    let mut fed = 0;
+    loop {
+        let mut unfed = read.get(fed..).unwrap_or_default();
+        while !unfed.is_empty() {
+            match acceptor.read_tls(&mut unfed) {
+                Ok(0) | Err(_) => return Some(None),
+                Ok(taken) => fed += taken,
+            }
+        }
+        match acceptor.accept() {
+            Ok(Some(accepted)) => {
+                return Some(accepted.client_hello().server_name().map(str::to_ascii_lowercase));
+            }
+            Ok(None) => more(stream, read).await?,
+            Err(_) => return Some(None),
+        }
+    }
+}
+
+/// Reads what `stream` sends next onto `read`: nothing once it ends, fails, or has sent more than is read to decide.
+async fn more(stream: &mut TcpStream, read: &mut Vec<u8>) -> Option<()> {
+    if read.len() >= MOST_READ {
+        return None;
+    }
+    let mut chunk = [0_u8; 4096];
+    let taken = stream.read(&mut chunk).await.ok().filter(|taken| *taken > 0)?;
+    read.extend_from_slice(chunk.get(..taken)?);
+    Some(())
+}
+
+/// The visitor's connection passed to `to` whole: the PROXY header naming the visitor and the address they reached,
+/// what was read of it, then everything both ways until either side closes.
+async fn pass(
+    mut stream: TcpStream,
+    read: Vec<u8>,
+    (visitor, local): (SocketAddr, SocketAddr),
+    to: SocketAddr,
+) {
+    let connected = tokio::time::timeout(CONNECT_WITHIN, TcpStream::connect(to)).await;
+    let mut onward = match connected {
+        Ok(Ok(onward)) => onward,
+        Ok(Err(error)) => return eprintln!("cannot pass a connection on to {to}: {error}"),
+        Err(_) => return eprintln!("cannot pass a connection on to {to}: no answer within 5 seconds"),
+    };
+    let mut first = proxy_v2::header(visitor, local);
+    first.extend_from_slice(&read);
+    if onward.write_all(&first).await.is_ok() {
+        // Either side going away ends it: there is nobody to tell.
+        let _ended = tokio::io::copy_bidirectional(&mut stream, &mut onward).await;
+    }
+}
+
+/// Whether `peer` is one of the team's edge servers, which this router believes about who connected.
+fn from_edge_server(state: &RouterState, peer: IpAddr) -> bool {
+    let peer = peer.to_canonical();
+    state.table(|table| table.forwarders.contains(&peer))
+}
+
+/// The address of the server an edge server passes `host` on to, when this router is one and `host` is passed on.
+pub(crate) fn passed_to(state: &RouterState, host: &str) -> Option<IpAddr> {
+    state.table(|table| {
+        let passes = &table.edge.as_ref()?.passes;
+        passes.iter().find(|pass| pass.host.eq_ignore_ascii_case(host)).map(|pass| pass.to)
+    })
+}
+
+/// Where to send `request` on to, for `host`: the server its app runs on, when this router passes `host` on and the
+/// request was not itself passed here, on a connection an edge server passed or from one.
+pub(crate) fn to_pass(state: &RouterState, host: &str, request: &Request) -> Option<IpAddr> {
+    let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
+    let passed =
+        request.extensions().get::<Passed>().is_some() || peer.is_some_and(|p| from_edge_server(state, p));
+    passed_to(state, host).filter(|_| !passed)
+}
+
+/// `request` for `host` sent on to the server at `to` that runs its app, with who sent it; over HTTPS when it came
+/// over HTTPS, else over plain HTTP, as an authority's challenges come.
+pub(crate) async fn send_on(state: &RouterState, to: IpAddr, host: &str, mut request: Request) -> Response {
+    firewall::note_visitor(&mut request, &state.trusted());
+    let plain = request.extensions().get::<Secure>().is_none();
+    match state.forwarder.connect(to, host, plain).await {
+        Ok(sender) => crate::moving::send_on(Via::Router(sender), host, request).await,
+        Err(why) => {
+            eprintln!("{host}: cannot pass a request on to the server its app runs on: {why}");
+            text(StatusCode::BAD_GATEWAY, "The server this app runs on is not answering.")
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "edge_tests.rs"]
+mod tests;

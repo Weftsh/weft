@@ -116,7 +116,7 @@ pub(crate) async fn challenge(state: &RouterState, to: IpAddr, host: &str, reque
 }
 
 /// `request` sent on `via` whole, with who sent it.
-async fn send_on(via: Via<'_>, host: &str, request: Request) -> Response {
+pub(crate) async fn send_on(via: Via<'_>, host: &str, request: Request) -> Response {
     let visitor = request.extensions().get::<Visitor>().map(|visitor| visitor.0);
     let secure = request.extensions().get::<Secure>().is_some();
     let path = request.uri().path_and_query().map_or_else(|| "/".to_owned(), ToString::to_string);
