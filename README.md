@@ -342,6 +342,19 @@ update --production-branch`, or the dashboard's Settings tab, moves it from the 
 production's or a preview's from the moment it is made, and a build already under way stays what it was (decision
 0065).
 
+The server needs no Node of its own: the agent fetches the one each repository asks for (decision 0090). It reads
+`engines.node`, else `.nvmrc`, else `.node-version` (`20.x`, `^20.11`, `lts/*`), and chooses the newest LTS release
+that satisfies it, or the newest LTS release when nothing asks. The package manager is the one `packageManager`
+names (`pnpm@9.15.0`), else the lockfile's at its latest. Node comes from nodejs.org, checked against the release's
+`SHASUMS256.txt`, and package managers from the npm registry, checked against its integrity and any hash
+`packageManager` pins. Each is kept under `<data>/toolchains` until nothing has used it for 30 days. The build's log
+says "Node 20.20.2, fetched from nodejs.org", or "kept on this server". The build, the app, `weft run` and a rebuild
+on another server all run on those exact versions, and `weft deployments list` and the dashboard say them: "runs on
+Node 20.20.2 with pnpm 9.15.0". A range no release satisfies, or a download that does not match its sum, fails the
+build, saying so. `WEFT_NODE_DIST` and `WEFT_NPM_REGISTRY` name a mirror. `WEFT_NODE_DIST` set empty turns this off,
+for a server that cannot reach either: builds then use the server's own runtimes. An app built from its Dockerfile runs
+on what its image has.
+
 Each build starts from what the project's last one kept, as on Vercel (decision 0079): its package managers'
 downloads, in the home every command is given, and its framework's cache (`.next/cache` for Next.js), production's and
 previews' kept apart (a preview with nothing of its own starts from production's). Servers keep it under

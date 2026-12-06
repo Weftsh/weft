@@ -111,6 +111,8 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 74 | Edge mode: the Hetzner stand-in's floating address on two servers' real agents and routers, every app answering at it; HTTPS for site through the holder passed on whole to the server running it (site's own certificate, 200), a visitor site's firewall blocks refused there (403) by the address the PROXY header named, and a PROXY header from anyone but an edge server closed; port 80 through the holder sent on; the dashboard's Edge address section off, on and turned off at 1280 and 390 px, and refused with too few servers; disconnecting the account refused while it holds the address | 2026-12-06 | Pass |
 | 75 | The hosted plan: `weft billing` free until the first app is live, then deploys waiting for a card (exit 8) from the CLI and the dashboard's Deploy, whose refusal links to the Plan tab; paying at the Stripe stand-in's checkout and back on the Plan tab with the plan on before Stripe's webhook arrived; a deploy then built; a payment failing and the plan cancelled in Stripe's portal, each once in the activity, the lapsed plan refusing new deploys while production kept serving; the Plan tab at 1280 and 390 px, light and dark | 2026-12-06 | Pass |
 | 76 | Abuse controls: two projects a day, the third refused with exit 9 and `rate_limited` from the CLI, `weft mcp` and the dashboard's New project, a refused name giving its slot back; one server a day, still refused after the first was removed; `weft login` and the dashboard telling a GitHub account an hour old how long to wait, then signing it in once a team added it; each team with an allowance of its own; at 1280 and 390 px, light and dark | 2026-12-06 | Pass |
+| 77 | Reports, the reputation check and takedowns: reports at `/report` from the form and as JSON, refused for an address not served here or not a web address; the Web Risk stand-in's listing taking site down (its name gone from DNS, deploys refused, the router answering 404) and `weft abuse restore` bringing it back; the dashboard's taken-down row and page; weft.sh's footer linking to `/report`; at 1280 and 390 px, light and dark | 2026-12-06 | Pass |
+| 78 | Runtimes from Weft: acme/runtime (engines.node 20.x, pnpm@9.15.0) built and run in runc by an agent with no Node on its `PATH`, on Node 20.20.2 and pnpm 9.15.0 fetched from nodejs.org and the npm registry, then kept; `weft run` on the same; `weft deployments list` and the dashboard's What it runs saying "runs on Node 20.20.2 with pnpm 9.15.0"; a rebuild of production's revision on the Node it was built on while the mirror the agent was given published a newer 20.x | 2026-12-06 | Pass |
 
 ### 1. A static site
 
@@ -2507,3 +2509,32 @@ either: "Deploy a branch" is gone from beside the Deployments heading, since eve
 abuse", the last linking to `/report` (`PUBLIC_REPORT_URL`). Every screen was looked at at 1280 and 390 px, in light
 and dark; nothing scrolled sideways. The only failed responses were the 401s of `/v1/me` and `/v1/projects` before
 signing in. Last run 6 December 2026.
+
+### 78. Runtimes from Weft
+
+srv_a's agent started with no Node on its `PATH` (`PATH=/usr/sbin:/usr/bin:/sbin:/bin`; this sandbox's Node is in
+`/opt/node22` and `/usr/local/bin`), building and running in runc containers, fetching from nodejs.org and the npm
+registry (decision 0090; behind this sandbox's proxy, `SSL_CERT_FILE` names its roots). acme/runtime, from
+`repos.sh`, asks for Node `20.x` by `engines.node` and pnpm by `packageManager: pnpm@9.15.0`; its build writes the
+versions it ran on, and its server answers with those and its own.
+
+```sh
+$W projects create runtime --repo acme/runtime && $W deploy runtime && ready runtime
+$W logs runtime | grep -E 'Node|pnpm 9'   # Node 20.20.2, fetched from nodejs.org; pnpm 9.15.0, fetched from registry.npmjs.org
+r runtime.weft.localhost /                # built on v20.20.2 with pnpm pnpm/9.15.0 ...; running on v20.20.2, pnpm 9.15.0
+$W deploy runtime && ready runtime        # its log: Node 20.20.2, kept on this server; pnpm 9.15.0, kept on this server
+$W run runtime "node --version && pnpm --version"   # v20.20.2, 9.15.0
+$W deployments list runtime               # under each deployment built since: runs on Node 20.20.2 with pnpm 9.15.0
+```
+
+The dashboard's Deployments tab for runtime, production's "Runs a web process" opened, lists "A web process, `pnpm run
+start`" and "On Node 20.20.2 with pnpm 9.15.0", at 1280 and 390 px, in light and dark, with nothing sideways.
+
+Then a rebuild on the Node its build ran on. A mirror in a folder published Node 20.99.0 (a stand-in) as the newest
+20.x beside 20.20.2, and the agent was started again with `WEFT_NODE_DIST=file://<the mirror>/dist`, after production's
+`builds/<project>/<revision>.deploy.json` was moved aside, so it told the control plane it lacked that build. The
+control plane handed out its rebuild naming the toolchain the revision's build ran on: the rebuild's log said "Node
+20.20.2, kept on this server" (the mirror listed 20.99.0 as the newest 20.x LTS release), its spec recorded 20.20.2 with pnpm
+9.15.0, and the app still answered "running on v20.20.2". The runtimes feature's rebuild scenario fails without the
+control plane's part (it served the newer LTS release). The agent was then started again on nodejs.org. Last run 6
+December 2026.

@@ -150,4 +150,20 @@ seen() { if cat "\$1" >/dev/null 2>&1; then echo "READ \$1"; else echo "cannot r
 cat out/index.txt
 J
 commit $W v1; git clone -q --bare $W $E/git/acme/probe.git
-echo "repos: acme/site, acme/shop, acme/edge, acme/counter, acme/probe"
+# A repository that asks for its runtime (decision 0090): Node 20 by engines.node and pnpm by packageManager, which
+# the agent fetches; its build and its server say which they ran on.
+W=$E/work/runtime; mkdir -p $W; cd $W; git init -q -b main
+cat > package.json <<'J'
+{ "name": "runtime", "private": true, "engines": { "node": "20.x" }, "packageManager": "pnpm@9.15.0",
+  "scripts": { "build": "node -e \"require('fs').writeFileSync('built.txt', process.version + ' with pnpm ' + process.env.npm_config_user_agent)\"", "start": "node server.js" } }
+J
+cat > server.js <<'J'
+const fs = require("fs");
+const { execSync } = require("child_process");
+require("http").createServer((req, res) => {
+  const pnpm = execSync("pnpm --version").toString().trim();
+  res.end(`built on ${fs.readFileSync("built.txt", "utf8")}; running on ${process.version}, pnpm ${pnpm}\n`);
+}).listen(Number(process.env.PORT), "127.0.0.1");
+J
+commit $W v1; git clone -q --bare $W $E/git/acme/runtime.git
+echo "repos: acme/site, acme/shop, acme/edge, acme/counter, acme/probe, acme/runtime"
