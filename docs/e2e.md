@@ -118,6 +118,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 81 | Builds on a build server, handed over in the team's bucket: srv_app labelled prod,preview and srv_build build, a moto bucket; a deploy built on srv_build, kept in the bucket and served by srv_app, which built nothing, with the build server's warning on the deployment; a failing build failed the deploy naming srv_build; a preview built ahead and smoke-tested on srv_app; with srv_build's agent stopped, srv_app built the next deploy itself once srv_build counted as offline | 2026-12-06 | Pass (decision 0094) |
 | 82 | Crons that run a command: a platform.json app with three command crons and a Procfile app with a `cron-digest` process, on a real agent that runs builds in runc; each minute's tick printed with production's variables and "exited with code 0"; a 100-second cron skipped the next minute because its last run was still going, then said "exited with code 0 after 100 s"; a cron that removed `server.py` from its copy exited with code 3 and production served on; the Procfile's cron ran each minute; `weft deployments list` named each cron's command; an agent stopped mid-run left a copy that the next agent removed as it started | 2026-12-06 | Pass (decision 0095) |
 | 83 | Deploy from a folder: a folder of four files plus a `.env` and `node_modules`, deployed with `weft deploy --folder .` to production and as a preview, without a bucket (held by the control plane, gone once built) and with a moto bucket (sent by its signed URL alone, gone once built, the build kept there); a project rooted at `apps/web` deployed from a folder that lacks it; an upload never sent refused; another archive of the same size sent to the same URL refused by the server that fetched it, production serving on | 2026-12-06 | Pass (decision 0096) |
+| 84 | Which apps run, idle and sleep, and how many more fit: a production and a preview deployed from a folder to one real agent and router, the preview set to freeze after 3 idle minutes; the preview, opened once, read running, then "idle for 1 minute: freezes in 2 unless someone opens it", then "frozen: the next visit wakes it", and running again once opened, in `weft deployments list`, `--json` and MCP; `weft servers list` said "1 running, 1 frozen; room for 6 more productions or 13 more projects' previews"; three minutes after its agent stopped, neither said anything of the apps; the dashboard's rows said the same | 2026-12-06 | Pass (decision 0097) |
 
 ### 1. A static site
 
@@ -2743,3 +2744,35 @@ and its preview went ready. The upload never sent was refused, exit 6: "has not 
 the URL it was given, then deploy it". The other archive of the same size was taken (the control plane checks the
 size), and its build failed on the server: "the folder's archive is not what was uploaded (its size or SHA-256
 differs): deploy the folder again", with production still serving. Last run 6 December 2026.
+
+### 84. Which apps run, idle and sleep, and how many more fit
+
+A control plane on :4790 with data in memory, one real agent with its router (srv_as1, router on 127.0.0.41:8093,
+`WEFT_MEMORY_MB=4096`) under `umask 022`, running builds and apps in runc, and the real CLI. The app is flow 83's
+folder.
+
+```sh
+$W projects create shop --repo acme/shop && $W projects update shop --freeze-previews 3
+$W deploy shop --folder . && $W deploy shop --folder . --branch feature/login
+curl --noproxy '*' -H 'Host: feature-login--shop.preview.weft.localhost' -H "x-weft-protection-bypass: <token>" http://127.0.0.41:8093/
+$W deployments list shop          # again over the next minutes; and --json, and MCP's list_deployments
+$W servers list
+kill <the agent>                  # then, three minutes later, both again
+```
+
+Both deployments read `running` once built, and `weft servers list` said "shop previews, shop; 2 running; room for 6
+more productions or 13 more projects' previews" (4,096 MB less the 768 its two apps set aside). The router's
+`load.json` held each app's mode and last visit. A minute after the preview was opened it read `idle`, with "idle for
+1 minute: freezes in 2 unless someone opens it" under it; `--json` and MCP gave its `app` as `idle` on srv_as1 with
+`freeze_after_seconds: 180` and `freezes_in_seconds` counting down, and production's as `running` with nothing about
+freezing. Three minutes after the visit it read `frozen` ("frozen: the next visit wakes it") and the server "1 running,
+1 frozen". Opening it again answered 200 in 0.12 s, and it read `running` 18 s later. With the agent stopped, three
+minutes on, neither deployment carried an `app` and the server, offline, listed no states.
+
+The dashboard on the e2e stack (`tools/e2e/up.sh` on these binaries, shop's previews set to freeze after 2 minutes),
+signed in as octocat at 1280 and 390 px wide: shop's preview, opened with a bypass token, read "Idle" (a ring) with
+"Idle for 1 minute: freezes within a minute unless someone opens it." under it, and production "Running"; srv_a's row
+said "1,024 MB of 2,048 MB set aside · room for 2 more productions or 4 more projects' previews" and, beside its
+apps, "1 running, 1 idle, 1 frozen". Once frozen, the row read "Frozen" with "Frozen: the next visit wakes it." and
+the server "1 running, 2 frozen". Nothing scrolled sideways; the only failed responses were `/v1/me` and
+`/v1/projects` before signing in. Last run 6 December 2026.

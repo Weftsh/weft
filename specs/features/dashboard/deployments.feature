@@ -3,7 +3,8 @@ Feature: The dashboard: a project's deployments
   A member opens a project and drives its deployments from its page, as `weft deploy`, `weft promote` and
   `weft rollback` do: deploy a branch, watch its build finish, and move production between ready deployments without
   rebuilding, read what each build printed, following it while it runs (decision 0053), and what each ready one runs,
-  as its build found it (decision 0080), and what its app wrote to its server's disk, which a move or the next deploy
+  as its build found it (decision 0080), whether its app runs, idles and when it freezes, or sleeps until the next
+  visit (decision 0097), and what its app wrote to its server's disk, which a move or the next deploy
   loses (decision 0082). A build no server can take says why, and leads to the servers page, where a
   server is connected or told to take it. Moving production is marked for a person: a browser agent is left to ask
   (decision 0042). A server's agent is played by the steps, through the agent API, so builds print and finish when a
@@ -117,6 +118,16 @@ Feature: The dashboard: a project's deployments
     Then the newest deployment warns "Writes to its server's disk: 2 files, 8.0 KB, in data/uploads/ and db.sqlite3."
     And it says the files are lost when it moves, and to keep them in a database or the team's bucket
     And the deployment before the newest says nothing of its server's disk
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
+  Scenario: A deployment says whether its app runs, when an idle one freezes, and that a frozen one wakes on the next visit
+    Given the team has a project "naps" from "acme/naps"
+    And "naps" has two ready deployments of "main"
+    And the server says the newest deployment of "naps" was last opened 4 minutes ago and freezes after 15, and the one before it is frozen
+    When I open the project "naps" signed in as "octocat"
+    Then the newest deployment is "Idle", and says "Idle for 4 minutes: freezes in 11 unless someone opens it."
+    And the deployment before the newest is "Frozen", and says "Frozen: the next visit wakes it."
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 

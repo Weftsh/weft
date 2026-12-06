@@ -139,6 +139,21 @@ export interface Deployment {
   readonly waits?: string;
   /** What its app wrote to its server's disk lately; absent when nothing, or no server said in ten minutes. */
   readonly disk_writes?: DiskWrites;
+  /** What its app is doing, as the server serving it said in the last three minutes (decision 0097). */
+  readonly app?: AppView;
+}
+
+/** `AppView`: what a deployment's app is doing, as the server serving it last said (decision 0097). */
+export interface AppView {
+  /** `idle`: nobody has opened it for a minute, and it freezes when its time is up; `frozen`: the next visit wakes it. */
+  readonly state: "running" | "idle" | "frozen" | "waking";
+  readonly server: string;
+  /** When someone last opened it, for an app that may freeze. */
+  readonly last_visit?: number;
+  /** How long it may go unvisited before it freezes; absent when it never freezes. */
+  readonly freeze_after_seconds?: number;
+  /** For an idle app, how long until it freezes. */
+  readonly freezes_in_seconds?: number;
 }
 
 /** `EnvVarView`: a variable's name and where it applies, never its value. */

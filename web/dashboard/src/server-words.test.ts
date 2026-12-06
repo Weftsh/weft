@@ -46,6 +46,19 @@ test("a server with less free than the smallest app is full: new apps wait for a
   assert.equal(roomOn(server(2048, 1792))?.full, false);
 });
 
+test("a server the API counts the room on says how many more fit, by what it takes, or that it is full", () => {
+  const counted = (productions: number, previews: number) => ({ ...server(4096, 768), room: { productions, previews } });
+  assert.deepEqual(roomOn(counted(6, 13)), {
+    text: "768 MB of 4,096 MB set aside",
+    used: 0.1875,
+    full: false,
+    fits: "room for 6 more productions or 13 more projects' previews",
+  });
+  assert.equal(roomOn(counted(6, 0))?.fits, "room for 6 more productions", "a server that takes no previews");
+  assert.equal(roomOn(counted(0, 0))?.full, true, "a server that takes neither has no room for either");
+  assert.equal(roomOn(counted(0, 0))?.fits, undefined);
+});
+
 test("a server whose size is not known yet says only what is set aside, or nothing", () => {
   assert.deepEqual(roomOn(server(undefined, 512)), {
     text: "512 MB set aside",

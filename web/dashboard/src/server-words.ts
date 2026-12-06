@@ -3,6 +3,8 @@
 
 import type { Domain, KeyRevoked, KeyRotated, Move, Server, ServerDrained, ServerUndrained } from "@weft/sdk";
 
+import { fits } from "./app-words.ts";
+
 /** The least an app sets aside (a preview's 256 MB; production takes 512): a server with less free takes no more. */
 export const SMALLEST_APP_MB = 256;
 
@@ -15,6 +17,8 @@ export interface Room {
   readonly used?: number;
   /** Not even the smallest app fits: new ones wait for another server. */
   readonly full: boolean;
+  /** How many more fit, as the API counts them by what the server takes (decision 0097), while any do. */
+  readonly fits?: string;
 }
 
 export function roomOn(server: Server): Room | undefined {
@@ -24,11 +28,14 @@ export function roomOn(server: Server): Room | undefined {
       ? { text: `${reserved} set aside`, full: false }
       : undefined;
   }
-  return {
-    text: `${reserved} of ${number.format(server.memory_mb)} MB set aside`,
-    used: Math.min(1, server.reserved_mb / server.memory_mb),
-    full: server.memory_mb - server.reserved_mb < SMALLEST_APP_MB,
-  };
+  const text = `${reserved} of ${number.format(server.memory_mb)} MB set aside`;
+  const used = Math.min(1, server.reserved_mb / server.memory_mb);
+  const room = server.room;
+  if (room) {
+    const full = room.productions === 0 && room.previews === 0;
+    return full ? { text, used, full } : { text, used, full, fits: fits(room) };
+  }
+  return { text, used, full: server.memory_mb - server.reserved_mb < SMALLEST_APP_MB };
 }
 
 /** The team's servers: a removed one stays in the API's list, as `weft servers list` shows it, but is the team's no more. */

@@ -1,16 +1,18 @@
 "use client";
 
-// A project's deployments, newest first: how each build went (its output a click away), what each ready one runs (and a
+// A project's deployments, newest first: how each build went (its output a click away), whether each ready one's app
+// runs, idles (and when it freezes) or sleeps until the next visit (decision 0097), what it runs (and a
 // warning when its app keeps files on its server's disk, decision 0082), which one production serves, and the address
 // of each one an address serves; promote a ready one to production, or roll production back, without rebuilding.
 // Moving production carries `data-agent-confirm`, so a browser agent leaves it to a person (decision 0042). "Deploy a
 // branch" opens its form above the list (most deploys come from a push or `weft deploy`). The list is read again
-// every two seconds while a build is running.
+// every two seconds while a build is running, and every half minute while an app is idle or waking.
 
 import { call, type Deployment, type Project } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState } from "react";
 
+import { APP_STATUS, sleeping } from "./app-words.ts";
 import { later } from "./later.tsx";
 import { Reveal } from "./reveal.tsx";
 import { servesAt } from "./serves-at.ts";
@@ -53,10 +55,12 @@ const STATUS: Record<Deployment["status"], { word: string; dot: string; text: st
 
 const WAITING = { word: "Waiting for a server", dot: "bg-busy", text: "text-busy" };
 
-/** How the build went, as a dot and a word: quiet when it is ready, loud when it is not. */
+/** How the build went, as a dot and a word: quiet when it is ready, loud when it is not. A ready one says what its app
+ * is doing once its server has said (decision 0097). */
 function Status({ deployment }: { deployment: Deployment }) {
   const waiting = deployment.status === "building" && deployment.waits;
-  const { word, dot, text } = waiting ? WAITING : STATUS[deployment.status];
+  const app = deployment.status === "ready" ? deployment.app : undefined;
+  const { word, dot, text } = waiting ? WAITING : app ? APP_STATUS[app.state] : STATUS[deployment.status];
   return (
     <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${text}`}>
       <span aria-hidden="true" className={`size-2 rounded-full ${dot}`} />
@@ -102,6 +106,9 @@ function Row({ name, deployment, address, jobs, move }: RowProps) {
             {address.replace(/^https?:\/\//, "")} ↗
           </a>
         ) : null}
+        {deployment.status === "ready" && deployment.app && sleeping(deployment.app) ? (
+          <p className="text-sm text-muted-foreground">{sleeping(deployment.app)}</p>
+        ) : null}
         {deployment.status === "building" && deployment.waits ? (
           <p className="text-sm text-muted-foreground">
             <Words text={deployment.waits} /> <ToServers />
@@ -141,11 +148,13 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
   const [error, setError] = useState<string>();
   const { data, reload } = list;
   const building = data?.some((d) => d.status === "building") ?? false;
+  // An idle app's "freezes in" counts down, and a waking one is soon running: read again while either is shown.
+  const settling = data?.some((d) => d.app?.state === "idle" || d.app?.state === "waking") ?? false;
   useEffect(() => {
-    if (!building) return;
-    const next = setTimeout(reload, 2000);
+    if (!building && !settling) return;
+    const next = setTimeout(reload, building ? 2000 : 30_000);
     return () => clearTimeout(next);
-  }, [building, data, reload]);
+  }, [building, settling, data, reload]);
   // The page's header says what production serves: it is read again when production moves here.
   const live = data?.find((d) => d.production)?.id;
   const shown = project.production?.id;

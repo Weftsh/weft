@@ -2,7 +2,8 @@
 
 // One server on the servers page. What it is and whether it is up; where it is (its host, or the cloud account
 // Weft made it in) and its agent; a bar of the memory its apps set aside, which says so when no other app fits,
-// the first thing to look at when a deploy waits for a server; the apps it runs; and what it takes, in one line,
+// the first thing to look at when a deploy waits for a server, and how many more fit; the apps it runs, and how many
+// of them run, idle or sleep (decision 0097); and what it takes, in one line,
 // changed only when asked for. A server not installed yet shows how to install it instead; one installed over SSH,
 // or whose key was revoked, the key Weft holds for it (decision 0070); one Weft made in a cloud account can be
 // destroyed, and any other removed (decision 0063). One running apps can be drained, and a draining one stopped; every move onto or off it,
@@ -13,6 +14,7 @@ import type { Server, ServerInstalled } from "@weft/sdk";
 import { Badge, Button, cx, type Tone } from "@weft/ui";
 import { useState } from "react";
 
+import { inStates } from "./app-words.ts";
 import { projectHref } from "./links.ts";
 import { later } from "./later.tsx";
 import { forwards, moving, roomOn, takes, type Room } from "./server-words.ts";
@@ -83,6 +85,7 @@ function Memory({ room }: { room: Room }) {
       ) : null}
       <p className="text-xs text-muted-foreground">
         {room.text}
+        {room.fits ? ` · ${room.fits}` : null}
         {room.full ? (
           <span className="font-medium text-busy">
             {" "}
@@ -98,9 +101,12 @@ function Memory({ room }: { room: Room }) {
 function Apps({
   apps,
   takesApps,
+  states,
 }: {
   apps: readonly string[];
   takesApps: boolean;
+  /** "1 running, 2 frozen", as the server last said (decision 0097). */
+  states: string;
 }) {
   return (
     <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
@@ -116,6 +122,9 @@ function Apps({
           {app}
         </a>
       ))}
+      {apps.length && states ? (
+        <span className="text-muted-foreground">{states}</span>
+      ) : null}
     </p>
   );
 }
@@ -217,7 +226,11 @@ export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
       ) : null}
       {room ? <Memory room={room} /> : null}
       {running ? (
-        <Apps apps={server.apps ?? []} takesApps={takesApps} />
+        <Apps
+          apps={server.apps ?? []}
+          takesApps={takesApps}
+          states={server.states ? inStates(server.states) : ""}
+        />
       ) : null}
       <Moves server={server} />
       {installed ? <Installed installed={installed} /> : null}

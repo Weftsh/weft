@@ -126,7 +126,8 @@ server that goes back halts the rollout, and `weft agents halt` does the same: e
 With several servers, each app (a project's production, or its previews) is placed on the one with the most
 free memory when it is first built, and is built and served only there from then on (decision 0024).
 `weft servers list` shows each server's memory, what its apps set aside, which apps it holds, how many of them run,
-are idle, frozen or waking, and how many more productions or projects' previews fit (decision 0097). Agents
+are idle, frozen or waking, and how many more productions or projects' previews fit (decision 0097), as each
+server's row in the dashboard does. Agents
 report their server's memory and processors; `WEFT_MEMORY_MB` and `WEFT_CPUS` on an agent offer apps less than the
 whole server (the autoscaler weighs apps' CPU against the processors, decision 0093). A server
 whose agent has not called for a minute shows as offline, and its team is told once in the activity log (`weft
@@ -478,7 +479,8 @@ what holds, and so does the "Freezes" line on the project's Settings tab in the 
 cron is woken by it like any request. The router asks the agent beside it over `<data>/agent.sock`.
 `weft deployments list` says which of a project's deployments run, are idle (with when they freeze: "idle for 10
 minutes: freezes in 5 unless someone opens it"), frozen ("frozen: the next visit wakes it") or waking, as the server
-serving each said in the last three minutes (decision 0097); so do `--json` and MCP (`app` on each deployment).
+serving each said in the last three minutes (decision 0097); so do `--json`, MCP (`app` on each deployment) and
+each deployment's row in the dashboard.
 
 A frozen app keeps what it had in memory where the agent can snapshot its container (decision 0052): the agent is
 root with the capabilities CRIU needs, and CRIU is installed (`apt install criu` from Ubuntu 26.04; CRIU's PPA on

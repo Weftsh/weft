@@ -30,6 +30,25 @@ export interface Server {
   readonly moving?: readonly Move[];
   /** The custom domains it still forwards after a production moved off it, each with the record that ends that. */
   readonly forwards?: readonly Domain[];
+  /** How many of its apps are in each state, as it said in the last three minutes (decision 0097). */
+  readonly states?: States;
+  /** How many more apps fit in the memory its apps leave free, for an active server of known size. */
+  readonly room?: RoomLeft;
+}
+
+/** `StatesView`: how many of a server's apps run, idle, sleep or wake; a state none is in is left out. */
+export interface States {
+  readonly running?: number;
+  readonly idle?: number;
+  readonly frozen?: number;
+  readonly waking?: number;
+}
+
+/** `RoomView`: how many more apps fit, of the kinds the server takes. */
+export interface RoomLeft {
+  readonly productions: number;
+  /** A project's previews, all its branches together. */
+  readonly previews: number;
 }
 
 /** `MoveView`: one app's move between two of the team's servers (decision 0071). */

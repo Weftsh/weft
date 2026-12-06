@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { fits, inStates, sleeping } from "./app-words.ts";
+
+const idle = (freezesIn: number) =>
+  ({ state: "idle", server: "srv_1", freeze_after_seconds: 900, freezes_in_seconds: freezesIn }) as const;
+
+test("an idle app says how long nobody has opened it and when it freezes, as the CLI does", () => {
+  assert.equal(sleeping(idle(660)), "Idle for 4 minutes: freezes in 11 unless someone opens it.");
+  assert.equal(sleeping(idle(840)), "Idle for 1 minute: freezes in 14 unless someone opens it.");
+  assert.equal(sleeping(idle(30)), "Idle for 14 minutes: freezes within a minute unless someone opens it.");
+  assert.equal(sleeping(idle(0)), "Idle for 15 minutes: freezes now unless someone opens it.");
+});
+
+test("a frozen app says the next visit wakes it, and one that runs or wakes says nothing more", () => {
+  assert.equal(sleeping({ state: "frozen", server: "srv_1" }), "Frozen: the next visit wakes it.");
+  assert.equal(sleeping({ state: "running", server: "srv_1" }), undefined);
+  assert.equal(sleeping({ state: "waking", server: "srv_1" }), undefined);
+  assert.equal(sleeping({ state: "idle", server: "srv_1" }), undefined, "its server did not say when it freezes");
+});
+
+test("a server says only the states its apps are in", () => {
+  assert.equal(inStates({ running: 1, frozen: 2 }), "1 running, 2 frozen");
+  assert.equal(inStates({ idle: 1, waking: 1 }), "1 idle, 1 waking");
+  assert.equal(inStates({}), "");
+});
+
+test("a server says how many more fit, or that none do, as `weft servers list` does", () => {
+  assert.equal(fits({ productions: 3, previews: 7 }), "room for 3 more productions or 7 more projects' previews");
+  assert.equal(fits({ productions: 1, previews: 3 }), "room for 1 more production or 3 more projects' previews");
+  assert.equal(fits({ productions: 0, previews: 1 }), "room for 1 more project's previews, and no production");
+  assert.equal(fits({ productions: 2, previews: 0 }), "room for 2 more productions");
+  assert.equal(fits({ productions: 0, previews: 0 }), "full: new apps wait for another server");
+});
