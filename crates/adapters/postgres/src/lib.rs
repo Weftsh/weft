@@ -12,6 +12,7 @@ mod clouds;
 mod deployments;
 mod disk_writes;
 mod domains;
+mod edges;
 mod env;
 mod firewall;
 mod idempotency;
@@ -29,6 +30,7 @@ mod storage;
 mod uptime;
 
 pub use changes::PgChangeFeed;
+pub use edges::PgEdgeLock;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use weft_domain::Timestamp;

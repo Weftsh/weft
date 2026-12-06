@@ -15,6 +15,9 @@ use super::*;
 #[path = "tests_offline.rs"]
 mod offline;
 
+#[path = "tests_edges.rs"]
+mod edges;
+
 /// Drives a test on a runtime of its own, as each test runs in its own process under nextest.
 fn run<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(future)
@@ -45,6 +48,7 @@ weft_testkit::deployment_store_contract!(async fresh(), run);
 weft_testkit::job_queue_contract!(async fresh(), run);
 weft_testkit::server_store_contract!(async fresh(), run);
 weft_testkit::move_store_contract!(async fresh(), run);
+weft_testkit::edge_store_contract!(async fresh(), run);
 weft_testkit::env_store_contract!(async fresh(), run);
 weft_testkit::log_store_contract!(async fresh(), run);
 weft_testkit::metric_store_contract!(async fresh(), run);

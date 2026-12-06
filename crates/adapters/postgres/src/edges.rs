@@ -1,0 +1,216 @@
+//! Each team's edge on Postgres (decision 0086, `specs/tla/EdgeAddress.tla`). A start and a change of holder and
+//! standby each run in a transaction that holds the pool's advisory lock (`crate::pool`), under which every server's
+//! standing changes, so the servers they name are judged as they stand at that moment. A team's edge lock is a
+//! transaction-scoped advisory lock of its own, held by a transaction kept open until it is given back: one whose
+//! connection is lost lets go of it with the connection.
+
+use core::net::IpAddr;
+
+use weft_domain::{CloudKind, EdgeRecord, ServerId, TeamId, Timestamp};
+use weft_ports::{EdgeStore, EdgeWritten, ServerStoreError};
+
+use crate::pool::locked;
+use crate::servers::unavailable;
+use crate::{PgStores, corrupt, millis, timestamp};
+
+/// The columns an edge is read from, in `EdgeRow`'s order.
+macro_rules! edge_columns {
+    () => {
+        "team, cloud, address_id, address, holder, standby, revision, since, ending"
+    };
+}
+
+type EdgeRow = (String, String, String, String, Option<String>, Option<String>, i64, i64, Option<i64>);
+
+type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
+
+fn edge(
+    (team, cloud, address_id, address, holder, standby, revision, since, ending): EdgeRow,
+) -> Result<EdgeRecord, ServerStoreError> {
+    let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("edges", e));
+    let server = |id: Option<String>| id.map(|id| ServerId::parse(&id).map_err(|e| bad(&e))).transpose();
+    Ok(EdgeRecord {
+        team: TeamId::parse(&team).map_err(|e| bad(&e))?,
+        cloud: CloudKind::parse(&cloud).map_err(|e| bad(&e))?,
+        address_id,
+        address: address.parse::<IpAddr>().map_err(|e| bad(&e))?,
+        holder: server(holder)?,
+        standby: server(standby)?,
+        revision: u64::try_from(revision).map_err(|e| bad(&e))?,
+        since: timestamp(since),
+        ending: ending.map(timestamp),
+    })
+}
+
+fn revision(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+/// The team's edge lock, held: the transaction that holds it.
+pub struct PgEdgeLock(Tx);
+
+impl std::fmt::Debug for PgEdgeLock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PgEdgeLock").finish_non_exhaustive()
+    }
+}
+
+/// The first of `named` that does not stand active as `team`'s, read in `tx`.
+async fn not_active(
+    tx: &mut Tx,
+    team: &TeamId,
+    named: [Option<&ServerId>; 2],
+) -> Result<Option<ServerId>, ServerStoreError> {
+    let ids: Vec<&str> = named.iter().flatten().map(|id| id.as_str()).collect();
+    let active: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM servers WHERE id = ANY($1) AND team = $2 AND standing = 'active'")
+            .bind(&ids)
+            .bind(team.as_str())
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(unavailable)?;
+    Ok(named.into_iter().flatten().find(|id| !active.iter().any(|a| a == id.as_str())).cloned())
+}
+
+/// Gives up `tx` and says why: a refused write holds no row and no lock once it returns.
+async fn refused(tx: Tx, why: EdgeWritten) -> Result<EdgeWritten, ServerStoreError> {
+    tx.rollback().await.map_err(unavailable)?;
+    Ok(why)
+}
+
+impl EdgeStore for PgStores {
+    type EdgeLock = PgEdgeLock;
+
+    async fn edge(&self, team: &TeamId) -> Result<Option<EdgeRecord>, ServerStoreError> {
+        let row: Option<EdgeRow> =
+            sqlx::query_as(concat!("SELECT ", edge_columns!(), " FROM edges WHERE team = $1"))
+                .bind(team.as_str())
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        row.map(edge).transpose()
+    }
+
+    async fn edges(&self) -> Result<Vec<EdgeRecord>, ServerStoreError> {
+        let rows: Vec<EdgeRow> =
+            sqlx::query_as(concat!("SELECT ", edge_columns!(), " FROM edges ORDER BY team"))
+                .fetch_all(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        rows.into_iter().map(edge).collect()
+    }
+
+    async fn start_edge(&self, record: &EdgeRecord) -> Result<EdgeWritten, ServerStoreError> {
+        let mut tx = locked(self).await?;
+        let there: Option<i64> = sqlx::query_scalar("SELECT revision FROM edges WHERE team = $1")
+            .bind(record.team.as_str())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        if there.is_some() {
+            return refused(tx, EdgeWritten::Stale).await;
+        }
+        if let Some(id) =
+            not_active(&mut tx, &record.team, [record.holder.as_ref(), record.standby.as_ref()]).await?
+        {
+            return refused(tx, EdgeWritten::NotActive(id)).await;
+        }
+        let row: EdgeRow = sqlx::query_as(concat!(
+            "INSERT INTO edges (team, cloud, address_id, address, holder, standby, revision, since, ending) \
+             VALUES ($1, $2, $3, $4, $5, $6, 1, $7, NULL) RETURNING ",
+            edge_columns!()
+        ))
+        .bind(record.team.as_str())
+        .bind(record.cloud.as_str())
+        .bind(&record.address_id)
+        .bind(record.address.to_string())
+        .bind(record.holder.as_ref().map(ServerId::as_str))
+        .bind(record.standby.as_ref().map(ServerId::as_str))
+        .bind(millis(record.since))
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(EdgeWritten::Done(edge(row)?))
+    }
+
+    async fn choose_edge(
+        &self,
+        team: &TeamId,
+        at: u64,
+        holder: Option<&ServerId>,
+        standby: Option<&ServerId>,
+    ) -> Result<EdgeWritten, ServerStoreError> {
+        let mut tx = locked(self).await?;
+        let now: Option<(i64, Option<i64>)> =
+            sqlx::query_as("SELECT revision, ending FROM edges WHERE team = $1 FOR UPDATE")
+                .bind(team.as_str())
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(unavailable)?;
+        if now != Some((revision(at), None)) {
+            return refused(tx, EdgeWritten::Stale).await;
+        }
+        if let Some(id) = not_active(&mut tx, team, [holder, standby]).await? {
+            return refused(tx, EdgeWritten::NotActive(id)).await;
+        }
+        let standby = standby.filter(|s| Some(*s) != holder);
+        let row: EdgeRow = sqlx::query_as(concat!(
+            "UPDATE edges SET holder = $2, standby = $3, revision = revision + 1 WHERE team = $1 RETURNING ",
+            edge_columns!()
+        ))
+        .bind(team.as_str())
+        .bind(holder.map(ServerId::as_str))
+        .bind(standby.map(ServerId::as_str))
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(EdgeWritten::Done(edge(row)?))
+    }
+
+    async fn end_edge(
+        &self,
+        team: &TeamId,
+        at: u64,
+        when: Timestamp,
+    ) -> Result<EdgeWritten, ServerStoreError> {
+        let row: Option<EdgeRow> = sqlx::query_as(concat!(
+            "UPDATE edges SET ending = $3, revision = revision + 1 WHERE team = $1 AND revision = $2 RETURNING ",
+            edge_columns!()
+        ))
+        .bind(team.as_str())
+        .bind(revision(at))
+        .bind(millis(when))
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        row.map_or(Ok(EdgeWritten::Stale), |row| edge(row).map(EdgeWritten::Done))
+    }
+
+    async fn forget_edge(&self, team: &TeamId, at: u64) -> Result<bool, ServerStoreError> {
+        let gone = sqlx::query("DELETE FROM edges WHERE team = $1 AND revision = $2")
+            .bind(team.as_str())
+            .bind(revision(at))
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(gone.rows_affected() > 0)
+    }
+
+    async fn lock_edge(&self, team: &TeamId) -> Result<PgEdgeLock, ServerStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('edge:' || $1, 0))")
+            .bind(team.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        Ok(PgEdgeLock(tx))
+    }
+
+    /// A rollback that cannot be sent leaves the connection to be closed, which lets go of the lock as well: there
+    /// is nothing to tell.
+    async fn unlock_edge(&self, held: PgEdgeLock) {
+        let _ = held.0.rollback().await;
+    }
+}
