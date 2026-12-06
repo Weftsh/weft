@@ -183,8 +183,9 @@ fn says_who_took_the_address_and_why() {
     let (what, why) = changed(&before, Some(&id("srv_2")), None, &routerless).unwrap();
     assert_eq!(what, "srv_2 took the edge address 203.0.113.50 from srv_1: srv_1's router stopped answering");
     assert_eq!(why, "nothing stands by");
-    let (what, _) = changed(&before, None, None, &routerless).unwrap();
+    let (what, why) = changed(&before, None, None, &routerless).unwrap();
     assert_eq!(what, "no server can take the edge address 203.0.113.50: srv_1's router stopped answering");
+    assert_eq!(why, "each name points at its own server until one can");
 }
 
 #[test]

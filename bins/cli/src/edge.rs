@@ -68,7 +68,11 @@ fn held(view: &EdgeView) -> String {
     match (&view.holder, &view.standby) {
         (Some(holder), Some(standby)) => format!("held by {holder}, with {standby} standing by"),
         (Some(holder), None) => format!("held by {holder}, with nothing standing by"),
-        (None, _) => format!("held by no server: none in {} can hold it now", view.cloud),
+        (None, _) => format!(
+            "held by no server: none in {} can hold it now, so each app answers at its own server's address until one \
+             can",
+            view.cloud
+        ),
     }
 }
 
@@ -104,7 +108,10 @@ mod tests {
             "Every app answers at 95.217.0.50 (hetzner), held by srv_2, with nothing standing by."
         );
         let nobody = EdgeDone::Shown(EdgeShown { edge: Some(view(None, None, None)) });
-        assert!(text(&nobody).ends_with("held by no server: none in hetzner can hold it now."));
+        assert!(text(&nobody).ends_with(
+            "held by no server: none in hetzner can hold it now, so each app answers at its own server's address \
+             until one can."
+        ));
         assert!(text(&EdgeDone::Shown(EdgeShown { edge: None })).starts_with("Edge mode is off"));
     }
 

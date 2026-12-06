@@ -23,7 +23,10 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   `weft edge disable` (`edge.disable`, `disable_edge`) gives it back.
 - **Every name of the team points at it.** While edge mode is on, Weft's DNS (decision 0050) answers each of the
   team's names, production's and previews', with the edge address alone, and the record a custom domain needs
-  (decision 0064) is an A record to it. No move and no failover changes it.
+  (decision 0064) is an A record to it. No move and no failover changes it. Only while no server can hold the address
+  (each has gone offline, its router has stopped, or it has left the pool) does it lead nowhere, and then Weft's own
+  names point at their servers again until one can hold it; a custom domain's record stays the edge address, which
+  its owner set once.
 - **Both edge servers take every request for the team, and neither ends TLS for an app it does not run.** Each edge
   server's routing table lists the hosts of the team's apps placed elsewhere, each with the address of the server that
   runs it. Its router reads a connection's TLS ClientHello without answering it; for a host placed elsewhere, it opens

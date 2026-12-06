@@ -94,6 +94,11 @@ async fn router_down(world: &mut Weft, memory_mb: u64) {
     call_in(world, &of(world, memory_mb), memory_mb, Says { edge_ready: true, router_down: true }).await;
 }
 
+#[when(regex = r"^the (\d+) MB server's agent calls in$")]
+async fn calls_in(world: &mut Weft, memory_mb: u64) {
+    call_in(world, &of(world, memory_mb), memory_mb, WORKS).await;
+}
+
 /// Two minutes on the control plane's clock, in which every other server Weft made calls in.
 #[when(regex = r"^the (\d+) MB server's agent stops calling for two minutes$")]
 async fn stops_calling(world: &mut Weft, memory_mb: u64) {

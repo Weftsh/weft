@@ -111,14 +111,15 @@ where
     /// server points at that server; one placed nowhere yet is routed by every server of its team, and points
     /// at each of them that is online. A retired server, or one that never said where it is, is pointed at by
     /// nothing. While a team's edge mode is on, every name of the team points at its edge address alone (decision
-    /// 0086), which its edge servers pass on to wherever the app runs.
+    /// 0086), which its edge servers pass on to wherever the app runs; but while no server can hold the address, it
+    /// leads nowhere, and each name points at its server again until one can.
     pub async fn wanted(&self, now: Timestamp) -> Result<Zone, NamesError> {
         let projects = self.projects.all().await?;
         let mut servers: BTreeMap<TeamId, Vec<ServerRecord>> = BTreeMap::new();
         let mut edges: BTreeMap<TeamId, IpAddr> = BTreeMap::new();
         for team in projects.iter().map(|p| &p.team).collect::<BTreeSet<_>>() {
             servers.insert(team.clone(), self.servers.list(team).await?);
-            if let Some(edge) = self.servers.edge(team).await?.filter(|e| e.on()) {
+            if let Some(edge) = self.servers.edge(team).await?.filter(|e| e.on() && e.holder.is_some()) {
                 edges.insert(team.clone(), edge.address);
             }
         }

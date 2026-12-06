@@ -60,6 +60,23 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     Then the cloud routes 95.217.0.50 to the 2048 MB server
     And `weft activity` says once "the 2048 MB server took the edge address 95.217.0.50 from the 4096 MB server: the 4096 MB server's router stopped answering", each server by its id
 
+  Scenario: While no server can hold the address, every name points at its own server again
+    Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
+    And a server at 95.217.0.10 with 8192 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft edge enable --cloud hetzner`
+    When the 4096 MB server's agent says its router is down
+    And the 2048 MB server's agent says its router is down
+    And Weft looks at its servers
+    Then "shop.weft.test" resolves to 95.217.0.10
+    And `weft edge` says "held by no server: none in hetzner can hold it now, so each app answers at its own server's address until one can", each server by its id
+    And `weft activity` says once "no server can take the edge address 95.217.0.50", each server by its id
+    When the 2048 MB server's agent calls in
+    And Weft looks at its servers
+    Then "shop.weft.test" resolves to 95.217.0.50
+    And the cloud routes 95.217.0.50 to the 2048 MB server
+
   Scenario: A third server stands by once the standby has taken the address
     Given the servers Weft made in hetzner have called in with 4096, 2048 and 1024 MB
     And I ran `weft edge enable --cloud hetzner`

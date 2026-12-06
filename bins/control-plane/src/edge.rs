@@ -37,7 +37,8 @@ impl<S: Stores> AppState<S> {
 }
 
 /// One look at every team's edge: what each wrote in its activity log, or why it could not look. One team's failure
-/// never keeps the others from their look.
+/// never keeps the others from their look. A team whose holder or standby changed is announced: its servers' routing
+/// tables say who passes its requests, and its names point back at its servers while no server holds the address.
 pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<Vec<Activity>, String>)> {
     let edges = match state.servers.edges().await {
         Ok(edges) => edges,
@@ -49,6 +50,9 @@ pub async fn edge_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Res
             Some(provider) => state.edge(&edge.team).pass(provider).await.map_err(|e| e.to_string()),
             None => Err(format!("this control plane reaches no {} account", edge.cloud.as_str())),
         };
+        if outcome.as_ref().is_ok_and(|told| !told.is_empty()) {
+            state.changes.announce(Some(&edge.team)).await;
+        }
         done.push((edge.team, outcome));
     }
     done
@@ -65,8 +69,6 @@ pub async fn run<S: Stores>(state: AppState<S>) {
                     for entry in told {
                         eprintln!("edge: {team}: {}: {}", entry.what, entry.why);
                     }
-                    // A new holder passes the team's requests: its routing table says so.
-                    state.changes.announce(Some(&team)).await;
                 }
                 Err(error) => eprintln!("edge: {team}: {error}"),
             }

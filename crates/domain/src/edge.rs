@@ -198,7 +198,11 @@ pub fn changed(
             (None, Some(old)) => format!("no server can take the edge address {address}: {}", left(old)),
             (None, None) => return None,
         };
-        let why = standby.map_or_else(|| "nothing stands by".to_owned(), |s| format!("{s} stands by"));
+        let why = match (holder, standby) {
+            (None, _) => "each name points at its own server until one can".to_owned(),
+            (Some(_), None) => "nothing stands by".to_owned(),
+            (Some(_), Some(s)) => format!("{s} stands by"),
+        };
         return Some((what, why));
     }
     if before.standby.as_ref() == standby {

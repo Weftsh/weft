@@ -295,3 +295,21 @@ fn points_every_name_of_a_team_with_edge_mode_on_at_its_edge_address_until_it_is
     let wanted = world.wanted(false);
     assert!(wanted.contains(&entry("shop.weft.app", &["95.217.0.2"])), "{wanted:?}");
 }
+
+#[test]
+fn points_names_back_at_their_servers_while_no_server_can_hold_the_edge_address() {
+    use weft_ports::EdgeStore;
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop", &["main"]);
+    world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
+    world.server("srv_b", "team_a", Some("95.217.0.2"), 0);
+    world.place(&shop, EnvTarget::Production, "srv_b");
+    let started = edge_on(&world.servers);
+    block_on(world.servers.choose_edge(&started.team, started.revision, None, None)).unwrap();
+    let wanted = world.wanted(false);
+    assert!(wanted.contains(&entry("shop.weft.app", &["95.217.0.2"])), "routed nowhere: {wanted:?}");
+    let back = block_on(world.servers.edge(&started.team)).unwrap().unwrap();
+    let a = ServerId::parse("srv_a").unwrap();
+    block_on(world.servers.choose_edge(&back.team, back.revision, Some(&a), None)).unwrap();
+    assert!(world.wanted(false).contains(&entry("shop.weft.app", &["95.217.0.50"])), "held again");
+}
