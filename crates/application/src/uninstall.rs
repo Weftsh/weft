@@ -3,9 +3,9 @@
 //! when Weft could not. It stops the agent and router for good, then every process of the `weft` user, which is
 //! every app and build they ran (an app's container maps its root to `weft`, and apps outlive their agent by design,
 //! decision 0034), and removes what they kept, the settings with the server's key, the services, the rules that
-//! closed the apps' ports (decision 0076), the binaries, the user and itself. Nothing else: one-command self-host
-//! keeps the control plane's own settings in `/etc/weft` (decision 0060), so that folder goes only when nothing
-//! else is left in it.
+//! closed the apps' ports (decision 0076), the team's edge address it held (decision 0086), the binaries, the user and
+//! itself. Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft` (decision 0060),
+//! so that folder goes only when nothing else is left in it.
 
 pub(crate) const UNINSTALL: &str = r#"#!/bin/sh
 # Takes Weft off this server (decision 0063): its agent and router, every app and build they ran, and all they
@@ -13,8 +13,10 @@ pub(crate) const UNINSTALL: &str = r#"#!/bin/sh
 set -u
 if [ "$(id -u)" -ne 0 ]; then echo "run this as root, or with sudo" >&2; exit 1; fi
 if command -v systemctl >/dev/null 2>&1; then
-  systemctl disable --now weft-agent weft-router weft-firewall >/dev/null 2>&1 || true
+  systemctl disable --now weft-agent weft-router weft-firewall weft-edge.path weft-edge.service >/dev/null 2>&1 || true
 fi
+# The team's edge address, if the server held it (decision 0086): with no list, every address of Weft's comes off.
+if [ -x /usr/local/lib/weft/edge-addresses ]; then /usr/local/lib/weft/edge-addresses /nonexistent || true; fi
 # The apps outlive their agent (decision 0034): every one ran as weft, so none is left once weft runs nothing.
 if id weft >/dev/null 2>&1; then
   pkill -KILL -u weft 2>/dev/null || true
@@ -25,7 +27,8 @@ if command -v nft >/dev/null 2>&1; then nft delete table inet weft 2>/dev/null |
 # Only what the install made: a self-hosted control plane keeps its own settings in /etc/weft (decision 0060).
 rm -rf /var/lib/weft /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \
   /etc/systemd/system/weft-agent.service /etc/systemd/system/weft-router.service \
-  /etc/systemd/system/weft-firewall.service /usr/local/bin/weft-agent /usr/local/bin/weft-router /usr/local/lib/weft
+  /etc/systemd/system/weft-firewall.service /etc/systemd/system/weft-edge.service /etc/systemd/system/weft-edge.path \
+  /usr/local/bin/weft-agent /usr/local/bin/weft-router /usr/local/lib/weft
 if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
 userdel weft 2>/dev/null || true
 rmdir /etc/weft 2>/dev/null || chgrp root /etc/weft 2>/dev/null || true

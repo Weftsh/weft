@@ -18,13 +18,13 @@ fn settings<'a>(server: &'a ServerId, token: &'a str) -> InstallSettings<'a> {
     }
 }
 
-fn script() -> String {
+pub(super) fn script() -> String {
     let server = ServerId::parse("srv_abc").unwrap();
     install_script(&settings(&server, TOKEN)).unwrap()
 }
 
 /// Where `needle` first appears in the script, failing if it does not.
-fn at(script: &str, needle: &str) -> usize {
+pub(super) fn at(script: &str, needle: &str) -> usize {
     script.find(needle).unwrap_or_else(|| panic!("no {needle:?} in the script"))
 }
 
@@ -62,6 +62,41 @@ fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
     for placeholder in ["{releases}", "{version}", "{control_plane}", "{server}", "{agent_token}"] {
         assert!(!script.contains(placeholder), "{placeholder} is left in");
     }
+}
+
+#[test]
+fn installs_the_unit_that_puts_the_edge_address_on_the_server_as_root() {
+    let script = script();
+    let body = script.split("<<'WEFT_EDGE'\n").nth(1).and_then(|rest| rest.split("WEFT_EDGE\n").next());
+    assert_eq!(body, Some(crate::edge_addresses::EDGE_ADDRESSES), "written as it is");
+    assert!(
+        script.contains("chmod 0755 /usr/local/lib/weft/edge-addresses\n"),
+        "where the agent looks for it"
+    );
+    let unit = |name: &str| {
+        let after =
+            script.split(&format!("/etc/systemd/system/{name} <<'WEFT_UNIT'\n")).nth(1).unwrap_or_default();
+        after.split("WEFT_UNIT\n").next().unwrap_or_default().to_owned()
+    };
+    let service = unit("weft-edge.service");
+    assert!(
+        service.contains(
+            "Type=oneshot\nExecStart=/usr/local/lib/weft/edge-addresses /var/lib/weft/edge/addresses\n"
+        ),
+        "{service}"
+    );
+    assert!(!service.contains("User="), "as root: the agent cannot add an address");
+    let path = unit("weft-edge.path");
+    assert!(path.contains("PathChanged=/var/lib/weft/edge\nUnit=weft-edge.service\n"), "{path}");
+    assert!(
+        script.contains(
+            "systemctl enable weft-firewall weft-agent weft-router weft-edge.path weft-edge.service"
+        )
+    );
+    assert!(
+        at(&script, "systemctl restart weft-firewall weft-agent weft-router weft-edge.path")
+            < at(&script, "systemctl start weft-edge.service")
+    );
 }
 
 #[test]
@@ -185,98 +220,6 @@ fn refuses_a_setting_that_could_break_out_of_the_script() {
     for token in ["x\nrm -rf /", "x WEFT_SETTINGS", "$(reboot)", "'quoted'"] {
         assert!(install_script(&settings(&server, token)).is_err(), "{token:?}");
     }
-}
-
-/// Runs `UNINSTALL` with every command it calls stood in for by one that writes down how it was called (`id` says
-/// root, `pgrep` finds nothing left): what it would do to a server, in order.
-fn uninstall_calls() -> (Vec<String>, String) {
-    let dir = TempDir::new("uninstall");
-    let log = dir.path().join("calls");
-    for (name, body) in [
-        ("id", "[ \"$1\" = -u ] && echo 0; exit 0"),
-        ("pgrep", "exit 1"),
-        ("systemctl", ""),
-        ("pkill", ""),
-        ("rm", ""),
-        ("userdel", ""),
-        ("sleep", ""),
-        ("rmdir", ""),
-        ("chgrp", ""),
-        ("nft", ""),
-    ] {
-        let stand_in = dir.path().join(name);
-        let line = format!("#!/bin/sh\necho \"{name} $*\" >> {}\n{body}\n", log.display());
-        std::fs::write(&stand_in, line).unwrap();
-        std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let out =
-        Command::new("/bin/sh").args(["-c", UNINSTALL]).env_clear().env("PATH", dir.path()).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let calls = std::fs::read_to_string(&log).unwrap();
-    let calls = calls.lines().filter(|l| !l.starts_with("id ")).map(str::to_owned).collect();
-    (calls, String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-#[test]
-fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
-    let script = script();
-    let body =
-        script.split("<<'WEFT_UNINSTALL'\n").nth(1).and_then(|rest| rest.split("WEFT_UNINSTALL\n").next());
-    assert_eq!(body, Some(UNINSTALL), "written as it is");
-    assert!(at(&script, "chmod 0755 /usr/local/bin/weft-uninstall") < at(&script, "systemctl restart"));
-    let (calls, said) = uninstall_calls();
-    assert_eq!(
-        calls,
-        [
-            "systemctl disable --now weft-agent weft-router weft-firewall",
-            "pkill -KILL -u weft",
-            "pgrep -u weft",
-            "nft delete table inet weft",
-            "rm -rf /var/lib/weft /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \
-             /etc/systemd/system/weft-agent.service /etc/systemd/system/weft-router.service \
-             /etc/systemd/system/weft-firewall.service /usr/local/bin/weft-agent /usr/local/bin/weft-router \
-             /usr/local/lib/weft",
-            "systemctl daemon-reload",
-            "userdel weft",
-            "rmdir /etc/weft",
-            "rm -f /usr/local/bin/weft-uninstall",
-        ],
-        "the services stop for good before their apps, the apps before their ports open and what they kept goes"
-    );
-    assert_eq!(
-        said.trim(),
-        "Weft is off this server: its agent, router and apps are stopped, and what they kept is gone"
-    );
-    for path in [
-        "/etc/weft",
-        "/var/lib/weft",
-        "/etc/systemd/system/weft-agent.service",
-        "/etc/systemd/system/weft-firewall.service",
-        "/etc/weft/firewall.nft",
-        "/usr/local/bin/",
-        "/usr/local/lib/weft",
-    ] {
-        assert!(script.contains(path), "the install makes {path}, which it takes off");
-    }
-}
-
-/// One-command self-host (decision 0060) keeps its control plane's settings in `/etc/weft` beside the agent's:
-/// `control-plane.env` holds `WEFT_SECRET_KEY`, which every sealed secret in the database needs. Removing that
-/// server takes off only what the install made there, and leaves the folder to whatever else is in it.
-#[test]
-fn keeps_what_a_self_hosted_control_plane_keeps_in_etc_weft() {
-    let (calls, _) = uninstall_calls();
-    let removed: Vec<&str> = calls
-        .iter()
-        .filter(|call| call.starts_with("rm "))
-        .flat_map(|call| call.split(' ').skip(2))
-        .collect();
-    assert!(!removed.contains(&"/etc/weft"), "{calls:?}");
-    assert!(
-        removed.contains(&"/etc/weft/agent.env") && removed.contains(&"/etc/weft/router.env"),
-        "{calls:?}"
-    );
-    assert!(calls.iter().all(|call| !call.contains("control-plane")), "{calls:?}");
 }
 
 /// Apps listen on every address the server has; the rules that close their ports to everyone but the server are

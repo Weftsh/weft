@@ -7,11 +7,14 @@
 //! both services, so a reinstall puts a new release to work at once. The release is unpacked in
 //! `/var/lib/weft/releases/<version>/` and both services start `current` there, which the agent moves to the releases
 //! the control plane names, with a script before each of its starts that sends a release which will not start back
-//! (decision 0069, `agent_trial.rs`). It leaves `weft-uninstall` behind, which takes it all off again (`uninstall.rs`).
+//! (decision 0069, `agent_trial.rs`), and the unit that puts the team's edge address on the server as root while it
+//! is one of the edge's servers (decision 0086, `edge_addresses.rs`). It leaves `weft-uninstall` behind, which takes
+//! it all off again (`uninstall.rs`).
 
 use weft_domain::{FIREWALL_TABLE, ServerId, firewall_rules};
 
 use crate::agent_trial::AGENT_TRIAL;
+use crate::edge_addresses::EDGE_ADDRESSES;
 use crate::uninstall::UNINSTALL;
 
 /// What a server's install needs to know.
@@ -221,14 +224,44 @@ RestartSec=2
 [Install]
 WantedBy=multi-user.target
 WEFT_UNIT
+# The team's edge address, on this server while it is one of the edge's two (decision 0086): the agent is not root, so
+# it lists the address in its data folder, and this unit, which watches that folder, puts it on the server as root.
+cat > /usr/local/lib/weft/edge-addresses <<'WEFT_EDGE'
+{edge_addresses}WEFT_EDGE
+chmod 0755 /usr/local/lib/weft/edge-addresses
+cat > /etc/systemd/system/weft-edge.service <<'WEFT_UNIT'
+[Unit]
+Description=Weft edge: the address this server holds for its team's edge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/weft/edge-addresses /var/lib/weft/edge/addresses
+
+[Install]
+WantedBy=multi-user.target
+WEFT_UNIT
+cat > /etc/systemd/system/weft-edge.path <<'WEFT_UNIT'
+[Unit]
+Description=Weft edge: starts weft-edge.service when the agent changes the addresses it lists
+
+[Path]
+PathChanged=/var/lib/weft/edge
+Unit=weft-edge.service
+
+[Install]
+WantedBy=multi-user.target
+WEFT_UNIT
 # What takes Weft off this server again, by hand or when it is removed (decision 0063).
 cat > /usr/local/bin/weft-uninstall <<'WEFT_UNINSTALL'
 {uninstall}WEFT_UNINSTALL
 chmod 0755 /usr/local/bin/weft-uninstall
 systemctl daemon-reload
-systemctl enable weft-firewall weft-agent weft-router >/dev/null 2>&1
+systemctl enable weft-firewall weft-agent weft-router weft-edge.path weft-edge.service >/dev/null 2>&1
 # A new release takes over at once: the agent's apps keep serving through its restart (KillMode=process).
-systemctl restart weft-firewall weft-agent weft-router
+systemctl restart weft-firewall weft-agent weft-router weft-edge.path
+systemctl start weft-edge.service || echo "this server cannot hold an edge address: journalctl -u weft-edge says why" >&2
 echo "Weft is installed: this server's agent calls {control_plane} as {server}"
 if [ "$http_port" != 80 ] || [ "$https_port" != 443 ]; then
   echo "Weft's router listens on $http_port for HTTP and $https_port for HTTPS: send the names Weft serves there"
@@ -260,9 +293,14 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
         .replace("{firewall}", &firewall_rules(FIREWALL_TABLE))
         // Last, so nothing in them is taken for a setting.
         .replace("{agent_trial}", AGENT_TRIAL)
+        .replace("{edge_addresses}", EDGE_ADDRESSES)
         .replace("{uninstall}", UNINSTALL))
 }
 
 #[cfg(test)]
 #[path = "install_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "install_uninstall_tests.rs"]
+mod uninstall_tests;

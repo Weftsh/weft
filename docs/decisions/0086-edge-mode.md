@@ -40,13 +40,16 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   so there is nothing to add. The agent is not root: it writes the address to `<data>/edge/addresses`, and a unit the
   install script makes as root (`weft-edge.path`, which starts `weft-edge.service`, which runs
   `/usr/local/lib/weft/edge-addresses`) adds each IPv4 address listed there as a /32, labelled as Weft's, on the
-  interface of the default route, and removes each it added that is no longer listed: nothing else. Both edge servers
-  carry it, so a failover changes nothing on either server. An agent says in each call whether its server has that
-  unit; a server installed before it is not chosen for a provider that needs it.
+  interface of the default route, and removes each it added that is no longer listed: nothing else. The path unit
+  watches the folder, and the agent moves the file into it whole, only when the address it lists changes; the service
+  also runs at boot, and `weft-uninstall` runs the program with no list, which takes every address of Weft's off. Both
+  edge servers carry it, so a failover changes nothing on either server. An agent says in each call whether its server
+  has that unit (its program is installed); a server installed before it is not chosen for a provider that needs it.
 - **Fails over when the holder goes quiet or its router stops.** Every half minute the control plane looks at each
   team's edge. The holder has failed when its agent has not called for a minute (offline, decision 0074) or last said
-  its router is down (the router writes `load.json` every second; older than 15 s is down), or when it leaves the pool
-  (below). The standby becomes the holder, and the next eligible server, if there is one, the standby; a standby that
+  its router is down (the router writes `load.json` every second; older than 15 s is down, and a router started with
+  its agent, as at boot, has 15 s from the agent's start to write its first), or when it leaves the pool (below). The
+  standby becomes the holder, and the next eligible server, if there is one, the standby; a standby that
   fails is replaced the same way. The team's activity log says each change once. The record changes by compare-and-set
   on its revision, judged against the servers as they stand at that moment, so it never names a server that is not
   active. The provider is then brought to the record: where the address is routed is read, and moved to the holder
@@ -79,7 +82,8 @@ glance. Choosing edge servers as placement does keeps them where there is headro
 - An edge server's router carries every request of its team. The PRD's dedicated edge servers come when routing and TLS
   crowd out apps, at a threshold Phase 3's load tests set; until then edge servers run apps like any other.
 - A failover takes up to a minute and a half for a server that stops (a minute of quiet, then the next pass), and up
-  to fifty seconds for a router that stops while its agent runs.
+  to a minute and five seconds for a router that stops while its agent runs (15 s of quiet, a claim held up to 20 s
+  before the next says so, then the next pass).
 - A production with a custom domain on an A record is still moved only by a person's drain (decision 0071), edge mode
   or not: its owner may have pointed the record at the server before edge mode was on, and Weft can see neither which
   address a domain's record holds nor when the domain was added. Its forwarding window, and the server kept for it,

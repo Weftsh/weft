@@ -19,6 +19,7 @@ pub mod deployments;
 pub mod domain_records;
 pub mod domains;
 pub mod edge;
+mod edge_addresses;
 pub mod env_vars;
 pub mod firewall;
 pub mod github_app;

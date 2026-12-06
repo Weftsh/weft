@@ -16,6 +16,10 @@ pub(crate) struct Client {
     memory_mb: Option<u64>,
     /// Where it tells the control plane its server is reached, for DNS.
     address: Option<std::net::IpAddr>,
+    /// Its data folder, where the router beside it writes its load report (decision 0086).
+    data_dir: std::path::PathBuf,
+    /// When it started, in milliseconds since the Unix epoch: a router started with it has 15 s from then.
+    started_ms: u64,
     /// The id of its data folder (`missing`).
     folder: Option<String>,
     /// Whether it can take a release itself (decision 0069).
@@ -53,7 +57,7 @@ impl Client {
         server: &str,
         memory_mb: Option<u64>,
         address: Option<std::net::IpAddr>,
-        folder: Option<String>,
+        data_dir: &std::path::Path,
     ) -> Self {
         // A call that outlasts the longest hold by this much is given up on, so a control plane that stopped
         // answering mid-call cannot stall the agent (decision 0043).
@@ -64,7 +68,20 @@ impl Client {
             .build()
             .into();
         let (base, token, server) = (base.to_owned(), token.to_owned(), server.to_owned());
-        Self { base, token, server, memory_mb, address, folder, updates_itself: false, agent }
+        let (folder, data_dir) = (crate::missing::folder_id(data_dir), data_dir.to_owned());
+        let started_ms = now_ms();
+        Self {
+            base,
+            token,
+            server,
+            memory_mb,
+            address,
+            data_dir,
+            started_ms,
+            folder,
+            updates_itself: false,
+            agent,
+        }
     }
 
     /// Says in every call whether this agent can take a release itself.
@@ -72,7 +89,8 @@ impl Client {
         self.updates_itself = can;
     }
 
-    /// Who is calling, with the memory placement weighs (decision 0024).
+    /// Who is calling, with the memory placement weighs (decision 0024), and whether its server may hold its team's
+    /// edge address (decision 0086).
     fn hello(&self) -> AgentHello {
         AgentHello {
             server: self.server.clone(),
@@ -84,8 +102,8 @@ impl Client {
             wait_seconds: None,
             routes: None,
             updates_itself: self.updates_itself,
-            router_down: false,
-            edge_ready: false,
+            router_down: crate::edge::router_down(&self.data_dir, self.started_ms, now_ms()),
+            edge_ready: crate::edge::ready(std::path::Path::new(crate::edge::TOOL)),
             went_back: None,
             moves: Vec::new(),
             runs: true,
@@ -252,4 +270,10 @@ pub(crate) fn memory_on_this_server() -> Option<u64> {
     let line = info.lines().find(|line| line.starts_with("MemTotal:"))?;
     let kilobytes: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
     Some(kilobytes / 1024)
+}
+
+/// The wall clock, in milliseconds since the Unix epoch.
+fn now_ms() -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    u64::try_from(now.as_millis()).unwrap_or(u64::MAX)
 }
