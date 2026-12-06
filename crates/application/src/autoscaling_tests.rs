@@ -246,6 +246,7 @@ impl World {
                 root: None,
                 pushed: false,
                 again: None,
+                ahead: false,
             },
             lease: Lease::new(3, 10),
             created_at: self.clock.now(),

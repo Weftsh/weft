@@ -57,6 +57,7 @@ pub mod names;
 pub mod negotiation;
 pub mod never_served;
 pub mod placement;
+pub mod prebuild;
 pub mod preset;
 pub mod price;
 pub mod processes;
@@ -164,7 +165,7 @@ pub use images::{
     image_request,
 };
 pub use ip_net::{IpNet, IpNetError, canonical, rate_key};
-pub use job::{Job, JobKind, JobState, Lease, LeaseError, REBUILD_ROUND, Rebuild};
+pub use job::{Job, JobKind, JobState, Lease, LeaseError, REBUILD_ROUND, Rebuild, STOPPED_RESPONDING};
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
 pub use metrics::{Latencies, MinuteTotals};
@@ -175,6 +176,7 @@ pub use placement::{
     LabelError, Need, NoPlacement, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB, Placement, ServerCapacity,
     ServerLabel, capacities, place,
 };
+pub use prebuild::{build_server_online, builds_for_others, built_on, hands_builds_over, prebuild_failed};
 pub use preset::Preset;
 pub use price::MonthlyPrice;
 pub use processes::{ProcessError, is_process_name};

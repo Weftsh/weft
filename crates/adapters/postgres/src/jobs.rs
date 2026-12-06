@@ -19,7 +19,7 @@ macro_rules! columns {
     () => {
         "id, kind, project, revision, repo, branch, commit_sha, root_directory, state, holder, lease_until, \
          reason, attempts, max_attempts, renewals, max_renewals, created_at, rebuild_server, rebuild_folder, \
-         rebuild_round, environment, pushed, command, run_server"
+         rebuild_round, environment, pushed, command, run_server, ahead"
     };
 }
 
@@ -89,6 +89,7 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
             .map_err(|e| bad(&e))?,
             pushed: row.try_get("pushed").map_err(unavailable)?,
             again: again(row)?,
+            ahead: row.try_get("ahead").map_err(unavailable)?,
         },
         "run" => {
             let optional = |column: &str| -> Result<String, JobQueueError> {
@@ -180,18 +181,28 @@ impl PgStores {
     /// Adds the job unless its work is there already, or a rebuild of the same folder is still queued or
     /// running (`jobs_one_pending`, a partial unique index): either conflict leaves the table as it was.
     async fn insert_job(&self, job: &Job, key: &str, pending: Option<&str>) -> Result<(), JobQueueError> {
-        let (project, revision, repo, branch, environment, commit, root, pushed, again) = match &job.kind {
-            JobKind::Build { project, revision, repo, branch, environment, commit, root, pushed, again } => {
-                (project, revision, repo, branch, environment, commit, root, pushed, again)
-            }
-            JobKind::Run { .. } => return self.insert_run(job, key).await,
-        };
+        let (project, revision, repo, branch, environment, commit, root, pushed, again, ahead) =
+            match &job.kind {
+                JobKind::Build {
+                    project,
+                    revision,
+                    repo,
+                    branch,
+                    environment,
+                    commit,
+                    root,
+                    pushed,
+                    again,
+                    ahead,
+                } => (project, revision, repo, branch, environment, commit, root, pushed, again, ahead),
+                JobKind::Run { .. } => return self.insert_run(job, key).await,
+            };
         sqlx::query(
             "INSERT INTO jobs (id, work_key, kind, project, revision, repo, branch, commit_sha, state, attempts, \
              max_attempts, renewals, max_renewals, created_at, root_directory, rebuild_server, rebuild_folder, \
-             rebuild_round, pending_key, environment, pushed) \
+             rebuild_round, pending_key, environment, pushed, ahead) \
              VALUES ($1, $2, 'build', $3, $4, $5, $6, $7, 'queued', 0, $8, 0, $9, $10, $11, $12, $13, $14, $15, \
-             $16, $17) \
+             $16, $17, $18) \
              ON CONFLICT DO NOTHING",
         )
         .bind(job.id.as_str())
@@ -211,6 +222,7 @@ impl PgStores {
         .bind(pending)
         .bind(environment.as_str())
         .bind(pushed)
+        .bind(ahead)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;

@@ -71,10 +71,12 @@ pub async fn keeps_the_first_contact_and_updates_the_rest(store: &impl ServerSto
     assert_eq!((first.memory_mb, first.cpus), (Some(2048), Some(4)));
     assert!(!first.updates_itself, "an agent that says nothing does not");
     assert!(!first.router_down && !first.edge_ready, "nor has a router down, nor can add an edge address");
+    assert!(!first.builds_ahead, "nor builds for other servers");
     let updating = AgentReport {
         updates_itself: true,
         router_down: true,
         edge_ready: true,
+        builds_ahead: true,
         ..AgentReport::new("0.2.0", None)
     };
     store.seen(&server("srv_1"), &ours(), &updating, Timestamp::from_millis(9)).await.unwrap();
@@ -82,13 +84,16 @@ pub async fn keeps_the_first_contact_and_updates_the_rest(store: &impl ServerSto
     assert_eq!((record.first_seen.as_millis(), record.last_seen.as_millis()), (5, 9));
     assert_eq!((record.agent_version.as_str(), record.memory_mb, record.cpus), ("0.2.0", None, None));
     assert!(record.updates_itself, "as its agent said last");
-    assert!(record.router_down && record.edge_ready, "as its agent said last");
+    assert!(record.router_down && record.edge_ready && record.builds_ahead, "as its agent said last");
     store
         .seen(&server("srv_1"), &ours(), &AgentReport::new("0.2.0", None), Timestamp::from_millis(12))
         .await
         .unwrap();
     let record = store.list(&ours()).await.unwrap().remove(0);
-    assert!(!record.router_down && !record.edge_ready, "an agent that stops saying so takes it back");
+    assert!(
+        !record.router_down && !record.edge_ready && !record.builds_ahead,
+        "an agent that stops saying so takes it back"
+    );
 }
 
 /// Where a server is reached is what its agent said last: an agent that moved says so, and one that cannot

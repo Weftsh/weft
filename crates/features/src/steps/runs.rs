@@ -65,6 +65,7 @@ async fn claim(world: &Weft) -> Claimed {
         went_back: None,
         moves: Vec::new(),
         runs: true,
+        builds_ahead: false,
     };
     let body = super::placement::agent_call(
         world,

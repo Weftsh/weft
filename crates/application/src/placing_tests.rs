@@ -28,6 +28,7 @@ fn build(project: &str, branch: &str) -> Job {
             root: None,
             pushed: false,
             again: None,
+            ahead: false,
         },
         lease: Lease::new(3, 10),
         created_at: Timestamp::from_millis(0),

@@ -1,0 +1,166 @@
+//! The work a claim hands an agent: a build of a revision, built ahead or not, or a one-off command against one.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use weft_domain::{Job, JobKind, RepoToken};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Work {
+    Build {
+        project: String,
+        revision: String,
+        /// `owner/name` on GitHub.
+        repo: String,
+        branch: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<String>,
+        /// The project's variables for the environment this branch builds in, for the build and the app.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        env: BTreeMap<String, String>,
+        /// Where in the repository the project lives (`web/site`); the root when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        root: Option<String>,
+        /// Whether this is the production branch's build, which starts as many replicas as production runs.
+        #[serde(default)]
+        production: bool,
+        /// Started by a push, so the project's own rules (vercel.json's `git.deploymentEnabled` and
+        /// `ignoreCommand`) may skip it (decision 0068). A deploy someone asked for, and a rebuild, build whatever
+        /// they say.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pushed: bool,
+        /// What a private repository is read with: a token GitHub gave for this repository alone, for an hour,
+        /// through the team's installation of Weft's GitHub App (decision 0045). Absent, it is cloned as anyone
+        /// would. `Debug` never shows it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<RepoToken>,
+        /// For a rebuild, the runtime the revision's first build ran on, which it is built on again (decision 0090).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        toolchain: Option<weft_domain::Toolchain>,
+        /// A prebuild (decision 0094): build it and keep it in the team's bucket before reporting, for the server its
+        /// app runs on to take; run nothing of it. Handed only to an agent that says it builds ahead.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        ahead: bool,
+    },
+    /// A command to run once against a deployment this server has the build of (decision 0083), in a copy of the
+    /// build, with the variables the server kept for it when it was built. Handed only to an agent that says it
+    /// takes runs.
+    Run { project: String, revision: String, command: String },
+}
+
+/// A job handed to an agent. Renew well inside `lease_seconds`, or another server may take it over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssignedJob {
+    pub id: String,
+    pub work: Work,
+    pub lease_seconds: u64,
+}
+
+impl AssignedJob {
+    pub fn of(job: &Job, lease_seconds: u64, env: BTreeMap<String, String>) -> Self {
+        let work = match &job.kind {
+            JobKind::Build {
+                project,
+                revision,
+                repo,
+                branch,
+                environment,
+                commit,
+                root,
+                pushed,
+                again,
+                ahead,
+            } => Work::Build {
+                project: project.to_string(),
+                revision: revision.to_string(),
+                repo: repo.to_string(),
+                branch: branch.clone(),
+                commit: commit.clone(),
+                env,
+                root: root.as_ref().map(ToString::to_string),
+                production: *environment == weft_domain::EnvTarget::Production,
+                pushed: *pushed && again.is_none(),
+                token: None,
+                toolchain: None,
+                ahead: *ahead,
+            },
+            JobKind::Run { project, revision, command, .. } => Work::Run {
+                project: project.to_string(),
+                revision: revision.to_string(),
+                command: command.to_string(),
+            },
+        };
+        Self { id: job.id.to_string(), work, lease_seconds }
+    }
+
+    /// The job, built on `ran` (a rebuild's first build's runtime), when it is a build.
+    #[must_use]
+    pub fn on_toolchain(mut self, ran: Option<weft_domain::Toolchain>) -> Self {
+        if let Work::Build { toolchain, .. } = &mut self.work {
+            *toolchain = ran;
+        }
+        self
+    }
+
+    /// The job, with the token its repository is read with.
+    #[must_use]
+    pub fn with_token(mut self, given: Option<RepoToken>) -> Self {
+        if let Work::Build { token, .. } = &mut self.work {
+            *token = given;
+        }
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use weft_domain::{JobId, Lease, ProjectId, RepoRef, RevisionId, Timestamp};
+
+    use super::*;
+
+    fn job() -> Job {
+        let kind = JobKind::Build {
+            project: ProjectId::parse("prj_secret").unwrap(),
+            revision: RevisionId::parse("rev_1").unwrap(),
+            repo: RepoRef::parse("acme/secret").unwrap(),
+            branch: "main".to_owned(),
+            environment: weft_domain::EnvTarget::Production,
+            commit: None,
+            root: None,
+            pushed: false,
+            again: None,
+            ahead: false,
+        };
+        Job {
+            id: JobId::parse("job_1").unwrap(),
+            kind,
+            lease: Lease::new(3, 10),
+            created_at: Timestamp::from_millis(0),
+        }
+    }
+
+    #[test]
+    fn a_jobs_token_goes_to_the_server_and_never_into_debug() {
+        let token = RepoToken::new("ghs_reads-acme-secret", Timestamp::from_millis(1_796_295_600_000));
+        let assigned = AssignedJob::of(&job(), 60, BTreeMap::new()).with_token(Some(token));
+        let wire = serde_json::to_value(&assigned).unwrap();
+        assert_eq!(
+            wire["work"]["token"],
+            serde_json::json!({ "token": "ghs_reads-acme-secret", "expires_at": 1_796_295_600_000_u64 })
+        );
+        assert_eq!(serde_json::from_value::<AssignedJob>(wire).unwrap(), assigned);
+        assert!(!format!("{assigned:?}").contains("ghs_"), "{assigned:?}");
+        let anonymous = serde_json::to_value(AssignedJob::of(&job(), 60, BTreeMap::new())).unwrap();
+        assert!(anonymous["work"].get("token").is_none(), "{anonymous}");
+    }
+
+    #[test]
+    fn a_prebuild_says_it_is_built_ahead_and_an_older_agent_reads_none() {
+        let ahead = Job { kind: job().kind.ahead().unwrap(), ..job() };
+        let wire = serde_json::to_value(AssignedJob::of(&ahead, 60, BTreeMap::new())).unwrap();
+        assert_eq!(wire["work"]["ahead"], true);
+        let deploy = serde_json::to_value(AssignedJob::of(&job(), 60, BTreeMap::new())).unwrap();
+        assert!(deploy["work"].get("ahead").is_none(), "{deploy}");
+    }
+}

@@ -23,6 +23,7 @@ pub fn build_job(id: &str, revision: &str, created: u64) -> Job {
             root: None,
             pushed: true,
             again: None,
+            ahead: false,
         },
         lease: Lease::new(2, 10),
         created_at: Timestamp::from_millis(created),
@@ -91,6 +92,27 @@ pub async fn keeps_each_run_and_never_hands_one_out_twice(queue: &impl JobQueue)
     let reason = Err("the command exited with code 3".to_owned());
     let done = queue.finish(&second.id, &server("s2"), at(33), reason).await.unwrap();
     assert_eq!(done.lease.state, JobState::Failed { reason: "the command exited with code 3".to_owned() });
+}
+
+pub async fn queues_a_prebuild_beside_its_deploys_build_once(queue: &impl JobQueue) {
+    let deploy = queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
+    let ahead =
+        Job { id: JobId::parse("job_2").unwrap(), kind: deploy.kind.ahead().unwrap(), ..deploy.clone() };
+    let queued = queue.enqueue(ahead.clone()).await.unwrap();
+    assert_eq!(queued.id.as_str(), "job_2", "work of its own beside the deploy's build");
+    assert_eq!(queue.get(&ahead.id).await.unwrap().map(|j| j.kind), Some(ahead.kind.clone()));
+    let again = queue.enqueue(Job { id: JobId::parse("job_3").unwrap(), ..ahead }).await.unwrap();
+    assert_eq!((again.id.as_str(), again.lease.state), ("job_2", JobState::Queued), "once, with its state");
+    let only_ahead = |job: &Job| job.kind.is_ahead();
+    let taken = queue.claim(&server("s2"), at(0), LEASE, &only_ahead).await.unwrap().unwrap();
+    queue.finish(&taken.id, &server("s2"), at(1), Err("built on s2: it failed".to_owned())).await.unwrap();
+    let after = queue.enqueue(Job { id: JobId::parse("job_4").unwrap(), ..taken }).await.unwrap();
+    assert_eq!(
+        after.lease.state,
+        JobState::Failed { reason: "built on s2: it failed".to_owned() },
+        "not again"
+    );
+    assert_eq!(queue.get(&deploy.id).await.unwrap().map(|j| j.lease.state), Some(JobState::Queued));
 }
 
 /// A rebuild of rev_1 for server s2, asked from `folder` in `round`.
@@ -201,6 +223,7 @@ macro_rules! job_queue_contract {
             $crate::__contract_cases!(job_queue; async $make, $run; keeps_everything_a_job_asks_for,
                 enqueues_the_same_work_once,
                 keeps_a_rebuild_apart_from_the_deploys_build,
+                queues_a_prebuild_beside_its_deploys_build_once,
                 queues_a_rebuild_again_once_the_last_gave_up_and_never_two_at_once,
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
@@ -217,6 +240,7 @@ macro_rules! job_queue_contract {
             $crate::__contract_cases!(job_queue; sync $make; keeps_everything_a_job_asks_for,
                 enqueues_the_same_work_once,
                 keeps_a_rebuild_apart_from_the_deploys_build,
+                queues_a_prebuild_beside_its_deploys_build_once,
                 queues_a_rebuild_again_once_the_last_gave_up_and_never_two_at_once,
                 hands_out_the_oldest_job_and_each_job_to_one_server,
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,

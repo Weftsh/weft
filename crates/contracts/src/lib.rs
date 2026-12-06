@@ -61,6 +61,7 @@ pub mod uptime;
 mod version;
 pub mod wake;
 pub mod whole_log;
+mod work;
 
 pub use abuse::{AbuseView, ReportDismissed, ReportView, Restored, TakeDown, TakedownView};
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction};

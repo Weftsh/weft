@@ -27,6 +27,7 @@ fn server(name: &str) -> ServerRecord {
         updates_itself: false,
         router_down: false,
         edge_ready: true,
+        builds_ahead: false,
         offline_since: None,
     }
 }

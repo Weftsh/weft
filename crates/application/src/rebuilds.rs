@@ -70,6 +70,7 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
                 folder: folder.to_owned(),
                 round: Rebuild::round_at(self.clock.now()),
             }),
+            ahead: false,
         };
         let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
         Ok(Some(self.jobs.enqueue(Job { id, kind, lease, created_at: self.clock.now() }).await?))

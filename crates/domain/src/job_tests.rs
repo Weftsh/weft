@@ -140,12 +140,39 @@ fn keys_a_rebuild_by_its_server_and_data_folder_apart_from_the_deploys_build() {
         root: None,
         pushed: false,
         again,
+        ahead: false,
     };
     let again = |folder: &str| Some(Rebuild { server: server("s2"), folder: folder.to_owned(), round: 7 });
     assert_eq!(build(None).idempotency_key(), "build:rev_1");
     assert_eq!(build(again("f1")).idempotency_key(), "rebuild:rev_1:s2:f1:7");
     assert_ne!(build(again("f1")).idempotency_key(), build(again("f2")).idempotency_key());
     assert_eq!((build(None).only_for(), build(again("f1")).only_for()), (None, Some(&server("s2"))));
+}
+
+#[test]
+fn keys_a_prebuild_by_its_revision_beside_the_deploys_build_for_any_build_server() {
+    let deploy = JobKind::Build {
+        project: crate::ProjectId::parse("prj_1").unwrap(),
+        revision: crate::RevisionId::parse("rev_1").unwrap(),
+        repo: crate::RepoRef::parse("acme/shop").unwrap(),
+        branch: "main".to_owned(),
+        environment: crate::EnvTarget::Production,
+        commit: None,
+        root: None,
+        pushed: true,
+        again: None,
+        ahead: false,
+    };
+    let ahead = deploy.ahead().unwrap();
+    assert_eq!(
+        (ahead.idempotency_key(), ahead.pending_key(), ahead.only_for()),
+        ("prebuild:rev_1".to_owned(), None, None)
+    );
+    assert!(ahead.is_ahead() && !ahead.is_deploy() && deploy.is_deploy());
+    assert_eq!(ahead.revision(), deploy.revision());
+    assert_eq!(ahead.ahead(), None, "a prebuild has no prebuild of its own");
+    let JobKind::Build { pushed, .. } = &ahead else { unreachable!("a build") };
+    assert!(pushed, "its project's rules may skip it, as they may the deploy");
 }
 
 #[test]
@@ -160,6 +187,7 @@ fn asks_for_a_rebuild_that_gave_up_again_in_the_next_round_but_never_two_at_once
         root: None,
         pushed: false,
         again: Some(Rebuild { server: server("s2"), folder: "f1".to_owned(), round }),
+        ahead: false,
     };
     assert_ne!(build(1).idempotency_key(), build(2).idempotency_key(), "a new round is work of its own");
     assert_eq!(build(1).pending_key(), build(2).pending_key(), "but one at a time");

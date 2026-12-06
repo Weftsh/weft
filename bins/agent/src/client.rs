@@ -111,6 +111,7 @@ impl Client {
             went_back: None,
             moves: Vec::new(),
             runs: true,
+            builds_ahead: false,
         }
     }
 

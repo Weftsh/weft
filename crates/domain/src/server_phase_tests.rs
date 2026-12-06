@@ -33,6 +33,7 @@ fn record(standing: Standing) -> ServerRecord {
         updates_itself: false,
         router_down: false,
         edge_ready: false,
+        builds_ahead: false,
         offline_since: None,
     }
 }

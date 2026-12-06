@@ -24,13 +24,13 @@ macro_rules! connection_columns {
 macro_rules! server_columns {
     () => {
         "id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address, updates_itself, \
-         router_down, edge_ready, offline_since, cpus"
+         router_down, edge_ready, offline_since, cpus, builds_ahead"
     };
 }
 
 /// A server as `list` reads it: id, team, agent version, first and last call, memory, standing, labels,
 /// address, whether its agent updates itself, whether its router is down, whether it can add an edge address,
-/// when its team was told it went offline, and its processors.
+/// when its team was told it went offline, its processors, and whether it builds for other servers.
 type ServerRow = (
     String,
     String,
@@ -46,6 +46,7 @@ type ServerRow = (
     bool,
     Option<i64>,
     Option<i32>,
+    bool,
 );
 
 fn record(
@@ -64,6 +65,7 @@ fn record(
         edge_ready,
         offline,
         cpus,
+        builds_ahead,
     ): ServerRow,
 ) -> Result<ServerRecord, ServerStoreError> {
     let labels = match labels {
@@ -87,6 +89,7 @@ fn record(
         updates_itself,
         router_down,
         edge_ready,
+        builds_ahead,
         offline_since: offline.map(timestamp),
     })
 }
@@ -125,12 +128,14 @@ impl ServerStore for PgStores {
     ) -> Result<bool, ServerStoreError> {
         let done = sqlx::query(
             "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb, address, updates_itself, \
-             router_down, edge_ready, cpus) VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10) \
+             router_down, edge_ready, cpus, builds_ahead) \
+             VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11) \
              ON CONFLICT (id) DO UPDATE SET agent_version = EXCLUDED.agent_version, \
              last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb, cpus = EXCLUDED.cpus, \
              address = EXCLUDED.address, \
              updates_itself = EXCLUDED.updates_itself, router_down = EXCLUDED.router_down, \
-             edge_ready = EXCLUDED.edge_ready WHERE servers.team = EXCLUDED.team",
+             edge_ready = EXCLUDED.edge_ready, builds_ahead = EXCLUDED.builds_ahead \
+             WHERE servers.team = EXCLUDED.team",
         )
         .bind(server.as_str())
         .bind(team.as_str())
@@ -142,6 +147,7 @@ impl ServerStore for PgStores {
         .bind(report.router_down)
         .bind(report.edge_ready)
         .bind(report.cpus.map(|cpus| i32::try_from(cpus).unwrap_or(i32::MAX)))
+        .bind(report.builds_ahead)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;

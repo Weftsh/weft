@@ -48,6 +48,7 @@ impl ServerStore for MemoryServers {
             updates_itself: report.updates_itself,
             router_down: report.router_down,
             edge_ready: report.edge_ready,
+            builds_ahead: report.builds_ahead,
             offline_since: None,
         });
         if &record.team != team {
@@ -61,6 +62,7 @@ impl ServerStore for MemoryServers {
         record.updates_itself = report.updates_itself;
         record.router_down = report.router_down;
         record.edge_ready = report.edge_ready;
+        record.builds_ahead = report.builds_ahead;
         Ok(true)
     }
 
@@ -238,6 +240,7 @@ impl ServerStore for MemoryServers {
             updates_itself: false,
             router_down: false,
             edge_ready: false,
+            builds_ahead: false,
             offline_since: None,
         };
         servers.insert(server.clone(), tombstone);

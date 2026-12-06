@@ -32,6 +32,9 @@ pub enum JobKind {
         pushed: bool,
         /// Set when a revision is built again on one server that lacks its build; none for a deploy.
         again: Option<Rebuild>,
+        /// A prebuild (decision 0094): the deploy's revision built ahead on one of the team's build servers and
+        /// kept in its bucket, for the app's server to take; it runs nowhere and ends no deployment by itself.
+        ahead: bool,
     },
     /// Run a one-off command against a deployment (decision 0083), on the one server that runs its app, in a copy of
     /// its build with its variables. `run` is the job's own id, so each run is work of its own.
@@ -59,6 +62,9 @@ pub struct Rebuild {
     pub round: u64,
 }
 
+/// Why a job whose last attempt ran out of lease failed.
+pub const STOPPED_RESPONDING: &str = "the server stopped responding on every attempt";
+
 /// How long a rebuild that gave up waits before it is asked for again: a round of the clock.
 pub const REBUILD_ROUND: Duration = Duration::from_secs(600);
 
@@ -74,7 +80,8 @@ impl JobKind {
     /// Enqueueing the same work twice yields one job: the key names the work, not the attempt.
     pub fn idempotency_key(&self) -> String {
         match self {
-            Self::Build { revision, again: None, .. } => format!("build:{revision}"),
+            Self::Build { revision, again: None, ahead: true, .. } => format!("prebuild:{revision}"),
+            Self::Build { revision, again: None, ahead: false, .. } => format!("build:{revision}"),
             Self::Build { revision, again: Some(again), .. } => {
                 format!("rebuild:{revision}:{}:{}:{}", again.server, again.folder, again.round)
             }
@@ -94,7 +101,8 @@ impl JobKind {
         }
     }
 
-    /// The server a rebuild or a run is for; none for a deploy's build, which goes where its app is placed.
+    /// The server a rebuild or a run is for; none for a deploy's build, which goes where its app is placed, nor for
+    /// a prebuild, which any of the team's build servers may take.
     pub fn only_for(&self) -> Option<&ServerId> {
         match self {
             Self::Build { again, .. } => again.as_ref().map(|again| &again.server),
@@ -120,6 +128,28 @@ impl JobKind {
 
     pub const fn is_run(&self) -> bool {
         matches!(self, Self::Run { .. })
+    }
+
+    /// A prebuild (decision 0094).
+    pub const fn is_ahead(&self) -> bool {
+        matches!(self, Self::Build { ahead: true, .. })
+    }
+
+    /// A deploy's own build: neither a rebuild, a prebuild nor a run. It ends its deployment.
+    pub const fn is_deploy(&self) -> bool {
+        matches!(self, Self::Build { again: None, ahead: false, .. })
+    }
+
+    /// The prebuild of a deploy's build: the same work, built ahead (decision 0094); none for any other job.
+    pub fn ahead(&self) -> Option<Self> {
+        if !self.is_deploy() {
+            return None;
+        }
+        let mut ahead = self.clone();
+        if let Self::Build { ahead: built_ahead, .. } = &mut ahead {
+            *built_ahead = true;
+        }
+        Some(ahead)
     }
 }
 
@@ -222,8 +252,7 @@ impl Lease {
     pub fn expire(&mut self, now: Timestamp) -> bool {
         let out_of_attempts = self.ran_out(now);
         if out_of_attempts {
-            self.state =
-                JobState::Failed { reason: "the server stopped responding on every attempt".to_owned() };
+            self.state = JobState::Failed { reason: STOPPED_RESPONDING.to_owned() };
         }
         out_of_attempts
     }

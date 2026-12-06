@@ -42,6 +42,9 @@ pub struct ServerRecord {
     /// Whether its agent said, when it last called, that its server can add an edge address to itself (decision
     /// 0086): the root unit that does it is installed.
     pub edge_ready: bool,
+    /// Whether its agent said, when it last called, that it builds for other servers (decision 0094): it takes a
+    /// prebuild, keeps the build in the team's bucket and runs nothing of it.
+    pub builds_ahead: bool,
     /// Its team was last told it went offline (decision 0074), its agent having last called then; `None` while the
     /// team was last told it is online, or told nothing. Only the store's compare-and-sets change it.
     pub offline_since: Option<Timestamp>,
@@ -65,6 +68,8 @@ pub struct AgentReport {
     pub router_down: bool,
     /// Whether the server can add an edge address to itself (decision 0086).
     pub edge_ready: bool,
+    /// Whether the agent builds for other servers (decision 0094).
+    pub builds_ahead: bool,
 }
 
 impl AgentReport {
@@ -79,6 +84,7 @@ impl AgentReport {
             updates_itself: false,
             router_down: false,
             edge_ready: false,
+            builds_ahead: false,
         }
     }
 }
@@ -178,6 +184,7 @@ mod tests {
             updates_itself: false,
             router_down: false,
             edge_ready: false,
+            builds_ahead: false,
             offline_since: None,
         };
         assert_eq!(record.connection(Timestamp::from_millis(69_999)), Connection::Online);
@@ -201,6 +208,7 @@ mod tests {
             updates_itself: false,
             router_down: false,
             edge_ready: false,
+            builds_ahead: false,
             offline_since: None,
         };
         assert_eq!(record.to_tell(at(69_999)), None, "still online");

@@ -34,9 +34,14 @@ impl ServerLabel {
         &self.0
     }
 
-    /// The labels placement reads: production apps go on `prod` servers, previews on `preview` ones, builds
-    /// (once they can run apart from the app) on `build` ones.
+    /// The labels placement reads: production apps go on `prod` servers, previews on `preview` ones, builds on
+    /// `build` ones (decision 0094).
     pub const KNOWN: [&'static str; 3] = ["prod", "preview", "build"];
+
+    /// `build`: the server builds its team's apps (decision 0094).
+    pub fn build() -> Self {
+        Self("build".to_owned())
+    }
 
     /// What a server carries until the team labels it: every role, so one server does everything.
     pub fn every() -> BTreeSet<Self> {
