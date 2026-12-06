@@ -67,6 +67,13 @@ impl<S: Stores> AppState<S> {
         self
     }
 
+    /// Checks apps' addresses with `reputation` (decision 0089): Google's Web Risk, or a stand-in a test also holds.
+    #[must_use]
+    pub fn with_reputation<R: weft_ports::UrlReputation + 'static>(mut self, reputation: Arc<R>) -> Self {
+        self.reputation = Some(reputation);
+        self
+    }
+
     /// Sends product analytics to `analytics` (decision 0028).
     #[must_use]
     pub fn with_analytics(mut self, analytics: impl weft_ports::Analytics + 'static) -> Self {

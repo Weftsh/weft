@@ -74,6 +74,8 @@ pub struct AppState<S: Stores> {
     pub(crate) pull_requests: Option<Arc<dyn crate::pull_requests::CommentOnPullRequests>>,
     /// Reads projects from Vercel to move them here (decision 0015); `None` turns importing off.
     pub importer: Option<Arc<dyn ImportFrom>>,
+    /// Asks whether an app's address is listed as phishing or malware (decision 0089); `None` asks nothing.
+    pub reputation: Option<Arc<dyn crate::reputation::CheckUrls>>,
     /// Where product analytics go (decision 0028); `None` sends nothing anywhere.
     pub(crate) analytics: Option<Arc<dyn crate::analytics::Capture>>,
     /// Makes each connected server a key of its own (decision 0016).
@@ -175,6 +177,7 @@ impl<S: Stores> AppState<S> {
             weft_app: None,
             signer: Arc::new(Ed25519Signer::ephemeral()),
             importer: None,
+            reputation: None,
             pull_requests: None,
             analytics: None,
             ssh_keys: Arc::new(Ed25519SshKeys),
@@ -235,6 +238,7 @@ impl<S: Stores> Clone for AppState<S> {
             weft_app: self.weft_app.clone(),
             signer: Arc::clone(&self.signer),
             importer: self.importer.clone(),
+            reputation: self.reputation.clone(),
             pull_requests: self.pull_requests.clone(),
             analytics: self.analytics.clone(),
             ssh_keys: Arc::clone(&self.ssh_keys),

@@ -13,7 +13,6 @@ Feature: Hosted abuse controls: a report link, reputation checks on new apps, an
     And I ran `weft deploy shop`
     And the server took its next job
 
-  @pending
   Scenario: Anyone can report an app by its address, and the operator sees it
     When someone reports "https://shop.weft.test/login" as phishing, saying "A copy of my bank's sign-in page"
     Then the report is taken
@@ -23,7 +22,6 @@ Feature: Hosted abuse controls: a report link, reputation checks on new apps, an
     And it prints "A copy of my bank's sign-in page"
     And it prints "reported once"
 
-  @pending
   Scenario: Reports of one app for one reason are counted as one
     When someone reports "https://shop.weft.test/login" as phishing, saying "A copy of my bank's sign-in page"
     And someone reports "https://shop.weft.test/" as phishing, saying "Asks for my card"
@@ -31,7 +29,6 @@ Feature: Hosted abuse controls: a report link, reputation checks on new apps, an
     And I run `weft abuse`
     Then it prints "reported 3 times"
 
-  @pending
   Scenario: An address this control plane does not serve cannot be reported
     When someone reports "https://example.com/login" as phishing, saying "Not ours at all"
     Then the report is refused, saying "That address is not served here"
@@ -44,7 +41,6 @@ Feature: Hosted abuse controls: a report link, reputation checks on new apps, an
     When I run `weft projects get shop`
     Then it prints "taken down by this control plane's operator: Phishing for a bank's customers"
 
-  @pending
   Scenario: Taking an app down closes its reports
     Given someone reported "https://shop.weft.test/login" as phishing, saying "A copy of my bank's sign-in page"
     And I ran `weft abuse takedown shop --reason "Phishing for a bank's customers"`
@@ -75,7 +71,6 @@ Feature: Hosted abuse controls: a report link, reputation checks on new apps, an
     And it says "paypal-login reads like PayPal's sign-in page, which a name here cannot: pick another."
     And I can run `weft projects create paypal-checkout-demo --repo acme/shop`
 
-  @pending
   Scenario: An app Google's Web Risk lists is taken down at once, and the operator is told
     Given Web Risk lists "https://shop.weft.test/" as social engineering
     When the reputation check runs
@@ -85,7 +80,6 @@ Feature: Hosted abuse controls: a report link, reputation checks on new apps, an
     When I run `weft abuse`
     Then it prints "Google's Web Risk lists https://shop.weft.test/ for phishing"
 
-  @pending
   Scenario: The check leaves alone an app the operator looked at and put back
     Given Web Risk lists "https://shop.weft.test/" as social engineering
     And the reputation check ran

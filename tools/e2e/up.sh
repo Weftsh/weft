@@ -68,6 +68,14 @@ if [ "${WEFT_E2E_STRIPE:-0}" = 1 ]; then
   export WEFT_STRIPE_SECRET_KEY=sk_test_stand_in WEFT_STRIPE_WEBHOOK_SECRET=$(cat stripe-webhook-secret) \
     WEFT_STRIPE_PRICE=price_weft_plan WEFT_STRIPE_API=http://127.0.0.1:4706
 fi
+# The reputation check (decision 0089), with WEFT_E2E_WEB_RISK=1: production's names asked about at the Web Risk
+# stand-in (tools/e2e/webrisk.mjs) on :4707, which lists an address only when a flow lists it.
+if [ "${WEFT_E2E_WEB_RISK:-0}" = 1 ]; then
+  nohup node $ROOT/tools/e2e/webrisk.mjs 4707 > webrisk.log 2>&1 &
+  for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4707/_stand-in/asked && break; sleep 0.2; done
+  # The stand-in takes any key but one that starts `bad`: this one is no secret.
+  export WEFT_WEB_RISK_KEY=e2e-web-risk WEFT_WEB_RISK_API=http://127.0.0.1:4707
+fi
 # Uptime checks (decision 0055) go to the router here, with production's name as the host, since *.weft.localhost
 # resolves to nothing a check could reach.
 export WEFT_UPTIME_VIA=http://127.0.0.1:8080
@@ -85,4 +93,4 @@ WEFT_DATA_DIR=$E/data-a WEFT_ROUTER_LISTEN=127.0.0.1:8080 nohup $BIN/weft-router
 sleep 1
 DNS="DNS :5353"; [ "${WEFT_E2E_DNS:-answer}" = cloudflare ] && DNS="Cloudflare :4704"
 [ "${WEFT_E2E_DNS:-answer}" = route53 ] && DNS="Route 53 :4705"
-echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080, GitHub :4701, Hetzner :4702, Vercel :4703, $DNS${WEFT_E2E_STRIPE:+, Stripe :4706}"
+echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080, GitHub :4701, Hetzner :4702, Vercel :4703, $DNS${WEFT_E2E_STRIPE:+, Stripe :4706}${WEFT_E2E_WEB_RISK:+, Web Risk :4707}"

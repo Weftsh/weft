@@ -80,5 +80,7 @@ takedown does and how fast, and what a reputation check looks at?
   `WEFT_OPEN_SIGN_UP=1`, and the name check with it.
 - Four operations, all the operator's: `abuse.list`, `abuse.takedown`, `abuse.restore`, `abuse.dismiss`.
 - A project's view gains `taken_down` (when, by whom, why), shown by the CLI and the dashboard.
+- A project taken down is not checked for uptime (decision 0055): with no name in DNS and no route, every check would
+  find it down and tell its team so, when they were told why already. It is checked again once it is put back.
 - Web Risk is billed per lookup above its free tier, to the operator's Google Cloud project: an operator with many
   apps pays for it, and can leave the key unset.

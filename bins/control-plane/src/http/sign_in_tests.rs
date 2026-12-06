@@ -39,6 +39,7 @@ fn state() -> AppState<InMemory> {
         open_sign_up: false,
         private_buckets: false,
         stripe: None,
+        web_risk: None,
         abuse: Default::default(),
         github_urls: crate::config::GitHubUrls::github_com(),
     };

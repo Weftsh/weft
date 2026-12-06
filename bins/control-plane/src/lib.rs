@@ -22,6 +22,7 @@ mod names_settings;
 pub mod offline;
 mod pull_requests;
 mod refusals;
+pub mod reputation;
 mod scopes;
 mod shell;
 pub mod state;
@@ -30,7 +31,9 @@ mod state_with;
 mod stores;
 mod stripe_settings;
 pub mod uptime;
+mod web_risk_settings;
 
 pub use config::{CloudApis, Config};
 pub use http::router;
 pub use state::{AppState, InMemory, Postgres, Stores};
+pub use web_risk_settings::WebRiskSettings;

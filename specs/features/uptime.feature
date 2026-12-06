@@ -49,3 +49,10 @@ Feature: Uptime checks
     When I run `weft projects create blog --repo acme/blog`
     And Weft checks production
     Then `weft uptime blog` shows "blog has no production yet, so nothing checks it"
+
+  Scenario: A project taken down is not checked, so its team is not told its production is down
+    Given Weft checked production
+    And I ran `weft abuse takedown shop --reason "Phishing for a bank's customers"`
+    When a minute later Weft checks production
+    And a minute later Weft checks production
+    Then `weft uptime shop` shows "answered 1 of 1 checks in the last 24 hours"

@@ -49,6 +49,7 @@ mod push;
 mod rebuild;
 mod removal;
 mod replicas;
+mod reports;
 mod routing;
 mod running;
 mod runs;

@@ -3,14 +3,14 @@
 //! store before it is made. A production that goes down or comes back is written once to its team's activity log
 //! (by the use case) and sent as an analytics event (here).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use weft_adapter_fetch::HttpProbe;
 use weft_application::{Checked, Uptime};
-use weft_domain::{CHECK_MINUTE_MS, Project, UptimeChange};
-use weft_ports::{Clock, UptimeProbe};
+use weft_domain::{CHECK_MINUTE_MS, Project, ProjectId, UptimeChange};
+use weft_ports::{AbuseStore, Clock, UptimeProbe};
 
 use crate::state::{AppState, Stores};
 
@@ -57,6 +57,16 @@ pub async fn check_every_production<S: Stores, B: UptimeProbe + 'static>(
             return Vec::new();
         }
     };
+    // A project taken down (decision 0089) has no name in DNS and no route: a check would find it down and tell its
+    // team so, when they were already told why. It is checked again once it is put back.
+    let taken_down: BTreeSet<ProjectId> = match state.reports.taken_down().await {
+        Ok(taken_down) => taken_down.into_iter().map(|t| t.project).collect(),
+        Err(error) => {
+            eprintln!("uptime: {error}");
+            return Vec::new();
+        }
+    };
+    let due = due.into_iter().filter(|project| !taken_down.contains(&project.id));
     let mut checks = tokio::task::JoinSet::new();
     for project in due {
         let (state, probe) = (state.clone(), Arc::clone(probe));

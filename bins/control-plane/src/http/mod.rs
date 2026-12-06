@@ -36,6 +36,7 @@ mod metrics;
 mod pages;
 mod preview_sign_in;
 mod projects;
+mod report;
 mod routing_edge;
 mod routing_moves;
 mod routing_table;
@@ -176,6 +177,8 @@ fn pages<S: Stores>() -> Router<AppState<S>> {
         .route("/v1/auth/sign-out", post(sign_in::sign_out::<S>))
         .route("/v1/auth/cli", get(cli_login::confirm::<S>).post(cli_login::grant::<S>))
         .route(weft_contracts::SIGN_IN_PATH, get(preview_sign_in::sign_in::<S>))
+        // Anyone's report of an app, with no account (decision 0089).
+        .route("/report", get(report::form::<S>).post(report::send::<S>))
 }
 
 /// Compares in time that depends only on the length, so a token cannot be guessed byte by byte.
@@ -189,6 +192,9 @@ mod tests;
 #[cfg(test)]
 #[path = "analytics_tests.rs"]
 mod analytics_tests;
+
+#[cfg(test)]
+mod report_tests;
 
 #[cfg(test)]
 mod sign_in_tests;

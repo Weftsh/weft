@@ -75,6 +75,9 @@ pub struct Config {
     /// A hosted control plane's abuse controls (decision 0088): how old a GitHub account must be for a team of its
     /// own, and how many projects and servers a team may add in a day; nothing, unless the operator says.
     pub abuse: AbuseSettings,
+    /// The operator's Google Web Risk key (`WEFT_WEB_RISK_KEY`, and `WEFT_WEB_RISK_API`), decision 0089: each new
+    /// production's address checked, and taken down when listed; nothing is checked without it.
+    pub web_risk: Option<crate::web_risk_settings::WebRiskSettings>,
 }
 
 /// A PostHog project: where, and its key (public by design: it can send events, not read them).
@@ -328,6 +331,7 @@ impl Config {
                 get("WEFT_STORAGE_PRIVATE_ENDPOINTS").as_deref(),
             )?,
             stripe: crate::stripe_settings::stripe(&get)?,
+            web_risk: crate::web_risk_settings::web_risk(&get)?,
             posthog: get("WEFT_POSTHOG_KEY").filter(|key| !key.is_empty()).map(|key| PostHogSettings {
                 host: get("WEFT_POSTHOG_HOST").unwrap_or_else(|| "https://us.i.posthog.com".to_owned()),
                 key,

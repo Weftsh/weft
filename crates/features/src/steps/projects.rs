@@ -89,6 +89,16 @@ pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
         world.github = Some(std::sync::Arc::clone(&github));
         state = state.with_github(github);
     }
+    let state = with_hosted_parts(world, state);
+    let app = router(state.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    world.api = Some(format!("http://{address}"));
+    world.control_plane = Some(state);
+}
+
+/// What a scenario may hold of the control plane's outside world beyond the basics: Weft's GitHub App, Stripe, Web
+/// Risk and teams' buckets, each in memory.
+fn with_hosted_parts(world: &mut Weft, mut state: AppState<InMemory>) -> AppState<InMemory> {
     if let Some(app) = &world.github_app {
         state = state.with_github_app(
             std::sync::Arc::clone(&app.github),
@@ -102,13 +112,12 @@ pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
             weft_adapter_fakes::PLAN_PRICE,
         );
     }
+    let reputation = std::sync::Arc::new(weft_adapter_fakes::FakeReputation::default());
+    world.reputation = Some(std::sync::Arc::clone(&reputation));
+    state = state.with_reputation(reputation);
     let buckets = std::sync::Arc::new(weft_adapter_fakes::FakeBuckets::default());
     world.buckets = Some(std::sync::Arc::clone(&buckets));
-    state = state.with_buckets(buckets);
-    let app = router(state.clone());
-    tokio::spawn(async move { axum::serve(listener, app).await });
-    world.api = Some(format!("http://{address}"));
-    world.control_plane = Some(state);
+    state.with_buckets(buckets)
 }
 
 /// The control plane's settings for a scenario on `address`.
@@ -136,6 +145,7 @@ fn config(address: std::net::SocketAddr, open_sign_up: bool) -> Config {
         open_sign_up,
         private_buckets: false,
         stripe: None,
+        web_risk: None,
         abuse: Default::default(),
         github_urls: weft_control_plane::config::GitHubUrls::github_com(),
     }

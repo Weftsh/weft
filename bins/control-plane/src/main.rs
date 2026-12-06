@@ -12,6 +12,7 @@ use weft_adapter_postgres::PgStores;
 use weft_adapter_route53::Route53;
 use weft_adapter_system::{RandomIds, SystemClock};
 use weft_adapter_vercel::VercelApi;
+use weft_adapter_webrisk::WebRisk;
 use weft_control_plane::changes::Changes;
 use weft_control_plane::names::{self, Publisher, Settings};
 use weft_control_plane::{AppState, Config, InMemory, Postgres, Stores, router};
@@ -212,8 +213,23 @@ async fn bill<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<
     Ok(state)
 }
 
+/// Google's Web Risk asked about each production's address when the operator gave its key (decision 0089).
+fn check_reputation<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
+    let Some(web_risk) = &config.web_risk else {
+        eprintln!("apps' addresses are not checked against Web Risk (set WEFT_WEB_RISK_KEY to check them)");
+        return state;
+    };
+    let api = web_risk.api.as_deref();
+    eprintln!(
+        "each production's address is checked with Web Risk at {}",
+        api.unwrap_or("webrisk.googleapis.com")
+    );
+    let client = api.map_or_else(|| WebRisk::new(&web_risk.key), |api| WebRisk::at(api, &web_risk.key));
+    state.with_reputation(std::sync::Arc::new(client))
+}
+
 async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<()> {
-    let state = bill(state, config).await?;
+    let state = check_reputation(bill(state, config).await?, config);
     if let Some(said) = config.abuse.said() {
         eprintln!("{said}");
     }
@@ -233,6 +249,9 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
     let probe = weft_control_plane::uptime::probe(std::env::var("WEFT_UPTIME_VIA").ok().as_deref())
         .map_err(anyhow::Error::msg)?;
     tokio::spawn(weft_control_plane::uptime::run(state.clone(), probe));
+    if state.reputation.is_some() {
+        tokio::spawn(weft_control_plane::reputation::run(state.clone()));
+    }
     // Answers until the control plane stops.
     let _names = publish_names(&state, config).await?;
     let changes = state.changes.clone();
