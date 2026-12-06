@@ -60,7 +60,7 @@ it, as its ACME client would have.
 | 17 | Two teams on one control plane: each sees and changes only its own projects, tokens, members, servers, cloud accounts and activity log, and its apps go only to its own servers; a name one has is taken for the other; a push deploys both teams' projects of its repository | 2026-12-02 | Pass (decision 0041) |
 | 18 | The dashboard: sign in with GitHub, see and make projects (the CLI sees them too), each row saying whether its app is live, building or failed, a taken name refused in words; a project's page: deploy, watch the real agent build it, roll back, promote, a branch that does not exist fails in words; sign out; someone on no team told how to join; variables: set one for production only from the browser, the app gets it on the next deploy, the page and the CLI never show its value, removed after typing its name; domains: one added from the browser is served by the router, and refused once removed; logs: a request's line arrives while the page is open, Pause holds it back, Resume catches up; a browser's agent (WebMCP) sets a variable in one call without seeing its value, and is told to ask a person when it tries to remove one | 2026-12-03 | Pass, after six fixes (an icon, fields misaligned, times read as seconds, "set now", backticks shown as written, a button 2 px off its input) |
 | 19 | A cloud account, through a Hetzner stand-in: a refused token, connect, dry-run, servers made up to the limit and no further, disconnecting refused while they run, destroyed, disconnected | 2026-12-03 | Pass |
-| 20 | Importing from Vercel, through a Vercel stand-in: a refused token, a project that is not there, one linked to no repository, then a project made with its repository, variables and custom domain, each thing left behind named; deployed, the app reads the imported variable on its URL and on the domain | 2026-12-03 | Pass |
+| 20 | Importing from Vercel, through a Vercel stand-in: a refused token, a project that is not there, one linked to no repository, then a project made with its repository, variables, custom domain and the build command set on Vercel's dashboard, each thing left behind named; deployed, the build runs that command and the app reads the imported variable on its URL and on the domain | 2026-12-06 | Pass |
 | 21 | Open sign-up: someone new signs in on a control plane open to sign-up, gets a team of their own, makes a project, connects a server of their own, and deploys to a live URL served by that server alone; the first team and theirs never see each other's projects, servers or activity; two tabs signing in at once make one team | 2026-12-03 | Pass |
 | 22 | Held claims, timed on release builds: from `weft deploy` to served (static, Node), a promote and a rollback at the router, made on this control plane and on a second one sharing its Postgres (also once every Postgres connection was cut), a request's line in `weft logs`; the dashboard's first and later visits on a throttled link, and moving between its pages signed in | 2026-12-03 | Pass (decisions 0042, 0043): 0.08 s, 0.5 s, 0.02 s, 0.02 s, 0.8 s; 336 ms, then 1 KB; a project 130 ms, a tab 100 ms, back 48 ms |
 | 23 | A private repository, through Weft's GitHub App: installed by an admin of the account through sign-in, linked to their team alone, refused for a member who is not an admin; builds clone with a token for that one repository that no log keeps; a push from an installation no team linked deploys nothing; uninstalled, a deploy says what to do; the dashboard offers the App's repositories as you type | 2026-12-03 | Pass, after two fixes (a refusal page that led nowhere, a failure that did not say what to do) |
@@ -583,11 +583,14 @@ r storefront.weft.localhost /cart && r www.storefront.example /cart
 ```
 
 The import made `storefront` from `acme/shop` with `GREETING` for production and previews and the domain
-`www.storefront.example`, and named the five things it left behind, each with what to do instead: the build command
-set on Vercel's dashboard (add it to `vercel.json`), `API_SECRET` (sensitive: `weft env set storefront
+`www.storefront.example`; said "Carried the build settings made on Vercel's dashboard: build command `npm run build
+--if-present`." (decision 0098), which `weft projects get storefront` then showed as its build command; and named the
+four things it left behind, each with what to do instead: `API_SECRET` (sensitive: `weft env set storefront
 API_SECRET`), `DEBUG` (development only), `storefront.vercel.app` and the branch domain `staging.storefront.example`.
-A second import said "into the project it already had". Deployed, both addresses answered `shop v1
-greeting=from-vercel path=/cart`, and the activity log listed both imports and the deploy. Last run 3 December 2026.
+A second import said "into the project it already had". Deployed, its build log showed `$ npm run build --if-present`
+after `$ npm install`, both addresses answered `shop v1 greeting=from-vercel path=/cart`, and the activity log listed
+both imports and the deploy. Last run 6 December 2026 (the stack started with `WEFT_E2E_MEMORY_MB=4096`, its server
+full of earlier flows' productions at the default 2048).
 
 ### 21. Open sign-up
 

@@ -8,6 +8,7 @@ use axum::extract::rejection::JsonRejection;
 use weft_application::{NewProject, ProjectError, plan_import};
 use weft_contracts::{ErrorCode, ImportReport, ImportVercel, ProjectView};
 use weft_domain::allowance::Added;
+use weft_domain::{BuildSetting, Project, ProjectBuild, TeamId};
 use weft_ports::ImportError;
 
 use super::Team;
@@ -64,6 +65,7 @@ pub(super) async fn vercel<S: Stores>(
         Err(error) => return Err(error.into()),
     };
     let mut warnings = plan.warnings;
+    let (project, build) = carry_build(&state, &team, project, plan.build, &mut warnings).await;
     let mut variables = Vec::new();
     for variable in plan.variables {
         match state.env_vars().set(&project.id, &variable.name, &variable.value, &variable.targets).await {
@@ -83,6 +85,30 @@ pub(super) async fn vercel<S: Stores>(
         created,
         variables,
         domains,
+        build,
         not_carried_over: warnings,
     }))
+}
+
+/// Makes the build settings made on Vercel's dashboard the project's own (decision 0098): the project as it is
+/// then, and the settings carried, or none and a line saying why.
+async fn carry_build<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    project: Project,
+    build: ProjectBuild,
+    warnings: &mut Vec<String>,
+) -> (Project, ProjectBuild) {
+    if build.is_empty() {
+        return (project, build);
+    }
+    let changes: Vec<(BuildSetting, &str)> =
+        BuildSetting::ALL.into_iter().filter_map(|setting| Some((setting, build.get(setting)?))).collect();
+    match state.projects().set_build(team, project.name.as_str(), &changes).await {
+        Ok(project) => (project, build),
+        Err(error) => {
+            warnings.push(format!("the build settings made on Vercel's dashboard: not set: {error}"));
+            (project, ProjectBuild::default())
+        }
+    }
 }

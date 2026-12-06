@@ -30,12 +30,6 @@ Feature: Moving from Vercel
     And it prints "storefront.vercel.app"
     And `weft domains list storefront` does not show "vercel.app"
 
-  Scenario: Build settings made on Vercel's dashboard are named, since vercel.json is what Weft reads
-    Given the Vercel project's dashboard sets its build command to "pnpm build:web"
-    When I run `weft import vercel storefront` with the Vercel token "vercel-token"
-    Then it prints "Vercel's dashboard sets buildCommand to `pnpm build:web`"
-
-  @pending
   Scenario: Build settings made on Vercel's dashboard become the project's own
     Given the Vercel project's dashboard sets its build command to "pnpm build:web"
     And the Vercel project's dashboard sets its output directory to "out"
@@ -43,6 +37,15 @@ Feature: Moving from Vercel
     Then it prints "Carried the build settings made on Vercel's dashboard: build command `pnpm build:web`, output directory `out`"
     And `weft projects get storefront` shows "build   pnpm build:web"
     And `weft projects get storefront` shows "output  out"
+
+  Scenario: A build setting Weft cannot take is named, and the rest are carried
+    Given the Vercel project's dashboard sets its build command to "pnpm build:web"
+    And the Vercel project's dashboard sets its output directory to "../dist"
+    And the Vercel project's dashboard sets its framework to "nextjs"
+    When I run `weft import vercel storefront` with the Vercel token "vercel-token"
+    Then it prints "Carried the build settings made on Vercel's dashboard: build command `pnpm build:web`."
+    And it prints "Vercel's dashboard sets outputDirectory to `../dist`, which Weft cannot take"
+    And it prints "Vercel's dashboard sets framework to `nextjs`, and Weft reads it from vercel.json"
 
   @pending
   Scenario: The import walks each domain's switch from Vercel to Weft

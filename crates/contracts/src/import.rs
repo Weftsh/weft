@@ -26,6 +26,9 @@ pub struct ImportReport {
     /// The variables set, by name.
     pub variables: Vec<String>,
     pub domains: Vec<String>,
+    /// The build settings made on Vercel's dashboard, carried over as the project's own (decision 0098).
+    #[serde(default, skip_serializing_if = "weft_domain::ProjectBuild::is_empty")]
+    pub build: weft_domain::ProjectBuild,
     /// What was not carried over, with what to do instead.
     pub not_carried_over: Vec<String>,
 }

@@ -48,9 +48,16 @@ fn vercel_domains(world: &mut Weft, domains: String) {
     change(world, |project| project.domains = domains);
 }
 
-#[given(expr = "the Vercel project's dashboard sets its build command to {string}")]
-fn vercel_build_command(world: &mut Weft, command: String) {
-    change(world, |project| project.settings.push(("buildCommand".to_owned(), command)));
+#[given(
+    regex = r#"^the Vercel project's dashboard sets its (build command|output directory|framework) to "([^"]+)"$"#
+)]
+fn vercel_build_setting(world: &mut Weft, setting: String, value: String) {
+    let key = match setting.as_str() {
+        "build command" => "buildCommand",
+        "output directory" => "outputDirectory",
+        _ => "framework",
+    };
+    change(world, |project| project.settings.push((key.to_owned(), value)));
 }
 
 #[when(regex = r#"^I run `(weft import vercel [^`]+)` with the Vercel token "([^"]+)"$"#)]

@@ -98,10 +98,11 @@ SSL_CERT_FILE=$E/ca/ca.pem nohup $BIN/weft-control-plane > cp.log 2>&1 &
 for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz && break; sleep 0.2; done
 mkdir -p data-a
 # The agent runs with systemd's umask, 022: its builds are for apps in containers to read, which run as another
-# user (decision 0047). What it keeps that is secret, it writes for itself alone whatever the umask.
+# user (decision 0047). What it keeps that is secret, it writes for itself alone whatever the umask. It says it has
+# 2048 MB, room for four productions; WEFT_E2E_MEMORY_MB gives a long session's flows more.
 : > agent-a.log
 (umask 022 && WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_a WEFT_DATA_DIR=$E/data-a \
-  WEFT_GIT_BASE=http://127.0.0.1:4701 WEFT_MEMORY_MB=2048 WEFT_ROUTER_URL=http://127.0.0.1:8080 \
+  WEFT_GIT_BASE=http://127.0.0.1:4701 WEFT_MEMORY_MB=${WEFT_E2E_MEMORY_MB:-2048} WEFT_ROUTER_URL=http://127.0.0.1:8080 \
   exec nohup $BIN/weft-agent) >> agent-a.log 2>&1 &
 : > router-a.log
 $ROOT/tools/e2e/router.sh

@@ -16,7 +16,7 @@ const PROJECTS = [
     id: "prj_storefront",
     name: "storefront",
     rootDirectory: null,
-    buildCommand: "npm run build",
+    buildCommand: "npm run build --if-present",
     link: { type: "github", org: "acme", repo: "shop" },
     envs: [
       { key: "GREETING", value: "from-vercel", target: ["production", "preview"], type: "encrypted" },

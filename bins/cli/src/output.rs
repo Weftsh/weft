@@ -350,6 +350,13 @@ fn imported(report: &ImportReport) -> String {
         format!("  domains    {}", list(&report.domains)),
         format!("  url        {}", report.project.url),
     ];
+    if !report.build.is_empty() {
+        let carried: Vec<String> = weft_domain::BuildSetting::ALL
+            .into_iter()
+            .filter_map(|setting| Some(format!("{} `{}`", setting.words(), report.build.get(setting)?)))
+            .collect();
+        lines.push(format!("Carried the build settings made on Vercel's dashboard: {}.", carried.join(", ")));
+    }
     if !report.not_carried_over.is_empty() {
         lines.push("Not carried over:".to_owned());
         lines.extend(report.not_carried_over.iter().map(|line| format!("  - {line}")));

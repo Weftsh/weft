@@ -277,6 +277,8 @@ export interface ImportReport {
   readonly created: boolean;
   readonly variables: readonly string[];
   readonly domains: readonly string[];
+  /** The build settings made on Vercel's dashboard, carried over as the project's own (decision 0098). */
+  readonly build?: ProjectBuild;
   readonly not_carried_over: readonly string[];
 }
 

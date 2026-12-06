@@ -1,7 +1,9 @@
 //! What moving a project from another host does (decision 0015), decided from what was read and nothing
-//! else: the Weft project, the variables for production and previews, the domains, and a line for each thing
-//! that cannot carry over, with what to do instead. The control plane carries the plan out.
+//! else: the Weft project, the build settings made on the host's dashboard (decision 0098), the variables for
+//! production and previews, the domains, and a line for each thing that cannot carry over, with what to do instead.
+//! The control plane carries the plan out.
 
+use weft_domain::{BuildSetting, ProjectBuild};
 use weft_ports::ImportedProject;
 
 /// One variable to set: its value, for these Weft environments (`production`, `preview`, comma-separated).
@@ -18,6 +20,8 @@ pub struct ImportPlan {
     pub name: String,
     pub repo: Option<String>,
     pub root_directory: Option<String>,
+    /// The build settings made on the host's dashboard, to be the project's own.
+    pub build: ProjectBuild,
     pub variables: Vec<PlannedVariable>,
     pub domains: Vec<String>,
     /// What is not carried over, one line each.
@@ -28,10 +32,19 @@ pub struct ImportPlan {
 pub fn plan_import(project: &ImportedProject, name: Option<&str>) -> ImportPlan {
     let name = name.map_or_else(|| project.name.clone(), str::to_owned);
     let mut warnings = Vec::new();
+    let mut build = ProjectBuild::default();
     for (key, value) in &project.settings {
-        warnings.push(format!(
-            "Vercel's dashboard sets {key} to `{value}`, and Weft reads vercel.json: add \"{key}\": \"{value}\" to it"
-        ));
+        let Some(setting) = BuildSetting::ALL.into_iter().find(|setting| setting.key() == key) else {
+            warnings.push(format!(
+                "Vercel's dashboard sets {key} to `{value}`, and Weft reads it from vercel.json: add \"{key}\": \
+                 \"{value}\" to it"
+            ));
+            continue;
+        };
+        if let Err(error) = build.set(setting, value) {
+            warnings
+                .push(format!("Vercel's dashboard sets {key} to `{value}`, which Weft cannot take: {error}"));
+        }
     }
     let mut variables = Vec::new();
     for variable in &project.variables {
@@ -74,6 +87,7 @@ pub fn plan_import(project: &ImportedProject, name: Option<&str>) -> ImportPlan 
         name,
         repo: project.repo.clone(),
         root_directory: project.root_directory.clone(),
+        build,
         variables,
         domains,
         warnings,
@@ -99,7 +113,11 @@ mod tests {
             name: "storefront".to_owned(),
             repo: Some("acme/storefront".to_owned()),
             root_directory: Some("apps/web".to_owned()),
-            settings: vec![("buildCommand".to_owned(), "pnpm build:web".to_owned())],
+            settings: vec![
+                ("buildCommand".to_owned(), "pnpm build:web".to_owned()),
+                ("outputDirectory".to_owned(), "../elsewhere".to_owned()),
+                ("framework".to_owned(), "nextjs".to_owned()),
+            ],
             variables: vec![
                 variable("DATABASE_URL", Some("postgres://db"), &["production"]),
                 variable("API_URL", Some("https://staging"), &["preview", "development"]),
@@ -131,7 +149,10 @@ mod tests {
         assert_eq!(plan.name, "shop");
         let said = plan.warnings.join("\n");
         for expected in [
-            "add \"buildCommand\": \"pnpm build:web\" to it",
+            "Vercel's dashboard sets framework to `nextjs`, and Weft reads it from vercel.json: add \"framework\": \
+             \"nextjs\" to it",
+            "Vercel's dashboard sets outputDirectory to `../elsewhere`, which Weft cannot take: the output directory \
+             must be a directory inside the project's",
             "STRIPE_KEY: Vercel keeps it sensitive and will not show its value: set it with `weft env set shop STRIPE_KEY`",
             "LOCAL_ONLY: set for development only",
             "storefront.vercel.app: a Vercel address",
@@ -140,5 +161,13 @@ mod tests {
             assert!(said.contains(expected), "missing {expected:?} in:\n{said}");
         }
         assert_eq!(plan.domains, ["storefront.com"]);
+    }
+
+    #[test]
+    fn carries_the_build_settings_made_on_the_dashboard_as_the_projects_own() {
+        let plan = plan_import(&storefront(), None);
+        assert_eq!(plan.build.get(BuildSetting::Build), Some("pnpm build:web"));
+        assert_eq!(plan.build.get(BuildSetting::Output), None, "refused, and said so");
+        assert!(!plan.warnings.iter().any(|w| w.contains("buildCommand")), "{:?}", plan.warnings);
     }
 }

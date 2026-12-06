@@ -533,9 +533,11 @@ reads the `Idempotency-Key` header. A different request under a used key is refu
 
 Moving from Vercel: `VERCEL_TOKEN=... cargo run -p weft-cli -- import vercel <project>` makes a Weft project
 with the Vercel project's repository and root directory, sets its variables for production and previews, and
-adds its custom domains (decision 0015). What cannot carry over is listed with what to do instead: values
-Vercel keeps sensitive, development-only variables, `*.vercel.app` addresses, and build settings made on
-Vercel's dashboard rather than in `vercel.json`. The token is used for that import and never kept. To reach
+adds its custom domains (decision 0015). The build settings made on Vercel's dashboard (install command, build
+command, output directory, development command) become the project's own (decision 0098). What cannot carry over is
+listed with what to do instead: values Vercel keeps sensitive, development-only variables, `*.vercel.app` addresses,
+and the framework named on Vercel's dashboard, which Weft detects from the repository or reads from `vercel.json`. The
+token is used for that import and never kept. To reach
 Vercel's API elsewhere, set `WEFT_VERCEL_API_URL`; the e2e stack points it at a stand-in (`tools/e2e/vercel.mjs`).
 
 A hosted control plane given `WEFT_POSTHOG_KEY` sends product analytics to PostHog (decision 0028): every
