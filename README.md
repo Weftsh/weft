@@ -536,8 +536,11 @@ with the Vercel project's repository and root directory, sets its variables for 
 adds its custom domains (decision 0015). The build settings made on Vercel's dashboard (install command, build
 command, output directory, development command) become the project's own (decision 0098). What cannot carry over is
 listed with what to do instead: values Vercel keeps sensitive, development-only variables, `*.vercel.app` addresses,
-and the framework named on Vercel's dashboard, which Weft detects from the repository or reads from `vercel.json`. The
-token is used for that import and never kept. To reach
+and the framework named on Vercel's dashboard, which Weft detects from the repository or reads from `vercel.json`. It
+ends with the switch from Vercel, step by step: deploy production first where it runs nowhere yet, then each domain
+with where DNS points it now (Vercel, by its own names and addresses) and the record to make in its place, at the
+domain's own DNS provider, which Weft never changes; the answer (`switch` in `--json`, MCP and the dashboard) carries
+each domain with its record and status. The token is used for that import and never kept. To reach
 Vercel's API elsewhere, set `WEFT_VERCEL_API_URL`; the e2e stack points it at a stand-in (`tools/e2e/vercel.mjs`).
 
 A hosted control plane given `WEFT_POSTHOG_KEY` sends product analytics to PostHog (decision 0028): every

@@ -280,6 +280,9 @@ export interface ImportReport {
   /** The build settings made on Vercel's dashboard, carried over as the project's own (decision 0098). */
   readonly build?: ProjectBuild;
   readonly not_carried_over: readonly string[];
+  /** Each domain the import added, with its record and where DNS points it now: the switch from Vercel (decision
+   * 0098). Absent when it added none. */
+  readonly switch?: readonly Domain[];
 }
 
 /** `GitHubRepositories`: what Weft's GitHub App reads for the team, and where to install it on more. */

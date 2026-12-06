@@ -19,6 +19,11 @@ impl Failure {
     pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self(ApiError::new(code, message))
     }
+
+    /// What it says, as a client reads it.
+    pub(crate) fn message(&self) -> &str {
+        &self.0.message
+    }
 }
 
 impl From<QueryRejection> for Failure {

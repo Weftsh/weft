@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { Domain, ImportReport } from "@weft/sdk";
+
+import { switchClosing, switchSteps } from "./switch-words.ts";
+
+const www: Domain = {
+  domain: "www.storefront.com",
+  url: "https://www.storefront.com",
+  records: [{ type: "CNAME", name: "www", zone: "storefront.com", value: "storefront.weft.test" }],
+  status: "elsewhere",
+  status_detail: "Vercel (cname.vercel-dns.com)",
+};
+
+const report = (more: Partial<ImportReport>): ImportReport => ({
+  project: { id: "prj_1", name: "storefront", repo: "acme/storefront", production_branch: "main", url: "https://storefront.weft.test", created_at: 1 },
+  created: true,
+  variables: ["DATABASE_URL"],
+  domains: ["www.storefront.com"],
+  not_carried_over: [],
+  ...more,
+});
+
+test("walks each domain from where it points now, after deploying production first", () => {
+  const apex: Domain = { domain: "storefront.com", url: "https://storefront.com", status: "waiting" };
+  assert.deepEqual(switchSteps(report({ switch: [www, apex] })), [
+    "Deploy production first, so it answers once DNS points here: `weft deploy storefront`",
+    "www.storefront.com points at Vercel (cname.vercel-dns.com): make it `CNAME www storefront.weft.test` at the DNS provider for storefront.com.",
+    "storefront.com has no record yet: make its record once storefront runs on a server (its Domains tab shows it then).",
+  ]);
+  assert.match(switchClosing(report({ switch: [www] })) ?? "", /^Weft takes each domain's certificate/);
+});
+
+test("says nothing more for a domain already live, and has no steps without domains", () => {
+  const live = { ...www, status: "live" as const, status_detail: undefined };
+  const running = report({ switch: [live], variables: [] });
+  const project = { ...running.project, production: { id: "rev_1" } as never };
+  assert.deepEqual(switchSteps({ ...running, project }), ["www.storefront.com points here already, and is live."]);
+  assert.equal(switchClosing({ ...running, project }), undefined);
+  assert.deepEqual(switchSteps(report({})), []);
+});

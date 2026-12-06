@@ -82,3 +82,7 @@ Then("the API says {string} builds with the command {string}", async ({ request 
   const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { build?: { build_command?: string } };
   expect(project.build?.build_command).toBe(command);
 });
+
+Then("the switch from Vercel says {string}", async ({ page }, words: string) => {
+  await expect(page.getByRole("list", { name: "The switch from Vercel" })).toContainText(words);
+});

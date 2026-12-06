@@ -1,6 +1,7 @@
 //! `import.vercel` (decision 0015): read the project from Vercel with the token given, plan what moves
 //! (`weft_application::plan_import`), and carry the plan out through the same use cases as `weft projects`,
-//! `weft env` and `weft domains`. The token is dropped when the request ends.
+//! `weft env` and `weft domains`. The token is dropped when the request ends. The answer ends with the switch from
+//! Vercel (decision 0098): each domain added, with its record and where DNS points it now, checked afresh.
 
 use axum::Json;
 use axum::extract::State;
@@ -73,21 +74,26 @@ pub(super) async fn vercel<S: Stores>(
             Err(error) => warnings.push(format!("{}: not set: {error}", variable.name)),
         }
     }
-    let mut domains = Vec::new();
+    let mut added = Vec::new();
     for domain in plan.domains {
         match state.custom_domains().add(&project, &domain).await {
-            Ok(added) => domains.push(added.to_string()),
+            Ok(domain) => added.push(domain),
             Err(error) => warnings.push(format!("{domain}: not added: {error}")),
         }
     }
-    Ok(Json(ImportReport {
-        project: ProjectView::of(&project, &state.domains.platform, state.freeze_previews_after),
-        created,
-        variables,
-        domains,
-        build,
-        not_carried_over: warnings,
-    }))
+    let domains = added.iter().map(ToString::to_string).collect();
+    // What is done is done: a read that fails here leaves the switch to `weft domains list`, and says so.
+    let switch =
+        super::domains::with_records(&state, &project, added, true).await.unwrap_or_else(|failure| {
+            warnings.push(format!(
+                "where each domain points now: not read ({}): see `weft domains list`",
+                failure.message()
+            ));
+            Vec::new()
+        });
+    let fallback = ProjectView::of(&project, &state.domains.platform, state.freeze_previews_after);
+    let project = super::projects::one(&state, project).await.unwrap_or(fallback);
+    Ok(Json(ImportReport { project, created, variables, domains, build, not_carried_over: warnings, switch }))
 }
 
 /// Makes the build settings made on Vercel's dashboard the project's own (decision 0098): the project as it is

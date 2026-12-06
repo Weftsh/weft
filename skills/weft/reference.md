@@ -517,7 +517,7 @@ Create a project that deploys a GitHub repository.
 
 ## `weft import vercel`
 
-Move a project from Vercel: its repository, root directory, variables and domains; what cannot carry over is named.
+Move a project from Vercel: its repository, root directory, build settings, variables and domains; what cannot carry over is named, and each domain's switch to Weft is walked.
 
 - HTTP: `POST /v1/import/vercel`
 - MCP tool: `import_from_vercel`

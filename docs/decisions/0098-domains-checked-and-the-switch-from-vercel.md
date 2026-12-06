@@ -52,7 +52,8 @@ switch, and where do Vercel's dashboard settings go?
 
 - **`weft import vercel` ends with the switch, step by step.** After the project, its variables and its domains are
   copied, the import says, in order: deploy production first if it runs nowhere yet (`weft deploy <name>`), since a
-  domain that points at Weft before production runs answers nothing; then, for each domain, where it points now
+  domain that points at Weft before production runs answers nothing (or deploy again where production runs and the
+  import set variables, since a deploy reads them as it starts); then, for each domain, where it points now
   (usually "at Vercel"), the record to make in its place, and that Weft takes its certificate as soon as the record
   resolves; then that `weft domains list <name>` says when each is live. The import's answer carries each domain with
   its record and status, so an agent can follow the same steps.

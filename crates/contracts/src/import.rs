@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ProjectView;
+use crate::{DomainView, ProjectView};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportVercel {
@@ -31,4 +31,8 @@ pub struct ImportReport {
     pub build: weft_domain::ProjectBuild,
     /// What was not carried over, with what to do instead.
     pub not_carried_over: Vec<String>,
+    /// Each domain the import added, with the record it needs to reach production and where DNS points it now:
+    /// the steps of the switch from Vercel to Weft (decision 0098). Nothing is changed at the owner's DNS provider.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub switch: Vec<DomainView>,
 }

@@ -47,7 +47,6 @@ Feature: Moving from Vercel
     And it prints "Vercel's dashboard sets outputDirectory to `../dist`, which Weft cannot take"
     And it prints "Vercel's dashboard sets framework to `nextjs`, and Weft reads it from vercel.json"
 
-  @pending
   Scenario: The import walks each domain's switch from Vercel to Weft
     Given the control plane answers DNS for its domains
     And DNS points "www.storefront.com" at "cname.vercel-dns.com"
@@ -56,6 +55,7 @@ Feature: Moving from Vercel
     And it prints "www.storefront.com points at Vercel (cname.vercel-dns.com): make it CNAME www storefront.weft.test"
     And it prints "Weft takes each domain's certificate as soon as its record resolves."
     And it prints "`weft domains list storefront` says when each is live."
+    And it does not print "Deploy it with"
 
   Scenario: A token Vercel refuses imports nothing
     When I run `weft import vercel storefront` with the Vercel token "not-the-token"

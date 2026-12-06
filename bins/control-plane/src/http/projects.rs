@@ -125,7 +125,8 @@ pub(super) async fn update<S: Stores>(
     Ok(Json(one(&state, project).await?))
 }
 
-async fn one<S: Stores>(state: &AppState<S>, project: Project) -> Result<ProjectView, Failure> {
+/// `project`'s view, with where it stands.
+pub(super) async fn one<S: Stores>(state: &AppState<S>, project: Project) -> Result<ProjectView, Failure> {
     let mut views = standing(state, std::slice::from_ref(&project)).await?;
     Ok(views
         .pop()

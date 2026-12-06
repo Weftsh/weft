@@ -11,6 +11,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 
 import { Advanced } from "./advanced.tsx";
 import { carriedBuild } from "./build-words.ts";
+import { switchClosing, switchSteps } from "./switch-words.ts";
 import { projectHref } from "./links.ts";
 import { asApiError } from "./use-operation.ts";
 
@@ -20,6 +21,8 @@ function Report({ from, report }: { from: string; report: ImportReport }) {
   const name = report.project.name;
   const into = report.created ? `as a new project, ${name}` : `into ${name}, which the team had`;
   const carried = carriedBuild(report.build);
+  const steps = switchSteps(report);
+  const closing = switchClosing(report);
   return (
     <div className="grid gap-3">
       <Notice>
@@ -42,11 +45,25 @@ function Report({ from, report }: { from: string; report: ImportReport }) {
           </ul>
         </div>
       ) : null}
+      {steps.length > 0 ? (
+        <div className="grid gap-2">
+          <h3 className="text-sm font-semibold">The switch from Vercel</h3>
+          <ol aria-label="The switch from Vercel" className="grid list-decimal gap-1 pl-5 text-sm">
+            {steps.map((step) => (
+              <li key={step} className="break-words">
+                <Words text={step} />
+              </li>
+            ))}
+          </ol>
+          {closing ? <p className="text-sm text-muted-foreground">{closing}</p> : null}
+        </div>
+      ) : null}
       <p className="text-sm">
         <a href={projectHref(name)} className="font-medium text-accent underline-offset-4 hover:underline">
           Open {name}
-        </a>{" "}
-        <Words text={`to deploy it, or run \`weft deploy ${name}\`.`} />
+        </a>
+        {/* With steps to follow, the first says how to deploy it. */}
+        {steps.length > 0 ? "." : <Words text={` to deploy it, or run \`weft deploy ${name}\`.`} />}
       </p>
     </div>
   );

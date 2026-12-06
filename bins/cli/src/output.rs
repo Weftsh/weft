@@ -1,7 +1,7 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
 use weft_contracts::{
-    ApiError, EnvList, EnvValues, ImportReport, LogLineView, MemberList, ServerConnected, ServerInstalled,
+    ApiError, EnvList, EnvValues, LogLineView, MemberList, ServerConnected, ServerInstalled,
 };
 
 use crate::Done;
@@ -136,7 +136,7 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::MemberAdded(_)
         | Done::Members(_)
         | Done::MemberRemoved(_) => people(done),
-        Done::Imported(report) => imported(report),
+        Done::Imported(report) => crate::import_words::imported(report),
         Done::ServerConnected(server) => connected(server),
         // Only the script, so it can be piped into a shell on the server.
         Done::InstallScript(install) => install.script.trim_end().to_owned(),
@@ -337,31 +337,6 @@ fn installed_on(installed: &ServerInstalled) -> String {
     )];
     lines.extend(installed.warnings.iter().map(|w| format!("Warning: {w}")));
     lines.extend(installed.log.lines().map(|line| format!("  | {line}")));
-    lines.join("\n")
-}
-
-fn imported(report: &ImportReport) -> String {
-    let name = &report.project.name;
-    let how = if report.created { "a new project" } else { "the project it already had" };
-    let list = |items: &[String]| if items.is_empty() { "none".to_owned() } else { items.join(", ") };
-    let mut lines = vec![
-        format!("Imported {name} from Vercel into {how}, {name}."),
-        format!("  variables  {}", list(&report.variables)),
-        format!("  domains    {}", list(&report.domains)),
-        format!("  url        {}", report.project.url),
-    ];
-    if !report.build.is_empty() {
-        let carried: Vec<String> = weft_domain::BuildSetting::ALL
-            .into_iter()
-            .filter_map(|setting| Some(format!("{} `{}`", setting.words(), report.build.get(setting)?)))
-            .collect();
-        lines.push(format!("Carried the build settings made on Vercel's dashboard: {}.", carried.join(", ")));
-    }
-    if !report.not_carried_over.is_empty() {
-        lines.push("Not carried over:".to_owned());
-        lines.extend(report.not_carried_over.iter().map(|line| format!("  - {line}")));
-    }
-    lines.push(format!("Deploy it with `weft deploy {name}`."));
     lines.join("\n")
 }
 

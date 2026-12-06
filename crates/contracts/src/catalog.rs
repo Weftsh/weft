@@ -77,8 +77,8 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/import/vercel",
         cli: &["import", "vercel"],
         mcp_tool: "import_from_vercel",
-        summary: "Move a project from Vercel: its repository, root directory, variables and domains; what cannot \
-                  carry over is named",
+        summary: "Move a project from Vercel: its repository, root directory, build settings, variables and \
+                  domains; what cannot carry over is named, and each domain's switch to Weft is walked",
         inputs: &[
             Input {
                 name: "vercel_project",

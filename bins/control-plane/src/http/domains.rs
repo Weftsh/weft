@@ -33,7 +33,7 @@ pub(super) fn view((domain, records): (CustomDomain, Vec<DnsRecord>)) -> DomainV
 /// Each domain with the record it needs to reach `project`'s production, as things stand now (decision 0064), and
 /// where it stands as a visitor finds it (decision 0098): checked afresh when `fresh`, or else as checked within
 /// the last few seconds.
-async fn with_records<S: Stores>(
+pub(super) async fn with_records<S: Stores>(
     state: &AppState<S>,
     project: &Project,
     domains: Vec<CustomDomain>,
