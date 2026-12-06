@@ -13,7 +13,8 @@ pub const CANNED_LISTINGS: &[(&str, &[Threat])] = &[
     ("https://bad.weft.test/", &[Threat::Malware, Threat::UnwantedSoftware]),
 ];
 
-/// The key the canned Web Risk takes: any other is refused, 403, as Google refuses a key it does not know.
+/// The key the canned Web Risk takes, in `x-goog-api-key`: any other is refused, 403, as Google refuses a key it does
+/// not know.
 pub const CANNED_KEY: &str = "canned-web-risk-key";
 
 fn percent_decoded(value: &str) -> String {
@@ -37,15 +38,13 @@ fn percent_decoded(value: &str) -> String {
 }
 
 /// Web Risk's answer to `uris:search` for `query` (its query string): `{}` when nothing is listed.
-fn canned_answer(query: &str) -> (u16, String) {
+fn canned_answer(query: &str, key: &str) -> (u16, String) {
     let mut uri = String::new();
-    let mut key = String::new();
     let mut asked = Vec::new();
     for pair in query.split('&') {
         let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
         match name {
             "uri" => uri = percent_decoded(value),
-            "key" => key = percent_decoded(value),
             "threatTypes" => asked.push(value.to_owned()),
             _ => {}
         }
@@ -80,7 +79,7 @@ fn canned_answer(query: &str) -> (u16, String) {
 }
 
 /// Starts a Web Risk on 127.0.0.1 that answers `GET /v1/uris:search` as `CANNED_LISTINGS` says, to `CANNED_KEY`
-/// alone, for the life of the test process; its base URL.
+/// alone (in its header), for the life of the test process; its base URL.
 pub fn serve_canned_listings() -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -92,12 +91,18 @@ pub fn serve_canned_listings() -> String {
             let _ = reader.read_line(&mut line);
             let target = line.split_whitespace().nth(1).unwrap_or("/").to_owned();
             let mut header = String::new();
+            let mut key = String::new();
             while reader.read_line(&mut header).is_ok_and(|n| n > 2) {
+                if let Some((name, value)) = header.split_once(':')
+                    && name.eq_ignore_ascii_case("x-goog-api-key")
+                {
+                    key = value.trim().to_owned();
+                }
                 header.clear();
             }
             let (path, query) = target.split_once('?').unwrap_or((target.as_str(), ""));
             let (status, body) =
-                if path == "/v1/uris:search" { canned_answer(query) } else { (404, "{}".to_owned()) };
+                if path == "/v1/uris:search" { canned_answer(query, &key) } else { (404, "{}".to_owned()) };
             let head = format!(
                 "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()

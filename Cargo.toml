@@ -32,6 +32,7 @@ members = [
   "crates/adapters/stripe",
   "crates/adapters/system",
   "crates/adapters/vercel",
+  "crates/adapters/webrisk",
   "crates/testkit",
   "bins/agent",
   "bins/cli",
@@ -72,6 +73,7 @@ weft-adapter-process = { path = "crates/adapters/process" }
 weft-adapter-runc = { path = "crates/adapters/runc" }
 weft-adapter-ssh = { path = "crates/adapters/ssh" }
 weft-adapter-stripe = { path = "crates/adapters/stripe" }
+weft-adapter-webrisk = { path = "crates/adapters/webrisk" }
 weft-agent = { path = "bins/agent" }
 weft-application = { path = "crates/application" }
 weft-cli = { path = "bins/cli" }

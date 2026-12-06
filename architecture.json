@@ -94,7 +94,8 @@
     "bollard",
     "containerd-client",
     "xmlparser",
-    "hickory-proto"
+    "hickory-proto",
+    "google-cloud-webrisk"
   ],
   "crates": {
     "weft-domain": "domain",
@@ -143,6 +144,7 @@
     "weft-adapter-stripe": "adapter",
     "weft-adapter-system": "adapter",
     "weft-adapter-vercel": "adapter",
+    "weft-adapter-webrisk": "adapter",
     "weft-testkit": "testkit",
     "weft-agent": "bin",
     "weft-cli": "bin",

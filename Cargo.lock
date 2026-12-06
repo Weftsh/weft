@@ -4679,6 +4679,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-adapter-webrisk"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "tokio",
+ "ureq",
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-agent"
 version = "0.0.0"
 dependencies = [
@@ -4782,6 +4794,7 @@ dependencies = [
  "weft-adapter-stripe",
  "weft-adapter-system",
  "weft-adapter-vercel",
+ "weft-adapter-webrisk",
  "weft-application",
  "weft-contracts",
  "weft-domain",

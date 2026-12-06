@@ -30,6 +30,7 @@ weft-adapter-postgres.workspace = true
 weft-adapter-s3.workspace = true
 weft-adapter-ssh.workspace = true
 weft-adapter-stripe.workspace = true
+weft-adapter-webrisk.workspace = true
 weft-adapter-system.workspace = true
 weft-adapter-vercel.workspace = true
 weft-application.workspace = true
