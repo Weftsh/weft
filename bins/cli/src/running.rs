@@ -5,7 +5,7 @@ use weft_domain::{Running, Site};
 /// The most functions named one per line; past it, how many more there are.
 const FUNCTIONS_NAMED: usize = 5;
 
-/// Each thing `running` runs, one line each, as `runs: ...`.
+/// Each thing `running` runs, one line each, as `runs: ...`, then the runtime it runs on (decision 0090).
 pub(crate) fn lines(running: &Running) -> Vec<String> {
     let mut lines = vec![site(&running.site)];
     lines.extend(running.functions.iter().take(FUNCTIONS_NAMED).map(|f| format!("the function {f}")));
@@ -14,7 +14,9 @@ pub(crate) fn lines(running: &Running) -> Vec<String> {
     }
     lines.extend(running.workers.iter().map(|w| format!("the worker {}, `{}`", w.name, w.command)));
     lines.extend(running.crons.iter().map(|c| format!("a cron calling {} at {}", c.path, c.schedule)));
-    lines.into_iter().map(|line| format!("runs: {line}")).collect()
+    let mut lines: Vec<String> = lines.into_iter().map(|line| format!("runs: {line}")).collect();
+    lines.extend(running.toolchain.map(|toolchain| format!("runs on {toolchain}")));
+    lines
 }
 
 fn site(site: &Site) -> String {
@@ -50,12 +52,22 @@ fn framework_name(id: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use weft_domain::{Cron, Worker};
+    use weft_domain::{Cron, ManagerTool, ManagerVersion, Toolchain, Version, Worker};
 
     use super::*;
 
+    #[test]
+    fn says_which_node_and_package_manager_it_runs_on() {
+        let mut node = running(Site::Server { command: "node server.js".to_owned(), framework: None });
+        node.toolchain = Some(Toolchain { node: Version::new(22, 11, 0), manager: None });
+        assert_eq!(lines(&node), ["runs: a web process, `node server.js`", "runs on Node 22.11.0 with npm"]);
+        let pnpm = ManagerVersion { tool: ManagerTool::Pnpm, version: Version::new(9, 15, 0) };
+        node.toolchain = Some(Toolchain { node: Version::new(20, 18, 1), manager: Some(pnpm) });
+        assert_eq!(lines(&node).last().unwrap(), "runs on Node 20.18.1 with pnpm 9.15.0");
+    }
+
     fn running(site: Site) -> Running {
-        Running { site, functions: Vec::new(), workers: Vec::new(), crons: Vec::new() }
+        Running { site, toolchain: None, functions: Vec::new(), workers: Vec::new(), crons: Vec::new() }
     }
 
     #[test]

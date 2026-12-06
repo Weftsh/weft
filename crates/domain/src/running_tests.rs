@@ -60,6 +60,7 @@ fn holds_what_an_agent_says_to_what_a_deployment_keeps() {
     let long = "x".repeat(1_000);
     let running = Running {
         site: Site::Server { command: long.clone(), framework: None },
+        toolchain: None,
         functions: vec![long.clone(); RUNNING_LIST_LIMIT + 5],
         workers: vec![Worker { name: long.clone(), command: long.clone() }],
         crons: vec![Cron { path: long.clone(), schedule: long }],
@@ -75,10 +76,33 @@ fn holds_what_an_agent_says_to_what_a_deployment_keeps() {
 
 #[test]
 fn says_on_the_wire_what_kind_of_site_it_is() {
-    let running =
-        Running { site: Site::Output, functions: Vec::new(), workers: Vec::new(), crons: Vec::new() };
+    let running = Running {
+        site: Site::Output,
+        toolchain: None,
+        functions: Vec::new(),
+        workers: Vec::new(),
+        crons: Vec::new(),
+    };
     assert_eq!(serde_json::to_value(&running).unwrap(), serde_json::json!({ "site": { "kind": "output" } }));
     let files = serde_json::json!({ "site": { "kind": "files", "directory": "out" }, "crons": [] });
     let read: Running = serde_json::from_value(files).unwrap();
     assert_eq!(read.site, Site::Files { directory: Some("out".to_owned()) });
+}
+
+#[test]
+fn says_which_node_its_build_ran_on_and_none_for_an_image() {
+    use crate::toolchain::{ManagerTool, ManagerVersion, Toolchain};
+    use crate::version_range::Version;
+    let ran = Toolchain {
+        node: Version::new(22, 11, 0),
+        manager: Some(ManagerVersion { tool: ManagerTool::Pnpm, version: Version::new(9, 15, 0) }),
+    };
+    let mut spec = DeploySpec::empty(ConfigKind::Detected);
+    spec.build.toolchain = Some(ran);
+    assert_eq!(Running::of(&spec).toolchain, Some(ran));
+    let json = serde_json::to_value(Running::of(&spec)).unwrap();
+    let said = serde_json::json!({ "node": "22.11.0", "manager": { "tool": "pnpm", "version": "9.15.0" } });
+    assert_eq!(json["toolchain"], said);
+    spec.build.dockerfile = Some("Dockerfile".to_owned());
+    assert_eq!(Running::of(&spec).toolchain, None, "an image runs on what it holds");
 }

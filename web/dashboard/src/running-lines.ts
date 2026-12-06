@@ -1,7 +1,7 @@
 // What a deployment runs, each thing in full (decision 0080), in the words `weft deployments list` prints: commands,
 // paths and schedules as code. Loaded with the list, once someone opens it.
 
-import type { Running, Site } from "@weft/sdk";
+import type { Running, Site, Toolchain } from "@weft/sdk";
 
 import { framework, list } from "./running-words.ts";
 
@@ -23,6 +23,14 @@ function siteLine(site: Site): string {
   }
 }
 
+/** The package managers as a person writes them, as `weft deployments list` says them. */
+const MANAGERS = { pnpm: "pnpm", yarn: "Yarn", "yarn-berry": "Yarn", bun: "Bun" } as const;
+
+/** The Node and package manager it runs on: "On Node 22.11.0 with pnpm 9.15.0". */
+function toolchainLine({ node, manager }: Toolchain): string {
+  return `On Node ${node} with ${manager ? `${MANAGERS[manager.tool]} ${manager.version}` : "npm"}`;
+}
+
 /** The paths the app's background jobs are sent to, five at most by name: "Background jobs to `/api/email`". */
 export function jobsLine(paths: readonly string[]): string {
   const distinct = [...new Set(paths)];
@@ -35,6 +43,7 @@ export function jobsLine(paths: readonly string[]): string {
 export function runningLines(running: Running): string[] {
   const functions = running.functions ?? [];
   const lines = [siteLine(running.site)];
+  if (running.toolchain) lines.push(toolchainLine(running.toolchain));
   lines.push(...functions.slice(0, FUNCTIONS_NAMED).map((f) => `The function \`${f}\``));
   if (functions.length > FUNCTIONS_NAMED) lines.push(`${functions.length - FUNCTIONS_NAMED} more functions`);
   lines.push(...(running.workers ?? []).map((w) => `The worker ${w.name}, \`${w.command}\``));

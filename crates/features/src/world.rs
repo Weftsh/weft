@@ -132,6 +132,8 @@ pub(crate) struct Weft {
     pub(crate) fleet: Option<crate::steps::agent_updates::Fleet>,
     /// Where the scenario's releases are published, once its control plane names one.
     pub(crate) published: Option<crate::steps::taking::Published>,
+    /// The Node releases and package managers the scenario publishes for its servers to fetch (decision 0090).
+    pub(crate) runtimes: Option<std::sync::Arc<crate::steps::runtimes::Published>>,
     /// Real servers side by side, for apps moving between them.
     pub(crate) pool: Option<crate::steps::pool::Pool>,
     /// Each person's GitHub organisations as GitHub would list them now, by login, once a step names them.

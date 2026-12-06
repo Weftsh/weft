@@ -30,6 +30,7 @@ weft-adapter-fetch.workspace = true
 weft-adapter-frameworks.workspace = true
 weft-adapter-nameserver.workspace = true
 weft-adapter-process.workspace = true
+weft-adapter-toolchains.workspace = true
 weft-agent.workspace = true
 weft-application.workspace = true
 weft-cli.workspace = true

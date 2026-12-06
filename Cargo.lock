@@ -4855,6 +4855,7 @@ dependencies = [
  "weft-adapter-frameworks",
  "weft-adapter-nameserver",
  "weft-adapter-process",
+ "weft-adapter-toolchains",
  "weft-agent",
  "weft-application",
  "weft-cli",

@@ -83,6 +83,14 @@ export interface Running {
   readonly functions?: readonly string[];
   readonly workers?: readonly { readonly name: string; readonly command: string }[];
   readonly crons?: readonly { readonly path: string; readonly schedule: string }[];
+  /** The Node and package manager its build ran on, which its apps run on too (decision 0090); absent for an image. */
+  readonly toolchain?: Toolchain;
+}
+
+/** `Toolchain`: a Node release and the package manager beside it; none means npm, which comes with Node. */
+export interface Toolchain {
+  readonly node: string;
+  readonly manager?: { readonly tool: "pnpm" | "yarn" | "yarn-berry" | "bun"; readonly version: string };
 }
 
 /** `DiskWrites`: what an app wrote to its server's disk since its build was kept there (decision 0082). */

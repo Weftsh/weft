@@ -120,8 +120,19 @@ impl Agent {
         log: &Path,
         worked: &mut Worked,
     ) -> Result<Option<DeploySpec>, String> {
-        let Work::Build { project, repo, branch, commit, env, root, token, pushed, production, .. } =
-            &job.work
+        let Work::Build {
+            project,
+            repo,
+            branch,
+            commit,
+            env,
+            root,
+            token,
+            pushed,
+            production,
+            toolchain,
+            ..
+        } = &job.work
         else {
             return Err("not a build".to_owned());
         };
@@ -154,7 +165,7 @@ impl Agent {
             pushed: *pushed,
             production: *production,
             image: &image,
-            toolchain: None,
+            toolchain: toolchain.as_ref(),
         };
         let outcome = run_build(&request, &tools);
         worked.built.clone_from(&outcome.commit);

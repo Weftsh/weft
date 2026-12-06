@@ -159,6 +159,9 @@ pub enum Work {
         /// would. `Debug` never shows it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token: Option<RepoToken>,
+        /// For a rebuild, the runtime the revision's first build ran on, which it is built on again (decision 0090).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        toolchain: Option<weft_domain::Toolchain>,
     },
     /// A command to run once against a deployment this server has the build of (decision 0083), in a copy of the
     /// build, with the variables the server kept for it when it was built. Handed only to an agent that says it
@@ -189,6 +192,7 @@ impl AssignedJob {
                     production: *environment == weft_domain::EnvTarget::Production,
                     pushed: *pushed && again.is_none(),
                     token: None,
+                    toolchain: None,
                 }
             }
             JobKind::Run { project, revision, command, .. } => Work::Run {
@@ -198,6 +202,15 @@ impl AssignedJob {
             },
         };
         Self { id: job.id.to_string(), work, lease_seconds }
+    }
+
+    /// The job, built on `ran` (a rebuild's first build's runtime), when it is a build.
+    #[must_use]
+    pub fn on_toolchain(mut self, ran: Option<weft_domain::Toolchain>) -> Self {
+        if let Work::Build { toolchain, .. } = &mut self.work {
+            *toolchain = ran;
+        }
+        self
     }
 
     /// The job, with the token its repository is read with.

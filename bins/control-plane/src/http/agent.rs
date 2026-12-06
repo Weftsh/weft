@@ -71,7 +71,7 @@ async fn claim_one<S: Stores>(
     };
     let lease_seconds = state.build_policy.lease.as_secs();
     // Production's or a preview's variables, as the deploy was made (decision 0065).
-    let JobKind::Build { project, revision, repo, environment, .. } = &job.kind else {
+    let JobKind::Build { project, revision, repo, environment, again, .. } = &job.kind else {
         return Ok(Some(AssignedJob::of(&job, lease_seconds, std::collections::BTreeMap::new())));
     };
     let target = *environment;
@@ -91,7 +91,12 @@ async fn claim_one<S: Stores>(
     }
     // A private repository is read with a token for it alone, from the team's own installation (decision 0045).
     let token = super::github_app::token_for_build(state, team, project, revision.as_str(), repo).await;
-    Ok(Some(AssignedJob::of(&job, lease_seconds, env).with_token(token)))
+    // A rebuild runs on the Node and package manager its first build ran on (decision 0090).
+    let ran = match again {
+        Some(_) => state.deployments().get(project, revision).await?.and_then(|r| r.running?.toolchain),
+        None => None,
+    };
+    Ok(Some(AssignedJob::of(&job, lease_seconds, env).with_token(token).on_toolchain(ran)))
 }
 
 /// Queues a build, for this server alone, of each routed revision it says it has no build for (decision 0036):

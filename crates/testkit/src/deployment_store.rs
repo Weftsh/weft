@@ -108,8 +108,16 @@ pub async fn keeps_what_a_revision_runs(store: &impl DeploymentStore) {
     assert_eq!(found.running, None, "nothing until its build says");
     let server =
         Site::Server { command: "python3 server.py".to_owned(), framework: Some("nextjs".to_owned()) };
+    let pnpm = weft_domain::ManagerVersion {
+        tool: weft_domain::ManagerTool::Pnpm,
+        version: weft_domain::Version::new(9, 15, 0),
+    };
     let running = Running {
         site: server,
+        toolchain: Some(weft_domain::Toolchain {
+            node: weft_domain::Version::new(20, 18, 1),
+            manager: Some(pnpm),
+        }),
         functions: vec!["api/hello".to_owned()],
         workers: vec![Worker { name: "emails".to_owned(), command: "python3 emails.py".to_owned() }],
         crons: vec![Cron { path: "/api/nightly".to_owned(), schedule: "0 3 * * *".to_owned() }],

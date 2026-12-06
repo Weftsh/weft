@@ -35,6 +35,15 @@ test("says each thing it runs in full, with its command, path and schedule, a sc
   ]);
 });
 
+test("says which Node and package manager it runs on, npm when the repository names none", () => {
+  const pnpm: Running = { ...nextjs, toolchain: { node: "22.11.0", manager: { tool: "pnpm", version: "9.15.0" } } };
+  assert.deepEqual(runningLines(pnpm).slice(0, 2), ["Next.js's server, `npm start`", "On Node 22.11.0 with pnpm 9.15.0"]);
+  const npm: Running = { site: { kind: "files", directory: "dist" }, toolchain: { node: "20.18.1" } };
+  assert.deepEqual(runningLines(npm), ["The router, serving the files in `dist`", "On Node 20.18.1 with npm"]);
+  const berry: Running = { site: { kind: "output" }, toolchain: { node: "22.11.0", manager: { tool: "yarn-berry", version: "4.5.3" } } };
+  assert.equal(runningLines(berry)[1], "On Node 22.11.0 with Yarn 4.5.3");
+});
+
 test("names five functions and counts the rest", () => {
   const functions = ["a", "b", "c", "d", "e", "f", "g"];
   const lines = runningLines({ site: { kind: "output" }, functions });

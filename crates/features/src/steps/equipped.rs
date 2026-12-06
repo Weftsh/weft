@@ -14,6 +14,10 @@ pub(super) fn equipped(world: &Weft, mut agent: Agent, data: &std::path::Path) -
     if let Some(published) = &world.published {
         agent = agent.with_releases(published.installed(data));
     }
+    // Where the scenario publishes Node and package managers, the server fetches each repository's own (decision 0090).
+    if let Some(published) = &world.runtimes {
+        agent = agent.with_toolchains(super::runtimes::toolchains(published, data));
+    }
     // The team's bucket, if it connects one, is in memory: the agent opens it with what the control plane hands it.
     if let Some(buckets) = world.buckets.clone() {
         agent = agent.with_buckets(move |bucket| {

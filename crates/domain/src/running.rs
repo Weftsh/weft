@@ -1,11 +1,12 @@
 //! What a deployment runs, as its build found it (decision 0080): read-only, for a person to see at a glance. Its
 //! site (the files the router serves, a process that answers HTTP, the image a Dockerfile builds, or a build output's
-//! routes), the functions a build output holds, its other processes and its cron jobs. Its background jobs are
+//! routes), the runtime its build ran on, the functions a build output holds, its other processes and its cron jobs. Its background jobs are
 //! whatever the app queues while it runs, so they are not here.
 
 use serde::{Deserialize, Serialize};
 
 use crate::deploy_spec::{Cron, DeploySpec, ServiceKind};
+use crate::toolchain::Toolchain;
 
 /// The most of each list a deployment keeps: what an agent says is held to it, so a report stays small.
 pub const RUNNING_LIST_LIMIT: usize = 200;
@@ -43,6 +44,10 @@ pub struct Worker {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Running {
     pub site: Site,
+    /// The Node and package manager its build ran on, which its app runs on (decision 0090): none for an image, a
+    /// repository with no `package.json`, or a build from before Weft provided runtimes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toolchain: Option<Toolchain>,
     /// A build output's functions by path, as `functions/<path>.func` names them: `fn`, `api/hello`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub functions: Vec<String>,
@@ -68,6 +73,7 @@ impl Running {
         let workers = spec.services.iter().filter(|s| s.kind == ServiceKind::Worker);
         Self {
             site,
+            toolchain: spec.build.toolchain.filter(|_| spec.build.dockerfile.is_none()),
             functions: spec.output.as_ref().map(|o| o.functions.clone()).unwrap_or_default(),
             workers: workers.map(|s| Worker { name: s.name.clone(), command: s.command.clone() }).collect(),
             crons: spec.crons.clone(),
@@ -89,6 +95,7 @@ impl Running {
         };
         Self {
             site,
+            toolchain: self.toolchain,
             functions: self.functions.into_iter().take(RUNNING_LIST_LIMIT).map(cut).collect(),
             workers: (self.workers.into_iter().take(RUNNING_LIST_LIMIT))
                 .map(|w| Worker { name: cut(w.name), command: cut(w.command) })
