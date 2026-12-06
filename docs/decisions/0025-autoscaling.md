@@ -53,7 +53,8 @@ keeps two runners from passing the limit?
 
 - **Moving apps between servers**, so a busy server can be drained: a rebuild (or a restore from the bucket)
   on another server, the placement and routes switched, the old copy stopped. It changes a placement, which
-  `Placement.tla` says agents never do, so it gets its own model first.
+  `Placement.tla` says agents never do, so it gets its own model first. Built in decision 0071.
 - A forecast from the recent trend, warm spare capacity, and request rate, latency and CPU as signals: memory
-  set aside and apps waiting are the signals today. Thresholds and cooldowns are tuned from load tests.
-- An alert near the limit, the estimated monthly cost shown with it, and a one-click raise.
+  set aside and apps waiting are the signals today. Thresholds and cooldowns are tuned from load tests. Built in
+  decision 0093.
+- An alert near the limit, the estimated monthly cost shown with it, and a one-click raise. Built in decision 0073.

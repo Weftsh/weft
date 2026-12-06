@@ -158,7 +158,7 @@ To let Weft create servers in your own cloud account instead (decision 0021):
 `provisioning` until its agent calls; `weft servers destroy <id>` removes it. Weft never runs more than the
 account's limit, and lists and removes only servers it made. To reach a provider's API through a proxy, set
 `WEFT_DIGITALOCEAN_API_URL`, `WEFT_HETZNER_API_URL` or `WEFT_VULTR_API_URL` on the control plane; the e2e stack
-points Hetzner's at a stand-in (`tools/e2e/cloud.mjs`).
+points all three at a stand-in (`tools/e2e/cloud.mjs`).
 
 Scaling works at two levels. First, an app gets more replicas on its own server as traffic grows (decision
 0035). The router sends each request to the replica with the fewest in flight, and the agent runs enough
@@ -174,7 +174,14 @@ they were.
 
 Second, a connected account is autoscaled (decision 0025): every half minute the control plane looks at the pool, and
 when apps set aside more than 80% of the memory on active servers, or a build waits for an app no server has
-room for, it adds a server there, within the limit. `weft activity` says what it did and why, with the
+room for, it adds a server there, within the limit. It weighs load as well (decision 0093): a server running two or
+more apps is busy when they use more than 80% of its processors for three minutes running, when one of them answers
+at least twice as slowly while asked half as often again, or when their requests are rising fast enough to fill it within ten
+minutes, about the time a new server takes to take its first app. Then the busiest app (the slow one, when that is
+the reason) moves to a quiet server with room, as a drain's apps do, or a server is added for it and the app moves
+there once it has called in. Some server always keeps room for one more production app (512 MB), so a deploy lands on
+headroom rather than on a booting server. Agents say how many processors they have (`WEFT_CPUS` on the agent says
+otherwise). `weft activity` says what it did and why, with the
 figures, beside every change people made, under who made it (decision 0029). `weft clouds scaling hetzner dry-run` makes it only say what it would do (`off` leaves the account to
 you). When the load is low, a server Weft made is drained and then destroyed: its apps move to your other servers
 first, one at a time (decision 0071), unless one fits nowhere or is a production that a custom domain reaches by

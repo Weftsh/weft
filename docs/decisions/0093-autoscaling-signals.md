@@ -1,7 +1,6 @@
 # 0093: The autoscaler reads each server's load, forecasts it, and keeps a warm spare
 
-Date: 2026-12-06. Status: accepted; being built (the policy and its model first, then each server's processors, then the
-autoscaler reading the team's metrics and moving apps).
+Date: 2026-12-06. Status: accepted.
 
 ## Question
 

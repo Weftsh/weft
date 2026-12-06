@@ -2,11 +2,15 @@
 // A cloud stand-in for the dashboard's browser tests and the flows in docs/e2e.md: the calls Weft makes to Hetzner
 // Cloud's API (create a server, read one, list Weft's servers by label, delete one, and the price list, which has
 // cx22 at €4.51 a month with tax in every location; and make, read, assign and delete a Floating IP, for edge mode),
-// each account's servers and Floating IPs kept in memory under its token. A token that starts with `bad` is refused,
-// as Hetzner refuses one it does not know, and a location Hetzner does not have is refused in its words. The servers
-// it "makes" never boot, so they never call in: they stay provisioning. Floating IPs are 95.217.0.50 up, public, so
-// a control plane publishes them. Never for production: point a control plane at it with
-//   WEFT_HETZNER_API_URL=http://127.0.0.1:4702
+// and to DigitalOcean's and Vultr's (create a droplet or an instance, list Weft's by tag, delete one, and the sizes or
+// plans, which have s-2vcpu-4gb at $24 and vc2-2c-4gb at $20 a month in every region). Each provider's accounts are
+// kept apart, each account's servers and Floating IPs in memory under its token. A token that starts with `bad` is
+// refused, as each provider refuses one it does not know, and a location it does not have is refused in its words.
+// The servers it "makes" never boot, so they never call in: they stay provisioning, unless an agent is started with
+// the id Weft gave one. Floating IPs are 95.217.0.50 up, public, so a control plane publishes them. Never for
+// production: point a control plane at it with
+//   WEFT_HETZNER_API_URL=http://127.0.0.1:4702 WEFT_DIGITALOCEAN_API_URL=http://127.0.0.1:4702 \
+//   WEFT_VULTR_API_URL=http://127.0.0.1:4702
 // Usage: node tools/e2e/cloud.mjs [port]   (4702 by default; 0 picks one and prints it)
 
 import http from "node:http";
@@ -45,6 +49,7 @@ const shown = (s) => ({
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://stand-in");
   const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
+  if (url.pathname.startsWith("/v2/")) return elsewhere(req, res, url, token);
   if (!token || token.startsWith("bad")) return refuse(res, 401, "unauthorized", "unable to authenticate");
   if (!accounts.has(token)) accounts.set(token, new Map());
   const servers = accounts.get(token);
@@ -119,6 +124,76 @@ const server = http.createServer(async (req, res) => {
   return refuse(res, 404, "not_found", "not found");
 });
 
+/** DigitalOcean's droplets and Vultr's instances, which Weft reaches under /v2: an account per provider and token. */
+const DO_REGIONS = new Set(["nyc1", "nyc3", "sfo3", "ams3", "fra1", "lon1", "sgp1", "tor1", "blr1", "syd1"]);
+const VULTR_REGIONS = new Set(
+  ["ewr", "ord", "dfw", "sea", "lax", "atl", "ams", "lhr", "fra", "sjc", "syd", "nrt", "sgp"],
+);
+/** "provider token" → id → server */
+const others = new Map();
+
+/** As DigitalOcean shows a droplet, and Vultr an instance: what Weft reads of each. */
+const droplet = (s) => ({
+  id: s.id,
+  name: s.name,
+  status: "new",
+  tags: s.tags,
+  region: { slug: s.region },
+  networks: { v4: [{ ip_address: s.ip, type: "public" }] },
+});
+const instance = (s) => ({ id: s.id, label: s.name, status: "pending", tags: s.tags, region: s.region, main_ip: s.ip });
+
+async function elsewhere(req, res, url, token) {
+  const vultr = /^\/v2\/(instances|plans)/.test(url.pathname);
+  const [regions, size, monthly] = vultr ? [VULTR_REGIONS, "vc2-2c-4gb", 20] : [DO_REGIONS, "s-2vcpu-4gb", 24];
+  const no = (status, message) => {
+    const id = status === 401 ? "Unauthorized" : "not_found";
+    return send(res, status, vultr ? { error: message, status } : { id, message });
+  };
+  if (!token || token.startsWith("bad")) {
+    return no(401, vultr ? "Invalid API token." : "Unable to authenticate you");
+  }
+  const key = `${vultr ? "vultr" : "digitalocean"} ${token}`;
+  if (!others.has(key)) others.set(key, new Map());
+  const servers = others.get(key);
+  const [kind, shown, tagged] = vultr ? ["instances", instance, "tag"] : ["droplets", droplet, "tag_name"];
+  if (req.method === "GET" && url.pathname === (vultr ? "/v2/plans" : "/v2/sizes")) {
+    const offered = { [vultr ? "id" : "slug"]: size, [vultr ? "locations" : "regions"]: [...regions] };
+    const listed = { ...offered, [vultr ? "monthly_cost" : "price_monthly"]: monthly };
+    return send(res, 200, { [vultr ? "plans" : "sizes"]: [listed], meta: { total: 1 } });
+  }
+  if (req.method === "GET" && url.pathname === `/v2/${kind}`) {
+    const tag = url.searchParams.get(tagged);
+    const listed = [...servers.values()].filter((s) => !tag || s.tags.includes(tag));
+    return send(res, 200, { [kind]: listed.map(shown), meta: { total: listed.length } });
+  }
+  if (req.method === "POST" && url.pathname === `/v2/${kind}`) {
+    let body;
+    try {
+      body = JSON.parse(await readBody(req));
+    } catch {
+      return no(400, "invalid JSON");
+    }
+    if (!regions.has(body.region)) {
+      if (vultr) return no(400, "Invalid region.");
+      return send(res, 422, { id: "unprocessable_entity", message: "Region is not available" });
+    }
+    const n = next++;
+    const id = vultr ? `cb676a46-66fd-4dfb-b839-${String(n).padStart(12, "0")}` : n;
+    const name = String(vultr ? body.label : body.name);
+    const made = { id, name, tags: body.tags ?? [], region: body.region, ip: `203.0.113.${n % 250}` };
+    servers.set(String(id), made);
+    return send(res, 202, { [vultr ? "instance" : "droplet"]: shown(made) });
+  }
+  const one = url.pathname.match(new RegExp(`^/v2/${kind}/([^/]+)$`));
+  if (req.method === "DELETE" && one) {
+    if (!servers.delete(one[1])) return no(404, "The resource you were accessing could not be found.");
+    res.writeHead(204);
+    return res.end();
+  }
+  return no(404, "The resource you were accessing could not be found.");
+}
+
 server.listen(Number(process.argv[2] ?? 4702), "127.0.0.1", () => {
-  console.log(`Hetzner stand-in on http://127.0.0.1:${server.address().port}`);
+  console.log(`Cloud stand-in (Hetzner, DigitalOcean, Vultr) on http://127.0.0.1:${server.address().port}`);
 });

@@ -38,9 +38,11 @@ WEFT_E2E_GIT_ROOT=$E/git WEFT_E2E_ADMINS=octocat:acme WEFT_E2E_SETUP_URL=http://
   nohup node $ROOT/tools/e2e/github.mjs 4701 > github.log 2>&1 &
 export WEFT_GITHUB_URL=http://127.0.0.1:4701 WEFT_GITHUB_API_URL=http://127.0.0.1:4701 \
   WEFT_GITHUB_CLIENT_ID=stand-in WEFT_GITHUB_CLIENT_SECRET=stand-in
-# Servers made in Hetzner go to its stand-in (tools/e2e/cloud.mjs): they never boot, so they stay provisioning.
+# Servers made in Hetzner, DigitalOcean or Vultr go to one stand-in (tools/e2e/cloud.mjs): they never boot, so they stay
+# provisioning.
 nohup node $ROOT/tools/e2e/cloud.mjs 4702 > cloud.log 2>&1 &
-export WEFT_HETZNER_API_URL=http://127.0.0.1:4702
+export WEFT_HETZNER_API_URL=http://127.0.0.1:4702 WEFT_DIGITALOCEAN_API_URL=http://127.0.0.1:4702 \
+  WEFT_VULTR_API_URL=http://127.0.0.1:4702
 # Imports from Vercel read its stand-in (tools/e2e/vercel.mjs), which any token but one starting `bad` may read.
 nohup node $ROOT/tools/e2e/vercel.mjs 4703 > vercel.log 2>&1 &
 export WEFT_VERCEL_API_URL=http://127.0.0.1:4703
