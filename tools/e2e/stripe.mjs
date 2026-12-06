@@ -9,6 +9,8 @@
 // `price_weft_plan`, the plan's graduated tiers. Never for production: point a control plane at it with
 //   WEFT_STRIPE_API=http://127.0.0.1:4704 WEFT_STRIPE_PRICE=price_weft_plan
 // Usage: STRIPE_WEBHOOK_SECRET=whsec_... node tools/e2e/stripe.mjs [port] [webhook url]
+//   STRIPE_EVENTS_AFTER_MS=3000 sends a paid checkout's events that long after the person is sent back, as real
+//   Stripe's may arrive, so a test sees what the dashboard shows before Stripe's word does.
 //   (4704 and http://127.0.0.1:4700/v1/webhooks/stripe by default; port 0 picks one and prints it)
 // Tests move it as Stripe would: POST /_stand-in/subscriptions/<id> with status=past_due (or unpaid, canceled, ...),
 // POST /_stand-in/sessions/<id>/expire, and GET /_stand-in/subscriptions/<id> for its prorations.
@@ -23,6 +25,7 @@ const PRICE = {
   tiers: [{ up_to: 2, flat_amount: 500, unit_amount: 0 }, { up_to: null, flat_amount: null, unit_amount: 300 }],
 };
 const SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? "";
+const EVENTS_AFTER_MS = Number(process.env.STRIPE_EVENTS_AFTER_MS ?? 0);
 const WEBHOOK = process.argv[3] ?? "http://127.0.0.1:4700/v1/webhooks/stripe";
 const MONTH = 30 * 24 * 3600;
 
@@ -95,8 +98,12 @@ async function pay(session) {
   subscriptions.set(subscription.id, subscription);
   prorations.set(subscription.id, []);
   Object.assign(session, { status: "complete", url: null, subscription: subscription.id, customer });
-  await deliver("customer.subscription.created", subscription);
-  await deliver("checkout.session.completed", session);
+  const events = async () => {
+    await deliver("customer.subscription.created", subscription);
+    await deliver("checkout.session.completed", session);
+  };
+  if (EVENTS_AFTER_MS > 0) setTimeout(events, EVENTS_AFTER_MS);
+  else await events();
 }
 
 async function setStatus(subscription, status) {

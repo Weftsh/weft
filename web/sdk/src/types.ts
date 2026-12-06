@@ -4,6 +4,7 @@
 // milliseconds since the Unix epoch, as `Date.now()` is.
 
 import type { Access, BypassMade, BypassToken, Firewall, ShareLinkMade } from "./access-types.ts";
+import type { BillingView, CheckoutLink, PortalLink } from "./billing-types.ts";
 import type { Job, JobList } from "./job-types.ts";
 import type {
   Cloud,
@@ -173,6 +174,8 @@ export interface WholeLogLink {
 export interface WhoAmI {
   readonly login?: string;
   readonly operator: boolean;
+  /** True when this control plane bills each team for its plan (decision 0087). */
+  readonly bills?: boolean;
 }
 
 /** `MemberView` */
@@ -386,6 +389,9 @@ interface Known {
   "storage.connect": StorageStatus;
   "storage.disconnect": StorageStatus;
   "storage.policy": StoragePolicy;
+  "billing.show": BillingView;
+  "billing.checkout": CheckoutLink;
+  "billing.portal": PortalLink;
 }
 
 /** What each operation answers. */

@@ -38,6 +38,8 @@ export const TEAM_TABS = [
   { id: "members", label: "Members" },
   { id: "tokens", label: "Tokens" },
   { id: "activity", label: "Activity" },
+  // Only where the control plane bills (`WhoAmI.bills`, decision 0087).
+  { id: "plan", label: "Plan" },
 ] as const;
 
 export type TeamTab = (typeof TEAM_TABS)[number]["id"];

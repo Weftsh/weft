@@ -1,7 +1,9 @@
 // The dashboard's promises (specs/features/dashboard, decision 0042), run in a real browser against the real
 // control plane, which serves the built dashboard from out/, with the GitHub stand-in to sign in through (and to
 // play Weft's GitHub App), the Hetzner stand-in to make servers in, the Vercel stand-in to import projects from
-// and the S3 stand-in to connect a bucket at.
+// and the S3 stand-in to connect a bucket at. A second control plane bills through the Stripe stand-in (decision
+// 0087), at another loopback address so its sign-in cookie is its own, with open sign-up: each scenario there signs in
+// as someone new, whose team, and plan, start from nothing.
 // `cargo build -p weft-control-plane` and `pnpm build` first (`cargo xtask gates` does both). `CHROME_PATH`
 // picks the browser. The operator's token is made here, for this run, and handed to the control plane through
 // its environment: never on a command line.
@@ -19,11 +21,16 @@ const GITHUB = 4711;
 const HETZNER = 4712;
 const VERCEL = 4713;
 const S3 = 4714;
+const BILLED = 4715;
+const STRIPE = 4716;
 process.env.WEFT_TEST_TOKEN ??= randomBytes(32).toString("hex");
 // The key the steps use to play a server's agent, through the agent API.
 process.env.WEFT_TEST_AGENT_TOKEN ??= randomBytes(32).toString("hex");
 process.env.WEFT_TEST_URL = `http://127.0.0.1:${CONTROL_PLANE}`;
 process.env.WEFT_TEST_S3 = `http://127.0.0.1:${S3}`;
+process.env.WEFT_TEST_BILLED_URL = `http://127.0.0.2:${BILLED}`;
+// What the Stripe stand-in signs its events with and the billed control plane checks them by: made for this run.
+process.env.WEFT_TEST_STRIPE_WEBHOOK ??= `whsec_${randomBytes(16).toString("hex")}`;
 // Weft's GitHub App's private key, made for this run in a folder of its own, readable by this user alone: the
 // control plane signs with it and the GitHub stand-in checks what it signed (decision 0045).
 process.env.WEFT_TEST_APP_KEY ??= (() => {
@@ -44,6 +51,15 @@ const testDir = defineBddConfig({
 const github = `http://127.0.0.1:${GITHUB}`;
 const hetzner = `http://127.0.0.1:${HETZNER}`;
 const vercel = `http://127.0.0.1:${VERCEL}`;
+const stripe = `http://127.0.0.1:${STRIPE}`;
+/** How each control plane signs people in: through the GitHub stand-in. */
+const signIn = {
+  WEFT_DASHBOARD_DIR: "out",
+  WEFT_GITHUB_URL: github,
+  WEFT_GITHUB_API_URL: github,
+  WEFT_GITHUB_CLIENT_ID: "stand-in",
+  WEFT_GITHUB_CLIENT_SECRET: "stand-in",
+};
 
 export default defineConfig({
   testDir,
@@ -90,11 +106,7 @@ export default defineConfig({
         WEFT_AGENT_TOKEN: process.env.WEFT_TEST_AGENT_TOKEN,
         WEFT_LISTEN: `127.0.0.1:${CONTROL_PLANE}`,
         WEFT_PUBLIC_URL: process.env.WEFT_TEST_URL,
-        WEFT_DASHBOARD_DIR: "out",
-        WEFT_GITHUB_URL: github,
-        WEFT_GITHUB_API_URL: github,
-        WEFT_GITHUB_CLIENT_ID: "stand-in",
-        WEFT_GITHUB_CLIENT_SECRET: "stand-in",
+        ...signIn,
         ...app,
         WEFT_GITHUB_APP_SLUG: "weft-test",
         WEFT_HETZNER_API_URL: hetzner,
@@ -103,6 +115,31 @@ export default defineConfig({
         WEFT_STORAGE_PRIVATE_ENDPOINTS: "1",
         // Uptime checks (decision 0055) go to a stand-in on this machine, never out to whatever a name resolves to.
         WEFT_UPTIME_VIA: github,
+      },
+    },
+    {
+      command: `node ../../tools/e2e/stripe.mjs ${STRIPE} ${process.env.WEFT_TEST_BILLED_URL}/v1/webhooks/stripe`,
+      // It answers 401 without a key, which Playwright counts as up.
+      url: `${stripe}/v1/prices/price_weft_plan`,
+      reuseExistingServer: false,
+      // A paid checkout's events come three seconds after the person is back: the Plan tab must not wait for them.
+      env: { STRIPE_WEBHOOK_SECRET: process.env.WEFT_TEST_STRIPE_WEBHOOK, STRIPE_EVENTS_AFTER_MS: "3000" },
+    },
+    {
+      command: process.env.WEFT_CONTROL_PLANE_BIN ?? "../../target/debug/weft-control-plane",
+      url: `${process.env.WEFT_TEST_BILLED_URL}/`,
+      reuseExistingServer: false,
+      env: {
+        WEFT_TOKEN: process.env.WEFT_TEST_TOKEN,
+        WEFT_LISTEN: `127.0.0.2:${BILLED}`,
+        WEFT_PUBLIC_URL: process.env.WEFT_TEST_BILLED_URL,
+        ...signIn,
+        WEFT_OPEN_SIGN_UP: "1",
+        // The stand-in takes any key that starts `sk_test_`: this one is no secret.
+        WEFT_STRIPE_SECRET_KEY: "sk_test_stand_in",
+        WEFT_STRIPE_WEBHOOK_SECRET: process.env.WEFT_TEST_STRIPE_WEBHOOK,
+        WEFT_STRIPE_PRICE: "price_weft_plan",
+        WEFT_STRIPE_API: stripe,
       },
     },
   ],

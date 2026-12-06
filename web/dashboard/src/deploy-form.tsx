@@ -5,10 +5,11 @@
 // commit other than the branch's latest waits under "Advanced".
 
 import { call } from "@weft/sdk";
-import { Button, Notice, TextField } from "@weft/ui";
+import { Button, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { Advanced } from "./advanced.tsx";
+import { Refused } from "./refused.tsx";
 import { asApiError } from "./use-operation.ts";
 
 export function DeployForm({ name, branch, onDeployed }: { name: string; branch: string; onDeployed: () => void }) {
@@ -53,7 +54,7 @@ export function DeployForm({ name, branch, onDeployed }: { name: string; branch:
       </div>
       {error ? (
         <div className="sm:col-span-2">
-          <Notice tone="error">{error}</Notice>
+          <Refused text={error} />
         </div>
       ) : null}
     </form>

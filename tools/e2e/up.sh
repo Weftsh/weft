@@ -1,7 +1,7 @@
 #!/bin/bash
-# The whole stack on one machine, as real processes: Postgres, GitHub, Hetzner and Vercel stand-ins (and Cloudflare's
-# or Route 53's when asked for), control plane, agent (srv_a), router; and the dashboard when it has been built
-# (pnpm --dir web/dashboard build).
+# The whole stack on one machine, as real processes: Postgres, GitHub, Hetzner and Vercel stand-ins (and Cloudflare's,
+# Route 53's or Stripe's when asked for), control plane, agent (srv_a), router; and the dashboard when it has been
+# built (pnpm --dir web/dashboard build).
 # Tokens are made here and kept in files only this user can read; nothing secret goes on a command line.
 set -u
 E=${WEFT_E2E:-/tmp/weft-e2e}; mkdir -p $E
@@ -11,7 +11,8 @@ PG=/tmp/weft-e2e-pg
 cd $E
 pkill -f "$BIN/weft-" 2>/dev/null; pkill -f "$ROOT/tools/e2e/github.mjs" 2>/dev/null
 pkill -f "$ROOT/tools/e2e/cloud.mjs" 2>/dev/null; pkill -f "$ROOT/tools/e2e/vercel.mjs" 2>/dev/null
-pkill -f "$ROOT/tools/e2e/cloudflare.mjs" 2>/dev/null; pkill -f "moto_server -H 127.0.0.1 -p 4705" 2>/dev/null; sleep 0.5
+pkill -f "$ROOT/tools/e2e/cloudflare.mjs" 2>/dev/null; pkill -f "moto_server -H 127.0.0.1 -p 4705" 2>/dev/null
+pkill -f "$ROOT/tools/e2e/stripe.mjs" 2>/dev/null; sleep 0.5
 umask 077
 [ -f token ] || openssl rand -hex 32 > token
 [ -f agent-token ] || openssl rand -hex 32 > agent-token
@@ -56,6 +57,17 @@ elif [ "${WEFT_E2E_DNS:-answer}" = cloudflare ]; then
 else
   export WEFT_DNS_LISTEN=127.0.0.1:5353
 fi
+# The hosted plan (decision 0087), with WEFT_E2E_STRIPE=1: billed through the Stripe stand-in (tools/e2e/stripe.mjs)
+# on :4706, whose checkout page a person pays at and whose portal cancels the plan or makes its card fail.
+if [ "${WEFT_E2E_STRIPE:-0}" = 1 ]; then
+  [ -f stripe-webhook-secret ] || echo "whsec_$(openssl rand -hex 16)" > stripe-webhook-secret
+  STRIPE_WEBHOOK_SECRET=$(cat stripe-webhook-secret) \
+    nohup node $ROOT/tools/e2e/stripe.mjs 4706 http://127.0.0.1:4700/v1/webhooks/stripe > stripe.log 2>&1 &
+  for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4706/ && break; sleep 0.2; done
+  # The stand-in takes any key that starts `sk_test_`: this one is no secret.
+  export WEFT_STRIPE_SECRET_KEY=sk_test_stand_in WEFT_STRIPE_WEBHOOK_SECRET=$(cat stripe-webhook-secret) \
+    WEFT_STRIPE_PRICE=price_weft_plan WEFT_STRIPE_API=http://127.0.0.1:4706
+fi
 # Uptime checks (decision 0055) go to the router here, with production's name as the host, since *.weft.localhost
 # resolves to nothing a check could reach.
 export WEFT_UPTIME_VIA=http://127.0.0.1:8080
@@ -73,4 +85,4 @@ WEFT_DATA_DIR=$E/data-a WEFT_ROUTER_LISTEN=127.0.0.1:8080 nohup $BIN/weft-router
 sleep 1
 DNS="DNS :5353"; [ "${WEFT_E2E_DNS:-answer}" = cloudflare ] && DNS="Cloudflare :4704"
 [ "${WEFT_E2E_DNS:-answer}" = route53 ] && DNS="Route 53 :4705"
-echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080, GitHub :4701, Hetzner :4702, Vercel :4703, $DNS"
+echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080, GitHub :4701, Hetzner :4702, Vercel :4703, $DNS${WEFT_E2E_STRIPE:+, Stripe :4706}"

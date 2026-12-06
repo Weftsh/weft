@@ -72,15 +72,15 @@ does not?
   `client_reference_id`, and the `weft_team` metadata the subscription was made with. An event about a subscription
   this control plane did not make is answered `200` and ignored.
 - **One subscription per team: checkout under the lock.** `weft billing checkout` (`billing.checkout`, the MCP tool
-  `start_checkout`, the dashboard's Team page) answers a Stripe Checkout link. Under the team's billing lock: a plan
-  that is on is refused (`409`, "Already on a plan: weft billing portal"); a session the team was given before that
-  is still open is given again; one that was completed has its subscription read and stored, and the answer is that
-  the plan is on; otherwise (a plan lapsed `unpaid` or `paused`, which paying would bring back, is cancelled first) a
-  new session is made (subscription mode, the price at the team's count,
-  `client_reference_id` the team, `weft_team` metadata on the subscription, the team's Stripe customer when an
-  earlier plan made one, and the dashboard's Team page to come back to) and kept. Two tabs, two people or two
-  control planes therefore never make two subscriptions for one team (`specs/tla/Checkout.tla`). A Checkout Session
-  is completed once at most, which Stripe holds.
+  `start_checkout`, the dashboard's Plan tab) answers a Stripe Checkout link. Under the team's billing lock: a plan
+  that is on is refused (`409`, "Already on a plan: weft billing portal"); a session the team was given before that is
+  still open is given again; one that was completed has its subscription read and stored, and the answer is that the
+  plan is on; otherwise (a plan lapsed `unpaid` or `paused`, which paying would bring back, is cancelled first) a new
+  session is made (subscription mode, the price at the team's count, `client_reference_id` the team, `weft_team`
+  metadata on the subscription, the team's Stripe customer when an earlier plan made one, and the dashboard's Plan tab
+  to come back to, told when the person paid) and kept. Two tabs, two people or two control planes therefore never
+  make two subscriptions for one team (`specs/tla/Checkout.tla`). A Checkout Session is completed once at most, which
+  Stripe holds.
 - **Cards, invoices and cancelling are Stripe's.** `weft billing portal` (`billing.portal`, `open_billing_portal`)
   answers a link to Stripe's customer portal for the team's customer, where a person changes the card, reads
   invoices and cancels; refused (`409`, "No plan yet: weft billing checkout") before a team has one. Weft keeps no
@@ -92,6 +92,14 @@ does not?
   the operator's; an agent token is refused (decision 0030's billing class: none of its classes reaches billing).
   Each standing a plan moves to is in the activity log, by Stripe, and is an analytics event (`plan_started`,
   `plan_lapsed`).
+- **The dashboard's Plan tab.** On a control plane that bills, `auth.whoami` says so (`bills`), and the Team page has
+  a Plan tab: the line `weft billing` prints, the servers counted and when the plan renews or ends, and one button to
+  Stripe: "Add a card" (Checkout) while the plan is off, "Manage at Stripe" (the portal) while it is on. A control
+  plane that does not bill has no tab. Stripe sends a person who paid back to the tab with `paid`, and the tab then
+  asks for a checkout once: the session, paid before its event arrived, is read from Stripe under the team's lock as
+  the webhook's prompt would be, so the plan reads as on at once rather than when Stripe's event comes. A deploy or a
+  server refused for the plan says so where it was asked for, with a link to the tab in place of the CLI's
+  `(weft billing checkout)`.
 
 ## Why
 

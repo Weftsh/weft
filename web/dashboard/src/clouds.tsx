@@ -13,6 +13,7 @@ import { useState } from "react";
 
 import { headroom, limited, made, most, providerName, SCALING, scaled } from "./cloud-words.ts";
 import { EdgeAddress } from "./edge.tsx";
+import { Refused } from "./refused.tsx";
 import { asApiError, type Read } from "./use-operation.ts";
 
 function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) {
@@ -97,7 +98,7 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
         defaultValue={cloud.scaling}
         onChange={scale}
       />
-      {error ? <Notice tone="error">{error}</Notice> : null}
+      {error ? <Refused text={error} /> : null}
       {said ? <Notice>{said}</Notice> : null}
     </li>
   );

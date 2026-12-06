@@ -5,10 +5,11 @@
 // where to look.
 
 import { call } from "@weft/sdk";
-import { Button, Notice, TextField } from "@weft/ui";
+import { Button, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { Advanced } from "./advanced.tsx";
+import { Refused } from "./refused.tsx";
 import { asApiError } from "./use-operation.ts";
 
 export function ConnectServer({ onConnected }: { onConnected: (said: string) => void }) {
@@ -61,7 +62,7 @@ export function ConnectServer({ onConnected }: { onConnected: (said: string) => 
           {pending ? "Connecting…" : "Connect"}
         </Button>
       </div>
-      {error ? <Notice tone="error">{error}</Notice> : null}
+      {error ? <Refused text={error} /> : null}
     </form>
   );
 }

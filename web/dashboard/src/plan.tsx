@@ -1,0 +1,110 @@
+"use client";
+
+// The team's plan, on a control plane that bills (decision 0087), as `weft billing` shows it: where it stands, what
+// it counts and when it renews, and the one thing to do next, at Stripe: pay at its Checkout page while the plan is
+// off, or change the card, read invoices or cancel in its portal while it is on. Stripe's signed word puts a plan on,
+// never this page: a person Stripe sends back from paying (`?paid`) has the control plane ask Stripe at once, which
+// finds the session paid even before its event arrives.
+
+import { call, type BillingView } from "@weft/sdk";
+import { Button, Card, Notice } from "@weft/ui";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+
+import { teamHref } from "./links.ts";
+import { details, headline, next } from "./plan-words.ts";
+import { asApiError, useOperation, type Read } from "./use-operation.ts";
+
+const ACTIONS = {
+  checkout: { id: "billing.checkout", label: "Add a card", note: undefined },
+  portal: {
+    id: "billing.portal",
+    label: "Manage at Stripe",
+    note: "Change the card, read invoices or cancel there.",
+  },
+} as const;
+
+/** Back from paying, asks Stripe once whether the plan is on, then reads it again: whether it was still not. */
+function useAskedOnReturn(read: Read<BillingView>): boolean {
+  const paid = useSearchParams().has("paid");
+  const router = useRouter();
+  const asked = useRef(false);
+  const [notYet, setNotYet] = useState(false);
+  const view = read.data;
+  const { reload } = read;
+  useEffect(() => {
+    if (!paid || !view || asked.current) return;
+    asked.current = true;
+    router.replace(teamHref("plan"));
+    if (next(view) === "portal") return;
+    // An answer that is not "on" (a link, a refusal) leaves the read below to say where the plan stands.
+    call("billing.checkout", {})
+      .then(
+        (link) => setNotYet(!link.on),
+        () => setNotYet(true),
+      )
+      .finally(reload);
+  }, [paid, view, router, reload]);
+  return notYet && view !== undefined && next(view) === "checkout";
+}
+
+export function Plan() {
+  const read = useOperation("billing.show", {});
+  const notYet = useAskedOnReturn(read);
+  const [error, setError] = useState<string>();
+  const [going, setGoing] = useState(false);
+  const view = read.data;
+  if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
+  if (!view) {
+    return (
+      <p aria-busy="true" className="text-sm text-muted-foreground">
+        Loading the plan…
+      </p>
+    );
+  }
+  const action = ACTIONS[next(view)];
+  const go = async () => {
+    setGoing(true);
+    setError(undefined);
+    try {
+      const link = await call(action.id, {});
+      // Off to Stripe; a checkout already paid has no link, and the plan reads as on.
+      if (link.url) window.location.assign(link.url);
+      else {
+        setGoing(false);
+        read.reload();
+      }
+    } catch (thrown) {
+      setError(asApiError(thrown).message);
+      setGoing(false);
+    }
+  };
+  return (
+    <section aria-labelledby="plan-heading" className="grid gap-3">
+      <Card>
+        <div className="grid gap-4 sm:flex sm:items-center sm:justify-between">
+          <div className="grid min-w-0 gap-1">
+            <h2 id="plan-heading" className="text-base font-semibold">
+              {headline(view.says)}
+            </h2>
+            <p className="text-sm text-muted-foreground">{details(view)}</p>
+            {action.note ? <p className="text-sm text-muted-foreground">{action.note}</p> : null}
+          </div>
+          <Button
+            variant={action.id === "billing.checkout" || view.standing === "past_due" ? "primary" : "secondary"}
+            className="justify-self-start sm:shrink-0"
+            onClick={go}
+            disabled={going}
+            focusableWhenDisabled
+          >
+            {going ? "Opening Stripe…" : action.label}
+          </Button>
+        </div>
+      </Card>
+      {notYet ? (
+        <Notice>Stripe has not said the payment went through yet. Open this tab again in a minute.</Notice>
+      ) : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
+    </section>
+  );
+}

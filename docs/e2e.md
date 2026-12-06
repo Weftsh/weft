@@ -109,6 +109,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 72 | A pull request's smoke test and screenshot: shop's `feature/login` preview checked seconds after it was ready (`GET /` 200), its screenshot taken by Chrome in a container and linked from the pull request's one comment and from `weft deployments list`; production not checked | 2026-12-05 | Pass, after a fix (a screenshot Chrome could not take in 60 s now says so) |
 | 73 | The whole log: acme/chatter's 7,019 lines read from srv_a over a link good for five minutes, oldest first, a variable's value redacted; the link refused when changed, on another host and after five minutes; MCP's `get_whole_log`; the dashboard's Whole log button at 1280 and 390 px | 2026-12-05 | Pass |
 | 74 | Edge mode: the Hetzner stand-in's floating address on two servers' real agents and routers, every app answering at it; HTTPS for site through the holder passed on whole to the server running it (site's own certificate, 200), a visitor site's firewall blocks refused there (403) by the address the PROXY header named, and a PROXY header from anyone but an edge server closed; port 80 through the holder sent on; the dashboard's Edge address section off, on and turned off at 1280 and 390 px, and refused with too few servers; disconnecting the account refused while it holds the address | 2026-12-06 | Pass |
+| 75 | The hosted plan: `weft billing` free until the first app is live, then deploys waiting for a card (exit 8) from the CLI and the dashboard's Deploy, whose refusal links to the Plan tab; paying at the Stripe stand-in's checkout and back on the Plan tab with the plan on before Stripe's webhook arrived; a deploy then built; a payment failing and the plan cancelled in Stripe's portal, each once in the activity, the lapsed plan refusing new deploys while production kept serving; the Plan tab at 1280 and 390 px, light and dark | 2026-12-06 | Pass |
 
 ### 1. A static site
 
@@ -2389,3 +2390,38 @@ through the GitHub stand-in and made servers in the same Hetzner stand-in.
 
 The section off, on and turned off, and both refusals to disconnect, were looked at at 1280 and 390 px, the on state
 in dark as well; nothing scrolled sideways. Last run 6 December 2026.
+
+### 75. The hosted plan
+
+The stack with Stripe's stand-in (`tools/e2e/stripe.mjs`): `WEFT_E2E_STRIPE=1 tools/e2e/up.sh`. It makes a webhook
+secret in `$WEFT_E2E/stripe-webhook-secret`, starts the stand-in on :4706 sending its events to the control plane,
+and starts the control plane with Stripe's settings, which logs "teams are billed through Stripe at
+price_weft_plan". The dashboard was built from this tree.
+
+```sh
+$W members add hubot
+$W billing                                  # no plan yet: free until your first app is live
+$W projects create site --repo acme/site && $W deploy site && ready site
+$W billing                                  # no plan yet: your first app is live, so new deploys wait for a card
+$W deploy site --branch feature-x           # exit 8, naming `weft billing checkout`
+```
+
+Then the dashboard at `http://127.0.0.1:4700/`, signed in as hubot:
+
+- The Team page's tabs were Members, Tokens, Activity and Plan. On a control plane given no Stripe settings there is
+  no Plan tab.
+- The Plan tab said "No plan yet: your first app is live, so new deploys wait for a card" with the price: "$5 a month
+  with 2 servers, $3 for each after, prorated by Stripe."
+- Deploying feature-x from site's page was refused with "Your first app is live. Add a card to keep deploying: $5 a
+  month with 2 servers. Add a card", the last three words a link to the Plan tab.
+- "Add a card" opened the stand-in's checkout. Paying came back to the Plan tab, which asked for the plan at once
+  rather than wait for Stripe's webhook, and said "On: 1 server, $5.00 a month", "1 server connected · renews" a
+  month on, and "Manage at Stripe". `$W deploy site --branch feature-x` then built.
+- In the stand-in's portal, "Make the card fail" left "On, but the last payment failed: Stripe is trying again" with
+  Manage at Stripe as the main button. "Cancel plan" left "Lapsed: new deploys and servers wait for a card". A deploy
+  from the CLI was refused, saying so, and production still served "site v1".
+- The Activity tab had Stripe's "plan on", "the last payment failed" and "plan lapsed", each once.
+- Paying again from the lapsed plan put it back on.
+
+Every screen was looked at at 1280 and 390 px, in light and dark; nothing scrolled sideways. The only failed
+responses were the 401 of `/v1/me` before signing in and the 402 of the refused deploy. Last run 6 December 2026.

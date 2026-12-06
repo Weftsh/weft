@@ -1,37 +1,52 @@
 "use client";
 
-// The team's page: its members, the tokens that reach its projects, and who changed what. A team is one customer,
-// a person or an organisation, and its servers and projects are its own (decision 0041). Which tab is open is in
-// the query string; each tab's code loads when it is opened, so the page keeps to its JavaScript budget.
+// The team's page: its members, the tokens that reach its projects, who changed what, and, where the control plane
+// bills, the plan that pays for it (decision 0087). A team is one customer, a person or an organisation, and its
+// servers and projects are its own (decision 0041). Which tab is open is in the query string; each tab's code loads
+// when it is opened, so the page keeps to its JavaScript budget.
 
 import { TabLinks } from "@weft/ui";
 import { useSearchParams } from "next/navigation";
 
 import { isTeamTab, TEAM_TABS, teamHref, type TeamTab } from "./links.ts";
 import { Shell } from "./session.tsx";
+import { later } from "./later.tsx";
 import { Activity, Members, Tokens } from "./tab-code.ts";
+
+// Here rather than in `tab-code.ts`, which every page loads: only a team on a control plane that bills opens it.
+const Plan = later(() => import("./plan.tsx").then((m) => m.Plan));
 
 export function TeamPage() {
   const asked = useSearchParams().get("tab");
-  const tab: TeamTab = isTeamTab(asked) ? asked : "members";
-  const tabs = TEAM_TABS.map((t) => ({ id: t.id, label: t.label, href: teamHref(t.id) }));
   return (
     <Shell page="team">
-      {(me) => (
-        <div className="grid gap-6">
-          <div className="grid gap-1">
-            <h1 className="text-2xl font-semibold tracking-tight">Team</h1>
-            <p className="text-sm text-muted-foreground">
-              Who may sign in, the tokens agents use, and every change made. Your team&apos;s servers and projects are
-              its own: no other team sees them.
-            </p>
+      {(me) => {
+        // A control plane that does not bill, as every self-hosted one, has no plan to show.
+        const shown = TEAM_TABS.filter((t) => t.id !== "plan" || me.bills);
+        const tab: TeamTab = shown.some((t) => t.id === asked) && isTeamTab(asked) ? asked : "members";
+        const tabs = shown.map((t) => ({
+          id: t.id,
+          label: t.label,
+          href: teamHref(t.id),
+        }));
+        return (
+          <div className="grid gap-6">
+            <div className="grid gap-1">
+              <h1 className="text-2xl font-semibold tracking-tight">Team</h1>
+              <p className="text-sm text-muted-foreground">
+                Who may sign in, the tokens agents use,{" "}
+                {me.bills ? "every change made and the plan" : "and every change made"}. Your team&apos;s servers and
+                projects are its own: no other team sees them.
+              </p>
+            </div>
+            <TabLinks label="The team's pages" tabs={tabs} current={tab} />
+            {tab === "members" ? <Members me={me.login} /> : null}
+            {tab === "tokens" ? <Tokens /> : null}
+            {tab === "activity" ? <Activity /> : null}
+            {tab === "plan" ? <Plan /> : null}
           </div>
-          <TabLinks label="The team's pages" tabs={tabs} current={tab} />
-          {tab === "members" ? <Members me={me.login} /> : null}
-          {tab === "tokens" ? <Tokens /> : null}
-          {tab === "activity" ? <Activity /> : null}
-        </div>
-      )}
+        );
+      }}
     </Shell>
   );
 }

@@ -6,12 +6,13 @@
 // is wrong with a value is shown as it said it, and the form keeps what was typed.
 
 import { call } from "@weft/sdk";
-import { Button, Card, Notice, TextField } from "@weft/ui";
+import { Button, Card, TextField } from "@weft/ui";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { Advanced } from "./advanced.tsx";
 import { projectHref } from "./links.ts";
+import { Refused } from "./refused.tsx";
 import { RepositoryField } from "./repository-field.tsx";
 import { asApiError } from "./use-operation.ts";
 
@@ -86,7 +87,7 @@ export function NewProject({ onMade, other }: { onMade: () => void; other?: Reac
           />
         </Advanced>
         <div className="grid gap-3 sm:col-span-2">
-          {error ? <Notice tone="error">{error}</Notice> : null}
+          {error ? <Refused text={error} /> : null}
           <div>
             <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
               {pending ? "Deploying…" : "Deploy"}
