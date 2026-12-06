@@ -1,0 +1,193 @@
+use std::os::unix::fs::PermissionsExt;
+use std::time::SystemTime;
+
+use weft_domain::{ManagerAsk, ManagerVersion, NodeAsk, Version};
+use weft_testkit::TempDir;
+use weft_testkit::toolchains::Published;
+
+use super::*;
+use crate::mirror::{File, Mirror};
+
+/// What a case keeps alive: the mirror's folder and the server's.
+struct Held {
+    mirror: Mirror,
+    folder: TempDir,
+    kept: TempDir,
+}
+
+fn script(says: &str) -> String {
+    format!("#!/bin/sh\necho {says}\n")
+}
+
+/// The toolchains, keeping nothing yet, over a mirror publishing `published`: each Node a `bin/node` that says its
+/// version, each package manager a program of its own name that says its version.
+fn make(published: &Published) -> (ServerToolchains, Held) {
+    let folder = TempDir::new("toolchains-mirror");
+    let kept = TempDir::new("toolchains-kept");
+    let mut mirror = Mirror::new(folder.path()).unwrap();
+    let toolchains = ServerToolchains::new(
+        kept.path().join("toolchains"),
+        Some(&mirror.node_dist()),
+        &mirror.registry(),
+        None,
+    )
+    .unwrap();
+    let platform = toolchains.platform();
+    for release in &published.node {
+        let node = script(&format!("v{}", release.version));
+        let files = [File { path: "bin/node", contents: node.as_bytes(), mode: 0o755 }];
+        mirror.node(release.version, release.lts.as_deref(), platform, &files).unwrap();
+    }
+    for (n, manager) in published.managers.iter().enumerate() {
+        let latest = !published.managers.iter().skip(n + 1).any(|later| later.tool == manager.tool);
+        let program = format!("bin/{}.cjs", manager.tool.folder());
+        let says = script(&manager.version.to_string());
+        let files = [File { path: &program, contents: says.as_bytes(), mode: 0o644 }];
+        let package = manager.tool.package(toolchains.arch, toolchains.baseline);
+        mirror
+            .package(&package, manager.version, &[(manager.tool.folder(), &program)], &files, latest)
+            .unwrap();
+    }
+    for version in &published.tampered {
+        mirror.tamper_node(*version, platform).unwrap();
+    }
+    (toolchains, Held { mirror, folder, kept })
+}
+
+weft_testkit::toolchains_contract!(make);
+
+fn nothing() -> ToolchainAsk {
+    ToolchainAsk { node: None, manager: None }
+}
+
+fn says(program: &Path) -> String {
+    let out = std::process::Command::new(program).output().unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+#[test]
+fn keeps_node_whole_and_runnable_by_every_user() {
+    let (toolchains, _held) = make(&Published::usual());
+    let provided = toolchains.provide(&nothing()).unwrap();
+    let folder = &provided.parts[0].folder;
+    assert_eq!(says(&folder.join("bin/node")), "v22.11.0");
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(folder), 0o755);
+    assert_eq!(mode(&folder.join("bin/node")), 0o755);
+    assert_eq!(std::fs::read_to_string(folder.join(".lts")).unwrap(), "Jod");
+    let staging = std::fs::read_dir(folder.parent().unwrap()).unwrap().filter_map(Result::ok);
+    let left: Vec<_> = staging.filter(|e| e.file_name().to_string_lossy().starts_with('.')).collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn links_a_package_managers_programs_into_its_bin() {
+    let (toolchains, _held) = make(&Published::usual());
+    let ask = ToolchainAsk {
+        node: None,
+        manager: Some(ManagerAsk { tool: ManagerTool::Pnpm, version: None, hash: None }),
+    };
+    let provided = toolchains.provide(&ask).unwrap();
+    let pnpm = &provided.parts[1];
+    assert_eq!(pnpm.name, "pnpm 9.15.0");
+    assert_eq!(says(&pnpm.folder.join("bin/pnpm")), "9.15.0");
+    assert_eq!(provided.folders(), [pnpm.folder.clone(), provided.parts[0].folder.clone()]);
+}
+
+#[test]
+fn chooses_among_what_it_keeps_when_what_is_published_cannot_be_read() {
+    let (toolchains, held) = make(&Published::usual());
+    let ran = Toolchain {
+        node: Version::new(20, 18, 1),
+        manager: Some(ManagerVersion { tool: ManagerTool::Pnpm, version: Version::new(9, 15, 0) }),
+    };
+    toolchains.provide(&ran.ask()).unwrap();
+    toolchains.provide(&nothing()).unwrap();
+    std::fs::remove_dir_all(held.folder.path()).unwrap();
+    assert_eq!(toolchains.provide(&ran.ask()).unwrap().toolchain, ran);
+    let lts = toolchains.provide(&nothing()).unwrap();
+    assert_eq!((lts.toolchain.node, lts.parts[0].fetched_from.clone()), (Version::new(22, 11, 0), None));
+    let latest = ManagerAsk { tool: ManagerTool::Pnpm, version: None, hash: None };
+    let kept = toolchains.provide(&ToolchainAsk { node: None, manager: Some(latest) }).unwrap();
+    assert_eq!(kept.toolchain.manager.map(|m| m.version), Some(Version::new(9, 15, 0)));
+    let newer = ToolchainAsk { node: Some(NodeAsk::parse("23", ".nvmrc").unwrap()), manager: None };
+    let refused = toolchains.provide(&newer).unwrap_err();
+    assert!(refused.to_string().starts_with("could not fetch Node's list of releases: "), "{refused}");
+}
+
+#[test]
+fn with_no_dist_runs_only_the_node_the_server_keeps() {
+    let (fetched, held) = make(&Published::usual());
+    fetched.provide(&nothing()).unwrap();
+    let root = held.kept.path().join("toolchains");
+    let offline = ServerToolchains::new(root, None, &held.mirror.registry(), None).unwrap();
+    assert_eq!(offline.provide(&nothing()).unwrap().toolchain.node, Version::new(22, 11, 0));
+    let refused =
+        offline.provide(&ToolchainAsk { node: Some(NodeAsk::parse("20", ".nvmrc").unwrap()), manager: None });
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "No Node release matches 20 (.nvmrc) on this server, and WEFT_NODE_DIST is empty"
+    );
+}
+
+#[test]
+fn prunes_what_went_unused_for_a_month_and_folders_left_half_unpacked() {
+    let (toolchains, held) = make(&Published::usual());
+    let provided = toolchains.provide(&nothing()).unwrap();
+    let month = Duration::from_secs(30 * 86_400);
+    assert!(toolchains.prune(&[], month).unwrap().is_empty());
+    let long_ago = SystemTime::now() - month - Duration::from_secs(60);
+    let used = std::fs::File::options().write(true).open(provided.parts[0].folder.join(".used")).unwrap();
+    used.set_modified(long_ago).unwrap();
+    let half = held.kept.path().join("toolchains/node/.staging-20.18.1-1-1");
+    std::fs::create_dir_all(&half).unwrap();
+    std::fs::File::open(&half).unwrap().set_modified(long_ago).unwrap();
+    assert_eq!(toolchains.prune(&[], month).unwrap(), ["Node 22.11.0"]);
+    assert!(!provided.parts[0].folder.exists());
+    assert!(!half.exists());
+}
+
+#[test]
+fn refuses_a_package_whose_tarball_is_not_what_the_registry_says() {
+    let (toolchains, held) = make(&Published::usual());
+    let tarball = held.folder.path().join("registry/yarn/-/yarn-1.22.22.tgz");
+    let mut bytes = std::fs::read(&tarball).unwrap();
+    bytes.push(0);
+    std::fs::write(&tarball, bytes).unwrap();
+    let ask = ManagerAsk { tool: ManagerTool::Yarn, version: None, hash: None };
+    let refused = toolchains.provide(&ToolchainAsk { node: None, manager: Some(ask) }).unwrap_err();
+    assert_eq!(refused.to_string(), "yarn-1.22.22.tgz does not match the npm registry's integrity");
+    assert!(!held.kept.path().join("toolchains/yarn/1.22.22").exists());
+}
+
+#[test]
+fn takes_a_pin_to_the_tarball_or_for_yarn_berry_to_its_one_file() {
+    let (toolchains, held) = make(&Published::usual());
+    let yarn = b"#!/bin/sh\necho 4.5.3\n";
+    let files = [File { path: "bin/yarn.js", contents: yarn, mode: 0o644 }];
+    let berry = ManagerTool::YarnBerry.package(toolchains.arch, false);
+    let tarball =
+        held.mirror.package(&berry, Version::new(4, 5, 3), &[("yarn", "bin/yarn.js")], &files, true).unwrap();
+    let file = crate::packages::hashes(yarn).pop().unwrap();
+    for pin in [tarball, file] {
+        let kept = TempDir::new("toolchains-pin");
+        let fresh = ServerToolchains::new(
+            kept.path().to_path_buf(),
+            Some(&held.mirror.node_dist()),
+            &held.mirror.registry(),
+            None,
+        )
+        .unwrap();
+        let ask = ManagerAsk {
+            tool: ManagerTool::YarnBerry,
+            version: Some(Version::new(4, 5, 3)),
+            hash: Some(pin.clone()),
+        };
+        let provided = fresh.provide(&ToolchainAsk { node: None, manager: Some(ask.clone()) }).unwrap();
+        assert_eq!(says(&provided.parts[1].folder.join("bin/yarn")), "4.5.3");
+        assert!(
+            fresh.provide(&ToolchainAsk { node: None, manager: Some(ask) }).is_ok(),
+            "kept, the pin {pin} still holds"
+        );
+    }
+}

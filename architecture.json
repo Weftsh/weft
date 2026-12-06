@@ -143,6 +143,7 @@
     "weft-adapter-ssh": "adapter",
     "weft-adapter-stripe": "adapter",
     "weft-adapter-system": "adapter",
+    "weft-adapter-toolchains": "adapter",
     "weft-adapter-vercel": "adapter",
     "weft-adapter-webrisk": "adapter",
     "weft-testkit": "testkit",

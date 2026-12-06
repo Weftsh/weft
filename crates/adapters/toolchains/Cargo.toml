@@ -1,0 +1,27 @@
+[package]
+name = "weft-adapter-toolchains"
+description = "Toolchains over nodejs.org's dist and the npm registry (ureq, sha2, flate2, tar): the Node a repository asks for, checked against its release's SHASUMS256.txt, and its package manager, checked against the registry's integrity and packageManager's hash, each kept on the server until nothing has used it for a while; or read from a mirror in a folder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+base64.workspace = true
+flate2.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+ureq.workspace = true
+weft-domain.workspace = true
+weft-ports.workspace = true
+
+[dev-dependencies]
+weft-testkit.workspace = true
+
+[lints]
+workspace = true

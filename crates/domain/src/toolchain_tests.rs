@@ -57,6 +57,9 @@ fn says_what_was_asked_and_where_when_no_release_matches() {
 fn asks_again_for_exactly_the_version_a_build_chose() {
     let again = NodeAsk::exactly(Version::new(20, 18, 1));
     assert_eq!(choose_node(&published(), Some(&again)), Ok(Version::new(20, 18, 1)));
+    assert_eq!(again.only(), Some(Version::new(20, 18, 1)));
+    assert_eq!(NodeAsk::parse("20", ".nvmrc").unwrap().only(), None);
+    assert_eq!(NodeAsk::parse("lts/iron", ".nvmrc").unwrap().only(), None);
 }
 
 #[test]

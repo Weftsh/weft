@@ -51,6 +51,7 @@ pub mod signatures;
 pub mod ssh_keys;
 pub mod storage_store;
 pub mod tokens;
+pub mod toolchains;
 pub mod uptime_probe;
 pub mod uptime_store;
 pub mod url_reputation;

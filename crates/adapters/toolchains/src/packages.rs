@@ -1,0 +1,210 @@
+//! Package managers from the npm registry: the version's document says where its tarball is and what it must hash to
+//! (`dist.integrity`), and `packageManager` may pin a hash of its own (decision 0090). A part keeps the tarball under
+//! `package/`, its programs as links in `bin`, and the tarball's hashes in `.hashes` to check a pin against later.
+
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Component, Path};
+
+use base64::Engine;
+use sha2::{Digest, Sha224, Sha256, Sha384, Sha512};
+use weft_domain::{ManagerAsk, ManagerTool, ManagerVersion, Version};
+use weft_ports::{ToolchainError, ToolchainPart};
+
+use crate::ServerToolchains;
+use crate::fetch::{Got, host};
+use crate::kept::discard;
+use crate::mirror::hex;
+use crate::unpack::{file_in, unpack};
+
+const HASHES: &str = ".hashes";
+
+/// What the registry says of one version.
+struct Published {
+    version: Version,
+    tarball: String,
+    integrity: Option<String>,
+    bin: Vec<(String, String)>,
+}
+
+fn read(doc: &[u8], package: &str) -> Result<Published, String> {
+    let doc: serde_json::Value =
+        serde_json::from_slice(doc).map_err(|e| format!("its document is not JSON: {e}"))?;
+    let text =
+        |value: Option<&serde_json::Value>| value.and_then(serde_json::Value::as_str).map(str::to_owned);
+    let version =
+        text(doc.get("version")).and_then(|v| Version::parse(&v)).ok_or("its document has no version")?;
+    let dist = doc.get("dist");
+    let tarball = text(dist.and_then(|d| d.get("tarball"))).ok_or("its document names no tarball")?;
+    let integrity = text(dist.and_then(|d| d.get("integrity")));
+    let bin = match doc.get("bin") {
+        Some(serde_json::Value::String(path)) => {
+            vec![(package.rsplit('/').next().unwrap_or(package).to_owned(), path.clone())]
+        }
+        Some(serde_json::Value::Object(bin)) => {
+            bin.iter().filter_map(|(name, path)| Some((name.clone(), path.as_str()?.to_owned()))).collect()
+        }
+        _ => Vec::new(),
+    };
+    Ok(Published { version, tarball, integrity, bin })
+}
+
+/// `bytes` hashed as `packageManager` can pin it: `sha512.<hex>`, and the same with SHA-224, -256 and -384.
+pub(crate) fn hashes(bytes: &[u8]) -> Vec<String> {
+    vec![
+        format!("sha224.{}", hex(&Sha224::digest(bytes))),
+        format!("sha256.{}", hex(&Sha256::digest(bytes))),
+        format!("sha384.{}", hex(&Sha384::digest(bytes))),
+        format!("sha512.{}", hex(&Sha512::digest(bytes))),
+    ]
+}
+
+/// Whether `pinned` is one of `hashes`; a pin by another algorithm (SHA-1) is not Weft's to check, and the registry's
+/// integrity still is.
+fn pin_holds(pinned: &str, hashes: &[String]) -> bool {
+    let checked =
+        ["sha224.", "sha256.", "sha384.", "sha512."].iter().any(|algorithm| pinned.starts_with(algorithm));
+    !checked || hashes.iter().any(|hash| hash.eq_ignore_ascii_case(pinned))
+}
+
+/// Whether `integrity` (`sha512-<base64>`, one or more) holds `tarball`.
+fn integrity_holds(integrity: Option<&str>, tarball: &[u8]) -> bool {
+    let sha512 =
+        format!("sha512-{}", base64::engine::general_purpose::STANDARD.encode(Sha512::digest(tarball)));
+    integrity.is_some_and(|integrity| integrity.split_whitespace().any(|hash| hash == sha512))
+}
+
+/// Each program in `bin` as a link to its file under `package/`, runnable by all.
+fn link(folder: &Path, bin: &[(String, String)]) -> std::io::Result<()> {
+    let links = folder.join("bin");
+    std::fs::create_dir_all(&links)?;
+    std::fs::set_permissions(&links, std::fs::Permissions::from_mode(0o755))?;
+    for (name, path) in bin {
+        let plain =
+            Path::new(path).components().all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
+        if name.contains('/') || name.starts_with('.') || !plain {
+            continue;
+        }
+        let target = folder.join("package").join(path);
+        if target.is_file() {
+            std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755))?;
+            symlink(Path::new("../package").join(path), links.join(name))?;
+        }
+    }
+    Ok(())
+}
+
+impl ServerToolchains {
+    /// The package manager `ask` asks for, on the server: kept from before, or fetched, checked and kept now.
+    pub(crate) fn manager(
+        &self,
+        ask: &ManagerAsk,
+    ) -> Result<(ManagerVersion, ToolchainPart), ToolchainError> {
+        let tool = ask.tool;
+        if let Some(version) = ask.version.filter(|v| self.kept.has(tool.folder(), *v)) {
+            return self.kept_manager(tool, version, ask.hash.as_deref());
+        }
+        let package = tool.package(self.arch, self.baseline);
+        let wanted = ask.version.map_or_else(|| tool.name().to_owned(), |v| format!("{} {v}", tool.name()));
+        let url = format!(
+            "{}/{}/{}",
+            self.registry,
+            package.replace('/', "%2f"),
+            ask.version.map_or("latest".to_owned(), |v| v.to_string())
+        );
+        let doc = match self.fetcher.get(&url, &format!("{wanted} from the npm registry")) {
+            Ok(Got::Found(doc)) => doc,
+            Ok(Got::Missing) => {
+                let missing = ToolchainError::NoMatch(format!("{wanted} is not published"));
+                let kept = ask.version.is_none().then(|| self.newest_kept(tool)).flatten();
+                return kept.map_or(Err(missing), |v| self.kept_manager(tool, v, None));
+            }
+            Err(e) => return self.newest_kept(tool).map_or(Err(e), |v| self.kept_manager(tool, v, None)),
+        };
+        let published = read(&doc, &package)
+            .map_err(|why| ToolchainError::Fetch { what: format!("{wanted} from the npm registry"), why })?;
+        if self.kept.has(tool.folder(), published.version) {
+            return self.kept_manager(tool, published.version, ask.hash.as_deref());
+        }
+        self.fetch_manager(tool, &published, ask.hash.as_deref())
+    }
+
+    fn newest_kept(&self, tool: ManagerTool) -> Option<Version> {
+        self.kept.versions(tool.folder()).into_iter().map(|(version, _)| version).max()
+    }
+
+    fn kept_manager(
+        &self,
+        tool: ManagerTool,
+        version: Version,
+        pinned: Option<&str>,
+    ) -> Result<(ManagerVersion, ToolchainPart), ToolchainError> {
+        let name = format!("{} {version}", tool.name());
+        let folder = self
+            .kept
+            .take(tool.folder(), version)?
+            .ok_or_else(|| ToolchainError::Io(format!("{name} went")))?;
+        let kept: Vec<String> = std::fs::read_to_string(folder.join(HASHES))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        if let Some(pinned) = pinned.filter(|pinned| !pin_holds(pinned, &kept)) {
+            let what =
+                format!("{name}, kept on this server ({})", pinned.split('.').next().unwrap_or(pinned));
+            return Err(ToolchainError::Mismatch { what, against: "packageManager's hash".to_owned() });
+        }
+        Ok((ManagerVersion { tool, version }, ToolchainPart { name, folder, fetched_from: None }))
+    }
+
+    fn fetch_manager(
+        &self,
+        tool: ManagerTool,
+        published: &Published,
+        pinned: Option<&str>,
+    ) -> Result<(ManagerVersion, ToolchainPart), ToolchainError> {
+        let version = published.version;
+        let file = published.tarball.rsplit('/').next().unwrap_or(&published.tarball).to_owned();
+        let tarball = self.fetcher.must(&published.tarball, &file)?;
+        if !integrity_holds(published.integrity.as_deref(), &tarball) {
+            return Err(ToolchainError::Mismatch {
+                what: file,
+                against: "the npm registry's integrity".to_owned(),
+            });
+        }
+        let mut kept = hashes(&tarball);
+        // Corepack fetches Yarn 2 and later as its one file, so a pin may be that file's hash.
+        if tool == ManagerTool::YarnBerry {
+            kept.extend(file_in(&tarball, "bin/yarn.js").map(|file| hashes(&file)).unwrap_or_default());
+        }
+        if pinned.is_some_and(|pinned| !pin_holds(pinned, &kept)) {
+            return Err(ToolchainError::Mismatch { what: file, against: "packageManager's hash".to_owned() });
+        }
+        let staged = self.kept.staging(tool.folder(), version)?;
+        let bin = if tool == ManagerTool::Bun {
+            vec![("bun".to_owned(), "bin/bun".to_owned()), ("bunx".to_owned(), "bin/bun".to_owned())]
+        } else {
+            published.bin.clone()
+        };
+        let made = unpack(&tarball, &staged.join("package"), &file).and_then(|()| {
+            let io = |e: std::io::Error| ToolchainError::Io(format!("could not keep {file}: {e}"));
+            link(&staged, &bin).map_err(io)?;
+            std::fs::write(staged.join(HASHES), kept.join("\n")).map_err(io)?;
+            std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).map_err(io)
+        });
+        if let Err(e) = made {
+            discard(&staged);
+            return Err(e);
+        }
+        let folder = self.kept.place(&staged, tool.folder(), version, None)?;
+        let part = ToolchainPart {
+            name: format!("{} {version}", tool.name()),
+            folder,
+            fetched_from: Some(host(&published.tarball)),
+        };
+        Ok((ManagerVersion { tool, version }, part))
+    }
+}
+
+#[cfg(test)]
+#[path = "packages_tests.rs"]
+mod tests;

@@ -121,6 +121,15 @@ fn refuses_what_npm_would_not_read_and_says_what() {
 }
 
 #[test]
+fn says_the_one_version_a_range_allows_when_it_allows_one() {
+    assert_eq!(Range::exactly(v("20.18.1")).only(), Some(v("20.18.1")));
+    assert_eq!(Range::parse("=20.18.1").unwrap().only(), Some(v("20.18.1")));
+    for many in ["20", "20.18", "^20.18.1", ">=20.18.1", "20.18.1 || 20.18.2", "*"] {
+        assert_eq!(Range::parse(many).unwrap().only(), None, "{many}");
+    }
+}
+
+#[test]
 fn keeps_what_was_written() {
     assert_eq!(Range::parse(" >=18 <23 ").unwrap().as_str(), ">=18 <23");
 }

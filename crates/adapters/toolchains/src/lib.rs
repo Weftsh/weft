@@ -1,0 +1,127 @@
+//! Toolchains over nodejs.org's dist and the npm registry (decision 0090): the Node release a repository's ask
+//! chooses, checked against its release's `SHASUMS256.txt`, and its package manager from the registry, checked against
+//! the registry's integrity and any hash `packageManager` pins, each kept in a folder of its own on the server until
+//! nothing has used it for a while. Calls block (`ureq`); a `file://` address reads a folder (`mirror`).
+
+mod fetch;
+mod kept;
+pub mod mirror;
+mod node;
+mod packages;
+mod unpack;
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use weft_domain::connect::Arch;
+use weft_domain::{ManagerTool, Toolchain, ToolchainAsk, node_platform};
+use weft_ports::{Provided, ToolchainError, Toolchains};
+
+use crate::fetch::Fetcher;
+use crate::kept::Kept;
+
+/// Where Node's releases are published.
+pub const NODE_DIST: &str = "https://nodejs.org/dist";
+/// Where package managers are published.
+pub const NPM_REGISTRY: &str = "https://registry.npmjs.org";
+
+const MANAGERS: [ManagerTool; 4] =
+    [ManagerTool::Pnpm, ManagerTool::Yarn, ManagerTool::YarnBerry, ManagerTool::Bun];
+
+pub struct ServerToolchains {
+    kept: Kept,
+    /// None: Node only as the server keeps it.
+    node_dist: Option<String>,
+    registry: String,
+    fetcher: Fetcher,
+    arch: Arch,
+    platform: &'static str,
+    /// An x86-64 processor without AVX2, which takes Bun's baseline build.
+    baseline: bool,
+}
+
+impl std::fmt::Debug for ServerToolchains {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ServerToolchains")
+            .field("kept", &self.kept)
+            .field("node_dist", &self.node_dist)
+            .field("registry", &self.registry)
+            .field("platform", &self.platform)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ServerToolchains {
+    /// Keeping what it fetches in `root`, Node from the dist at `node_dist` (none: only what the server keeps) and
+    /// package managers from the npm registry at `registry`, trusting the root certificates in the PEM file `roots`
+    /// in place of Mozilla's when it is given (`SSL_CERT_FILE`).
+    pub fn new(
+        root: PathBuf,
+        node_dist: Option<&str>,
+        registry: &str,
+        roots: Option<&Path>,
+    ) -> Result<Self, ToolchainError> {
+        let arch = match std::env::consts::ARCH {
+            "x86_64" => Arch::X86_64,
+            "aarch64" => Arch::Aarch64,
+            other => {
+                return Err(ToolchainError::Io(format!(
+                    "Weft fetches Node for x86_64 and aarch64 servers, not {other}"
+                )));
+            }
+        };
+        let avx2 = std::fs::read_to_string("/proc/cpuinfo")
+            .is_ok_and(|cpu| cpu.split_whitespace().any(|flag| flag == "avx2"));
+        Ok(Self {
+            kept: Kept::new(root),
+            node_dist: node_dist.map(|dist| dist.trim_end_matches('/').to_owned()),
+            registry: registry.trim_end_matches('/').to_owned(),
+            fetcher: Fetcher::new(roots)?,
+            arch,
+            platform: node_platform(arch),
+            baseline: arch == Arch::X86_64 && !avx2,
+        })
+    }
+
+    /// nodejs.org's word for this server (`linux-x64`).
+    pub const fn platform(&self) -> &'static str {
+        self.platform
+    }
+}
+
+/// A part's tool as a person reads it, from its folder's name.
+fn tool_name(folder: &str) -> &str {
+    MANAGERS.iter().find(|tool| tool.folder() == folder).map_or("Node", |tool| tool.name())
+}
+
+impl Toolchains for ServerToolchains {
+    fn provide(&self, ask: &ToolchainAsk) -> Result<Provided, ToolchainError> {
+        let release = self.choose_node(ask.node.as_ref())?;
+        let mut parts = vec![self.node(&release)?];
+        let manager = match &ask.manager {
+            Some(ask) => {
+                let (manager, part) = self.manager(ask)?;
+                parts.push(part);
+                Some(manager)
+            }
+            None => None,
+        };
+        Ok(Provided { toolchain: Toolchain { node: release.version, manager }, parts })
+    }
+
+    fn prune(&self, keep: &[Toolchain], unused_for: Duration) -> Result<Vec<String>, ToolchainError> {
+        let kept_by = |tool: &str, version| {
+            keep.iter().any(|toolchain| match toolchain.manager {
+                _ if tool == "node" => toolchain.node == version,
+                Some(manager) => manager.tool.folder() == tool && manager.version == version,
+                None => false,
+            })
+        };
+        let removed = self.kept.prune(kept_by, unused_for)?;
+        Ok(removed.into_iter().map(|(tool, version)| format!("{} {version}", tool_name(&tool))).collect())
+    }
+}
+
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod tests;

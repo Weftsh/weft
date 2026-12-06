@@ -102,6 +102,17 @@ impl Range {
         Ok(Self { text: text.trim().to_owned(), sets })
     }
 
+    /// The one version it allows, when it allows exactly one.
+    pub fn only(&self) -> Option<Version> {
+        match self.sets.as_slice() {
+            [set] => match set.as_slice() {
+                [Bound::AtLeast(low), Bound::AtMost(high)] if low == high => Some(*low),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     pub fn matches(&self, version: &Version) -> bool {
         self.sets.iter().any(|set| set.iter().all(|bound| bound.holds(version)))
     }

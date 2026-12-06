@@ -10,7 +10,7 @@ use crate::connect::Arch;
 use crate::version_range::{Range, RangeError, Version};
 
 /// A package manager that does not come with Node (npm does).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ManagerTool {
     Pnpm,
@@ -111,6 +111,14 @@ impl NodeAsk {
             _ => NodeWanted::Range(Range::parse(text)?),
         };
         Ok(Self { wanted, from })
+    }
+
+    /// The one release it allows, when it allows exactly one: what a server that keeps it needs to ask nobody about.
+    pub fn only(&self) -> Option<Version> {
+        match &self.wanted {
+            NodeWanted::Range(range) => range.only(),
+            NodeWanted::Lts(_) | NodeWanted::Newest => None,
+        }
     }
 
     /// Exactly `version`, as a build that already chose it asks again.
