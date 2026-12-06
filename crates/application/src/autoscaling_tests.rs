@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use weft_adapter_fakes::{
-    FakeCloud, ManualClock, MemoryActivity, MemoryClouds, MemoryDomains, MemoryJobs, MemoryProjects,
-    MemoryServers, SequentialIds, TestSealer,
+    FakeCloud, ManualClock, MemoryActivity, MemoryClouds, MemoryDeployments, MemoryDomains, MemoryJobs,
+    MemoryMetrics, MemoryProjects, MemoryServers, SequentialIds, TestSealer,
 };
 use weft_domain::{
     AgentReport, CloudKind, EnvTarget, JobId, JobKind, Lease, Placement, Project, ProjectSlug, RepoRef,
@@ -22,6 +22,8 @@ struct World {
     activity: MemoryActivity,
     projects: MemoryProjects,
     domains: MemoryDomains,
+    metrics: MemoryMetrics,
+    deployments: MemoryDeployments,
     sealer: TestSealer,
     ids: SequentialIds,
     clock: ManualClock,
@@ -40,6 +42,8 @@ impl World {
             activity: MemoryActivity::default(),
             projects: MemoryProjects::default(),
             domains: MemoryDomains::default(),
+            metrics: MemoryMetrics::default(),
+            deployments: MemoryDeployments::default(),
             sealer: TestSealer::default(),
             ids: SequentialIds::default(),
             clock: ManualClock::at(1_000_000),
@@ -70,6 +74,8 @@ impl World {
         MemoryActivity,
         MemoryProjects,
         MemoryDomains,
+        MemoryMetrics,
+        MemoryDeployments,
         TestSealer,
         SequentialIds,
         ManualClock,
@@ -82,6 +88,8 @@ impl World {
             activity: &self.activity,
             projects: &self.projects,
             domains: &self.domains,
+            metrics: &self.metrics,
+            deployments: &self.deployments,
             published: false,
             sealer: &self.sealer,
             ids: &self.ids,
@@ -386,3 +394,6 @@ fn keeps_a_server_whose_agent_calls_in_however_late() {
 
 #[path = "autoscaling_moves_tests.rs"]
 mod moves;
+
+#[path = "autoscaling_load_tests.rs"]
+mod load;

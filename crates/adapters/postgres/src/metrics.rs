@@ -1,7 +1,7 @@
 use weft_domain::{MinuteTotals, ProjectId};
 use weft_ports::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError};
 
-use crate::PgStores;
+use crate::{PgStores, corrupt};
 
 fn unavailable(error: impl std::fmt::Display) -> MetricStoreError {
     MetricStoreError::Unavailable(error.to_string())
@@ -16,6 +16,10 @@ fn unsigned(value: i64) -> u64 {
 }
 
 type Row = (String, String, i64, i64, i64, i64, i64, i64, i64, i64, i64, Option<i64>, Option<i64>);
+
+/// A `Row` with the project it is of, last.
+type ProjectRow =
+    (String, String, i64, i64, i64, i64, i64, i64, i64, i64, i64, Option<i64>, Option<i64>, String);
 
 fn row(
     (revision, server, minute, requests, ok, redirects, client, server_errors, p50, p95, bytes, cpu, memory): Row,
@@ -146,5 +150,52 @@ impl MetricStore for PgStores {
         .await
         .map_err(unavailable)?;
         Ok(rows.into_iter().map(row).collect())
+    }
+
+    async fn read_projects(
+        &self,
+        projects: &[ProjectId],
+        since: u64,
+    ) -> Result<Vec<(ProjectId, MetricRow)>, MetricStoreError> {
+        let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
+        let rows: Vec<ProjectRow> = sqlx::query_as(
+            "SELECT revision, server, minute, requests, ok, redirects, client_errors, server_errors, p50_us, \
+             p95_us, bytes_out, cpu_ms, memory_mb, project FROM metric_minutes \
+             WHERE project = ANY($1) AND minute >= $2 \
+             ORDER BY project COLLATE \"C\", minute, revision COLLATE \"C\", server COLLATE \"C\"",
+        )
+        .bind(ids)
+        .bind(signed(since))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(
+                |(
+                    revision,
+                    server,
+                    minute,
+                    requests,
+                    ok,
+                    redirects,
+                    client,
+                    errors,
+                    p50,
+                    p95,
+                    bytes,
+                    cpu,
+                    memory,
+                    project,
+                )| {
+                    let project =
+                        ProjectId::parse(&project).map_err(|e| unavailable(corrupt("metric_minutes", e)))?;
+                    let read = (
+                        revision, server, minute, requests, ok, redirects, client, errors, p50, p95, bytes,
+                        cpu, memory,
+                    );
+                    Ok((project, row(read)))
+                },
+            )
+            .collect()
     }
 }

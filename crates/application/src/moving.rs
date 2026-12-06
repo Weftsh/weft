@@ -311,16 +311,17 @@ where
         self.report(server, &arriving.id, MoveStep::Failed(why.to_owned())).await
     }
 
-    /// Cancels `moving`, which stops the drain it was part of, as an app that fits nowhere does: the server it was
-    /// leaving runs it again and takes apps again. Draining it again tries once more.
+    /// Cancels `moving`, which stops the drain it was part of, if any, as an app that fits nowhere does: the server it
+    /// was leaving runs it again and takes apps again. Draining it again tries once more.
     async fn cancel(&self, moving: &Move, why: &str) -> Result<bool, MoveError> {
         if !self.servers.advance(&moving.id, MoveEvent::Cancel, self.clock.now(), Some(why)).await? {
             return Ok(false);
         }
-        self.servers.stand(&moving.from, Standing::Draining, Standing::Active, false).await?;
+        // A move off a busy server (decision 0093) left it taking apps: only a drain's stops.
+        let stopped = self.servers.stand(&moving.from, Standing::Draining, Standing::Active, false).await?;
         let app = self.app(&moving.project, moving.environment).await?;
         let what = format!("stopped moving {app} to {}: it stays on {}", moving.to, moving.from);
-        let why = format!("{why}; {} takes apps again", moving.from);
+        let why = if stopped { format!("{why}; {} takes apps again", moving.from) } else { why.to_owned() };
         self.log(moving.cause.as_str(), what, why).await?;
         Ok(true)
     }

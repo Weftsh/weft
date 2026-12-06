@@ -147,6 +147,8 @@ impl<S: Stores> AppState<S> {
             activity: &self.activity,
             projects: &self.projects,
             domains: &self.custom_domains,
+            metrics: &self.metrics,
+            deployments: &self.deployments,
             published: self.names_published.load(Ordering::Relaxed),
             sealer: &*self.sealer,
             ids: &*self.ids,

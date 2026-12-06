@@ -1,0 +1,51 @@
+//! The autoscaler moves one app off a busy server to a quiet one (decision 0093), as a drain moves its apps (decision
+//! 0071): booked by compare-and-set, then staged, handed over and switched as the agents report. The server it leaves
+//! keeps taking apps; nothing more is booked off it.
+
+use weft_domain::{EnvTarget, Move, MoveCause, MoveId, MovePhase, ProjectId, ServerId};
+use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore};
+
+use crate::moving::{MoveError, Moving};
+
+impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
+where
+    S: ServerStore + MoveStore + ?Sized,
+    P: ProjectStore + ?Sized,
+    A: ActivityStore + ?Sized,
+    D: DomainStore + ?Sized,
+    I: Ids + ?Sized,
+    C: Clock + ?Sized,
+{
+    /// Books the move of `project`'s `environment` from `from` to `to`, unless it is no longer placed on `from`, `to`
+    /// no longer stands active, or either server or the app is moving already: the store checks each under its lock,
+    /// as the model's re-check when a decision is applied. The booked move, if it was; the autoscaler writes why.
+    pub async fn relieve(
+        &self,
+        from: &ServerId,
+        to: &ServerId,
+        project: &ProjectId,
+        environment: EnvTarget,
+    ) -> Result<Option<Move>, MoveError> {
+        let placements = self.servers.placements().await?;
+        let placed = placements.iter().find(|p| &p.project == project && p.environment == environment);
+        let Some(placement) = placed.filter(|p| &p.server == from) else { return Ok(None) };
+        let now = self.clock.now();
+        let id = MoveId::parse(&self.ids.next("mov")).map_err(|e| MoveError::Unavailable(e.to_string()))?;
+        let booking = Move {
+            id,
+            team: self.team.clone(),
+            project: project.clone(),
+            environment,
+            from: from.clone(),
+            to: to.clone(),
+            memory_mb: placement.memory_mb,
+            phase: MovePhase::Booked,
+            cause: MoveCause::Autoscaler,
+            booked_at: now,
+            changed_at: now,
+            names_at: None,
+            why: None,
+        };
+        Ok(self.servers.book(booking.clone()).await?.then_some(booking))
+    }
+}

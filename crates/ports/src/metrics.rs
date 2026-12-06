@@ -34,6 +34,8 @@ pub enum MetricStoreError {
 ///   `KEPT_METRIC_MINUTES` before the newest minute it keeps.
 /// - `read` returns the project's rows from minute `since` on (`since` included), of one revision or of all,
 ///   ordered by minute, then revision, then server.
+/// - `read_projects` returns the rows of each of `projects` from minute `since` on, with the project each is of,
+///   ordered by project, then as `read` orders them: what the autoscaler reads of a team at once (decision 0093).
 pub trait MetricStore: Send + Sync {
     fn record(
         &self,
@@ -47,4 +49,10 @@ pub trait MetricStore: Send + Sync {
         revision: Option<&str>,
         since: u64,
     ) -> impl Future<Output = Result<Vec<MetricRow>, MetricStoreError>> + Send;
+
+    fn read_projects(
+        &self,
+        projects: &[ProjectId],
+        since: u64,
+    ) -> impl Future<Output = Result<Vec<(ProjectId, MetricRow)>, MetricStoreError>> + Send;
 }

@@ -76,6 +76,28 @@ pub async fn keeps_projects_apart(store: &impl MetricStore) {
     assert_eq!(store.read(&project("prj_a"), None, 0).await.unwrap(), [row("rev_1", "srv_a", 1, 1)]);
 }
 
+pub async fn reads_several_projects_at_once(store: &impl MetricStore) {
+    store
+        .record(&project("prj_b"), vec![row("rev_2", "srv_a", 2, 2), row("rev_2", "srv_a", 1, 1)])
+        .await
+        .unwrap();
+    store
+        .record(&project("prj_a"), vec![row("rev_1", "srv_b", 2, 3), row("rev_1", "srv_b", 0, 9)])
+        .await
+        .unwrap();
+    store.record(&project("prj_c"), vec![row("rev_3", "srv_a", 2, 4)]).await.unwrap();
+    let since = (TODAY + 1) * MINUTE_MS;
+    let read =
+        store.read_projects(&[project("prj_b"), project("prj_a"), project("prj_z")], since).await.unwrap();
+    let expected = [
+        (project("prj_a"), row("rev_1", "srv_b", 2, 3)),
+        (project("prj_b"), row("rev_2", "srv_a", 1, 1)),
+        (project("prj_b"), row("rev_2", "srv_a", 2, 2)),
+    ];
+    assert_eq!(read, expected, "each asked for, from the minute on, by project then minute");
+    assert!(store.read_projects(&[], 0).await.unwrap().is_empty());
+}
+
 pub async fn forgets_minutes_more_than_a_day_before_the_newest(store: &impl MetricStore) {
     let shop = project("prj_shop");
     store.record(&shop, vec![row("rev_1", "srv_a", 0, 1), row("rev_1", "srv_a", 1, 1)]).await.unwrap();
@@ -100,7 +122,7 @@ macro_rules! metric_store_contract {
             $crate::__contract_cases!(metric_store; async $make, $run;
                 keeps_each_minute_whole_and_reads_them_in_order, keeps_the_last_sent_of_a_minute,
                 keeps_each_deployment_and_server_apart, reads_from_a_minute_on, keeps_projects_apart,
-                forgets_minutes_more_than_a_day_before_the_newest);
+                reads_several_projects_at_once, forgets_minutes_more_than_a_day_before_the_newest);
         }
     };
     ($make:expr) => {
@@ -110,7 +132,7 @@ macro_rules! metric_store_contract {
             $crate::__contract_cases!(metric_store; sync $make;
                 keeps_each_minute_whole_and_reads_them_in_order, keeps_the_last_sent_of_a_minute,
                 keeps_each_deployment_and_server_apart, reads_from_a_minute_on, keeps_projects_apart,
-                forgets_minutes_more_than_a_day_before_the_newest);
+                reads_several_projects_at_once, forgets_minutes_more_than_a_day_before_the_newest);
         }
     };
 }

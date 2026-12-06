@@ -112,6 +112,8 @@ pub type AutoscalingOf<'a, S> = Autoscaling<
     <S as Stores>::Activity,
     <S as Stores>::Projects,
     <S as Stores>::Domains,
+    <S as Stores>::Metrics,
+    <S as Stores>::Deployments,
     dyn Sealer,
     dyn Ids,
     dyn Clock,

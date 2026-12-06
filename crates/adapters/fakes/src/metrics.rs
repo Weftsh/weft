@@ -39,6 +39,17 @@ impl MetricStore for MemoryMetrics {
         let wanted = rows.filter(|row| row.minute >= since && revision.is_none_or(|r| row.revision == r));
         Ok(wanted.cloned().collect())
     }
+
+    async fn read_projects(
+        &self,
+        projects: &[ProjectId],
+        since: u64,
+    ) -> Result<Vec<(ProjectId, MetricRow)>, MetricStoreError> {
+        let kept = lock(&self.projects);
+        let wanted = kept.iter().filter(|(project, _)| projects.contains(project));
+        let rows = wanted.flat_map(|(project, rows)| rows.values().map(move |row| (project, row)));
+        Ok(rows.filter(|(_, row)| row.minute >= since).map(|(p, row)| (p.clone(), row.clone())).collect())
+    }
 }
 
 #[cfg(test)]

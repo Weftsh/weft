@@ -1,0 +1,182 @@
+//! What each server's apps did lately, for the autoscaler (decision 0093), from the minutes agents send (decision
+//! 0054): each server's CPU, as a share of the processors its agent said, and each app's requests and how long its
+//! answers took, wherever it ran. An app is a project's production or its previews: a revision's minutes are its
+//! app's, so an app that moved, or was deployed again, reads as one line.
+
+use std::collections::BTreeMap;
+
+use weft_domain::{
+    AppLoad, EnvTarget, Placement, Pool, PoolState, ProjectId, ScalingPolicy, ServerLoad, ServerRecord,
+    Timestamp,
+};
+use weft_ports::{MINUTE_MS, MetricRow};
+
+use crate::whereabouts::Whereabouts;
+
+/// How long after a minute ends it is read as whole: an agent sends a minute again as it grows, on each of its
+/// turns, which a held claim keeps at most 20 s apart (decision 0043).
+const SETTLE_MS: u64 = 30_000;
+
+/// The team's minutes, as the autoscaler reads them.
+#[derive(Debug, Clone, Default)]
+pub struct Minutes {
+    /// Each row of the window, with its project.
+    pub rows: Vec<(ProjectId, MetricRow)>,
+    /// The environment of each revision whose project has both its production and its previews placed: a project
+    /// with one of them placed has only its minutes.
+    pub environments: BTreeMap<String, EnvTarget>,
+    /// Each project's name, for the activity log.
+    pub names: BTreeMap<ProjectId, String>,
+}
+
+/// When the first of the `trend_minutes` whole minutes the autoscaler reads at `now` began, in milliseconds since
+/// the Unix epoch.
+pub fn window_start(policy: &ScalingPolicy, now: Timestamp) -> u64 {
+    let settled = now.as_millis().saturating_sub(SETTLE_MS);
+    let end = settled - settled % MINUTE_MS;
+    end.saturating_sub(u64::from(policy.trend_minutes).saturating_mul(MINUTE_MS))
+}
+
+/// The projects whose production and previews are both placed: only their revisions' environments need reading.
+pub fn both_placed(placements: &[Placement]) -> Vec<ProjectId> {
+    let mut seen: BTreeMap<&ProjectId, (bool, bool)> = BTreeMap::new();
+    for p in placements {
+        let both = seen.entry(&p.project).or_default();
+        match p.environment {
+            EnvTarget::Production => both.0 = true,
+            EnvTarget::Preview => both.1 = true,
+        }
+    }
+    seen.into_iter()
+        .filter(|(_, (production, previews))| *production && *previews)
+        .map(|(p, _)| p.clone())
+        .collect()
+}
+
+/// One server's minute: the CPU its apps were said to use, whether any of them said, and whether any app's minute
+/// came from it at all.
+#[derive(Debug, Clone, Copy, Default)]
+struct ServerMinute {
+    cpu_ms: u64,
+    told: bool,
+    sent: bool,
+}
+
+/// Each app's requests and slowest p95 each minute, wherever it ran.
+type Asked = (Vec<u64>, Vec<u64>);
+
+/// Gives each server of `pool` that is not booting the load its apps put on it over the window that ends before
+/// `now`. A server that sent no minute was idle, unless its router is down, when what its apps did is not known.
+pub fn add_loads(
+    pool: &mut Pool,
+    records: &[ServerRecord],
+    whereabouts: &Whereabouts,
+    minutes: &Minutes,
+    policy: &ScalingPolicy,
+    now: Timestamp,
+) {
+    let trend = usize::from(policy.trend_minutes.max(1));
+    let sustained = usize::from(policy.sustained_minutes.max(1)).min(trend);
+    let first = window_start(policy, now);
+    let placed_alone = placed_alone(&whereabouts.placements);
+    let mut asked: BTreeMap<(ProjectId, EnvTarget), Asked> = BTreeMap::new();
+    let mut servers: BTreeMap<&str, Vec<ServerMinute>> = BTreeMap::new();
+    let mut used: BTreeMap<(&str, ProjectId, EnvTarget), u64> = BTreeMap::new();
+    for (project, row) in &minutes.rows {
+        let Some(i) =
+            row.minute.checked_sub(first).map(|ms| ms / MINUTE_MS).and_then(|i| usize::try_from(i).ok())
+        else {
+            continue;
+        };
+        if i >= trend {
+            continue;
+        }
+        let environment = minutes.environments.get(&row.revision).or_else(|| placed_alone.get(project));
+        let Some(environment) = environment.copied() else { continue };
+        let app =
+            asked.entry((project.clone(), environment)).or_insert_with(|| (vec![0; trend], vec![0; trend]));
+        if let (Some(requests), Some(p95)) = (app.0.get_mut(i), app.1.get_mut(i)) {
+            *requests = requests.saturating_add(row.totals.requests);
+            *p95 = (*p95).max(row.totals.p95_us);
+        }
+        let server =
+            servers.entry(row.server.as_str()).or_insert_with(|| vec![ServerMinute::default(); trend]);
+        if let Some(minute) = server.get_mut(i) {
+            minute.sent = true;
+            if let Some(cpu_ms) = row.totals.cpu_ms {
+                minute.told = true;
+                minute.cpu_ms = minute.cpu_ms.saturating_add(cpu_ms);
+                if i >= trend - sustained {
+                    let app_used =
+                        used.entry((row.server.as_str(), project.clone(), environment)).or_default();
+                    *app_used = app_used.saturating_add(cpu_ms);
+                }
+            }
+        }
+    }
+    for server in pool.servers.iter_mut().filter(|s| s.state != PoolState::Provisioning) {
+        let record = records.iter().find(|r| r.id == server.id);
+        let router_down = record.is_some_and(|r| r.router_down);
+        let told = servers.get(server.id.as_str());
+        let cpu_ms = (0..trend)
+            .map(|i| match told.and_then(|minutes| minutes.get(i)) {
+                Some(minute) if minute.told => Some(minute.cpu_ms),
+                Some(minute) if minute.sent => None,
+                _ if router_down => None,
+                _ => Some(0),
+            })
+            .collect();
+        let on_it = whereabouts.placements.iter().filter(|p| p.server == server.id);
+        let apps = on_it
+            .map(|placement| {
+                let key = (placement.project.clone(), placement.environment);
+                let (requests, p95_us) =
+                    asked.get(&key).cloned().unwrap_or_else(|| (vec![0; trend], vec![0; trend]));
+                let cpu = used.get(&(server.id.as_str(), key.0, key.1)).copied().unwrap_or(0);
+                AppLoad {
+                    project: placement.project.clone(),
+                    environment: placement.environment,
+                    name: name(minutes, placement),
+                    memory_mb: placement.memory_mb,
+                    movable: movable(placement, whereabouts),
+                    requests,
+                    p95_us,
+                    cpu_ms: cpu,
+                }
+            })
+            .collect();
+        server.load = ServerLoad { cpus: record.and_then(|r| r.cpus), cpu_ms, apps };
+    }
+}
+
+/// Each project with only one of its production and its previews placed, and which.
+fn placed_alone(placements: &[Placement]) -> BTreeMap<ProjectId, EnvTarget> {
+    let both = both_placed(placements);
+    placements
+        .iter()
+        .filter(|p| !both.contains(&p.project))
+        .map(|p| (p.project.clone(), p.environment))
+        .collect()
+}
+
+/// `shop's production`, `shop's previews`.
+fn name(minutes: &Minutes, placement: &Placement) -> String {
+    let project =
+        minutes.names.get(&placement.project).cloned().unwrap_or_else(|| placement.project.to_string());
+    match placement.environment {
+        EnvTarget::Production => format!("{project}'s production"),
+        EnvTarget::Preview => format!("{project}'s previews"),
+    }
+}
+
+/// Whether the autoscaler may move it: not a production a custom domain pins (decision 0071), and not moving now.
+fn movable(placement: &Placement, whereabouts: &Whereabouts) -> bool {
+    let pinned =
+        placement.environment == EnvTarget::Production && whereabouts.pinned.contains_key(&placement.project);
+    let moving = whereabouts.moving.iter().any(|m| m.phase.in_flight() && m.of(placement));
+    !pinned && !moving
+}
+
+#[cfg(test)]
+#[path = "pool_load_tests.rs"]
+mod tests;
