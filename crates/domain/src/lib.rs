@@ -15,6 +15,7 @@ pub mod app_ports;
 pub mod autoscale;
 pub mod background_job;
 pub mod base64url;
+pub mod billing;
 pub mod blob;
 pub mod bucket;
 pub mod bucket_policy;
@@ -106,6 +107,7 @@ pub use background_job::{
     BackgroundJob, DEFAULT_ATTEMPTS, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState,
     JobInputError, JobPath, JobRequest, LastAnswer, MAX_ATTEMPTS, MOST_WAITING, Outcome, backoff,
 };
+pub use billing::{NeedsPlan, PlanStanding, PriceTiers, TeamBilling, Tier};
 pub use blob::{
     BlobError, BlobPath, MOST_LISTED, MOST_PATH_BYTES, MOST_URL_LASTS, UPLOAD_LASTS, URL_LASTS, blob_prefix,
     url_lasts,

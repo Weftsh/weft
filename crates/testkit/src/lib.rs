@@ -6,6 +6,8 @@ pub mod account_store;
 pub mod activity_store;
 pub mod analytics;
 pub mod background_jobs;
+pub mod billing_provider;
+pub mod billing_store;
 pub mod blob_store;
 pub mod build_cache;
 pub mod bypass_store;

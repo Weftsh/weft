@@ -1,0 +1,143 @@
+//! Hosted billing (decision 0087): Stripe behind `BillingProvider`, and each team's billing, with its billing lock,
+//! kept by `BillingStore`.
+
+use std::future::Future;
+
+use weft_domain::{PriceTiers, TeamBilling, TeamId, Timestamp};
+
+/// Why Stripe did not do what was asked.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum BillingError {
+    /// Stripe has nothing by that id.
+    #[error("Stripe has no {0}")]
+    NotFound(String),
+    /// Stripe answered with a refusal, in its own words.
+    #[error("Stripe refused: {0}")]
+    Refused(String),
+    #[error("Stripe could not be reached: {0}")]
+    Unreachable(String),
+}
+
+/// Where a checkout session stands at Stripe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckoutState {
+    Open,
+    /// Paid: it made its subscription. Stripe completes a session once at most.
+    Complete,
+    Expired,
+}
+
+/// A checkout session to make: the plan's price at `quantity`, for `team`, coming back to the dashboard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewCheckout {
+    pub team: TeamId,
+    pub price: String,
+    pub quantity: u64,
+    /// The team's customer from an earlier plan, so its cards and invoices stay in one place.
+    pub customer: Option<String>,
+    pub success_url: String,
+    pub cancel_url: String,
+}
+
+/// A checkout session as Stripe holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckoutSession {
+    pub id: String,
+    /// Where a person pays; Stripe gives none once the session is over.
+    pub url: Option<String>,
+    pub state: CheckoutState,
+    /// The team it was made for (its `client_reference_id`).
+    pub team: Option<TeamId>,
+    pub subscription: Option<String>,
+    pub customer: Option<String>,
+}
+
+/// A subscription as Stripe holds it now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Subscription {
+    pub id: String,
+    pub customer: String,
+    /// Stripe's own word: `active`, `past_due`, `canceled`, ...
+    pub status: String,
+    /// Its one item: the plan's price, whose quantity follows the team's servers.
+    pub item: Option<String>,
+    pub quantity: u64,
+    pub period_end: Option<Timestamp>,
+    pub ends_at_period_end: bool,
+    /// The team it was made for (the `weft_team` metadata it was made with).
+    pub team: Option<TeamId>,
+}
+
+/// Stripe, as hosted billing needs it.
+///
+/// - `price` reads a price's tiers, to check it is the plan.
+/// - `start_checkout` makes a checkout session in subscription mode; `checkout` reads one.
+/// - `subscription` reads a subscription as it is now; `set_quantity` sets its item's quantity, prorated, and
+///   answers the subscription as it then is; `cancel` ends it at once.
+/// - `portal` makes a link to Stripe's customer portal for `customer`, coming back to `return_url`.
+pub trait BillingProvider: Send + Sync {
+    fn price(&self, id: &str) -> impl Future<Output = Result<PriceTiers, BillingError>> + Send;
+
+    fn start_checkout(
+        &self,
+        checkout: &NewCheckout,
+    ) -> impl Future<Output = Result<CheckoutSession, BillingError>> + Send;
+
+    fn checkout(&self, id: &str) -> impl Future<Output = Result<CheckoutSession, BillingError>> + Send;
+
+    fn subscription(&self, id: &str) -> impl Future<Output = Result<Subscription, BillingError>> + Send;
+
+    fn set_quantity(
+        &self,
+        subscription: &str,
+        item: &str,
+        quantity: u64,
+    ) -> impl Future<Output = Result<Subscription, BillingError>> + Send;
+
+    fn cancel(&self, subscription: &str) -> impl Future<Output = Result<Subscription, BillingError>> + Send;
+
+    fn portal(
+        &self,
+        customer: &str,
+        return_url: &str,
+    ) -> impl Future<Output = Result<String, BillingError>> + Send;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum BillingStoreError {
+    #[error("billing is unavailable: {0}")]
+    Unavailable(String),
+}
+
+/// Each team's billing, by team (decision 0041: another team's is never read or written).
+///
+/// - `billing` reads a team's, if it has any; `billings` every team's that has a subscription, for the pass that
+///   keeps each quantity to its servers.
+/// - `save_billing` keeps a team's, replacing what it kept before.
+/// - `lock_billing` takes the team's billing lock, waiting while another holds it, until `unlock_billing` gives it
+///   back: a webhook's read and store, a checkout, and a quantity set each happen under it
+///   (`specs/tla/PlanStanding.tla`, `specs/tla/Checkout.tla`). A lock that is dropped is given back too, soon
+///   after; one whose holder is gone is not kept.
+pub trait BillingStore: Send + Sync {
+    /// The team's billing lock while it is held.
+    type BillingLock: Send;
+
+    fn billing(
+        &self,
+        team: &TeamId,
+    ) -> impl Future<Output = Result<Option<TeamBilling>, BillingStoreError>> + Send;
+
+    fn billings(&self) -> impl Future<Output = Result<Vec<TeamBilling>, BillingStoreError>> + Send;
+
+    fn save_billing(
+        &self,
+        billing: &TeamBilling,
+    ) -> impl Future<Output = Result<(), BillingStoreError>> + Send;
+
+    fn lock_billing(
+        &self,
+        team: &TeamId,
+    ) -> impl Future<Output = Result<Self::BillingLock, BillingStoreError>> + Send;
+
+    fn unlock_billing(&self, lock: Self::BillingLock) -> impl Future<Output = ()> + Send;
+}

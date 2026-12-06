@@ -9,6 +9,7 @@ pub mod activity;
 pub mod analytics;
 pub mod authorized_keys;
 pub mod background_jobs;
+pub mod billing;
 pub mod blobs;
 pub mod build_cache;
 pub mod bypass;
@@ -54,6 +55,10 @@ pub use activity::{ActivityStore, ActivityStoreError};
 pub use analytics::{Analytics, AnalyticsError};
 pub use authorized_keys::{KEY_EDIT_COMMAND, KeyEdit};
 pub use background_jobs::{BackgroundJobError, BackgroundJobStore};
+pub use billing::{
+    BillingError, BillingProvider, BillingStore, BillingStoreError, CheckoutSession, CheckoutState,
+    NewCheckout, Subscription,
+};
 pub use blobs::{BlobInfo, BlobStore, Listed, SignedFor, SignedUrl, signed_until};
 pub use build_cache::{BuildCache, BuildCacheError};
 pub use bypass::{BypassStore, BypassStoreError};

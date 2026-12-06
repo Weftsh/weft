@@ -1,0 +1,101 @@
+//! The `BillingStore` contract: `weft_testkit::billing_store_contract!(make())`. Each team's billing is its own
+//! (decision 0041). That a second holder of a team's billing lock waits is each adapter's own test: it needs two
+//! at once.
+
+use weft_domain::{PlanStanding, TeamBilling, TeamId, Timestamp};
+use weft_ports::BillingStore;
+
+fn team(id: &str) -> TeamId {
+    TeamId::parse(id).unwrap()
+}
+
+/// `of` on a plan at Stripe, with `servers` counted.
+fn on_a_plan(of: &str, servers: u64) -> TeamBilling {
+    TeamBilling {
+        team: team(of),
+        customer: Some(format!("cus_{of}")),
+        subscription: Some(format!("sub_{of}")),
+        item: Some(format!("si_{of}")),
+        standing: PlanStanding::Active,
+        quantity: servers,
+        period_end: Some(Timestamp::from_millis(1_767_225_600_000)),
+        ends_at_period_end: false,
+        checkout: Some(format!("cs_{of}")),
+    }
+}
+
+pub async fn keeps_a_teams_billing_as_it_was_given(store: &impl BillingStore) {
+    assert_eq!(store.billing(&team("team_a")).await.unwrap(), None);
+    let billing = on_a_plan("team_a", 3);
+    store.save_billing(&billing).await.unwrap();
+    assert_eq!(store.billing(&team("team_a")).await.unwrap(), Some(billing));
+}
+
+pub async fn saving_again_replaces_what_it_kept(store: &impl BillingStore) {
+    store.save_billing(&on_a_plan("team_a", 3)).await.unwrap();
+    let lapsed = TeamBilling {
+        standing: PlanStanding::Lapsed,
+        ends_at_period_end: true,
+        period_end: None,
+        checkout: None,
+        ..on_a_plan("team_a", 4)
+    };
+    store.save_billing(&lapsed).await.unwrap();
+    assert_eq!(store.billing(&team("team_a")).await.unwrap(), Some(lapsed));
+}
+
+pub async fn keeps_a_team_with_nothing_at_stripe_yet(store: &impl BillingStore) {
+    let asked = TeamBilling { checkout: Some("cs_1".to_owned()), ..TeamBilling::new(team("team_a")) };
+    store.save_billing(&asked).await.unwrap();
+    assert_eq!(store.billing(&team("team_a")).await.unwrap(), Some(asked));
+}
+
+pub async fn never_reads_or_replaces_another_teams_billing(store: &impl BillingStore) {
+    store.save_billing(&on_a_plan("team_a", 3)).await.unwrap();
+    store.save_billing(&on_a_plan("team_b", 1)).await.unwrap();
+    assert_eq!(store.billing(&team("team_a")).await.unwrap(), Some(on_a_plan("team_a", 3)));
+    assert_eq!(store.billing(&team("team_b")).await.unwrap(), Some(on_a_plan("team_b", 1)));
+}
+
+pub async fn lists_every_team_with_a_subscription(store: &impl BillingStore) {
+    store.save_billing(&on_a_plan("team_a", 3)).await.unwrap();
+    store.save_billing(&TeamBilling::new(team("team_b"))).await.unwrap();
+    store.save_billing(&on_a_plan("team_c", 1)).await.unwrap();
+    let mut listed: Vec<String> =
+        store.billings().await.unwrap().into_iter().map(|b| b.team.as_str().to_owned()).collect();
+    listed.sort();
+    assert_eq!(listed, ["team_a", "team_c"]);
+}
+
+pub async fn gives_a_teams_lock_back_for_its_next_holder(store: &impl BillingStore) {
+    let first = store.lock_billing(&team("team_a")).await.unwrap();
+    let theirs = store.lock_billing(&team("team_b")).await.unwrap();
+    store.unlock_billing(first).await;
+    let again = store.lock_billing(&team("team_a")).await.unwrap();
+    store.unlock_billing(again).await;
+    store.unlock_billing(theirs).await;
+}
+
+#[macro_export]
+macro_rules! billing_store_contract {
+    (async $make:expr, $run:path) => {
+        mod billing_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(billing_store; async $make, $run;
+                keeps_a_teams_billing_as_it_was_given, saving_again_replaces_what_it_kept,
+                keeps_a_team_with_nothing_at_stripe_yet, never_reads_or_replaces_another_teams_billing,
+                lists_every_team_with_a_subscription, gives_a_teams_lock_back_for_its_next_holder);
+        }
+    };
+    ($make:expr) => {
+        mod billing_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(billing_store; sync $make;
+                keeps_a_teams_billing_as_it_was_given, saving_again_replaces_what_it_kept,
+                keeps_a_team_with_nothing_at_stripe_yet, never_reads_or_replaces_another_teams_billing,
+                lists_every_team_with_a_subscription, gives_a_teams_lock_back_for_its_next_holder);
+        }
+    };
+}

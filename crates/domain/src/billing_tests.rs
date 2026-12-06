@@ -1,0 +1,119 @@
+use super::*;
+
+#[test]
+fn a_month_is_five_dollars_with_two_servers_and_three_for_each_after() {
+    assert_eq!(monthly(0).words(), "$5.00");
+    assert_eq!(monthly(1).words(), "$5.00");
+    assert_eq!(monthly(2).words(), "$5.00");
+    assert_eq!(monthly(3).words(), "$8.00");
+    assert_eq!(monthly(10).words(), "$29.00");
+}
+
+#[test]
+fn the_quantity_is_the_servers_and_never_less_than_one() {
+    assert_eq!(quantity(0), 1);
+    assert_eq!(quantity(1), 1);
+    assert_eq!(quantity(3), 3);
+}
+
+#[test]
+fn the_graduated_price_charges_what_weft_shows_at_every_count() {
+    let plan = PriceTiers::plan();
+    for servers in 0..20 {
+        let units = quantity(servers);
+        let mut cents = 0;
+        let mut below = 0;
+        for tier in &plan.tiers {
+            let top = tier.up_to.unwrap_or(u64::MAX);
+            if units > below {
+                cents += tier.flat_cents + (units.min(top) - below) * tier.unit_cents;
+            }
+            below = top;
+        }
+        assert_eq!(cents, monthly(servers).cents, "{servers} servers");
+    }
+}
+
+#[test]
+fn only_the_plan_is_the_plan() {
+    assert!(PriceTiers::plan().is_the_plan());
+    assert!(PriceTiers { currency: "USD".to_owned(), ..PriceTiers::plan() }.is_the_plan());
+    assert!(!PriceTiers { currency: "eur".to_owned(), ..PriceTiers::plan() }.is_the_plan());
+    assert!(!PriceTiers { interval: "year".to_owned(), ..PriceTiers::plan() }.is_the_plan());
+    assert!(!PriceTiers { graduated: false, ..PriceTiers::plan() }.is_the_plan());
+    let mut dearer = PriceTiers::plan();
+    dearer.tiers[1].unit_cents = 400;
+    assert!(!dearer.is_the_plan());
+    let mut flat = PriceTiers::plan();
+    flat.tiers.truncate(1);
+    assert!(!flat.is_the_plan());
+}
+
+#[test]
+fn reads_stripes_statuses_as_decision_0087_says() {
+    assert_eq!(PlanStanding::from_stripe("active"), PlanStanding::Active);
+    assert_eq!(PlanStanding::from_stripe("trialing"), PlanStanding::Active);
+    assert_eq!(PlanStanding::from_stripe("past_due"), PlanStanding::PastDue);
+    assert_eq!(PlanStanding::from_stripe("incomplete"), PlanStanding::Incomplete);
+    for lapsed in ["unpaid", "canceled", "incomplete_expired", "paused", "a_status_stripe_adds_later"] {
+        assert_eq!(PlanStanding::from_stripe(lapsed), PlanStanding::Lapsed, "{lapsed}");
+    }
+    assert!(PlanStanding::Active.is_on() && PlanStanding::PastDue.is_on());
+    assert!(
+        !PlanStanding::None.is_on() && !PlanStanding::Incomplete.is_on() && !PlanStanding::Lapsed.is_on()
+    );
+}
+
+#[test]
+fn a_standing_reads_back_as_written() {
+    for standing in [
+        PlanStanding::None,
+        PlanStanding::Incomplete,
+        PlanStanding::Active,
+        PlanStanding::PastDue,
+        PlanStanding::Lapsed,
+    ] {
+        assert_eq!(PlanStanding::parse(standing.as_str()), Some(standing));
+    }
+    assert_eq!(PlanStanding::parse("canceled"), None);
+}
+
+#[test]
+fn no_card_until_the_first_app_is_live() {
+    assert_eq!(may_build(PlanStanding::None, false), Ok(()));
+    assert_eq!(may_build(PlanStanding::None, true), Err(NeedsPlan::FirstAppLive));
+    assert_eq!(may_build(PlanStanding::Incomplete, true), Err(NeedsPlan::FirstAppLive));
+    assert_eq!(may_build(PlanStanding::Active, true), Ok(()));
+    assert_eq!(may_build(PlanStanding::PastDue, true), Ok(()));
+    assert_eq!(may_build(PlanStanding::Lapsed, false), Err(NeedsPlan::Lapsed));
+}
+
+#[test]
+fn two_servers_without_a_card_and_any_number_on_the_plan() {
+    assert_eq!(may_add_server(PlanStanding::None, 0), Ok(()));
+    assert_eq!(may_add_server(PlanStanding::None, 1), Ok(()));
+    assert_eq!(may_add_server(PlanStanding::None, 2), Err(NeedsPlan::ThirdServer));
+    assert_eq!(may_add_server(PlanStanding::Active, 40), Ok(()));
+    assert_eq!(may_add_server(PlanStanding::PastDue, 40), Ok(()));
+    assert_eq!(may_add_server(PlanStanding::Lapsed, 0), Err(NeedsPlan::Lapsed));
+}
+
+#[test]
+fn says_what_to_do_in_the_words_the_scenarios_hold() {
+    assert_eq!(
+        NeedsPlan::FirstAppLive.to_string(),
+        "Your first app is live. Add a card to keep deploying: $5 a month with 2 servers (weft billing checkout)"
+    );
+    assert_eq!(
+        NeedsPlan::ThirdServer.to_string(),
+        "A third server needs a plan: $5 a month with 2 servers, $3 for each after (weft billing checkout)"
+    );
+}
+
+#[test]
+fn only_a_plan_paying_would_bring_back_is_cancelled_before_another() {
+    assert!(comes_back_when_paid("unpaid"));
+    assert!(comes_back_when_paid("paused"));
+    assert!(!comes_back_when_paid("canceled"));
+    assert!(!comes_back_when_paid("incomplete_expired"));
+}
