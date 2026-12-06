@@ -8,6 +8,7 @@ import type { Job, JobList } from "./job-types.ts";
 import type {
   Cloud,
   CloudServerMade,
+  Edge,
   KeyRevoked,
   KeyRotated,
   Server,
@@ -344,6 +345,9 @@ interface Known {
   "clouds.scaling": Cloud;
   "clouds.limit": Cloud;
   "clouds.disconnect": { readonly provider: string };
+  "edge.show": { readonly edge?: Edge };
+  "edge.enable": Edge;
+  "edge.disable": Edge;
   "servers.create": CloudServerMade;
   "servers.destroy": { readonly id: string; readonly provider: string; readonly repoint?: readonly Domain[] };
   "servers.remove": {

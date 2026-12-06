@@ -4,13 +4,15 @@
 // servers Weft made there, with the most the limit costs a month; near or at the limit, what happens next and a
 // one-click raise to two more (decision 0073); how the autoscaler treats it, saved as it is chosen; a button that
 // makes a server there; and disconnecting, after typing the provider, which the API refuses while Weft still runs
-// servers there. Connecting one is a way of adding a server (add-server.tsx).
+// servers there. Connecting one is a way of adding a server (add-server.tsx). The team's edge address follows them
+// (edge.tsx): it needs one of them.
 
 import { call, type Cloud } from "@weft/sdk";
 import { Button, Confirm, Notice, RadioField } from "@weft/ui";
 import { useState } from "react";
 
 import { headroom, limited, made, most, providerName, SCALING, scaled } from "./cloud-words.ts";
+import { EdgeAddress } from "./edge.tsx";
 import { asApiError, type Read } from "./use-operation.ts";
 
 function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) {
@@ -106,15 +108,18 @@ export function Clouds({ read, onChanged }: { read: Read<readonly Cloud[]>; onCh
   if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
   if (!clouds?.length) return null;
   return (
-    <section aria-labelledby="clouds-heading" className="grid gap-3">
-      <h2 id="clouds-heading" className="text-base font-semibold">
-        Cloud accounts
-      </h2>
-      <ul aria-label="Cloud accounts" className="divide-y divide-border rounded-lg border border-border bg-card">
-        {clouds.map((cloud) => (
-          <Account key={cloud.provider} cloud={cloud} onChanged={onChanged} />
-        ))}
-      </ul>
-    </section>
+    <>
+      <section aria-labelledby="clouds-heading" className="grid gap-3">
+        <h2 id="clouds-heading" className="text-base font-semibold">
+          Cloud accounts
+        </h2>
+        <ul aria-label="Cloud accounts" className="divide-y divide-border rounded-lg border border-border bg-card">
+          {clouds.map((cloud) => (
+            <Account key={cloud.provider} cloud={cloud} onChanged={onChanged} />
+          ))}
+        </ul>
+      </section>
+      <EdgeAddress clouds={clouds} />
+    </>
   );
 }
