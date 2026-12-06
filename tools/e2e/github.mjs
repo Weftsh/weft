@@ -2,7 +2,9 @@
 // A GitHub stand-in for the dashboard's browser tests and the flows in docs/e2e.md: GitHub's OAuth web flow and
 // the API calls signing in makes (`/user`, `/user/orgs`, `/user/teams`, `/user/memberships/orgs`), and Weft's
 // GitHub App with git over HTTP (github-app.mjs, which says how to set it up), and pull requests' comments
-// (github-prs.mjs). Its sign-in page takes whatever login is typed. Never for production: point a control plane at it with
+// (github-prs.mjs). Its sign-in page takes whatever login is typed; a login that ends in `-new` is an account made an hour
+// ago, every other one was made in 2011 (for WEFT_SIGN_UP_MIN_ACCOUNT_DAYS, decision 0088). Never for production: point
+// a control plane at it with
 //   WEFT_GITHUB_URL=http://127.0.0.1:4701 WEFT_GITHUB_API_URL=http://127.0.0.1:4701
 //   WEFT_GITHUB_CLIENT_ID=stand-in WEFT_GITHUB_CLIENT_SECRET=stand-in
 // Usage: node tools/e2e/github.mjs [port]   (4701 by default; 0 picks one and prints it)
@@ -13,6 +15,10 @@ import { app, membershipsOf } from "./github-app.mjs";
 import { pullRequests } from "./github-prs.mjs";
 
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
+/** When GitHub says the account was made: an hour ago for a login that ends in `-new`. */
+const madeAt = (login) =>
+  login.toLowerCase().endsWith("-new") ? new Date(Date.now() - 3_600_000).toISOString() : "2011-01-25T18:44:36Z";
 
 const escape = (text) =>
   String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -74,7 +80,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname.startsWith("/user")) {
     const login = loginOf(req);
     if (!login) return send(res, 401, { message: "Bad credentials" });
-    if (url.pathname === "/user") return send(res, 200, { id: idOf(login), login, name: null });
+    if (url.pathname === "/user") return send(res, 200, { id: idOf(login), login, name: null, created_at: madeAt(login) });
     if (url.pathname === "/user/memberships/orgs") return send(res, 200, membershipsOf(login));
     if (url.pathname === "/user/orgs") return send(res, 200, membershipsOf(login).map((m) => m.organization));
     if (url.pathname === "/user/teams") return send(res, 200, []);

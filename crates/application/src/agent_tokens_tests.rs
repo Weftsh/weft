@@ -33,6 +33,7 @@ impl World {
             clock: &self.clock,
             ids: &self.ids,
             open_sign_up: false,
+            min_account_days: None,
         }
     }
 

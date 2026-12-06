@@ -138,7 +138,9 @@ impl From<AccountError> for Failure {
         let code = match &error {
             AccountError::InvalidLogin(_) | AccountError::Token(_) => ErrorCode::InvalidInput,
             AccountError::NotAMember(_) => ErrorCode::Unauthorized,
-            AccountError::AgentsCannotMakeTokens | AccountError::AppsCannotMakeTokens => ErrorCode::Forbidden,
+            AccountError::AgentsCannotMakeTokens
+            | AccountError::AppsCannotMakeTokens
+            | AccountError::TooNew(_) => ErrorCode::Forbidden,
             AccountError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())

@@ -90,6 +90,10 @@ async fn by_session<S: Stores>(
             ),
         )
         .into_response()),
+        // Too new for a team of their own (decision 0088): told how old their account is, and when it will do.
+        Ok(SessionCaller::TooNew(too_new)) => {
+            Err(Failure::new(ErrorCode::Forbidden, too_new.to_string()).into_response())
+        }
         Err(error) => Err(Failure::from(error).into_response()),
     }
 }

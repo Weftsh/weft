@@ -491,6 +491,13 @@ card. `weft billing` says where the plan stands, `weft billing checkout` prints 
 keys nobody is billed, and a self-hosted control plane never is. The e2e stack runs one against a stand-in for
 Stripe with `WEFT_E2E_STRIPE=1 tools/e2e/up.sh` (`tools/e2e/stripe.mjs`).
 
+A hosted control plane holds back what free subdomains attract with three settings, each off when unset (decision
+0088). `WEFT_SIGN_UP_MIN_ACCOUNT_DAYS=30`, beside `WEFT_OPEN_SIGN_UP=1`, gives a team of their own only to someone
+whose GitHub account is at least that many days old; anyone younger is told how long to wait, and a team may still add
+them as a member at once. `WEFT_PROJECTS_PER_DAY` and `WEFT_SERVERS_PER_DAY` are how many projects and servers each team
+may add in any 24 hours: what was added counts for those 24 hours whether or not it is still there, and the next is
+refused with exit code 9, saying when it can be added. Servers the autoscaler adds are not counted.
+
 Coding agents get the same operations as MCP tools: add `weft mcp` as a stdio MCP server (with
 `WEFT_API_URL` and `WEFT_TOKEN` in its environment) to Claude Code or any MCP client. The agent skill in
 `skills/weft/SKILL.md` (copy the folder into `.claude/skills/` in a project, or `~/.claude/skills/`) teaches
@@ -499,7 +506,8 @@ a bypass token. Its tests fail if it shows a command the CLI does not take or a 
 serve.
 
 Every command takes `--json`, and exit codes say what happened: 0 success, 2 usage, 3 invalid input,
-4 unauthorized, 5 not found, 6 conflict, 7 control plane unreachable, 8 the team's plan is needed.
+4 unauthorized, 5 not found, 6 conflict, 7 control plane unreachable, 8 the team's plan is needed,
+9 the team's allowance for the day is spent.
 
 ## Building
 

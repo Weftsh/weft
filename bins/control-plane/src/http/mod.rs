@@ -6,6 +6,7 @@ mod access;
 mod agent;
 mod agent_caller;
 mod agent_updates;
+mod allowance;
 mod auth;
 mod billing;
 mod blobs;

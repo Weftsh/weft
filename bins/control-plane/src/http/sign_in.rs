@@ -6,6 +6,7 @@ use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
+use weft_application::AccountError;
 use weft_domain::SESSION_LENGTH;
 use weft_ports::GitHubError;
 
@@ -145,7 +146,7 @@ pub(super) async fn callback<S: Stores>(
             return refused(StatusCode::SERVICE_UNAVAILABLE, "GitHub is unreachable", &error.to_string());
         }
     };
-    let login = user.login.clone();
+    let (login, made) = (user.login.clone(), user.created_at);
     let linked = match installation {
         Some(id) => super::github_app::link(&state, &user, id).await,
         None => Ok(()),
@@ -160,7 +161,7 @@ pub(super) async fn callback<S: Stores>(
     {
         eprintln!("signing {login} in again: their previous session was not ended: {error}");
     }
-    signed_in_event(&state, &super::team::team_of(&state, &login).await, from);
+    signed_in_event(&state, &super::team::team_of(&state, &login, made).await, from);
     let session = cookies::set(SESSION, &token, "/", SESSION_LENGTH.as_secs(), &state.public_url);
     let cleared = cookies::set(OAUTH, "", "/v1/auth", 0, &state.public_url);
     match linked {
@@ -224,14 +225,15 @@ pub(super) async fn signed_in<S: Stores>(State(state): State<AppState<S>>, heade
         return Html(page("Not signed in", body)).into_response();
     };
     let login = session.user.login;
-    let member = state.accounts().team_of(&login).await.ok().flatten().is_some();
-    let status = if member {
-        "You are a member of a team: the CLI signs in with <code>weft login</code>.".to_owned()
-    } else {
-        format!(
+    let status = match state.accounts().team_of(&login, session.user.created_at).await {
+        Ok(Some(_)) => {
+            "You are a member of a team: the CLI signs in with <code>weft login</code>.".to_owned()
+        }
+        Err(AccountError::TooNew(too_new)) => escape(&too_new.to_string()),
+        Ok(None) | Err(_) => format!(
             "You are not a member of any team yet: a member can add you with <code>weft members add {}</code>.",
             escape(login.as_str())
-        )
+        ),
     };
     Html(page(
         "Signed in",

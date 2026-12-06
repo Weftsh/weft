@@ -42,6 +42,7 @@ async fn state() -> AppState<InMemory> {
         open_sign_up: false,
         private_buckets: false,
         stripe: None,
+        abuse: Default::default(),
         github_urls: crate::config::GitHubUrls::github_com(),
     };
     let stores = (
@@ -64,6 +65,7 @@ async fn state() -> AppState<InMemory> {
         weft_adapter_fakes::MemoryRollouts::default(),
         weft_adapter_fakes::MemoryDiskWrites::default(),
         weft_adapter_fakes::MemoryBilling::default(),
+        weft_adapter_fakes::MemoryAllowances::default(),
     );
     let state =
         AppState::new(stores, SequentialIds::default(), ManualClock::at(1), TestSealer::default(), &config)

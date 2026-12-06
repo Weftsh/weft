@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
 use weft_application::AccountError;
-use weft_domain::SignedIn;
+use weft_domain::{SignedIn, TeamId};
 
 use super::cookies::{self, SESSION};
 use super::pages::{escape, form_field, page, query_value};
@@ -91,8 +91,18 @@ pub(super) async fn grant<S: Stores>(
             .into_response();
     };
     let login = signed_in.user.login;
-    // A person's token acts for the first team they joined (decision 0041).
-    let team = super::team::team_of(&state, &login).await;
+    // A person's token acts for the first team they joined (decision 0041), or a team of their own for an account old
+    // enough (decision 0088): one too new is told how long to wait, on the CLI.
+    let team = match state.accounts().team_of(&login, signed_in.user.created_at).await {
+        Err(AccountError::TooNew(too_new)) => {
+            let why = query_value(&too_new.to_string());
+            return back_to_cli(
+                port,
+                &format!("state={cli_state}&login={login}&error=not_a_member&why={why}"),
+            );
+        }
+        found => found.ok().flatten().unwrap_or_else(TeamId::first),
+    };
     match state.accounts().issue_token(&team, &login).await {
         // When it stops and for how many days goes too, for `weft login` to say (decision 0066) by this clock rather
         // than the laptop's; a CLI from before it ignores them.

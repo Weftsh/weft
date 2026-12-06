@@ -109,7 +109,7 @@ fn the_page_says(world: &mut Weft, text: String) {
 async fn member(world: &Weft, login: &str) -> (TeamId, String) {
     let accounts = world.control_plane.as_ref().expect("the control plane is not running").accounts();
     let login = GitHubLogin::parse(login).unwrap();
-    let team = accounts.team_of(&login).await.unwrap().expect("open sign-up gives everyone a team");
+    let team = accounts.team_of(&login, None).await.unwrap().expect("open sign-up gives everyone a team");
     let token = accounts.issue_token(&team, &login).await.unwrap().token;
     (team, token)
 }

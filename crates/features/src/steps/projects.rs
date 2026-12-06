@@ -30,6 +30,7 @@ pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let mut config = config(address, open_sign_up);
+    config.abuse = world.abuse;
     if let Some(release) = &world.release {
         config.release_version.clone_from(release);
         let published = super::taking::Published::new();
@@ -56,6 +57,7 @@ pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
         weft_adapter_fakes::MemoryRollouts::default(),
         weft_adapter_fakes::MemoryDiskWrites::default(),
         weft_adapter_fakes::MemoryBilling::default(),
+        weft_adapter_fakes::MemoryAllowances::default(),
     );
     let clock = std::sync::Arc::new(ManualClock::at(1_000));
     world.clock = Some(std::sync::Arc::clone(&clock));
@@ -133,6 +135,7 @@ fn config(address: std::net::SocketAddr, open_sign_up: bool) -> Config {
         open_sign_up,
         private_buckets: false,
         stripe: None,
+        abuse: Default::default(),
         github_urls: weft_control_plane::config::GitHubUrls::github_com(),
     }
 }

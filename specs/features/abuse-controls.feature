@@ -1,4 +1,3 @@
-@pending
 Feature: Hosted abuse controls: a GitHub account old enough, and how much a team adds in a day
   A hosted control plane holds back what free subdomains attract (decision 0088). A team of one's own is for a
   GitHub account old enough, though a team may add anyone as a member. Each team adds only so many projects and
@@ -16,7 +15,7 @@ Feature: Hosted abuse controls: a GitHub account old enough, and how much a team
     Given the control plane is open to sign-up for GitHub accounts at least 30 days old
     And monalisa's GitHub account was made 29 days ago
     When monalisa signs in with GitHub in a browser
-    Then the dashboard's sign-in check is refused with 403, saying "monalisa's GitHub account is 29 days old: a team of your own here needs one at least 30 days old, in 1 day."
+    Then the dashboard's sign-in check is refused with 403, saying "monalisa's GitHub account is 29 days old: a team of your own here needs one at least 30 days old, in 1 day. A member of a team can add you now with `weft members add monalisa`."
 
   Scenario: An account old enough gets a team of its own
     Given the control plane is open to sign-up for GitHub accounts at least 30 days old
@@ -63,7 +62,7 @@ Feature: Hosted abuse controls: a GitHub account old enough, and how much a team
   Scenario: A server removed still counts toward the day's servers
     Given the control plane allows 1 server a day for each team
     And I ran `weft servers connect 203.0.113.10`
-    And I ran `weft servers remove srv_1`
+    And I removed the server it connected
     When I run `weft servers connect 203.0.113.11`
     Then the command fails with exit code 9
     And it says "This team has added 1 server in the last 24 hours, as many as this control plane allows in a day: the next can be added in 24 hours."

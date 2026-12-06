@@ -93,7 +93,7 @@ pub(super) async fn installed<S: Stores>(
 /// may not be linked.
 pub(super) async fn link<S: Stores>(state: &AppState<S>, user: &GitHubUser, id: u64) -> Result<(), String> {
     let Some(app) = &state.weft_app else { return Err(NOT_SET_UP.to_owned()) };
-    let team = state.accounts().team_of(&user.login).await.map_err(|e| e.to_string())?;
+    let team = state.accounts().team_of(&user.login, user.created_at).await.map_err(|e| e.to_string())?;
     let Some(team) = team else {
         return Err(format!(
             "{} is on no team here, so the App's installation was not connected: a member adds you first.",

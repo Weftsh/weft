@@ -7,6 +7,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use weft_application::NewProject;
 use weft_contracts::{CreateProject, DeploymentView, ProjectView, UpdateProject};
+use weft_domain::allowance::Added;
 use weft_domain::{Project, ProjectId, RepoRef, TeamId};
 
 use super::Team;
@@ -29,7 +30,8 @@ pub(super) async fn create<S: Stores>(
         root_directory: input.root_directory,
         production_branch,
     };
-    let project = state.projects().create(&team, &new).await?;
+    let project =
+        super::allowance::within(&state, &team, Added::Project, state.projects().create(&team, &new)).await?;
     Ok((
         StatusCode::CREATED,
         Json(ProjectView::of(&project, &state.domains.platform, state.freeze_previews_after)),

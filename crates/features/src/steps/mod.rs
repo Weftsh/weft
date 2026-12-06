@@ -1,5 +1,6 @@
 //! Step definitions, one module per feature file.
 
+mod abuse;
 mod access;
 mod access_policy;
 mod agent_tokens;

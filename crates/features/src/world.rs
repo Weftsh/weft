@@ -78,6 +78,8 @@ pub(crate) struct Weft {
     pub(crate) authority: Option<Arc<weft_adapter_fakes::TestCa>>,
     /// A browser that keeps its cookies from one step to the next.
     pub(crate) browser: Option<crate::browser::Browser>,
+    /// What the control plane holds back, set before it starts (decision 0088).
+    pub(crate) abuse: weft_control_plane::config::AbuseSettings,
     /// The Vercel projects a scenario imports from.
     pub(crate) vercel: Option<Arc<weft_adapter_fakes::FakeHost>>,
     /// The token and name of the Vercel project a scenario set up.

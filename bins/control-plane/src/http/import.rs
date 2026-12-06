@@ -7,6 +7,7 @@ use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use weft_application::{NewProject, ProjectError, plan_import};
 use weft_contracts::{ErrorCode, ImportReport, ImportVercel, ProjectView};
+use weft_domain::allowance::Added;
 use weft_ports::ImportError;
 
 use super::Team;
@@ -51,7 +52,11 @@ pub(super) async fn vercel<S: Stores>(
                 root_directory: plan.root_directory.clone(),
                 production_branch: None,
             };
-            (state.projects().create(&team, &new).await?, true)
+            let projects = state.projects();
+            (
+                super::allowance::within(&state, &team, Added::Project, projects.create(&team, &new)).await?,
+                true,
+            )
         }
         Err(error) => return Err(error.into()),
     };

@@ -16,8 +16,17 @@ const WAIT: Duration = Duration::from_secs(600);
 
 #[derive(Debug, PartialEq, Eq)]
 enum Answer {
-    Token { login: String, token: String, expires_at: Option<u64>, days: Option<u64> },
-    NotAMember { login: String },
+    Token {
+        login: String,
+        token: String,
+        expires_at: Option<u64>,
+        days: Option<u64>,
+    },
+    /// On no team: `why`, when the control plane said (an account too new for a team of its own, decision 0088).
+    NotAMember {
+        login: String,
+        why: Option<String>,
+    },
 }
 
 fn random_state() -> Result<String, ApiError> {
@@ -71,7 +80,8 @@ pub(crate) fn login(api: &str, open_browser: bool, out: &mut dyn Write) -> Resul
     });
     match receiver.recv_timeout(WAIT) {
         Ok(Answer::Token { login, token, expires_at, days }) => Ok(Signed { login, token, expires_at, days }),
-        Ok(Answer::NotAMember { login }) => Err(ApiError::new(
+        Ok(Answer::NotAMember { why: Some(why), .. }) => Err(ApiError::new(ErrorCode::Forbidden, why)),
+        Ok(Answer::NotAMember { login, why: None }) => Err(ApiError::new(
             ErrorCode::Unauthorized,
             format!(
                 "{login} is not a member of this team: a member can add them with `weft members add {login}`"
@@ -111,13 +121,13 @@ fn answer(stream: TcpStream, state: &str) -> Option<Answer> {
                         days: field(&fields, "days").and_then(|days| days.parse().ok()),
                     }),
                 ),
-                None => (
-                    "200 OK",
-                    format!(
+                None => {
+                    let why = field(&fields, "why").map(str::to_owned);
+                    let page = why.clone().unwrap_or_else(|| format!(
                         "Signed in to GitHub as {login}, who is not a member of this team: a member can add them with weft members add {login}."
-                    ),
-                    Some(Answer::NotAMember { login }),
-                ),
+                    ));
+                    ("200 OK", page, Some(Answer::NotAMember { login, why }))
+                }
             }
         }
     };
@@ -210,5 +220,21 @@ mod tests {
         let (expires_at, days) = (Some(7_776_001_000), Some(90));
         let (login, token) = ("octocat".to_owned(), "wbt_abc+def".to_owned());
         assert_eq!(answer, Some(Answer::Token { login, token, expires_at, days }));
+    }
+
+    #[test]
+    fn shows_why_someone_on_no_team_was_given_no_token() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            listener.incoming().flatten().find_map(|stream| answer(stream, "the-state"))
+        });
+        let page = send(
+            port,
+            "/callback?state=the-state&login=monalisa&error=not_a_member&why=too+new%3A+in+27+days.",
+        );
+        assert!(page.contains("too new: in 27 days."), "{page}");
+        let why = Some("too new: in 27 days.".to_owned());
+        assert_eq!(handle.join().unwrap(), Some(Answer::NotAMember { login: "monalisa".to_owned(), why }));
     }
 }

@@ -2,6 +2,7 @@
 
 use std::net::SocketAddr;
 
+pub use crate::abuse_settings::AbuseSettings;
 pub use crate::cloud::CloudApis;
 pub use crate::stripe_settings::StripeSettings;
 
@@ -71,6 +72,9 @@ pub struct Config {
     /// The operator's Stripe (`WEFT_STRIPE_SECRET_KEY`, `WEFT_STRIPE_WEBHOOK_SECRET`, `WEFT_STRIPE_PRICE`, and
     /// `WEFT_STRIPE_API`), decision 0087; without it nothing is ever charged, asked for or refused for billing.
     pub stripe: Option<StripeSettings>,
+    /// A hosted control plane's abuse controls (decision 0088): how old a GitHub account must be for a team of its
+    /// own, and how many projects and servers a team may add in a day; nothing, unless the operator says.
+    pub abuse: AbuseSettings,
 }
 
 /// A PostHog project: where, and its key (public by design: it can send events, not read them).
@@ -148,6 +152,12 @@ pub enum ConfigError {
     HalfStripe,
     #[error("{0} must be {1}")]
     BadStripe(&'static str, &'static str),
+    #[error("{0} `{1}` is not a whole number of at least 1")]
+    BadCount(&'static str, String),
+    #[error(
+        "WEFT_SIGN_UP_MIN_ACCOUNT_DAYS needs WEFT_OPEN_SIGN_UP=1: closed to sign-up, no team is ever made for anyone"
+    )]
+    AgeWithoutSignUp,
 }
 
 /// A switch that is off unless it says on.
@@ -286,6 +296,7 @@ impl Config {
             return Err(ConfigError::BadPublicUrl);
         }
         let (github_app, weft_app) = (github_app(&get)?, weft_app(&get)?);
+        let open_sign_up = open_sign_up(get("WEFT_OPEN_SIGN_UP").as_deref())?;
         Ok(Self {
             listen,
             platform_domain,
@@ -310,7 +321,8 @@ impl Config {
             dashboard_dir: get("WEFT_DASHBOARD_DIR").filter(|dir| !dir.is_empty()).map(Into::into),
             cloud_apis: cloud_apis(&get)?,
             vercel_api: api_url(&get, "WEFT_VERCEL_API_URL")?,
-            open_sign_up: open_sign_up(get("WEFT_OPEN_SIGN_UP").as_deref())?,
+            open_sign_up,
+            abuse: crate::abuse_settings::abuse(&get, open_sign_up)?,
             private_buckets: switch(
                 "WEFT_STORAGE_PRIVATE_ENDPOINTS",
                 get("WEFT_STORAGE_PRIVATE_ENDPOINTS").as_deref(),

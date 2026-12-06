@@ -3,8 +3,9 @@
 use std::sync::atomic::Ordering;
 
 use weft_application::{
-    Accounts, AgentUpdates, Autoscaling, Builds, Bypass, Clouds, Connect, Deployments, DomainRecords,
-    Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, Projects, Removal, Servers, SshKey,
+    Accounts, AgentUpdates, Allowances, Autoscaling, Builds, Bypass, Clouds, Connect, Deployments,
+    DomainRecords, Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, Projects, Removal, Servers,
+    SshKey,
 };
 use weft_domain::{CloudKind, TeamId};
 use weft_ports::{Clock, Ids, Sealer, SshKeys, Tokens};
@@ -31,6 +32,17 @@ impl<S: Stores> AppState<S> {
             clock: &*self.clock,
             ids: &*self.ids,
             open_sign_up: self.open_sign_up,
+            min_account_days: self.abuse.min_account_days,
+        }
+    }
+
+    /// Each team's daily allowance of projects and servers, as the operator set it (decision 0088).
+    pub fn allowances(&self) -> Allowances<'_, S::Allowances, dyn Clock, dyn Ids> {
+        Allowances {
+            store: &self.allowances,
+            clock: &*self.clock,
+            ids: &*self.ids,
+            per_day: self.abuse.per_day,
         }
     }
 

@@ -54,6 +54,7 @@ async fn main() -> anyhow::Result<()> {
                 s.clone(),
                 s.clone(),
                 s.clone(),
+                s.clone(),
                 s,
             );
             // Claims held here hear of changes made on the other control planes on this database (decision 0043).
@@ -91,6 +92,7 @@ async fn main() -> anyhow::Result<()> {
                 weft_adapter_fakes::MemoryRollouts::default(),
                 weft_adapter_fakes::MemoryDiskWrites::default(),
                 weft_adapter_fakes::MemoryBilling::default(),
+                weft_adapter_fakes::MemoryAllowances::default(),
             );
             let state = AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config);
             let state = with_weft_app(state, &config, weft_adapter_fakes::MemoryInstallations::default())?;

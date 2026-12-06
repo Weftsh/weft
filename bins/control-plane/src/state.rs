@@ -47,6 +47,10 @@ pub struct AppState<S: Stores> {
     pub disk_writes: Arc<S::DiskWrites>,
     /// Each team's hosted plan (decision 0087).
     pub billing: Arc<S::Billing>,
+    /// Each team's daily allowance of projects and servers (decision 0088).
+    pub allowances: Arc<S::Allowances>,
+    /// What a hosted control plane holds back (decision 0088): nothing, self-hosted.
+    pub abuse: crate::config::AbuseSettings,
     /// Stripe and its settings, when the operator bills (decision 0087); `None` charges, asks for and refuses nothing.
     pub(crate) stripe: Option<crate::billing::Billed>,
     pub buckets: crate::buckets::Opener,
@@ -133,6 +137,7 @@ impl<S: Stores> AppState<S> {
             rollouts,
             disk_writes,
             billing,
+            allowances,
         ) = stores;
         Self {
             projects: Arc::new(projects),
@@ -154,6 +159,8 @@ impl<S: Stores> AppState<S> {
             rollouts: Arc::new(rollouts),
             disk_writes: Arc::new(disk_writes),
             billing: Arc::new(billing),
+            allowances: Arc::new(allowances),
+            abuse: config.abuse,
             stripe: None,
             buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
             providers: crate::cloud::providers(&config.cloud_apis),
@@ -214,6 +221,8 @@ impl<S: Stores> Clone for AppState<S> {
             rollouts: Arc::clone(&self.rollouts),
             disk_writes: Arc::clone(&self.disk_writes),
             billing: Arc::clone(&self.billing),
+            allowances: Arc::clone(&self.allowances),
+            abuse: self.abuse,
             stripe: self.stripe.clone(),
             buckets: self.buckets.clone(),
             providers: self.providers.clone(),

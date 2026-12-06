@@ -10,6 +10,7 @@ use weft_contracts::{
     ConnectServer, ErrorCode, InstallScript, InstallServer, LabelServer, ServerConnected, ServerInstalled,
     ServerRemoved, ServerView,
 };
+use weft_domain::allowance::Added;
 use weft_domain::{ServerConnection, SshTarget, TeamId};
 
 use super::Team;
@@ -24,8 +25,9 @@ pub(super) async fn connect<S: Stores>(
     let Json(input) = body?;
     // A third server needs the plan (decision 0087).
     state.may_add_server(&team).await?;
-    let connection =
-        state.connect().connect(&team, &input.host, input.user.as_deref(), input.port.as_deref()).await?;
+    let connecting = state.connect();
+    let connect = connecting.connect(&team, &input.host, input.user.as_deref(), input.port.as_deref());
+    let connection = super::allowance::within(&state, &team, Added::Server, connect).await?;
     let target = &connection.target;
     Ok((
         StatusCode::CREATED,

@@ -16,6 +16,9 @@ pub enum ErrorCode {
     /// What was asked needs the hosted plan: a build once the team's first app is live, or a third server
     /// (decision 0087).
     BillingRequired,
+    /// The team added as many projects or servers in the last 24 hours as the control plane allows in a day
+    /// (decision 0088).
+    RateLimited,
 }
 
 impl ErrorCode {
@@ -29,6 +32,7 @@ impl ErrorCode {
             Self::Unavailable => 503,
             Self::Internal => 500,
             Self::BillingRequired => 402,
+            Self::RateLimited => 429,
         }
     }
 
@@ -43,6 +47,7 @@ impl ErrorCode {
             Self::Conflict => 6,
             Self::Unavailable => 7,
             Self::BillingRequired => 8,
+            Self::RateLimited => 9,
         }
     }
 }
@@ -82,6 +87,7 @@ mod tests {
             ErrorCode::Unavailable,
             ErrorCode::Internal,
             ErrorCode::BillingRequired,
+            ErrorCode::RateLimited,
         ];
         let mut exits: Vec<i32> = codes.iter().map(|c| c.exit_code()).collect();
         exits.sort_unstable();
@@ -94,5 +100,12 @@ mod tests {
     fn a_build_that_needs_the_plan_is_payment_required() {
         assert_eq!(ErrorCode::BillingRequired.http_status(), 402);
         assert_eq!(serde_json::to_string(&ErrorCode::BillingRequired).unwrap(), r#""billing_required""#);
+    }
+
+    #[test]
+    fn a_team_past_its_daily_allowance_is_too_many_requests() {
+        assert_eq!(ErrorCode::RateLimited.http_status(), 429);
+        assert_eq!(ErrorCode::RateLimited.exit_code(), 9);
+        assert_eq!(serde_json::to_string(&ErrorCode::RateLimited).unwrap(), r#""rate_limited""#);
     }
 }
