@@ -28,6 +28,7 @@ pub mod deploy_spec;
 pub mod disk_writes;
 pub mod dns;
 pub mod domain_record;
+pub mod edge;
 pub mod env;
 pub mod firewall;
 pub mod freeze;
@@ -131,6 +132,7 @@ pub use deploy_spec::{
 pub use disk_writes::{DiskWrites, MOST_PLACES};
 pub use dns::{RECORD_TTL_SECONDS, Zone, ZoneChange, wanted_zone, zone_changes};
 pub use domain_record::{DnsRecord, Production, RecordType, points_by_address, records_for};
+pub use edge::{EdgeRecord, Unfit};
 pub use env::{EnvError, EnvName, EnvTarget, MAX_ENV_VALUE_LEN, check_env_value};
 pub use firewall::{
     Firewall, FirewallChange, FirewallError, IpAction, IpRule, MAX_IP_RULES, MAX_LIMIT_REQUESTS,

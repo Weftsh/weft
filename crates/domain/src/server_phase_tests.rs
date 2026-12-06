@@ -30,6 +30,8 @@ fn record(standing: Standing) -> ServerRecord {
         standing,
         labels: ServerLabel::every(),
         updates_itself: false,
+        router_down: false,
+        edge_ready: false,
         offline_since: None,
     }
 }

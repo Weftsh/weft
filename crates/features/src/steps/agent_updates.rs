@@ -155,6 +155,8 @@ async fn claim(world: &Weft, server: &str, runs: &str, went_back: Option<WentBac
         wait_seconds: None,
         routes: None,
         updates_itself: true,
+        router_down: false,
+        edge_ready: false,
         went_back,
         moves: Vec::new(),
         runs: false,

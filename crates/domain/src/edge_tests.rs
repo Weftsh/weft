@@ -1,0 +1,179 @@
+//! Which servers may hold a team's edge address, which a pass chooses (the model's `Eligible` and `Chosen`), and
+//! what the activity log says of it.
+
+use std::collections::BTreeSet;
+
+use super::*;
+use crate::placement::ServerLabel;
+
+const NOW: u64 = 1_000_000;
+
+fn id(text: &str) -> ServerId {
+    ServerId::parse(text).unwrap()
+}
+
+fn server(name: &str) -> ServerRecord {
+    ServerRecord {
+        id: id(name),
+        team: TeamId::first(),
+        agent_version: "0.1.0".into(),
+        first_seen: Timestamp::from_millis(0),
+        last_seen: Timestamp::from_millis(NOW - 5_000),
+        memory_mb: Some(4096),
+        address: None,
+        standing: Standing::Active,
+        labels: ServerLabel::every(),
+        updates_itself: false,
+        router_down: false,
+        edge_ready: true,
+        offline_since: None,
+    }
+}
+
+fn record(holder: Option<&str>, standby: Option<&str>) -> EdgeRecord {
+    EdgeRecord {
+        team: TeamId::first(),
+        cloud: CloudKind::Hetzner,
+        address_id: "ip-1".into(),
+        address: "203.0.113.50".parse().unwrap(),
+        holder: holder.map(id),
+        standby: standby.map(id),
+        revision: 1,
+        since: Timestamp::from_millis(0),
+    }
+}
+
+fn fit(server: &ServerRecord, in_account: bool, cloud: CloudKind) -> Result<(), Unfit> {
+    fitness(server, in_account, cloud, Timestamp::from_millis(NOW))
+}
+
+#[test]
+fn a_server_holds_the_address_while_it_is_active_takes_production_and_answers() {
+    let good = server("srv_1");
+    assert_eq!(fit(&good, true, CloudKind::Hetzner), Ok(()));
+    assert_eq!(fit(&good, false, CloudKind::Hetzner), Err(Unfit::Elsewhere));
+    let draining = ServerRecord { standing: Standing::Draining, ..good.clone() };
+    assert_eq!(fit(&draining, true, CloudKind::Hetzner), Err(Unfit::Leaving));
+    let retired = ServerRecord { standing: Standing::Retired, ..good.clone() };
+    assert_eq!(fit(&retired, true, CloudKind::Hetzner), Err(Unfit::Leaving));
+    let previews = ServerRecord { labels: ServerLabel::parse_set("preview,build").unwrap(), ..good.clone() };
+    assert_eq!(fit(&previews, true, CloudKind::Hetzner), Err(Unfit::NotProduction));
+    let quiet = ServerRecord { last_seen: Timestamp::from_millis(NOW - 60_000), ..good.clone() };
+    assert_eq!(fit(&quiet, true, CloudKind::Hetzner), Err(Unfit::Offline));
+    let routerless = ServerRecord { router_down: true, ..good };
+    assert_eq!(fit(&routerless, true, CloudKind::Hetzner), Err(Unfit::RouterDown));
+}
+
+#[test]
+fn a_server_that_cannot_add_the_address_holds_one_only_where_the_provider_needs_none() {
+    let unready = ServerRecord { edge_ready: false, ..server("srv_1") };
+    assert_eq!(fit(&unready, true, CloudKind::Hetzner), Err(Unfit::NoInterface));
+    assert_eq!(fit(&unready, true, CloudKind::Vultr), Err(Unfit::NoInterface));
+    assert_eq!(fit(&unready, true, CloudKind::DigitalOcean), Ok(()));
+}
+
+#[test]
+fn orders_fit_servers_by_free_memory_then_id() {
+    let capacity = |name: &str, total: u64, reserved: u64| ServerCapacity {
+        id: id(name),
+        labels: BTreeSet::new(),
+        online: true,
+        memory_total_mb: total,
+        memory_reserved_mb: reserved,
+    };
+    let order = by_headroom(vec![
+        capacity("srv_1", 2048, 0),
+        capacity("srv_2", 8192, 4096),
+        capacity("srv_3", 4096, 0),
+        capacity("srv_0", 4096, 1024),
+    ]);
+    assert_eq!(order, [id("srv_2"), id("srv_3"), id("srv_0"), id("srv_1")]);
+}
+
+#[test]
+fn keeps_a_fit_holder_and_standby() {
+    let fit = [id("srv_3"), id("srv_1"), id("srv_2")];
+    assert_eq!(choose(Some(&id("srv_1")), Some(&id("srv_2")), &fit), (Some(id("srv_1")), Some(id("srv_2"))));
+}
+
+#[test]
+fn promotes_the_standby_when_the_holder_is_unfit_and_takes_the_next_server_to_stand_by() {
+    let fit = [id("srv_3"), id("srv_2")];
+    assert_eq!(choose(Some(&id("srv_1")), Some(&id("srv_2")), &fit), (Some(id("srv_2")), Some(id("srv_3"))));
+    assert_eq!(choose(Some(&id("srv_1")), Some(&id("srv_2")), &[id("srv_2")]), (Some(id("srv_2")), None));
+}
+
+#[test]
+fn replaces_an_unfit_standby_and_takes_the_first_fit_server_when_both_are_unfit() {
+    let fit = [id("srv_3"), id("srv_1")];
+    assert_eq!(choose(Some(&id("srv_1")), Some(&id("srv_2")), &fit), (Some(id("srv_1")), Some(id("srv_3"))));
+    let others = [id("srv_4"), id("srv_3")];
+    assert_eq!(
+        choose(Some(&id("srv_1")), Some(&id("srv_2")), &others),
+        (Some(id("srv_4")), Some(id("srv_3")))
+    );
+    assert_eq!(choose(Some(&id("srv_1")), Some(&id("srv_2")), &[]), (None, None));
+    assert_eq!(choose(None, None, &[id("srv_2")]), (Some(id("srv_2")), None));
+}
+
+#[test]
+fn the_holder_and_the_standby_are_never_one_server() {
+    for holder in [None, Some("srv_1"), Some("srv_2"), Some("srv_3")] {
+        for standby in [None, Some("srv_1"), Some("srv_2"), Some("srv_3")] {
+            for fit in
+                [vec![], vec![id("srv_1")], vec![id("srv_2"), id("srv_1")], vec![id("srv_3"), id("srv_2")]]
+            {
+                let (h, s) = choose(holder.map(id).as_ref(), standby.map(id).as_ref(), &fit);
+                assert!(h.is_none() || h != s, "{holder:?} {standby:?} {fit:?}: {h:?} {s:?}");
+                assert!(h.iter().chain(&s).all(|server| fit.contains(server)), "only fit servers");
+            }
+        }
+    }
+}
+
+#[test]
+fn names_its_holder_and_standby_and_no_other_server() {
+    let edge = record(Some("srv_1"), Some("srv_2"));
+    assert!(edge.names(&id("srv_1")) && edge.names(&id("srv_2")));
+    assert!(!edge.names(&id("srv_3")));
+}
+
+#[test]
+fn says_who_took_the_address_and_why() {
+    let before = record(Some("srv_1"), Some("srv_2"));
+    let offline = |server: &ServerId| (server == &id("srv_1")).then_some(Unfit::Offline);
+    let (what, why) = changed(&before, Some(&id("srv_2")), Some(&id("srv_3")), &offline).unwrap();
+    assert_eq!(what, "srv_2 took the edge address 203.0.113.50 from srv_1: srv_1 went offline");
+    assert_eq!(why, "srv_3 stands by");
+    let routerless = |_: &ServerId| Some(Unfit::RouterDown);
+    let (what, why) = changed(&before, Some(&id("srv_2")), None, &routerless).unwrap();
+    assert_eq!(what, "srv_2 took the edge address 203.0.113.50 from srv_1: srv_1's router stopped answering");
+    assert_eq!(why, "nothing stands by");
+    let (what, _) = changed(&before, None, None, &routerless).unwrap();
+    assert_eq!(what, "no server can take the edge address 203.0.113.50: srv_1's router stopped answering");
+}
+
+#[test]
+fn says_who_stands_by_when_only_the_standby_changed_and_nothing_when_neither_did() {
+    let before = record(Some("srv_1"), Some("srv_2"));
+    let leaving = |_: &ServerId| Some(Unfit::Leaving);
+    let (what, why) = changed(&before, Some(&id("srv_1")), Some(&id("srv_3")), &leaving).unwrap();
+    assert_eq!(
+        (what.as_str(), why.as_str()),
+        ("srv_3 stands by for the edge address 203.0.113.50", "srv_2 is leaving the pool")
+    );
+    let (what, _) = changed(&before, Some(&id("srv_1")), None, &leaving).unwrap();
+    assert_eq!(what, "nothing stands by for the edge address 203.0.113.50");
+    let none = |_: &ServerId| None;
+    assert_eq!(changed(&before, Some(&id("srv_1")), Some(&id("srv_2")), &none), None);
+}
+
+#[test]
+fn says_when_edge_mode_is_turned_on_and_off() {
+    let address: IpAddr = "203.0.113.50".parse().unwrap();
+    let (what, why) = turned_on(address, &id("srv_1"), Some(&id("srv_2")));
+    assert_eq!(what, "edge mode is on: every app answers at 203.0.113.50, held by srv_1");
+    assert_eq!(why, "srv_2 stands by to take it");
+    assert_eq!(turned_on(address, &id("srv_1"), None).1, "nothing stands by yet");
+    assert_eq!(turned_off(address).0, "edge mode is off: 203.0.113.50 is given back");
+}

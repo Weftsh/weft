@@ -57,6 +57,13 @@ pub struct AgentHello {
     /// the releases folder. Only such servers are moved by an agent rollout.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub updates_itself: bool,
+    /// The server's router has stopped answering: it has not written its load report for 15 s (decision 0086). An
+    /// edge server that says so gives up the edge address.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub router_down: bool,
+    /// The server can add an edge address to itself: the root unit that does it is installed (decision 0086).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edge_ready: bool,
     /// The release this server last went back from, and why: it would not start, or could not be fetched or
     /// checked. Said on every call until the server next takes a release.
     #[serde(default, skip_serializing_if = "Option::is_none")]

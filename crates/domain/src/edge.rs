@@ -1,0 +1,185 @@
+//! A team's edge address (decision 0086, `specs/tla/EdgeAddress.tla`): an address the provider can move between
+//! servers, on two of the team's servers in one connected cloud account, the holder (to which the provider routes it)
+//! and the standby, which takes it when the holder stops. Which servers may hold it is the model's `Eligible`, and
+//! which a pass chooses its `Chosen`.
+
+use core::net::IpAddr;
+
+use crate::cloud::CloudKind;
+use crate::ids::{ServerId, TeamId};
+use crate::placement::ServerCapacity;
+use crate::server::{Connection, ServerRecord, Standing};
+use crate::time::Timestamp;
+
+/// A team's edge, as the control plane keeps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EdgeRecord {
+    pub team: TeamId,
+    /// The account the address and both servers are in.
+    pub cloud: CloudKind,
+    /// The provider's own id for the address.
+    pub address_id: String,
+    pub address: IpAddr,
+    /// The server the address is to be routed to; `None` while no server of the account can hold it.
+    pub holder: Option<ServerId>,
+    /// The server that takes it next.
+    pub standby: Option<ServerId>,
+    /// Moves on with each change of the holder or the standby: what the store's compare-and-set compares.
+    pub revision: u64,
+    /// When edge mode was turned on.
+    pub since: Timestamp,
+}
+
+impl EdgeRecord {
+    /// Whether the edge names `server`, as holder or standby: such a server passes the team's requests, and is not
+    /// destroyed.
+    pub fn names(&self, server: &ServerId) -> bool {
+        self.holder.as_ref() == Some(server) || self.standby.as_ref() == Some(server)
+    }
+}
+
+impl CloudKind {
+    /// Whether the provider leaves it to the server to answer for an address it routes there, so the address must be
+    /// on the server's interface: Hetzner's and Vultr's do; DigitalOcean delivers a Reserved IP to the droplet's own
+    /// anchor address.
+    pub const fn edge_on_interface(self) -> bool {
+        matches!(self, Self::Hetzner | Self::Vultr)
+    }
+}
+
+/// Why a server cannot hold the edge address, or must give it up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unfit {
+    /// Not one of the servers Weft made in the account.
+    Elsewhere,
+    /// Draining or retired: on its way out of the pool.
+    Leaving,
+    /// Not labelled `prod`.
+    NotProduction,
+    /// Its agent has not called for a minute.
+    Offline,
+    /// Its agent said its router stopped answering.
+    RouterDown,
+    /// The provider needs the address on the server's interface, and the server cannot add it.
+    NoInterface,
+}
+
+impl Unfit {
+    /// What became of `server`, for the activity log and refusals.
+    pub fn why(self, server: &ServerId) -> String {
+        match self {
+            Self::Elsewhere => format!("{server} is not in the account"),
+            Self::Leaving => format!("{server} is leaving the pool"),
+            Self::NotProduction => format!("{server} no longer takes production"),
+            Self::Offline => format!("{server} went offline"),
+            Self::RouterDown => format!("{server}'s router stopped answering"),
+            Self::NoInterface => format!("{server} cannot add the address to itself"),
+        }
+    }
+}
+
+/// Whether `server` may hold the edge address of an account of `cloud`, being one of the servers Weft made there or
+/// not (`in_account`): active, labelled `prod`, online, its router answering, and able to add the address to itself
+/// where the provider needs that.
+pub fn fitness(
+    server: &ServerRecord,
+    in_account: bool,
+    cloud: CloudKind,
+    now: Timestamp,
+) -> Result<(), Unfit> {
+    if !in_account {
+        Err(Unfit::Elsewhere)
+    } else if server.standing != Standing::Active {
+        Err(Unfit::Leaving)
+    } else if !server.labels.iter().any(|label| label.as_str() == "prod") {
+        Err(Unfit::NotProduction)
+    } else if server.connection(now) == Connection::Offline {
+        Err(Unfit::Offline)
+    } else if server.router_down {
+        Err(Unfit::RouterDown)
+    } else if cloud.edge_on_interface() && !server.edge_ready {
+        Err(Unfit::NoInterface)
+    } else {
+        Ok(())
+    }
+}
+
+/// The fit servers in placement's order: most free memory first, then by id.
+pub fn by_headroom(mut fit: Vec<ServerCapacity>) -> Vec<ServerId> {
+    fit.sort_by(|a, b| b.free_mb().cmp(&a.free_mb()).then_with(|| a.id.cmp(&b.id)));
+    fit.into_iter().map(|server| server.id).collect()
+}
+
+/// The holder and the standby a pass writes (the model's `Chosen`): the record's holder while it is fit, else its
+/// standby while that is, else the first fit server; and the record's standby while it is fit and not the holder,
+/// else the next fit server. `fit` is in placement's order.
+pub fn choose(
+    holder: Option<&ServerId>,
+    standby: Option<&ServerId>,
+    fit: &[ServerId],
+) -> (Option<ServerId>, Option<ServerId>) {
+    let kept = |server: Option<&ServerId>| server.filter(|s| fit.contains(s)).cloned();
+    let new_holder = kept(holder).or_else(|| kept(standby)).or_else(|| fit.first().cloned());
+    let new_standby = kept(standby)
+        .filter(|s| Some(s) != new_holder.as_ref())
+        .or_else(|| fit.iter().find(|s| Some(*s) != new_holder.as_ref()).cloned());
+    (new_holder, new_standby)
+}
+
+/// The activity log's words for edge mode turned on at `address`.
+pub fn turned_on(address: IpAddr, holder: &ServerId, standby: Option<&ServerId>) -> (String, String) {
+    (
+        format!("edge mode is on: every app answers at {address}, held by {holder}"),
+        standby.map_or_else(
+            || "nothing stands by yet".to_owned(),
+            |standby| format!("{standby} stands by to take it"),
+        ),
+    )
+}
+
+/// The activity log's words for a pass that changed the holder or the standby, from `before` to the new pair, with
+/// why each server left (`unfit`, by server). None when nothing changed.
+pub fn changed(
+    before: &EdgeRecord,
+    holder: Option<&ServerId>,
+    standby: Option<&ServerId>,
+    unfit: &dyn Fn(&ServerId) -> Option<Unfit>,
+) -> Option<(String, String)> {
+    let address = before.address;
+    let left = |server: &ServerId| {
+        unfit(server).map_or_else(|| format!("{server} left the edge"), |u| u.why(server))
+    };
+    if before.holder.as_ref() != holder {
+        let what = match (holder, before.holder.as_ref()) {
+            (Some(new), Some(old)) => {
+                format!("{new} took the edge address {address} from {old}: {}", left(old))
+            }
+            (Some(new), None) => format!("{new} took the edge address {address}"),
+            (None, Some(old)) => format!("no server can take the edge address {address}: {}", left(old)),
+            (None, None) => return None,
+        };
+        let why = standby.map_or_else(|| "nothing stands by".to_owned(), |s| format!("{s} stands by"));
+        return Some((what, why));
+    }
+    if before.standby.as_ref() == standby {
+        return None;
+    }
+    let why = before.standby.as_ref().map_or_else(|| "nothing stood by".to_owned(), left);
+    let what = standby.map_or_else(
+        || format!("nothing stands by for the edge address {address}"),
+        |s| format!("{s} stands by for the edge address {address}"),
+    );
+    Some((what, why))
+}
+
+/// The activity log's words for edge mode turned off.
+pub fn turned_off(address: IpAddr) -> (String, String) {
+    (
+        format!("edge mode is off: {address} is given back"),
+        "each app answers at its own server's address again".to_owned(),
+    )
+}
+
+#[cfg(test)]
+#[path = "edge_tests.rs"]
+mod tests;

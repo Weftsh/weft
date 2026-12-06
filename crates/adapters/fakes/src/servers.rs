@@ -43,6 +43,8 @@ impl ServerStore for MemoryServers {
             standing: Standing::Active,
             labels: ServerLabel::every(),
             updates_itself: report.updates_itself,
+            router_down: report.router_down,
+            edge_ready: report.edge_ready,
             offline_since: None,
         });
         if &record.team != team {
@@ -53,6 +55,8 @@ impl ServerStore for MemoryServers {
         record.memory_mb = report.memory_mb;
         record.address = report.address;
         record.updates_itself = report.updates_itself;
+        record.router_down = report.router_down;
+        record.edge_ready = report.edge_ready;
         Ok(true)
     }
 
@@ -227,6 +231,8 @@ impl ServerStore for MemoryServers {
             standing: Standing::Retired,
             labels: ServerLabel::every(),
             updates_itself: false,
+            router_down: false,
+            edge_ready: false,
             offline_since: None,
         };
         servers.insert(server.clone(), tombstone);

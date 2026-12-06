@@ -84,6 +84,8 @@ impl Client {
             wait_seconds: None,
             routes: None,
             updates_itself: self.updates_itself,
+            router_down: false,
+            edge_ready: false,
             went_back: None,
             moves: Vec::new(),
             runs: true,

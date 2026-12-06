@@ -35,6 +35,11 @@ pub struct ServerRecord {
     pub labels: BTreeSet<ServerLabel>,
     /// Whether its agent said, when it last called, that it can take a release itself (decision 0069).
     pub updates_itself: bool,
+    /// Whether its agent said, when it last called, that its router has stopped answering (decision 0086).
+    pub router_down: bool,
+    /// Whether its agent said, when it last called, that its server can add an edge address to itself (decision
+    /// 0086): the root unit that does it is installed.
+    pub edge_ready: bool,
     /// Its team was last told it went offline (decision 0074), its agent having last called then; `None` while the
     /// team was last told it is online, or told nothing. Only the store's compare-and-sets change it.
     pub offline_since: Option<Timestamp>,
@@ -51,12 +56,24 @@ pub struct AgentReport {
     /// Whether the agent can take a release itself (decision 0069): built with Weft's release key, and run from
     /// the releases folder. An agent that cannot is moved by installing it again.
     pub updates_itself: bool,
+    /// Whether its router has stopped answering: it has not written its load report for 15 s (decision 0086). An
+    /// agent that does not say is taken to have a router that answers.
+    pub router_down: bool,
+    /// Whether the server can add an edge address to itself (decision 0086).
+    pub edge_ready: bool,
 }
 
 impl AgentReport {
     /// An agent that says its version and memory, not where it is, and that it cannot update itself.
     pub fn new(agent_version: &str, memory_mb: Option<u64>) -> Self {
-        Self { agent_version: agent_version.to_owned(), memory_mb, address: None, updates_itself: false }
+        Self {
+            agent_version: agent_version.to_owned(),
+            memory_mb,
+            address: None,
+            updates_itself: false,
+            router_down: false,
+            edge_ready: false,
+        }
     }
 }
 
@@ -152,6 +169,8 @@ mod tests {
             standing: Standing::Active,
             labels: ServerLabel::every(),
             updates_itself: false,
+            router_down: false,
+            edge_ready: false,
             offline_since: None,
         };
         assert_eq!(record.connection(Timestamp::from_millis(69_999)), Connection::Online);
@@ -172,6 +191,8 @@ mod tests {
             standing: Standing::Active,
             labels: ServerLabel::every(),
             updates_itself: false,
+            router_down: false,
+            edge_ready: false,
             offline_since: None,
         };
         assert_eq!(record.to_tell(at(69_999)), None, "still online");
