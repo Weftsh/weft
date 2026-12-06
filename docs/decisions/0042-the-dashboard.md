@@ -62,7 +62,7 @@ and what makes it safe and easy for an agent in a browser to drive?
   GitHub Enterprise Server too.
 - **Fast by construction**: no request is rendered on a server; a page is a file from the control plane's
   disk and one API call for what it shows; the JavaScript a first visit loads has a budget, held by a test
-  (`tests/budget.mjs`, 165 KB gzipped: lowered from 175 once the activity log's words read routes, not every operation's summary, then from 172 once the deploy and new-project forms loaded when opened, which took 9 KB off each page). It counts what a browser with JavaScript modules fetches, which is every
+  (`tests/budget.mjs`, 175 KB gzipped: 175 at first, lowered to 172 once the activity log's words read routes, not every operation's summary, then to 165 once the deploy and new-project forms loaded when opened, which took 9 KB off each page, and raised back to 175 on 6 December 2026, at the maintainer's word, when the largest pages had grown to within 30 bytes of 165 and each small fix had to find its bytes elsewhere first). It counts what a browser with JavaScript modules fetches, which is every
   browser the dashboard serves: Next's `noModule` polyfills (39 KB) are fetched only by older ones, and counting
   them had made the budget look full at 210 KB when a page took 172.
   A project's tabs past the first load their code when opened (`later` in `src/later.tsx`), so a tab's controls
