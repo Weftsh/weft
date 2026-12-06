@@ -68,6 +68,7 @@ weft_testkit::env_store_contract!(async fresh(), run);
 weft_testkit::log_store_contract!(async fresh(), run);
 weft_testkit::metric_store_contract!(async fresh(), run);
 weft_testkit::disk_write_store_contract!(async fresh(), run);
+weft_testkit::app_state_store_contract!(async fresh(), run);
 weft_testkit::uptime_store_contract!(async fresh(), run);
 weft_testkit::background_job_store_contract!(async fresh(), run);
 weft_testkit::domain_store_contract!(async fresh(), run);

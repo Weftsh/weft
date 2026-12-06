@@ -9,6 +9,7 @@ pub mod accounts;
 pub mod activity;
 pub mod allowances;
 pub mod analytics;
+pub mod app_states;
 pub mod authorized_keys;
 pub mod background_jobs;
 pub mod billing;
@@ -59,6 +60,7 @@ pub use accounts::{AccountStore, AccountStoreError};
 pub use activity::{ActivityStore, ActivityStoreError};
 pub use allowances::{AllowanceStore, AllowanceStoreError, Took};
 pub use analytics::{Analytics, AnalyticsError};
+pub use app_states::{AppStateStore, AppStateStoreError};
 pub use authorized_keys::{KEY_EDIT_COMMAND, KeyEdit};
 pub use background_jobs::{BackgroundJobError, BackgroundJobStore};
 pub use billing::{

@@ -1,0 +1,118 @@
+//! The `AppStateStore` contract: `weft_testkit::app_state_store_contract!((store, guard))`.
+
+use std::time::Duration;
+
+use weft_domain::{Awake, ProjectId, ServerApp, ServerApps, ServerId, TeamId, Timestamp};
+use weft_ports::AppStateStore;
+
+/// 6 December 2026, in milliseconds.
+const NOW: Timestamp = Timestamp::from_millis(1_796_580_000_000);
+
+fn team(id: &str) -> TeamId {
+    TeamId::parse(id).unwrap()
+}
+
+fn app(revision: &str, awake: Awake) -> ServerApp {
+    ServerApp {
+        project: ProjectId::parse("prj_shop").unwrap(),
+        revision: revision.to_owned(),
+        awake,
+        last_visit: Some(NOW.minus(Duration::from_secs(600))),
+        freeze_after: Some(Duration::from_secs(900)),
+    }
+}
+
+fn said(server: &str, at: Timestamp, apps: Vec<ServerApp>) -> ServerApps {
+    ServerApps { server: ServerId::parse(server).unwrap(), at, apps }
+}
+
+fn sorted(mut read: Vec<ServerApps>) -> Vec<ServerApps> {
+    read.sort_by(|a, b| a.server.cmp(&b.server));
+    read
+}
+
+pub async fn keeps_a_servers_word_and_reads_it_back(store: &impl AppStateStore) {
+    let word = said("srv_a", NOW, vec![app("rev_1", Awake::Running), app("rev_2", Awake::Frozen)]);
+    store.record(&team("team_a"), word.clone()).await.unwrap();
+    assert_eq!(store.read(&team("team_a"), NOW).await.unwrap(), [word]);
+}
+
+pub async fn keeps_an_app_that_never_freezes_and_one_its_router_has_not_seen(store: &impl AppStateStore) {
+    let production = ServerApp { freeze_after: None, ..app("rev_1", Awake::Running) };
+    let unseen = ServerApp { last_visit: None, ..app("rev_2", Awake::Waking) };
+    let word = said("srv_a", NOW, vec![production, unseen]);
+    store.record(&team("team_a"), word.clone()).await.unwrap();
+    assert_eq!(store.read(&team("team_a"), NOW).await.unwrap(), [word]);
+}
+
+pub async fn keeps_a_servers_last_word_in_place_of_all_it_said_before(store: &impl AppStateStore) {
+    let a = team("team_a");
+    store
+        .record(&a, said("srv_a", NOW, vec![app("rev_1", Awake::Running), app("rev_2", Awake::Running)]))
+        .await
+        .unwrap();
+    let last = said("srv_a", NOW.plus(Duration::from_secs(1)), vec![app("rev_2", Awake::Frozen)]);
+    store.record(&a, last.clone()).await.unwrap();
+    assert_eq!(store.read(&a, NOW).await.unwrap(), [last], "rev_1 is served there no more");
+}
+
+pub async fn never_puts_an_older_word_back(store: &impl AppStateStore) {
+    let a = team("team_a");
+    let newer = said("srv_a", NOW, vec![app("rev_1", Awake::Frozen)]);
+    store.record(&a, newer.clone()).await.unwrap();
+    store
+        .record(&a, said("srv_a", NOW.minus(Duration::from_secs(1)), vec![app("rev_1", Awake::Running)]))
+        .await
+        .unwrap();
+    assert_eq!(store.read(&a, NOW).await.unwrap(), [newer]);
+}
+
+pub async fn reads_only_the_words_said_since(store: &impl AppStateStore) {
+    let a = team("team_a");
+    store
+        .record(&a, said("srv_old", NOW.minus(Duration::from_secs(1)), vec![app("rev_1", Awake::Running)]))
+        .await
+        .unwrap();
+    let fresh = said("srv_new", NOW, vec![app("rev_2", Awake::Running)]);
+    store.record(&a, fresh.clone()).await.unwrap();
+    assert_eq!(store.read(&a, NOW).await.unwrap(), [fresh]);
+}
+
+pub async fn keeps_each_server_apart(store: &impl AppStateStore) {
+    let a = team("team_a");
+    let (one, two) = (said("srv_a", NOW, vec![app("rev_1", Awake::Running)]), said("srv_b", NOW, vec![]));
+    store.record(&a, one.clone()).await.unwrap();
+    store.record(&a, two.clone()).await.unwrap();
+    assert_eq!(sorted(store.read(&a, NOW).await.unwrap()), [one, two]);
+}
+
+pub async fn keeps_teams_apart(store: &impl AppStateStore) {
+    store.record(&team("team_a"), said("srv_a", NOW, vec![app("rev_1", Awake::Running)])).await.unwrap();
+    assert!(store.read(&team("team_b"), NOW).await.unwrap().is_empty());
+}
+
+#[macro_export]
+macro_rules! app_state_store_contract {
+    (async $make:expr, $run:path) => {
+        mod app_state_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(app_state_store; async $make, $run;
+                keeps_a_servers_word_and_reads_it_back,
+                keeps_an_app_that_never_freezes_and_one_its_router_has_not_seen,
+                keeps_a_servers_last_word_in_place_of_all_it_said_before, never_puts_an_older_word_back,
+                reads_only_the_words_said_since, keeps_each_server_apart, keeps_teams_apart);
+        }
+    };
+    ($make:expr) => {
+        mod app_state_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(app_state_store; sync $make;
+                keeps_a_servers_word_and_reads_it_back,
+                keeps_an_app_that_never_freezes_and_one_its_router_has_not_seen,
+                keeps_a_servers_last_word_in_place_of_all_it_said_before, never_puts_an_older_word_back,
+                reads_only_the_words_said_since, keeps_each_server_apart, keeps_teams_apart);
+        }
+    };
+}

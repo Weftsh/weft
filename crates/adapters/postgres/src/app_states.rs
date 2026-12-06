@@ -1,0 +1,111 @@
+//! Each server's last word on the apps it serves (decision 0097): a row per server with when it said it, and a row per
+//! app, replaced whole in one transaction, and only by a word said later.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use weft_domain::{Awake, ProjectId, ServerApp, ServerApps, ServerId, TeamId, Timestamp};
+use weft_ports::{AppStateStore, AppStateStoreError};
+
+use crate::PgStores;
+
+fn unavailable(error: impl std::fmt::Display) -> AppStateStoreError {
+    AppStateStoreError::Unavailable(error.to_string())
+}
+
+fn signed(value: u64) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+fn unsigned(value: i64) -> u64 {
+    u64::try_from(value).unwrap_or(0)
+}
+
+/// A server's word and one of its apps, which a server that serves nothing has none of.
+type Row = (String, i64, Option<String>, Option<String>, Option<String>, Option<i64>, Option<i64>);
+
+impl AppStateStore for PgStores {
+    /// The server's row is written first, only when what it holds was said no later: that takes the row's lock, so a
+    /// second word for the same server waits for this one and is then judged against it.
+    async fn record(&self, team: &TeamId, said: ServerApps) -> Result<(), AppStateStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let kept: Option<(String,)> = sqlx::query_as(
+            "INSERT INTO app_state_words (server, team, at) VALUES ($1, $2, $3) \
+             ON CONFLICT (server) DO UPDATE SET team = EXCLUDED.team, at = EXCLUDED.at \
+             WHERE app_state_words.at <= EXCLUDED.at RETURNING server",
+        )
+        .bind(said.server.as_str())
+        .bind(team.as_str())
+        .bind(signed(said.at.as_millis()))
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if kept.is_none() {
+            return tx.rollback().await.map_err(unavailable);
+        }
+        sqlx::query("DELETE FROM app_states WHERE server = $1")
+            .bind(said.server.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let mut columns = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for app in &said.apps {
+            columns.0.push(app.project.as_str().to_owned());
+            columns.1.push(app.revision.clone());
+            columns.2.push(app.awake.as_str().to_owned());
+            columns.3.push(app.last_visit.map(|at| signed(at.as_millis())));
+            columns.4.push(app.freeze_after.map(|after| signed(after.as_secs())));
+        }
+        sqlx::query(
+            "INSERT INTO app_states (server, project, revision, awake, last_visit, freeze_after_seconds) \
+             SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::text[], $5::bigint[], $6::bigint[]) \
+             ON CONFLICT (server, project, revision) DO NOTHING",
+        )
+        .bind(said.server.as_str())
+        .bind(columns.0)
+        .bind(columns.1)
+        .bind(columns.2)
+        .bind(columns.3)
+        .bind(columns.4)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)
+    }
+
+    /// One query, so each server's apps are those of the word it read.
+    async fn read(&self, team: &TeamId, since: Timestamp) -> Result<Vec<ServerApps>, AppStateStoreError> {
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT w.server, w.at, s.project, s.revision, s.awake, s.last_visit, s.freeze_after_seconds \
+             FROM app_state_words w LEFT JOIN app_states s ON s.server = w.server \
+             WHERE w.team = $1 AND w.at >= $2 \
+             ORDER BY w.server COLLATE \"C\", s.project COLLATE \"C\", s.revision COLLATE \"C\"",
+        )
+        .bind(team.as_str())
+        .bind(signed(since.as_millis()))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let mut read: BTreeMap<String, ServerApps> = BTreeMap::new();
+        for (server, at, project, revision, awake, last_visit, freeze_after) in rows {
+            let word = match read.entry(server) {
+                std::collections::btree_map::Entry::Occupied(found) => found.into_mut(),
+                std::collections::btree_map::Entry::Vacant(empty) => {
+                    let id = ServerId::parse(empty.key()).map_err(unavailable)?;
+                    let at = Timestamp::from_millis(unsigned(at));
+                    empty.insert(ServerApps { server: id, at, apps: Vec::new() })
+                }
+            };
+            let (Some(project), Some(revision), Some(awake)) = (project, revision, awake) else { continue };
+            word.apps.push(ServerApp {
+                project: ProjectId::parse(&project).map_err(unavailable)?,
+                revision,
+                awake: Awake::parse(&awake)
+                    .ok_or_else(|| unavailable(format!("`{awake}` is not a state")))?,
+                last_visit: last_visit.map(|at| Timestamp::from_millis(unsigned(at))),
+                freeze_after: freeze_after.map(|seconds| Duration::from_secs(unsigned(seconds))),
+            });
+        }
+        Ok(read.into_values().collect())
+    }
+}
