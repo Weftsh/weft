@@ -215,3 +215,13 @@ fn says_when_nothing_answered() {
     assert_eq!(report["smoke"].get("status"), None);
     assert!(report["smoke"]["note"].as_str().is_some_and(|note| !note.is_empty()), "{report}");
 }
+
+#[test]
+fn smoke_tests_a_preview_built_here_or_on_a_build_server_but_not_production_or_a_rebuild_taken_from_the_bucket()
+ {
+    assert!(due(false, true, false), "a preview built here");
+    assert!(due(false, false, false), "a preview a build server built, taken from the bucket");
+    assert!(due(false, true, true), "a rebuild of a preview made here from its commit");
+    assert!(!due(false, false, true), "a rebuild taken from the bucket was tested where it was first built");
+    assert!(!due(true, true, false), "production is not smoke-tested");
+}

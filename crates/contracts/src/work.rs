@@ -42,6 +42,10 @@ pub enum Work {
         /// app runs on to take; run nothing of it. Handed only to an agent that says it builds ahead.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         ahead: bool,
+        /// A rebuild (decision 0036): a revision built before, built or taken again on a server that lacks it. A
+        /// preview it takes from the team's bucket is not smoke-tested again.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        again: bool,
     },
     /// A command to run once against a deployment this server has the build of (decision 0083), in a copy of the
     /// build, with the variables the server kept for it when it was built. Handed only to an agent that says it
@@ -84,6 +88,7 @@ impl AssignedJob {
                 token: None,
                 toolchain: None,
                 ahead: *ahead,
+                again: again.is_some(),
             },
             JobKind::Run { project, revision, command, .. } => Work::Run {
                 project: project.to_string(),
@@ -162,5 +167,37 @@ mod tests {
         assert_eq!(wire["work"]["ahead"], true);
         let deploy = serde_json::to_value(AssignedJob::of(&job(), 60, BTreeMap::new())).unwrap();
         assert!(deploy["work"].get("ahead").is_none(), "{deploy}");
+    }
+
+    #[test]
+    fn a_rebuild_says_so_and_a_deploy_does_not() {
+        let again = weft_domain::Rebuild {
+            server: weft_domain::ServerId::parse("srv_2").unwrap(),
+            folder: "f".to_owned(),
+            round: 1,
+        };
+        let JobKind::Build {
+            project, revision, repo, branch, environment, commit, root, pushed, ahead, ..
+        } = job().kind
+        else {
+            unreachable!()
+        };
+        let kind = JobKind::Build {
+            project,
+            revision,
+            repo,
+            branch,
+            environment,
+            commit,
+            root,
+            pushed,
+            ahead,
+            again: Some(again),
+        };
+        let rebuild =
+            serde_json::to_value(AssignedJob::of(&Job { kind, ..job() }, 60, BTreeMap::new())).unwrap();
+        assert_eq!(rebuild["work"]["again"], true);
+        let deploy = serde_json::to_value(AssignedJob::of(&job(), 60, BTreeMap::new())).unwrap();
+        assert!(deploy["work"].get("again").is_none(), "{deploy}");
     }
 }

@@ -38,6 +38,13 @@ struct Note {
     tested: Option<SmokeTest>,
 }
 
+/// Whether a deployment just started here is smoke-tested once it is routed here: a preview is, whether it was built
+/// here or on one of the team's build servers (decision 0094), unless it is a rebuild taken from the team's bucket,
+/// which was smoke-tested where it was first built.
+pub(crate) fn due(production: bool, built_here: bool, rebuild: bool) -> bool {
+    !production && (built_here || !rebuild)
+}
+
 /// Notes that `revision` of `project`, a preview just built and started here, is to be smoke-tested once it is
 /// routed here.
 pub(crate) fn later(data_dir: &Path, project: &str, revision: &str, now: Timestamp) -> Result<(), String> {

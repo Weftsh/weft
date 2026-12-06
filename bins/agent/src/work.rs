@@ -67,15 +67,23 @@ impl Agent {
     }
 
     fn build_and_launch(&self, job: &AssignedJob, log: &Path, worked: &mut Worked) -> Result<(), String> {
-        let Work::Build { project, revision, env, production, .. } = &job.work else {
+        let Work::Build { project, revision, env, production, ahead, again, .. } = &job.work else {
             return Err("not a build".to_owned());
         };
         let builds = self.config.data_dir.join("builds").join(project);
         let workdir = builds.join(revision);
         fresh(&workdir).map_err(|e| format!("cannot prepare {}: {e}", workdir.display()))?;
+        // A prebuild is built here for another server, and nothing of it runs here (decision 0094).
+        if *ahead {
+            return self.build_ahead(job, &workdir, log, worked);
+        }
         let spec = match self.restore(project, revision, &workdir) {
             Some(restored) => {
                 worked.built = restored.commit;
+                // What its build found, wherever it was built: a build server's warnings are the deploy's.
+                let warnings =
+                    restored.spec.warnings.iter().map(|w| format!("{}: {}: {}", w.file, w.key, w.message));
+                worked.warnings.extend(warnings);
                 restored.spec
             }
             None => {
@@ -102,8 +110,8 @@ impl Agent {
         }
         let replicas = self.apps.replicas_of_live(table.as_ref(), project, *production);
         self.apps.launch(project, revision, &spec, replicas, *production)?;
-        // A preview built here is smoke-tested once it is routed here (decision 0084).
-        if worked.fresh && !*production {
+        // A preview is smoke-tested once it is routed to the server that runs it (decision 0084).
+        if crate::smoke::due(*production, worked.fresh, *again) {
             let noted = crate::smoke::later(&self.config.data_dir, project, revision, self.apps.now());
             if let Err(why) = noted {
                 eprintln!("{revision}: {why}");
@@ -113,7 +121,7 @@ impl Agent {
     }
 
     /// Clones the job's commit into `workdir` and builds it there; `None` when the project's own rules skip it.
-    fn build_here(
+    pub(crate) fn build_here(
         &self,
         job: &AssignedJob,
         workdir: &Path,

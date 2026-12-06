@@ -93,7 +93,8 @@ impl Client {
     }
 
     /// Who is calling, with the memory placement weighs (decision 0024), and whether its server may hold its team's
-    /// edge address (decision 0086).
+    /// edge address (decision 0086); that it builds ahead for the team's other servers when labelled `build`
+    /// (decision 0094).
     fn hello(&self) -> AgentHello {
         AgentHello {
             server: self.server.clone(),
@@ -111,7 +112,7 @@ impl Client {
             went_back: None,
             moves: Vec::new(),
             runs: true,
-            builds_ahead: false,
+            builds_ahead: true,
         }
     }
 

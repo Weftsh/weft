@@ -96,17 +96,7 @@ impl Agent {
             (project.clone(), revision.clone(), Arc::clone(&self.keeping), self.apps.notes());
         std::thread::spawn(move || {
             let _one_at_a_time = keeping.lock().unwrap_or_else(PoisonError::into_inner);
-            let workdir = builds.join(&revision);
-            let packed = archive::beside(&workdir, "keeping.tar.gz");
-            let kept = std::fs::read(builds.join(format!("{revision}.deploy.json")))
-                .map_err(|e| e.to_string())
-                .and_then(|json| serde_json::from_slice::<DeploySpec>(&json).map_err(|e| e.to_string()))
-                .and_then(|spec| {
-                    archive::pack(&workdir, &Built { commit, spec }, &packed).map_err(|e| e.to_string())
-                })
-                .and_then(|()| bucket.put_file(&key, &packed));
-            let _ = std::fs::remove_file(&packed);
-            let text = match kept {
+            let text = match pack_and_put(&*bucket, &key, &builds, &revision, commit) {
                 Ok(()) => "kept this build in the team's bucket, for any server that lacks it".to_owned(),
                 Err(reason) => format!("could not keep this build in the team's bucket: {reason}"),
             };
@@ -114,9 +104,39 @@ impl Agent {
         });
     }
 
-    fn note(&self, project: &str, revision: &str, text: &str) {
+    /// Packs the job's build, made here ahead of the server that runs it, and sends it to the team's bucket before
+    /// it returns: a prebuild is reported only once its build is there (decision 0094).
+    pub(crate) fn keep_now(&self, job: &AssignedJob, commit: Option<String>) -> Result<(), String> {
+        let Work::Build { project, revision, .. } = &job.work else { return Err("not a build".to_owned()) };
+        let bucket = self.bucket().ok_or("the team's bucket is not connected, or cannot be opened")?;
+        let key = key(project, revision).ok_or("the revision makes no key in the bucket")?;
+        let builds = self.config.data_dir.join("builds").join(project);
+        let _one_at_a_time = self.keeping.lock().unwrap_or_else(PoisonError::into_inner);
+        pack_and_put(&*bucket, &key, &builds, revision, commit)
+    }
+
+    pub(crate) fn note(&self, project: &str, revision: &str, text: &str) {
         self.apps.notes().lock().unwrap_or_else(PoisonError::into_inner).push(line(project, revision, text));
     }
+}
+
+/// Packs the build of `revision` in `builds` (its checkout and the deploy spec beside it) and puts it in `bucket`.
+fn pack_and_put(
+    bucket: &dyn Shelf,
+    key: &ObjectKey,
+    builds: &Path,
+    revision: &str,
+    commit: Option<String>,
+) -> Result<(), String> {
+    let workdir = builds.join(revision);
+    let packed = archive::beside(&workdir, "keeping.tar.gz");
+    let kept = std::fs::read(builds.join(format!("{revision}.deploy.json")))
+        .map_err(|e| e.to_string())
+        .and_then(|json| serde_json::from_slice::<DeploySpec>(&json).map_err(|e| e.to_string()))
+        .and_then(|spec| archive::pack(&workdir, &Built { commit, spec }, &packed).map_err(|e| e.to_string()))
+        .and_then(|()| bucket.put_file(key, &packed));
+    let _ = std::fs::remove_file(&packed);
+    kept
 }
 
 /// A line the agent writes in the revision's log, beside its build's.

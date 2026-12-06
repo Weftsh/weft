@@ -50,3 +50,12 @@ async fn reports_done(world: &mut Weft, server: String) {
 async fn reports_failed(world: &mut Weft, server: String, why: String) {
     reports(world, &server, serde_json::json!({ "succeeded": false, "detail": why })).await;
 }
+
+/// A Dockerfile beside the app's Procfile, which the Procfile wins over: its build warns of it.
+#[given(regex = r"^the repository \S+ also has a Dockerfile$")]
+fn also_has_a_dockerfile(world: &mut Weft) {
+    let (_, mut files) = world.repository.clone().expect("the repository has no files yet");
+    files.push(("Dockerfile".to_owned(), "FROM node:22-alpine\nCMD [\"node\", \"server.js\"]\n".to_owned()));
+    let committed: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+    world.source.as_ref().expect("no server is connected").commit(&committed);
+}
