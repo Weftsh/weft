@@ -62,6 +62,10 @@ unreachable: try again.
 - **Where it runs**: `weft servers list` shows each server, its memory and the apps placed on it
   (MCP `list_servers`); `weft activity` says who changed what, and what the autoscaler did and why
   (MCP `list_activity`).
+- **One address for every app**: `weft edge` (MCP `show_edge`) says where every app answers; with two servers in a
+  connected cloud account, `weft edge enable --cloud hetzner` (MCP `enable_edge`) puts one address on them that
+  survives either, and `weft edge disable` (MCP `disable_edge`) gives it back. Turning it off breaks any custom
+  domain whose A record holds the address, so ask the user first.
 - **What a deploy did not do**: warnings under a deployment in `weft deployments list shop` name every key
   of `vercel.json` (or `.vercel/output`) Weft read but does not apply. Mention them to the user rather than
   working around them.

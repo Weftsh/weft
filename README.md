@@ -9,8 +9,8 @@ request, so one small server holds many projects.
 
 > **Status: pre-alpha.** A deploy is built on your server and served by its router, over HTTPS with
 > certificates it gets itself, each app in a container, and its names in DNS. Idle previews freeze and wake (from a
-> snapshot of their memory where the server allows it), and apps get more replicas as traffic grows. Not yet: apps
-> moving between servers.
+> snapshot of their memory where the server allows it), apps get more replicas as traffic grows, and move between
+> your servers as one drains.
 
 ## How it fits together
 
@@ -182,6 +182,15 @@ servers drain <server>` moves a server's apps off by hand (`weft servers undrain
 way finish), and `weft servers destroy` refuses a server that still runs any. Servers you connected yourself are never removed. A server whose agent has not called in 15 minutes after it was made
 is given up on and destroyed, and a server whose creation went unanswered keeps its place under the limit until
 the provider is asked what it holds, so nothing is billed unseen or made twice (decision 0038).
+
+With servers in a connected account, edge mode gives every app one address that survives a server (decision
+0086): `weft edge enable --cloud hetzner` takes a floating address from the provider (a Floating IP on Hetzner, a
+Reserved IP on DigitalOcean or Vultr) and puts it on the two servers there with the most room. The holder
+answers at it, the standby takes it when the holder goes offline or its router stops, and Weft's names point at
+it. A connection for an app on another of your servers is passed on whole by the holder, its TLS untouched, with
+a PROXY header naming the visitor, so that app's firewall and access log see who it was. `weft edge` says who
+holds it; `weft edge disable` points every name back at its own server and gives the address back two minutes
+later, and the account cannot be disconnected until it has. The Servers page in the dashboard does the same.
 
 To deploy on every push, set `WEFT_GITHUB_WEBHOOK_SECRET` on the control plane and add a webhook to the
 repository on GitHub: payload URL `https://<control plane>/v1/webhooks/github`, content type

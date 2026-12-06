@@ -101,7 +101,14 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 64 | An app built from its Dockerfile: acme/box (node:22-alpine, an `ARG`, a `RUN chown`, `EXPOSE 3000`) built with buildah and run in runc behind pasta, by an agent run as an ordinary user, then as root, then installed by the real install script as `weft`; the build argument baked in, port 3000 reached through the router, no agent token or server folder inside, the control plane out of reach, redeploys with every request answered, frozen and woken, and `weft-uninstall` taking the user and its subordinate ids | 2026-12-05 | Pass (decision 0077) |
 | 65 | Apps held to their limits by an agent that is not root: as `wefttry` on this sandbox's cgroup v1, the agent saying why its apps and builds hold no limits and still serving acme/box from its container (200); as root, each held to its limits; the cgroup systemd hands an installed agent checked by the runc adapter's tests on CI | 2026-12-05 | Pass (decision 0078) |
 | 66 | The build cache, with the real Next.js app of flow 62: the first build started from nothing and kept npm's downloads (168 MB) and `.next/cache` (48 MB); the next put `.next/cache` back and installed in 6 s against 8; a preview started from a copy of production's, a build with `VERCEL_FORCE_NO_BUILD_CACHE=1` from nothing; with a moto bucket, what each build kept reached it a second after the build, and a server with no cache took production's from it for a production build and for a preview | 2026-12-05 | Pass (decision 0079) |
+| 67 | What's running: acme/jobsy's web process, worker and cron, from its `platform.json`, listed under its build by the CLI, `--json` and MCP's `list_deployments`, and on the dashboard's production row with its background jobs; a branch whose `platform.json` gives `processes.web` a number failing its build in words | 2026-12-05 | Pass, after a fix found by looking (a cron's schedule broke across two lines on a phone) |
+| 68 | Advanced, closed until it is wanted: New project asking for a name and a repository alone, its root directory and production branch under a closed Advanced, side by side at 1280 px and stacked at 390 px; a project made with `feature` as its production branch built there; Deploy a branch with its commit under Advanced; every other form looked at on a phone | 2026-12-05 | Pass, after a fix (Deploy came before Commit on a phone) |
+| 69 | Diagnosing srv_nx: what it takes, its memory, its apps and its storage, and a bundle for support with `--json` that holds none of three secrets searched for by value; MCP's `diagnose_server`; the dashboard's Diagnose saving the same bundle as a file | 2026-12-05 | Pass, after a fix found by looking (the button was drawn larger than its neighbours) |
+| 70 | Writes to local disk: acme/notes' SQLite file and guestbook counted by the agent and shown by the CLI, MCP's `list_deployments` and the dashboard's Deployments tab with where such files belong; jobsy saying nothing; the Storage section with no bucket | 2026-12-05 | Pass, after a fix (a build no command ran in stayed root's, so the app could not write to its own folder) |
 | 71 | A one-off command: `weft run` against acme/notes in production on srv_nx, in a runc container seeing only a throwaway copy of the build (no other build, key or run of the agent's), as `nobody`, with the app's variables redacted and no `PORT`; its own exit code (3) back to the shell; `rm` in a run leaving the app serving and the next run's copy whole; lines in `weft logs` as `run:<id>`; `--json`, `--detach`, `weft runs get`, MCP's `run_command` and `get_run`; a previews token refused (exit 4); the agent paused with SIGSTOP mid-run, the run read as failed 31 s later, its late report refused; then against acme/box, built from its Dockerfile: in `/app` in a copy of its image (its Alpine and node, its `PATH`), as `nobody`, changing its copy freely with none of the server's folders, exit 5 back, the app still serving | 2026-12-05 | Pass (decision 0083) |
+| 72 | A pull request's smoke test and screenshot: shop's `feature/login` preview checked seconds after it was ready (`GET /` 200), its screenshot taken by Chrome in a container and linked from the pull request's one comment and from `weft deployments list`; production not checked | 2026-12-05 | Pass, after a fix (a screenshot Chrome could not take in 60 s now says so) |
+| 73 | The whole log: acme/chatter's 7,019 lines read from srv_a over a link good for five minutes, oldest first, a variable's value redacted; the link refused when changed, on another host and after five minutes; MCP's `get_whole_log`; the dashboard's Whole log button at 1280 and 390 px | 2026-12-05 | Pass |
+| 74 | Edge mode: the Hetzner stand-in's floating address on two servers' real agents and routers, every app answering at it; HTTPS for site through the holder passed on whole to the server running it (site's own certificate, 200), a visitor site's firewall blocks refused there (403) by the address the PROXY header named, and a PROXY header from anyone but an edge server closed; port 80 through the holder sent on; the dashboard's Edge address section off, on and turned off at 1280 and 390 px, and refused with too few servers; disconnecting the account refused while it holds the address | 2026-12-06 | Pass |
 
 ### 1. A static site
 
@@ -2323,3 +2330,62 @@ In the dashboard at 1280 and 390 px, signed in as octocat, chatter's Logs tab ha
 "Following new lines"; it became "Open the whole log" (a new tab, no opener, no referrer), and that address, asked
 through the router, showed 7,023 lines starting with the build's first, with nothing sideways and no console errors.
 Last run 5 December 2026.
+
+### 74. Edge mode
+
+The Hetzner stand-in (`tools/e2e/cloud.mjs`, with its floating IPs), a control plane in memory on :4790 built from
+this tree, and two servers made in the stand-in with `weft servers create hetzner`. Each server ran this tree's real
+agent and router as root: A on 127.0.0.2 and B on 127.0.0.3, each router on ports 8091 and 8443.
+`/usr/local/lib/weft/edge-addresses` was a stand-in that does nothing, so the agents reported themselves ready to hold
+the address without adding it to this machine's interface. `acme/site` was deployed and placed on B. B's router held
+a certificate for `site.weft.localhost` from a throwaway CA, since its ACME directory pointed nowhere. On loopback, a
+connection from this machine to 127.0.0.3 leaves from 127.0.0.1, so B could not tell A's connections from anyone
+else's. For the run, `ip route add local 127.0.0.3/32 dev lo src 127.0.0.2 table local` made A's leave from A's own
+address; it was removed afterwards.
+
+```sh
+HCLOUD_TOKEN=e2e-hetzner $W clouds connect hetzner --region fsn1 --max-servers 4
+$W servers create hetzner                   # twice: A and B, each agent started with its id
+$W projects create site --repo acme/site && $W deploy site
+$W firewall block site 127.0.0.4
+$W edge enable --cloud hetzner && $W edge
+curl --resolve site.weft.localhost:8443:127.0.0.2 --cacert ca.pem https://site.weft.localhost:8443/
+curl --interface 127.0.0.4 --resolve site.weft.localhost:8443:127.0.0.2 --cacert ca.pem https://site.weft.localhost:8443/
+curl -H 'Host: site.weft.localhost' http://127.0.0.2:8091/
+python3 proxied.py 127.0.0.5 8443 ca.pem    # a PROXY header naming 198.51.100.7, then TLS, straight to B
+python3 proxied.py 127.0.0.2 8443 ca.pem
+```
+
+`weft edge` said "Every app answers at 95.217.0.53 (hetzner), held by" A, "with" B "standing by". Each agent wrote the
+address to `edge/addresses` in its data folder. A's routing table carried the address and passes for
+`site.weft.localhost` and `main--site.preview.weft.localhost` to 127.0.0.3. B's carried the address alone, and each
+server believed the other as a forwarder.
+
+- Through A, HTTPS for site answered 200 "site v1" with site's own certificate, which openssl checked against the
+  throwaway CA. A holds no certificate for site, so the connection was passed on whole.
+- From 127.0.0.4, the address site's firewall blocks, B refused it with 403, reading the visitor from A's PROXY
+  header.
+- Port 80 through A was sent on to B. B answered 308 to HTTPS, as it does for anyone: plain HTTP goes to HTTPS
+  before anything else, the firewall included (decision 0018).
+- A PROXY header sent to B from 127.0.0.5 was closed at once. The same header from 127.0.0.2 was believed, and B
+  answered 200.
+
+Then a second control plane on :4793 from this tree. It served the dashboard built from this tree, signed people in
+through the GitHub stand-in and made servers in the same Hetzner stand-in.
+
+- Signed in as octocat, the Servers page had an "Edge address" section under the cloud accounts. It said each app
+  answers at its own server's address, and what edge mode would give, with "Turn on in Hetzner".
+- With two servers made there that had not called in, turning it on was refused with "edge mode needs two of your
+  servers in hetzner that are online and take production: 0 are".
+- Both servers then called in as agents ready for the address (played by hand). Turning it on from the page gave
+  95.217.0.59, held by the 4096 MB server with the 2048 MB server standing by. The address and the ids were drawn as
+  code, and a notice said to point each custom domain's A record there.
+- Turn off asked for the address to be typed. Once it was, the section said when the address goes back to Hetzner,
+  and the next pass gave it back.
+- `weft clouds disconnect hetzner`, and the dashboard's Disconnect, were refused while edge mode was on, saying to
+  turn it off with `weft edge disable` first. After turning it off, both were refused again, naming when the address
+  goes back. After that time disconnect was refused only for the two servers, and once they were destroyed it
+  disconnected.
+
+The section off, on and turned off, and both refusals to disconnect, were looked at at 1280 and 390 px, the on state
+in dark as well; nothing scrolled sideways. Last run 6 December 2026.

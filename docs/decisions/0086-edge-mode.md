@@ -19,7 +19,7 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   the standby. They are chosen as placement chooses (decision 0024): active, labelled `prod`, online, their router up,
   most free memory first. With fewer than two such servers it is refused, saying how many there are; edge mode never
   makes a server (`weft servers create` does). A server connected over SSH has no provider behind it, so it cannot
-  hold the address: the PRD's "where the provider offers one". `weft edge` (`edge.get`, `get_edge`) says where it is;
+  hold the address: the PRD's "where the provider offers one". `weft edge` (`edge.show`, `show_edge`) says where it is;
   `weft edge disable` (`edge.disable`, `disable_edge`) gives it back.
 - **Every name of the team points at it.** While edge mode is on, Weft's DNS (decision 0050) answers each of the
   team's names, production's and previews', with the edge address alone, and the record a custom domain needs
