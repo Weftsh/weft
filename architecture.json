@@ -140,6 +140,7 @@
     "weft-adapter-posthog": "adapter",
     "weft-adapter-route53": "adapter",
     "weft-adapter-ssh": "adapter",
+    "weft-adapter-stripe": "adapter",
     "weft-adapter-system": "adapter",
     "weft-adapter-vercel": "adapter",
     "weft-testkit": "testkit",

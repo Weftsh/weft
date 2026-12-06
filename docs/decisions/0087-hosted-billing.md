@@ -111,8 +111,9 @@ does not?
 - `crates/ports` gains `BillingProvider` (read a price, make and read a checkout session, read a subscription, set
   its quantity, make a portal session) with a fake and a contract suite in `crates/testkit`, and `BillingStore`
   (each team's billing, and its billing lock) with a Postgres adapter (migration 0051).
-- `weft-adapter-stripe` alone speaks Stripe's REST API (form-encoded requests, no SDK), a `vendors` entry in
-  `architecture.json`; `tools/e2e/stripe.mjs` stands in for it in hand runs and the dashboard's tests.
+- `weft-adapter-stripe` alone speaks Stripe's REST API (form-encoded requests over `ureq`, no SDK; `async-stripe`
+  stays in `architecture.json`'s `vendors`, so an SDK could only ever come in there); `tools/e2e/stripe.mjs` stands
+  in for it in hand runs and the dashboard's tests.
 - The secret key and the webhook secret are read from the environment only, never printed or logged.
 - Abuse controls beyond the card (GitHub account age, limits on servers and apps per team, the report link and
   takedown) are the next decision.

@@ -29,6 +29,7 @@ members = [
   "crates/adapters/route53",
   "crates/adapters/s3",
   "crates/adapters/ssh",
+  "crates/adapters/stripe",
   "crates/adapters/system",
   "crates/adapters/vercel",
   "crates/testkit",

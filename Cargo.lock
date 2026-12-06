@@ -4644,6 +4644,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-adapter-stripe"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "serde_json",
+ "tokio",
+ "ureq",
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-adapter-system"
 version = "0.0.0"
 dependencies = [

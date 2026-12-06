@@ -1,0 +1,143 @@
+//! `BillingProvider` over Stripe's REST API (decision 0087): form-encoded requests with the operator's secret key
+//! and a pinned API version, no SDK. The key is never shown: not in `Debug`, not in an error.
+
+mod api;
+mod read;
+
+use std::sync::Arc;
+
+use weft_domain::PriceTiers;
+use weft_ports::{BillingError, BillingProvider, CheckoutSession, NewCheckout, Subscription};
+
+use api::{Api, Call, blocking};
+use read::TEAM_KEY;
+
+/// Stripe's own API.
+pub const API: &str = "https://api.stripe.com";
+
+#[derive(Debug, Clone)]
+pub struct Stripe {
+    api: Arc<Api>,
+}
+
+impl Stripe {
+    /// Stripe, called with the operator's secret key.
+    pub fn new(key: &str) -> Self {
+        Self::at(API, key)
+    }
+
+    /// The same, at the API at `base` (a stand-in, in tests and hand runs).
+    pub fn at(base: &str, key: &str) -> Self {
+        Self { api: Arc::new(Api::at(base, key)) }
+    }
+
+    async fn call<T: Send + 'static>(
+        &self,
+        call: impl FnOnce(&Api) -> Result<T, BillingError> + Send + 'static,
+    ) -> Result<T, BillingError> {
+        let api = Arc::clone(&self.api);
+        blocking(move || call(&api)).await
+    }
+}
+
+/// A path segment of an id Stripe gave, which never needs escaping; anything else is refused before it is sent.
+fn segment(id: &str) -> Result<&str, BillingError> {
+    if !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        Ok(id)
+    } else {
+        Err(BillingError::NotFound(format!("{id:?}")))
+    }
+}
+
+impl BillingProvider for Stripe {
+    async fn price(&self, id: &str) -> Result<PriceTiers, BillingError> {
+        let path = format!("/v1/prices/{}", segment(id)?);
+        let what = format!("price {id}");
+        self.call(move |api| {
+            api.call(Call::Get(&[("expand[]", "tiers")]), &path, &what).map(|p| read::price(&p))
+        })
+        .await
+    }
+
+    async fn start_checkout(&self, checkout: &NewCheckout) -> Result<CheckoutSession, BillingError> {
+        let checkout = checkout.clone();
+        self.call(move |api| {
+            let team = checkout.team.as_str();
+            let quantity = checkout.quantity.to_string();
+            let metadata = format!("subscription_data[metadata][{TEAM_KEY}]");
+            let mut form = vec![
+                ("mode", "subscription"),
+                ("line_items[0][price]", checkout.price.as_str()),
+                ("line_items[0][quantity]", quantity.as_str()),
+                ("client_reference_id", team),
+                (metadata.as_str(), team),
+                ("success_url", checkout.success_url.as_str()),
+                ("cancel_url", checkout.cancel_url.as_str()),
+            ];
+            if let Some(customer) = &checkout.customer {
+                form.push(("customer", customer.as_str()));
+            }
+            read::checkout(&api.call(Call::Post(&form), "/v1/checkout/sessions", "price")?)
+        })
+        .await
+    }
+
+    async fn checkout(&self, id: &str) -> Result<CheckoutSession, BillingError> {
+        let path = format!("/v1/checkout/sessions/{}", segment(id)?);
+        let what = format!("checkout session {id}");
+        self.call(move |api| read::checkout(&api.call(Call::Get(&[]), &path, &what)?)).await
+    }
+
+    async fn subscription(&self, id: &str) -> Result<Subscription, BillingError> {
+        let path = format!("/v1/subscriptions/{}", segment(id)?);
+        let what = format!("subscription {id}");
+        self.call(move |api| read::subscription(&api.call(Call::Get(&[]), &path, &what)?)).await
+    }
+
+    async fn set_quantity(
+        &self,
+        subscription: &str,
+        item: &str,
+        quantity: u64,
+    ) -> Result<Subscription, BillingError> {
+        let path = format!("/v1/subscriptions/{}", segment(subscription)?);
+        let what = format!("subscription {subscription}");
+        let item = segment(item)?.to_owned();
+        self.call(move |api| {
+            let quantity = quantity.to_string();
+            let form = [
+                ("items[0][id]", item.as_str()),
+                ("items[0][quantity]", quantity.as_str()),
+                ("proration_behavior", "create_prorations"),
+            ];
+            read::subscription(&api.call(Call::Post(&form), &path, &what)?)
+        })
+        .await
+    }
+
+    async fn cancel(&self, subscription: &str) -> Result<Subscription, BillingError> {
+        let path = format!("/v1/subscriptions/{}", segment(subscription)?);
+        let what = format!("subscription {subscription}");
+        self.call(move |api| read::subscription(&api.call(Call::Delete, &path, &what)?)).await
+    }
+
+    async fn portal(&self, customer: &str, return_url: &str) -> Result<String, BillingError> {
+        let customer = segment(customer)?.to_owned();
+        let return_url = return_url.to_owned();
+        self.call(move |api| {
+            let form = [("customer", customer.as_str()), ("return_url", return_url.as_str())];
+            let what = format!("customer {customer}");
+            let session = api.call(Call::Post(&form), "/v1/billing_portal/sessions", &what)?;
+            session
+                .get("url")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| BillingError::Refused("Stripe gave no portal link".to_owned()))
+        })
+        .await
+    }
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
