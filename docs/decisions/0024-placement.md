@@ -41,7 +41,7 @@ of servers that apps are placed on. When is an app placed, where, and what follo
 
 ## What this leaves for later
 
-- Builds on a `build` server whose output the serving server takes from the bucket.
+- Builds on a `build` server whose output the serving server takes from the bucket. Built in decision 0094.
 - Moving an app: the autoscaler's drain, which rebuilds or restores it on another server. A placement is never
   changed by a race between agents; it changes only by a move, which gets its own model.
 - What an app really needs (its cgroup limit), reported after its build, in place of the defaults; a static
