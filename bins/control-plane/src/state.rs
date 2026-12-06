@@ -49,6 +49,8 @@ pub struct AppState<S: Stores> {
     pub billing: Arc<S::Billing>,
     /// Each team's daily allowance of projects and servers (decision 0088).
     pub allowances: Arc<S::Allowances>,
+    /// Reports of abuse and the projects taken down (decision 0089).
+    pub reports: Arc<S::Abuse>,
     /// What a hosted control plane holds back (decision 0088): nothing, self-hosted.
     pub abuse: crate::config::AbuseSettings,
     /// Stripe and its settings, when the operator bills (decision 0087); `None` charges, asks for and refuses nothing.
@@ -138,6 +140,7 @@ impl<S: Stores> AppState<S> {
             disk_writes,
             billing,
             allowances,
+            reports,
         ) = stores;
         Self {
             projects: Arc::new(projects),
@@ -160,6 +163,7 @@ impl<S: Stores> AppState<S> {
             disk_writes: Arc::new(disk_writes),
             billing: Arc::new(billing),
             allowances: Arc::new(allowances),
+            reports: Arc::new(reports),
             abuse: config.abuse,
             stripe: None,
             buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
@@ -183,10 +187,7 @@ impl<S: Stores> AppState<S> {
             dashboard: config.dashboard_dir.clone(),
             ids: Arc::new(ids),
             clock: Arc::new(clock),
-            domains: Domains {
-                platform: config.platform_domain.clone(),
-                previews: config.previews_domain.clone(),
-            },
+            domains: domains_of(config),
             token: config.token.clone(),
             agent_token: config.agent_token.clone(),
             server_keys: Arc::new(HmacSha256::ephemeral()),
@@ -222,6 +223,7 @@ impl<S: Stores> Clone for AppState<S> {
             disk_writes: Arc::clone(&self.disk_writes),
             billing: Arc::clone(&self.billing),
             allowances: Arc::clone(&self.allowances),
+            reports: Arc::clone(&self.reports),
             abuse: self.abuse,
             stripe: self.stripe.clone(),
             buckets: self.buckets.clone(),
@@ -262,4 +264,9 @@ impl<S: Stores> std::fmt::Debug for AppState<S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AppState").field("domains", &self.domains).finish_non_exhaustive()
     }
+}
+
+/// Weft's own domains, as the operator set them.
+fn domains_of(config: &Config) -> Domains {
+    Domains { platform: config.platform_domain.clone(), previews: config.previews_domain.clone() }
 }

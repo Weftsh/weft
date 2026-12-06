@@ -34,8 +34,8 @@ takedown does and how fast, and what a reputation check looks at?
   (decision 0050) and now leaves out every project taken down, so the next pass, at most half a minute later, removes
   its names from Weft's DNS. Its routes leave every routing table, so its servers stop serving it on every host (its
   custom domains included, whose DNS is its owner's) and stop running it, and with it its crons and background jobs.
-  Its deploys are refused, saying why (exit 4). Nothing is deleted: the team can still read its logs, see its
-  deployments, and remove it. The team sees it on the project, with the reason and when (`weft projects get`, the
+  Its deploys are refused, saying why (exit 4). Nothing is deleted: the team can still read its logs and see its
+  deployments. The team sees it on the project, with the reason and when (`weft projects get`, the
   dashboard's project page), and in its activity. A takedown is a fact the zone and the routing table are derived from,
   never a record removed once: a pass that read where apps run before the takedown may publish its names one last time,
   and the next pass takes them out again (`specs/tla/Takedown.tla`).

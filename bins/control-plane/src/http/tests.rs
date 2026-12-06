@@ -66,6 +66,7 @@ pub(super) fn state() -> State {
         weft_adapter_fakes::MemoryDiskWrites::default(),
         weft_adapter_fakes::MemoryBilling::default(),
         weft_adapter_fakes::MemoryAllowances::default(),
+        weft_adapter_fakes::MemoryAbuse::default(),
     );
     AppState::new(stores, SequentialIds::default(), ManualClock::at(1_000), TestSealer::default(), &config)
 }

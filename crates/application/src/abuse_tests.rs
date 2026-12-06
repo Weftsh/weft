@@ -1,0 +1,147 @@
+use weft_adapter_fakes::{
+    ManualClock, MemoryAbuse, MemoryActivity, MemoryDomains, MemoryProjects, SequentialIds,
+};
+use weft_domain::{AccessPolicy, CustomDomain, RepoRef, Timestamp};
+use weft_testkit::block_on;
+
+use super::*;
+
+const OURS: OurDomains<'static> = OurDomains { platform: "weft.app", previews: "weft.page" };
+
+#[derive(Default)]
+struct World {
+    store: MemoryAbuse,
+    projects: MemoryProjects,
+    domains: MemoryDomains,
+    activity: MemoryActivity,
+    clock: ManualClock,
+    ids: SequentialIds,
+}
+
+type Uses<'a> =
+    Abuse<'a, MemoryAbuse, MemoryProjects, MemoryDomains, MemoryActivity, ManualClock, SequentialIds>;
+
+impl World {
+    fn abuse(&self) -> Uses<'_> {
+        Abuse {
+            store: &self.store,
+            projects: &self.projects,
+            domains: &self.domains,
+            activity: &self.activity,
+            clock: &self.clock,
+            ids: &self.ids,
+            ours: OURS,
+        }
+    }
+
+    fn project(&self, id: &str, team: &str, name: &str) -> Project {
+        let project = Project {
+            id: ProjectId::parse(id).unwrap(),
+            team: TeamId::parse(team).unwrap(),
+            name: ProjectSlug::parse(name).unwrap(),
+            repo: RepoRef::parse(&format!("acme/{name}")).unwrap(),
+            root: None,
+            access: AccessPolicy::default(),
+            freeze: weft_domain::FreezePolicy::default(),
+            firewall: weft_domain::Firewall::default(),
+            production_branch: "main".to_owned(),
+            created_at: Timestamp::from_millis(0),
+        };
+        block_on(self.projects.create(project.clone())).unwrap();
+        project
+    }
+
+    fn report(&self, address: &str, reason: &str) -> Result<Option<Report>, AbuseError> {
+        let raw = RawReport { address, reason, details: "A copy of my bank's page", contact: None };
+        block_on(self.abuse().report(raw))
+    }
+}
+
+#[test]
+fn takes_a_report_about_an_app_on_our_domains_or_a_custom_domain() {
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop");
+    block_on(
+        world
+            .domains
+            .add(&shop.id, &CustomDomain::parse("shop.example.com", &["weft.app", "weft.page"]).unwrap()),
+    )
+    .unwrap();
+    for address in ["https://shop.weft.app/login", "fix--shop.weft.page", "http://Shop.Example.com/pay"] {
+        let report = world.report(address, "phishing").unwrap().unwrap();
+        assert_eq!((report.project.as_str(), report.team.as_str()), ("prj_shop", "team_a"), "{address}");
+    }
+    let overview = block_on(world.abuse().overview()).unwrap();
+    assert_eq!(overview.reports.len(), 1, "one project, one reason: one report");
+    assert_eq!(overview.reports[0].report.times, 3);
+    assert_eq!(overview.reports[0].project.as_str(), "shop");
+}
+
+#[test]
+fn refuses_a_report_about_what_it_does_not_serve_or_gives_no_reason() {
+    let world = World::default();
+    world.project("prj_shop", "team_a", "shop");
+    assert_eq!(world.report("https://example.com/login", "phishing"), Err(ReportError::NotServed.into()));
+    assert_eq!(world.report("https://nobody.weft.app/", "phishing"), Err(ReportError::NotServed.into()));
+    assert_eq!(world.report("https://shop.weft.app/", "scam"), Err(ReportError::NoReason.into()));
+    assert_eq!(world.report("javascript:alert(1)", "phishing"), Err(ReportError::NotAnAddress.into()));
+    assert!(block_on(world.abuse().overview()).unwrap().reports.is_empty());
+}
+
+#[test]
+fn a_takedown_closes_reports_logs_it_to_the_team_and_answers_later_reports_without_keeping_them() {
+    let world = World::default();
+    world.project("prj_shop", "team_a", "shop");
+    world.report("https://shop.weft.app/", "phishing").unwrap();
+    let takedown = block_on(world.abuse().take_down("shop", " Phishing for a bank's customers ")).unwrap();
+    assert_eq!(
+        takedown.said(),
+        "taken down by this control plane's operator: Phishing for a bank's customers"
+    );
+    let overview = block_on(world.abuse().overview()).unwrap();
+    assert!(overview.reports.is_empty());
+    assert_eq!(overview.taken_down.len(), 1);
+    assert_eq!(
+        (overview.taken_down[0].project.as_str(), overview.taken_down[0].team.as_str()),
+        ("shop", "team_a")
+    );
+    assert_eq!(world.report("https://shop.weft.app/", "phishing"), Ok(None), "answered, and kept nowhere");
+    assert!(block_on(world.abuse().overview()).unwrap().reports.is_empty());
+    let logged = block_on(world.activity.recent(&TeamId::parse("team_a").unwrap(), 10)).unwrap();
+    assert_eq!(logged[0].what, "took shop down");
+    assert_eq!(logged[0].why, takedown.said());
+    assert_eq!(logged[0].by, OPERATOR);
+}
+
+#[test]
+fn says_why_a_deploy_of_a_project_taken_down_is_refused_until_it_is_put_back() {
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop");
+    assert_eq!(block_on(takedown_refusal(&world.store, &shop)), Ok(None));
+    block_on(world.abuse().take_down("shop", "Phishing")).unwrap();
+    let refusal = block_on(takedown_refusal(&world.store, &shop)).unwrap().unwrap();
+    assert!(
+        refusal.starts_with("shop was taken down by this control plane's operator: Phishing."),
+        "{refusal}"
+    );
+    block_on(world.abuse().restore("shop")).unwrap();
+    assert_eq!(block_on(takedown_refusal(&world.store, &shop)), Ok(None));
+    let logged = block_on(world.activity.recent(&shop.team, 10)).unwrap();
+    assert_eq!(logged[0].what, "put shop back");
+}
+
+#[test]
+fn names_what_it_cannot_find_or_change() {
+    let world = World::default();
+    world.project("prj_shop", "team_a", "shop");
+    assert_eq!(
+        block_on(world.abuse().take_down("nope", "Phishing")),
+        Err(AbuseError::NoProject("nope".into()))
+    );
+    assert_eq!(block_on(world.abuse().take_down("shop", "  ")), Err(TakedownError::NoReason.into()));
+    assert_eq!(block_on(world.abuse().restore("shop")), Err(AbuseError::NotDown("shop".into())));
+    assert_eq!(block_on(world.abuse().dismiss("abr_9")), Err(AbuseError::NoReport("abr_9".into())));
+    let report = world.report("https://shop.weft.app/", "spam").unwrap().unwrap();
+    assert_eq!(block_on(world.abuse().dismiss(&report.id)), Ok(()));
+    assert!(block_on(world.abuse().overview()).unwrap().reports.is_empty());
+}

@@ -1,0 +1,162 @@
+use std::time::Duration;
+
+use weft_adapter_fakes::{
+    FakeReputation, ManualClock, MemoryAbuse, MemoryActivity, MemoryDeployments, MemoryProjects,
+};
+use weft_domain::reputation::Threat;
+use weft_domain::{
+    AccessPolicy, ProductionAlias, Project, ProjectSlug, RepoRef, Revision, RevisionId, RevisionStatus,
+    TeamId,
+};
+use weft_ports::ReputationError;
+use weft_testkit::block_on;
+
+use super::*;
+
+const OURS: OurDomains<'static> = OurDomains { platform: "weft.app", previews: "weft.page" };
+const DAY: Duration = Duration::from_secs(24 * 3600);
+
+#[derive(Default)]
+struct World {
+    store: MemoryAbuse,
+    projects: MemoryProjects,
+    deployments: MemoryDeployments,
+    reputation: FakeReputation,
+    activity: MemoryActivity,
+    clock: ManualClock,
+}
+
+impl World {
+    fn check(
+        &self,
+    ) -> ReputationCheck<
+        '_,
+        MemoryAbuse,
+        MemoryProjects,
+        MemoryDeployments,
+        FakeReputation,
+        MemoryActivity,
+        ManualClock,
+    > {
+        ReputationCheck {
+            store: &self.store,
+            projects: &self.projects,
+            deployments: &self.deployments,
+            reputation: &self.reputation,
+            activity: &self.activity,
+            clock: &self.clock,
+            ours: OURS,
+        }
+    }
+
+    /// A project made now, with something in production when `live`.
+    fn project(&self, id: &str, name: &str, live: bool) -> ProjectId {
+        let project = ProjectId::parse(id).unwrap();
+        block_on(self.projects.create(Project {
+            id: project.clone(),
+            team: TeamId::parse("team_a").unwrap(),
+            name: ProjectSlug::parse(name).unwrap(),
+            repo: RepoRef::parse(&format!("acme/{name}")).unwrap(),
+            root: None,
+            access: AccessPolicy::default(),
+            freeze: weft_domain::FreezePolicy::default(),
+            firewall: weft_domain::Firewall::default(),
+            production_branch: "main".to_owned(),
+            created_at: self.clock.now(),
+        }))
+        .unwrap();
+        if live {
+            let revision = RevisionId::parse(&format!("rev_{id}")).unwrap();
+            block_on(self.deployments.add_revision(Revision {
+                id: revision.clone(),
+                project: project.clone(),
+                branch: "main".to_owned(),
+                environment: weft_domain::EnvTarget::Production,
+                commit: None,
+                status: RevisionStatus::Ready,
+                failure: None,
+                warnings: Vec::new(),
+                running: None,
+                smoke: None,
+                created_at: self.clock.now(),
+            }))
+            .unwrap();
+            let mut alias = ProductionAlias::default();
+            alias.promote(&revision, RevisionStatus::Ready, 0).unwrap();
+            block_on(self.deployments.save_alias(&project, &alias, 0)).unwrap();
+        }
+        project
+    }
+
+    fn run(&self, checked: &mut BTreeMap<ProjectId, Timestamp>) -> ReputationPass {
+        block_on(self.check().run(checked)).unwrap()
+    }
+}
+
+#[test]
+fn takes_down_at_once_a_production_web_risk_lists_and_says_why() {
+    let world = World::default();
+    let shop = world.project("prj_shop", "shop", true);
+    world.project("prj_blog", "blog", true);
+    world.project("prj_draft", "draft", false);
+    world.reputation.list("https://shop.weft.app/", &[Threat::SocialEngineering]);
+    let pass = world.run(&mut BTreeMap::new());
+    assert_eq!(
+        pass.asked,
+        ["https://blog.weft.app/", "https://shop.weft.app/"],
+        "nothing live, nothing to ask"
+    );
+    assert_eq!(pass.taken_down, ["https://shop.weft.app/"]);
+    let takedown = block_on(world.store.takedown_of(&shop)).unwrap().unwrap();
+    assert_eq!(
+        takedown.said(),
+        "taken down by this control plane's reputation check: Google's Web Risk lists https://shop.weft.app/ for phishing"
+    );
+    let logged = block_on(world.activity.recent(&TeamId::parse("team_a").unwrap(), 5)).unwrap();
+    assert_eq!((logged[0].by.as_str(), logged[0].what.as_str()), (REPUTATION_CHECK, "took shop down"));
+}
+
+#[test]
+fn asks_about_a_new_app_every_half_hour_and_an_old_one_once_a_day() {
+    let world = World::default();
+    world.project("prj_shop", "shop", true);
+    let mut checked = BTreeMap::new();
+    assert_eq!(world.run(&mut checked).asked.len(), 1);
+    world.clock.advance(Duration::from_secs(29 * 60));
+    assert!(world.run(&mut checked).asked.is_empty());
+    world.clock.advance(Duration::from_secs(60));
+    assert_eq!(world.run(&mut checked).asked.len(), 1);
+    world.clock.advance(7 * DAY);
+    assert_eq!(world.run(&mut checked).asked.len(), 1);
+    world.clock.advance(DAY - Duration::from_secs(60));
+    assert!(world.run(&mut checked).asked.is_empty(), "past its first week, once a day");
+    world.clock.advance(Duration::from_secs(60));
+    assert_eq!(world.run(&mut checked).asked.len(), 1);
+}
+
+#[test]
+fn never_takes_down_again_a_project_the_operator_put_back() {
+    let world = World::default();
+    let shop = world.project("prj_shop", "shop", true);
+    world.reputation.list("https://shop.weft.app/", &[Threat::Malware]);
+    let mut checked = BTreeMap::new();
+    assert_eq!(world.run(&mut checked).taken_down.len(), 1);
+    assert!(block_on(world.store.restore(&shop)).unwrap());
+    world.clock.advance(DAY);
+    let pass = world.run(&mut checked);
+    assert_eq!((pass.asked.len(), pass.taken_down.len()), (1, 0));
+    assert_eq!(block_on(world.store.takedown_of(&shop)).unwrap(), None);
+}
+
+#[test]
+fn stops_the_pass_when_web_risk_refuses_and_asks_again_next_time() {
+    let world = World::default();
+    world.project("prj_shop", "shop", true);
+    world.reputation.refuse(true);
+    let mut checked = BTreeMap::new();
+    let refused = block_on(world.check().run(&mut checked)).unwrap_err();
+    assert!(matches!(refused, AbuseError::Reputation(ReputationError::Refused(_))), "{refused:?}");
+    assert!(checked.is_empty(), "nothing was asked about");
+    world.reputation.refuse(false);
+    assert_eq!(world.run(&mut checked).asked.len(), 1);
+}

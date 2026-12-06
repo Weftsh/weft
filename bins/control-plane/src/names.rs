@@ -27,6 +27,7 @@ pub async fn publish_once<S: Stores, D: Dns>(
         deployments: &*state.deployments,
         servers: &*state.servers,
         dns,
+        abuse: &*state.reports,
         domains,
         private,
     };

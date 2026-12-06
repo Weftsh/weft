@@ -1,5 +1,7 @@
 //! Use cases: what Weft does, written against ports so every one runs in tests with fakes.
 
+pub mod abuse;
+pub mod abuse_check;
 pub mod accounts;
 pub mod agent_tokens;
 mod agent_trial;
@@ -60,6 +62,8 @@ mod uninstall;
 pub mod uptime;
 pub mod whereabouts;
 
+pub use abuse::{Abuse, AbuseError, AbuseOverview, RawReport, ReportOf, TakedownOf, takedown_refusal};
+pub use abuse_check::{REPUTATION_CHECK, ReputationCheck, ReputationPass};
 pub use accounts::{AccountError, Accounts, Issued, SessionCaller};
 pub use agent_tokens::NewAgentToken;
 pub use agent_updates::{AgentUpdateError, AgentUpdates, Calling, RolloutOverview, waiting_on};

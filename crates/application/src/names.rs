@@ -11,8 +11,8 @@ use weft_domain::{
     Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, wanted_zone, zone_changes,
 };
 use weft_ports::{
-    DeploymentStore, DeploymentStoreError, Dns, DnsError, EdgeStore, MoveStore, ProjectStore,
-    ProjectStoreError, ServerStore, ServerStoreError,
+    AbuseStore, AbuseStoreError, DeploymentStore, DeploymentStoreError, Dns, DnsError, EdgeStore, MoveStore,
+    ProjectStore, ProjectStoreError, ServerStore, ServerStoreError,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -41,6 +41,12 @@ impl From<ServerStoreError> for NamesError {
     }
 }
 
+impl From<AbuseStoreError> for NamesError {
+    fn from(error: AbuseStoreError) -> Self {
+        Self::Unavailable(error.to_string())
+    }
+}
+
 /// What one pass did: the names it changed, in name order, and those the publisher refused, each with why
 /// (a name its owner holds at the provider, say), which the next pass tries again.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -50,23 +56,26 @@ pub struct Pass {
 }
 
 #[derive(Debug)]
-pub struct Names<'a, P, D, S, N> {
+pub struct Names<'a, P, D, S, N, A> {
     pub projects: &'a P,
     pub deployments: &'a D,
     pub servers: &'a S,
     pub dns: &'a N,
+    /// The projects taken down, whose names the zone leaves out (decision 0089).
+    pub abuse: &'a A,
     pub domains: OurDomains<'a>,
     /// Whether a private or local address may be published (`WEFT_DNS_PRIVATE_ADDRESSES`): for a control
     /// plane whose domains are only resolved inside one network.
     pub private: bool,
 }
 
-impl<P, D, S, N> Names<'_, P, D, S, N>
+impl<P, D, S, N, A> Names<'_, P, D, S, N, A>
 where
     P: ProjectStore,
     D: DeploymentStore,
     S: ServerStore + MoveStore + EdgeStore,
     N: Dns,
+    A: AbuseStore,
 {
     /// One pass: what is published is read first, then where apps run, and each name that differs is set or
     /// removed. What it changed, in name order, and what the publisher refused. A pass that fails part way (the
@@ -113,8 +122,14 @@ where
     /// nothing. While a team's edge mode is on, every name of the team points at its edge address alone (decision
     /// 0086), which its edge servers pass on to wherever the app runs; but while no server can hold the address, it
     /// leads nowhere, and each name points at its server again until one can.
+    ///
+    /// A project taken down has no names at all (decision 0089): worked out afresh on every pass, so a pass that read
+    /// before the takedown and published after it is put right by the next (`specs/tla/Takedown.tla`).
     pub async fn wanted(&self, now: Timestamp) -> Result<Zone, NamesError> {
-        let projects = self.projects.all().await?;
+        let down: BTreeSet<ProjectId> =
+            self.abuse.taken_down().await?.into_iter().map(|t| t.project).collect();
+        let mut projects = self.projects.all().await?;
+        projects.retain(|project| !down.contains(&project.id));
         let mut servers: BTreeMap<TeamId, Vec<ServerRecord>> = BTreeMap::new();
         let mut edges: BTreeMap<TeamId, IpAddr> = BTreeMap::new();
         for team in projects.iter().map(|p| &p.team).collect::<BTreeSet<_>>() {

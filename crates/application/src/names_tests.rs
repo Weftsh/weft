@@ -1,4 +1,4 @@
-use weft_adapter_fakes::{MemoryDeployments, MemoryDns, MemoryProjects, MemoryServers};
+use weft_adapter_fakes::{MemoryAbuse, MemoryDeployments, MemoryDns, MemoryProjects, MemoryServers};
 use weft_domain::{
     AccessPolicy, AgentReport, ProductionAlias, Project, ProjectSlug, RepoRef, Revision, RevisionId,
     RevisionStatus,
@@ -16,15 +16,20 @@ struct World {
     deployments: MemoryDeployments,
     servers: MemoryServers,
     dns: MemoryDns,
+    abuse: MemoryAbuse,
 }
 
 impl World {
-    fn names(&self, private: bool) -> Names<'_, MemoryProjects, MemoryDeployments, MemoryServers, MemoryDns> {
+    fn names(
+        &self,
+        private: bool,
+    ) -> Names<'_, MemoryProjects, MemoryDeployments, MemoryServers, MemoryDns, MemoryAbuse> {
         Names {
             projects: &self.projects,
             deployments: &self.deployments,
             servers: &self.servers,
             dns: &self.dns,
+            abuse: &self.abuse,
             domains: OURS,
             private,
         }
@@ -312,4 +317,22 @@ fn points_names_back_at_their_servers_while_no_server_can_hold_the_edge_address(
     let a = ServerId::parse("srv_a").unwrap();
     block_on(world.servers.choose_edge(&back.team, back.revision, Some(&a), None)).unwrap();
     assert!(world.wanted(false).contains(&entry("shop.weft.app", &["95.217.0.50"])), "held again");
+}
+
+/// A project taken down has no name in the zone, on our domains, production or preview, until it is put back.
+#[test]
+fn leaves_out_every_name_of_a_project_taken_down_until_it_is_put_back() {
+    use weft_domain::abuse::{Takedown, TakenDownBy};
+    use weft_ports::AbuseStore;
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop", &["main", "fix"]);
+    world.project("prj_blog", "team_a", "blog", &["main"]);
+    world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
+    let at = ["95.217.0.1"];
+    let takedown =
+        Takedown { project: shop.clone(), by: TakenDownBy::Operator, reason: "Phishing".into(), at: NOW };
+    block_on(world.abuse.take_down(&takedown)).unwrap();
+    assert_eq!(world.wanted(false), [entry("blog.weft.app", &at), entry("main--blog.weft.page", &at)]);
+    assert!(block_on(world.abuse.restore(&shop)).unwrap());
+    assert_eq!(world.wanted(false).len(), 5, "shop's three names are back: {:?}", world.wanted(false));
 }
