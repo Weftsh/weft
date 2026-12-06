@@ -30,6 +30,7 @@ GitHub's runners and in this repo's sandbox).
 | Variable | What it sets | Default |
 | --- | --- | --- |
 | `PUBLIC_SIGN_IN_URL` | Where every "Deploy with GitHub" and "Sign in" goes | `/sign-in` |
+| `PUBLIC_REPORT_URL` | Where "Report abuse", in every page's footer, goes: the hosted control plane's `/report` | `/report` |
 | `PUBLIC_POSTHOG_KEY` | PostHog project key; without it nothing is sent anywhere | none |
 | `PUBLIC_POSTHOG_HOST` | PostHog API host | `https://us.i.posthog.com` |
 
@@ -53,7 +54,8 @@ GitHub's runners and in this repo's sandbox).
 
 - **Placeholders from the mockups**, still open in the PRD: the Teams price (`[Team price]`) and whether
   autoscaled servers count toward the bill (the Pricing FAQ).
-- **Links**: the dashboard's sign-in URL (`PUBLIC_SIGN_IN_URL`), and the docs, which point at the
+- **Links**: the dashboard's sign-in URL (`PUBLIC_SIGN_IN_URL`), the control plane's report form
+  (`PUBLIC_REPORT_URL`), and the docs, which point at the
   repository's README until they live at `/docs`. "Talk to us" points at the repository.
 - **Claims the product has to meet first.** The copy promises what the PRD plans for v1, and some of it is
   not built yet: functions, middleware and image optimization, autoscaling on DigitalOcean, Hetzner and

@@ -64,7 +64,7 @@ function ProjectRow({ project }: { project: Project }) {
             {standing.since ? <Badge tone={standing.since.tone}>{standing.since.text}</Badge> : null}
           </p>
         </div>
-        {project.production ? (
+        {project.production && !project.taken_down ? (
           <a
             href={project.url}
             className="relative truncate text-sm text-accent underline-offset-4 hover:underline"

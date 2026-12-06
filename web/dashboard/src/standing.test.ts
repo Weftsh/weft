@@ -61,3 +61,21 @@ test("a build no server can take says so, and why, rather than building forever"
   const later = standingOf({ ...project, production, newest: { ...deployment("chat", "building"), waits } }, NOW);
   assert.deepEqual(later.since, { tone: "busy", text: "chat waits for a server" });
 });
+
+test("a project taken down says so and why, whatever production was, and nothing of what is under way", () => {
+  const production = { ...deployment("main", "ready"), production: true };
+  const taken_down = {
+    project: "shop",
+    team: "team_default",
+    by: "check" as const,
+    reason: "Google's Web Risk lists https://shop.weft.sh/ for phishing",
+    at: NOW,
+    said: "taken down by this control plane's reputation check: Google's Web Risk lists https://shop.weft.sh/ for phishing",
+  };
+  const standing = standingOf({ ...project, production, newest: deployment("fix", "building"), taken_down }, NOW);
+  assert.deepEqual(standing, {
+    tone: "bad",
+    state: "Taken down",
+    detail: "Google's Web Risk lists https://shop.weft.sh/ for phishing",
+  });
+});

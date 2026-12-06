@@ -10,7 +10,7 @@ export interface Standing {
   /** The dot's colour: live, a build under way, one no server can take yet, the last build broken, or nothing
    * served yet. */
   readonly tone: Extract<Tone, "good" | "busy" | "bad" | "neutral"> | "waits";
-  /** The state in words: "Live", "Building", "Failed", "Not deployed yet". */
+  /** The state in words: "Live", "Building", "Failed", "Not deployed yet", "Taken down". */
   readonly state: string;
   /** What production serves, or what happened instead: "main@1a2b3c4 · 2 hours ago". */
   readonly detail: string;
@@ -31,7 +31,9 @@ function since(newest: Deployment | undefined): Standing["since"] {
 }
 
 export function standingOf(project: Project, now = Date.now()): Standing {
-  const { production, newest } = project;
+  const { production, newest, taken_down } = project;
+  // Nothing serves it, whatever production was (decision 0089): the reason is what its team needs.
+  if (taken_down) return { tone: "bad", state: "Taken down", detail: taken_down.reason };
   if (production) {
     return {
       tone: "good",

@@ -76,6 +76,13 @@ for (const path of PATHS) {
       }
     });
 
+    // Anyone sent a link to an app on Weft's domains may need it, account or none (decision 0089).
+    test("every page's footer says where to report an app", async ({ page }) => {
+      await page.goto(path);
+      const report = page.locator("footer").getByRole("link", { name: "Report abuse", exact: true });
+      await expect(report).toHaveAttribute("href", "/report");
+    });
+
     test("every link to sign-in is a tracked call to action", async ({ page }) => {
       await page.goto(path);
       const links = page.locator('a[href*="sign-in"]');

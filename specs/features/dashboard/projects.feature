@@ -30,6 +30,20 @@ Feature: The dashboard: signing in and projects
     When a server builds every waiting deployment
     Then the project "up-live" no longer says "Building feature/login"
 
+  Scenario: A project taken down says so and why, in the list and on its page, and offers no dead address
+    Given octocat is a member of the team
+    And the team has a project "down-shop" from "acme/down-shop"
+    And "down-shop" has two ready deployments of "main"
+    And the operator took "down-shop" down for "Phishing for a bank's customers"
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then the project "down-shop" says "Taken down"
+    And the project "down-shop" says "Phishing for a bank's customers"
+    And the project "down-shop" links to no address
+    When I open the project "down-shop" from the list
+    Then I see "down-shop was taken down by this control plane's operator: Phishing for a bank's customers."
+    And axe finds nothing wrong at desktop and phone widths
+
   Scenario: Someone on no team is told how to join one
     When I open the dashboard
     And I sign in with GitHub as "monalisa"

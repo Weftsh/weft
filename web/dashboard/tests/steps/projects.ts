@@ -53,6 +53,15 @@ Then("the project {string} leads to the servers", async ({ page }, name: string)
   await expect(row(page, name).getByRole("link", { name: "See servers", exact: true })).toHaveAttribute("href", "/servers/");
 });
 
+Given("the operator took {string} down for {string}", async ({ request }, name: string, reason: string) => {
+  await asOperator(request, "POST", `/v1/abuse/takedowns/${name}`, { reason });
+});
+
+// Its only link is its name's, which opens it: nothing points at the address that serves nothing now.
+Then("the project {string} links to no address", async ({ page }, name: string) => {
+  await expect(row(page, name).getByRole("link")).toHaveCount(1);
+});
+
 // The list reads itself again while a build is under way: nobody reloads the page.
 Then("the project {string} no longer says {string}", async ({ page }, name: string, text: string) => {
   await expect(row(page, name)).not.toContainText(text, { timeout: 10_000 });

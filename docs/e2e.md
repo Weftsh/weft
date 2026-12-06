@@ -2495,5 +2495,14 @@ Risk lists https://site.weft.localhost/ for phishing"; `$W deploy site` failed w
 
 `$W abuse restore site`: its name answered again within seconds and the router served it. The listing stayed. The
 control plane, started again (so it forgot when it last asked), asked about site at once and left it up: "No report is
-waiting, and no project is taken down". The key appeared in neither the control plane's log nor the stand-in's. Last
-run 6 December 2026.
+waiting, and no project is taken down". The key appeared in neither the control plane's log nor the stand-in's.
+
+Then the dashboard: `$W members add octocat`, `$W abuse takedown site --reason "Phishing for a bank's customers"`, and
+octocat signed in at the stand-in. The projects list showed site with a red dot, "Taken down · Phishing for a bank's
+customers", and no link to its address (its name's is the row's only link). Its page showed no address or uptime badge
+under the name, and above the tabs: "site was taken down by this control plane's operator: Phishing for a bank's
+customers. It serves nothing; ask the operator if this is wrong." The deployment card below still links to
+site.weft.localhost. weft.sh's footer, built with `pnpm --dir web/site build`, ends "Source on GitHub · Docs · Report
+abuse", the last linking to `/report` (`PUBLIC_REPORT_URL`). Every screen was looked at at 1280 and 390 px, in light
+and dark; nothing scrolled sideways. The only failed responses were the 401s of `/v1/me` and `/v1/projects` before
+signing in. Last run 6 December 2026.

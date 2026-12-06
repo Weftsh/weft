@@ -42,7 +42,7 @@ function Header({ project }: { project: Project }) {
           {project.repo}
           {project.root_directory ? ` · ${project.root_directory}` : ""}
         </span>
-        {project.production ? (
+        {project.taken_down ? null : project.production ? (
           <span className="flex flex-wrap items-center gap-2">
             <a href={project.url} className="break-all text-accent underline-offset-4 hover:underline">
               {project.url.replace(/^https?:\/\//, "")} ↗
@@ -77,6 +77,11 @@ function Opened({ name, tab, hours }: { name: string; tab: Tab; hours: string | 
   return (
     <div className="grid gap-6">
       <Header project={project.data} />
+      {project.data.taken_down ? (
+        <Notice tone="error">
+          {name} was {project.data.taken_down.said}. It serves nothing; ask the operator if this is wrong.
+        </Notice>
+      ) : null}
       <TabLinks label={`${name}'s pages`} tabs={tabs} current={tab} />
       {tab === "deployments" ? <Deployments project={project.data} onProductionMoved={project.reload} /> : null}
       {tab === "variables" ? <Variables project={project.data} /> : null}

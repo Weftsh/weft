@@ -6,6 +6,10 @@ const env = import.meta.env;
 /** Where "Deploy with GitHub" goes: the dashboard's GitHub sign-in. */
 export const SIGN_IN_URL: string = env.PUBLIC_SIGN_IN_URL || "/sign-in";
 
+/** Where "Report abuse" goes: the hosted control plane's report form (decision 0089), which takes a report of any
+ * app on its domains from anyone, with no account. */
+export const REPORT_URL: string = env.PUBLIC_REPORT_URL || "/report";
+
 /** PostHog project key; without one, nothing is sent anywhere (events stay in `window.weftEvents`). */
 export const POSTHOG_KEY: string = env.PUBLIC_POSTHOG_KEY || "";
 
