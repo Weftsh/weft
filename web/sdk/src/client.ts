@@ -30,22 +30,23 @@ type Value = string | boolean;
 
 /** The request an operation and its inputs make: its URL, method and body. */
 export function request<Id extends OperationId>(id: Id, inputs: Inputs[Id], base = "") {
-  // `ROUTES`, not `OPERATIONS`: a page carries what a request needs, not every operation's summary.
+  // `ROUTES`, not `OPERATIONS`: a page carries what a request needs, not every operation's summary. A route names
+  // only the inputs its path does not hold: each `{name}` in the path is an input, and always given.
   const [method, template, ...names] = ROUTES[id];
   const given = inputs as Readonly<Record<string, Value | undefined>>;
-  let path = template;
+  const needs = (name: string) => new ApiError(0, "invalid_input", `${id} needs ${name}`);
+  const path = template.replace(/\{(\w+)\}/g, (_, name: string) => {
+    const value = given[name];
+    if (value === undefined) throw needs(name);
+    return encodeURIComponent(String(value));
+  });
   const rest: Record<string, Value> = {};
   for (const spec of names) {
     const required = !spec.endsWith("?");
     const name = required ? spec : spec.slice(0, -1);
     const value = given[name];
-    if (value === undefined) {
-      if (required) throw new ApiError(0, "invalid_input", `${id} needs ${name}`);
-      continue;
-    }
-    const placeholder = `{${name}}`;
-    if (path.includes(placeholder)) path = path.replace(placeholder, encodeURIComponent(String(value)));
-    else rest[name] = value;
+    if (value !== undefined) rest[name] = value;
+    else if (required) throw needs(name);
   }
   const inQuery = method === "GET" || method === "DELETE";
   const query = new URLSearchParams(Object.entries(rest).map(([k, v]) => [k, String(v)])).toString();

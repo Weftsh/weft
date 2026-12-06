@@ -56,6 +56,7 @@ async fn answer(world: &Weft, name: &str, expected: &Answered) -> Answered {
     answered
 }
 
+#[given(expr = "{string} resolves to {word}")]
 #[then(expr = "{string} resolves to {word}")]
 async fn resolves_to(world: &mut Weft, name: String, address: String) {
     let expected = Answered::Addresses(vec![address.parse::<IpAddr>().unwrap()]);

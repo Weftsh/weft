@@ -1,112 +1,114 @@
 Feature: Edge mode: one address for every app of a team, which survives a server
   A team whose servers are in a connected cloud account can give every app one address that never changes: the
   provider's floating address, on two of its servers, the holder and the standby. Every name points at it, and when
-  the holder stops, the standby takes the address (decision 0086).
+  the holder stops, the standby takes the address (decision 0086). Servers here are named by the memory each
+  reported, since their ids come from a counter every scenario shares: "the 4096 MB server" stands for its id.
 
   Background:
     Given the control plane is running
     And the control plane answers DNS for its domains
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 3` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fra1 --max-servers 4` with the hetzner token "provider-token"
     And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop builds with "mkdir -p out && echo built > out/index.html" into "out"
 
-  @pending
   Scenario: Turning edge mode on puts one address on two servers, and every name points at it
     Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
-    And the repository acme/shop is an app that answers "hello"
+    And a server at 95.217.0.10 with 8192 MB is connected
     And I ran `weft deploy shop`
     And the server took its next job
+    And "shop.weft.test" resolves to 95.217.0.10
     When I run `weft edge enable --cloud hetzner`
-    Then it prints "203.0.113.50"
-    And it prints "held by srv_1, with srv_2 standing by"
-    And the cloud routes 203.0.113.50 to srv_1
-    And "shop.weft.test" resolves to 203.0.113.50
-    And "main--shop.preview.test" resolves to 203.0.113.50
-    And `weft activity` says once "edge mode is on: every app answers at 203.0.113.50, held by srv_1"
+    Then it prints "every app answers at 95.217.0.50"
+    And it prints "held by the 4096 MB server, with the 2048 MB server standing by", each server by its id
+    And the cloud routes 95.217.0.50 to the 4096 MB server
+    And "shop.weft.test" resolves to 95.217.0.50
+    And "main--shop.preview.test" resolves to 95.217.0.50
+    And `weft activity` says once "edge mode is on: every app answers at 95.217.0.50, held by the 4096 MB server", each server by its id
 
-  @pending
   Scenario: Edge mode needs two servers in the account that can hold the address
     Given the servers Weft made in hetzner have called in with 4096 MB
     When I run `weft edge enable --cloud hetzner`
-    Then the command fails with exit code 3
+    Then the command fails with exit code 6
     And it says "edge mode needs two of your servers in hetzner that are online and take production: 1 is"
     And the cloud holds no edge address of Weft's
 
-  @pending
   Scenario: A server connected over SSH cannot hold the address
     Given a server is connected
+    When I run `weft edge enable --cloud hetzner`
+    Then the command fails with exit code 6
+    And it says "edge mode needs two of your servers in hetzner that are online and take production: 0 are"
+
+  Scenario: Edge mode is turned on only in a cloud account that is connected
     When I run `weft edge enable --cloud digitalocean`
     Then the command fails with exit code 5
-    And it says "no digitalocean account is connected"
+    And it says "digitalocean is not connected"
 
-  @pending
   Scenario: When the holder goes quiet, the standby takes the address
     Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
     And I ran `weft edge enable --cloud hetzner`
-    When srv_1's agent stops calling
-    And 2 minutes pass
+    When the 4096 MB server's agent stops calling for two minutes
     And Weft looks at its servers
-    Then the cloud routes 203.0.113.50 to srv_2
-    And `weft edge` says "held by srv_2"
-    And `weft activity` says once "srv_2 took the edge address 203.0.113.50 from srv_1: srv_1 went offline"
+    Then the cloud routes 95.217.0.50 to the 2048 MB server
+    And `weft edge` says "held by the 2048 MB server, with nothing standing by", each server by its id
+    And `weft activity` says once "the 2048 MB server took the edge address 95.217.0.50 from the 4096 MB server: the 4096 MB server went offline", each server by its id
 
-  @pending
   Scenario: When the holder's router stops, the standby takes the address
     Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
     And I ran `weft edge enable --cloud hetzner`
-    When srv_1's agent says its router is down
+    When the 4096 MB server's agent says its router is down
     And Weft looks at its servers
-    Then the cloud routes 203.0.113.50 to srv_2
-    And `weft activity` says once "srv_2 took the edge address 203.0.113.50 from srv_1: srv_1's router stopped answering"
+    Then the cloud routes 95.217.0.50 to the 2048 MB server
+    And `weft activity` says once "the 2048 MB server took the edge address 95.217.0.50 from the 4096 MB server: the 4096 MB server's router stopped answering", each server by its id
 
-  @pending
   Scenario: A third server stands by once the standby has taken the address
     Given the servers Weft made in hetzner have called in with 4096, 2048 and 1024 MB
     And I ran `weft edge enable --cloud hetzner`
-    When srv_1's agent stops calling
-    And 2 minutes pass
+    When the 4096 MB server's agent stops calling for two minutes
     And Weft looks at its servers
-    Then `weft edge` says "held by srv_2, with srv_3 standing by"
+    Then `weft edge` says "held by the 2048 MB server, with the 1024 MB server standing by", each server by its id
 
-  @pending
   Scenario: A draining holder hands the address on before it is removed
     Given the servers Weft made in hetzner have called in with 4096, 2048 and 1024 MB
     And I ran `weft edge enable --cloud hetzner`
-    When I run `weft servers drain srv_1`
+    When I drain the 4096 MB server
     And Weft looks at its servers
-    Then the cloud routes 203.0.113.50 to srv_2
-    And `weft edge` says "held by srv_2, with srv_3 standing by"
+    Then the cloud routes 95.217.0.50 to the 2048 MB server
+    And `weft edge` says "held by the 2048 MB server, with the 1024 MB server standing by", each server by its id
 
   @pending
   Scenario: The edge servers pass on requests for apps that run elsewhere
-    Given the servers Weft made in hetzner have called in with 4096, 2048 and 1024 MB
-    And srv_3 runs shop's production
+    Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
+    And a server at 95.217.0.10 with 8192 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
     And I ran `weft edge enable --cloud hetzner`
-    When srv_1 asks for its routing table
-    Then it passes shop.weft.test to srv_3's address
-    And srv_3's routing table believes the visitor's address from srv_1 and srv_2
+    When the 4096 MB server asks for its routing table
+    Then it passes shop.weft.test to 95.217.0.10
+    And the 8192 MB server's routing table believes the visitor's address from the 4096 and 2048 MB servers
 
-  @pending
   Scenario: A custom domain's record points at the edge address
     Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
     And I ran `weft edge enable --cloud hetzner`
-    When I run `weft domains add shop example.com`
-    Then it says "an A record for example.com to 203.0.113.50"
+    When I run `weft domains add shop shop.co.uk`
+    Then it says to make the record "A @ 95.217.0.50"
 
-  @pending
   Scenario: A server that cannot add the address to itself is not chosen
     Given the servers Weft made in hetzner have called in with 4096, 2048 and 1024 MB
-    And srv_1's agent cannot add an edge address to its server
+    And the 4096 MB server's agent cannot add an edge address to its server
     When I run `weft edge enable --cloud hetzner`
-    Then it prints "held by srv_2, with srv_3 standing by"
+    Then it prints "held by the 2048 MB server, with the 1024 MB server standing by", each server by its id
 
-  @pending
   Scenario: Turning edge mode off points every name back at its server, then gives the address back
     Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
-    And the repository acme/shop is an app that answers "hello"
+    And a server at 95.217.0.10 with 8192 MB is connected
     And I ran `weft deploy shop`
     And the server took its next job
     And I ran `weft edge enable --cloud hetzner`
     When I run `weft edge disable`
-    Then the command succeeds
-    And "shop.weft.test" resolves to srv_1's address
-    And the cloud holds no edge address of Weft's
+    Then it prints "95.217.0.50 is given back to hetzner"
+    And "shop.weft.test" resolves to 95.217.0.10
+    And the cloud routes 95.217.0.50 to the 4096 MB server
+    When 2 minutes pass
+    And Weft looks at its servers
+    Then the cloud holds no edge address of Weft's
+    And `weft edge` shows "Edge mode is off"

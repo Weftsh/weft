@@ -16,8 +16,9 @@ test("puts the rest in the query string of a read, and escapes what goes in the 
   assert.equal(made.body, undefined);
 });
 
-test("refuses to send a call that lacks what it needs", () => {
+test("refuses to send a call that lacks what it needs, in its path or not", () => {
   assert.throws(() => request("projects.create", { name: "shop" } as never), /needs repo/);
+  assert.throws(() => request("env.set", { name: "shop", value: "x" } as never), /env.set needs key/);
 });
 
 test("sends an idempotency key with every write, and none with a read", async () => {

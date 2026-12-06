@@ -7,6 +7,7 @@ pub mod buckets;
 pub mod changes;
 mod cloud;
 pub mod config;
+pub mod edge;
 mod github;
 mod github_app;
 mod http;

@@ -196,13 +196,11 @@ fn an_apex_says_the_address_production_is_moving_to_from_the_booking() {
 }
 
 #[test]
-fn an_apex_gets_the_edge_address_while_edge_mode_is_on() {
+fn an_apex_gets_the_edge_address_while_edge_mode_is_on_wherever_production_runs() {
     use weft_ports::{EdgeStore, EdgeWritten};
     let world = World::default();
     world.server("srv_a", "95.217.0.1", 0);
     world.server("srv_b", "95.217.0.2", 0);
-    world.place_production("srv_b");
-    world.live();
     let record = weft_domain::EdgeRecord {
         team: shop().team,
         cloud: weft_domain::CloudKind::Hetzner,
@@ -215,6 +213,9 @@ fn an_apex_gets_the_edge_address_while_edge_mode_is_on() {
         ending: None,
     };
     let EdgeWritten::Done(started) = block_on(world.servers.start_edge(&record)).unwrap() else { panic!() };
+    assert_eq!(world.records("shop.example", true), ["A @ 95.217.0.50"], "before production runs anywhere");
+    world.place_production("srv_b");
+    world.live();
     assert_eq!(world.records("shop.example", true), ["A @ 95.217.0.50"]);
     assert_eq!(world.records("www.shop.example", true), ["CNAME www shop.weft.app"], "follows the name");
     block_on(world.servers.end_edge(&started.team, started.revision, NOW)).unwrap();

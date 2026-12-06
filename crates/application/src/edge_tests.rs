@@ -186,6 +186,8 @@ fn a_server_the_edge_names_is_not_destroyed_until_a_pass_hands_it_on() {
     let destroy = clouds.destroy_server(&world.cloud, &holder);
     let refused = block_on(guarded(&world.servers, &world.cloud, "provider-token", &holder, destroy));
     assert!(matches!(refused, Err(CloudError::InEdge { .. })), "{refused:?}");
+    let said = refused.unwrap_err().to_string();
+    assert!(said.ends_with(&format!("and {} can be destroyed then", holder.id)), "{said}");
     assert_eq!(world.made().len(), 3, "still there");
     world.pass();
     assert_eq!(world.pair(), (Some(world.id(1)), Some(world.id(2))));

@@ -242,6 +242,34 @@ Destroy a server Weft created in a cloud account.
 | --- | --- | --- |
 | `id` | required | The server's id, from `weft servers list` |
 
+## `weft edge`
+
+Show edge mode: the one address every app of the team answers at, and the servers that hold it.
+
+- HTTP: `GET /v1/edge`
+- MCP tool: `show_edge`
+- Token: a person's or the operator's; never an agent token
+
+## `weft edge enable`
+
+Turn edge mode on: an address the cloud moves between two of the team's servers there, which every app answers at, and which survives either server.
+
+- HTTP: `POST /v1/edge`
+- MCP tool: `enable_edge`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `cloud` | required | The connected account whose servers hold it: digitalocean, hetzner or vultr |
+
+## `weft edge disable`
+
+Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes later.
+
+- HTTP: `DELETE /v1/edge`
+- MCP tool: `disable_edge`
+- Token: a person's or the operator's; never an agent token
+
 ## `weft firewall show`
 
 The addresses a project refuses or lets in alone, and how many requests each address may send.

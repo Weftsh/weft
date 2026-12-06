@@ -1,0 +1,75 @@
+//! `edge.show`, `edge.enable` and `edge.disable` (decision 0086), over the fake cloud.
+
+use axum::Router;
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+
+use super::super::router;
+use super::super::tests::{agent, authed, state};
+
+/// A Hetzner account with a server Weft made there for each of `memory`, each called in with that much, able to add
+/// an edge address to itself.
+async fn account(memory: &[u64]) -> (Router, Vec<String>) {
+    let cloud = weft_adapter_fakes::FakeCloud::for_token("provider-token");
+    let app = router(state().with_cloud(weft_domain::CloudKind::Hetzner, cloud));
+    let connect =
+        json!({"provider": "hetzner", "region": "fra1", "max_servers": "3", "token": "provider-token"});
+    assert_eq!(authed(&app, Method::POST, "/v1/clouds", Some(connect)).await.0, StatusCode::CREATED);
+    let mut ids = Vec::new();
+    for memory_mb in memory {
+        let (_, made) = authed(&app, Method::POST, "/v1/clouds/hetzner/servers", None).await;
+        let id = made["id"].as_str().unwrap().to_owned();
+        let hello = json!({"server": id, "memory_mb": memory_mb, "edge_ready": true});
+        assert_eq!(agent(&app, "/v1/agent/claim", hello).await.0, StatusCode::OK);
+        ids.push(id);
+    }
+    (app, ids)
+}
+
+async fn enable(app: &Router, cloud: &str) -> (StatusCode, Value) {
+    authed(app, Method::POST, "/v1/edge", Some(json!({"cloud": cloud}))).await
+}
+
+#[tokio::test]
+async fn turns_edge_mode_on_with_the_two_roomiest_servers_and_shows_it() {
+    let (app, ids) = account(&[2048, 4096]).await;
+    assert_eq!(authed(&app, Method::GET, "/v1/edge", None).await, (StatusCode::OK, json!({})));
+    let (status, edge) = enable(&app, "hetzner").await;
+    assert_eq!(status, StatusCode::CREATED, "{edge}");
+    assert_eq!((edge["cloud"].as_str(), edge["address"].as_str()), (Some("hetzner"), Some("95.217.0.50")));
+    assert_eq!((edge["holder"].as_str(), edge["standby"].as_str()), (Some(&*ids[1]), Some(&*ids[0])));
+    assert_eq!(authed(&app, Method::GET, "/v1/edge", None).await.1, json!({"edge": edge}));
+    let (status, again) = enable(&app, "hetzner").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{again}");
+    assert_eq!(again["message"], "edge mode is on already: every app answers at 95.217.0.50");
+}
+
+#[tokio::test]
+async fn refuses_edge_mode_with_one_server_or_an_account_not_connected() {
+    let (app, _) = account(&[4096]).await;
+    let (status, refused) = enable(&app, "hetzner").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(
+        refused["message"],
+        "edge mode needs two of your servers in hetzner that are online and take production: 1 is"
+    );
+    let (status, unconnected) = enable(&app, "digitalocean").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{unconnected}");
+    assert!(unconnected["message"].as_str().unwrap().starts_with("digitalocean is not connected"));
+    assert_eq!(enable(&app, "linode").await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn turns_edge_mode_off_and_says_when_the_address_is_given_back() {
+    let (app, _) = account(&[2048, 4096]).await;
+    let (status, off) = authed(&app, Method::DELETE, "/v1/edge", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{off}");
+    enable(&app, "hetzner").await;
+    let (status, off) = authed(&app, Method::DELETE, "/v1/edge", None).await;
+    assert_eq!(status, StatusCode::OK, "{off}");
+    let ending = off["ending"].as_u64().unwrap();
+    assert_eq!(off["given_back_at"].as_u64(), Some(ending + 120_000));
+    let (status, again) = enable(&app, "hetzner").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{again}");
+    assert!(again["message"].as_str().unwrap().starts_with("edge mode is turning off"), "{again}");
+}

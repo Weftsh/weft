@@ -8,7 +8,9 @@ pub use crate::args_deployments::DeploymentsCommand;
 pub use crate::args_firewall::FirewallCommand;
 pub use crate::args_jobs::JobsCommand;
 pub use crate::args_project::{BypassCommand, DomainsCommand, EnvCommand};
-pub use crate::args_servers::{AgentsCommand, CloudsCommand, ServersCommand, StorageCommand};
+pub use crate::args_servers::{
+    AgentsCommand, CloudsCommand, EdgeArgs, EdgeCommand, ServersCommand, StorageCommand,
+};
 pub(crate) use crate::runs::RunsCommand;
 pub use crate::tokens::TokensCommand;
 
@@ -194,6 +196,8 @@ pub enum Command {
     /// The team's own S3 bucket: where builds and snapshots are kept, so an app moves between servers
     #[command(subcommand)]
     Storage(StorageCommand),
+    /// One address for every app of the team, on two of its servers in a connected cloud, that survives either
+    Edge(EdgeArgs),
     /// What the platform did on its own, or would have done, and why: every autoscaling action
     Activity,
     /// Weft's GitHub App: the repositories it reads for the team, private ones included

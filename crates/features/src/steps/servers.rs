@@ -1,5 +1,5 @@
 //! `servers.feature`: Weft looking at its servers once when the scenario says, in place of its half-minute timer
-//! (decision 0074).
+//! (decision 0074), and at each team's edge, as its own half-minute loop does (decision 0086).
 
 use cucumber::{given, when};
 
@@ -12,4 +12,5 @@ async fn weft_looks_at_its_servers(world: &mut Weft) {
     weft_control_plane::offline::look_at_every_server(state)
         .await
         .expect("Weft could not look at its servers");
+    super::edge::look_at_the_edge(world).await;
 }

@@ -1,6 +1,6 @@
 //! `weft servers` and `weft clouds`: the servers apps run on, and the cloud accounts Weft makes them in.
 
-use clap::Subcommand;
+use clap::{Args, Subcommand};
 
 /// `weft agents`: the operator's alone.
 #[derive(Debug, Clone, Copy, Subcommand)]
@@ -169,4 +169,25 @@ pub enum StorageCommand {
         #[arg(long)]
         prefix: Option<String>,
     },
+}
+
+/// `weft edge`: shows edge mode, or turns it on or off.
+#[derive(Debug, Args)]
+pub struct EdgeArgs {
+    #[command(subcommand)]
+    pub command: Option<EdgeCommand>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum EdgeCommand {
+    /// Turn edge mode on: an address the cloud moves between two of the team's servers there, which every app
+    /// answers at, and which survives either server
+    Enable {
+        /// The connected account whose servers hold it: digitalocean, hetzner or vultr
+        #[arg(long)]
+        cloud: String,
+    },
+    /// Turn edge mode off: every app answers at its own server's address again, and the address is given back two
+    /// minutes later
+    Disable,
 }

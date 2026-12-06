@@ -180,6 +180,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
         eprintln!("servers' agents call in with their own keys; set WEFT_AGENT_TOKEN to start one by hand");
     }
     tokio::spawn(weft_control_plane::autoscaler::run(state.clone()));
+    tokio::spawn(weft_control_plane::edge::run(state.clone()));
     tokio::spawn(weft_control_plane::job_upkeep::run(state.clone()));
     tokio::spawn(weft_control_plane::moving::run(state.clone()));
     tokio::spawn(weft_control_plane::offline::run(state.clone()));

@@ -70,13 +70,19 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore + EdgeStore> DomainRecords<'
     /// The addresses production is reached at: its server's, once it is placed on one, or that of the server it is
     /// booked to move to, from the booking (decision 0071); live and placed nowhere, those of the team's online
     /// servers, as the zone points its name; otherwise none. While the team's edge mode is on, its edge address alone,
-    /// wherever production runs (decision 0086).
+    /// wherever production runs or before it runs anywhere (decision 0086).
     async fn production_reached_at(
         &self,
         project: &Project,
         now: Timestamp,
     ) -> Result<BTreeSet<IpAddr>, DomainsError> {
         let unavailable = |e: &dyn std::fmt::Display| DomainsError::Unavailable(e.to_string());
+        // The edge address never moves, so a domain may point at it before production runs anywhere.
+        if let Some(edge) =
+            self.servers.edge(&project.team).await.map_err(|e| unavailable(&e))?.filter(|e| e.on())
+        {
+            return Ok(BTreeSet::from([edge.address]));
+        }
         let placements = self.servers.placements().await.map_err(|e| unavailable(&e))?;
         let placed =
             placements.iter().any(|p| p.project == project.id && p.environment == EnvTarget::Production);
@@ -84,11 +90,6 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore + EdgeStore> DomainRecords<'
             self.deployments.alias(&project.id).await.map_err(|e| unavailable(&e))?.current().is_some();
         if !placed && !live {
             return Ok(BTreeSet::new());
-        }
-        if let Some(edge) =
-            self.servers.edge(&project.team).await.map_err(|e| unavailable(&e))?.filter(|e| e.on())
-        {
-            return Ok(BTreeSet::from([edge.address]));
         }
         let team = self.servers.list(&project.team).await.map_err(|e| unavailable(&e))?;
         let moving = self.servers.moving().await.map_err(|e| unavailable(&e))?;

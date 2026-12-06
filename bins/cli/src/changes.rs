@@ -1,7 +1,19 @@
-//! How a change to a project reads: an environment variable set or removed, and what a dry run of a deploy or
-//! of either would do.
+//! How a change to a project reads: its settings changed, an environment variable set or removed, and what a dry
+//! run of a deploy or of either would do.
 
-use weft_contracts::{DeployPlan, EnvChanged};
+use weft_contracts::{DeployPlan, EnvChanged, ProjectView};
+
+use crate::done::Changed;
+
+/// A project's settings changed, when the change applies, and the project as it now stands (`details`).
+pub(crate) fn updated(project: &ProjectView, changed: &Changed, details: &str) -> String {
+    let when = match (changed.next_deploy, changed.freeze) {
+        (true, true) => "when it freezes from now, the rest from its next deploy",
+        (false, true) => "from now",
+        _ => "from its next deploy",
+    };
+    format!("Updated {}: {when}\n{details}", project.name)
+}
 
 /// What setting or removing a variable did, or in a dry run would do.
 pub(crate) fn env_changed(project: &str, changed: &EnvChanged) -> String {

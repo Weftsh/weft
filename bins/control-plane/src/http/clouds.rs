@@ -20,7 +20,7 @@ use super::servers::release;
 use crate::cloud::Cloud;
 use crate::state::{AppState, Stores};
 
-fn kind_and_provider<'a, S: Stores>(
+pub(super) fn kind_and_provider<'a, S: Stores>(
     state: &'a AppState<S>,
     name: &str,
 ) -> Result<(CloudKind, &'a Cloud), Failure> {

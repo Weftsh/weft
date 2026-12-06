@@ -19,6 +19,7 @@ mod dev;
 mod diagnose;
 mod domain_words;
 mod done;
+mod edge;
 mod firewall;
 mod jobs;
 mod link;
@@ -240,6 +241,7 @@ fn execute(
         Command::Blobs(command) => blobs::execute(&client, command, env, &folder),
         Command::Clouds(command) => clouds::execute(&client, command, env, input),
         Command::Storage(command) => storage::execute(&client, command, env, input),
+        Command::Edge(args) => edge::execute(&client, args.command),
         Command::Activity => client.get("/v1/activity").map(Done::Activity),
         Command::Github(GithubCommand::Repos) => client.get("/v1/github/repositories").map(Done::GitHubRepos),
         Command::Servers(command) => servers::execute(&client, command, env, input),

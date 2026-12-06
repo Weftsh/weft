@@ -19,6 +19,7 @@ mod diagnose;
 mod disk;
 mod domains;
 mod drain;
+mod edge;
 mod env;
 mod failure;
 mod firewall;
@@ -117,6 +118,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/clouds/{provider}/scaling", put(clouds::scaling::<S>))
         .route("/v1/clouds/{provider}/limit", put(clouds::limit::<S>))
         .route("/v1/activity", get(clouds::activity::<S>))
+        .route("/v1/edge", get(edge::show::<S>).post(edge::enable::<S>).delete(edge::disable::<S>))
         .route("/v1/github/repositories", get(github_app::repositories::<S>))
         .route(
             "/v1/storage",

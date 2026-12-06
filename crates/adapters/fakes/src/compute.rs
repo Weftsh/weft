@@ -1,6 +1,7 @@
 //! A cloud account in memory: one token, one region (`fra1`), any size, at €4.51 a month unless a test says
 //! otherwise, and the servers made in it, with the user data each was given, so a test can say what a server
-//! would run on first boot; and the floating addresses made in it, from 203.0.113.50 up, with where each is routed.
+//! would run on first boot; and the floating addresses made in it, from 95.217.0.50 up (public, as a
+//! provider's are, so Weft's names publish them), with where each is routed.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -141,7 +142,7 @@ impl ComputeProvider for FakeCloud {
         let made = addresses.1;
         let address = FloatingAddress {
             id: format!("ip-{made}"),
-            address: core::net::IpAddr::from([203, 0, 113, 49_u8.saturating_add(made)]),
+            address: core::net::IpAddr::from([95, 217, 0, 49_u8.saturating_add(made)]),
             routed_to: None,
         };
         addresses.0.insert(address.id.clone(), address.clone());

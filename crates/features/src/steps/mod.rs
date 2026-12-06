@@ -20,6 +20,7 @@ mod deployments;
 mod disk_writes;
 mod dockerfile;
 mod domains;
+mod edge;
 mod env;
 mod firewall;
 mod frameworks;

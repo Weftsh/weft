@@ -108,14 +108,7 @@ pub(crate) fn text(done: &Done) -> String {
     match done {
         Done::Created(project) => format!("Created {}\n{}", project.name, details(project)),
         Done::Project(project) => format!("{}\n{}", project.name, details(project)),
-        Done::Updated(project, changed) => {
-            let when = match (changed.next_deploy, changed.freeze) {
-                (true, true) => "when it freezes from now, the rest from its next deploy",
-                (false, true) => "from now",
-                _ => "from its next deploy",
-            };
-            format!("Updated {}: {when}\n{}", project.name, details(project))
-        }
+        Done::Updated(project, changed) => crate::changes::updated(project, changed, &details(project)),
         Done::Projects(projects) if projects.is_empty() => {
             "No projects yet. Create one with `weft projects create <name> --repo <owner/name>`.".to_owned()
         }
@@ -184,6 +177,7 @@ pub(crate) fn text(done: &Done) -> String {
         Done::Storage(said, status) => crate::storage::text(*said, status),
         Done::StoragePolicy(policy) => crate::storage::policy_text(policy),
         Done::Rollout(view, now) => crate::agents::text(view, *now),
+        Done::Edge(done) => crate::edge::text(done),
         Done::Diagnosis(diagnosis) => crate::diagnose::text(diagnosis),
     }
 }
@@ -263,6 +257,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::ServerUndrained(undrained) => serde_json::to_string_pretty(undrained),
         Done::SshKey(done) => crate::servers::json(done),
         Done::Activity(entries) => serde_json::to_string_pretty(entries),
+        Done::Edge(done) => crate::edge::json(done),
         Done::GitHubRepos(listed) => serde_json::to_string_pretty(listed),
         Done::MemberRemoved(removed) => serde_json::to_string_pretty(removed),
         Done::EnvList(_, list) => serde_json::to_string_pretty(list),
