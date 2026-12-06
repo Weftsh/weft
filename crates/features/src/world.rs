@@ -138,6 +138,10 @@ pub(crate) struct Weft {
     pub(crate) screenshot: Option<String>,
     /// The link `weft --json logs shop --whole` gave (decision 0085).
     pub(crate) whole_log: Option<String>,
+    /// Stripe in memory, when the scenario's control plane bills through it (decision 0087), and what the control
+    /// plane answered the last event sent to it.
+    pub(crate) stripe: Option<Arc<weft_adapter_fakes::FakeStripe>>,
+    pub(crate) stripe_answer: Option<u16>,
 }
 
 impl Drop for Weft {

@@ -28,7 +28,14 @@ pub async fn autoscale_once<S: Stores>(
         releases: &state.releases_url,
         version: &state.release_version,
     };
-    state.autoscaling(team).tick(|kind| state.provider(kind), &release).await.map_err(|e| e.to_string())
+    let mut scaling = state.autoscaling(team);
+    // A third server needs the plan (decision 0087): what it would add waits, said once in the team's log.
+    scaling.plan = match state.may_add_server(team).await {
+        Ok(()) => Ok(()),
+        Err(weft_application::PlanError::NeedsPlan(why)) => Err(why),
+        Err(other) => return Err(other.to_string()),
+    };
+    scaling.tick(|kind| state.provider(kind), &release).await.map_err(|e| e.to_string())
 }
 
 /// One look at the pool of every team with a cloud account: what each wrote, or why it could not look. One

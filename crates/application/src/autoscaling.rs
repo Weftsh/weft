@@ -11,8 +11,8 @@ use std::collections::BTreeSet;
 
 use weft_domain::autoscale::decide;
 use weft_domain::{
-    Activity, CloudAccount, CloudKind, CloudServer, HoldReason, Job, MoveCause, Pool, ProjectId, Scaling,
-    ScalingMode, ScalingPolicy, ServerId, ServerRecord, Standing, TeamId, Timestamp, explain,
+    Activity, CloudAccount, CloudKind, CloudServer, HoldReason, Job, MoveCause, NeedsPlan, Pool, ProjectId,
+    Scaling, ScalingMode, ScalingPolicy, ServerId, ServerRecord, Standing, TeamId, Timestamp, explain,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, Clock, CloudStore, ComputeProvider, DomainStore, DomainStoreError,
@@ -72,6 +72,8 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, X: ?Sized, I: ?Sized, C: ?Sized>
     pub ids: &'a I,
     pub clock: &'a C,
     pub policy: ScalingPolicy,
+    /// Whether the team's plan lets it add a server (decision 0087): always, on a control plane that does not bill.
+    pub plan: Result<(), NeedsPlan>,
 }
 
 impl<Sv, Cl, Q, A, Pr, D, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, X, I, C>
@@ -167,6 +169,11 @@ where
         Ok(match decision {
             Scaling::Hold(HoldReason::AtMaxServers) => Some((account.held(), false)),
             Scaling::Hold(_) => None,
+            // Written once, as a hold at the limit is: the next entry about it is the one that adds the server.
+            Scaling::ScaleOut if self.plan.is_err() => {
+                let why = self.plan.as_ref().err().map(ToString::to_string).unwrap_or_default();
+                Some((format!("held back from adding a server in {kind}: {why}"), false))
+            }
             Scaling::ScaleOut => match self.cloud().create_server(provider, account.kind, release).await {
                 Ok((server, _)) => {
                     let kept = u32::try_from(made.len()).unwrap_or(u32::MAX).saturating_add(1);

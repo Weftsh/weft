@@ -151,6 +151,8 @@ pub(super) async fn create_server<S: Stores>(
     let (kind, cloud) = kind_and_provider(&state, &provider)?;
     let clouds = state.clouds(&team);
     clouds.connected(kind).await?;
+    // A third server needs the plan (decision 0087).
+    state.may_add_server(&team).await?;
     let (server, machine) = clouds.create_server(cloud, kind, &release(&state, &team)).await?;
     Ok((
         StatusCode::CREATED,

@@ -17,12 +17,12 @@ use super::super::router;
 use super::super::tests::{TOKEN, authed, call, state};
 
 /// The webhook secret these tests sign with: made up, as Stripe's look.
-const SECRET: &str = "whsec_test_test_test_test_test_test";
+pub(super) const SECRET: &str = "whsec_test_test_test_test_test_test";
 
 /// The test clock's second: `ManualClock::at(1_000)`.
 const NOW: u64 = 1;
 
-fn billing() -> (Router, Arc<FakeStripe>) {
+pub(super) fn billing() -> (Router, Arc<FakeStripe>) {
     let stripe = Arc::new(FakeStripe::default());
     (router(state().with_stripe(stripe.clone(), SECRET, PLAN_PRICE)), stripe)
 }
@@ -54,7 +54,7 @@ fn event(kind: &str, object: &str, id: &str) -> String {
 }
 
 /// The team checks out, pays at the link, and Stripe's signed word of the session arrives.
-async fn paid(app: &Router, stripe: &FakeStripe) -> (StatusCode, Value) {
+pub(super) async fn paid(app: &Router, stripe: &FakeStripe) -> (StatusCode, Value) {
     let (status, link) = authed(app, Method::POST, "/v1/billing/checkout", None).await;
     assert_eq!(status, StatusCode::OK, "{link}");
     let session = stripe.sessions_for(&TeamId::first()).remove(0).id;

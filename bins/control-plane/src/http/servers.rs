@@ -22,6 +22,8 @@ pub(super) async fn connect<S: Stores>(
     body: Result<Json<ConnectServer>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ServerConnected>), Failure> {
     let Json(input) = body?;
+    // A third server needs the plan (decision 0087).
+    state.may_add_server(&team).await?;
     let connection =
         state.connect().connect(&team, &input.host, input.user.as_deref(), input.port.as_deref()).await?;
     let target = &connection.target;

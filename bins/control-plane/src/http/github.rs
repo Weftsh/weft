@@ -98,8 +98,13 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
     let Some(branch) = push.reference.strip_prefix("refs/heads/").filter(|_| !push.deleted) else {
         return Ok((StatusCode::ACCEPTED, Json(json!({ "deployments": [], "ignored": push.reference }))));
     };
-    let mut started = Vec::new();
+    let (mut started, mut held) = (Vec::new(), Vec::new());
     for project in reached(state, &push.repository.full_name, push.installation.as_ref()).await? {
+        // A team whose first app is live builds a push only on the plan (decision 0087).
+        if let Some(why) = state.held_push(&project, branch).await? {
+            held.push(json!({ "project": project.name.to_string(), "waits": why.to_string() }));
+            continue;
+        }
         if let Some((revision, _)) = state.builds().deploy_push(&project, branch, &push.after).await? {
             // Its build is queued: the team's held claims look again (decision 0043).
             state.changes.announce(Some(&project.team)).await;
@@ -108,7 +113,10 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
                 .push(json!({ "project": project.name.to_string(), "deployment": revision.id.to_string() }));
         }
     }
-    Ok((StatusCode::ACCEPTED, Json(json!({ "deployments": started }))))
+    if held.is_empty() {
+        return Ok((StatusCode::ACCEPTED, Json(json!({ "deployments": started }))));
+    }
+    Ok((StatusCode::ACCEPTED, Json(json!({ "deployments": started, "held": held }))))
 }
 
 #[derive(Debug, Deserialize)]

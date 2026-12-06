@@ -92,6 +92,13 @@ pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
             weft_adapter_fakes::MemoryInstallations::default(),
         );
     }
+    if let Some(stripe) = &world.stripe {
+        state = state.with_stripe(
+            std::sync::Arc::clone(stripe),
+            super::billing::SECRET,
+            weft_adapter_fakes::PLAN_PRICE,
+        );
+    }
     let buckets = std::sync::Arc::new(weft_adapter_fakes::FakeBuckets::default());
     world.buckets = Some(std::sync::Arc::clone(&buckets));
     state = state.with_buckets(buckets);

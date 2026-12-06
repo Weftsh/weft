@@ -203,3 +203,7 @@ fn signed(auth: &dyn MessageAuth, header: &str, body: &[u8], now: Timestamp) -> 
 #[cfg(test)]
 #[path = "billing_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "billing_gates_tests.rs"]
+mod gates_tests;

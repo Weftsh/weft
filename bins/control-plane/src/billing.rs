@@ -8,10 +8,11 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use weft_adapter_crypto::HmacSha256;
-use weft_application::{Billing, PlanMoved};
-use weft_domain::{PriceTiers, TeamId};
+use weft_application::{Billing, PlanError, PlanMoved};
+use weft_domain::{Activity, NeedsPlan, PriceTiers, Project, TeamId};
 use weft_ports::{
-    BillingError, BillingProvider, CheckoutSession, Clock, MessageAuth, NewCheckout, Subscription,
+    ActivityStore, BillingError, BillingProvider, CheckoutSession, Clock, MessageAuth, NewCheckout,
+    Subscription,
 };
 
 use crate::autoscaler::EVERY;
@@ -186,6 +187,46 @@ impl<S: Stores> AppState<S> {
             price: &billed.price,
             return_url: &billed.return_url,
         })
+    }
+
+    /// Whether `team` may start a new build (decision 0087): always, on a control plane that does not bill.
+    pub(crate) async fn may_build(&self, team: &TeamId) -> Result<(), PlanError> {
+        match self.plan() {
+            Some(plan) => plan.may_build(team).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Whether `team` may add one more server: always, on a control plane that does not bill.
+    pub(crate) async fn may_add_server(&self, team: &TeamId) -> Result<(), PlanError> {
+        match self.plan() {
+            Some(plan) => plan.may_add_server(team).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Why a push to `branch` of `project` builds nothing, if it may not build: nobody is there to read a refusal,
+    /// so the team's activity log says it, once per push.
+    pub(crate) async fn held_push(
+        &self,
+        project: &Project,
+        branch: &str,
+    ) -> Result<Option<NeedsPlan>, PlanError> {
+        let why = match self.may_build(&project.team).await {
+            Ok(()) => return Ok(None),
+            Err(PlanError::NeedsPlan(why)) => why,
+            Err(other) => return Err(other),
+        };
+        let entry = Activity {
+            team: project.team.clone(),
+            at: self.clock.now(),
+            by: "github".to_owned(),
+            what: format!("held back a push to {branch} of {}", project.name),
+            why: why.to_string(),
+            done: false,
+        };
+        self.activity.record(entry).await.map_err(|e| PlanError::Unavailable(e.to_string()))?;
+        Ok(Some(why))
     }
 
     /// `plan_started` or `plan_lapsed` for `team`, when its plan moved to one (decision 0087).

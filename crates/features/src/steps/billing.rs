@@ -1,0 +1,192 @@
+//! `billing.feature`: the hosted plan (decision 0087) against the real control plane and CLI, with Stripe in memory
+//! and its webhook's events signed as Stripe signs them.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use cucumber::{given, then, when};
+use weft_adapter_crypto::HmacSha256;
+use weft_adapter_fakes::FakeStripe;
+use weft_domain::TeamId;
+use weft_ports::{Clock, MessageAuth};
+
+use super::projects::{start_control_plane, weft};
+use crate::world::{TOKEN, Weft};
+
+/// The secret the scenario's Stripe signs its webhook's events with: made up, as Stripe's look.
+pub(super) const SECRET: &str = "whsec_features_features_features_00";
+
+#[given("the control plane bills through Stripe")]
+async fn the_control_plane_bills(world: &mut Weft) {
+    world.stripe = Some(Arc::new(FakeStripe::default()));
+    start_control_plane(world, false, false).await;
+}
+
+fn stripe(world: &Weft) -> Arc<FakeStripe> {
+    Arc::clone(world.stripe.as_ref().expect("the control plane does not bill"))
+}
+
+/// An event about `object` `id` as Stripe sends it, signed with `secret` at the control plane's own second: what
+/// the control plane answered.
+async fn send(world: &mut Weft, kind: &str, (object, id): (&str, &str), status: &str, secret: &str) -> u16 {
+    let event = serde_json::json!({"id": "evt_features", "type": kind,
+        "data": {"object": {"id": id, "object": object, "status": status}}});
+    let body = event.to_string();
+    let now = world.clock.as_ref().expect("the control plane is not running").now().as_millis() / 1000;
+    let tag: String = HmacSha256::new(secret)
+        .sign(format!("{now}.{body}").as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let url = format!("{}/v1/webhooks/stripe", world.api.clone().expect("the control plane is not running"));
+    let answer = tokio::task::spawn_blocking(move || {
+        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        let sent = agent.post(&url).header("stripe-signature", &format!("t={now},v1={tag}")).send(&body);
+        sent.unwrap().status().as_u16()
+    })
+    .await
+    .unwrap();
+    world.stripe_answer = Some(answer);
+    answer
+}
+
+/// The team's one subscription at Stripe.
+fn subscription(world: &Weft) -> weft_ports::Subscription {
+    let mut subscriptions = stripe(world).subscriptions_for(&TeamId::first());
+    assert_eq!(subscriptions.len(), 1, "{subscriptions:?}");
+    subscriptions.remove(0)
+}
+
+/// Pays the team's newest checkout session at Stripe, and Stripe's signed word of it arrives.
+async fn pay(world: &mut Weft) {
+    let session = stripe(world).sessions_for(&TeamId::first()).pop().expect("no checkout was made").id;
+    stripe(world).pay(&session);
+    let answer =
+        send(world, "checkout.session.completed", ("checkout.session", &session), "complete", SECRET).await;
+    assert_eq!(answer, 200);
+}
+
+#[given("the team is on a plan")]
+async fn the_team_is_on_a_plan(world: &mut Weft) {
+    let outcome = weft(world, "weft billing checkout", TOKEN).await;
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    pay(world).await;
+}
+
+#[when("the person pays at that link")]
+async fn the_person_pays(world: &mut Weft) {
+    pay(world).await;
+}
+
+#[then(regex = r#"^`weft billing` says "(.+)"$"#)]
+async fn billing_says(world: &mut Weft, text: String) {
+    let outcome = weft(world, "weft billing", TOKEN).await;
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    assert!(outcome.stdout.contains(&format!("Plan: {text}")), "{:?} in:\n{}", text, outcome.stdout);
+}
+
+#[then("it prints a Stripe Checkout link")]
+fn it_prints_a_checkout_link(world: &mut Weft) {
+    let out = &world.last().stdout;
+    assert!(out.starts_with("Pay for the plan here: https://checkout.stripe.test/"), "{out}");
+}
+
+#[then("it prints the same Stripe Checkout link")]
+fn it_prints_the_same_link(world: &mut Weft) {
+    let [.., (_, before), (_, now)] = world.history.as_slice() else { panic!("asked once only") };
+    assert!(now.stdout.starts_with("Pay for the plan here: "), "{}", now.stdout);
+    assert_eq!(before.stdout, now.stdout);
+}
+
+#[then("Stripe holds one checkout session for the team")]
+fn one_checkout_session(world: &mut Weft) {
+    assert_eq!(stripe(world).sessions_for(&TeamId::first()).len(), 1);
+}
+
+#[then("it prints a Stripe billing portal link")]
+fn it_prints_a_portal_link(world: &mut Weft) {
+    let out = &world.last().stdout;
+    assert!(
+        out.starts_with("Change the card, read invoices or cancel here: https://billing.stripe.test/"),
+        "{out}"
+    );
+}
+
+#[then(regex = r"^I can run `(.+)`$")]
+async fn i_can_run(world: &mut Weft, command: String) {
+    let outcome = weft(world, &command, TOKEN).await;
+    assert_eq!(outcome.code, 0, "`{command}`: {outcome:?}");
+}
+
+#[then(regex = r"^`(weft [^`]+)` fails with exit code (\d+)$")]
+async fn fails_with(world: &mut Weft, command: String, code: i32) {
+    let outcome = weft(world, &command, TOKEN).await;
+    assert_eq!(outcome.code, code, "`{command}`: {outcome:?}");
+}
+
+/// Each one's agent calls in, as an agent does once Weft is installed on its server.
+#[given(regex = r"^(\d+) servers? (?:is|are) connected$")]
+#[when(regex = r"^(\d+) more servers? (?:is|are) connected$")]
+async fn servers_are_connected(world: &mut Weft, count: usize) {
+    for _ in 0..count {
+        let id = format!("srv_{}", world.other_servers.len() + 1);
+        world.other_servers.push((id.clone(), 2048));
+        let claimed = super::placement::ask_for_work(world, &id).await;
+        assert_eq!(claimed.job, None, "there is nothing for it to build");
+    }
+}
+
+/// The control plane's quantity pass, which runs every half minute.
+#[when("half a minute passes")]
+async fn half_a_minute_passes(world: &mut Weft) {
+    world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(30));
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let plan = state.plan().expect("the control plane does not bill");
+    for (team, set) in plan.pass().await.unwrap() {
+        assert!(set.is_ok(), "{team}: {set:?}");
+    }
+}
+
+#[then(regex = r"^Stripe's subscription for the team has a quantity of (\d+)$")]
+fn the_quantity_is(world: &mut Weft, quantity: u64) {
+    assert_eq!(subscription(world).quantity, quantity);
+}
+
+#[when("Stripe cancels the team's subscription")]
+async fn stripe_cancels(world: &mut Weft) {
+    let id = subscription(world).id;
+    stripe(world).set_status(&id, "canceled");
+    assert_eq!(
+        send(world, "customer.subscription.deleted", ("subscription", &id), "canceled", SECRET).await,
+        200
+    );
+}
+
+#[when("Stripe marks the team's subscription past due")]
+async fn stripe_marks_past_due(world: &mut Weft) {
+    let id = subscription(world).id;
+    stripe(world).set_status(&id, "past_due");
+    assert_eq!(
+        send(world, "customer.subscription.updated", ("subscription", &id), "past_due", SECRET).await,
+        200
+    );
+}
+
+/// An event Stripe sent before the one that put the plan on, arriving after it: its body says `status`, and Stripe
+/// itself says otherwise now.
+#[when(regex = r#"^Stripe sends the "(\S+)" event from before the plan was paid$"#)]
+async fn a_late_event(world: &mut Weft, status: String) {
+    let id = subscription(world).id;
+    send(world, "customer.subscription.updated", ("subscription", &id), &status, SECRET).await;
+}
+
+#[when("an event arrives signed with another secret")]
+async fn signed_with_another_secret(world: &mut Weft) {
+    let forged = ("subscription", "sub_forged");
+    send(world, "customer.subscription.updated", forged, "active", "whsec_someone_else_entirely_000").await;
+}
+
+#[then(regex = r"^the control plane answers it (\d+)$")]
+fn the_control_plane_answers(world: &mut Weft, status: u16) {
+    assert_eq!(world.stripe_answer, Some(status));
+}

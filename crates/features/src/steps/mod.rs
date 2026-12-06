@@ -7,6 +7,7 @@ pub(crate) mod agent_updates;
 mod agents;
 pub(crate) mod apps;
 mod autoscaling;
+mod billing;
 mod blobs;
 mod build_cache;
 mod build_output;

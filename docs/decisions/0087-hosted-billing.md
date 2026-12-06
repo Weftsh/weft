@@ -47,9 +47,10 @@ does not?
   one of its deployments is live (built and served, production or a preview). From then on a new build (a deploy, a
   push from GitHub, a redeploy from the dashboard) needs the plan: it is refused with `402` and
   `billing_required` (the CLI exits with 8, a new code: needs a plan), saying "Your first app is live. Add a card to keep deploying: $5 a month with 2 servers
-  (weft billing checkout)", and a push is answered as ignored, with the reason in the activity log. A third server
-  (connected over SSH, an install script, `weft servers create`, or the autoscaler adding one) is refused the same
-  way at any time. Nothing a team already has stops: apps keep serving, previews keep their links, a rollback or a
+  (weft billing checkout)"; a dry run says the same. A push builds nothing, and its answer and the team's activity
+  log say why. A third server (connected over SSH, whose install script is then for it, `weft servers create`) is
+  refused the same way at any time, and the autoscaler holds back from adding one, saying so once in the activity
+  log. Nothing a team already has stops: apps keep serving, previews keep their links, a rollback or a
   promote of a build that exists still works, servers can be drained and removed. This is the PRD's "card
   required", and its first abuse control: no unpaid team builds more than one live app or holds more than two
   servers.

@@ -1,4 +1,3 @@
-@pending
 Feature: Hosted billing: $5 a month with two servers, $3 for each after
   On the hosted control plane a team pays $5 a month with two servers included and $3 a month for each server
   after, prorated by Stripe whenever its count of connected servers changes. No card is asked for until the team's
@@ -45,7 +44,7 @@ Feature: Hosted billing: $5 a month with two servers, $3 for each after
     When the person pays at that link
     Then `weft billing` says "on: 1 server, $5.00 a month"
     And I can run `weft deploy shop --branch feature/login`
-    And `weft activity` says once "plan on, by Stripe"
+    And `weft activity` says once "plan on: 1 server, $5.00 a month"
 
   Scenario: Asking twice gives the same link
     Given the control plane bills through Stripe
@@ -83,6 +82,7 @@ Feature: Hosted billing: $5 a month with two servers, $3 for each after
   Scenario: A declined card keeps the plan on while Stripe tries again
     Given the control plane bills through Stripe
     And the team is on a plan
+    And I ran `weft projects create shop --repo acme/shop`
     When Stripe marks the team's subscription past due
     Then `weft billing` says "on, but the last payment failed: Stripe is trying again"
     And I can run `weft deploy shop`
