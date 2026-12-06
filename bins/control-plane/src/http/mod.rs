@@ -222,6 +222,9 @@ mod app_key_tests;
 #[path = "deliveries_tests.rs"]
 mod deliveries_tests;
 #[cfg(test)]
+#[path = "domains_tests.rs"]
+mod domains_tests;
+#[cfg(test)]
 #[path = "firewall_tests.rs"]
 mod firewall_tests;
 #[cfg(test)]

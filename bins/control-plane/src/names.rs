@@ -37,9 +37,21 @@ pub async fn publish_once<S: Stores, D: Dns>(
 /// Passes until the process stops: one at once, then one every `EVERY` and one whenever something changes,
 /// here or on another control plane, at least `settle` apart. Each says in the log what it changed, and which
 /// names the publisher began refusing (once each, not every pass while it goes on).
-pub async fn run<S: Stores, D: Dns>(state: AppState<S>, dns: D, private: bool, settle: Duration) {
-    // From now on production's name follows production, so a custom domain is told to point at it (decision 0064).
+///
+/// From the moment it is called, before the passes are first polled, production's name follows production, so a
+/// custom domain added from then on is told to point at it (decision 0064): a request served before the spawned task
+/// first runs, which under load it may be, is told the same.
+pub fn run<S: Stores, D: Dns>(
+    state: AppState<S>,
+    dns: D,
+    private: bool,
+    settle: Duration,
+) -> impl std::future::Future<Output = ()> + Send {
     state.names_published.store(true, std::sync::atomic::Ordering::Relaxed);
+    passes(state, dns, private, settle)
+}
+
+async fn passes<S: Stores, D: Dns>(state: AppState<S>, dns: D, private: bool, settle: Duration) {
     // Subscribed before the first pass reads anything, so a change made during it is heard.
     let mut changed = state.changes.subscribe_all();
     let mut refused_before = BTreeSet::new();
