@@ -12,7 +12,7 @@ use crate::autoscaling::{AutoscaleError, Autoscaling};
 
 impl<Sv, Cl, Q, A, Pr, D, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, X, I, C>
 where
-    Sv: ServerStore + weft_ports::MoveStore,
+    Sv: ServerStore + weft_ports::MoveStore + weft_ports::EdgeStore,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore,

@@ -246,3 +246,52 @@ fn a_pass_records_that_a_moved_apps_names_point_at_its_new_server() {
     block_on(world.names(false).reconcile(Timestamp::from_millis(NOW.as_millis() + 60_000))).unwrap();
     assert_eq!(names_at(), Some(later), "the first time is kept");
 }
+
+/// A team's edge on its two servers: `srv_a` holding 95.217.0.50, `srv_b` standing by.
+fn edge_on(servers: &MemoryServers) -> weft_domain::EdgeRecord {
+    use weft_ports::{EdgeStore, EdgeWritten};
+    let record = weft_domain::EdgeRecord {
+        team: TeamId::parse("team_a").unwrap(),
+        cloud: weft_domain::CloudKind::Hetzner,
+        address_id: "ip-1".into(),
+        address: "95.217.0.50".parse().unwrap(),
+        holder: Some(ServerId::parse("srv_a").unwrap()),
+        standby: Some(ServerId::parse("srv_b").unwrap()),
+        revision: 0,
+        since: NOW,
+        ending: None,
+    };
+    let EdgeWritten::Done(started) = block_on(servers.start_edge(&record)).unwrap() else {
+        panic!("not started")
+    };
+    started
+}
+
+#[test]
+fn points_every_name_of_a_team_with_edge_mode_on_at_its_edge_address_until_it_is_turned_off() {
+    use weft_ports::EdgeStore;
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop", &["main", "feature/login"]);
+    world.project("prj_blog", "team_b", "blog", &["main"]);
+    world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
+    world.server("srv_b", "team_a", Some("95.217.0.2"), 0);
+    world.server("srv_c", "team_b", Some("95.217.0.3"), 0);
+    world.place(&shop, EnvTarget::Production, "srv_b");
+    let started = edge_on(&world.servers);
+    let edge = ["95.217.0.50"];
+    let theirs = ["95.217.0.3"];
+    assert_eq!(
+        world.wanted(false),
+        [
+            entry("blog.weft.app", &theirs),
+            entry("feature-login--shop.weft.page", &edge),
+            entry("main--blog.weft.page", &theirs),
+            entry("main--shop.weft.page", &edge),
+            entry("shop.weft.app", &edge),
+        ],
+        "another team's names are its own"
+    );
+    block_on(world.servers.end_edge(&started.team, started.revision, NOW)).unwrap();
+    let wanted = world.wanted(false);
+    assert!(wanted.contains(&entry("shop.weft.app", &["95.217.0.2"])), "{wanted:?}");
+}

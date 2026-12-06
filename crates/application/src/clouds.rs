@@ -36,6 +36,11 @@ pub enum CloudError {
     HasServers(&'static str),
     #[error("no server {0} that Weft created in a cloud")]
     NoSuchServer(String),
+    #[error(
+        "{server} carries the edge address {address}: the next look at the edge, within a minute, hands it to \
+         another server, and {server} can be destroyed then"
+    )]
+    InEdge { server: String, address: core::net::IpAddr },
     #[error(transparent)]
     Provider(#[from] ProviderError),
     #[error(transparent)]
@@ -180,7 +185,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         }
     }
 
-    async fn account(&self, kind: CloudKind) -> Result<(CloudAccount, String), CloudError> {
+    pub(crate) async fn account(&self, kind: CloudKind) -> Result<(CloudAccount, String), CloudError> {
         let account = self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind);
         let account = account.ok_or(CloudError::NotConnected(kind.as_str()))?;
         let token = self.token(&account)?;

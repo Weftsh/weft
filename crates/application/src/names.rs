@@ -11,8 +11,8 @@ use weft_domain::{
     Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, wanted_zone, zone_changes,
 };
 use weft_ports::{
-    DeploymentStore, DeploymentStoreError, Dns, DnsError, MoveStore, ProjectStore, ProjectStoreError,
-    ServerStore, ServerStoreError,
+    DeploymentStore, DeploymentStoreError, Dns, DnsError, EdgeStore, MoveStore, ProjectStore,
+    ProjectStoreError, ServerStore, ServerStoreError,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -65,7 +65,7 @@ impl<P, D, S, N> Names<'_, P, D, S, N>
 where
     P: ProjectStore,
     D: DeploymentStore,
-    S: ServerStore + MoveStore,
+    S: ServerStore + MoveStore + EdgeStore,
     N: Dns,
 {
     /// One pass: what is published is read first, then where apps run, and each name that differs is set or
@@ -110,12 +110,17 @@ where
     /// process serves it is placed (a build of the production branch is production's). An app placed on a
     /// server points at that server; one placed nowhere yet is routed by every server of its team, and points
     /// at each of them that is online. A retired server, or one that never said where it is, is pointed at by
-    /// nothing.
+    /// nothing. While a team's edge mode is on, every name of the team points at its edge address alone (decision
+    /// 0086), which its edge servers pass on to wherever the app runs.
     pub async fn wanted(&self, now: Timestamp) -> Result<Zone, NamesError> {
         let projects = self.projects.all().await?;
         let mut servers: BTreeMap<TeamId, Vec<ServerRecord>> = BTreeMap::new();
+        let mut edges: BTreeMap<TeamId, IpAddr> = BTreeMap::new();
         for team in projects.iter().map(|p| &p.team).collect::<BTreeSet<_>>() {
             servers.insert(team.clone(), self.servers.list(team).await?);
+            if let Some(edge) = self.servers.edge(team).await?.filter(|e| e.on()) {
+                edges.insert(team.clone(), edge.address);
+            }
         }
         let placements = self.servers.placements().await?;
         let mut names = Vec::new();
@@ -124,7 +129,10 @@ where
             let alias = self.deployments.alias(&project.id).await?;
             let team = servers.get(&project.team).map_or(&[][..], Vec::as_slice);
             for name in app_names(&project.name, alias.current(), &revisions, self.domains) {
-                let at = addresses(team, &placements, &project.id, name.runs_as, now);
+                let at = match edges.get(&project.team) {
+                    Some(edge) => BTreeSet::from([*edge]),
+                    None => addresses(team, &placements, &project.id, name.runs_as, now),
+                };
                 names.push((name.host, at));
             }
         }

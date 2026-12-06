@@ -10,7 +10,7 @@ use weft_domain::{
     CustomDomain, DnsRecord, EnvTarget, Production, Project, Timestamp, points_by_address, production_host,
     records_for,
 };
-use weft_ports::{DeploymentStore, MoveStore, ServerStore};
+use weft_ports::{DeploymentStore, EdgeStore, MoveStore, ServerStore};
 
 use crate::domains::DomainsError;
 use crate::names::addresses;
@@ -25,7 +25,7 @@ pub struct DomainRecords<'a, D, S> {
     pub published: bool,
 }
 
-impl<D: DeploymentStore, S: ServerStore + MoveStore> DomainRecords<'_, D, S> {
+impl<D: DeploymentStore, S: ServerStore + MoveStore + EdgeStore> DomainRecords<'_, D, S> {
     /// Each of `domains` with the records it needs to reach `project`'s production.
     pub async fn of(
         &self,
@@ -69,7 +69,8 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore> DomainRecords<'_, D, S> {
 
     /// The addresses production is reached at: its server's, once it is placed on one, or that of the server it is
     /// booked to move to, from the booking (decision 0071); live and placed nowhere, those of the team's online
-    /// servers, as the zone points its name; otherwise none.
+    /// servers, as the zone points its name; otherwise none. While the team's edge mode is on, its edge address alone,
+    /// wherever production runs (decision 0086).
     async fn production_reached_at(
         &self,
         project: &Project,
@@ -83,6 +84,11 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore> DomainRecords<'_, D, S> {
             self.deployments.alias(&project.id).await.map_err(|e| unavailable(&e))?.current().is_some();
         if !placed && !live {
             return Ok(BTreeSet::new());
+        }
+        if let Some(edge) =
+            self.servers.edge(&project.team).await.map_err(|e| unavailable(&e))?.filter(|e| e.on())
+        {
+            return Ok(BTreeSet::from([edge.address]));
         }
         let team = self.servers.list(&project.team).await.map_err(|e| unavailable(&e))?;
         let moving = self.servers.moving().await.map_err(|e| unavailable(&e))?;

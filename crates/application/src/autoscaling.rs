@@ -18,11 +18,12 @@ use weft_domain::{
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, Clock, CloudStore, ComputeProvider, DomainStore, DomainStoreError,
-    Ids, JobQueue, JobQueueError, MoveStore, ProjectStore, ProjectStoreError, Sealer, ServerStore,
+    EdgeStore, Ids, JobQueue, JobQueueError, MoveStore, ProjectStore, ProjectStoreError, Sealer, ServerStore,
     ServerStoreError,
 };
 
 use crate::clouds::{CloudError, Clouds};
+use crate::edge::guarded;
 use crate::moving::{MoveError, Moving};
 use crate::placing::app_of;
 use crate::server_install::Release;
@@ -77,7 +78,7 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, X: ?Sized, I: ?Sized, C: ?Sized>
 
 impl<Sv, Cl, Q, A, Pr, D, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, X, I, C>
 where
-    Sv: ServerStore + MoveStore,
+    Sv: ServerStore + MoveStore + EdgeStore,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore,
@@ -221,7 +222,7 @@ where
     /// Asks the provider to destroy a retired server: what came of it.
     async fn destroy<P: ComputeProvider>(&self, provider: &P, server: &CloudServer) -> (String, bool) {
         let kind = server.kind.as_str();
-        match self.cloud().destroy_server(provider, server).await {
+        match self.destroy_server(provider, server).await {
             Ok(()) => (format!("destroyed {} in {kind}", server.id), true),
             Err(error) => {
                 (format!("retired {}, which {kind} has not destroyed yet: {error}", server.id), false)
@@ -289,8 +290,18 @@ where
                 Kept::Store(error) => AutoscaleError::Servers(error),
             })?;
         }
-        self.cloud().destroy_server(provider, server).await?;
+        self.destroy_server(provider, server).await?;
         Ok(())
+    }
+
+    /// Destroys `server`, but not while the team's edge names it or its address is routed to it (`guarded`).
+    async fn destroy_server<P: ComputeProvider>(
+        &self,
+        provider: &P,
+        server: &CloudServer,
+    ) -> Result<(), CloudError> {
+        let (_, token) = self.cloud().account(server.kind).await?;
+        guarded(self.servers, provider, &token, server, self.cloud().destroy_server(provider, server)).await
     }
 }
 

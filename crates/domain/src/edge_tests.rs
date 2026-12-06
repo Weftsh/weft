@@ -92,6 +92,29 @@ fn orders_fit_servers_by_free_memory_then_id() {
 }
 
 #[test]
+fn sorts_out_the_servers_that_may_hold_it_by_free_memory_and_says_why_the_others_may_not() {
+    let roomy = ServerRecord { memory_mb: Some(8192), ..server("srv_1") };
+    let busy = ServerRecord { memory_mb: Some(8192), ..server("srv_2") };
+    let small = ServerRecord { memory_mb: Some(2048), ..server("srv_3") };
+    let draining = ServerRecord { standing: Standing::Draining, ..server("srv_4") };
+    let elsewhere = server("srv_5");
+    let placed = Placement {
+        project: crate::ids::ProjectId::parse("prj_shop").unwrap(),
+        environment: crate::env::EnvTarget::Production,
+        server: id("srv_2"),
+        memory_mb: 7168,
+        placed_at: Timestamp::from_millis(0),
+    };
+    let made = [id("srv_1"), id("srv_2"), id("srv_3"), id("srv_4")];
+    let all = [roomy, busy, small, draining, elsewhere];
+    let (fit, unfit) = sort_out(&all, &[placed], &made, CloudKind::Hetzner, Timestamp::from_millis(NOW));
+    assert_eq!(fit, [id("srv_1"), id("srv_3"), id("srv_2")], "8192 free, then 2048, then 1024");
+    assert_eq!(unfit.get(&id("srv_4")), Some(&Unfit::Leaving));
+    assert_eq!(unfit.get(&id("srv_5")), Some(&Unfit::Elsewhere));
+    assert_eq!(unfit.len(), 2);
+}
+
+#[test]
 fn keeps_a_fit_holder_and_standby() {
     let fit = [id("srv_3"), id("srv_1"), id("srv_2")];
     assert_eq!(choose(Some(&id("srv_1")), Some(&id("srv_2")), &fit), (Some(id("srv_1")), Some(id("srv_2"))));

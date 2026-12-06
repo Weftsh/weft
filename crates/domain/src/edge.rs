@@ -4,12 +4,13 @@
 //! which a pass chooses its `Chosen`.
 
 use core::net::IpAddr;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use crate::cloud::CloudKind;
 use crate::dns::RECORD_TTL_SECONDS;
 use crate::ids::{ServerId, TeamId};
-use crate::placement::ServerCapacity;
+use crate::placement::{Placement, ServerCapacity, capacities};
 use crate::server::{Connection, ServerRecord, Standing};
 use crate::time::Timestamp;
 
@@ -124,6 +125,29 @@ pub fn fitness(
 pub fn by_headroom(mut fit: Vec<ServerCapacity>) -> Vec<ServerId> {
     fit.sort_by(|a, b| b.free_mb().cmp(&a.free_mb()).then_with(|| a.id.cmp(&b.id)));
     fit.into_iter().map(|server| server.id).collect()
+}
+
+/// A team's servers as edge mode sees them, for an account of `cloud` in which Weft made `made`: those that may hold
+/// the address, in placement's order (`placements` saying what each has set aside), and why each other cannot.
+pub fn sort_out(
+    servers: &[ServerRecord],
+    placements: &[Placement],
+    made: &[ServerId],
+    cloud: CloudKind,
+    now: Timestamp,
+) -> (Vec<ServerId>, BTreeMap<ServerId, Unfit>) {
+    let mut unfit = BTreeMap::new();
+    let mut fit = BTreeSet::new();
+    for server in servers {
+        if let Err(why) = fitness(server, made.contains(&server.id), cloud, now) {
+            unfit.insert(server.id.clone(), why);
+        } else {
+            fit.insert(server.id.clone());
+        }
+    }
+    let room =
+        capacities(servers, placements, None, now).into_iter().filter(|c| fit.contains(&c.id)).collect();
+    (by_headroom(room), unfit)
 }
 
 /// The holder and the standby a pass writes (the model's `Chosen`): the record's holder while it is fit, else its
