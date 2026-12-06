@@ -22,6 +22,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "runs.create": (p) => `ran a command against ${p.name}`,
   "blobs.upload": (p) => `signed an upload to ${p.name}'s blobs`,
   "blobs.delete": (p) => `removed a file from ${p.name}'s blobs`,
+  "uploads.create": (p) => `started uploading a folder to deploy ${p.name}`,
   "clouds.connect": () => "connected a cloud account",
   "clouds.disconnect": (p) => `disconnected ${p.provider}`,
   "clouds.scaling": (p) => `changed autoscaling in ${p.provider}`,

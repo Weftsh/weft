@@ -182,4 +182,9 @@ impl<S: Stores> AppState<S> {
             policy: self.build_policy,
         }
     }
+
+    /// Folders uploaded to deploy (decision 0096).
+    pub fn uploads(&self) -> weft_application::Uploads<'_, S::Uploads, dyn Ids, dyn Clock> {
+        weft_application::Uploads { store: &self.uploads, ids: &*self.ids, clock: &*self.clock }
+    }
 }

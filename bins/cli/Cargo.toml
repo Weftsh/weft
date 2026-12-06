@@ -1,6 +1,6 @@
 [package]
 name = "weft-cli"
-description = "The `weft` command: every API operation as a command, `--json` on all of them, exit codes a script can branch on, `weft blobs` moving a file straight to or from the team's bucket, and `weft dev`, the app on a developer's machine with its preview variables"
+description = "The `weft` command: every API operation as a command, `--json` on all of them, exit codes a script can branch on, `weft blobs` moving a file straight to or from the team's bucket, `weft deploy --folder`, a folder on this machine packed as `git add -A` would commit it and sent to the team's bucket or else the control plane, and `weft dev`, the app on a developer's machine with its preview variables"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,10 +16,13 @@ doctest = false
 
 [dependencies]
 clap.workspace = true
+flate2.workspace = true
 getrandom = "0.3"
 serde.workspace = true
 serde_json.workspace = true
+tar.workspace = true
 ureq.workspace = true
+weft-adapter-crypto.workspace = true
 weft-adapter-config-procfile.workspace = true
 weft-adapter-config-vercel.workspace = true
 weft-adapter-frameworks.workspace = true

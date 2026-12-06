@@ -105,7 +105,9 @@ async fn claim_one<S: Stores>(
         Some(_) => state.deployments().get(project, revision).await?.and_then(|r| r.running?.toolchain),
         None => None,
     };
-    Ok(Some(AssignedJob::of(&job, lease_seconds, env).with_token(token).on_toolchain(ran)))
+    // A deploy from a folder is fetched from where it was sent, in place of a clone (decision 0096).
+    let folder = super::uploads::archive_for(state, team, project, revision).await?;
+    Ok(Some(AssignedJob::of(&job, lease_seconds, env).with_token(token).on_toolchain(ran).of_folder(folder)))
 }
 
 /// Queues a build, for this server alone, of each routed revision it says it has no build for (decision 0036):
@@ -234,6 +236,10 @@ pub(super) async fn report<S: Stores>(
     }
     if let Some(why) = failed {
         move_failed(&state, &agent.team, &server, &job, &why).await?;
+    }
+    // A deploy's folder goes once its build has ended (decision 0096); a prebuild's report ends nothing.
+    if revision.status != RevisionStatus::Building {
+        super::uploads::ended(&state, &agent.team, &revision.project, &revision.id).await;
     }
     // A build that went live moves routing tables: the team's held claims look again (decision 0043).
     state.changes.announce(Some(&agent.team)).await;

@@ -46,6 +46,10 @@ pub enum Work {
         /// preview it takes from the team's bucket is not smoke-tested again.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         again: bool,
+        /// A deploy from a folder (decision 0096): fetch this archive and unpack it in place of a clone; it has no
+        /// commit. Absent, the repository is cloned.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        upload: Option<Box<crate::uploads::FolderArchive>>,
     },
     /// A command to run once against a deployment this server has the build of (decision 0083), in a copy of the
     /// build, with the variables the server kept for it when it was built. Handed only to an agent that says it
@@ -89,6 +93,7 @@ impl AssignedJob {
                 toolchain: None,
                 ahead: *ahead,
                 again: again.is_some(),
+                upload: None,
             },
             JobKind::Run { project, revision, command, .. } => Work::Run {
                 project: project.to_string(),
@@ -104,6 +109,15 @@ impl AssignedJob {
     pub fn on_toolchain(mut self, ran: Option<weft_domain::Toolchain>) -> Self {
         if let Work::Build { toolchain, .. } = &mut self.work {
             *toolchain = ran;
+        }
+        self
+    }
+
+    /// The job, of the folder `archive` holds when it is a deploy from one.
+    #[must_use]
+    pub fn of_folder(mut self, archive: Option<crate::uploads::FolderArchive>) -> Self {
+        if let Work::Build { upload, .. } = &mut self.work {
+            *upload = archive.map(Box::new);
         }
         self
     }

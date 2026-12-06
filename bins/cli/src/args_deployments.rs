@@ -1,6 +1,47 @@
-//! `weft deployments`: a project's deployments, and what each one's build printed.
+//! `weft deploy`, `weft deployments` (a project's deployments, and what each one's build printed) and `weft uploads`
+//! (a folder's archive sent by hand, decision 0096).
 
-use clap::Subcommand;
+use std::path::PathBuf;
+
+use clap::{Args, Subcommand};
+
+#[derive(Debug, Args)]
+pub struct DeployArgs {
+    /// The project's name [default: the one `weft link` linked this folder to]
+    pub project: Option<String>,
+    /// The branch to deploy [default: the production branch]
+    #[arg(long)]
+    pub branch: Option<String>,
+    /// The commit to deploy, by its full id [default: the branch's latest]
+    #[arg(long, conflicts_with_all = ["folder", "upload"])]
+    pub commit: Option<String>,
+    /// Deploy this folder as it is on this machine, committed or not, in place of the repository: packed as
+    /// `git add -A` would commit it, or outside git everything but .git, node_modules, .weft and .env files
+    #[arg(long, conflicts_with = "upload")]
+    pub folder: Option<PathBuf>,
+    /// Deploy an archive already sent with `weft uploads create`, in place of the repository
+    #[arg(long)]
+    pub upload: Option<String>,
+    /// Say what the deploy would do, and deploy nothing
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum UploadsCommand {
+    /// Say where to PUT a folder's archive (a gzipped tar of it under build/) for 15 minutes, to deploy it with
+    /// `weft deploy --upload`
+    Create {
+        /// The project's name [default: the one `weft link` linked this folder to]
+        project: Option<String>,
+        /// The archive's size in bytes, at most 104857600 (100 MB)
+        #[arg(long)]
+        bytes: u64,
+        /// The archive's SHA-256, as 64 lowercase hex digits
+        #[arg(long)]
+        sha256: String,
+    },
+}
 
 #[derive(Debug, Subcommand)]
 pub enum DeploymentsCommand {

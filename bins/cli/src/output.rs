@@ -117,10 +117,8 @@ pub(crate) fn text(done: &Done) -> String {
         Done::Linked(project, path) => format!(
             "Linked this folder to {project} ({path}): `weft deploy`, `weft dev`, `weft logs` and `weft env list` here use it."
         ),
-        Done::Deploying(project, d) => format!(
-            "Deploying {project} ({}) as {}: building.\nIt serves at its URL once a server has built it.\n  url   {}",
-            d.branch, d.id, d.url
-        ),
+        Done::Deploying(project, d) => crate::deploy::deploying(project, d),
+        Done::Folder(done) => crate::deploy::text(done, crate::now_millis()),
         Done::Deployments(list) if list.is_empty() => {
             "No deployments yet. Start one with `weft deploy <project>`.".to_owned()
         }
@@ -223,6 +221,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Projects(projects) => serde_json::to_string_pretty(projects),
         Done::Deploying(_, d) | Done::Live(_, d) => serde_json::to_string_pretty(d),
         Done::DeployPlan(_, plan) => serde_json::to_string_pretty(plan),
+        Done::Folder(done) => crate::deploy::json(done),
         Done::Linked(project, path) => {
             serde_json::to_string_pretty(&serde_json::json!({ "project": project, "linked_in": path }))
         }

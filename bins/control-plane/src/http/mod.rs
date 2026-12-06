@@ -49,6 +49,7 @@ mod ssh_keys;
 mod storage;
 mod team;
 mod tokens;
+mod uploads;
 mod uptime;
 mod whole_log;
 
@@ -62,7 +63,8 @@ use crate::state::{AppState, Stores};
 
 /// A project's firewall, background jobs, one-off commands and blobs, each module's own routes.
 fn project_parts<S: Stores>() -> Router<AppState<S>> {
-    firewall::routes::<S>().merge(jobs::routes::<S>()).merge(runs::routes::<S>()).merge(blobs::routes::<S>())
+    let parts = firewall::routes::<S>().merge(jobs::routes::<S>()).merge(runs::routes::<S>());
+    parts.merge(blobs::routes::<S>()).merge(uploads::routes::<S>())
 }
 
 /// What agents call (`weft_contracts::AGENT_ROUTES`), each with a server's key or the agents' token.
@@ -78,6 +80,7 @@ fn agent_routes<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
         .route("/v1/agent/disk", post(disk::record::<S>))
         .route("/v1/agent/smoke-tests", post(smoke::record::<S>))
         .route("/v1/agent/storage", get(storage::for_agent::<S>))
+        .route(weft_contracts::uploads::FETCH_ROUTE.1, get(uploads::fetch::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), agent_caller::require_agent::<S>))
 }
 
@@ -249,6 +252,8 @@ mod moves_tests;
 mod runs_tests;
 #[cfg(test)]
 mod smoke_tests;
+#[cfg(test)]
+mod uploads_tests;
 #[cfg(test)]
 mod uptime_tests;
 #[cfg(test)]

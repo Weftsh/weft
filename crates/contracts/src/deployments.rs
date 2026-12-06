@@ -10,6 +10,9 @@ pub struct StartDeploy {
     pub branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    /// A folder uploaded with `uploads.create`, in place of a commit (decision 0096).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload: Option<String>,
     /// Say what the deploy would do, with the same checks, and deploy nothing: the answer is a `DeployPlan`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dry_run: bool,

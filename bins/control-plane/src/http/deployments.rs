@@ -32,11 +32,19 @@ pub(super) async fn start<S: Stores>(
     let branch = input.branch.unwrap_or_else(|| project.production_branch.clone());
     // A team whose first app is live needs the plan for a new build, a dry run's included (decision 0087).
     state.may_build(&team).await?;
+    if input.upload.is_some() && input.commit.is_some() {
+        let both = weft_application::UploadsError::from(weft_domain::UploadRefused::CommitAndUpload);
+        return Err(both.into());
+    }
     if input.dry_run {
         let plan = plan(&state, &project, branch, input.commit).await?;
         return Ok((Extension(DryRun), Json(plan)).into_response());
     }
-    let (revision, _job) = state.builds().deploy(&project, &branch, input.commit).await?;
+    // A folder uploaded to deploy (decision 0096), or the branch from the repository.
+    let revision = match &input.upload {
+        Some(upload) => super::uploads::deploy(&state, &project, &branch, upload).await?,
+        None => state.builds().deploy(&project, &branch, input.commit).await?.0,
+    };
     let view = DeploymentView::of(&project, &revision, false, &state.domains);
     Ok((StatusCode::ACCEPTED, Json(view)).into_response())
 }

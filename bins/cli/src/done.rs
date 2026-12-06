@@ -26,6 +26,8 @@ pub(crate) enum Done {
     /// A project changed, and which of its settings were asked to: they apply at different times.
     Updated(ProjectView, Changed),
     Deploying(String, DeploymentView),
+    /// A deploy from a folder, or `weft uploads create` (decision 0096).
+    Folder(crate::deploy::FolderDone),
     /// The project this folder is linked to, and where the link is kept.
     Linked(String, String),
     /// What a deploy would do: a dry run.

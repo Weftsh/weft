@@ -30,6 +30,7 @@ mod state_uses;
 mod state_with;
 mod stores;
 mod stripe_settings;
+pub mod upload_sweep;
 pub mod uptime;
 mod web_risk_settings;
 

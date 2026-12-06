@@ -10,7 +10,7 @@ use weft_ports::{
     AbuseStore, AccountStore, ActivityStore, AllowanceStore, BackgroundJobStore, BillingStore, BypassStore,
     Clock, CloudStore, DeploymentStore, DiskWriteStore, DomainStore, EdgeStore, EnvStore, IdempotencyStore,
     Ids, JobQueue, LogStore, MetricStore, MoveStore, ProjectStore, RolloutStore, Sealer, ServerStore,
-    StorageStore, UptimeStore,
+    StorageStore, UploadStore, UptimeStore,
 };
 
 pub trait Stores: Send + Sync + 'static {
@@ -44,6 +44,8 @@ pub trait Stores: Send + Sync + 'static {
     type Allowances: AllowanceStore + 'static;
     /// Reports of abuse and the projects taken down (decision 0089).
     type Abuse: AbuseStore + 'static;
+    /// Folders uploaded to deploy (decision 0096).
+    type Uploads: UploadStore + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -72,6 +74,7 @@ impl Stores for InMemory {
     type Billing = weft_adapter_fakes::MemoryBilling;
     type Allowances = weft_adapter_fakes::MemoryAllowances;
     type Abuse = weft_adapter_fakes::MemoryAbuse;
+    type Uploads = weft_adapter_fakes::MemoryUploads;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -101,6 +104,7 @@ impl Stores for Postgres {
     type Billing = PgStores;
     type Allowances = PgStores;
     type Abuse = PgStores;
+    type Uploads = PgStores;
 }
 
 /// The autoscaler over this control plane's stores.
@@ -164,4 +168,5 @@ pub type StoreSet<S> = (
     <S as Stores>::Billing,
     <S as Stores>::Allowances,
     <S as Stores>::Abuse,
+    <S as Stores>::Uploads,
 );

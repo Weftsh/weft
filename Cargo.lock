@@ -4759,12 +4759,15 @@ name = "weft-cli"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "flate2",
  "getrandom 0.3.4",
  "serde",
  "serde_json",
+ "tar",
  "ureq",
  "weft-adapter-config-procfile",
  "weft-adapter-config-vercel",
+ "weft-adapter-crypto",
  "weft-adapter-frameworks",
  "weft-adapter-fs",
  "weft-application",

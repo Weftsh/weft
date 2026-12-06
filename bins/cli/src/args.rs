@@ -4,7 +4,7 @@
 use clap::{Parser, Subcommand};
 
 pub use crate::args_blobs::BlobsCommand;
-pub use crate::args_deployments::DeploymentsCommand;
+pub use crate::args_deployments::{DeployArgs, DeploymentsCommand, UploadsCommand};
 pub use crate::args_firewall::FirewallCommand;
 pub use crate::args_jobs::JobsCommand;
 pub use crate::args_project::{BypassCommand, DomainsCommand, EnvCommand};
@@ -43,20 +43,8 @@ pub enum Command {
     /// Create, list and inspect projects
     #[command(subcommand)]
     Projects(ProjectsCommand),
-    /// Deploy a branch of a project; production's branch goes live when its build is ready
-    Deploy {
-        /// The project's name [default: the one `weft link` linked this folder to]
-        project: Option<String>,
-        /// The branch to deploy [default: the production branch]
-        #[arg(long)]
-        branch: Option<String>,
-        /// The commit to deploy, by its full id [default: the branch's latest]
-        #[arg(long)]
-        commit: Option<String>,
-        /// Say what the deploy would do, and deploy nothing
-        #[arg(long)]
-        dry_run: bool,
-    },
+    /// Deploy a branch of a project, or a folder on this machine; production's branch goes live when its build is ready
+    Deploy(DeployArgs),
     /// List a project's deployments
     #[command(subcommand)]
     Deployments(DeploymentsCommand),
@@ -192,6 +180,9 @@ pub enum Command {
     /// Put, fetch, list and remove a project's files, kept in the team's own bucket and moved by signed URLs
     #[command(subcommand)]
     Blobs(BlobsCommand),
+    /// Send a folder's packed archive to deploy it yourself; `weft deploy --folder` does it all in one command
+    #[command(subcommand)]
+    Uploads(UploadsCommand),
     /// Connect DigitalOcean, Hetzner or Vultr accounts so Weft can create servers in them
     #[command(subcommand)]
     Clouds(CloudsCommand),

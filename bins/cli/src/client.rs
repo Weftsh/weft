@@ -51,6 +51,22 @@ impl Client {
         self.send(Method::Post, path, body, self.idempotency_key.as_deref())
     }
 
+    /// A `POST` that never carries the idempotency key: a step of a command whose key is another request's.
+    pub(crate) fn post_without_key<B: Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, ApiError> {
+        self.send(Method::Post, path, body, None)
+    }
+
+    /// A `PUT` of `archive` whole, a folder's (decision 0096), with no idempotency key: the control plane takes one
+    /// archive once whatever is sent again.
+    pub(crate) fn put_archive<T: DeserializeOwned>(&self, path: &str, archive: &[u8]) -> Result<T, ApiError> {
+        let request = self.agent.put(&self.url(path)).header("Authorization", &self.bearer());
+        self.read(request.header("Content-Type", "application/gzip").send(archive))
+    }
+
     pub(crate) fn put<B: Serialize, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, ApiError> {
         self.send(Method::Put, path, body, self.idempotency_key.as_deref())
     }

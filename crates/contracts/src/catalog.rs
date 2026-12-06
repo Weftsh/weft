@@ -5,7 +5,7 @@ use crate::operations::{Guard, Input, Method, Operation};
 use crate::{
     catalog_abuse, catalog_access, catalog_agents, catalog_billing, catalog_blobs, catalog_clouds,
     catalog_edge, catalog_firewall, catalog_github, catalog_jobs, catalog_logs, catalog_members,
-    catalog_projects, catalog_runs, catalog_servers, catalog_storage, catalog_tokens,
+    catalog_projects, catalog_runs, catalog_servers, catalog_storage, catalog_tokens, catalog_uploads,
 };
 
 const ENV_KEY: Input = Input {
@@ -41,6 +41,7 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_blobs::URL,
     catalog_blobs::LIST,
     catalog_blobs::DELETE,
+    catalog_uploads::CREATE,
     catalog_clouds::CONNECT,
     catalog_clouds::LIST,
     catalog_clouds::DISCONNECT,
@@ -145,6 +146,12 @@ pub const OPERATIONS: &[Operation] = &[
             Input {
                 name: "commit",
                 summary: "The commit to deploy, by its full id (default: the branch's latest)",
+                required: false,
+                flag: false,
+            },
+            Input {
+                name: "upload",
+                summary: "A folder uploaded with uploads.create, in place of a commit: what `weft deploy --folder` sends",
                 required: false,
                 flag: false,
             },

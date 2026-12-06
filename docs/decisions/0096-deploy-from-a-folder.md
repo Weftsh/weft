@@ -20,7 +20,9 @@ no bucket ("With no S3 connected, deploys, previews and rollback work from local
 - **What is packed.** In a git checkout, what `git add -A` would commit: the tracked files as they are on disk and the
   untracked ones git does not ignore (`git ls-files --cached --others --exclude-standard`), with deleted ones left out,
   so `.gitignore` decides. Anywhere else, every file but `.git`, `node_modules`, `.weft` (a link's file, decision 0033)
-  and `.env` or `.env.*` files: variables belong in `weft env`, and a secret in a file would reach the build. Links are
+  and `.env` or `.env.*` files: variables belong in `weft env`, and a secret in a file would reach the build. A
+  folder in a checkout that git would take nothing of (a build's output it ignores, `weft deploy --folder dist`) is
+  packed by those rules too, as git has nothing to say of it. Links are
   packed as links; a socket or a pipe is left out. The archive is a gzipped tar of the files under `build/`, as Weft
   packs a build cache (decision 0079). At most 100 MB packed: a larger folder is refused before anything is sent,
   saying what to leave out. The CLI says how many files it packed and how large the archive is.
@@ -30,7 +32,8 @@ no bucket ("With no S3 connected, deploys, previews and rollback work from local
   - **With the team's bucket** (decision 0046): a URL signed for one `PUT` of `uploads/<project id>/<upload>.tar.gz`
     under the bucket's prefix. The bytes go straight to the bucket, as a blob's do (decision 0058), and never through
     the control plane.
-  - **Without one**: `/v1/uploads/<upload>` on the control plane, sent with the caller's own token. The control plane
+  - **Without one**: `/v1/projects/<name>/uploads/<upload>` on the control plane, sent with the caller's own token
+    (an agent token for the project's previews may send one, as it may deploy one), never under an idempotency key. The control plane
     takes exactly `bytes` and checks the `sha256` as it stores it, and holds it only until the server that builds it
     has fetched it: the deploy's build is over, or an hour has passed.
 - **The deploy names it**: `deploy` takes `upload` in place of `commit` (both is refused). The control plane refuses

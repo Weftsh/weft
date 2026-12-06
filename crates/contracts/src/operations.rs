@@ -85,6 +85,9 @@ pub enum Guard {
     /// A project's blobs: production's files, so production's, and an app's own production key may ask too, for its
     /// own project (decision 0058).
     Blobs,
+    /// A folder uploaded to deploy (decision 0096), and its archive sent: any token that reaches the project, as an
+    /// upload serves nothing until a deploy names it, and the deploy is held to its own branch.
+    Upload,
     /// A one-off command (decision 0083): production's when it runs against production, as it does when its
     /// `deployment` input is left out; a preview's otherwise.
     Run,

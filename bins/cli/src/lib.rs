@@ -17,12 +17,14 @@ mod changes;
 mod client;
 mod clouds;
 mod credentials;
+mod deploy;
 mod dev;
 mod diagnose;
 mod domain_words;
 mod done;
 mod edge;
 mod firewall;
+mod folder;
 mod jobs;
 mod link;
 mod login;
@@ -44,7 +46,7 @@ mod uptime;
 use std::io::{BufRead, Write};
 
 use clap::Parser;
-use weft_contracts::{AddMember, ApiError, ErrorCode, ImportVercel, StartDeploy, StartRun};
+use weft_contracts::{AddMember, ApiError, ErrorCode, ImportVercel, StartRun};
 
 pub use args::{
     AccessCommand, BlobsCommand, BypassCommand, Cli, CloudsCommand, Command, DeploymentsCommand,
@@ -267,15 +269,14 @@ fn execute(
         }
         Command::Uptime { project } => project_commands::uptime(&client, named(project)?),
         Command::Projects(command) => project_commands::projects(&client, command),
-        Command::Deploy { project, branch, commit, dry_run } => {
-            let project = named(project)?;
-            let path = format!("/v1/projects/{}/deployments", segment(&project));
-            let deploy = StartDeploy { branch, commit, dry_run };
-            if dry_run {
-                client.post(&path, &deploy).map(|plan| Done::DeployPlan(project, plan))
-            } else {
-                client.post(&path, &deploy).map(|d| Done::Deploying(project, d))
-            }
+        Command::Deploy(args) => {
+            let project = named(args.project.clone())?;
+            deploy::execute(&client, args, project, &folder)
+        }
+        Command::Uploads(command) => {
+            let args::UploadsCommand::Create { project, .. } = &command;
+            let project = named(project.clone())?;
+            deploy::uploads(&client, command, &project)
         }
         Command::Deployments(DeploymentsCommand::List { project }) => {
             let project = named(project)?;

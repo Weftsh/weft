@@ -72,7 +72,9 @@ const fn needs(guard: Guard) -> &'static str {
         Guard::Operator => {
             "the operator's own, the control plane's `WEFT_TOKEN`; never a person's or an agent's"
         }
-        Guard::Read => "any that reaches the project, an agent token for its previews included",
+        Guard::Read | Guard::Upload => {
+            "any that reaches the project, an agent token for its previews included"
+        }
         Guard::Production => "one that reaches the project's production",
         Guard::Branch => "one that reaches the project; production's for the production branch",
         Guard::Environments => "one that reaches the project; production's when it sets production",

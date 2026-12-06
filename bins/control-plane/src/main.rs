@@ -57,6 +57,7 @@ async fn main() -> anyhow::Result<()> {
                 s.clone(),
                 s.clone(),
                 s.clone(),
+                s.clone(),
                 s,
             );
             // Claims held here hear of changes made on the other control planes on this database (decision 0043).
@@ -96,6 +97,7 @@ async fn main() -> anyhow::Result<()> {
                 weft_adapter_fakes::MemoryBilling::default(),
                 weft_adapter_fakes::MemoryAllowances::default(),
                 weft_adapter_fakes::MemoryAbuse::default(),
+                weft_adapter_fakes::MemoryUploads::default(),
             );
             let state = AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config);
             let state = with_weft_app(state, &config, weft_adapter_fakes::MemoryInstallations::default())?;
@@ -247,6 +249,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
     }
     tokio::spawn(weft_control_plane::edge::run(state.clone()));
     tokio::spawn(weft_control_plane::job_upkeep::run(state.clone()));
+    tokio::spawn(weft_control_plane::upload_sweep::run(state.clone()));
     tokio::spawn(weft_control_plane::moving::run(state.clone()));
     tokio::spawn(weft_control_plane::offline::run(state.clone()));
     let probe = weft_control_plane::uptime::probe(std::env::var("WEFT_UPTIME_VIA").ok().as_deref())

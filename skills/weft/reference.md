@@ -181,6 +181,20 @@ Remove a file from the project's blobs; removing one that is not there is done t
 | `name` | required | The project's name |
 | `path` | required | Where the file is within the project: letters, digits, `.`, `_`, `-` and `=`, in parts separated by `/`, such as avatars/ada.png |
 
+## `weft uploads create`
+
+Where to PUT a folder's packed archive (a gzipped tar of it under build/) to deploy it, for 15 minutes: the team's own bucket, by a signed URL, or the control plane when the team has none. `weft deploy --folder` packs, sends and deploys in one command.
+
+- HTTP: `POST /v1/projects/{name}/uploads`
+- MCP tool: `create_upload`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `bytes` | required | The archive's size in bytes, at most 104857600 (100 MB) |
+| `sha256` | required | The archive's SHA-256, as 64 lowercase hex digits |
+
 ## `weft clouds connect`
 
 Connect a DigitalOcean, Hetzner or Vultr account so Weft can create servers in it.
@@ -565,6 +579,7 @@ Deploy a branch of a project; production's branch goes live when its build is re
 | `name` | required | The project's name |
 | `branch` | optional | The branch to deploy (default: the production branch) |
 | `commit` | optional | The commit to deploy, by its full id (default: the branch's latest) |
+| `upload` | optional | A folder uploaded with uploads.create, in place of a commit: what `weft deploy --folder` sends |
 | `dry_run` | flag | Say what would happen, and change nothing |
 
 ## `weft deployments list`

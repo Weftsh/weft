@@ -85,7 +85,7 @@ pub(crate) fn execute(
 }
 
 /// A client for the bucket alone: it carries no token, as the signed URL is all the bucket needs.
-fn bucket() -> ureq::Agent {
+pub(crate) fn bucket() -> ureq::Agent {
     ureq::Agent::config_builder().http_status_as_error(false).build().into()
 }
 
@@ -98,12 +98,12 @@ fn origin(url: &str) -> &str {
         .unwrap_or(url)
 }
 
-fn unreachable(url: &str, error: &dyn std::fmt::Display) -> ApiError {
+pub(crate) fn unreachable(url: &str, error: &dyn std::fmt::Display) -> ApiError {
     ApiError::new(ErrorCode::Unavailable, format!("cannot reach the bucket at {}: {error}", origin(url)))
 }
 
 /// What S3 says went wrong, by its error code when it gives one: `AccessDenied`, `SignatureDoesNotMatch`.
-fn refused(status: u16, body: &str) -> String {
+pub(crate) fn refused(status: u16, body: &str) -> String {
     let code =
         body.split_once("<Code>").and_then(|(_, rest)| rest.split_once("</Code>")).map(|(code, _)| code);
     code.map_or_else(|| format!("{status}"), |code| format!("{status}, {code}"))

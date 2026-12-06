@@ -19,6 +19,7 @@ pub const AGENT_ROUTES: &[(Method, &str)] = &[
     (Method::Post, "/v1/agent/disk"),
     (Method::Post, "/v1/agent/smoke-tests"),
     (Method::Get, "/v1/agent/storage"),
+    crate::uploads::FETCH_ROUTE,
 ];
 
 /// Routes others call that are not user operations either: GitHub's webhook and Stripe's (decision 0087), each

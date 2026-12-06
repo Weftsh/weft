@@ -28,11 +28,8 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
     request: Request,
     next: Next,
 ) -> Response {
-    let guard = request
-        .extensions()
-        .get::<MatchedPath>()
-        .and_then(|path| operation_at(request.method().as_str(), path.as_str()))
-        .map(|op| op.guard);
+    let matched = request.extensions().get::<MatchedPath>().map(|path| path.as_str().to_owned());
+    let guard = matched.as_deref().and_then(|path| guard_at(request.method().as_str(), path));
     let caller = request.extensions().get::<Caller>();
     if guard == Some(Guard::Operator) && !matches!(caller, Some(Caller::Operator)) {
         return Failure::new(ErrorCode::Forbidden, ONLY_THE_OPERATOR).into_response();
@@ -49,8 +46,14 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
         Err(rejection) => return rejection.into_response(),
     };
     let param = |name: &str| params.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_owned());
-    let Ok(bytes) = axum::body::to_bytes(body, LONGEST_BODY).await else {
-        return Failure::new(ErrorCode::InvalidInput, "the request is too large").into_response();
+    // A folder's archive (up to 100 MB) passes unread: its guard reads nothing of the body.
+    let (body, bytes) = if guard == Some(Guard::Upload) {
+        (body, Bytes::new())
+    } else {
+        let Ok(bytes) = axum::body::to_bytes(body, LONGEST_BODY).await else {
+            return Failure::new(ErrorCode::InvalidInput, "the request is too large").into_response();
+        };
+        (Body::from(bytes.clone()), bytes)
     };
     let project = param("name");
     let verdict = match held {
@@ -93,7 +96,17 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
     if let Err(why) = verdict {
         return Failure::new(ErrorCode::Forbidden, why).into_response();
     }
-    next.run(Request::from_parts(parts, Body::from(bytes))).await
+    next.run(Request::from_parts(parts, body)).await
+}
+
+/// The guard of the route at `path`: its operation's, or, for the route a folder's archive is sent to (decision
+/// 0096), which hands out no operation of its own, the upload's.
+fn guard_at(method: &str, path: &str) -> Option<Guard> {
+    let (send_method, send_path) = weft_contracts::uploads::SEND_ROUTE;
+    if method == send_method.as_str() && path == send_path {
+        return Some(Guard::Upload);
+    }
+    operation_at(method, path).map(|op| op.guard)
 }
 
 /// Whose token a request carries, of the two this holds.
@@ -117,7 +130,7 @@ fn needs(guard: Guard, project: Option<String>, asked: Asked<'_>, body: &Bytes) 
     let reach = match guard {
         Guard::Anyone => return Needs::Nothing,
         Guard::Team | Guard::Operator => return Needs::Team,
-        Guard::Read => Reach::Previews,
+        Guard::Read | Guard::Upload => Reach::Previews,
         Guard::Production | Guard::Jobs | Guard::Blobs => Reach::Production,
         Guard::Branch => {
             // Left out, it deploys the production branch; with the project's branch unknown, it may be it.

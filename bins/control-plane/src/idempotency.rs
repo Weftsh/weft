@@ -4,7 +4,7 @@
 //! first is in flight, or another request under the same key, is refused. Keys are the caller's own.
 
 use axum::body::{Body, to_bytes};
-use axum::extract::{Request, State};
+use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -24,7 +24,12 @@ pub(crate) async fn once_per_key<S: Stores>(
     next: Next,
 ) -> Response {
     let key = request.headers().get(IDEMPOTENCY_KEY_HEADER).map(|v| v.to_str().map(str::to_owned));
-    let Some(key) = key.filter(|_| request.method() != Method::GET) else { return next.run(request).await };
+    // A folder's archive (decision 0096) is taken once whatever is sent again, and is far too large to keep.
+    let archive = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str)
+        == Some(weft_contracts::uploads::SEND_ROUTE.1);
+    let Some(key) = key.filter(|_| request.method() != Method::GET && !archive) else {
+        return next.run(request).await;
+    };
     let Ok(key) = key else {
         return Failure::new(ErrorCode::InvalidInput, "the idempotency key is not visible ASCII")
             .into_response();
