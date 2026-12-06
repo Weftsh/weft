@@ -22,11 +22,21 @@ pub enum BucketArea {
     Isr,
     /// Checkpoints of frozen apps.
     Snapshots,
+    /// Folders uploaded to deploy, each until its build is over (decision 0096).
+    Uploads,
 }
 
 impl BucketArea {
-    pub const ALL: [Self; 7] =
-        [Self::Assets, Self::Cache, Self::Images, Self::Blobs, Self::ImageCache, Self::Isr, Self::Snapshots];
+    pub const ALL: [Self; 8] = [
+        Self::Assets,
+        Self::Cache,
+        Self::Images,
+        Self::Blobs,
+        Self::ImageCache,
+        Self::Isr,
+        Self::Snapshots,
+        Self::Uploads,
+    ];
 
     /// The prefix, with its trailing slash.
     pub const fn prefix(self) -> &'static str {
@@ -38,6 +48,7 @@ impl BucketArea {
             Self::ImageCache => "image-cache/",
             Self::Isr => "isr/",
             Self::Snapshots => "snapshots/",
+            Self::Uploads => "uploads/",
         }
     }
 }

@@ -81,6 +81,7 @@ pub mod smoke;
 pub mod storage;
 pub mod time;
 pub mod toolchain;
+pub mod upload;
 pub mod uptime;
 pub mod url_style;
 pub mod version_range;
@@ -159,7 +160,7 @@ pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused
 pub use grantee::{Grantee, GranteeError};
 pub use hostname::{AppName, OurDomains, PreviewLabel, app_names, preview_host, production_host};
 pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
-pub use ids::{BackgroundJobId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, TeamId};
+pub use ids::{BackgroundJobId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, TeamId, UploadId};
 pub use image_config::ImageConfig;
 pub use images::{
     DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource, answer_format,
@@ -211,6 +212,7 @@ pub use toolchain::{
     ManagerAsk, ManagerTool, ManagerVersion, NodeAsk, NodeRelease, NodeWanted, Toolchain, ToolchainAsk,
     choose_node, node_platform,
 };
+pub use upload::{Upload, UploadPlace, UploadRefused};
 pub use uptime::{
     Applied, CHECK_MINUTE_MS, CHECK_TIMEOUT, Check, DOWN_AFTER, Found, KEPT_OUTAGES, KEPT_UPTIME_CHECKS,
     Outage, UPTIME_USER_AGENT, UptimeChange, UptimeStanding, UptimeStatus, answered, check_minute,

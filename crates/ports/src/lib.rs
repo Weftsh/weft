@@ -51,6 +51,7 @@ pub mod signatures;
 pub mod source;
 pub mod storage;
 pub mod toolchains;
+pub mod uploads;
 pub mod uptime;
 
 pub use abuse::{AbuseStore, AbuseStoreError, ReputationError, UrlReputation};
@@ -106,4 +107,5 @@ pub use signatures::{SignatureCheck, Signer};
 pub use source::{Source, SourceError};
 pub use storage::{Buckets, StorageStore, StorageStoreError};
 pub use toolchains::{Provided, ToolchainError, ToolchainPart, Toolchains};
+pub use uploads::{UploadStore, UploadStoreError};
 pub use uptime::{UptimeProbe, UptimeRecord, UptimeStore, UptimeStoreError};

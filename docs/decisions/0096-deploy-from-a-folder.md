@@ -1,0 +1,73 @@
+# 0096: A deploy from a folder: packed by the CLI, uploaded where the team keeps its data, built like a clone
+
+Date: 2026-12-06. Status: accepted.
+
+## Question
+
+The PRD, "Lessons from Heroku": "Deploy is one verb. `git push heroku main` was the whole story. Ours: push to GitHub,
+or cli deploy from any folder." `weft deploy` builds a branch or a commit that a server clones from GitHub, and
+decision 0036 left "a deploy from a folder that has no commit" for later. How does a folder on someone's machine,
+committed or not, a git checkout or not, reach the server that builds it, without its bytes living in the control
+plane ("Postgres holds control-plane state only. Everything heavy lives with the customer"), and with a team that has
+no bucket ("With no S3 connected, deploys, previews and rollback work from local disk")?
+
+## Decision
+
+- **`weft deploy <project> --folder <dir>`** packs the folder, uploads it and deploys it, in one command. The branch
+  is `--branch` or the project's production branch, as for `weft deploy`: production's by default, a preview with
+  `--branch feature/login`. The deployment has no commit; everything else (variables, placement, routing, the build's
+  rules, its logs) is a deploy's like any other.
+- **What is packed.** In a git checkout, what `git add -A` would commit: the tracked files as they are on disk and the
+  untracked ones git does not ignore (`git ls-files --cached --others --exclude-standard`), with deleted ones left out,
+  so `.gitignore` decides. Anywhere else, every file but `.git`, `node_modules`, `.weft` (a link's file, decision 0033)
+  and `.env` or `.env.*` files: variables belong in `weft env`, and a secret in a file would reach the build. Links are
+  packed as links; a socket or a pipe is left out. The archive is a gzipped tar of the files under `build/`, as Weft
+  packs a build cache (decision 0079). At most 100 MB packed: a larger folder is refused before anything is sent,
+  saying what to leave out. The CLI says how many files it packed and how large the archive is.
+- **The upload** is its own operation, `uploads.create` (`POST /v1/projects/{name}/uploads` with the archive's `bytes`
+  and `sha256`), in the contract like every other. It answers an upload id (`upl_…`) and where to `PUT` the archive,
+  good for 15 minutes:
+  - **With the team's bucket** (decision 0046): a URL signed for one `PUT` of `uploads/<project id>/<upload>.tar.gz`
+    under the bucket's prefix. The bytes go straight to the bucket, as a blob's do (decision 0058), and never through
+    the control plane.
+  - **Without one**: `/v1/uploads/<upload>` on the control plane, sent with the caller's own token. The control plane
+    takes exactly `bytes` and checks the `sha256` as it stores it, and holds it only until the server that builds it
+    has fetched it: the deploy's build is over, or an hour has passed.
+- **The deploy names it**: `deploy` takes `upload` in place of `commit` (both is refused). The control plane refuses
+  an upload that is another project's, has not arrived whole (the bucket's object is not its size; the control plane
+  holds nothing for it), or was deployed already: one upload is one deploy.
+- **The server builds it like a clone.** The build's work carries a URL to fetch the archive from (a `GET` signed
+  for an hour, or `/v1/agent/uploads/<upload>` on the control plane, with the agent's own token, for a server of the
+  upload's team only), its size and its sha256. The agent fetches it beside its checkout and checks both before it
+  opens it, then unpacks it into the checkout: nothing outside it (no `../`, no absolute path, nothing through a
+  link), at most 1 GB and 100,000 entries unpacked, so a small archive cannot fill the server. Its log says "unpacked
+  the folder uploaded for this deploy: N files", and the build goes on as from a clone; a build server can build it
+  ahead (decision 0094) the same way. The server reports no commit.
+- **Afterwards** the upload goes from wherever it was once the build has ended (ready, failed or skipped): the bucket's
+  object or the control plane's copy, then its record. One nobody deployed goes an hour after it was made, and one
+  whose build never said it ended (its leases ran out) a day after, swept by the control plane's half-minute loop: the
+  archive first, then the record, so a removal that fails is found and tried again at the next pass. A deploy marks
+  the record by one compare-and-set, which refuses an upload deployed already or past its hour, and the URL the
+  archive is sent to works for 15 minutes, so the sweep never races a deploy or an upload still on its way.
+  `specs/tla/FolderUpload.tla` holds all of this, with four naive versions that break.
+
+## Why
+
+- One command and one archive keep "deploy from any folder" one verb, and the archive's rules are `git add -A`'s,
+  which a person already knows; outside git, the rules leave out what is never meant to ship.
+- An upload is a blob that a deploy reads: the bucket and its signed URLs are already where a team's heavy data lives,
+  and the control plane signs and never carries. Without a bucket there is nowhere of the customer's for the CLI to
+  reach, since a server dials out and takes no uploads; holding the archive in the control plane until its build has
+  fetched it is the least that works, and it is gone as soon as it has served.
+- Checking the size and sha256 on the server means a server builds exactly what the person packed, whichever way it
+  came. Limits on what unpacks keep a crafted archive from filling a server that also runs other apps.
+
+## What this gives up
+
+- Without a bucket, the archive passes through the control plane and is held there for minutes. A hosted operator
+  who wants none of a team's code on its side asks teams to connect a bucket first.
+- A deployment from a folder has no commit, so it is never built again from source on another server (decision
+  0036): with a bucket its build is kept there and any server takes it (decision 0046); without one it lives on the
+  server that built it, and moving its app to another server needs the folder deployed again.
+- No incremental uploads: each deploy sends the whole archive, as `git push` of a new repository would. Uploading only
+  what changed (Vercel hashes each file) is later.

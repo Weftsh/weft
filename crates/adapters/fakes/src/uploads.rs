@@ -1,0 +1,105 @@
+//! Uploads in memory (decision 0096): each record, and the archive held for one the control plane keeps.
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use weft_domain::{ProjectId, RevisionId, TeamId, Timestamp, Upload, UploadId, UploadPlace};
+use weft_ports::{UploadStore, UploadStoreError};
+
+use crate::lock;
+
+/// An upload's record, and the archive held for it.
+type Kept = (Upload, Option<Vec<u8>>);
+
+#[derive(Debug, Default)]
+pub struct MemoryUploads {
+    uploads: Mutex<BTreeMap<UploadId, Kept>>,
+}
+
+impl UploadStore for MemoryUploads {
+    async fn create(&self, upload: &Upload) -> Result<(), UploadStoreError> {
+        lock(&self.uploads).insert(upload.id.clone(), (upload.clone(), None));
+        Ok(())
+    }
+
+    async fn get(&self, team: &TeamId, id: &UploadId) -> Result<Option<Upload>, UploadStoreError> {
+        Ok(lock(&self.uploads).get(id).filter(|(u, _)| &u.team == team).map(|(u, _)| u.clone()))
+    }
+
+    async fn hold(&self, team: &TeamId, id: &UploadId, archive: Vec<u8>) -> Result<bool, UploadStoreError> {
+        let mut uploads = lock(&self.uploads);
+        let Some((upload, held)) = uploads.get_mut(id) else { return Ok(false) };
+        let fits = u64::try_from(archive.len()).is_ok_and(|len| len == upload.bytes);
+        if &upload.team != team || upload.place != UploadPlace::ControlPlane || upload.arrived || !fits {
+            return Ok(false);
+        }
+        upload.arrived = true;
+        *held = Some(archive);
+        Ok(true)
+    }
+
+    async fn archive(&self, team: &TeamId, id: &UploadId) -> Result<Option<Vec<u8>>, UploadStoreError> {
+        let uploads = lock(&self.uploads);
+        Ok(uploads.get(id).filter(|(u, _)| &u.team == team && u.arrived).and_then(|(_, held)| held.clone()))
+    }
+
+    async fn deploy(
+        &self,
+        team: &TeamId,
+        id: &UploadId,
+        project: &ProjectId,
+        revision: &RevisionId,
+        made_since: Timestamp,
+    ) -> Result<Option<Upload>, UploadStoreError> {
+        let mut uploads = lock(&self.uploads);
+        let Some((upload, _)) = uploads.get_mut(id) else { return Ok(None) };
+        let whole = upload.place == UploadPlace::Bucket || upload.arrived;
+        let ours = &upload.team == team && &upload.project == project;
+        if !ours || upload.deployed.is_some() || !whole || upload.created_at < made_since {
+            return Ok(None);
+        }
+        upload.deployed = Some(revision.clone());
+        Ok(Some(upload.clone()))
+    }
+
+    async fn for_revision(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> Result<Option<Upload>, UploadStoreError> {
+        let uploads = lock(&self.uploads);
+        let found =
+            uploads.values().find(|(u, _)| &u.project == project && u.deployed.as_ref() == Some(revision));
+        Ok(found.map(|(u, _)| u.clone()))
+    }
+
+    async fn remove(&self, team: &TeamId, id: &UploadId) -> Result<(), UploadStoreError> {
+        let mut uploads = lock(&self.uploads);
+        if uploads.get(id).is_some_and(|(u, _)| &u.team == team) {
+            uploads.remove(id);
+        }
+        Ok(())
+    }
+
+    async fn made_before(&self, before: Timestamp, most: usize) -> Result<Vec<Upload>, UploadStoreError> {
+        let mut found: Vec<Upload> =
+            lock(&self.uploads).values().map(|(u, _)| u.clone()).filter(|u| u.created_at < before).collect();
+        found.sort_by_key(|u| (u.created_at, u.id.clone()));
+        found.truncate(most);
+        Ok(found)
+    }
+
+    async fn list(&self, team: &TeamId) -> Result<Vec<Upload>, UploadStoreError> {
+        let mut found: Vec<Upload> =
+            lock(&self.uploads).values().map(|(u, _)| u.clone()).filter(|u| &u.team == team).collect();
+        found.sort_by_key(|u| (u.created_at, u.id.clone()));
+        Ok(found)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    weft_testkit::upload_store_contract!((MemoryUploads::default(), ()));
+}

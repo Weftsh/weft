@@ -30,6 +30,7 @@ mod projects;
 mod rollouts;
 mod servers;
 mod storage;
+mod uploads;
 mod uptime;
 
 pub use billing::PgBillingLock;

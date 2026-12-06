@@ -58,6 +58,10 @@ id!(
     /// One move of an app from one server to another (decision 0071).
     MoveId
 );
+id!(
+    /// A folder packed and uploaded to deploy (decision 0096).
+    UploadId
+);
 
 impl TeamId {
     /// The team a fresh install starts with, before GitHub sign-in creates teams of their own.

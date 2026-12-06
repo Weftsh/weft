@@ -1,0 +1,183 @@
+//! Folders uploaded to deploy (decision 0096): each upload's row, with its archive for a team that has no bucket. A
+//! deploy marks the row by one conditional `UPDATE`, so two requests naming one upload, through two control planes,
+//! make one deployment (`specs/tla/FolderUpload.tla`, `OneDeploy`).
+
+use sqlx::Row;
+use sqlx::postgres::PgRow;
+use weft_domain::{ProjectId, RevisionId, TeamId, Timestamp, Upload, UploadId, UploadPlace};
+use weft_ports::{UploadStore, UploadStoreError};
+
+use crate::{PgStores, corrupt, millis, timestamp};
+
+/// The columns an upload is read from, as a macro so every query stays a literal `concat!` builds.
+macro_rules! columns {
+    () => {
+        "id, team, project, bytes, sha256, place, arrived, deployed, created_at"
+    };
+}
+
+fn unavailable(error: impl std::fmt::Display) -> UploadStoreError {
+    UploadStoreError::Unavailable(error.to_string())
+}
+
+fn bad(what: impl std::fmt::Display) -> UploadStoreError {
+    unavailable(corrupt("uploads", what))
+}
+
+fn read(row: &PgRow) -> Result<Upload, UploadStoreError> {
+    let text = |column: &str| row.try_get::<String, _>(column).map_err(unavailable);
+    let bytes: i64 = row.try_get("bytes").map_err(unavailable)?;
+    let place = text("place")?;
+    let deployed: Option<String> = row.try_get("deployed").map_err(unavailable)?;
+    Ok(Upload {
+        id: UploadId::parse(&text("id")?).map_err(bad)?,
+        team: TeamId::parse(&text("team")?).map_err(bad)?,
+        project: ProjectId::parse(&text("project")?).map_err(bad)?,
+        bytes: u64::try_from(bytes).map_err(bad)?,
+        sha256: text("sha256")?,
+        place: UploadPlace::parse(&place).ok_or_else(|| bad(format!("place {place}")))?,
+        arrived: row.try_get("arrived").map_err(unavailable)?,
+        deployed: deployed.map(|r| RevisionId::parse(&r).map_err(bad)).transpose()?,
+        created_at: timestamp(row.try_get("created_at").map_err(unavailable)?),
+    })
+}
+
+fn size(bytes: u64) -> Result<i64, UploadStoreError> {
+    i64::try_from(bytes).map_err(|_| unavailable("an upload larger than Postgres counts"))
+}
+
+impl UploadStore for PgStores {
+    async fn create(&self, upload: &Upload) -> Result<(), UploadStoreError> {
+        sqlx::query(
+            "INSERT INTO uploads (id, team, project, bytes, sha256, place, arrived, deployed, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(upload.id.as_str())
+        .bind(upload.team.as_str())
+        .bind(upload.project.as_str())
+        .bind(size(upload.bytes)?)
+        .bind(&upload.sha256)
+        .bind(upload.place.name())
+        .bind(upload.arrived)
+        .bind(upload.deployed.as_ref().map(RevisionId::as_str))
+        .bind(millis(upload.created_at))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn get(&self, team: &TeamId, id: &UploadId) -> Result<Option<Upload>, UploadStoreError> {
+        let row = sqlx::query(concat!("SELECT ", columns!(), " FROM uploads WHERE id = $1 AND team = $2"))
+            .bind(id.as_str())
+            .bind(team.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        row.as_ref().map(read).transpose()
+    }
+
+    async fn hold(&self, team: &TeamId, id: &UploadId, archive: Vec<u8>) -> Result<bool, UploadStoreError> {
+        let length = size(u64::try_from(archive.len()).unwrap_or(u64::MAX))?;
+        let done = sqlx::query(
+            "UPDATE uploads SET archive = $3, arrived = true \
+             WHERE id = $1 AND team = $2 AND place = 'control-plane' AND NOT arrived AND bytes = $4",
+        )
+        .bind(id.as_str())
+        .bind(team.as_str())
+        .bind(archive)
+        .bind(length)
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    async fn archive(&self, team: &TeamId, id: &UploadId) -> Result<Option<Vec<u8>>, UploadStoreError> {
+        let row: Option<(Option<Vec<u8>>,)> =
+            sqlx::query_as("SELECT archive FROM uploads WHERE id = $1 AND team = $2 AND arrived")
+                .bind(id.as_str())
+                .bind(team.as_str())
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        Ok(row.and_then(|(archive,)| archive))
+    }
+
+    async fn deploy(
+        &self,
+        team: &TeamId,
+        id: &UploadId,
+        project: &ProjectId,
+        revision: &RevisionId,
+        made_since: Timestamp,
+    ) -> Result<Option<Upload>, UploadStoreError> {
+        let row = sqlx::query(concat!(
+            "UPDATE uploads SET deployed = $4 \
+             WHERE id = $1 AND team = $2 AND project = $3 AND deployed IS NULL AND created_at >= $5 \
+             AND (place = 'bucket' OR arrived) RETURNING ",
+            columns!()
+        ))
+        .bind(id.as_str())
+        .bind(team.as_str())
+        .bind(project.as_str())
+        .bind(revision.as_str())
+        .bind(millis(made_since))
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        row.as_ref().map(read).transpose()
+    }
+
+    async fn for_revision(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> Result<Option<Upload>, UploadStoreError> {
+        let row =
+            sqlx::query(concat!("SELECT ", columns!(), " FROM uploads WHERE project = $1 AND deployed = $2"))
+                .bind(project.as_str())
+                .bind(revision.as_str())
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        row.as_ref().map(read).transpose()
+    }
+
+    async fn remove(&self, team: &TeamId, id: &UploadId) -> Result<(), UploadStoreError> {
+        sqlx::query("DELETE FROM uploads WHERE id = $1 AND team = $2")
+            .bind(id.as_str())
+            .bind(team.as_str())
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn made_before(&self, before: Timestamp, most: usize) -> Result<Vec<Upload>, UploadStoreError> {
+        let rows = sqlx::query(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM uploads WHERE created_at < $1 ORDER BY created_at, id LIMIT $2"
+        ))
+        .bind(millis(before))
+        .bind(i64::try_from(most).unwrap_or(i64::MAX))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.iter().map(read).collect()
+    }
+
+    async fn list(&self, team: &TeamId) -> Result<Vec<Upload>, UploadStoreError> {
+        let rows = sqlx::query(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM uploads WHERE team = $1 ORDER BY created_at, id"
+        ))
+        .bind(team.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.iter().map(read).collect()
+    }
+}

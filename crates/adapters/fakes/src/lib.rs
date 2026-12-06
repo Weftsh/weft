@@ -51,6 +51,7 @@ mod ssh_keys;
 mod storage;
 mod tokens;
 mod toolchains;
+mod uploads;
 mod uptime;
 mod uptime_probe;
 
@@ -99,6 +100,7 @@ pub use ssh_keys::TestSshKeys;
 pub use storage::{FakeBuckets, MemoryStorage};
 pub use tokens::TestTokens;
 pub use toolchains::MemoryToolchains;
+pub use uploads::MemoryUploads;
 pub use uptime::MemoryUptime;
 pub use uptime_probe::CannedProbe;
 

@@ -27,6 +27,9 @@ mod allowances;
 #[path = "tests_abuse.rs"]
 mod abuse;
 
+#[path = "tests_uploads.rs"]
+mod uploads;
+
 /// Drives a test on a runtime of its own, as each test runs in its own process under nextest.
 fn run<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(future)
