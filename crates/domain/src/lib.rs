@@ -14,6 +14,7 @@ pub mod allowance;
 pub mod analytics;
 pub mod app_key;
 pub mod app_ports;
+pub mod app_states;
 pub mod autoscale;
 pub mod autoscale_load;
 mod autoscale_words;
@@ -112,6 +113,7 @@ pub use app_key::{
     API_VARIABLE, AppAsks, AppKey, AppRefused, KEY_VARIABLE, PLAIN_VARIABLES, PROJECT_VARIABLE,
 };
 pub use app_ports::{APP_PORTS, FIREWALL_TABLE, firewall_rules};
+pub use app_states::{Awake, IDLE_AFTER, Room, ServerApp, ServerApps, StateCounts, most_awake};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, still_valid};
 pub use autoscale_load::{AppLoad, Busy, ServerLoad};
 pub use autoscale_words::{busy_words, explain};

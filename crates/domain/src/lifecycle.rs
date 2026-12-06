@@ -127,6 +127,21 @@ impl AppState {
     }
 }
 
+impl AppState {
+    /// The word every surface shows it by (decision 0097): `running`, `idle`, `frozen`.
+    pub const fn word(self) -> &'static str {
+        match self {
+            S::Building => "building",
+            S::Running => "running",
+            S::Idle => "idle",
+            S::Frozen => "frozen",
+            S::Waking => "waking",
+            S::Failed => "failed",
+            S::Unmanaged => "unmanaged",
+        }
+    }
+}
+
 impl LifecycleEvent {
     pub const fn as_str(self) -> &'static str {
         match self {
