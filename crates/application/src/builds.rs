@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use weft_domain::{
     BuildEnd, EnvTarget, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project, Revision,
-    RevisionId, RevisionStatus, ServerId, TeamId,
+    RevisionId, RevisionStatus, ServerId, TeamId, built_on,
 };
 use weft_ports::{
     Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, ServerStoreError,
@@ -51,6 +51,14 @@ pub struct DeployPlan {
     pub server: Result<ServerId, NoPlacement>,
 }
 
+/// What a claim comes to: the job handed out, if any, and whether it queued a prebuild (decision 0094), which the
+/// team's held claims should hear of, a build server's among them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Claim {
+    pub job: Option<Job>,
+    pub queued_ahead: bool,
+}
+
 #[derive(Debug)]
 pub struct Builds<'a, Q, D, S, I: ?Sized, C: ?Sized> {
     pub jobs: &'a Q,
@@ -64,7 +72,7 @@ pub struct Builds<'a, Q, D, S, I: ?Sized, C: ?Sized> {
 impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Sized, C: Clock + ?Sized>
     Builds<'_, Q, D, S, I, C>
 {
-    fn deployments(&self) -> Deployments<'_, D, I, C> {
+    pub(crate) fn deployments(&self) -> Deployments<'_, D, I, C> {
         Deployments { store: self.deployments, ids: self.ids, clock: self.clock }
     }
 
@@ -142,36 +150,60 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
         Ok(Some(self.start(project, branch, Some(commit.to_owned()), true).await?))
     }
 
-    /// The next job for `server`, if there is one: the oldest build of an app placed on it, placing waiting
-    /// apps it is the best server for on the way.
-    /// The next build for `server`, one of `team`'s, among the projects `ours` says are that team's (decision
-    /// 0041): another team's builds are never placed on it or handed to it, and its team's are placed only on
-    /// its team's servers.
-    /// `ours` also says which jobs the server takes: an agent from before runs is never handed one (decision 0083).
+    /// The next job for `server`, one of `team`'s, among the jobs `ours` takes, for a team with no bucket of its own.
     pub async fn claim(
         &self,
         server: &ServerId,
         team: &TeamId,
         ours: impl Fn(&Job) -> bool + Send + Sync,
     ) -> Result<Option<Job>, BuildError> {
+        Ok(self.claim_for(server, team, false, ours).await?.job)
+    }
+
+    /// The next job for `server`, if there is one: the oldest build of an app placed on it, placing waiting apps it
+    /// is the best server for on the way, among the jobs `ours` says are its team's to take (decision 0041): another
+    /// team's builds are never placed on it or handed to it, and an agent from before runs is never handed one
+    /// (decision 0083). With `bucket`, the team's own, a server without `build` hands its builds over to an online
+    /// build server (decision 0094): its deploy's job waits while a prebuild is queued or running, and a build
+    /// server is handed the prebuild while the deploy's job waits.
+    pub async fn claim_for(
+        &self,
+        server: &ServerId,
+        team: &TeamId,
+        bucket: bool,
+        ours: impl Fn(&Job) -> bool + Send + Sync,
+    ) -> Result<Claim, BuildError> {
         self.expire().await?;
         let now = self.clock.now();
         let waiting: Vec<Job> = self.jobs.waiting(now).await?.into_iter().filter(|job| ours(job)).collect();
         if waiting.is_empty() {
-            return Ok(None);
+            return Ok(Claim::default());
         }
         let placing = Placing { servers: self.servers, clock: self.clock };
-        // A rebuild is for the one server that asked for it, and places nothing.
-        let deploys: Vec<Job> = waiting.into_iter().filter(|job| job.kind.only_for().is_none()).collect();
+        // A rebuild is for the one server that asked for it, and a prebuild for any build server: neither places.
+        let deploys: Vec<Job> = waiting.iter().filter(|job| job.kind.is_deploy()).cloned().collect();
         let mine = placing.apps_for(server, team, &deploys).await?;
+        let records = self.servers.list(team).await?;
+        let here: Vec<&Job> = deploys.iter().filter(|job| mine.contains(&app_of(job))).collect();
+        let ahead = self.ahead(server, &records, bucket, &waiting, &here).await?;
         let eligible = |job: &Job| {
             ours(job)
+                && ahead.allows(job)
                 && match job.kind.only_for() {
                     Some(asked) => asked == server,
-                    None => mine.contains(&app_of(job)),
+                    None => job.kind.is_ahead() || mine.contains(&app_of(job)),
                 }
         };
-        Ok(self.jobs.claim(server, now, self.policy.lease, &eligible).await?)
+        // A job closed with no work as it is claimed makes way for the next: at most every job that waited.
+        for _ in 0..=waiting.len() {
+            let Some(claimed) = self.jobs.claim(server, now, self.policy.lease, &eligible).await? else {
+                break;
+            };
+            if let Some(job) = self.settle(server, claimed, &ahead).await? {
+                return Ok(Claim { job: Some(job), queued_ahead: ahead.queued });
+            }
+        }
+        Ok(Claim { job: None, queued_ahead: ahead.queued })
     }
 
     pub async fn renew(&self, job: &JobId, server: &ServerId) -> Result<(), BuildError> {
@@ -180,7 +212,8 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
 
     /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted
     /// is applied again (idempotently); a report from an agent that lost the lease is refused.
-    /// A skipped build's job succeeded: it did what it was asked (decision 0068).
+    /// A skipped build's job succeeded: it did what it was asked (decision 0068). A prebuild that failed says which
+    /// build server it failed on (decision 0094).
     pub async fn report(
         &self,
         id: &JobId,
@@ -190,7 +223,10 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
         built: Option<String>,
     ) -> Result<Revision, BuildError> {
         let outcome = match &end {
-            BuildEnd::Failed(reason) => Err(reason.clone()),
+            BuildEnd::Failed(reason) => {
+                let ahead = self.jobs.get(id).await?.is_some_and(|job| job.kind.is_ahead());
+                Err(if ahead { built_on(server, reason) } else { reason.clone() })
+            }
             BuildEnd::Ready | BuildEnd::Skipped(_) => Ok(()),
         };
         let job = match self.jobs.finish(id, server, self.clock.now(), outcome).await {
@@ -211,14 +247,17 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
         self.apply(&job, skipped, warnings, built).await
     }
 
-    /// Fails the builds whose last attempt ran out of lease, and returns their revisions.
+    /// Fails the builds whose last attempt ran out of lease, and returns the revisions that failed with them.
     pub async fn expire(&self) -> Result<Vec<RevisionId>, BuildError> {
         let mut failed = Vec::new();
         // A rebuild that ran out fails nothing: the deployment stands, and the server asks again.
         for job in
             self.jobs.expire(self.clock.now()).await?.into_iter().filter(|j| j.kind.only_for().is_none())
         {
-            failed.push(self.apply(&job, None, Vec::new(), None).await?.id);
+            let revision = self.apply(&job, None, Vec::new(), None).await?;
+            if revision.status == RevisionStatus::Failed {
+                failed.push(revision.id);
+            }
         }
         Ok(failed)
     }
@@ -232,8 +271,11 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
         warnings: Vec<String>,
         built: Option<String>,
     ) -> Result<Revision, BuildError> {
+        if job.kind.is_ahead() {
+            return self.apply_ahead(job, skipped, warnings, built, self.clock.now()).await;
+        }
         let (project, revision) = (job.kind.app().0, job.kind.revision());
-        if !matches!(job.kind, JobKind::Build { again: None, .. }) {
+        if !job.kind.is_deploy() {
             // Built again on a server that lacked it, or a command run against it: the deployment is as it was.
             return Ok(self.deployments().find(project, revision).await?);
         }

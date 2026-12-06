@@ -106,6 +106,8 @@ pub(crate) struct Weft {
     pub(crate) other_servers: Vec<(String, u64)>,
     /// The processors those that say them have, for the autoscaler (decision 0093).
     pub(crate) processors: Vec<(String, u32)>,
+    /// Those whose agent says it builds for other servers (decision 0094).
+    pub(crate) build_servers: Vec<String>,
     /// The control plane answering DNS for its domains, and its names loop, when a scenario has them.
     pub(crate) dns: Option<crate::steps::names::Answering>,
     /// What the last of them was given when it asked for work.

@@ -56,7 +56,7 @@ pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
         went_back: None,
         moves: Vec::new(),
         runs: false,
-        builds_ahead: false,
+        builds_ahead: world.build_servers.iter().any(|id| id == server),
     };
     let body =
         agent_call(world, "POST", "/v1/agent/claim".to_owned(), Some(serde_json::to_value(hello).unwrap()));
@@ -92,7 +92,9 @@ async fn the_list_shows_an_app_on(world: &mut Weft, app: String, server: String)
     let outcome = weft(world, "weft servers list", TOKEN).await;
     let lines: Vec<&str> = outcome.stdout.lines().collect();
     let at = lines.iter().position(|line| line.starts_with(&format!("{server} "))).expect(&outcome.stdout);
-    let apps = lines.get(at + 1).map(|line| line.trim()).unwrap_or_default();
+    // Its apps, then what it takes when it is labelled: `shop; takes preview, prod`.
+    let line = lines.get(at + 1).map(|line| line.trim()).unwrap_or_default();
+    let apps = line.split("; takes ").next().unwrap_or_default();
     assert!(apps.split(", ").any(|placed| placed == app), "{}", outcome.stdout);
 }
 

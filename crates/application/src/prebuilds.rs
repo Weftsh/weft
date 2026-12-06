@@ -1,0 +1,176 @@
+//! Prebuilds (decision 0094, `specs/tla/BuildServers.tla`): a deploy built ahead on one of the team's build servers
+//! and kept in its bucket, for the server its app is placed on to take. The deploy's own job stays where it was,
+//! claimed only by the app's server and ending the deployment; its prebuild is queued beside it, once, as the app's
+//! server asks, and claimed only by a build server while the deploy's job waits. The deploy's job waits while its
+//! prebuild is queued or running, unless no build server is online.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use weft_domain::{
+    BuildEnd, Job, JobId, JobState, Lease, Revision, RevisionId, RevisionStatus, ServerId, ServerRecord,
+    Timestamp, builds_for_others, hands_builds_over, prebuild_failed,
+};
+use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore};
+
+use crate::builds::{BuildError, Builds};
+
+/// Why a prebuild nobody needs any more is closed without being built.
+const NOT_NEEDED: &str = "its app's server took the deploy's job first: nothing was built ahead";
+
+/// What the server asking for work makes of the prebuilds of the team's deploys, as it asks.
+#[derive(Debug, Default)]
+pub(crate) struct Ahead {
+    /// The deploys' jobs of apps on the asking server that wait while their prebuild is queued or running.
+    pub(crate) held: BTreeSet<JobId>,
+    /// The deploys' jobs whose prebuild failed, with why: the asking server closes them, failing the deployment.
+    pub(crate) failed: BTreeMap<JobId, String>,
+    /// The revisions whose deploy's job waits: only their prebuilds are built.
+    pub(crate) waiting: BTreeSet<RevisionId>,
+    /// Whether the asking server builds for others, so may take a prebuild.
+    pub(crate) builds_ahead: bool,
+    /// Whether a prebuild was queued just now, which a build server's held claim should hear of.
+    pub(crate) queued: bool,
+}
+
+impl Ahead {
+    /// Whether the asking server may take `job` as far as prebuilds go: a prebuild only if it builds for others and
+    /// the deploy's job still waits; a deploy's job unless it waits for its prebuild.
+    pub(crate) fn allows(&self, job: &Job) -> bool {
+        if job.kind.is_ahead() {
+            self.builds_ahead && self.waiting.contains(job.kind.revision())
+        } else {
+            !self.held.contains(&job.id)
+        }
+    }
+}
+
+impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Sized, C: Clock + ?Sized>
+    Builds<'_, Q, D, S, I, C>
+{
+    /// The prebuilds of the deploys among `waiting` whose apps are on `server` (`mine`), each queued once if
+    /// `server` hands its builds over (decision 0094); and the prebuilds no deploy waits for any more, closed.
+    pub(crate) async fn ahead(
+        &self,
+        server: &ServerId,
+        records: &[ServerRecord],
+        bucket: bool,
+        waiting: &[Job],
+        mine: &[&Job],
+    ) -> Result<Ahead, BuildError> {
+        let now = self.clock.now();
+        let deploys: BTreeSet<RevisionId> = waiting
+            .iter()
+            .filter(|job| job.kind.is_deploy())
+            .map(|job| job.kind.revision().clone())
+            .collect();
+        let builds_ahead =
+            records.iter().any(|record| &record.id == server && builds_for_others(record, now));
+        let mut ahead = Ahead { waiting: deploys, builds_ahead, ..Ahead::default() };
+        for stale in
+            waiting.iter().filter(|job| job.kind.is_ahead() && !ahead.waiting.contains(job.kind.revision()))
+        {
+            self.close(server, stale, Err(NOT_NEEDED.to_owned())).await?;
+        }
+        if !hands_builds_over(server, records, bucket, now) {
+            return Ok(ahead);
+        }
+        for deploy in mine {
+            let Some(kind) = deploy.kind.ahead() else { continue };
+            let id =
+                JobId::parse(&self.ids.next("job")).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
+            let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
+            let prebuild = self.jobs.enqueue(Job { id: id.clone(), kind, lease, created_at: now }).await?;
+            ahead.queued |= prebuild.id == id;
+            match prebuild.lease.state {
+                JobState::Succeeded => {}
+                JobState::Failed { reason } => {
+                    ahead.failed.insert(deploy.id.clone(), prebuild_failed(&reason));
+                }
+                JobState::Queued | JobState::Leased { .. } => {
+                    ahead.held.insert(deploy.id.clone());
+                }
+            }
+        }
+        Ok(ahead)
+    }
+
+    /// What a job just claimed by `server` comes to: itself to hand out, or nothing when it was closed with no work: a
+    /// prebuild nobody needs, a deploy whose prebuild failed (which fails its deployment with why), or a deploy whose
+    /// deployment ended already (its prebuild skipped it).
+    pub(crate) async fn settle(
+        &self,
+        server: &ServerId,
+        job: Job,
+        ahead: &Ahead,
+    ) -> Result<Option<Job>, BuildError> {
+        if job.kind.is_ahead() && !ahead.waiting.contains(job.kind.revision()) {
+            self.close(server, &job, Err(NOT_NEEDED.to_owned())).await?;
+            return Ok(None);
+        }
+        if !job.kind.is_deploy() {
+            return Ok(Some(job));
+        }
+        if let Some(why) = ahead.failed.get(&job.id) {
+            self.report(&job.id, server, BuildEnd::Failed(why.clone()), Vec::new(), None).await?;
+            return Ok(None);
+        }
+        let (project, revision) = (job.kind.app().0, job.kind.revision());
+        if self.deployments().find(project, revision).await?.status != RevisionStatus::Building {
+            self.close(server, &job, Ok(())).await?;
+            return Ok(None);
+        }
+        Ok(Some(job))
+    }
+
+    /// Ends a job `server` holds with no work done, changing no deployment.
+    async fn close(
+        &self,
+        server: &ServerId,
+        job: &Job,
+        outcome: Result<(), String>,
+    ) -> Result<(), BuildError> {
+        let now = self.clock.now();
+        let held = match &job.lease.state {
+            JobState::Leased { server: holder, until } => holder == server && now < *until,
+            _ => false,
+        };
+        if !held {
+            let this = |candidate: &Job| candidate.id == job.id;
+            if self.jobs.claim(server, now, self.policy.lease, &this).await?.is_none() {
+                return Ok(());
+            }
+        }
+        self.jobs.finish(&job.id, server, now, outcome).await?;
+        Ok(())
+    }
+
+    /// Ends a prebuild's deployment as the prebuild ended, while the deploy's job still waits: failed or skipped
+    /// then and there, with the build server's words; a prebuild that succeeded leaves it to the app's server, which
+    /// is ready only once it has the build. Once the app's server took its job, the prebuild changes nothing.
+    pub(crate) async fn apply_ahead(
+        &self,
+        job: &Job,
+        skipped: Option<String>,
+        warnings: Vec<String>,
+        built: Option<String>,
+        now: Timestamp,
+    ) -> Result<Revision, BuildError> {
+        let (project, revision) = (job.kind.app().0, job.kind.revision());
+        let waits =
+            self.jobs.waiting(now).await?.iter().any(|j| j.kind.is_deploy() && j.kind.revision() == revision);
+        let end = match (&job.lease.state, skipped) {
+            (JobState::Failed { reason }, _) => Some(BuildEnd::Failed(prebuild_failed(reason))),
+            (JobState::Succeeded, Some(why)) => Some(BuildEnd::Skipped(why)),
+            _ => None,
+        };
+        let deployments = self.deployments();
+        match end {
+            Some(end) if waits => Ok(deployments.finish(project, revision, end, warnings, built).await?),
+            _ => Ok(deployments.find(project, revision).await?),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "prebuilds_tests.rs"]
+mod tests;

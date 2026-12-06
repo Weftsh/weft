@@ -33,11 +33,13 @@ pub(super) async fn claim<S: Stores>(
         return Ok(Json(Claimed { job: None, changed: false, update: Some(update) }));
     }
     rebuild_missing(&state, &agent.team, &server, &hello).await?;
+    // A team with its own bucket may build on its build servers and hand the builds over in it (decision 0094).
+    let bucket = state.storage(&agent.team).connection().await?.is_some();
     let hold = hello.wait_seconds.map(|seconds| Duration::from_secs(seconds.min(MAX_HOLD_SECONDS)));
     let until = tokio::time::Instant::now() + hold.unwrap_or_default();
     let answer = |job, changed| Ok(Json(Claimed { job, changed, update: None }));
     loop {
-        if let Some(job) = claim_one(&state, &agent.team, &server, hello.runs).await? {
+        if let Some(job) = claim_one(&state, &agent.team, &server, hello.runs, bucket).await? {
             return answer(Some(job), false);
         }
         if hold.is_none() || state.changes.closing() {
@@ -56,17 +58,24 @@ pub(super) async fn claim<S: Stores>(
 }
 
 /// One of the team's builds for `server`, with its variables and those Weft gives every app, if there is one to
-/// hand it; or a run, to an agent that `runs` them (decision 0083), which takes the variables its server kept.
+/// hand it; or a run, to an agent that `runs` them (decision 0083), which takes the variables its server kept. A
+/// prebuild (decision 0094) goes with the same variables as the deploy it builds ahead; one queued as this server
+/// asked wakes the team's held claims, a build server's among them.
 async fn claim_one<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     server: &ServerId,
     runs: bool,
+    bucket: bool,
 ) -> Result<Option<AssignedJob>, Failure> {
     let names: std::collections::BTreeMap<_, _> =
         state.projects().list(team).await?.into_iter().map(|p| (p.id, p.name)).collect();
     let ours = |job: &weft_domain::Job| names.contains_key(job.kind.app().0) && (runs || !job.kind.is_run());
-    let Some(job) = state.builds().claim(server, team, ours).await? else {
+    let claim = state.builds().claim_for(server, team, bucket, ours).await?;
+    if claim.queued_ahead {
+        state.changes.announce(Some(team)).await;
+    }
+    let Some(job) = claim.job else {
         return Ok(None);
     };
     let lease_seconds = state.build_policy.lease.as_secs();
