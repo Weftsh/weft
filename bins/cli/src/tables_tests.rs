@@ -1,9 +1,9 @@
 //! `weft servers list` as people read it: each server's state, memory and apps, and under it what moves onto or off
-//! it and what it still forwards.
+//! it and what it still forwards; and `weft deployments list`'s failed builds.
 
 use weft_contracts::{DomainRecord, DomainView, MoveView, ServerView};
 
-use super::servers;
+use super::{deployments, servers};
 
 #[test]
 fn shows_each_server_with_how_long_ago_it_called() {
@@ -133,5 +133,27 @@ fn shows_where_each_server_is_once_one_says() {
     assert_eq!(
         printed,
         "ID     AGENT  STATUS  LAST SEEN  ADDRESS      MEMORY\nsrv_1  0.1.0  online  5s ago     203.0.113.7  0/1983 MB\nsrv_2  0.1.0  online  5s ago                  0/1983 MB"
+    );
+}
+
+#[test]
+fn a_failed_build_shows_the_last_line_of_its_output_and_the_build_server_it_failed_on() {
+    let failed = |error: &str| -> weft_contracts::DeploymentView {
+        serde_json::from_value(serde_json::json!({
+            "id": "rev_1", "branch": "main", "status": "failed", "error": error, "production": false,
+            "url": "https://main--shop.preview.weft.test", "created_at": 0
+        }))
+        .unwrap()
+    };
+    let here = deployments(&[failed("`npm run build` exited with 1:\nnpm ERR! missing script\n\n")]);
+    assert!(here.ends_with("\n    npm ERR! missing script"), "{here}");
+    let there =
+        deployments(&[failed("built on srv_b: `npm run build` exited with 1:\nnpm ERR! missing script")]);
+    assert!(there.ends_with("\n    built on srv_b: npm ERR! missing script"), "{there}");
+    let quiet =
+        deployments(&[failed("built on srv_b: the build server stopped responding on every attempt")]);
+    assert!(
+        quiet.ends_with("\n    built on srv_b: the build server stopped responding on every attempt"),
+        "{quiet}"
     );
 }

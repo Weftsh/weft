@@ -108,7 +108,7 @@ pub(crate) const LABEL_SERVER: Operation = Operation {
     path: "/v1/servers/{id}/labels",
     cli: &["servers", "label"],
     mcp_tool: "label_server",
-    summary: "Set what a server takes: prod, preview and build apps, or some of them",
+    summary: "Set what a server takes: production apps (prod), previews (preview) and builds (build), or some of them; with a bucket, builds go to the servers labelled build",
     inputs: &[
         Input {
             name: "id",

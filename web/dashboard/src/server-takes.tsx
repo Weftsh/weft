@@ -1,7 +1,8 @@
 "use client";
 
 // What a server takes, as `weft servers label` sets it: production apps, previews, builds, or some of them. Weft
-// places each app only on a server that takes its kind.
+// places each app only on a server that takes its kind, and with a bucket builds on those that take builds
+// (decision 0094).
 
 import { call, type Server } from "@weft/sdk";
 import { Button, CheckboxField, Notice } from "@weft/ui";
@@ -43,7 +44,10 @@ export function Takes({ server, onSaved }: { server: Server; onSaved: () => void
     <form onSubmit={submit} aria-label={`What ${server.id} takes`} className="grid gap-2">
       <fieldset className="grid gap-2">
         <legend className="text-sm font-medium">What it takes</legend>
-        <p className="text-xs text-muted-foreground">Weft places each app only on a server that takes its kind.</p>
+        <p className="text-xs text-muted-foreground">
+          Weft places each app only on a server that takes its kind. With a bucket connected, servers that take builds
+          build for the others, which take each build from the bucket.
+        </p>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           {KINDS.map((kind) => (
             <CheckboxField

@@ -115,6 +115,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 78 | Runtimes from Weft: acme/runtime (engines.node 20.x, pnpm@9.15.0) built and run in runc by an agent with no Node on its `PATH`, on Node 20.20.2 and pnpm 9.15.0 fetched from nodejs.org and the npm registry, then kept; `weft run` on the same; `weft deployments list` and the dashboard's What it runs saying "runs on Node 20.20.2 with pnpm 9.15.0"; a rebuild of production's revision on the Node it was built on while the mirror the agent was given published a newer 20.x | 2026-12-06 | Pass |
 | 79 | Pull request comments from each team's installation of the GitHub App: no WEFT_GITHUB_TOKEN, the App installed on acme for shop and site; shop's `feature/login` pushed through installation 1 and pull request #7 commented once, as `weft-e2e[bot]`, with a token for acme/shop that writes pull requests (and reads no code), edited as the build finished; counter, from acme/counter, which the installation did not cover, commented nothing, the log saying why; started again with WEFT_GITHUB_TOKEN, counter's comment written by the operator's token and shop's still by the App; the installation widened to counter, the App writing its own comment and editing it from then on, the operator's left as it was; no token in any log | 2026-12-06 | Pass (decision 0092) |
 | 80 | A busy server adds a server in DigitalOcean, and its busiest app moves there: srv_own's one processor kept at 93% by two real apps (hot and warm, each burning CPU in runc) for three minutes; the autoscaler adding a server in the DigitalOcean stand-in, saying why; that server's real agent and router coming online with two processors; after the cooldown, hot moved there while srv_own's router forwarded its requests, warm left where it was, and both servers then under 35%, so nothing more was done | 2026-12-06 | Pass (decision 0093) |
+| 81 | Builds on a build server, handed over in the team's bucket: srv_app labelled prod,preview and srv_build build, a moto bucket; a deploy built on srv_build, kept in the bucket and served by srv_app, which built nothing, with the build server's warning on the deployment; a failing build failed the deploy naming srv_build; a preview built ahead and smoke-tested on srv_app; with srv_build's agent stopped, srv_app built the next deploy itself once srv_build counted as offline | 2026-12-06 | Pass (decision 0094) |
 
 ### 1. A static site
 
@@ -2621,3 +2622,35 @@ through srv_own's. From then on hot used about 38.5 s a minute on the new server
 the switch the log said "autoscaler: moved hot's production from srv_own to srv_tacyhv8j6459vmqq": "it runs there, and
 the names point there"; srv_own's router then answered 404 "No app is deployed at hot.weft.localhost." while the new
 server's answered `hot`. Last run 6 December 2026.
+
+### 81. Builds on a build server, handed over in the team's bucket
+
+A control plane on :4790 with data in memory and `WEFT_STORAGE_PRIVATE_ENDPOINTS=1`, moto on :5057 with a bucket
+`bs-weft` (flow 24), and two real agents with their routers, started under `umask 022` with their data in `/tmp`:
+srv_app (2048 MB, router on 127.0.0.1:8091) and srv_build (2048 MB, 127.0.0.2:8091). Two repositories in a local git
+folder (`WEFT_GIT_BASE=file://...`): acme/shop, a Procfile app (`web: python3 server.py`) that answers its version,
+with a Dockerfile beside the Procfile and a `feature` branch; and acme/broken, whose `buildCommand` exits 1.
+
+```sh
+AWS_SECRET_ACCESS_KEY=x $W storage connect --endpoint http://127.0.0.1:5057 --region us-east-1 --bucket bs-weft --access-key-id x
+$W servers label srv_app prod,preview; $W servers label srv_build build
+$W projects create shop --repo acme/shop && $W deploy shop
+$W projects create broken --repo acme/broken && $W deploy broken
+$W deploy shop --branch feature
+# srv_build's agent stopped, a new commit pushed to main
+$W deploy shop
+```
+
+shop's deploy was ready a second after it was made, and srv_app's router answered `shop v1 at /` (srv_build's: 404).
+`weft logs shop` said "built ahead on srv_build and kept in the team's bucket, for the server that runs it", then "took
+the build from the team's bucket: nothing was cloned or built". The deployment listed the build server's warning,
+"Dockerfile: (whole file): present, but Procfile takes precedence, so it is not used". The bucket held the build
+(`weft/images/<project>/<revision>.tar.gz`) and what production's builds keep (`weft/cache/<project>/production.tar.gz`);
+srv_build kept only the build's log, srv_app the build and its variables. broken's deploy failed with
+"built on srv_build: `echo failing on purpose >&2; exit 1` exited with 1:" and its output, and srv_app built nothing of it
+(`weft deployments list` showed only the last line, so it now names the build server too: "built on srv_b: ...").
+The `feature` preview was built ahead the same way, taken by srv_app from the bucket, and smoke-tested there: "smoke
+test: GET / answered 200 in 3 ms" (no screenshot: Chrome does not draw in this sandbox, see "Known fixes"). With
+srv_build's agent stopped, the next deploy of main waited until srv_build counted as offline (33 s), then srv_app built
+it itself ("kept this build in the team's bucket, for any server that lacks it") and served `shop v2 at /`; `weft servers
+list` showed srv_build offline. Last run 6 December 2026.

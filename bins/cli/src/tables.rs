@@ -106,6 +106,18 @@ fn forwards(domain: &DomainView) -> Vec<String> {
     }
 }
 
+/// A failed build's reason on one line: the last line of its output, usually the error itself, after the build server
+/// it failed on when it failed on one (decision 0094: `built on srv_b: ...`).
+fn failure(error: &str) -> Option<String> {
+    let last = error.lines().rev().map(str::trim).find(|line| !line.is_empty())?;
+    let server =
+        error.strip_prefix("built on ").and_then(|rest| rest.split_once(": ")).map(|(server, _)| server);
+    Some(match server {
+        Some(server) if !last.starts_with("built on ") => format!("built on {server}: {last}"),
+        _ => last.to_owned(),
+    })
+}
+
 pub(crate) fn deployments(list: &[DeploymentView]) -> String {
     let id_width = list.iter().map(|d| d.id.len()).max().unwrap_or(0).max(2);
     let branch_width = list.iter().map(|d| d.branch.len()).max().unwrap_or(0).max(6);
@@ -120,10 +132,8 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         let live = if d.production { "*" } else { " " };
         let mut row =
             format!("{live} {:<id_width$}  {:<branch_width$}  {status:<8}  {}", d.id, d.branch, d.url);
-        // The last line of a failed build's output is usually the error itself.
-        if let Some(reason) = d.error.as_deref().and_then(|e| e.lines().rev().find(|l| !l.trim().is_empty()))
-        {
-            row.push_str(&format!("\n    {}", reason.trim()));
+        if let Some(reason) = d.error.as_deref().and_then(failure) {
+            row.push_str(&format!("\n    {reason}"));
         }
         if let Some(why) = &d.waits {
             row.push_str(&format!("\n    waiting for a server: {why}"));

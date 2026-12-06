@@ -132,7 +132,11 @@ whose agent has not called for a minute shows as offline, and its team is told o
 activity`), and once more when it is back: its apps keep serving as they were, and deploys to it wait until it is
 back (decision 0074). A server
 takes production apps, previews and builds until you say otherwise: `weft servers label srv_2 preview` keeps
-production off it. It also shows where each server is reached: its agent reports the address its route to the
+production off it. Label one or more servers `build`, the others `prod` or `preview`, and connect a bucket, and every
+deploy is built on a build server and kept in the bucket, and the server that runs it takes it from there and is ready
+once it has it, so the servers that run apps stay calm while builds run. A build that fails there fails the deploy,
+naming the build server, and the app's server builds nothing; with no build server online, or no bucket, the app's
+server builds it itself (decision 0094). It also shows where each server is reached: its agent reports the address its route to the
 control plane leaves from, which on most servers is their public one, or `WEFT_PUBLIC_ADDRESS` on a server
 behind NAT. That is where Weft points the names of the apps it serves (decision 0050). Set
 `WEFT_DNS_LISTEN=0.0.0.0:53` on the control plane and it answers DNS for the platform and previews domains
