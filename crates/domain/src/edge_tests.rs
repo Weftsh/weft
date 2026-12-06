@@ -40,6 +40,7 @@ fn record(holder: Option<&str>, standby: Option<&str>) -> EdgeRecord {
         standby: standby.map(id),
         revision: 1,
         since: Timestamp::from_millis(0),
+        ending: None,
     }
 }
 
@@ -129,6 +130,16 @@ fn the_holder_and_the_standby_are_never_one_server() {
             }
         }
     }
+}
+
+#[test]
+fn gives_the_address_back_two_ttls_after_it_is_turned_off() {
+    let on = record(Some("srv_1"), Some("srv_2"));
+    assert!(on.on());
+    assert_eq!(on.given_back_at(), None);
+    let off = EdgeRecord { ending: Some(Timestamp::from_millis(NOW)), ..on };
+    assert!(!off.on());
+    assert_eq!(off.given_back_at(), Some(Timestamp::from_millis(NOW + 120_000)));
 }
 
 #[test]

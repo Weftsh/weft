@@ -1,0 +1,163 @@
+//! The `EdgeStore` contract: `weft_testkit::edge_store_contract!(async make(), run)`, for a store that keeps servers
+//! too. That a second holder of a team's lock waits is each adapter's own test: it needs two at once.
+
+use weft_domain::{AgentReport, CloudKind, EdgeRecord, Standing, TeamId, Timestamp};
+use weft_ports::{EdgeStore, EdgeWritten, ServerStore};
+
+use crate::server_store::{ours, server, team};
+
+fn at(ms: u64) -> Timestamp {
+    Timestamp::from_millis(ms)
+}
+
+async fn called_in(store: &impl ServerStore, id: &str, of: &TeamId) {
+    store.seen(&server(id), of, &AgentReport::new("0.1.0", Some(4096)), at(1)).await.unwrap();
+}
+
+/// `of`'s edge, held by `holder` with `standby` standing by.
+fn edge(of: &TeamId, holder: &str, standby: &str) -> EdgeRecord {
+    EdgeRecord {
+        team: of.clone(),
+        cloud: CloudKind::Hetzner,
+        address_id: "4711".into(),
+        address: "203.0.113.50".parse().unwrap(),
+        holder: Some(server(holder)),
+        standby: Some(server(standby)),
+        revision: 0,
+        since: at(10),
+        ending: None,
+    }
+}
+
+fn written(outcome: EdgeWritten) -> EdgeRecord {
+    match outcome {
+        EdgeWritten::Done(record) => record,
+        other => panic!("not written: {other:?}"),
+    }
+}
+
+pub async fn starts_one_edge_per_team_at_revision_one(store: &(impl ServerStore + EdgeStore)) {
+    called_in(store, "srv_1", &ours()).await;
+    called_in(store, "srv_2", &ours()).await;
+    assert_eq!(store.edge(&ours()).await.unwrap(), None);
+    let started = written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
+    assert_eq!(started, EdgeRecord { revision: 1, ..edge(&ours(), "srv_1", "srv_2") });
+    assert_eq!(store.edge(&ours()).await.unwrap(), Some(started));
+    let again = store.start_edge(&edge(&ours(), "srv_2", "srv_1")).await.unwrap();
+    assert_eq!(again, EdgeWritten::Stale, "a team has one edge");
+    assert_eq!(store.edge(&team("team_other")).await.unwrap(), None);
+}
+
+pub async fn starts_no_edge_naming_a_server_that_is_not_an_active_one_of_the_team(
+    store: &(impl ServerStore + EdgeStore),
+) {
+    called_in(store, "srv_1", &ours()).await;
+    called_in(store, "srv_2", &ours()).await;
+    called_in(store, "srv_9", &team("team_other")).await;
+    let theirs = store.start_edge(&edge(&ours(), "srv_1", "srv_9")).await.unwrap();
+    assert_eq!(theirs, EdgeWritten::NotActive(server("srv_9")));
+    let unknown = store.start_edge(&edge(&ours(), "srv_404", "srv_1")).await.unwrap();
+    assert_eq!(unknown, EdgeWritten::NotActive(server("srv_404")));
+    assert!(store.stand(&server("srv_2"), Standing::Active, Standing::Draining, false).await.unwrap());
+    let draining = store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap();
+    assert_eq!(draining, EdgeWritten::NotActive(server("srv_2")));
+    assert_eq!(store.edge(&ours()).await.unwrap(), None);
+}
+
+pub async fn chooses_a_holder_and_standby_only_at_the_revision_it_read(
+    store: &(impl ServerStore + EdgeStore),
+) {
+    for id in ["srv_1", "srv_2", "srv_3"] {
+        called_in(store, id, &ours()).await;
+    }
+    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
+    let (two, three) = (server("srv_2"), server("srv_3"));
+    let chosen = written(store.choose_edge(&ours(), 1, Some(&two), Some(&three)).await.unwrap());
+    assert_eq!(
+        (chosen.holder.as_ref(), chosen.standby.as_ref(), chosen.revision),
+        (Some(&two), Some(&three), 2)
+    );
+    assert_eq!(store.edge(&ours()).await.unwrap(), Some(chosen));
+    let late = store.choose_edge(&ours(), 1, Some(&three), None).await.unwrap();
+    assert_eq!(late, EdgeWritten::Stale, "another control plane wrote first");
+    let nobody = written(store.choose_edge(&ours(), 2, None, None).await.unwrap());
+    assert_eq!((nobody.holder, nobody.standby, nobody.revision), (None, None, 3));
+    let none = store.choose_edge(&team("team_other"), 1, None, None).await.unwrap();
+    assert_eq!(none, EdgeWritten::Stale, "a team with no edge");
+}
+
+pub async fn chooses_no_server_as_it_stops_standing_active(store: &(impl ServerStore + EdgeStore)) {
+    for id in ["srv_1", "srv_2", "srv_3"] {
+        called_in(store, id, &ours()).await;
+    }
+    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
+    assert!(store.stand(&server("srv_3"), Standing::Active, Standing::Draining, false).await.unwrap());
+    let (one, three) = (server("srv_1"), server("srv_3"));
+    let draining = store.choose_edge(&ours(), 1, Some(&one), Some(&three)).await.unwrap();
+    assert_eq!(draining, EdgeWritten::NotActive(three.clone()), "judged against the servers as they stand");
+    assert_eq!(store.edge(&ours()).await.unwrap().map(|e| e.revision), Some(1));
+    assert!(store.stand(&three, Standing::Draining, Standing::Active, false).await.unwrap());
+    written(store.choose_edge(&ours(), 1, Some(&one), Some(&three)).await.unwrap());
+}
+
+pub async fn ends_and_forgets_an_edge_only_at_its_revision(store: &(impl ServerStore + EdgeStore)) {
+    called_in(store, "srv_1", &ours()).await;
+    called_in(store, "srv_2", &ours()).await;
+    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
+    assert_eq!(store.end_edge(&ours(), 7, at(50)).await.unwrap(), EdgeWritten::Stale);
+    let ended = written(store.end_edge(&ours(), 1, at(50)).await.unwrap());
+    assert_eq!(
+        (ended.ending, ended.revision, ended.holder.clone()),
+        (Some(at(50)), 2, Some(server("srv_1")))
+    );
+    let chosen = store.choose_edge(&ours(), 2, Some(&server("srv_2")), None).await.unwrap();
+    assert_eq!(chosen, EdgeWritten::Stale, "an edge turned off chooses no one");
+    assert!(!store.forget_edge(&ours(), 1).await.unwrap(), "not at the revision it read");
+    assert_eq!(store.edge(&ours()).await.unwrap(), Some(ended));
+    assert!(store.forget_edge(&ours(), 2).await.unwrap());
+    assert_eq!(store.edge(&ours()).await.unwrap(), None);
+    assert!(!store.forget_edge(&ours(), 2).await.unwrap(), "gone already");
+}
+
+pub async fn lists_every_teams_edge(store: &(impl ServerStore + EdgeStore)) {
+    for (id, of) in
+        [("srv_1", ours()), ("srv_2", ours()), ("srv_8", team("team_b")), ("srv_9", team("team_b"))]
+    {
+        called_in(store, id, &of).await;
+    }
+    assert!(store.edges().await.unwrap().is_empty());
+    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
+    written(store.start_edge(&edge(&team("team_b"), "srv_9", "srv_8")).await.unwrap());
+    let mut teams: Vec<TeamId> = store.edges().await.unwrap().into_iter().map(|e| e.team).collect();
+    teams.sort();
+    let mut wanted = vec![ours(), team("team_b")];
+    wanted.sort();
+    assert_eq!(teams, wanted);
+}
+
+pub async fn gives_a_teams_lock_back_for_its_next_holder(store: &(impl ServerStore + EdgeStore)) {
+    let first = store.lock_edge(&ours()).await.unwrap();
+    let theirs = store.lock_edge(&team("team_b")).await.unwrap();
+    store.unlock_edge(first).await;
+    let again = store.lock_edge(&ours()).await.unwrap();
+    store.unlock_edge(again).await;
+    store.unlock_edge(theirs).await;
+}
+
+#[macro_export]
+macro_rules! edge_store_contract {
+    (async $make:expr, $run:path) => {
+        mod edge_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(edge_store; async $make, $run;
+                starts_one_edge_per_team_at_revision_one,
+                starts_no_edge_naming_a_server_that_is_not_an_active_one_of_the_team,
+                chooses_a_holder_and_standby_only_at_the_revision_it_read,
+                chooses_no_server_as_it_stops_standing_active,
+                ends_and_forgets_an_edge_only_at_its_revision,
+                lists_every_teams_edge,
+                gives_a_teams_lock_back_for_its_next_holder);
+        }
+    };
+}

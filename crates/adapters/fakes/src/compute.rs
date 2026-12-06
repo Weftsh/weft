@@ -1,12 +1,12 @@
 //! A cloud account in memory: one token, one region (`fra1`), any size, at €4.51 a month unless a test says
 //! otherwise, and the servers made in it, with the user data each was given, so a test can say what a server
-//! would run on first boot.
+//! would run on first boot; and the floating addresses made in it, from 203.0.113.50 up, with where each is routed.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use weft_domain::MonthlyPrice;
-use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
+use weft_ports::{ComputeProvider, FloatingAddress, Machine, NewMachine, ProviderError};
 
 use crate::lock;
 
@@ -20,6 +20,10 @@ pub struct FakeCloud {
     lose_next: Mutex<bool>,
     /// What a server costs a month, or `None` when the provider will not say.
     price: Mutex<Option<MonthlyPrice>>,
+    /// The floating addresses, by id, and how many were ever made.
+    addresses: Mutex<(BTreeMap<String, FloatingAddress>, u8)>,
+    /// Routing an address fails, as when the provider cannot be reached, until a test says otherwise.
+    routing_down: Mutex<bool>,
 }
 
 impl FakeCloud {
@@ -31,7 +35,19 @@ impl FakeCloud {
             made: Mutex::new(0),
             lose_next: Mutex::new(false),
             price: Mutex::new(MonthlyPrice::from_decimal("4.51", "EUR")),
+            addresses: Mutex::default(),
+            routing_down: Mutex::new(false),
         }
+    }
+
+    /// The floating addresses in the account, by id.
+    pub fn addresses(&self) -> Vec<FloatingAddress> {
+        lock(&self.addresses).0.values().cloned().collect()
+    }
+
+    /// Whether routing an address fails from now on.
+    pub fn set_routing_down(&self, down: bool) {
+        *lock(&self.routing_down) = down;
     }
 
     /// The next server is made, but the answer saying so is lost, as when the call times out after the provider
@@ -86,7 +102,15 @@ impl ComputeProvider for FakeCloud {
 
     async fn destroy(&self, token: &str, id: &str) -> Result<(), ProviderError> {
         self.check(token)?;
-        lock(&self.machines).remove(id).map(|_| ()).ok_or_else(|| ProviderError::NotFound(id.to_owned()))
+        lock(&self.machines).remove(id).ok_or_else(|| ProviderError::NotFound(id.to_owned()))?;
+        // An address routed to a server that is gone is routed nowhere.
+        let mut addresses = lock(&self.addresses);
+        addresses
+            .0
+            .values_mut()
+            .filter(|a| a.routed_to.as_deref() == Some(id))
+            .for_each(|a| a.routed_to = None);
+        Ok(())
     }
 
     async fn monthly_price(
@@ -100,6 +124,52 @@ impl ComputeProvider for FakeCloud {
             return Err(ProviderError::NotFound(format!("no region {region}")));
         }
         lock(&self.price).clone().ok_or_else(|| ProviderError::Unavailable("no prices just now".to_owned()))
+    }
+
+    async fn create_address(
+        &self,
+        token: &str,
+        region: &str,
+        _label: &str,
+    ) -> Result<FloatingAddress, ProviderError> {
+        self.check(token)?;
+        if region != "fra1" {
+            return Err(ProviderError::Rejected(format!("no region {region}")));
+        }
+        let mut addresses = lock(&self.addresses);
+        addresses.1 = addresses.1.saturating_add(1);
+        let made = addresses.1;
+        let address = FloatingAddress {
+            id: format!("ip-{made}"),
+            address: core::net::IpAddr::from([203, 0, 113, 49_u8.saturating_add(made)]),
+            routed_to: None,
+        };
+        addresses.0.insert(address.id.clone(), address.clone());
+        Ok(address)
+    }
+
+    async fn address(&self, token: &str, id: &str) -> Result<FloatingAddress, ProviderError> {
+        self.check(token)?;
+        lock(&self.addresses).0.get(id).cloned().ok_or_else(|| ProviderError::NotFound(id.to_owned()))
+    }
+
+    async fn route_address(&self, token: &str, id: &str, machine: &str) -> Result<(), ProviderError> {
+        self.check(token)?;
+        if *lock(&self.routing_down) {
+            return Err(ProviderError::Unavailable("the request timed out".to_owned()));
+        }
+        if !lock(&self.machines).contains_key(machine) {
+            return Err(ProviderError::NotFound(machine.to_owned()));
+        }
+        let mut addresses = lock(&self.addresses);
+        let address = addresses.0.get_mut(id).ok_or_else(|| ProviderError::NotFound(id.to_owned()))?;
+        address.routed_to = Some(machine.to_owned());
+        Ok(())
+    }
+
+    async fn delete_address(&self, token: &str, id: &str) -> Result<(), ProviderError> {
+        self.check(token)?;
+        lock(&self.addresses).0.remove(id).map(|_| ()).ok_or_else(|| ProviderError::NotFound(id.to_owned()))
     }
 }
 

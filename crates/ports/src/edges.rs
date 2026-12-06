@@ -1,0 +1,80 @@
+//! Where the control plane keeps each team's edge (decision 0086, `specs/tla/EdgeAddress.tla`), beside the servers
+//! whose standings a change of it is judged against: whatever keeps servers keeps edges, under the same lock.
+
+use std::future::Future;
+
+use weft_domain::{EdgeRecord, ServerId, TeamId, Timestamp};
+
+use crate::ServerStoreError;
+
+/// What a write of a team's edge came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EdgeWritten {
+    /// Written: the record as it now stands.
+    Done(EdgeRecord),
+    /// Not written: the record is not as the writer read it (another control plane wrote first), or, for a start,
+    /// the team has an edge already.
+    Stale,
+    /// Not written: a server it would name does not stand active as the team's (it started draining since it was
+    /// read, say).
+    NotActive(ServerId),
+}
+
+/// Each team's edge, by team.
+///
+/// - `edge` reads a team's; `edges` every team's, by team.
+/// - `start_edge` records `record` at revision 1, only if its team has none and each server it names stands active
+///   as the team's.
+/// - `choose_edge` writes a new holder and standby, only if the team's edge is at `revision`, is not ending, and
+///   each server named stands active as the team's at that moment (the model's `Decide`, judged against the
+///   servers as they stand): a compare-and-set, moving the revision on. The holder and the standby are two
+///   servers, or none.
+/// - `end_edge` marks it turned off at `at`, only at `revision`, moving the revision on; `forget_edge` removes it,
+///   only at `revision`, and says whether it did.
+/// - `lock_edge` takes the team's edge lock, waiting while another holds it, until `unlock_edge` gives it back: a
+///   provider call for the edge, and the destroy of a server, each read and act under it (the model's `Reconcile`
+///   and `Destroy`). A lock that is dropped is given back too, soon after; one whose holder is gone is not kept.
+pub trait EdgeStore: Send + Sync {
+    /// The team's edge lock while it is held.
+    type EdgeLock: Send;
+
+    fn edge(
+        &self,
+        team: &TeamId,
+    ) -> impl Future<Output = Result<Option<EdgeRecord>, ServerStoreError>> + Send;
+
+    fn edges(&self) -> impl Future<Output = Result<Vec<EdgeRecord>, ServerStoreError>> + Send;
+
+    fn start_edge(
+        &self,
+        record: &EdgeRecord,
+    ) -> impl Future<Output = Result<EdgeWritten, ServerStoreError>> + Send;
+
+    fn choose_edge(
+        &self,
+        team: &TeamId,
+        revision: u64,
+        holder: Option<&ServerId>,
+        standby: Option<&ServerId>,
+    ) -> impl Future<Output = Result<EdgeWritten, ServerStoreError>> + Send;
+
+    fn end_edge(
+        &self,
+        team: &TeamId,
+        revision: u64,
+        at: Timestamp,
+    ) -> impl Future<Output = Result<EdgeWritten, ServerStoreError>> + Send;
+
+    fn forget_edge(
+        &self,
+        team: &TeamId,
+        revision: u64,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn lock_edge(
+        &self,
+        team: &TeamId,
+    ) -> impl Future<Output = Result<Self::EdgeLock, ServerStoreError>> + Send;
+
+    fn unlock_edge(&self, lock: Self::EdgeLock) -> impl Future<Output = ()> + Send;
+}

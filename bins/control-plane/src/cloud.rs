@@ -6,7 +6,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use weft_domain::{CloudKind, MonthlyPrice};
-use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
+use weft_ports::{ComputeProvider, FloatingAddress, Machine, NewMachine, ProviderError};
 
 type Pending<'a, T> = Pin<Box<dyn Future<Output = Result<T, ProviderError>> + Send + 'a>>;
 
@@ -25,6 +25,15 @@ trait RunCompute: Send + Sync {
     fn list_owned(&self, token: String, tag: String) -> Pending<'_, Vec<Machine>>;
     fn destroy_owned(&self, token: String, id: String) -> Pending<'_, ()>;
     fn price_owned(&self, token: String, region: String, size: String) -> Pending<'_, MonthlyPrice>;
+    fn create_address_owned(
+        &self,
+        token: String,
+        region: String,
+        label: String,
+    ) -> Pending<'_, FloatingAddress>;
+    fn address_owned(&self, token: String, id: String) -> Pending<'_, FloatingAddress>;
+    fn route_owned(&self, token: String, id: String, machine: String) -> Pending<'_, ()>;
+    fn delete_address_owned(&self, token: String, id: String) -> Pending<'_, ()>;
 }
 
 impl<T: ComputeProvider> RunCompute for T {
@@ -51,6 +60,27 @@ impl<T: ComputeProvider> RunCompute for T {
 
     fn price_owned(&self, token: String, region: String, size: String) -> Pending<'_, MonthlyPrice> {
         Box::pin(async move { self.monthly_price(&token, &region, &size).await })
+    }
+
+    fn create_address_owned(
+        &self,
+        token: String,
+        region: String,
+        label: String,
+    ) -> Pending<'_, FloatingAddress> {
+        Box::pin(async move { self.create_address(&token, &region, &label).await })
+    }
+
+    fn address_owned(&self, token: String, id: String) -> Pending<'_, FloatingAddress> {
+        Box::pin(async move { self.address(&token, &id).await })
+    }
+
+    fn route_owned(&self, token: String, id: String, machine: String) -> Pending<'_, ()> {
+        Box::pin(async move { self.route_address(&token, &id, &machine).await })
+    }
+
+    fn delete_address_owned(&self, token: String, id: String) -> Pending<'_, ()> {
+        Box::pin(async move { self.delete_address(&token, &id).await })
     }
 }
 
@@ -105,6 +135,40 @@ impl ComputeProvider for Cloud {
         size: &str,
     ) -> impl Future<Output = Result<MonthlyPrice, ProviderError>> + Send {
         self.0.price_owned(token.to_owned(), region.to_owned(), size.to_owned())
+    }
+
+    fn create_address(
+        &self,
+        token: &str,
+        region: &str,
+        label: &str,
+    ) -> impl Future<Output = Result<FloatingAddress, ProviderError>> + Send {
+        self.0.create_address_owned(token.to_owned(), region.to_owned(), label.to_owned())
+    }
+
+    fn address(
+        &self,
+        token: &str,
+        id: &str,
+    ) -> impl Future<Output = Result<FloatingAddress, ProviderError>> + Send {
+        self.0.address_owned(token.to_owned(), id.to_owned())
+    }
+
+    fn route_address(
+        &self,
+        token: &str,
+        id: &str,
+        machine: &str,
+    ) -> impl Future<Output = Result<(), ProviderError>> + Send {
+        self.0.route_owned(token.to_owned(), id.to_owned(), machine.to_owned())
+    }
+
+    fn delete_address(
+        &self,
+        token: &str,
+        id: &str,
+    ) -> impl Future<Output = Result<(), ProviderError>> + Send {
+        self.0.delete_address_owned(token.to_owned(), id.to_owned())
     }
 }
 

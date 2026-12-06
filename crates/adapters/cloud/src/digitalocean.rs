@@ -6,7 +6,7 @@ use serde_json::json;
 use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
-use crate::{Api, blocking, price, read};
+use crate::{Api, blocking, digitalocean_ips, price, read};
 
 /// The image every droplet starts from.
 const IMAGE: &str = "ubuntu-24-04-x64";
@@ -67,7 +67,7 @@ struct Size {
     regions: Vec<String>,
 }
 
-fn message(body: &serde_json::Value) -> Option<String> {
+pub(crate) fn message(body: &serde_json::Value) -> Option<String> {
     body.get("message").and_then(serde_json::Value::as_str).map(str::to_owned)
 }
 
@@ -127,4 +127,6 @@ impl ComputeProvider for DigitalOcean {
         })
         .await
     }
+
+    address_calls!(digitalocean_ips);
 }

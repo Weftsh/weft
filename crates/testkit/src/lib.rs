@@ -18,6 +18,7 @@ pub mod deployment_store;
 pub mod disk_write_store;
 pub mod dns;
 pub mod domain_store;
+pub mod edge_store;
 pub mod env_store;
 pub mod framework_detector;
 pub mod github_app;

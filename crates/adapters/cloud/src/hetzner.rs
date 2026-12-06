@@ -6,7 +6,7 @@ use serde_json::json;
 use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
-use crate::{Api, blocking, price, read};
+use crate::{Api, blocking, hetzner_ips, price, read};
 
 /// The image every server starts from.
 const IMAGE: &str = "ubuntu-24.04";
@@ -57,7 +57,7 @@ impl From<Server> for Machine {
     }
 }
 
-fn message(body: &serde_json::Value) -> Option<String> {
+pub(crate) fn message(body: &serde_json::Value) -> Option<String> {
     body.pointer("/error/message").and_then(serde_json::Value::as_str).map(str::to_owned)
 }
 
@@ -146,4 +146,6 @@ impl ComputeProvider for Hetzner {
         })
         .await
     }
+
+    address_calls!(hetzner_ips);
 }

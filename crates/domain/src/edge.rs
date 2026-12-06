@@ -4,8 +4,10 @@
 //! which a pass chooses its `Chosen`.
 
 use core::net::IpAddr;
+use std::time::Duration;
 
 use crate::cloud::CloudKind;
+use crate::dns::RECORD_TTL_SECONDS;
 use crate::ids::{ServerId, TeamId};
 use crate::placement::ServerCapacity;
 use crate::server::{Connection, ServerRecord, Standing};
@@ -28,6 +30,9 @@ pub struct EdgeRecord {
     pub revision: u64,
     /// When edge mode was turned on.
     pub since: Timestamp,
+    /// When it was turned off: names point at their servers again from then, and the address is given back once
+    /// resolvers have let it go (`given_back_at`).
+    pub ending: Option<Timestamp>,
 }
 
 impl EdgeRecord {
@@ -35,6 +40,17 @@ impl EdgeRecord {
     /// destroyed.
     pub fn names(&self, server: &ServerId) -> bool {
         self.holder.as_ref() == Some(server) || self.standby.as_ref() == Some(server)
+    }
+
+    /// Whether every name of the team points at the address: from when it is turned on until it is turned off.
+    pub const fn on(&self) -> bool {
+        self.ending.is_none()
+    }
+
+    /// When the address may be given back: two of DNS's TTLs after it was turned off, so a resolver that answered
+    /// with the address just before has let it go, while the edge servers go on passing what still reaches it.
+    pub fn given_back_at(&self) -> Option<Timestamp> {
+        self.ending.map(|at| at.plus(Duration::from_secs(u64::from(2 * RECORD_TTL_SECONDS))))
     }
 }
 

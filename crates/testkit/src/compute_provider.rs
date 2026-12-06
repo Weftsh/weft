@@ -1,6 +1,6 @@
 //! The `ComputeProvider` contract: `weft_testkit::compute_provider_contract!(async make(), run)`, where
 //! `make` gives `(provider, guard)` for an account the token `provider-token` may use, in the region `fra1`
-//! with the size `small`, holding no servers yet, which prices that size there.
+//! with the size `small`, holding no servers or floating addresses yet, which prices that size there.
 
 use weft_ports::{ComputeProvider, NewMachine, ProviderError};
 
@@ -34,6 +34,46 @@ pub async fn refuses_a_wrong_token(provider: &impl ComputeProvider) {
     assert!(matches!(listed, Err(ProviderError::Refused(_))), "{listed:?}");
     let priced = provider.monthly_price("not-the-token", "fra1", "small").await;
     assert!(matches!(priced, Err(ProviderError::Refused(_))), "{priced:?}");
+    let address = provider.create_address("not-the-token", "fra1", "weft-edge").await;
+    assert!(matches!(address, Err(ProviderError::Refused(_))), "{address:?}");
+}
+
+pub async fn makes_an_address_and_routes_it_to_one_server_then_another(provider: &impl ComputeProvider) {
+    let one = provider.create(TOKEN, &machine("weft-srv-5", "")).await.unwrap();
+    let two = provider.create(TOKEN, &machine("weft-srv-6", "")).await.unwrap();
+    let made = provider.create_address(TOKEN, "fra1", "weft-edge").await.unwrap();
+    assert!(!made.id.is_empty() && made.address.is_ipv4(), "{made:?}");
+    assert_eq!(made.routed_to, None, "routed to no server yet");
+    provider.route_address(TOKEN, &made.id, &one.id).await.unwrap();
+    let read = provider.address(TOKEN, &made.id).await.unwrap();
+    assert_eq!((read.address, read.routed_to.as_deref()), (made.address, Some(one.id.as_str())));
+    provider.route_address(TOKEN, &made.id, &two.id).await.unwrap();
+    let moved = provider.address(TOKEN, &made.id).await.unwrap();
+    assert_eq!(moved.routed_to.as_deref(), Some(two.id.as_str()), "from the server it was routed to");
+}
+
+pub async fn gives_an_address_back_routed_or_not(provider: &impl ComputeProvider) {
+    let server = provider.create(TOKEN, &machine("weft-srv-7", "")).await.unwrap();
+    let routed = provider.create_address(TOKEN, "fra1", "weft-edge").await.unwrap();
+    provider.route_address(TOKEN, &routed.id, &server.id).await.unwrap();
+    provider.delete_address(TOKEN, &routed.id).await.unwrap();
+    let gone = provider.address(TOKEN, &routed.id).await;
+    assert!(matches!(gone, Err(ProviderError::NotFound(_))), "{gone:?}");
+    let again = provider.delete_address(TOKEN, &routed.id).await;
+    assert!(matches!(again, Err(ProviderError::NotFound(_))), "{again:?}");
+    let unrouted = provider.create_address(TOKEN, "fra1", "weft-edge").await.unwrap();
+    provider.delete_address(TOKEN, &unrouted.id).await.unwrap();
+}
+
+pub async fn routes_no_address_to_a_server_it_does_not_have(provider: &impl ComputeProvider) {
+    let made = provider.create_address(TOKEN, "fra1", "weft-edge").await.unwrap();
+    let nowhere = provider.route_address(TOKEN, &made.id, "999999").await;
+    assert!(matches!(nowhere, Err(ProviderError::NotFound(_))), "{nowhere:?}");
+    let server = provider.create(TOKEN, &machine("weft-srv-8", "")).await.unwrap();
+    let no_address = provider.route_address(TOKEN, "999998", &server.id).await;
+    assert!(matches!(no_address, Err(ProviderError::NotFound(_))), "{no_address:?}");
+    let atlantis = provider.create_address(TOKEN, "atlantis", "weft-edge").await;
+    assert!(matches!(atlantis, Err(ProviderError::Rejected(_))), "{atlantis:?}");
 }
 
 pub async fn says_what_a_server_costs_a_month(provider: &impl ComputeProvider) {
@@ -65,7 +105,10 @@ macro_rules! compute_provider_contract {
                 refuses_a_wrong_token,
                 rejects_a_region_it_does_not_have,
                 says_what_a_server_costs_a_month,
-                has_no_price_in_a_region_it_does_not_have);
+                has_no_price_in_a_region_it_does_not_have,
+                makes_an_address_and_routes_it_to_one_server_then_another,
+                gives_an_address_back_routed_or_not,
+                routes_no_address_to_a_server_it_does_not_have);
         }
     };
 }

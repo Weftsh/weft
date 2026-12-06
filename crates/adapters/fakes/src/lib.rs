@@ -20,6 +20,7 @@ mod deployments;
 mod disk_writes;
 mod dns;
 mod domains;
+mod edges;
 mod env;
 mod github;
 mod github_app;

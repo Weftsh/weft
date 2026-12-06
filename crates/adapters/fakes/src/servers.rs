@@ -9,13 +9,15 @@ use weft_ports::{ServerStore, ServerStoreError};
 
 use crate::lock;
 
-/// Servers, their connections, the placements of apps on them and the moves between them (`crate::moves`).
+/// Servers, their connections, the placements of apps on them, the moves between them (`crate::moves`) and each
+/// team's edge (`crate::edges`).
 #[derive(Debug, Default)]
 pub struct MemoryServers(
     pub(crate) Mutex<BTreeMap<ServerId, ServerRecord>>,
     Mutex<BTreeMap<ServerId, ServerConnection>>,
     pub(crate) Mutex<BTreeMap<(ProjectId, &'static str), Placement>>,
     pub(crate) Mutex<BTreeMap<MoveId, Move>>,
+    pub(crate) crate::edges::Edges,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.

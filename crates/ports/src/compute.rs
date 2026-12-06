@@ -3,6 +3,9 @@
 
 use std::future::Future;
 
+// `core::net` holds addresses alone, no sockets.
+use core::net::IpAddr;
+
 use weft_domain::MonthlyPrice;
 
 /// A server to create: cloud-init runs `user_data` as root on its first boot, which installs Weft.
@@ -37,6 +40,17 @@ pub struct Machine {
     pub ipv4: Option<String>,
 }
 
+/// An address the provider can route to any of the account's servers in its region (decision 0086): a Hetzner
+/// Floating IP, a DigitalOcean or Vultr Reserved IP.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FloatingAddress {
+    /// The provider's own id for it.
+    pub id: String,
+    pub address: IpAddr,
+    /// The server it is routed to, by the provider's id for it.
+    pub routed_to: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProviderError {
     /// The token is wrong, expired, or may not do this.
@@ -58,6 +72,11 @@ pub enum ProviderError {
 ///   `destroy` removes one, and is `NotFound` for one that is not there.
 /// - `monthly_price` says what one server of `size` costs a month in `region`, in the provider's currency
 ///   (decision 0073); `NotFound` for a size or region the provider does not offer.
+/// - `create_address` makes an IPv4 address in `region` that the provider can route to any of the account's servers
+///   there, routed to none yet, named `label` where the provider names them; `address` reads one, with the server
+///   it is routed to; `route_address` routes it to the server `machine`, from wherever it was routed; and
+///   `delete_address` gives it back, routed or not. Each is `NotFound` for an address that is not there, and
+///   `route_address` for a server that is not.
 /// - A wrong token is `Refused` for every call.
 pub trait ComputeProvider: Send + Sync {
     fn create(
@@ -80,6 +99,29 @@ pub trait ComputeProvider: Send + Sync {
         region: &str,
         size: &str,
     ) -> impl Future<Output = Result<MonthlyPrice, ProviderError>> + Send;
+
+    fn create_address(
+        &self,
+        token: &str,
+        region: &str,
+        label: &str,
+    ) -> impl Future<Output = Result<FloatingAddress, ProviderError>> + Send;
+
+    fn address(
+        &self,
+        token: &str,
+        id: &str,
+    ) -> impl Future<Output = Result<FloatingAddress, ProviderError>> + Send;
+
+    fn route_address(
+        &self,
+        token: &str,
+        id: &str,
+        machine: &str,
+    ) -> impl Future<Output = Result<(), ProviderError>> + Send;
+
+    fn delete_address(&self, token: &str, id: &str)
+    -> impl Future<Output = Result<(), ProviderError>> + Send;
 }
 
 /// A shared provider: what the control plane and a test can both hold.
@@ -111,5 +153,39 @@ impl<T: ComputeProvider + ?Sized> ComputeProvider for std::sync::Arc<T> {
         size: &str,
     ) -> impl Future<Output = Result<MonthlyPrice, ProviderError>> + Send {
         (**self).monthly_price(token, region, size)
+    }
+
+    fn create_address(
+        &self,
+        token: &str,
+        region: &str,
+        label: &str,
+    ) -> impl Future<Output = Result<FloatingAddress, ProviderError>> + Send {
+        (**self).create_address(token, region, label)
+    }
+
+    fn address(
+        &self,
+        token: &str,
+        id: &str,
+    ) -> impl Future<Output = Result<FloatingAddress, ProviderError>> + Send {
+        (**self).address(token, id)
+    }
+
+    fn route_address(
+        &self,
+        token: &str,
+        id: &str,
+        machine: &str,
+    ) -> impl Future<Output = Result<(), ProviderError>> + Send {
+        (**self).route_address(token, id, machine)
+    }
+
+    fn delete_address(
+        &self,
+        token: &str,
+        id: &str,
+    ) -> impl Future<Output = Result<(), ProviderError>> + Send {
+        (**self).delete_address(token, id)
     }
 }

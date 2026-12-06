@@ -6,7 +6,7 @@ use serde_json::json;
 use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
-use crate::{Api, blocking, price, read};
+use crate::{Api, blocking, price, read, vultr_ips};
 
 /// Ubuntu 24.04 LTS x64, as Vultr numbers its images.
 const OS_ID: u32 = 2284;
@@ -38,7 +38,7 @@ impl From<Instance> for Machine {
     }
 }
 
-fn message(body: &serde_json::Value) -> Option<String> {
+pub(crate) fn message(body: &serde_json::Value) -> Option<String> {
     body.get("error").and_then(serde_json::Value::as_str).map(str::to_owned)
 }
 
@@ -131,4 +131,6 @@ impl ComputeProvider for Vultr {
         })
         .await
     }
+
+    address_calls!(vultr_ips);
 }

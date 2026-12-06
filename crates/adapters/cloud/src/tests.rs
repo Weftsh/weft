@@ -15,6 +15,9 @@ use super::*;
 #[path = "tests_prices.rs"]
 mod prices;
 
+#[path = "tests_addresses.rs"]
+mod addresses;
+
 #[derive(Clone, Debug)]
 struct Stored {
     id: u64,
@@ -281,7 +284,14 @@ mod on_digitalocean {
     async fn make() -> (DigitalOcean, Servers) {
         let servers = Servers::default();
         (
-            DigitalOcean::at(&serve(digitalocean(Arc::clone(&servers)).merge(prices::digitalocean())).await),
+            DigitalOcean::at(
+                &serve(
+                    digitalocean(Arc::clone(&servers))
+                        .merge(prices::digitalocean())
+                        .merge(addresses::digitalocean(Arc::clone(&servers))),
+                )
+                .await,
+            ),
             servers,
         )
     }
@@ -324,7 +334,8 @@ mod on_hetzner {
 
     async fn make() -> (Hetzner, Servers) {
         let servers = Servers::default();
-        (Hetzner::at(&serve(hetzner(Arc::clone(&servers)).merge(prices::hetzner())).await), servers)
+        let stand_in = hetzner(Arc::clone(&servers)).merge(prices::hetzner());
+        (Hetzner::at(&serve(stand_in.merge(addresses::hetzner(Arc::clone(&servers)))).await), servers)
     }
 
     weft_testkit::compute_provider_contract!(async make(), run);
@@ -346,7 +357,8 @@ mod on_vultr {
 
     async fn make() -> (Vultr, Servers) {
         let servers = Servers::default();
-        (Vultr::at(&serve(vultr(Arc::clone(&servers)).merge(prices::vultr())).await), servers)
+        let stand_in = vultr(Arc::clone(&servers)).merge(prices::vultr());
+        (Vultr::at(&serve(stand_in.merge(addresses::vultr(Arc::clone(&servers)))).await), servers)
     }
 
     weft_testkit::compute_provider_contract!(async make(), run);

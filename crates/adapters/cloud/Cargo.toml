@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-cloud"
-description = "ComputeProvider over DigitalOcean's, Hetzner's and Vultr's REST APIs: servers made and removed in a customer's own account, with the token they gave, and what one costs a month there"
+description = "ComputeProvider over DigitalOcean's, Hetzner's and Vultr's REST APIs: servers made and removed in a customer's own account, with the token they gave, what one costs a month there, and the addresses each provider moves between them (Floating and Reserved IPs)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

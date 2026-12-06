@@ -1,10 +1,46 @@
-//! `ComputeProvider` over three clouds' REST APIs (decision 0021): DigitalOcean, Hetzner and Vultr. They
-//! differ in paths and payloads only, so they share one HTTP client here; none has an SDK to keep behind the
-//! port. Calls run on tokio's blocking pool, since `ureq` blocks.
+//! `ComputeProvider` over three clouds' REST APIs (decision 0021): DigitalOcean, Hetzner and Vultr, their servers
+//! and the addresses they move between servers (decision 0086). They differ in paths and payloads only, so they
+//! share one HTTP client here; none has an SDK to keep behind the port. Calls run on tokio's blocking pool, since
+//! `ureq` blocks.
+
+/// `ComputeProvider`'s address calls, each run off the executor through `$module`'s function of the same job.
+macro_rules! address_calls {
+    ($module:ident) => {
+        async fn create_address(
+            &self,
+            token: &str,
+            region: &str,
+            label: &str,
+        ) -> Result<weft_ports::FloatingAddress, ProviderError> {
+            let (api, token, region, label) =
+                (self.api.clone(), token.to_owned(), region.to_owned(), label.to_owned());
+            blocking(move || $module::create(&api, &token, &region, &label)).await
+        }
+
+        async fn address(&self, token: &str, id: &str) -> Result<weft_ports::FloatingAddress, ProviderError> {
+            let (api, token, id) = (self.api.clone(), token.to_owned(), id.to_owned());
+            blocking(move || $module::get(&api, &token, &id)).await
+        }
+
+        async fn route_address(&self, token: &str, id: &str, machine: &str) -> Result<(), ProviderError> {
+            let (api, token, id, machine) =
+                (self.api.clone(), token.to_owned(), id.to_owned(), machine.to_owned());
+            blocking(move || $module::route(&api, &token, &id, &machine)).await
+        }
+
+        async fn delete_address(&self, token: &str, id: &str) -> Result<(), ProviderError> {
+            let (api, token, id) = (self.api.clone(), token.to_owned(), id.to_owned());
+            blocking(move || $module::delete(&api, &token, &id)).await
+        }
+    };
+}
 
 mod digitalocean;
+mod digitalocean_ips;
 mod hetzner;
+mod hetzner_ips;
 mod vultr;
+mod vultr_ips;
 
 use std::time::Duration;
 
@@ -62,6 +98,7 @@ impl Api {
         let unreachable = |e: ureq::Error| ProviderError::Unavailable(format!("{}: {e}", self.name));
         let mut response = match (method, body) {
             ("POST", Some(body)) => self.http.post(&url).header("authorization", &auth).send_json(body),
+            ("POST", None) => self.http.post(&url).header("authorization", &auth).send_empty(),
             ("DELETE", _) => self.http.delete(&url).header("authorization", &auth).call(),
             _ => self.http.get(&url).header("authorization", &auth).call(),
         }
@@ -89,6 +126,12 @@ impl Api {
             _ => Err(ProviderError::Unavailable(said())),
         }
     }
+}
+
+/// An address as a provider wrote it, or says it answered something unexpected.
+fn ip(text: &str, name: &str) -> Result<core::net::IpAddr, ProviderError> {
+    text.parse()
+        .map_err(|_| ProviderError::Unavailable(format!("{name} gave an address Weft cannot read: {text}")))
 }
 
 /// Reads `value` as `T`, or says the provider answered something unexpected.
