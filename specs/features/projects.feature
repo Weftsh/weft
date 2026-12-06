@@ -54,8 +54,7 @@ Feature: Projects
     Then the command fails with exit code 3
     And it says "a directory inside the repository"
 
-  @pending
-  Scenario: A project's own build settings are used where its repository sets none
+  Scenario: A project sets build settings of its own, and an empty one clears it
     Given I ran `weft projects create site --repo acme/site`
     When I run `weft projects update site --build-command "npm run export" --output-directory out`
     Then the command succeeds
@@ -63,6 +62,13 @@ Feature: Projects
     And it prints "output  out"
     When I run `weft projects update site --build-command ""`
     Then it prints "build   (the repository's or its framework's)"
+    And it prints "output  out"
+
+  Scenario: An output directory that leaves the project is refused
+    Given I ran `weft projects create site --repo acme/site`
+    When I run `weft projects update site --output-directory ../../etc`
+    Then the command fails with exit code 3
+    And it says "a directory inside the project's"
 
   @pending
   Scenario: The repository's vercel.json wins over the project's build settings

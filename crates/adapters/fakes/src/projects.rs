@@ -92,6 +92,17 @@ impl ProjectStore for MemoryProjects {
         Ok(true)
     }
 
+    async fn set_build(
+        &self,
+        project: &ProjectId,
+        build: &weft_domain::ProjectBuild,
+    ) -> Result<bool, ProjectStoreError> {
+        let mut projects = lock(&self.0);
+        let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
+        found.build = build.clone();
+        Ok(true)
+    }
+
     async fn change_firewall(
         &self,
         project: &ProjectId,

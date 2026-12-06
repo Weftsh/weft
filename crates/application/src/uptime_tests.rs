@@ -80,6 +80,7 @@ impl World {
             freeze: FreezePolicy::default(),
             firewall: weft_domain::Firewall::default(),
             production_branch: "main".to_owned(),
+            build: Default::default(),
             created_at: Timestamp::from_millis(0),
         };
         block_on(self.projects.create(project.clone())).unwrap();

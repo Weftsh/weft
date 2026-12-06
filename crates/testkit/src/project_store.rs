@@ -20,6 +20,7 @@ pub fn project(id: &str, team: &str, name: &str) -> Project {
         freeze: weft_domain::FreezePolicy::default(),
         firewall: weft_domain::Firewall::default(),
         production_branch: "main".to_owned(),
+        build: Default::default(),
         created_at: Timestamp::from_millis(1),
     }
 }
@@ -155,6 +156,28 @@ pub async fn keeps_when_a_projects_apps_freeze(store: &impl ProjectStore) {
     assert!(!store.set_freeze(&ProjectId::parse("prj_9").unwrap(), policy).await.unwrap());
 }
 
+pub async fn keeps_a_projects_build_settings(store: &impl ProjectStore) {
+    let mut shop = project("prj_1", "team_a", "shop");
+    shop.build.build_command = Some("npm run export".to_owned());
+    store.create(shop.clone()).await.unwrap();
+    store.create(project("prj_2", "team_a", "blog")).await.unwrap();
+    let found = store.find(&team("team_a"), &slug("shop")).await.unwrap().unwrap();
+    assert_eq!(found.build, shop.build, "kept as created");
+    let build = weft_domain::ProjectBuild {
+        install_command: Some("pnpm install --frozen-lockfile".to_owned()),
+        output_directory: Some("out".to_owned()),
+        dev_command: Some("pnpm dev --port $PORT".to_owned()),
+        ..weft_domain::ProjectBuild::default()
+    };
+    assert!(store.set_build(&shop.id, &build).await.unwrap());
+    let kept = store.by_id(&shop.id).await.unwrap().unwrap();
+    assert_eq!(kept.build, build, "in place of what it had: its build command is gone");
+    assert!(store.set_build(&shop.id, &weft_domain::ProjectBuild::default()).await.unwrap());
+    let back = store.list(&team("team_a")).await.unwrap();
+    assert!(back.iter().all(|p| p.build.is_empty()), "none set, and blog's never was: {back:?}");
+    assert!(!store.set_build(&ProjectId::parse("prj_9").unwrap(), &build).await.unwrap());
+}
+
 fn block(net: &str) -> FirewallChange {
     FirewallChange::Set(IpRule { net: IpNet::parse(net).unwrap(), action: IpAction::Block })
 }
@@ -248,6 +271,7 @@ macro_rules! project_store_contract {
                 keeps_a_projects_production_branch,
                 keeps_who_may_open_a_project,
                 keeps_when_a_projects_apps_freeze,
+                keeps_a_projects_build_settings,
                 keeps_a_projects_firewall_change_by_change,
                 takes_a_projects_firewall_rules_away_and_changes_nobody_elses,
                 makes_firewall_changes_at_once_without_losing_one_or_passing_the_limit);
@@ -267,6 +291,7 @@ macro_rules! project_store_contract {
                 keeps_a_projects_production_branch,
                 keeps_who_may_open_a_project,
                 keeps_when_a_projects_apps_freeze,
+                keeps_a_projects_build_settings,
                 keeps_a_projects_firewall_change_by_change,
                 takes_a_projects_firewall_rules_away_and_changes_nobody_elses,
                 makes_firewall_changes_at_once_without_losing_one_or_passing_the_limit);

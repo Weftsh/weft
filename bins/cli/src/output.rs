@@ -1,8 +1,7 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
 use weft_contracts::{
-    ApiError, EnvList, EnvValues, ImportReport, LogLineView, MemberList, ProjectView, ServerConnected,
-    ServerInstalled,
+    ApiError, EnvList, EnvValues, ImportReport, LogLineView, MemberList, ServerConnected, ServerInstalled,
 };
 
 use crate::Done;
@@ -106,9 +105,9 @@ fn domains_and_bypass(done: &Done) -> String {
 
 pub(crate) fn text(done: &Done) -> String {
     match done {
-        Done::Created(project) => format!("Created {}\n{}", project.name, details(project)),
-        Done::Project(project) => format!("{}\n{}", project.name, details(project)),
-        Done::Updated(project, changed) => crate::changes::updated(project, changed, &details(project)),
+        Done::Created(project) => format!("Created {}\n{}", project.name, crate::project_words::details(project)),
+        Done::Project(project) => format!("{}\n{}", project.name, crate::project_words::details(project)),
+        Done::Updated(project, changed) => crate::changes::updated(project, changed, &crate::project_words::details(project)),
         Done::Projects(projects) if projects.is_empty() => {
             "No projects yet. Create one with `weft projects create <name> --repo <owner/name>`.".to_owned()
         }
@@ -319,33 +318,6 @@ fn dotenv_value(value: &str) -> String {
 
 pub(crate) fn json_error(error: &ApiError) -> String {
     serde_json::to_string_pretty(error).unwrap_or_else(|_| error.message.clone())
-}
-
-fn details(project: &ProjectView) -> String {
-    let root = project.root_directory.as_deref().unwrap_or("(the repository's root)");
-    let (repo, branch, url) = (&project.repo, &project.production_branch, &project.url);
-    let mut lines = format!("  repo    {repo}\n  root    {root}\n  branch  {branch}\n  url     {url}");
-    // A control plane older than decision 0051 does not say.
-    if let Some(freeze) = &project.freeze {
-        let previews = idle("previews", freeze.previews_after_minutes, &freeze.previews);
-        let production = idle("production", freeze.production_after_minutes, &freeze.production);
-        lines.push_str(&format!("\n  freeze  {previews}; {production}"));
-    }
-    if let Some(down) = &project.taken_down {
-        lines.push_str(&format!("\n  {} was {}", project.name, down.said));
-    }
-    lines
-}
-
-/// When `what` freezes, in words: "previews after 15 idle minutes (default)", "production stays on".
-fn idle(what: &str, minutes: Option<u64>, setting: &str) -> String {
-    let when = match minutes {
-        Some(1) => format!("{what} after 1 idle minute"),
-        Some(minutes) => format!("{what} after {minutes} idle minutes"),
-        None if what == "previews" => "previews stay on".to_owned(),
-        None => format!("{what} stays on"),
-    };
-    if setting == "default" { format!("{when} (default)") } else { when }
 }
 
 fn connected(server: &ServerConnected) -> String {

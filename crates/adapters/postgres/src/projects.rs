@@ -1,6 +1,6 @@
 use weft_domain::FirewallChange;
 use weft_domain::{
-    AccessPolicy, FreezeAfter, FreezePolicy, Grantee, Project, ProjectId, ProjectSlug, RepoRef,
+    AccessPolicy, FreezeAfter, FreezePolicy, Grantee, Project, ProjectBuild, ProjectId, ProjectSlug, RepoRef,
     RootDirectory, TeamId,
 };
 use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError};
@@ -12,7 +12,7 @@ macro_rules! columns {
     () => {
         "id, team, name, repo, created_at, root_directory, access_grantees, protect_production, \
          freeze_previews_minutes, freeze_production_minutes, firewall_rules, rate_limit_requests, \
-         rate_limit_seconds, production_branch"
+         rate_limit_seconds, production_branch, build_settings"
     };
 }
 
@@ -31,6 +31,7 @@ type Row = (
     Option<i32>,
     Option<i32>,
     String,
+    Option<String>,
 );
 
 /// A policy as kept: who it lets in, as people name them, space-separated; `None` for the default.
@@ -62,6 +63,7 @@ fn project(
         requests,
         seconds,
         production_branch,
+        build,
     ): Row,
 ) -> Result<Project, ProjectStoreError> {
     let bad = |e: &dyn std::fmt::Display| ProjectStoreError::Unavailable(corrupt("projects", e));
@@ -79,6 +81,12 @@ fn project(
         freeze: FreezePolicy { previews: after(previews)?, production: after(production)? },
         firewall: crate::firewall::read(&rules, requests, seconds).map_err(|e| bad(&e))?,
         production_branch,
+        build: build
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|e| bad(&e))?
+            .unwrap_or_default(),
         created_at: timestamp(created_at),
     })
 }
@@ -92,8 +100,8 @@ impl ProjectStore for PgStores {
         let inserted = sqlx::query(
             "INSERT INTO projects (id, team, name, repo, created_at, root_directory, access_grantees, \
              protect_production, freeze_previews_minutes, freeze_production_minutes, firewall_rules, \
-             rate_limit_requests, rate_limit_seconds, production_branch) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+             rate_limit_requests, rate_limit_seconds, production_branch, build_settings) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
         )
         .bind(project.id.as_str())
         .bind(project.team.as_str())
@@ -109,6 +117,7 @@ impl ProjectStore for PgStores {
         .bind(crate::firewall::limit(&project.firewall).0)
         .bind(crate::firewall::limit(&project.firewall).1)
         .bind(&project.production_branch)
+        .bind(build_settings(&project.build))
         .execute(&self.pool)
         .await;
         match inserted {
@@ -236,6 +245,16 @@ impl ProjectStore for PgStores {
         Ok(updated.rows_affected() > 0)
     }
 
+    async fn set_build(&self, project: &ProjectId, build: &ProjectBuild) -> Result<bool, ProjectStoreError> {
+        let updated = sqlx::query("UPDATE projects SET build_settings = $2 WHERE id = $1")
+            .bind(project.as_str())
+            .bind(build_settings(build))
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(updated.rows_affected() > 0)
+    }
+
     async fn change_firewall(
         &self,
         project: &ProjectId,
@@ -248,6 +267,11 @@ impl ProjectStore for PgStores {
 /// When an environment freezes, as kept: a week of minutes fits an `integer` many times over.
 fn stored(after: FreezeAfter) -> Option<i32> {
     after.stored().map(|minutes| i32::try_from(minutes).unwrap_or(i32::MAX))
+}
+
+/// A project's own build settings, as kept: JSON with a key for each one set, or null for none.
+fn build_settings(build: &ProjectBuild) -> Option<String> {
+    (!build.is_empty()).then(|| serde_json::to_string(build).unwrap_or_default())
 }
 
 /// Who `access` lets in, as kept.

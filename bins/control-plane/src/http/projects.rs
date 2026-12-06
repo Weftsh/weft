@@ -96,15 +96,21 @@ pub(super) async fn update<S: Stores>(
     let Json(input) = body?;
     let projects = state.projects();
     let (previews, production) = (input.freeze_previews.as_deref(), input.freeze_production.as_deref());
-    // A freeze or a branch that cannot be read is refused before anything is changed, the root directory included.
+    // A freeze, a branch or a build setting that cannot be read is refused before anything is changed, the root
+    // directory included.
     for setting in [previews, production].into_iter().flatten() {
         weft_domain::FreezeAfter::parse(setting).map_err(weft_application::ProjectError::from)?;
     }
     if let Some(branch) = &input.production_branch {
         weft_domain::check_branch(branch.trim()).map_err(weft_application::ProjectError::from)?;
     }
-    let mut project = match input.root_directory {
-        Some(root) => projects.set_root(&team, &name, &root).await?,
+    let build = input.build_changes();
+    let mut checked = weft_domain::ProjectBuild::default();
+    for (setting, value) in &build {
+        checked.set(*setting, value).map_err(weft_application::ProjectError::from)?;
+    }
+    let mut project = match &input.root_directory {
+        Some(root) => projects.set_root(&team, &name, root).await?,
         None => projects.get(&team, &name).await?,
     };
     if let Some(branch) = &input.production_branch {
@@ -112,6 +118,9 @@ pub(super) async fn update<S: Stores>(
     }
     if previews.is_some() || production.is_some() {
         project = projects.set_freeze(&team, &name, previews, production).await?;
+    }
+    if !build.is_empty() {
+        project = projects.set_build(&team, &name, &build).await?;
     }
     Ok(Json(one(&state, project).await?))
 }

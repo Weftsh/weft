@@ -227,11 +227,9 @@ impl World {
             name: ProjectSlug::parse(&format!("app-{project}").replace('_', "-")).unwrap(),
             repo: RepoRef::parse("acme/shop").unwrap(),
             root: None,
-            access: weft_domain::AccessPolicy::default(),
-            freeze: weft_domain::FreezePolicy::default(),
-            firewall: weft_domain::Firewall::default(),
             production_branch: "main".to_owned(),
             created_at: self.clock.now(),
+            ..weft_testkit::project_store::project(project, team.as_str(), "unused")
         };
         block_on(self.projects.create(created)).unwrap();
         let job = Job {

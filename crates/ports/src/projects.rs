@@ -97,6 +97,14 @@ pub trait ProjectStore: Send + Sync {
         freeze: FreezePolicy,
     ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
 
+    /// Keeps the project's own build settings (decision 0098), in place of what it had; false for a project it does not
+    /// have.
+    fn set_build(
+        &self,
+        project: &ProjectId,
+        build: &weft_domain::ProjectBuild,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
     fn change_firewall(
         &self,
         project: &ProjectId,

@@ -33,6 +33,7 @@ mod mcp;
 mod metrics;
 mod output;
 mod project_commands;
+mod project_words;
 mod reference;
 mod running;
 mod runs;

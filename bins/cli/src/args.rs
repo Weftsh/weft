@@ -288,8 +288,8 @@ pub enum ProjectsCommand {
         #[arg(long)]
         production_branch: Option<String>,
     },
-    /// Change a project's settings: where it lives and its production branch apply from its next deploy, when it
-    /// freezes at once
+    /// Change a project's settings: where it lives, its production branch and its build settings apply from its next
+    /// deploy, when it freezes at once
     Update {
         /// The project's name
         name: String,
@@ -305,6 +305,20 @@ pub enum ProjectsCommand {
         /// When production freezes once nobody opens it: idle minutes (1 to 10080), never, or default (never)
         #[arg(long)]
         freeze_production: Option<String>,
+        /// The project's own install command, used where the repository's vercel.json sets none; "" clears it
+        #[arg(long)]
+        install_command: Option<String>,
+        /// The project's own build command, used where the repository's vercel.json sets none; "" clears it
+        #[arg(long)]
+        build_command: Option<String>,
+        /// The project's own output directory, inside the project's, used where the repository's vercel.json sets
+        /// none; "" clears it
+        #[arg(long)]
+        output_directory: Option<String>,
+        /// The project's own development command for weft dev, used where the repository's vercel.json sets none;
+        /// "" clears it
+        #[arg(long)]
+        dev_command: Option<String>,
     },
     /// List the team's projects
     List,

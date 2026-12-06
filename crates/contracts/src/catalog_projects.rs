@@ -42,6 +42,36 @@ const FREEZE_PRODUCTION: Input = Input {
     flag: false,
 };
 
+const INSTALL_COMMAND: Input = Input {
+    name: "install_command",
+    summary: "The project's own install command, used where the repository's vercel.json sets none; \"\" clears it",
+    required: false,
+    flag: false,
+};
+
+const BUILD_COMMAND: Input = Input {
+    name: "build_command",
+    summary: "The project's own build command, used where the repository's vercel.json sets none; \"\" clears it",
+    required: false,
+    flag: false,
+};
+
+const OUTPUT_DIRECTORY: Input = Input {
+    name: "output_directory",
+    summary: "The project's own output directory, inside the project's, used where the repository's vercel.json sets \
+              none; \"\" clears it",
+    required: false,
+    flag: false,
+};
+
+const DEV_COMMAND: Input = Input {
+    name: "dev_command",
+    summary: "The project's own development command for weft dev, used where the repository's vercel.json sets none; \
+              \"\" clears it",
+    required: false,
+    flag: false,
+};
+
 pub(crate) const CREATE: Operation = Operation {
     id: "projects.create",
     guard: Guard::Team,
@@ -70,7 +100,17 @@ pub(crate) const UPDATE: Operation = Operation {
     path: "/v1/projects/{name}",
     cli: &["projects", "update"],
     mcp_tool: "update_project",
-    summary: "Change a project's settings: where it lives and its production branch apply from its next deploy, \
-              when it freezes at once",
-    inputs: &[PROJECT, ROOT_DIRECTORY, NEW_PRODUCTION_BRANCH, FREEZE_PREVIEWS, FREEZE_PRODUCTION],
+    summary: "Change a project's settings: where it lives, its production branch and its build settings apply from \
+              its next deploy, when it freezes at once",
+    inputs: &[
+        PROJECT,
+        ROOT_DIRECTORY,
+        NEW_PRODUCTION_BRANCH,
+        FREEZE_PREVIEWS,
+        FREEZE_PRODUCTION,
+        INSTALL_COMMAND,
+        BUILD_COMMAND,
+        OUTPUT_DIRECTORY,
+        DEV_COMMAND,
+    ],
 };

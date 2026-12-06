@@ -156,6 +156,7 @@ impl From<ProjectError> for Failure {
             | ProjectError::InvalidBranch(_)
             | ProjectError::InvalidGrantee(_)
             | ProjectError::InvalidFreeze(_)
+            | ProjectError::InvalidBuild(_)
             | ProjectError::InvalidRange(_)
             | ProjectError::Firewall(_) => ErrorCode::InvalidInput,
             ProjectError::NameTaken(_) => ErrorCode::Conflict,

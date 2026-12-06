@@ -21,13 +21,27 @@ pub(crate) fn projects(client: &Client, command: ProjectsCommand) -> Result<Done
             production_branch,
             freeze_previews,
             freeze_production,
+            install_command,
+            build_command,
+            output_directory,
+            dev_command,
         } => {
-            let changed = done::Changed {
-                next_deploy: root_directory.is_some() || production_branch.is_some(),
-                freeze: freeze_previews.is_some() || freeze_production.is_some(),
+            let update = UpdateProject {
+                root_directory,
+                production_branch,
+                freeze_previews,
+                freeze_production,
+                install_command,
+                build_command,
+                output_directory,
+                dev_command,
             };
-            let update =
-                UpdateProject { root_directory, production_branch, freeze_previews, freeze_production };
+            let changed = done::Changed {
+                next_deploy: update.root_directory.is_some()
+                    || update.production_branch.is_some()
+                    || !update.build_changes().is_empty(),
+                freeze: update.freeze_previews.is_some() || update.freeze_production.is_some(),
+            };
             let updated = client.put(&format!("/v1/projects/{}", segment(&name)), &update);
             updated.map(|project| Done::Updated(project, changed))
         }

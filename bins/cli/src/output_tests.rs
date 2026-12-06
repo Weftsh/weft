@@ -1,4 +1,4 @@
-use weft_contracts::{DeploymentStatus, DeploymentView, FreezeView};
+use weft_contracts::{DeploymentStatus, DeploymentView, FreezeView, ProjectView};
 
 use super::*;
 use crate::done::Changed;
@@ -18,6 +18,7 @@ fn project(name: &str) -> ProjectView {
             production_after_minutes: None,
             default_previews_after_minutes: Some(15),
         }),
+        build: weft_domain::ProjectBuild::default(),
         created_at: 1,
         production: None,
         newest: None,
@@ -31,7 +32,7 @@ fn prints_a_created_project_with_its_url() {
         text(&Done::Created(project("shop"))),
         "Created shop\n  repo    acme/shop\n  root    (the repository's root)\n  branch  main\n  \
          url     https://shop.weft.test\n  freeze  previews after 15 idle minutes (default); production stays on \
-         (default)"
+         (default)\n  build   (the repository's or its framework's)"
     );
 }
 
@@ -48,7 +49,10 @@ fn says_when_a_projects_apps_freeze() {
     let freeze = Changed { next_deploy: false, freeze: true };
     let printed = text(&Done::Updated(shop.clone(), freeze));
     assert!(printed.starts_with("Updated shop: from now\n"), "{printed}");
-    assert!(printed.ends_with("freeze  previews stay on; production after 1 idle minute"), "{printed}");
+    assert!(
+        printed.contains("freeze  previews stay on; production after 1 idle minute\n  build"),
+        "{printed}"
+    );
     let both = text(&Done::Updated(shop.clone(), Changed { next_deploy: true, freeze: true }));
     assert!(both.starts_with("Updated shop: when it freezes from now, the rest from its next deploy\n"));
     shop.freeze = None;

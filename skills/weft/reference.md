@@ -552,7 +552,7 @@ Show one project and its URL.
 
 ## `weft projects update`
 
-Change a project's settings: where it lives and its production branch apply from its next deploy, when it freezes at once.
+Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once.
 
 - HTTP: `PUT /v1/projects/{name}`
 - MCP tool: `update_project`
@@ -565,6 +565,10 @@ Change a project's settings: where it lives and its production branch apply from
 | `production_branch` | optional | The branch whose deploys go to production from the next deploy; every other branch deploys a preview |
 | `freeze_previews` | optional | When its previews freeze once nobody opens them: idle minutes (1 to 10080), never, or default (the platform's) |
 | `freeze_production` | optional | When production freezes once nobody opens it: idle minutes (1 to 10080), never, or default (never) |
+| `install_command` | optional | The project's own install command, used where the repository's vercel.json sets none; "" clears it |
+| `build_command` | optional | The project's own build command, used where the repository's vercel.json sets none; "" clears it |
+| `output_directory` | optional | The project's own output directory, inside the project's, used where the repository's vercel.json sets none; "" clears it |
+| `dev_command` | optional | The project's own development command for weft dev, used where the repository's vercel.json sets none; "" clears it |
 
 ## `weft deploy`
 

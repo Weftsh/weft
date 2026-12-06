@@ -120,6 +120,9 @@ pub struct Project {
     /// The branch whose deploys go to production; any other branch's are previews (decision 0065). A branch
     /// name git allows (`check_branch`).
     pub production_branch: String,
+    /// Its own install command, build command, output directory and development command, used where the repository's
+    /// configuration leaves the same setting unset (decision 0098).
+    pub build: crate::project_build::ProjectBuild,
     pub created_at: Timestamp,
 }
 

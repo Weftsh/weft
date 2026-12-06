@@ -32,6 +32,34 @@ pub struct UpdateProject {
     /// When production freezes once idle: minutes (1 to 10080), `never`, or `default` (never).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freeze_production: Option<String>,
+    /// The project's own install command (decision 0098); empty clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_command: Option<String>,
+    /// The project's own build command; empty clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_command: Option<String>,
+    /// The project's own output directory, inside the project's; empty clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_directory: Option<String>,
+    /// The project's own development command, for `weft dev`; empty clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dev_command: Option<String>,
+}
+
+impl UpdateProject {
+    /// The build settings it changes, with what each becomes.
+    pub fn build_changes(&self) -> Vec<(weft_domain::BuildSetting, &str)> {
+        use weft_domain::BuildSetting::{Build, Dev, Install, Output};
+        [
+            (Install, &self.install_command),
+            (Build, &self.build_command),
+            (Output, &self.output_directory),
+            (Dev, &self.dev_command),
+        ]
+        .into_iter()
+        .filter_map(|(setting, value)| value.as_deref().map(|value| (setting, value)))
+        .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +79,10 @@ pub struct ProjectView {
     /// decision 0051.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freeze: Option<FreezeView>,
+    /// Its own build settings, each where it sets one (decision 0098): used where the repository's configuration
+    /// leaves the same setting unset. Absent when it sets none.
+    #[serde(default, skip_serializing_if = "weft_domain::ProjectBuild::is_empty")]
+    pub build: weft_domain::ProjectBuild,
     /// Milliseconds since the Unix epoch.
     pub created_at: u64,
     /// The deployment production serves, once one has been promoted (`projects.list`, `projects.get`).
@@ -103,6 +135,7 @@ impl ProjectView {
                 production_after_minutes: policy.after_minutes(EnvTarget::Production, previews_default),
                 default_previews_after_minutes: previews_default.map(|seconds| seconds.div_ceil(60)),
             }),
+            build: project.build.clone(),
             created_at: project.created_at.as_millis(),
             production: None,
             newest: None,

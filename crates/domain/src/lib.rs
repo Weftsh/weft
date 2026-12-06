@@ -64,6 +64,7 @@ pub mod preset;
 pub mod price;
 pub mod processes;
 pub mod project;
+pub mod project_build;
 pub mod remote_images;
 pub mod replicas;
 pub mod reputation;
@@ -189,6 +190,7 @@ pub use processes::{ProcessError, is_process_name};
 pub use project::{
     DEFAULT_PRODUCTION_BRANCH, Project, RepoError, RepoRef, RootDirectory, RootDirectoryError,
 };
+pub use project_build::{BuildSetting, MOST_COMMAND_CHARS, ProjectBuild, ProjectBuildError};
 pub use remote_images::{RemotePattern, RemoteUrl};
 pub use replicas::{
     MOST_REPLICAS, ReplicaDecision, SCALE_IN_AFTER, TARGET_IN_FLIGHT, fewer_would_do, replicas_for,

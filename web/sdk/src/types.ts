@@ -34,6 +34,8 @@ export interface Project {
   readonly url: string;
   /** When its apps freeze once nobody opens them; absent from a control plane older than decision 0051. */
   readonly freeze?: Freeze;
+  /** Its own build settings, each where it sets one (decision 0098); absent when it sets none. */
+  readonly build?: ProjectBuild;
   readonly created_at: number;
   /** The deployment production serves, once one has been promoted. */
   readonly production?: Deployment;
@@ -41,6 +43,14 @@ export interface Project {
   readonly newest?: Deployment;
   /** Why the project is taken down, while it is (decision 0089): its names are out of DNS and nothing serves it. */
   readonly taken_down?: Takedown;
+}
+
+/** A project's own build settings: used where the repository's configuration leaves the same setting unset. */
+export interface ProjectBuild {
+  readonly install_command?: string;
+  readonly build_command?: string;
+  readonly output_directory?: string;
+  readonly dev_command?: string;
 }
 
 /** `TakedownView`: who took a project down (`operator`, or `check` for the reputation check), why and when. */

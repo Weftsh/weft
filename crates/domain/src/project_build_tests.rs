@@ -1,0 +1,90 @@
+use super::*;
+use crate::deploy_spec::{ConfigKind, Service, ServiceKind};
+
+fn settings(pairs: &[(BuildSetting, &str)]) -> ProjectBuild {
+    let mut build = ProjectBuild::default();
+    for (setting, value) in pairs {
+        build.set(*setting, value).unwrap();
+    }
+    build
+}
+
+#[test]
+fn sets_and_clears_each_setting() {
+    let mut build = settings(&[(BuildSetting::Build, " npm run export "), (BuildSetting::Output, "out/")]);
+    assert_eq!(build.build_command.as_deref(), Some("npm run export"));
+    assert_eq!(build.output_directory.as_deref(), Some("out"));
+    assert!(!build.is_empty());
+    build.set(BuildSetting::Build, "").unwrap();
+    build.set(BuildSetting::Output, "  ").unwrap();
+    assert!(build.is_empty());
+}
+
+#[test]
+fn reads_the_project_directory_itself_as_an_output_directory() {
+    assert_eq!(settings(&[(BuildSetting::Output, ".")]).output_directory.as_deref(), Some("."));
+}
+
+#[test]
+fn refuses_an_output_directory_outside_the_project() {
+    let mut build = ProjectBuild::default();
+    for outside in ["../elsewhere", "/etc", "dist/../../x", ".git"] {
+        assert_eq!(
+            build.set(BuildSetting::Output, outside),
+            Err(ProjectBuildError::Output(outside.to_owned())),
+            "{outside}"
+        );
+    }
+    assert!(build.is_empty());
+}
+
+#[test]
+fn refuses_a_command_of_more_than_one_line_or_too_long() {
+    let mut build = ProjectBuild::default();
+    assert_eq!(
+        build.set(BuildSetting::Build, "npm ci\nnpm run build"),
+        Err(ProjectBuildError::Command("build command"))
+    );
+    assert!(build.set(BuildSetting::Install, &"x".repeat(MOST_COMMAND_CHARS)).is_ok());
+    assert_eq!(
+        build.set(BuildSetting::Install, &"x".repeat(MOST_COMMAND_CHARS + 1)),
+        Err(ProjectBuildError::Command("install command"))
+    );
+}
+
+#[test]
+fn fills_what_the_repository_left_unset_and_names_what_it_set_otherwise() {
+    let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+    spec.build.build_command = Some("npm run build".to_owned());
+    spec.build.output_directory = Some("dist".to_owned());
+    spec.fill_from_project(&settings(&[
+        (BuildSetting::Install, "pnpm install"),
+        (BuildSetting::Build, "exit 1"),
+        (BuildSetting::Output, "dist"),
+        (BuildSetting::Dev, "pnpm dev"),
+    ]));
+    assert_eq!(spec.build.install_command.as_deref(), Some("pnpm install"));
+    assert_eq!(spec.build.build_command.as_deref(), Some("npm run build"));
+    assert_eq!(spec.build.output_directory.as_deref(), Some("dist"));
+    assert_eq!(spec.build.dev_command.as_deref(), Some("pnpm dev"));
+    let said: Vec<(&str, &str, &str)> =
+        spec.warnings.iter().map(|w| (w.file.as_str(), w.key.as_str(), w.message.as_str())).collect();
+    assert_eq!(
+        said,
+        [("vercel.json", "buildCommand", "set here, so the project's build command `exit 1` is not used")]
+    );
+}
+
+#[test]
+fn serves_no_output_directory_beside_an_app_the_repository_runs() {
+    let mut spec = DeploySpec::empty(ConfigKind::Procfile);
+    spec.services.push(Service {
+        name: "web".to_owned(),
+        command: "node server.js".to_owned(),
+        kind: ServiceKind::Web,
+    });
+    spec.fill_from_project(&settings(&[(BuildSetting::Output, "out")]));
+    assert_eq!(spec.build.output_directory, None);
+    assert_eq!(spec.warnings.len(), 1);
+    assert!(spec.warnings[0].message.contains("output directory `out` is not served"), "{:?}", spec.warnings);
+}

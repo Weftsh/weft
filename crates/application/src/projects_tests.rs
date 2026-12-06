@@ -1,0 +1,169 @@
+use weft_adapter_fakes::{ManualClock, MemoryProjects, SequentialIds};
+use weft_testkit::block_on;
+
+use super::*;
+
+struct World {
+    store: MemoryProjects,
+    ids: SequentialIds,
+    clock: ManualClock,
+}
+
+impl World {
+    fn new() -> Self {
+        Self { store: MemoryProjects::default(), ids: SequentialIds::default(), clock: ManualClock::at(7) }
+    }
+
+    fn projects(&self) -> Projects<'_, MemoryProjects, SequentialIds, ManualClock> {
+        Projects { store: &self.store, ids: &self.ids, clock: &self.clock }
+    }
+}
+
+fn team() -> TeamId {
+    TeamId::parse("team_a").unwrap()
+}
+
+fn new(name: &str, repo: &str) -> NewProject {
+    NewProject { name: name.to_owned(), repo: repo.to_owned(), root_directory: None, production_branch: None }
+}
+
+#[test]
+fn creates_a_project_from_a_name_and_a_repository() {
+    let world = World::new();
+    let project = block_on(world.projects().create(&team(), &new("shop", "Acme/Shop"))).unwrap();
+    assert_eq!(project.id.as_str(), "prj_1");
+    assert_eq!(project.repo.to_string(), "acme/shop");
+    assert_eq!(project.created_at.as_millis(), 7);
+    assert_eq!(block_on(world.projects().get(&team(), "shop")), Ok(project));
+}
+
+#[test]
+fn deploys_main_to_production_unless_the_project_names_another_branch() {
+    let world = World::new();
+    let shop = block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();
+    assert_eq!(shop.production_branch, "main");
+    let named = NewProject { production_branch: Some(" master ".to_owned()), ..new("blog", "acme/blog") };
+    let blog = block_on(world.projects().create(&team(), &named)).unwrap();
+    assert_eq!(blog.production_branch, "master");
+    let moved = block_on(world.projects().set_production_branch(&team(), "blog", "release/2026")).unwrap();
+    assert_eq!(moved.production_branch, "release/2026");
+    assert_eq!(block_on(world.projects().get(&team(), "blog")).unwrap().production_branch, "release/2026");
+}
+
+#[test]
+fn refuses_a_production_branch_git_could_take_for_an_option() {
+    let world = World::new();
+    let named =
+        NewProject { production_branch: Some("--upload-pack=x".to_owned()), ..new("shop", "acme/shop") };
+    let refused = block_on(world.projects().create(&team(), &named));
+    assert!(matches!(refused, Err(ProjectError::InvalidBranch(_))), "{refused:?}");
+    block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();
+    let refused = block_on(world.projects().set_production_branch(&team(), "shop", "a..b"));
+    assert!(matches!(refused, Err(ProjectError::InvalidBranch(_))), "{refused:?}");
+    assert_eq!(block_on(world.projects().get(&team(), "shop")).unwrap().production_branch, "main");
+}
+
+#[test]
+fn refuses_a_name_the_team_already_uses() {
+    let world = World::new();
+    block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();
+    let again = block_on(world.projects().create(&team(), &new("shop", "acme/other")));
+    assert_eq!(again, Err(ProjectError::NameTaken(ProjectSlug::parse("shop").unwrap())));
+}
+
+#[test]
+fn explains_a_bad_name_or_repository() {
+    let world = World::new();
+    let bad_name = block_on(world.projects().create(&team(), &new("My Shop", "acme/shop")));
+    assert_eq!(bad_name, Err(ProjectError::InvalidName(NameError::InvalidCharacter)));
+    let bad_repo = block_on(world.projects().create(&team(), &new("shop", "shop")));
+    assert_eq!(bad_repo, Err(ProjectError::InvalidRepo(RepoError::Shape)));
+}
+
+#[test]
+fn says_when_a_project_does_not_exist() {
+    let world = World::new();
+    assert_eq!(
+        block_on(world.projects().get(&team(), "nope")),
+        Err(ProjectError::NotFound("nope".to_owned()))
+    );
+    assert_eq!(
+        block_on(world.projects().get(&team(), "Not A Slug")),
+        Err(ProjectError::NotFound("Not A Slug".to_owned()))
+    );
+}
+
+#[test]
+fn keeps_where_in_the_repository_the_project_lives() {
+    let world = World::new();
+    let mut site = new("site", "acme/monorepo");
+    site.root_directory = Some("web/site/".to_owned());
+    let created = block_on(world.projects().create(&team(), &site)).unwrap();
+    assert_eq!(created.root.map(|r| r.to_string()).as_deref(), Some("web/site"));
+    let moved = block_on(world.projects().set_root(&team(), "site", "apps/web")).unwrap();
+    assert_eq!(moved.root.map(|r| r.to_string()).as_deref(), Some("apps/web"));
+    let cleared = block_on(world.projects().set_root(&team(), "site", "")).unwrap();
+    assert_eq!(cleared.root, None);
+    assert_eq!(block_on(world.projects().get(&team(), "site")).unwrap().root, None);
+}
+
+#[test]
+fn refuses_a_root_directory_outside_the_repository() {
+    let world = World::new();
+    let mut site = new("site", "acme/monorepo");
+    site.root_directory = Some("../elsewhere".to_owned());
+    assert!(matches!(block_on(world.projects().create(&team(), &site)), Err(ProjectError::InvalidRoot(_))));
+    block_on(world.projects().create(&team(), &new("site", "acme/monorepo"))).unwrap();
+    let moved = block_on(world.projects().set_root(&team(), "site", "/etc"));
+    assert!(matches!(moved, Err(ProjectError::InvalidRoot(_))));
+    assert!(matches!(
+        block_on(world.projects().set_root(&team(), "nothing", "web")),
+        Err(ProjectError::NotFound(_))
+    ));
+}
+
+#[test]
+fn changes_when_one_environment_freezes_and_keeps_the_other() {
+    use weft_domain::{FreezeAfter, FreezePolicy};
+    let world = World::new();
+    block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();
+    let on = block_on(world.projects().set_freeze(&team(), "shop", None, Some("30"))).unwrap();
+    assert_eq!(
+        on.freeze,
+        FreezePolicy { previews: FreezeAfter::Default, production: FreezeAfter::Minutes(30) }
+    );
+    let both = block_on(world.projects().set_freeze(&team(), "shop", Some("never"), None)).unwrap();
+    assert_eq!(
+        both.freeze,
+        FreezePolicy { previews: FreezeAfter::Never, production: FreezeAfter::Minutes(30) }
+    );
+    assert_eq!(block_on(world.projects().get(&team(), "shop")).unwrap().freeze, both.freeze);
+}
+
+#[test]
+fn refuses_a_freeze_it_cannot_read_and_changes_nothing() {
+    let world = World::new();
+    block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();
+    let refused = block_on(world.projects().set_freeze(&team(), "shop", Some("5"), Some("soon")));
+    assert!(matches!(refused, Err(ProjectError::InvalidFreeze(_))), "{refused:?}");
+    let kept = block_on(world.projects().get(&team(), "shop")).unwrap();
+    assert_eq!(kept.freeze, weft_domain::FreezePolicy::default(), "not even the previews' half");
+    let missing = block_on(world.projects().set_freeze(&team(), "nope", Some("5"), None));
+    assert_eq!(missing, Err(ProjectError::NotFound("nope".to_owned())));
+}
+
+#[test]
+fn changes_the_build_settings_it_is_given_and_refuses_them_all_for_one_it_cannot_take() {
+    use weft_domain::BuildSetting::{Build, Output};
+    let world = World::new();
+    block_on(world.projects().create(&team(), &new("site", "acme/site"))).unwrap();
+    let set =
+        block_on(world.projects().set_build(&team(), "site", &[(Build, "npm run export"), (Output, "out")]));
+    assert_eq!(set.unwrap().build.output_directory.as_deref(), Some("out"));
+    let refused = block_on(world.projects().set_build(&team(), "site", &[(Build, ""), (Output, "../up")]));
+    assert!(matches!(refused, Err(ProjectError::InvalidBuild(_))), "{refused:?}");
+    let kept = block_on(world.projects().get(&team(), "site")).unwrap().build;
+    assert_eq!(kept.build_command.as_deref(), Some("npm run export"), "not even the build command's half");
+    let cleared = block_on(world.projects().set_build(&team(), "site", &[(Build, "")])).unwrap();
+    assert_eq!((cleared.build.build_command, cleared.build.output_directory.as_deref()), (None, Some("out")));
+}
