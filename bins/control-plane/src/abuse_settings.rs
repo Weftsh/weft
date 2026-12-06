@@ -14,6 +14,32 @@ pub struct AbuseSettings {
     pub per_day: Allowances,
 }
 
+impl AbuseSettings {
+    /// What the control plane says of them as it starts; nothing when none is set, as on a self-hosted one.
+    pub fn said(&self) -> Option<String> {
+        let mut held = Vec::new();
+        if let Some(days) = self.min_account_days {
+            held.push(format!(
+                "a team of one's own only for a GitHub account at least {} old",
+                days_words(days)
+            ));
+        }
+        let Allowances { projects, servers } = self.per_day;
+        let counted: Vec<String> = [(projects, "project"), (servers, "server")]
+            .into_iter()
+            .filter_map(|(n, kind)| n.map(|n| format!("{n} {kind}{}", if n == 1 { "" } else { "s" })))
+            .collect();
+        if !counted.is_empty() {
+            held.push(format!("each team adds at most {} a day", counted.join(" and ")));
+        }
+        (!held.is_empty()).then(|| format!("held back (decision 0088): {}", held.join("; ")))
+    }
+}
+
+fn days_words(days: u32) -> String {
+    if days == 1 { "1 day".to_owned() } else { format!("{days} days") }
+}
+
 /// The settings, read; refused when one is not a whole number of at least 1, or when an account age is asked of a
 /// control plane closed to sign-up, where no team is ever made for anyone.
 pub(crate) fn abuse(
@@ -81,6 +107,27 @@ mod tests {
             assert_eq!(refused, ConfigError::BadCount("WEFT_SERVERS_PER_DAY", bad.to_owned()));
             assert!(refused.to_string().starts_with("WEFT_SERVERS_PER_DAY"), "{refused}");
         }
+    }
+
+    #[test]
+    fn says_what_it_holds_back_as_it_starts_and_nothing_when_it_holds_nothing() {
+        assert_eq!(AbuseSettings::default().said(), None);
+        let all = AbuseSettings {
+            min_account_days: Some(30),
+            per_day: Allowances { projects: Some(10), servers: Some(1) },
+        };
+        assert_eq!(
+            all.said().as_deref(),
+            Some(
+                "held back (decision 0088): a team of one's own only for a GitHub account at least 30 days old; \
+                 each team adds at most 10 projects and 1 server a day"
+            )
+        );
+        let servers = AbuseSettings { per_day: Allowances { projects: None, servers: Some(3) }, ..all };
+        assert_eq!(
+            AbuseSettings { min_account_days: None, ..servers }.said().as_deref(),
+            Some("held back (decision 0088): each team adds at most 3 servers a day")
+        );
     }
 
     #[test]

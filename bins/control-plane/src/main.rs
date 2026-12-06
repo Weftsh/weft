@@ -212,6 +212,9 @@ async fn bill<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<
 
 async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<()> {
     let state = bill(state, config).await?;
+    if let Some(said) = config.abuse.said() {
+        eprintln!("{said}");
+    }
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     eprintln!("weft control plane on http://{}", listener.local_addr()?);
     if config.agent_token.is_none() {
