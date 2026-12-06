@@ -118,7 +118,7 @@ where
                 price: self.price.to_owned(),
                 quantity,
                 customer: billing.customer.clone(),
-                success_url: self.return_url.to_owned(),
+                success_url: self.paid_url.to_owned(),
                 cancel_url: self.return_url.to_owned(),
             })
             .await?;

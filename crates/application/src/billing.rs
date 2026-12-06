@@ -80,8 +80,11 @@ pub struct Billing<'a, B, P, S, Cl, Pr, D, A, C: ?Sized> {
     pub clock: &'a C,
     /// The operator's price (`WEFT_STRIPE_PRICE`): one item of it on each team's subscription.
     pub price: &'a str,
-    /// Where Stripe sends a person back to: the dashboard's Team page.
+    /// Where Stripe sends a person back to: the dashboard's Plan tab.
     pub return_url: &'a str,
+    /// Where Stripe sends a person who paid: the Plan tab, told to ask at once (a checkout finds a session paid
+    /// before its event arrived) rather than wait for the webhook.
+    pub paid_url: &'a str,
 }
 
 impl<B, P, S, Cl, Pr, D, A, C> Billing<'_, B, P, S, Cl, Pr, D, A, C>

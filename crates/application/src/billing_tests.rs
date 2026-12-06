@@ -67,6 +67,7 @@ impl World {
             clock: &self.clock,
             price: PLAN_PRICE,
             return_url: "https://weft.test/team",
+            paid_url: "https://weft.test/team?paid",
         }
     }
 
@@ -194,6 +195,12 @@ fn asking_twice_gives_the_same_link_and_one_session() {
 fn a_session_paid_before_its_event_arrived_is_found_at_the_next_checkout() {
     let world = World::new();
     world.checkout().unwrap();
+    let asked = world.stripe.asked_for(&world.session()).unwrap();
+    assert_eq!(
+        (asked.success_url.as_str(), asked.cancel_url.as_str()),
+        ("https://weft.test/team?paid", "https://weft.test/team"),
+        "paying sends the person where the dashboard asks at once"
+    );
     world.stripe.pay(&world.session());
     assert_eq!(world.checkout(), Ok(Checkout::On));
     assert_eq!(world.standing(), PlanStanding::Active);

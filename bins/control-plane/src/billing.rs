@@ -130,8 +130,10 @@ pub struct Billed {
     /// HMAC-SHA256 under the webhook secret, whole (`whsec_...`), as Stripe signs.
     pub(crate) webhook: Arc<dyn MessageAuth>,
     pub(crate) price: String,
-    /// The dashboard's Team page.
+    /// The dashboard's Plan tab.
     pub(crate) return_url: String,
+    /// The Plan tab, told the person paid.
+    pub(crate) paid_url: String,
 }
 
 impl std::fmt::Debug for Billed {
@@ -168,6 +170,7 @@ impl<S: Stores> AppState<S> {
             webhook: Arc::new(HmacSha256::new(webhook_secret)),
             price: price.to_owned(),
             return_url: format!("{}/team/?tab=plan", self.public_url),
+            paid_url: format!("{}/team/?tab=plan&paid=1", self.public_url),
         });
         self
     }
@@ -186,6 +189,7 @@ impl<S: Stores> AppState<S> {
             clock: &*self.clock,
             price: &billed.price,
             return_url: &billed.return_url,
+            paid_url: &billed.paid_url,
         })
     }
 

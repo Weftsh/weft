@@ -103,6 +103,11 @@ impl FakeStripe {
             .collect()
     }
 
+    /// What Weft asked for when it made checkout session `id`.
+    pub fn asked_for(&self, id: &str) -> Option<NewCheckout> {
+        lock(&self.0).sessions.get(id).map(|(asked, _)| asked.clone())
+    }
+
     /// The subscriptions made for `team`, oldest first.
     pub fn subscriptions_for(&self, team: &TeamId) -> Vec<Subscription> {
         lock(&self.0).subscriptions.values().filter(|s| s.team.as_ref() == Some(team)).cloned().collect()
