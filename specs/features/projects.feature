@@ -53,3 +53,33 @@ Feature: Projects
     When I run `weft projects create site --repo acme/monorepo --root-directory ../elsewhere`
     Then the command fails with exit code 3
     And it says "a directory inside the repository"
+
+  @pending
+  Scenario: A project's own build settings are used where its repository sets none
+    Given I ran `weft projects create site --repo acme/site`
+    When I run `weft projects update site --build-command "npm run export" --output-directory out`
+    Then the command succeeds
+    And it prints "build   npm run export"
+    And it prints "output  out"
+    When I run `weft projects update site --build-command ""`
+    Then it prints "build   (the repository's or its framework's)"
+
+  @pending
+  Scenario: The repository's vercel.json wins over the project's build settings
+    Given I ran `weft projects create site --repo acme/site`
+    And the repository acme/site builds with "mkdir -p dist && echo '<h1>Site</h1>' > dist/index.html" into "dist"
+    And I ran `weft projects update site --build-command "exit 1" --output-directory nowhere`
+    And a server is connected
+    When I run `weft deploy site`
+    And the server takes its next job
+    Then the router on that server answers "site.weft.test/" with "<h1>Site</h1>"
+
+  @pending
+  Scenario: A repository with no vercel.json builds with the project's own settings
+    Given I ran `weft projects create site --repo acme/site`
+    And the repository acme/site holds nothing but a README
+    And I ran `weft projects update site --build-command "mkdir -p out && echo '<h1>Mine</h1>' > out/index.html" --output-directory out`
+    And a server is connected
+    When I run `weft deploy site`
+    And the server takes its next job
+    Then the router on that server answers "site.weft.test/" with "<h1>Mine</h1>"

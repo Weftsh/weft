@@ -29,7 +29,9 @@ Weft show, and when can it show one?
 
 ## Consequences
 
-- An A record goes stale if production moves to another server. Apps do not move between servers yet (decision
-  0063); when they do, a domain on an A record is one more thing a move says, and the CNAME is why most never need to.
-- A domain whose DNS is not yet right is not reported as such: Weft shows what to make, not whether it was made.
-  The router's certificate for it is issued over HTTP-01 once the record resolves (decision 0018).
+- An A record goes stale if production moves to another server. When this was decided apps did not move between
+  servers (decision 0063); since decision 0071 they do, and a drain names each domain on an A record that has to
+  change. The CNAME is why most never need to.
+- When this was decided, a domain whose DNS was not yet right was not reported as such. Since decision 0098 each
+  domain says where it stands, checked from outside. The router's certificate for it is issued over HTTP-01 once
+  the record resolves (decision 0018).

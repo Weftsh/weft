@@ -1,7 +1,9 @@
 Feature: Moving from Vercel
   `weft import vercel` takes a Vercel token and copies a Vercel project to Weft: its repository and root
   directory, its variables for production and previews, and its custom domains (decision 0015). What cannot
-  carry over is named, with what to do instead. The token is used once and never kept.
+  carry over is named, with what to do instead. The token is used once and never kept. Build settings made on
+  Vercel's dashboard become the project's own, and the import ends by walking each domain's switch to Weft
+  (decision 0098).
 
   Background:
     Given the control plane is running
@@ -32,6 +34,25 @@ Feature: Moving from Vercel
     Given the Vercel project's dashboard sets its build command to "pnpm build:web"
     When I run `weft import vercel storefront` with the Vercel token "vercel-token"
     Then it prints "Vercel's dashboard sets buildCommand to `pnpm build:web`"
+
+  @pending
+  Scenario: Build settings made on Vercel's dashboard become the project's own
+    Given the Vercel project's dashboard sets its build command to "pnpm build:web"
+    And the Vercel project's dashboard sets its output directory to "out"
+    When I run `weft import vercel storefront` with the Vercel token "vercel-token"
+    Then it prints "Carried the build settings made on Vercel's dashboard: build command `pnpm build:web`, output directory `out`"
+    And `weft projects get storefront` shows "build   pnpm build:web"
+    And `weft projects get storefront` shows "output  out"
+
+  @pending
+  Scenario: The import walks each domain's switch from Vercel to Weft
+    Given the control plane answers DNS for its domains
+    And DNS points "www.storefront.com" at "cname.vercel-dns.com"
+    When I run `weft import vercel storefront` with the Vercel token "vercel-token"
+    Then it prints "1. Deploy production first, so it answers once DNS points here: weft deploy storefront"
+    And it prints "www.storefront.com points at Vercel (cname.vercel-dns.com): make it CNAME www storefront.weft.test"
+    And it prints "Weft takes each domain's certificate as soon as its record resolves."
+    And it prints "`weft domains list storefront` says when each is live."
 
   Scenario: A token Vercel refuses imports nothing
     When I run `weft import vercel storefront` with the Vercel token "not-the-token"

@@ -18,7 +18,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use serde::{Deserialize, Serialize};
-use weft_domain::Timestamp;
+use weft_domain::{Timestamp, can_have_public_certificate};
 use weft_ports::{CertError, CertificateAuthority, Http01, IssuedCertificate};
 
 /// Renew this long before a certificate runs out.
@@ -85,16 +85,6 @@ fn certified(chain_pem: &str, key_pem: &str) -> Result<Arc<CertifiedKey>, String
     Ok(Arc::new(CertifiedKey::new(chain, key)))
 }
 
-/// Whether a public authority could ever issue for `host`: names reserved for tests and local networks,
-/// and addresses, cannot have one.
-pub(crate) fn public(host: &str) -> bool {
-    const RESERVED: [&str; 6] = [".localhost", ".local", ".internal", ".invalid", ".test", ".example"];
-    host.contains('.')
-        && !RESERVED.iter().any(|suffix| host.ends_with(suffix))
-        && host.parse::<std::net::IpAddr>().is_err()
-        && !host.chars().all(|c| c.is_ascii_digit() || c == '.')
-}
-
 impl Certificates {
     /// The certificates kept in `dir`, issued from now on by `authority`.
     pub fn load(dir: impl Into<PathBuf>, authority: impl CertificateAuthority + 'static) -> Self {
@@ -135,7 +125,7 @@ impl Certificates {
     /// Whether `host` should be issued a certificate now.
     fn wants(&self, host: &str, now: Timestamp) -> bool {
         let refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner).get(host).copied();
-        if refused.is_some_and(|until| now < until) || !public(host) {
+        if refused.is_some_and(|until| now < until) || !can_have_public_certificate(host) {
             return false;
         }
         let loaded = self.loaded.read().unwrap_or_else(PoisonError::into_inner);
