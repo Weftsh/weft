@@ -1,9 +1,10 @@
 @browser
 Feature: The dashboard: a project's custom domains
   A member adds and removes a project's custom domains from its page, as `weft domains add` and `weft domains
-  remove` do, and each domain says, as the CLI does, the one DNS record to make for it (decision 0064). Removing
-  one takes production off it at once, so it asks for the domain to be typed, and a browser agent leaves it to a
-  person (decision 0042).
+  remove` do, and each domain says, as the CLI does, the one DNS record to make for it (decision 0064) and where
+  it stands as a visitor finds it, with what it waits for until it is live (decision 0098). Removing one takes
+  production off it at once, so it asks for the domain to be typed, and a browser agent leaves it to a person
+  (decision 0042).
 
   Background:
     Given octocat is a member of the team
@@ -22,6 +23,14 @@ Feature: The dashboard: a project's custom domains
     Given the team has a project "doms-new" with the domain "doms-new.example"
     When I open the domains of "doms-new" signed in as "octocat"
     Then "doms-new.example" says "Once doms-new runs on a server, this says which DNS record to make."
+
+  Scenario: Each domain says where it stands as a visitor finds it, and what it waits for
+    Given DNS points "www.doms-moving.example.com" at "cname.vercel-dns.com"
+    And the team has a project "doms-dns" with the domain "www.doms-moving.example.com"
+    And the team has a project "doms-dns" with the domain "doms-dns.example"
+    When I open the domains of "doms-dns" signed in as "octocat"
+    Then "www.doms-moving.example.com" stands "Points elsewhere" and says "It points at Vercel (cname.vercel-dns.com): change it to the record shown."
+    And "doms-dns.example" stands "Waiting for DNS" and says "DNS has no record for it yet: make the record shown."
 
   Scenario: Removing a domain asks for it to be typed, and then it is gone
     Given the team has a project "doms-gone" with the domain "old.doms.example"

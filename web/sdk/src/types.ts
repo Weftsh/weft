@@ -187,7 +187,15 @@ export interface Domain {
   readonly url: string;
   /** Left out while the domain needs an address and production runs on no server yet. */
   readonly records?: readonly DomainRecord[];
+  /** Where it stands as a visitor finds it (decision 0098); left out where the control plane does not check. */
+  readonly status?: DomainStatus;
+  /** For `elsewhere`, what it points at; for `certificate` and `unchecked`, why. */
+  readonly status_detail?: string;
 }
+
+/** Where a custom domain stands: no record yet, pointing somewhere else, pointing at production with no certificate
+ * served for it yet, live, live over HTTP (a name no public authority issues for), or DNS gave no answer. */
+export type DomainStatus = "waiting" | "elsewhere" | "certificate" | "live" | "http" | "unchecked";
 
 /** `LogLineView` */
 export interface LogLine {

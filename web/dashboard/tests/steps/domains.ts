@@ -57,3 +57,14 @@ Then(
 Then("{string} says {string}", async ({ page }, domain: string, words: string) => {
   await expect(row(page, domain)).toContainText(words);
 });
+
+Given("DNS points {string} at {string}", async ({ request }, domain: string, name: string) => {
+  // The DNS stand-in the control plane checks domains against (decision 0098), as the domain's own provider answers.
+  const made = await request.post(`${process.env.WEFT_TEST_DNS}/_stand-in/records`, { data: { name: domain, cname: name } });
+  expect(made.status()).toBe(200);
+});
+
+Then("{string} stands {string} and says {string}", async ({ page }, domain: string, badge: string, words: string) => {
+  await expect(row(page, domain).getByText(badge, { exact: true })).toBeVisible();
+  await expect(row(page, domain)).toContainText(words);
+});

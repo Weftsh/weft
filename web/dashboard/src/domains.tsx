@@ -1,13 +1,14 @@
 "use client";
 
 // A project's custom domains: add one, or remove one after typing it, as `weft domains add` and `weft domains
-// remove` do. Each says the one DNS record to make for it (decision 0064): production answers on it once that resolves.
+// remove` do. Each says the one DNS record to make for it (decision 0064), and where it stands as a visitor finds it
+// (decision 0098): a badge, and until it is live, what it waits for.
 
 import { call, type Domain, type Project } from "@weft/sdk";
-import { Button, Card, Confirm, Notice, TextField, Words } from "@weft/ui";
+import { Badge, Button, Card, Confirm, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
-import { added as addedWords, waiting, where } from "./domain-words.ts";
+import { added as addedWords, standing, waiting, where } from "./domain-words.ts";
 import { Reveal } from "./reveal.tsx";
 import { asApiError, useOperation } from "./use-operation.ts";
 
@@ -70,7 +71,7 @@ function Records({ project, domain }: { project: string; domain: Domain }) {
       <caption className="sr-only">{where(domain)}</caption>
       <colgroup>
         <col className="w-16 sm:w-20" />
-        <col className="w-20 sm:w-32" />
+        <col className="w-24 sm:w-32" />
         <col />
       </colgroup>
       <thead className="text-xs text-muted-foreground">
@@ -98,12 +99,17 @@ function Row({ project, domain, onRemoved }: { project: string; domain: Domain; 
     await call("domains.remove", { name: project, domain: domain.domain });
     onRemoved();
   };
+  const stands = standing(domain);
   return (
     <li aria-label={domain.domain} className="grid gap-2 px-4 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <a href={domain.url} className="min-w-0 break-all font-mono text-sm text-accent underline-offset-4 hover:underline">
-          {domain.domain}
-        </a>
+      {/* Remove stays at the top right; on a phone the badge goes under the domain rather than Remove. */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 pt-1.5">
+          <a href={domain.url} className="min-w-0 break-all font-mono text-sm text-accent underline-offset-4 hover:underline">
+            {domain.domain}
+          </a>
+          {stands ? <Badge tone={stands.tone}>{stands.badge}</Badge> : null}
+        </div>
         <Confirm
           verb="Remove"
           subject={domain.domain}
@@ -112,6 +118,7 @@ function Row({ project, domain, onRemoved }: { project: string; domain: Domain; 
           action={remove}
         />
       </div>
+      {stands?.said ? <p className="text-sm text-muted-foreground">{stands.said}</p> : null}
       <Records project={project} domain={domain} />
     </li>
   );

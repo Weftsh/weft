@@ -1,6 +1,7 @@
-// What the Domains tab says of a custom domain's DNS (decision 0064), in the CLI's words.
+// What the Domains tab says of a custom domain's DNS (decisions 0064 and 0098), in the CLI's words.
 
 import type { Domain } from "@weft/sdk";
+import type { Tone } from "@weft/ui";
 
 /** Said once a domain is added: where its record goes, or why it has none yet. */
 export function added(project: string, domain: Domain): string {
@@ -16,3 +17,39 @@ export const waiting = (project: string): string => `Once ${project} runs on a s
 /** Where a domain's records go. */
 export const where = (domain: Domain): string =>
   `Make ${domain.records?.length === 1 ? "this record" : "these records"} at the DNS provider for ${domain.records?.[0]?.zone ?? domain.domain}`;
+
+/** Where a domain stands, as a badge and, unless it is live, the sentence the CLI prints under its table. */
+export interface Standing {
+  readonly badge: string;
+  readonly tone: Tone;
+  readonly said?: string;
+}
+
+/** Where `domain` stands, where the control plane checked it. */
+export function standing(domain: Domain): Standing | undefined {
+  const detail = domain.status_detail ?? "";
+  switch (domain.status) {
+    case "waiting":
+      return { badge: "Waiting for DNS", tone: "neutral", said: "DNS has no record for it yet: make the record shown." };
+    case "elsewhere":
+      return { badge: "Points elsewhere", tone: "busy", said: `It points at ${detail}: change it to the record shown.` };
+    case "certificate":
+      return {
+        badge: "No certificate yet",
+        tone: "busy",
+        said: `It points at production; its certificate is not served yet (${detail}).`,
+      };
+    case "live":
+      return { badge: "Live", tone: "good" };
+    case "http":
+      return {
+        badge: "Live over HTTP",
+        tone: "good",
+        said: "Live over HTTP: it points at production, and no public authority issues certificates for its name.",
+      };
+    case "unchecked":
+      return { badge: "Not checked", tone: "neutral", said: `Not checked: DNS did not answer (${detail}).` };
+    default:
+      return undefined;
+  }
+}

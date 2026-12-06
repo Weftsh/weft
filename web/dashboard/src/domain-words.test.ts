@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { Domain } from "@weft/sdk";
 
-import { added, waiting, where } from "./domain-words.ts";
+import { added, standing, waiting, where } from "./domain-words.ts";
 
 const cname: Domain = {
   domain: "www.shop.example",
@@ -26,4 +26,18 @@ test("a domain with nothing to point at yet says when it will have a record", ()
     "Added shop.example. shop runs on no server yet, so there is no address to point shop.example at: its row says which record to make once it does.",
   );
   assert.equal(waiting("shop"), "Once shop runs on a server, this says which DNS record to make.");
+});
+
+test("a domain says where it stands as a visitor finds it, in the CLI's words", () => {
+  assert.deepEqual(standing({ ...cname, status: "elsewhere", status_detail: "Vercel (cname.vercel-dns.com)" }), {
+    badge: "Points elsewhere",
+    tone: "busy",
+    said: "It points at Vercel (cname.vercel-dns.com): change it to the record shown.",
+  });
+  assert.deepEqual(standing({ ...cname, status: "live" }), { badge: "Live", tone: "good" });
+  assert.equal(
+    standing({ ...cname, status: "certificate", status_detail: "nothing answered HTTPS at 95.217.0.10" })?.said,
+    "It points at production; its certificate is not served yet (nothing answered HTTPS at 95.217.0.10).",
+  );
+  assert.equal(standing(cname), undefined, "a control plane that does not check says nothing of it");
 });
