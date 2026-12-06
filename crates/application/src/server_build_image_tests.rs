@@ -43,6 +43,7 @@ fn build_image(
         production: true,
         image: "localhost/weft-prj_shop",
         toolchain: None,
+        settings: None,
     };
     let tools = BuildTools {
         source: &source,

@@ -1,7 +1,7 @@
 //! `weft dev`: the app on this machine, with its project's preview variables, at a URL named like its preview
 //! (decision 0033): `http://<branch>--<project>.localhost`, with no port when this machine lets `weft` listen
 //! on port 80, and with the app's own port otherwise. The command is the one a deploy would find: `vercel.json`'s
-//! `devCommand`, or the framework's `dev` script.
+//! `devCommand`, the project's own (decision 0098), or the framework's `dev` script.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -14,7 +14,7 @@ use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
 use weft_application::resolve_deploy;
 use weft_contracts::{ApiError, EnvValues, ErrorCode, ProjectView};
-use weft_domain::BranchLabel;
+use weft_domain::{BranchLabel, ProjectBuild};
 use weft_ports::ConfigSource;
 
 use crate::client::{Client, segment};
@@ -27,9 +27,9 @@ pub(crate) fn dev(
     folder: &Path,
     out: &mut dyn Write,
 ) -> Result<i32, ApiError> {
-    let command = dev_command(folder)?;
-    let values: EnvValues = client.get(&format!("/v1/projects/{}/env/values/preview", segment(project)))?;
     let view: ProjectView = client.get(&format!("/v1/projects/{}", segment(project)))?;
+    let command = dev_command(folder, &view.build)?;
+    let values: EnvValues = client.get(&format!("/v1/projects/{}/env/values/preview", segment(project)))?;
     // `symbolic-ref` names the branch even before its first commit; a detached HEAD has none.
     let branch = git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
     let host = host(project, branch.as_deref(), &view.production_branch);
@@ -67,15 +67,17 @@ fn host(project: &str, branch: Option<&str>, production_branch: &str) -> String 
     }
 }
 
-/// The command a deploy of this folder would run for development.
-fn dev_command(folder: &Path) -> Result<String, ApiError> {
+/// The command a deploy of this folder would run for development: its configuration's, the project's own (decision
+/// 0098), or its framework's.
+fn dev_command(folder: &Path, settings: &ProjectBuild) -> Result<String, ApiError> {
     let sources: [&dyn ConfigSource; 3] = [&PlatformJson, &VercelJson, &Procfile];
-    let spec = resolve_deploy(&sources, &PackageJson, &FsRepo::new(folder))
+    let spec = resolve_deploy(&sources, &PackageJson, &FsRepo::new(folder), settings)
         .map_err(|e| ApiError::new(ErrorCode::InvalidInput, e.to_string()))?;
     spec.and_then(|spec| spec.build.dev_command).ok_or_else(|| {
         ApiError::new(
             ErrorCode::InvalidInput,
-            "no dev command here: add a `dev` script to package.json, or `devCommand` to platform.json",
+            "no dev command here: add a `dev` script to package.json or `devCommand` to platform.json, or set the \
+             project's with `weft projects update --dev-command`",
         )
     })
 }

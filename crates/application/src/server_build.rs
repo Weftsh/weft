@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use weft_domain::{ConfigKind, DeploySpec, RepoRef, RepoToken, RootDirectory, Toolchain};
+use weft_domain::{ConfigKind, DeploySpec, ProjectBuild, RepoRef, RepoToken, RootDirectory, Toolchain};
 use weft_ports::{
     BuildCache, CommandRunner, CommandSpec, ConfigSource, FrameworkDetector, ImageBuilder, Provided,
     RepoFiles, Source, Toolchains,
@@ -50,6 +50,9 @@ pub struct BuildRequest<'a> {
     /// The runtime this revision built on before, for a rebuild on another server (decision 0090): asked for
     /// exactly, whatever newer release the repository's ranges would choose now.
     pub toolchain: Option<&'a Toolchain>,
+    /// The project's own build settings (decision 0098), which fill what its configuration leaves unset; none:
+    /// the configuration and the framework's preset alone.
+    pub settings: Option<&'a ProjectBuild>,
 }
 
 /// How a build went: the outcome to report, the configuration it followed (with its warnings), and the commit
@@ -122,7 +125,9 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: Opt
         );
     }
     let files = (tools.open)(&dir);
-    let spec = match resolve_deploy(tools.configs, tools.detector, &*files) {
+    let none = ProjectBuild::default();
+    let settings = request.settings.unwrap_or(&none);
+    let spec = match resolve_deploy(tools.configs, tools.detector, &*files, settings) {
         Ok(spec) => spec,
         Err(error) => return failed(error.to_string(), None),
     };

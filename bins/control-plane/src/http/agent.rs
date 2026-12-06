@@ -68,9 +68,10 @@ async fn claim_one<S: Stores>(
     runs: bool,
     bucket: bool,
 ) -> Result<Option<AssignedJob>, Failure> {
-    let names: std::collections::BTreeMap<_, _> =
-        state.projects().list(team).await?.into_iter().map(|p| (p.id, p.name)).collect();
-    let ours = |job: &weft_domain::Job| names.contains_key(job.kind.app().0) && (runs || !job.kind.is_run());
+    let projects: std::collections::BTreeMap<_, _> =
+        state.projects().list(team).await?.into_iter().map(|p| (p.id.clone(), p)).collect();
+    let ours =
+        |job: &weft_domain::Job| projects.contains_key(job.kind.app().0) && (runs || !job.kind.is_run());
     let claim = state.builds().claim_for(server, team, bucket, ours).await?;
     if claim.queued_ahead {
         state.changes.announce(Some(team)).await;
@@ -94,8 +95,8 @@ async fn claim_one<S: Stores>(
         }
     };
     // And the app's own key, where the API is and its project's name (decision 0057).
-    if let Some(name) = names.get(project) {
-        let key = AppKey { team: team.clone(), project: name.clone(), environment: target };
+    if let Some(found) = projects.get(project) {
+        let key = AppKey { team: team.clone(), project: found.name.clone(), environment: target };
         AppKeys { auth: state.app_keys.as_ref() }.give(&mut env, &key, &state.public_url);
     }
     // A private repository is read with a token for it alone, from the team's own installation (decision 0045).
@@ -107,7 +108,10 @@ async fn claim_one<S: Stores>(
     };
     // A deploy from a folder is fetched from where it was sent, in place of a clone (decision 0096).
     let folder = super::uploads::archive_for(state, team, project, revision).await?;
-    Ok(Some(AssignedJob::of(&job, lease_seconds, env).with_token(token).on_toolchain(ran).of_folder(folder)))
+    // The project's own build settings as they are now, as its variables are (decision 0098).
+    let settings = projects.get(project).map(|found| found.build.clone()).unwrap_or_default();
+    let assigned = AssignedJob::of(&job, lease_seconds, env).with_token(token).on_toolchain(ran);
+    Ok(Some(assigned.of_folder(folder).with_build(settings)))
 }
 
 /// Queues a build, for this server alone, of each routed revision it says it has no build for (decision 0036):

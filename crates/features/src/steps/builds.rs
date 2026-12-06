@@ -25,6 +25,11 @@ fn the_repository_builds_into(world: &mut Weft, repo: String, command: String, o
     world.repository = Some((repo, vec![("vercel.json".to_owned(), config)]));
 }
 
+#[given(regex = r"^the repository (\S+) holds nothing but a README$")]
+fn the_repository_holds_a_readme(world: &mut Weft, repo: String) {
+    world.repository = Some((repo, vec![("README.md".to_owned(), "# site\n".to_owned())]));
+}
+
 #[given(regex = r#"^the repository (\S+) has a site in "([^"]+)" that builds "([^"]+)" into "([^"]+)"$"#)]
 fn a_site_in_a_directory(world: &mut Weft, repo: String, dir: String, page: String, output: String) {
     let build = format!("mkdir -p {output} && echo '{page}' > {output}/index.html");

@@ -34,7 +34,7 @@ pub enum Work {
         /// through the team's installation of Weft's GitHub App (decision 0045). Absent, it is cloned as anyone
         /// would. `Debug` never shows it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        token: Option<RepoToken>,
+        token: Option<Box<RepoToken>>,
         /// For a rebuild, the runtime the revision's first build ran on, which it is built on again (decision 0090).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         toolchain: Option<weft_domain::Toolchain>,
@@ -50,6 +50,10 @@ pub enum Work {
         /// commit. Absent, the repository is cloned.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         upload: Option<Box<crate::uploads::FolderArchive>>,
+        /// The project's own build settings as they are when the build is handed out (decision 0098), which fill
+        /// what its configuration leaves unset.
+        #[serde(default, skip_serializing_if = "weft_domain::ProjectBuild::is_empty")]
+        build: Box<weft_domain::ProjectBuild>,
     },
     /// A command to run once against a deployment this server has the build of (decision 0083), in a copy of the
     /// build, with the variables the server kept for it when it was built. Handed only to an agent that says it
@@ -94,6 +98,7 @@ impl AssignedJob {
                 ahead: *ahead,
                 again: again.is_some(),
                 upload: None,
+                build: Box::default(),
             },
             JobKind::Run { project, revision, command, .. } => Work::Run {
                 project: project.to_string(),
@@ -122,11 +127,20 @@ impl AssignedJob {
         self
     }
 
+    /// The job, built with its project's own `settings` when it is a build.
+    #[must_use]
+    pub fn with_build(mut self, settings: weft_domain::ProjectBuild) -> Self {
+        if let Work::Build { build, .. } = &mut self.work {
+            **build = settings;
+        }
+        self
+    }
+
     /// The job, with the token its repository is read with.
     #[must_use]
     pub fn with_token(mut self, given: Option<RepoToken>) -> Self {
         if let Work::Build { token, .. } = &mut self.work {
-            *token = given;
+            *token = given.map(Box::new);
         }
         self
     }

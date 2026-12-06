@@ -369,7 +369,13 @@ serves is found there. Each project's production branch is the one it names, as
 when Weft's GitHub App reads the repository; else `main`. Every other branch deploys a preview. `weft projects
 update --production-branch`, or the dashboard's Settings tab, moves it from the next deploy: a deploy is
 production's or a preview's from the moment it is made, and a build already under way stays what it was (decision
-0065).
+0065). A project can set its own build settings, as Vercel's dashboard does: `weft projects update site
+--build-command "npm run export" --output-directory out` (also `--install-command` and `--dev-command`; `""` clears
+one). They are used where the repository's `vercel.json` or `platform.json` leaves the same setting unset, and the
+framework's preset fills what both leave unset; a setting the file overrides is named in the deployment's warnings,
+and a Dockerfile, which says how its app is built and run, uses none of them. Each build reads them as it starts, as
+it reads the project's variables, and `weft dev` runs the project's dev command where the repository names none
+(decision 0098).
 
 The server needs no Node of its own: the agent fetches the one each repository asks for (decision 0090). It reads
 `engines.node`, else `.nvmrc`, else `.node-version` (`20.x`, `^20.11`, `lts/*`), and chooses the newest LTS release

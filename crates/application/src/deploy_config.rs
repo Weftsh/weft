@@ -1,25 +1,39 @@
 //! Which configuration a deploy follows (PRD, "Config precedence"): `platform.json` → `vercel.json` →
 //! Procfile → Dockerfile → framework detection. After a build, `.vercel/output` comes first.
 //!
-//! Framework detection is also what fills in the build settings a config file leaves out, as Vercel's
-//! framework presets do: a `vercel.json` with only rewrites still installs, builds and serves its framework. A
-//! Dockerfile is filled in by nothing: it says how its app is built and run (decision 0077).
+//! The project's own build settings fill in what a config file leaves out (decision 0098), and framework detection
+//! fills in the rest, as Vercel's framework presets do: a `vercel.json` with only rewrites still installs, builds
+//! and serves its framework. A Dockerfile is filled in by nothing: it says how its app is built and run (decision
+//! 0077).
 
-use weft_domain::DeploySpec;
+use weft_domain::{ConfigKind, DeploySpec, ProjectBuild};
 use weft_ports::{ConfigError, ConfigSource, FrameworkDetector, RepoFiles};
 
 /// The configuration a deploy follows: the highest-precedence config file found, with whatever it leaves
-/// unset filled in by its framework's preset (the one it names, or the one detected). With no config file,
-/// the preset alone; `None` when there is neither, and the checkout is served as it is.
+/// unset filled in by the project's own build settings, then by its framework's preset (the one it names, or the
+/// one detected). With no config file, the project's settings and the preset; `None` when there is none of these,
+/// and the checkout is served as it is.
 pub fn resolve_deploy(
     sources: &[&dyn ConfigSource],
     detector: &dyn FrameworkDetector,
     files: &dyn RepoFiles,
+    project: &ProjectBuild,
 ) -> Result<Option<DeploySpec>, ConfigError> {
-    let chosen = resolve_config(sources, files)?;
-    if chosen.as_ref().is_some_and(|spec| spec.build.dockerfile.is_some()) {
+    let mut chosen = resolve_config(sources, files)?;
+    if let Some(spec) = chosen.as_mut().filter(|spec| spec.build.dockerfile.is_some()) {
         // The Dockerfile says how the app is built and run (decision 0077).
+        if !project.is_empty() {
+            let file = spec.source.file();
+            spec.warn(
+                file,
+                "(whole file)",
+                "says how the app is built and run, so the project's build settings are not used",
+            );
+        }
         return Ok(chosen);
+    }
+    if !project.is_empty() {
+        chosen.get_or_insert_with(|| DeploySpec::empty(ConfigKind::Detected)).fill_from_project(project);
     }
     let named = chosen.as_ref().and_then(|spec| spec.build.framework.clone());
     let preset = detector.detect(files, named.as_deref())?;
@@ -60,14 +74,19 @@ pub fn resolve_config(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use weft_adapter_config_dockerfile::Dockerfile;
     use weft_adapter_config_procfile::Procfile;
     use weft_adapter_config_vercel::VercelJson;
     use weft_adapter_fakes::MemoryFiles;
     use weft_adapter_frameworks::PackageJson;
-    use weft_domain::ConfigKind;
 
-    use super::*;
+    const NONE: &ProjectBuild = &ProjectBuild {
+        install_command: None,
+        build_command: None,
+        output_directory: None,
+        dev_command: None,
+    };
 
     const SOURCES: [&dyn ConfigSource; 2] = [&Procfile, &VercelJson];
 
@@ -110,7 +129,7 @@ mod tests {
             ("package.json", r#"{"devDependencies": {"astro": "5"}}"#),
             ("pnpm-lock.yaml", ""),
         ]);
-        let spec = resolve_deploy(&SOURCES, &PackageJson, &files).unwrap().unwrap();
+        let spec = resolve_deploy(&SOURCES, &PackageJson, &files, NONE).unwrap().unwrap();
         assert_eq!(spec.source, ConfigKind::Vercel);
         assert!(spec.url_style.clean_urls);
         assert_eq!(spec.build.build_command.as_deref(), Some("pnpm exec astro build"));
@@ -123,7 +142,7 @@ mod tests {
             ("vercel.json", r#"{"framework": null}"#),
             ("package.json", r#"{"devDependencies": {"vite": "6"}}"#),
         ]);
-        let spec = resolve_deploy(&SOURCES, &PackageJson, &files).unwrap().unwrap();
+        let spec = resolve_deploy(&SOURCES, &PackageJson, &files, NONE).unwrap().unwrap();
         assert_eq!(spec.build.framework.as_deref(), Some("other"));
         assert_eq!(spec.build.output_directory, None);
     }
@@ -134,7 +153,7 @@ mod tests {
             ("Dockerfile", "FROM node:22\nCMD node server.js"),
             ("package.json", r#"{"scripts": {"build": "tsc", "start": "node server.js"}}"#),
         ]);
-        let spec = resolve_deploy(&[&Procfile, &Dockerfile], &PackageJson, &files).unwrap().unwrap();
+        let spec = resolve_deploy(&[&Procfile, &Dockerfile], &PackageJson, &files, NONE).unwrap().unwrap();
         assert_eq!(spec.source, ConfigKind::Dockerfile);
         assert_eq!((spec.build.install_command, spec.build.build_command), (None, None));
         assert!(spec.services.is_empty());
@@ -143,7 +162,7 @@ mod tests {
     #[test]
     fn deploys_a_repository_with_only_a_package_json() {
         let files = MemoryFiles::new(&[("package.json", r#"{"scripts": {"start": "node server.js"}}"#)]);
-        let spec = resolve_deploy(&SOURCES, &PackageJson, &files).unwrap().unwrap();
+        let spec = resolve_deploy(&SOURCES, &PackageJson, &files, NONE).unwrap().unwrap();
         assert_eq!(spec.source, ConfigKind::Detected);
         assert_eq!(spec.web().map(|s| s.command.as_str()), Some("npm run start"));
     }
@@ -151,6 +170,70 @@ mod tests {
     #[test]
     fn serves_a_repository_with_nothing_to_detect_as_it_is() {
         let files = MemoryFiles::new(&[("index.html", "<h1>hi</h1>")]);
-        assert_eq!(resolve_deploy(&SOURCES, &PackageJson, &files), Ok(None));
+        assert_eq!(resolve_deploy(&SOURCES, &PackageJson, &files, NONE), Ok(None));
+    }
+
+    fn project(build: &[(weft_domain::BuildSetting, &str)]) -> ProjectBuild {
+        let mut settings = ProjectBuild::default();
+        for (setting, value) in build {
+            settings.set(*setting, value).unwrap();
+        }
+        settings
+    }
+
+    #[test]
+    fn fills_what_vercel_json_leaves_out_from_the_project_before_the_framework() {
+        use weft_domain::BuildSetting::{Build, Install, Output};
+        let files = MemoryFiles::new(&[
+            ("vercel.json", r#"{"buildCommand": "make site"}"#),
+            ("package.json", r#"{"devDependencies": {"astro": "5"}}"#),
+            ("pnpm-lock.yaml", ""),
+        ]);
+        let settings =
+            project(&[(Install, "pnpm install --prod=false"), (Build, "npm run x"), (Output, "public")]);
+        let spec = resolve_deploy(&SOURCES, &PackageJson, &files, &settings).unwrap().unwrap();
+        assert_eq!(spec.build.build_command.as_deref(), Some("make site"), "vercel.json wins");
+        assert_eq!(spec.build.install_command.as_deref(), Some("pnpm install --prod=false"));
+        assert_eq!(spec.build.output_directory.as_deref(), Some("public"), "over the framework's dist");
+        assert_eq!(spec.build.framework.as_deref(), Some("astro"));
+        let warning = &spec.warnings[0];
+        assert_eq!((warning.file.as_str(), warning.key.as_str()), ("vercel.json", "buildCommand"));
+        assert_eq!(warning.message, "set here, so the project's build command `npm run x` is not used");
+    }
+
+    #[test]
+    fn builds_a_repository_with_no_config_by_the_projects_settings() {
+        use weft_domain::BuildSetting::{Build, Output};
+        let files = MemoryFiles::new(&[("README.md", "# site")]);
+        let settings = project(&[(Build, "mkdir -p out"), (Output, "out")]);
+        let spec = resolve_deploy(&SOURCES, &PackageJson, &files, &settings).unwrap().unwrap();
+        assert_eq!(spec.source, ConfigKind::Detected);
+        assert_eq!(spec.build.build_command.as_deref(), Some("mkdir -p out"));
+        assert_eq!(spec.build.output_directory.as_deref(), Some("out"));
+        assert!(spec.warnings.is_empty());
+    }
+
+    #[test]
+    fn serves_the_output_directory_the_project_names_in_place_of_the_frameworks_server() {
+        let files = MemoryFiles::new(&[("package.json", r#"{"scripts": {"start": "node server.js"}}"#)]);
+        let settings = project(&[(weft_domain::BuildSetting::Output, "dist")]);
+        let spec = resolve_deploy(&SOURCES, &PackageJson, &files, &settings).unwrap().unwrap();
+        assert_eq!(spec.build.output_directory.as_deref(), Some("dist"));
+        assert_eq!(spec.web(), None);
+    }
+
+    #[test]
+    fn passes_over_the_projects_settings_for_a_dockerfile_and_says_so() {
+        let files = MemoryFiles::new(&[("Dockerfile", "FROM node:22\nCMD node server.js")]);
+        let settings = project(&[(weft_domain::BuildSetting::Build, "npm run build")]);
+        let spec = resolve_deploy(&[&Dockerfile], &PackageJson, &files, &settings).unwrap().unwrap();
+        assert_eq!(spec.build.build_command, None);
+        let warning = &spec.warnings[0];
+        assert_eq!((warning.file.as_str(), warning.key.as_str()), ("Dockerfile", "(whole file)"));
+        assert!(
+            warning.message.ends_with("so the project's build settings are not used"),
+            "{}",
+            warning.message
+        );
     }
 }

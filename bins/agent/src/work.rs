@@ -141,6 +141,7 @@ impl Agent {
             production,
             toolchain,
             upload,
+            build,
             ..
         } = &job.work
         else {
@@ -178,7 +179,7 @@ impl Agent {
             repo: &repo,
             branch,
             commit: commit.as_deref(),
-            token: token.as_ref(),
+            token: token.as_deref(),
             workdir,
             root: root.as_ref(),
             timeout: self.config.build_timeout,
@@ -188,6 +189,7 @@ impl Agent {
             production: *production,
             image: &image,
             toolchain: toolchain.as_ref(),
+            settings: Some(&**build),
         };
         let outcome = run_build(&request, &tools);
         worked.built.clone_from(&outcome.commit);

@@ -22,6 +22,7 @@ fn deploy(source: &FixtureSource, runner: &ScriptedRunner, branch: &str, pushed:
         production: branch == "main",
         image: "localhost/weft-prj_shop",
         toolchain: None,
+        settings: None,
     };
     run_build(
         &request,

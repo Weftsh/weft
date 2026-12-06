@@ -35,7 +35,8 @@ fn its_procfile_is(world: &mut Weft, step: &Step) {
 #[when("Weft reads its deploy configuration")]
 fn weft_reads_its_configuration(world: &mut Weft) {
     let files: Vec<(&str, &str)> = world.files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
-    world.config = Some(resolve_deploy(&SOURCES, &PackageJson, &MemoryFiles::new(&files)));
+    world.config =
+        Some(resolve_deploy(&SOURCES, &PackageJson, &MemoryFiles::new(&files), &Default::default()));
 }
 
 #[then(expr = "there is a permanent redirect from {string} to {string}")]

@@ -70,8 +70,7 @@ Feature: Projects
     Then the command fails with exit code 3
     And it says "a directory inside the project's"
 
-  @pending
-  Scenario: The repository's vercel.json wins over the project's build settings
+  Scenario: The repository's vercel.json wins over the project's build settings, and says so
     Given I ran `weft projects create site --repo acme/site`
     And the repository acme/site builds with "mkdir -p dist && echo '<h1>Site</h1>' > dist/index.html" into "dist"
     And I ran `weft projects update site --build-command "exit 1" --output-directory nowhere`
@@ -79,8 +78,10 @@ Feature: Projects
     When I run `weft deploy site`
     And the server takes its next job
     Then the router on that server answers "site.weft.test/" with "<h1>Site</h1>"
+    When I run `weft deployments list site`
+    Then it prints "warning: vercel.json: buildCommand: set here, so the project's build command `exit 1` is not used"
+    And it prints "warning: vercel.json: outputDirectory: set here, so the project's output directory `nowhere` is not used"
 
-  @pending
   Scenario: A repository with no vercel.json builds with the project's own settings
     Given I ran `weft projects create site --repo acme/site`
     And the repository acme/site holds nothing but a README
