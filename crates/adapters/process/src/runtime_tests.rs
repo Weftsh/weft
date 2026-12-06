@@ -16,6 +16,7 @@ fn spec(id: &str, command: &str, dir: &TempDir) -> ProcessSpec {
         env: vec![("GREETING".to_owned(), "hello".to_owned())],
         limits: weft_domain::AppLimits::for_environment(weft_domain::EnvTarget::Preview),
         image: None,
+        toolchain: Vec::new(),
     }
 }
 
@@ -43,6 +44,17 @@ fn alive(id: &str) -> bool {
 }
 
 weft_testkit::runtime_contract!(runtime());
+
+#[test]
+fn runs_an_app_on_the_toolchain_its_build_ran_on() {
+    let (runtime, dir) = runtime();
+    let node = crate::tests::toolchain("v20.18.1");
+    let app =
+        ProcessSpec { toolchain: vec![node.path().to_path_buf()], ..spec("p.r.node", "node; exit 4", &dir) };
+    runtime.start(&app).unwrap();
+    eventually(|| exited(&runtime, "p.r.node").is_some());
+    assert_eq!(exited(&runtime, "p.r.node"), Some((Some(4), "v20.18.1".to_owned())));
+}
 
 #[test]
 fn reports_a_process_that_exits_with_its_code_and_the_end_of_its_output() {

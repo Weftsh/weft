@@ -86,6 +86,7 @@ impl Fixture {
             wrapper: None,
             home: None,
             image_root: None,
+            toolchain: &[],
         };
         self.runner.run(&spec).unwrap()
     }
@@ -219,6 +220,7 @@ fn keeps_what_a_build_writes_in_its_home_for_the_next_and_shows_it_no_other_cach
             wrapper: None,
             home: Some(&home),
             image_root: None,
+            toolchain: &[],
         };
         fixture.runner.run(&spec).unwrap()
     };
@@ -237,6 +239,35 @@ fn keeps_what_a_build_writes_in_its_home_for_the_next_and_shows_it_no_other_cach
 }
 
 #[test]
+fn runs_a_build_on_the_toolchain_it_is_handed_which_it_may_not_change() {
+    let fixture = fixture();
+    let node = fixture.dir.path().join("toolchains/node/22.11.0");
+    std::fs::create_dir_all(node.join("bin")).unwrap();
+    std::fs::write(node.join("bin/node"), "#!/bin/sh\necho v22.11.0\n").unwrap();
+    std::fs::set_permissions(node.join("bin/node"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Every folder above it is the agent's alone: the container is shown the toolchain itself, nothing beside it.
+    std::fs::set_permissions(fixture.dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let checkout = fixture.checkout("rev_1");
+    let folders = [node.clone()];
+    let spec = CommandSpec {
+        command: "node; touch \"$(dirname \"$(command -v node)\")/planted\" 2>/dev/null || echo read-only",
+        dir: &checkout,
+        checkout: &checkout,
+        env: &[],
+        timeout: Duration::from_secs(30),
+        output: None,
+        wrapper: None,
+        home: None,
+        image_root: None,
+        toolchain: &folders,
+    };
+    let outcome = fixture.runner.run(&spec).unwrap();
+    assert_eq!((outcome.succeeded, outcome.output_tail.as_str()), (true, "v22.11.0\nread-only"));
+    assert!(!node.join("bin/planted").exists());
+    assert_eq!(fixture.left(), Vec::<String>::new());
+}
+
+#[test]
 fn refuses_a_folder_outside_its_checkout() {
     let fixture = fixture();
     let checkout = fixture.checkout("rev_1");
@@ -251,6 +282,7 @@ fn refuses_a_folder_outside_its_checkout() {
         wrapper: None,
         home: None,
         image_root: None,
+        toolchain: &[],
     };
     assert!(fixture.runner.run(&spec).unwrap_err().reason.contains("not in its checkout"));
 }
@@ -276,6 +308,7 @@ fn removes_a_build_an_agent_that_stopped_mid_build_left_running() {
         wrapper: None,
         home: None,
         image_root: None,
+        toolchain: &[],
     };
     let (bundle, _) = fixture.runner.prepare("build-left", &spec, NOBODY).unwrap();
     let state = fixture.runner.state();
@@ -326,6 +359,7 @@ fn runs_a_command_against_an_image_with_its_filesystem_as_the_root_and_none_of_t
         wrapper: None,
         home: None,
         image_root: Some(&root),
+        toolchain: &[],
     };
     let outcome = fixture.runner.run(&spec).unwrap();
     assert!(outcome.succeeded, "{}", outcome.output_tail);
@@ -357,6 +391,7 @@ fn refuses_an_image_root_outside_its_checkout() {
         wrapper: None,
         home: None,
         image_root: Some(&elsewhere),
+        toolchain: &[],
     };
     assert!(fixture.runner.run(&spec).unwrap_err().reason.contains("is not in its checkout"));
 }

@@ -14,6 +14,7 @@ fn spec() -> ProcessSpec {
         ],
         limits: AppLimits::for_environment(EnvTarget::Preview),
         image: None,
+        toolchain: Vec::new(),
     }
 }
 
@@ -63,6 +64,36 @@ fn mounts(config: &Value) -> Vec<(String, String, Vec<String>)> {
             (m["destination"].as_str().unwrap().to_owned(), m["source"].as_str().unwrap().to_owned(), options)
         })
         .collect()
+}
+
+#[test]
+fn shows_the_app_its_builds_toolchain_read_only_and_first_on_its_path() {
+    let node = PathBuf::from("/var/lib/weft/toolchains/node/20.18.1");
+    let pnpm = PathBuf::from("/var/lib/weft/toolchains/pnpm/9.15.0");
+    let (spec, host) = (ProcessSpec { toolchain: vec![pnpm.clone(), node.clone()], ..spec() }, host(true));
+    let launch = Launch {
+        spec: &spec,
+        host: &host,
+        cgroup: None,
+        user: (998, 998),
+        passed: &[],
+        certificates: &[],
+        output: Path::new("/var/lib/weft/run/prj_1.rev_1.web.log"),
+        criu: Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/criu.conf"),
+    };
+    let config = config(&launch, Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/rootfs"));
+    let found = mounts(&config);
+    for folder in [&node, &pnpm] {
+        let mount =
+            found.iter().find(|(destination, ..)| Path::new(destination) == folder.as_path()).unwrap();
+        assert_eq!(Path::new(&mount.1), folder.as_path());
+        assert!(mount.2.contains(&"ro".to_owned()), "{mount:?}");
+    }
+    let env: Vec<&str> =
+        config["process"]["env"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+    let path = env.iter().find(|v| v.starts_with("PATH=")).unwrap();
+    let wanted = "PATH=/var/lib/weft/toolchains/pnpm/9.15.0/bin:/var/lib/weft/toolchains/node/20.18.1/bin:/opt/node22/bin:";
+    assert!(path.starts_with(wanted), "{path}");
 }
 
 #[test]

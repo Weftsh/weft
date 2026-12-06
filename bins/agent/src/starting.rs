@@ -116,6 +116,7 @@ impl Apps {
             env: env.into_iter().collect(),
             limits: self.held.limits(&Upstreams::key(&process.project, &process.revision)),
             image,
+            toolchain: Vec::new(),
         })
     }
 

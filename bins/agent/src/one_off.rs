@@ -103,6 +103,7 @@ impl Agent {
             wrapper: None,
             home: None,
             image_root: image_root.as_deref(),
+            toolchain: &[],
         };
         self.runner.run(&spec).map_err(|e| e.to_string())
     }

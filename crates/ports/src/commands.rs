@@ -1,6 +1,6 @@
 //! Running a build's commands on the server.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// One shell command to run.
@@ -28,6 +28,9 @@ pub struct CommandSpec<'a> {
     /// system, `dir` being the working directory in it, and `env` all the variables it has. One that does not runs
     /// it in `dir` as any other command.
     pub image_root: Option<&'a Path>,
+    /// The folders of the runtime Weft provided for the build (decision 0090), each `bin` first on the command's
+    /// `PATH`, in order: a runner that holds a build apart shows them read-only, at the paths they have on the server.
+    pub toolchain: &'a [PathBuf],
 }
 
 /// How a command ended. `output_tail` is the end of its combined output, for a failure a person can read.

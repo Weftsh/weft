@@ -108,6 +108,7 @@ impl Camera<'_> {
             wrapper: None,
             home: None,
             image_root: Some(&copy),
+            toolchain: &[],
         };
         let ran = self.runner.run(&spec);
         let kept = picture(&copy.join(SHOT)).and_then(|png| self.keep(revision, &png));

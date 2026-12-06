@@ -204,6 +204,7 @@ fn holds_the_containers_of_an_agent_that_is_not_root_to_their_limits_in_the_cgro
         env: Vec::new(),
         limits,
         image: None,
+        toolchain: Vec::new(),
     };
 
     // The bundle as an agent running as `nobody`, handed the unit's cgroup, writes it.

@@ -16,7 +16,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -48,6 +48,17 @@ pub(crate) fn passed_through() -> impl Iterator<Item = (&'static str, std::ffi::
     PASSED_THROUGH.into_iter().filter_map(|key| Some((key, std::env::var_os(key)?)))
 }
 
+/// The agent's `PATH` with each of `toolchain`'s `bin` folders before it, in order (decision 0090); none when there
+/// is no toolchain, so the agent's own stays as it is.
+pub(crate) fn path_with(toolchain: &[PathBuf]) -> Option<std::ffi::OsString> {
+    if toolchain.is_empty() {
+        return None;
+    }
+    let mut folders: Vec<PathBuf> = toolchain.iter().map(|folder| folder.join("bin")).collect();
+    folders.extend(std::env::var_os("PATH").iter().flat_map(std::env::split_paths));
+    std::env::join_paths(folders).ok()
+}
+
 /// How much of the end of a command's output is kept for the report.
 pub(crate) const TAIL_BYTES: usize = 4096;
 
@@ -66,6 +77,7 @@ impl CommandRunner for ShellRunner {
             // A clean environment: the agent's own (its token among it) is not the build's business.
             .env_clear()
             .envs(passed_through())
+            .envs(path_with(spec.toolchain).map(|path| ("PATH", path)))
             // The project's build cache, before the project's own variables, which may name a home of their own.
             .envs(spec.home.map(|home| ("HOME", home.as_os_str())))
             .envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
@@ -200,6 +212,7 @@ mod tests {
             wrapper: None,
             home: None,
             image_root: None,
+            toolchain: &[],
         };
         ShellRunner.run(&spec).unwrap()
     }
@@ -217,8 +230,43 @@ mod tests {
             wrapper: None,
             home: Some(home.path()),
             image_root: None,
+            toolchain: &[],
         };
         assert_eq!(ShellRunner.run(&spec).unwrap().output_tail, home.path().display().to_string());
+    }
+
+    /// A toolchain folder with a `bin/node` that says `says`, as Weft keeps one (decision 0090).
+    pub(crate) fn toolchain(says: &str) -> TempDir {
+        let folder = TempDir::new("toolchain");
+        std::fs::create_dir_all(folder.path().join("bin")).unwrap();
+        let node = folder.path().join("bin/node");
+        std::fs::write(&node, format!("#!/bin/sh\necho {says}\n")).unwrap();
+        std::fs::set_permissions(&node, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        folder
+    }
+
+    #[test]
+    fn finds_the_toolchains_programs_before_the_servers_own() {
+        let (dir, first, second) = (TempDir::new("shell"), toolchain("v22.11.0"), toolchain("v20.18.1"));
+        let folders = [first.path().to_path_buf(), second.path().to_path_buf()];
+        let spec = CommandSpec {
+            command: "node && echo \"$PATH\"",
+            dir: dir.path(),
+            checkout: dir.path(),
+            env: &[],
+            timeout: Duration::from_secs(5),
+            output: None,
+            wrapper: None,
+            home: None,
+            image_root: None,
+            toolchain: &folders,
+        };
+        let outcome = ShellRunner.run(&spec).unwrap();
+        let (said, path) = outcome.output_tail.split_once('\n').unwrap();
+        assert_eq!(said, "v22.11.0");
+        let expected = format!("{}/bin:{}/bin:", first.path().display(), second.path().display());
+        assert!(path.starts_with(&expected), "{path}");
+        assert!(path.len() > expected.len(), "the agent's own PATH follows: {path}");
     }
 
     #[test]
@@ -292,6 +340,7 @@ mod tests {
             wrapper: None,
             home: None,
             image_root: None,
+            toolchain: &[],
         };
         std::thread::scope(|scope| {
             let running = scope.spawn(|| ShellRunner.run(&spec).unwrap());
@@ -325,6 +374,7 @@ mod tests {
             wrapper: Some("echo from the wrapper"),
             home: None,
             image_root: None,
+            toolchain: &[],
         };
         let outcome = ShellRunner.run(&spec).unwrap();
         assert_eq!(outcome.output_tail, "from the wrapper");

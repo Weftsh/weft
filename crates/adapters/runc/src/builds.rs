@@ -125,6 +125,7 @@ impl BuildContainers {
             wrapper: None,
             home: None,
             image_root: None,
+            toolchain: &[],
         };
         let ran = self.run(&spec);
         drop(std::fs::remove_dir_all(&checkout));
@@ -166,6 +167,7 @@ impl BuildContainers {
             user,
             passed: &self.passed,
             certificates: &self.certificates,
+            toolchain: spec.toolchain,
         };
         let json = serde_json::to_vec_pretty(&build_config(&common, spec, &rootfs, &scratch))?;
         std::fs::write(bundle.join("config.json"), json)?;

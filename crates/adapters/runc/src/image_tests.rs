@@ -38,6 +38,7 @@ fn spec() -> ProcessSpec {
         ],
         limits: AppLimits::for_environment(EnvTarget::Preview),
         image: Some(image()),
+        toolchain: Vec::new(),
     }
 }
 

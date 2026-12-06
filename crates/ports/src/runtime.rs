@@ -29,6 +29,9 @@ pub struct ProcessSpec {
     /// An app built from a Dockerfile (decision 0077). A runtime with containers runs the image itself: its own
     /// root, command and network. One without runs `command` in `dir`, which the agent makes from the image.
     pub image: Option<ImageProcess>,
+    /// The folders of the runtime its build ran on (decision 0090), each `bin` first on its `PATH`, in order: a
+    /// runtime with containers shows them read-only, at the paths they have on the server.
+    pub toolchain: Vec<PathBuf>,
 }
 
 /// An app's image, as a runtime with containers runs it.

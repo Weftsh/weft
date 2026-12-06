@@ -82,6 +82,7 @@ impl ProcessRuntime {
             // A clean environment: the agent's own (its token among it) is not the app's business.
             .env_clear()
             .envs(crate::passed_through())
+            .envs(crate::path_with(&spec.toolchain).map(|path| ("PATH", path)))
             .envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .env(MARK, &spec.id)
             .stdin(Stdio::null())

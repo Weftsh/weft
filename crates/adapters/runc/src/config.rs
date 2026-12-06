@@ -74,6 +74,7 @@ impl Launch<'_> {
             user: self.user,
             passed: self.passed,
             certificates: self.certificates,
+            toolchain: &self.spec.toolchain,
         }
     }
 }
@@ -87,6 +88,8 @@ pub(crate) struct Common<'a> {
     pub(crate) user: (u32, u32),
     pub(crate) passed: &'a [(String, String)],
     pub(crate) certificates: &'a [PathBuf],
+    /// The runtime Weft provided (decision 0090): its folders read-only, their `bin`s first on its `PATH`.
+    pub(crate) toolchain: &'a [PathBuf],
 }
 
 pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
@@ -256,10 +259,11 @@ fn seccomp() -> Value {
     })
 }
 
-/// Its variables: the runtimes' folders first on its `PATH`, `/tmp` its home, the agent's passed settings, then
-/// the ones it was given.
+/// Its variables: the toolchain's folders, then the runtimes' the server has, first on its `PATH`, `/tmp` its home,
+/// the agent's passed settings, then the ones it was given.
 pub(crate) fn env(common: &Common<'_>, given: &[(String, String)]) -> Vec<String> {
-    let tools = common.host.tools.iter().map(|tool| format!("{}:", tool.join("bin").display()));
+    let folders = common.toolchain.iter().chain(&common.host.tools);
+    let tools = folders.map(|tool| format!("{}:", tool.join("bin").display()));
     let path = format!("PATH={}{PATH}", tools.collect::<String>());
     let own = [path, "HOME=/tmp".to_owned(), "TMPDIR=/tmp".to_owned()].into_iter();
     let passed = common.passed.iter().map(|(k, v)| format!("{k}={v}"));
@@ -284,6 +288,7 @@ pub(crate) fn mounts(common: &Common<'_>, tmp: Option<&Path>) -> Vec<Value> {
     }
     all.extend(host.etc.iter().map(|path| read_only(path)));
     all.extend(host.tools.iter().map(|path| read_only(path)));
+    all.extend(common.toolchain.iter().map(|path| read_only(path)));
     all.extend(common.certificates.iter().map(|path| read_only(path)));
     all
 }
