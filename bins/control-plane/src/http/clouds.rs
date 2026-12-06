@@ -138,7 +138,8 @@ pub(super) async fn disconnect<S: Stores>(
     Path(provider): Path<String>,
 ) -> Result<Json<CloudDisconnected>, Failure> {
     let (kind, _) = kind_and_provider(&state, &provider)?;
-    state.clouds(&team).disconnect(kind).await?;
+    // Through the edge, which refuses while the account holds its address (decision 0086).
+    state.edge(&team).disconnect(kind).await?;
     Ok(Json(CloudDisconnected { provider: kind.as_str().to_owned() }))
 }
 

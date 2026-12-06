@@ -190,6 +190,25 @@ where
         Err(EdgeError::Busy)
     }
 
+    /// Disconnects `kind`'s account, unless the team's edge address is there, on or not yet given back: only the
+    /// account's token gives it back, and an address never given back is billed for ever and keeps edge mode from
+    /// being turned on again. Read and acted on under the team's edge lock, as a destroy is (`guarded`).
+    pub async fn disconnect(&self, kind: CloudKind) -> Result<(), CloudError> {
+        let unavailable = |error: ServerStoreError| CloudError::Unavailable(error.to_string());
+        let held = self.servers.lock_edge(self.team).await.map_err(unavailable)?;
+        let outcome = async {
+            let edge = self.servers.edge(self.team).await.map_err(unavailable)?;
+            if let Some(edge) = edge.filter(|edge| edge.cloud == kind) {
+                let until = edge.given_back_at().map(|at| at.iso8601());
+                return Err(CloudError::HoldsEdge { kind: kind.as_str(), address: edge.address, until });
+            }
+            self.cloud().disconnect(kind).await
+        }
+        .await;
+        self.servers.unlock_edge(held).await;
+        outcome
+    }
+
     /// One look at the team's edge, if it has one: a holder or standby that can no longer hold the address replaced,
     /// the provider brought to the record, and an edge turned off given back once its time comes. What it wrote in
     /// the activity log.

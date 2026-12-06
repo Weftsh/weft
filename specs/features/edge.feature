@@ -124,6 +124,17 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     When I run `weft edge enable --cloud hetzner`
     Then it prints "held by the 2048 MB server, with the 1024 MB server standing by", each server by its id
 
+  Scenario: A cloud account is not disconnected while it holds the edge address, which only its token gives back
+    Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
+    And I ran `weft edge enable --cloud hetzner`
+    When I run `weft clouds disconnect hetzner`
+    Then the command fails with exit code 6
+    And it says "hetzner holds the edge address 95.217.0.50, which only its token gives back: turn edge mode off with `weft edge disable` first"
+    When I run `weft edge disable`
+    And I run `weft clouds disconnect hetzner`
+    Then the command fails with exit code 6
+    And it says "hetzner holds the edge address 95.217.0.50, which only its token gives back: it is given back at"
+
   Scenario: Turning edge mode off points every name back at its server, then gives the address back
     Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
     And a server at 95.217.0.10 with 8192 MB is connected

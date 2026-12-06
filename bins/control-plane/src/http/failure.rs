@@ -109,7 +109,8 @@ impl From<CloudError> for Failure {
             CloudError::AtLimit { .. }
             | CloudError::BelowServers { .. }
             | CloudError::HasServers(_)
-            | CloudError::InEdge { .. } => ErrorCode::Conflict,
+            | CloudError::InEdge { .. }
+            | CloudError::HoldsEdge { .. } => ErrorCode::Conflict,
             CloudError::Provider(ProviderError::Unavailable(_))
             | CloudError::Unsafe(_)
             | CloudError::TokenDoesNotOpen

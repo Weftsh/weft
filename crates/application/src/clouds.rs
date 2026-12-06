@@ -41,6 +41,8 @@ pub enum CloudError {
          another server, and {server} can be destroyed then"
     )]
     InEdge { server: String, address: core::net::IpAddr },
+    #[error("{kind} holds the edge address {address}, which only its token gives back: {}", holding(.until.as_deref()))]
+    HoldsEdge { kind: &'static str, address: core::net::IpAddr, until: Option<String> },
     #[error(transparent)]
     Provider(#[from] ProviderError),
     #[error(transparent)]
@@ -319,6 +321,16 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         }
         self.store.forget(self.team, &server.id).await?;
         Ok(())
+    }
+}
+
+/// What to do before disconnecting an account that holds the edge address: turn edge mode off, or wait until `until`.
+fn holding(until: Option<&str>) -> String {
+    match until {
+        Some(at) => format!("it is given back at {at}, and the account can be disconnected then"),
+        None => "turn edge mode off with `weft edge disable` first, and disconnect it once the address is given back, \
+                 two minutes later"
+            .to_owned(),
     }
 }
 

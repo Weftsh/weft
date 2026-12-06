@@ -197,6 +197,37 @@ fn a_server_the_edge_names_is_not_destroyed_until_a_pass_hands_it_on() {
 }
 
 #[test]
+fn an_account_holding_the_edge_address_is_not_disconnected_until_it_is_given_back() {
+    let world = World::new(&[8192, 4096]);
+    let address = world.enable().unwrap().address;
+    // Its servers gone, as when their machines were removed at the provider and then from Weft.
+    for made in world.made() {
+        assert!(block_on(world.clouds.forget(&world.team, &made.id)).unwrap());
+    }
+    let disconnect = || block_on(world.edge().disconnect(CloudKind::Hetzner));
+    assert_eq!(disconnect(), Err(CloudError::HoldsEdge { kind: "hetzner", address, until: None }));
+    assert_eq!(
+        disconnect().unwrap_err().to_string(),
+        format!(
+            "hetzner holds the edge address {address}, which only its token gives back: turn edge mode off with \
+             `weft edge disable` first, and disconnect it once the address is given back, two minutes later"
+        )
+    );
+    let at = block_on(world.edge().disable()).unwrap().given_back_at().unwrap().iso8601();
+    let refused = disconnect().unwrap_err().to_string();
+    assert!(
+        refused.ends_with(&format!("it is given back at {at}, and the account can be disconnected then")),
+        "{refused}"
+    );
+    world.clock.advance(Duration::from_secs(120));
+    world.pass();
+    assert!(world.cloud.addresses().is_empty(), "given back with the account's token");
+    disconnect().unwrap();
+    let other = block_on(world.edge().disconnect(CloudKind::DigitalOcean));
+    assert!(matches!(other, Err(CloudError::NotConnected(_))), "{other:?}");
+}
+
+#[test]
 fn sorts_servers_by_room_after_what_their_apps_set_aside() {
     let world = World::new(&[8192, 4096, 4096]);
     let placement = Placement {

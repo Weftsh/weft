@@ -65,6 +65,11 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   it, as for any server that starts draining.
 - **Turning it off** points every name back at its server's own address first, then gives the address back to the
   provider, and the edge servers stop passing.
+- **The account holding the address stays connected** while edge mode is on there, and until the address is given
+  back: only the account's token gives it back, and one never given back is billed for ever and keeps edge mode
+  from being turned on again. `weft clouds disconnect` says so, and says when (read under the team's edge lock, as a
+  destroy is). Its servers being destroyed first does not stand in for this check: their machines can be removed
+  at the provider, and then from Weft, while the address is still held.
 
 `specs/tla/EdgeAddress.tla` models two control planes, the provider and servers that fail, recover, drain and are
 destroyed: the record never names a server that is gone, the address is never routed to a destroyed server while

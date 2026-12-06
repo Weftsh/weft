@@ -4,8 +4,8 @@
 // servers Weft made there, with the most the limit costs a month; near or at the limit, what happens next and a
 // one-click raise to two more (decision 0073); how the autoscaler treats it, saved as it is chosen; a button that
 // makes a server there; and disconnecting, after typing the provider, which the API refuses while Weft still runs
-// servers there. Connecting one is a way of adding a server (add-server.tsx). The team's edge address follows them
-// (edge.tsx): it needs one of them.
+// servers there or holds the team's edge address there (decision 0086). Connecting one is a way of adding a server
+// (add-server.tsx). The team's edge address follows them (edge.tsx): it needs one of them.
 
 import { call, type Cloud } from "@weft/sdk";
 import { Button, Confirm, Notice, RadioField } from "@weft/ui";
@@ -74,7 +74,7 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
             verb="Disconnect"
             subject={cloud.provider}
             title={`Disconnect ${providerName(cloud.provider)}?`}
-            consequence={`Weft forgets ${cloud.provider}'s token and makes no more servers there. It is refused while Weft still runs servers there: destroy them first.`}
+            consequence={`Weft forgets ${cloud.provider}'s token and makes no more servers there. It is refused while Weft still runs servers there, or holds the edge address there.`}
             action={disconnect}
           />
         </div>
