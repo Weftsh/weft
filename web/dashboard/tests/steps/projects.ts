@@ -62,6 +62,12 @@ Then("the project {string} links to no address", async ({ page }, name: string) 
   await expect(row(page, name).getByRole("link")).toHaveCount(1);
 });
 
+// Its page has loaded (the banner is up): a button counted then is one the page would have shown.
+Then("nothing offers to deploy it", async ({ page }) => {
+  await expect(page.getByRole("heading", { name: "Deployments", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /deploy/i })).toHaveCount(0);
+});
+
 // The list reads itself again while a build is under way: nobody reloads the page.
 Then("the project {string} no longer says {string}", async ({ page }, name: string, text: string) => {
   await expect(row(page, name)).not.toContainText(text, { timeout: 10_000 });

@@ -175,30 +175,32 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
     return { label: "Promote", confirm: MOVES_PRODUCTION, act: act(promote) };
   };
 
+  const heading = (
+    <h2 id="deployments-heading" className="text-base font-semibold">
+      Deployments
+    </h2>
+  );
   return (
     <section aria-labelledby="deployments-heading" className="grid gap-3">
-      <Reveal
-        heading={
-          <h2 id="deployments-heading" className="text-base font-semibold">
-            Deployments
-          </h2>
-        }
-        action="Deploy a branch"
-        openAtFirst={data?.length === 0}
-      >
-        {(done) => (
-          <Card>
-            <DeployForm
-              name={name}
-              branch={project.production_branch}
-              onDeployed={() => {
-                reload();
-                done();
-              }}
-            />
-          </Card>
-        )}
-      </Reveal>
+      {/* A project taken down is refused every deploy (decision 0089): no button offers one. */}
+      {project.taken_down ? (
+        heading
+      ) : (
+        <Reveal heading={heading} action="Deploy a branch" openAtFirst={data?.length === 0}>
+          {(done) => (
+            <Card>
+              <DeployForm
+                name={name}
+                branch={project.production_branch}
+                onDeployed={() => {
+                  reload();
+                  done();
+                }}
+              />
+            </Card>
+          )}
+        </Reveal>
+      )}
       {error ? <Notice tone="error">{error}</Notice> : null}
       {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
       {!data && !list.error ? (
