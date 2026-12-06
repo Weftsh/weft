@@ -3,11 +3,14 @@
 //! every app a name that resolves: the operator points the domains' NS records at the control planes. Each
 //! control plane keeps its own copy of the zone, brought to where apps run by its own reconcile loop.
 //!
+//! It also asks DNS as a stub resolver does (`StubResolver`, decision 0098), to check a custom domain from outside.
+//!
 //! hickory-proto reads and writes DNS messages; the sockets and what is answered are here.
 
 mod answer;
 mod authority;
 mod client;
+mod resolver;
 mod serve;
 
 use std::collections::BTreeSet;
@@ -20,6 +23,7 @@ use weft_ports::{Dns, DnsError};
 
 pub use authority::{Authority, AuthorityError};
 pub use client::{Answered, ask};
+pub use resolver::StubResolver;
 pub use serve::Serving;
 
 use answer::{Snapshot, Transport};

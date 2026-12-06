@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-nameserver"
-description = "Dns as Weft's own name server (hickory-proto): the zone held in memory and answered over UDP and TCP, authoritative for Weft's domains alone, refusing everything else and never recursing"
+description = "Dns as Weft's own name server (hickory-proto): the zone held in memory and answered over UDP and TCP, authoritative for Weft's domains alone, refusing everything else and never recursing; and DomainResolver, a custom domain asked of a recursive resolver as a visitor's machine asks it, its CNAMEs kept"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

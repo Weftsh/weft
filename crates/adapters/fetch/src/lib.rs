@@ -1,5 +1,6 @@
 //! `ImageFetcher` over hyper and rustls (decision 0026): remote images for `/_vercel/image`, fetched only from
-//! public addresses; and `UptimeProbe` (decision 0055, `uptime.rs`), production checked from outside the same way.
+//! public addresses; and `UptimeProbe` (decision 0055, `uptime.rs`), production checked from outside the same way;
+//! and `CertificateProbe` (decision 0098, `certificates.rs`), a custom domain's certificate checked by a handshake.
 //!
 //! The connector's resolver looks each name up once and hands the connector only its public addresses, so
 //! the connection goes to an address that was checked: a name that answers differently on a second lookup
@@ -149,7 +150,9 @@ impl ImageFetcher for HttpImages {
     }
 }
 
+mod certificates;
 mod uptime;
+pub use certificates::TlsProbe;
 pub use uptime::HttpProbe;
 
 #[cfg(test)]
