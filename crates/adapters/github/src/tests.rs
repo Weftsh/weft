@@ -59,7 +59,7 @@ fn signed_in(headers: &HeaderMap) -> bool {
 
 async fn user(headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
     signed_in(&headers)
-        .then(|| Json(json!({ "id": 583_231, "login": "Octocat", "name": "The Octocat" })))
+        .then(|| Json(json!({ "id": 583_231, "login": "Octocat", "name": "The Octocat", "created_at": "2011-01-25T18:44:36Z" })))
         .ok_or(StatusCode::UNAUTHORIZED)
 }
 

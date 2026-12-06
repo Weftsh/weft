@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use weft_domain::{GitHubLogin, GitHubUser};
+use weft_domain::{GitHubLogin, GitHubUser, Timestamp};
 use weft_ports::{GitHubError, GitHubSignIn};
 
 /// What GitHub calls are allowed to take before the sign-in is given up on.
@@ -85,6 +85,7 @@ impl GitHubOAuth {
                 .into_iter()
                 .map(|t| format!("{}/{}", t.organization.login, t.slug).to_ascii_lowercase())
                 .collect::<BTreeSet<_>>(),
+            created_at: user.created_at.as_deref().and_then(made_at),
         })
     }
 
@@ -140,6 +141,13 @@ struct User {
     id: u64,
     login: String,
     name: Option<String>,
+    /// When the account was made, as GitHub writes it: `2011-01-25T18:44:36Z`.
+    created_at: Option<String>,
+}
+
+/// GitHub's `created_at`, read as a moment; `None` when it is not one, which leaves the account's age unknown.
+fn made_at(text: &str) -> Option<Timestamp> {
+    rfc3339::millis_of(text).map(Timestamp::from_millis)
 }
 
 #[derive(Deserialize)]

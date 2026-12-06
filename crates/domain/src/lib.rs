@@ -9,6 +9,7 @@ pub mod activity;
 pub mod address;
 pub mod agent_token;
 pub mod alias;
+pub mod allowance;
 pub mod analytics;
 pub mod app_key;
 pub mod app_ports;
@@ -70,6 +71,7 @@ pub mod server;
 pub mod server_key;
 pub mod server_phase;
 pub mod session;
+pub mod sign_up;
 pub mod smoke;
 pub mod storage;
 pub mod time;
@@ -190,6 +192,7 @@ pub use server_phase::{
     BOOT_DEADLINE, RESERVATION_SETTLES, ServerEvent, ServerPhase, lost, machine_name, phase_of, unsettled,
 };
 pub use session::{Revocations, SESSION_LENGTH, Session, SessionCheck, check_session};
+pub use sign_up::{TooNew, old_enough};
 pub use smoke::{InvalidScreenshotToken, LONGEST_SMOKE_NOTE, SCREENSHOT_PATH, ScreenshotToken, SmokeTest};
 pub use storage::{BucketArea, KeyError, ObjectKey};
 pub use time::Timestamp;

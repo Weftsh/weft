@@ -132,6 +132,7 @@ mod tests {
             orgs: set(orgs),
             teams: BTreeSet::new(),
             admin_of: set(admin_of),
+            created_at: None,
         }
     }
 

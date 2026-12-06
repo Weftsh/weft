@@ -1,10 +1,14 @@
 //! The `GitHubSignIn` contract: `weft_testkit::github_sign_in_contract!(async make(), run)`, where `make`
 //! gives `((adapter, code), guard)`: a code GitHub issued for `Octocat` (id 583231, an admin of the organisation
-//! `Acme` and in its team `design`), usable once, and whatever must live as long as the test.
+//! `Acme` and in its team `design`, whose account was made at [`OCTOCAT_MADE`]), usable once, and whatever must live
+//! as long as the test.
 
 use weft_ports::{GitHubError, GitHubSignIn};
 
 pub const REDIRECT: &str = "https://cp.weft.test/v1/auth/github/callback";
+
+/// When Octocat's account was made: 2011-01-25T18:44:36Z, as GitHub writes it.
+pub const OCTOCAT_MADE: u64 = 1_295_981_076_000;
 
 /// A query parameter's decoded value (`+` and `%XX`), from a URL.
 fn query(url: &str, name: &str) -> Option<String> {
@@ -42,6 +46,7 @@ pub async fn identifies_who_signed_in(github: &(impl GitHubSignIn, String)) {
     assert_eq!(user.orgs.into_iter().collect::<Vec<_>>(), ["acme"]);
     assert_eq!(user.teams.into_iter().collect::<Vec<_>>(), ["acme/design"]);
     assert_eq!(user.admin_of.into_iter().collect::<Vec<_>>(), ["acme"]);
+    assert_eq!(user.created_at, Some(weft_domain::Timestamp::from_millis(OCTOCAT_MADE)));
 }
 
 pub async fn takes_a_code_once(github: &(impl GitHubSignIn, String)) {

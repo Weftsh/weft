@@ -98,6 +98,7 @@ impl AccountStore for PgStores {
             teams: teams.into_iter().collect(),
             // Admin roles decide the one sign-in that links an installation, and are not kept (decision 0045).
             admin_of: std::collections::BTreeSet::new(),
+            created_at: None,
         };
         Ok(Some(SignedIn { user, until: timestamp(until) }))
     }

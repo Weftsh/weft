@@ -47,6 +47,9 @@ pub struct GitHubUser {
     /// The organisations they are an admin of, which decides whether they may link Weft's GitHub App installed
     /// on one (decision 0045). Only the sign-in in hand says it: a session does not keep it.
     pub admin_of: BTreeSet<String>,
+    /// When GitHub says the account was made, which decides whether it is old enough for a team of its own on a
+    /// hosted control plane (decision 0088); `None` where GitHub did not say.
+    pub created_at: Option<crate::Timestamp>,
 }
 
 impl GitHubUser {

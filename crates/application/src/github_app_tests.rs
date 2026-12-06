@@ -15,6 +15,7 @@ fn person(login: &str, admin_of: &[&str]) -> GitHubUser {
         orgs: admin_of.clone(),
         teams: BTreeSet::new(),
         admin_of,
+        created_at: None,
     }
 }
 

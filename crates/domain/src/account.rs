@@ -152,6 +152,7 @@ mod tests {
             orgs: ["acme".to_owned()].into(),
             teams: std::collections::BTreeSet::new(),
             admin_of: std::collections::BTreeSet::new(),
+            created_at: None,
         };
         SignedIn { user, until: at.plus(SESSION_LENGTH) }
     }

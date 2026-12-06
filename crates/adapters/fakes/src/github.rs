@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use weft_domain::{GitHubLogin, GitHubUser, LoginError};
+use weft_domain::{GitHubLogin, GitHubUser, LoginError, Timestamp};
 use weft_ports::{GitHubError, GitHubSignIn};
 
 use crate::lock;
@@ -14,6 +14,8 @@ pub struct FakeGitHub {
     codes: Mutex<BTreeMap<String, GitHubUser>>,
     /// The organisations each login is an admin of, by lowercased login.
     admins: Mutex<BTreeMap<String, BTreeSet<String>>>,
+    /// When each login's account was made, by lowercased login: unknown for any not set, as GitHub never leaves it.
+    made: Mutex<BTreeMap<String, Timestamp>>,
     next: AtomicU64,
 }
 
@@ -21,6 +23,11 @@ impl FakeGitHub {
     /// `login` is an admin of `org` from their next sign-in on, and so a member of it.
     pub fn make_admin(&self, login: &str, org: &str) {
         lock(&self.admins).entry(login.to_ascii_lowercase()).or_default().insert(org.to_ascii_lowercase());
+    }
+
+    /// GitHub says `login`'s account was made at `at`, from their next sign-in on.
+    pub fn made_at(&self, login: &str, at: Timestamp) {
+        lock(&self.made).insert(login.to_ascii_lowercase(), at);
     }
 
     /// The code GitHub would send back once `login` signs in, as a member of `orgs` and `teams` (`org/team`).
@@ -35,7 +42,8 @@ impl FakeGitHub {
         let login = GitHubLogin::parse(login)?;
         let admin_of = lock(&self.admins).get(login.as_str()).cloned().unwrap_or_default();
         let orgs = lower(orgs).into_iter().chain(admin_of.iter().cloned()).collect();
-        let user = GitHubUser { id, login, name: None, orgs, teams: lower(teams), admin_of };
+        let created_at = lock(&self.made).get(login.as_str()).copied();
+        let user = GitHubUser { id, login, name: None, orgs, teams: lower(teams), admin_of, created_at };
         let code = format!("code-{}", self.next.fetch_add(1, Ordering::Relaxed));
         lock(&self.codes).insert(code.clone(), user);
         Ok(code)
@@ -74,6 +82,7 @@ mod tests {
     async fn make() -> ((FakeGitHub, String), ()) {
         let github = FakeGitHub::default();
         github.make_admin("octocat", "Acme");
+        github.made_at("Octocat", Timestamp::from_millis(weft_testkit::github_sign_in::OCTOCAT_MADE));
         let code = github.sign_in_as(583_231, "Octocat", &["Acme"], &["Acme/design"]).unwrap();
         ((github, code), ())
     }
