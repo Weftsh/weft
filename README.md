@@ -482,6 +482,15 @@ A hosted control plane given `WEFT_POSTHOG_KEY` sends product analytics to PostH
 operation by its contract id, and the funnel's sign-in (with the site's UTM and referrer), first server and
 live URL, by team and never by person. Without the key nothing is sent anywhere.
 
+A hosted control plane given Stripe's keys bills each team for its plan (decision 0087): `WEFT_STRIPE_SECRET_KEY`,
+`WEFT_STRIPE_WEBHOOK_SECRET` (Stripe's webhook pointed at `/v1/webhooks/stripe`) and `WEFT_STRIPE_PRICE`, a monthly
+price by connected servers ($5.00 for the first two, $3.00 for each after, as graduated tiers the control plane checks
+as it starts). A team is free until its first app is live; after that, new deploys and a third server wait for a
+card. `weft billing` says where the plan stands, `weft billing checkout` prints a link to pay at and
+`weft billing portal` one to Stripe's own portal; the dashboard has the same on the Team page's Plan tab. Without the
+keys nobody is billed, and a self-hosted control plane never is. The e2e stack runs one against a stand-in for
+Stripe with `WEFT_E2E_STRIPE=1 tools/e2e/up.sh` (`tools/e2e/stripe.mjs`).
+
 Coding agents get the same operations as MCP tools: add `weft mcp` as a stdio MCP server (with
 `WEFT_API_URL` and `WEFT_TOKEN` in its environment) to Claude Code or any MCP client. The agent skill in
 `skills/weft/SKILL.md` (copy the folder into `.claude/skills/` in a project, or `~/.claude/skills/`) teaches
@@ -490,7 +499,7 @@ a bypass token. Its tests fail if it shows a command the CLI does not take or a 
 serve.
 
 Every command takes `--json`, and exit codes say what happened: 0 success, 2 usage, 3 invalid input,
-4 unauthorized, 5 not found, 6 conflict, 7 control plane unreachable.
+4 unauthorized, 5 not found, 6 conflict, 7 control plane unreachable, 8 the team's plan is needed.
 
 ## Building
 
