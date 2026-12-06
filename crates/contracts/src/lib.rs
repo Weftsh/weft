@@ -83,7 +83,7 @@ pub use deployments::{DeployPlan, DeploymentStatus, DeploymentView, Domains, Sta
 pub use diagnosis::{AgentHealth, BucketNamed, DIAGNOSIS_ACTIVITY, PlacedApp, ServerDiagnosis, StorageKept};
 pub use disk::{AppDiskWrites, DiskReport};
 pub use domains::{AddDomain, DomainList, DomainRecord, DomainRemoved, DomainView};
-pub use edge::{EdgeShown, EdgeView, EnableEdge};
+pub use edge::{EdgePass, EdgeRole, EdgeShown, EdgeView, EnableEdge};
 pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv, UnsetEnv};
 pub use errors::{ApiError, ErrorCode};
 pub use firewall::{ChangeIpRule, FirewallView, IpRuleView, ProjectFirewall, RateLimitView, SetRateLimit};

@@ -99,15 +99,17 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     Then `weft activity` says once "autoscaler: draining the 1024 MB server, which runs no apps, to remove it", each server by its id
     And `weft edge` says "held by the 4096 MB server, with the 2048 MB server standing by", each server by its id
 
-  @pending
   Scenario: The edge servers pass on requests for apps that run elsewhere
     Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
     And a server at 95.217.0.10 with 8192 MB is connected
     And I ran `weft deploy shop`
     And the server took its next job
+    And I ran `weft domains add shop shop.co.uk`
     And I ran `weft edge enable --cloud hetzner`
     When the 4096 MB server asks for its routing table
-    Then it passes shop.weft.test to 95.217.0.10
+    Then it carries the edge address 95.217.0.50
+    And it passes shop.weft.test to 95.217.0.10
+    And it passes shop.co.uk to 95.217.0.10
     And the 8192 MB server's routing table believes the visitor's address from the 4096 and 2048 MB servers
 
   Scenario: A custom domain's record points at the edge address

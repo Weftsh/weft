@@ -80,6 +80,10 @@ glance. Choosing edge servers as placement does keeps them where there is headro
   crowd out apps, at a threshold Phase 3's load tests set; until then edge servers run apps like any other.
 - A failover takes up to a minute and a half for a server that stops (a minute of quiet, then the next pass), and up
   to fifty seconds for a router that stops while its agent runs.
+- A production with a custom domain on an A record is still moved only by a person's drain (decision 0071), edge mode
+  or not: its owner may have pointed the record at the server before edge mode was on, and Weft can see neither which
+  address a domain's record holds nor when the domain was added. Its forwarding window, and the server kept for it,
+  stay as they were. The edge servers pass that domain on to wherever its production runs, like any other host.
 - The provider bills the address while edge mode is on.
 - A team whose servers are not in a connected cloud account cannot turn edge mode on: every server stays an entry
   point, as DNS lists them.

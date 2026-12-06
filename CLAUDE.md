@@ -264,6 +264,11 @@ down gets paid for again.
   waits. The sandbox's Chrome for Testing (`/opt/pw-browsers`) draws in 0.1 s. For a hand run, make a local image from
   it with `tools/e2e/chrome-image.sh` and start the agent with `WEFT_SCREENSHOT_IMAGE=localhost/weft-try-cft:158`.
   Build containers here have no DNS, so an image cannot be made with `RUN apt-get`.
+- The features test aborted with "has overflowed its stack" after a change that grew nothing near it: the step that checks
+  every operation has a `weft` command built clap's whole command tree (`Cli::command()`, deep in a debug build) on the
+  test thread, which also polls every scenario, and it had been a hair under that thread's 2 MiB. A step that builds the
+  CLI does it in `spawn_blocking`, as `weft()` does. To find such a step: the run passes with `RUST_MIN_STACK=8388608`
+  if it is depth, not recursion; then run each feature alone (`WEFT_FEATURE=<name>.feature`) to find the one that aborts.
 - A CI run was cancelled at its ten-minute limit while the dashboard's features ran (`28ddf29`): the push touched
   `Cargo.lock` and one spec, so every gate ran, TLC on all 25 models (135 s) for one new spec. TLC now checks only
   the models a changed spec reaches (`xtask/src/specs.rs`), and every model only when how the gates run changes;

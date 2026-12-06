@@ -1,11 +1,12 @@
 //! `edge.feature` (decision 0086): servers Weft made in the scenario's cloud, each played through the agent API as
 //! its agent would call it, and named by how much memory it reported, since ids come from a counter every scenario
-//! shares. In the scenario's words, "the 4096 MB server" stands for that server's id.
+//! shares. In the scenario's words, "the 4096 MB server" stands for that server's id; each says it is at
+//! 198.51.100.N, N its memory in GB. The scenario's connected server is the one with the memory it was given.
 
 use std::time::Duration;
 
 use cucumber::{given, then, when};
-use weft_contracts::AgentHello;
+use weft_contracts::{AgentHello, EdgePass, RoutingTable};
 use weft_domain::TeamId;
 use weft_ports::CloudStore;
 
@@ -27,7 +28,7 @@ async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
         server: server.to_owned(),
         version: Some("0.1.0".to_owned()),
         memory_mb: Some(memory_mb),
-        address: None,
+        address: Some(core::net::IpAddr::from([198, 51, 100, u8::try_from(memory_mb / 1024).unwrap()])),
         folder: None,
         missing: Vec::new(),
         wait_seconds: None,
@@ -42,10 +43,50 @@ async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
     agent_call(world, "POST", "/v1/agent/claim".to_owned(), Some(serde_json::to_value(hello).unwrap())).await;
 }
 
-/// The id of the server that called in with `memory_mb`.
+/// The id of the server that called in with `memory_mb`, or of the scenario's connected server.
 fn of(world: &Weft, memory_mb: u64) -> String {
+    if world.server_memory_mb == Some(memory_mb) {
+        return "srv_1".to_owned();
+    }
     let found = world.other_servers.iter().find(|(_, mb)| *mb == memory_mb);
     found.map(|(id, _)| id.clone()).unwrap_or_else(|| panic!("no server called in with {memory_mb} MB"))
+}
+
+async fn table_of(world: &Weft, memory_mb: u64) -> RoutingTable {
+    let path = format!("/v1/agent/routes?server={}", of(world, memory_mb));
+    serde_json::from_str(&agent_call(world, "GET", path, None).await).unwrap()
+}
+
+#[when(regex = r"^the (\d+) MB server asks for its routing table$")]
+async fn asks_for_its_table(world: &mut Weft, memory_mb: u64) {
+    world.routing_table = Some(table_of(world, memory_mb).await);
+}
+
+#[then(regex = r"^it carries the edge address (\S+)$")]
+fn it_carries(world: &mut Weft, address: String) {
+    let table = world.routing_table.as_ref().expect("no server asked for its routing table");
+    assert_eq!(table.edge.as_ref().map(|role| role.address.to_string()), Some(address), "{table:?}");
+}
+
+#[then(regex = r"^it passes (\S+) to (\S+)$")]
+fn it_passes(world: &mut Weft, host: String, to: String) {
+    let table = world.routing_table.as_ref().expect("no server asked for its routing table");
+    let role = table.edge.as_ref().unwrap_or_else(|| panic!("not an edge server: {table:?}"));
+    let pass = EdgePass { host, to: to.parse().unwrap() };
+    assert!(role.passes.contains(&pass), "{pass:?} in {:?}", role.passes);
+}
+
+#[then(
+    regex = r"^the (\d+) MB server's routing table believes the visitor's address from the (\d+) and (\d+) MB servers$"
+)]
+async fn believes_from(world: &mut Weft, memory_mb: u64, one: u64, two: u64) {
+    let table = table_of(world, memory_mb).await;
+    let from: Vec<core::net::IpAddr> = [one, two]
+        .iter()
+        .map(|mb| core::net::IpAddr::from([198, 51, 100, u8::try_from(mb / 1024).unwrap()]))
+        .collect();
+    assert!(from.iter().all(|a| table.forwarders.contains(a)), "{from:?} in {:?}", table.forwarders);
+    assert_eq!(table.edge, None, "the {memory_mb} MB server is not an edge server");
 }
 
 /// `text` with each "the N MB server" written as that server's id.

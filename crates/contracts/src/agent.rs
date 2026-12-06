@@ -265,8 +265,12 @@ pub struct RoutingTable {
     pub key: Option<String>,
     /// The team's servers forwarding requests here for apps that moved here, through their forwarding windows: the
     /// visitor a request names in `X-Forwarded-For` is believed from these addresses (decision 0071).
+    /// Also the team's edge servers, which pass on every request for the team (decision 0086).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forwarders: Vec<core::net::IpAddr>,
+    /// This server's part in its team's edge, while the edge names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge: Option<crate::EdgeRole>,
 }
 
 /// Where each running app listens on this server, from the agent to the router beside it

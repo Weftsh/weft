@@ -15,6 +15,7 @@ use weft_ports::{BypassStore, DomainStore, ServerStore};
 use super::agent::unavailable;
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
+use super::routing_edge::EdgeParts;
 use super::routing_moves::Parts;
 use crate::state::{AppState, Stores};
 
@@ -53,6 +54,9 @@ pub(super) async fn table_for<S: Stores>(
 ) -> Result<RoutingTable, Failure> {
     let placements = state.servers.placements().await.map_err(unavailable)?;
     let parts = Parts::of(state, team, asking).await?;
+    let edge = EdgeParts::of(state, team, asking).await?;
+    // The hosts the asking server does not serve, with the app that does: an edge server passes them on.
+    let mut elsewhere = Vec::new();
     let serves = |project: &weft_domain::ProjectId, environment: EnvTarget| {
         let Some(asking) = asking else { return true };
         parts.part(project, environment).is_some()
@@ -71,6 +75,7 @@ pub(super) async fn table_for<S: Stores>(
         for name in app_names(&project.name, list.production.as_ref(), &list.revisions, ours) {
             // Where the process that serves it is: a build of the production branch is production's (decision 0051).
             if !serves(&project.id, name.runs_as) {
+                elsewhere.push((name.host, project.id.clone(), name.runs_as));
                 continue;
             }
             let production = name.environment == EnvTarget::Production;
@@ -106,9 +111,13 @@ pub(super) async fn table_for<S: Stores>(
             routes.extend(parts.forwarded(&project.id, live, freeze_after_seconds));
         }
     }
+    let ours: std::collections::BTreeSet<_> = projects.iter().map(|p| &p.id).collect();
     let domains = state.custom_domains.all().await.map_err(unavailable)?;
     for (domain, project) in domains {
         // A project with nothing in production yet answers nowhere, on its domains as on its own host.
+        if edge.passes() && ours.contains(&project) && !live_of.contains_key(&project) {
+            elsewhere.push((domain.to_string(), project.clone(), EnvTarget::Production));
+        }
         if let Some((live, freeze_after_seconds, moving)) = live_of.get(&project) {
             routes.push(HostRoute {
                 host: domain.to_string(),
@@ -120,11 +129,10 @@ pub(super) async fn table_for<S: Stores>(
             });
         }
     }
-    let ours: std::collections::BTreeSet<_> = projects.iter().map(|p| &p.id).collect();
     let (bypass, sign_in) = openers(state, team, |project| ours.contains(project)).await?;
     let key = Some(state.signer.public_key());
-    let forwarders = parts.forwarders;
-    Ok(RoutingTable { routes, bypass, sign_in, access, firewalls, key, forwarders })
+    let (edge, forwarders) = edge.role(&elsewhere, &placements, parts.forwarders);
+    Ok(RoutingTable { routes, bypass, sign_in, access, firewalls, key, forwarders, edge })
 }
 
 /// Each project's access policy and firewall, for those that set one.

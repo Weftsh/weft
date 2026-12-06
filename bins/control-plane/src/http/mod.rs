@@ -33,6 +33,7 @@ mod metrics;
 mod pages;
 mod preview_sign_in;
 mod projects;
+mod routing_edge;
 mod routing_moves;
 mod routing_table;
 mod runs;

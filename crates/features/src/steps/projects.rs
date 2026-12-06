@@ -179,13 +179,19 @@ fn it_prints_json_listing(world: &mut Weft, name: String) {
     assert!(projects.iter().any(|p| p["name"] == name.as_str()), "{projects:?}");
 }
 
+/// On a thread of its own, as every `weft` command line here runs: clap builds the whole command tree deep in the
+/// stack, more than is left on the thread that polls every scenario (see "Known fixes").
 #[then("every operation in the contract has a CLI command and an MCP tool name")]
-fn every_operation_has_every_surface(_world: &mut Weft) {
-    let cli = weft_cli::Cli::command();
-    for op in OPERATIONS {
-        assert!(weft_cli::command_for(&cli, op.cli).is_some(), "no `weft {}`", op.cli.join(" "));
-        assert!(!op.mcp_tool.is_empty(), "{} has no MCP tool", op.id);
-    }
+async fn every_operation_has_every_surface(_world: &mut Weft) {
+    tokio::task::spawn_blocking(|| {
+        let cli = weft_cli::Cli::command();
+        for op in OPERATIONS {
+            assert!(weft_cli::command_for(&cli, op.cli).is_some(), "no `weft {}`", op.cli.join(" "));
+            assert!(!op.mcp_tool.is_empty(), "{} has no MCP tool", op.id);
+        }
+    })
+    .await
+    .unwrap();
 }
 
 /// Runs a `weft` command line against the scenario's control plane, as a shell would.

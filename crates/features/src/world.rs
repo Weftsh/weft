@@ -94,6 +94,8 @@ pub(crate) struct Weft {
     pub(crate) server_without_images: bool,
     /// The public address the connected server's agent is told it has (`WEFT_PUBLIC_ADDRESS`).
     pub(crate) server_address: Option<std::net::IpAddr>,
+    /// The routing table a server last asked for.
+    pub(crate) routing_table: Option<weft_contracts::RoutingTable>,
     /// How long the scenario's real agent waits between claims a control plane answers at once.
     pub(crate) server_poll: Option<std::time::Duration>,
     /// The scenario's real agent running on its own, as on a server, until the scenario ends.
