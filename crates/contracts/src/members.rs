@@ -52,4 +52,7 @@ pub struct WhoAmI {
     /// For an agent token: its id, name, and what it reaches, as `tokens.list` shows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<crate::TokenView>,
+    /// True when this control plane bills each team for its plan (decision 0087): `weft billing` has one to show.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bills: bool,
 }

@@ -167,7 +167,7 @@ impl<S: Stores> AppState<S> {
             stripe: Stripe(stripe),
             webhook: Arc::new(HmacSha256::new(webhook_secret)),
             price: price.to_owned(),
-            return_url: format!("{}/team/", self.public_url),
+            return_url: format!("{}/team/?tab=plan", self.public_url),
         });
         self
     }

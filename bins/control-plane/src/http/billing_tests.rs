@@ -102,6 +102,15 @@ async fn paying_at_the_checkout_link_puts_the_plan_on_once_stripes_signed_word_a
     assert_eq!(by_stripe[0]["what"], "plan on: 1 server, $5.00 a month");
 }
 
+/// What the dashboard reads to show the team's plan, or no plan at all.
+#[tokio::test]
+async fn whoami_says_whether_this_control_plane_bills() {
+    let (_, me) = authed(&router(state()), Method::GET, "/v1/me", None).await;
+    assert_eq!(me.get("bills"), None, "{me}");
+    let (_, me) = authed(&billing().0, Method::GET, "/v1/me", None).await;
+    assert_eq!(me["bills"], true, "{me}");
+}
+
 #[tokio::test]
 async fn refuses_a_delivery_not_signed_with_the_secret_or_signed_more_than_five_minutes_off() {
     let (app, stripe) = billing();
