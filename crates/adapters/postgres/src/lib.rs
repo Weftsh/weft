@@ -6,6 +6,7 @@ mod accounts;
 mod activity;
 mod api_tokens;
 mod background_jobs;
+mod billing;
 mod bypass;
 mod changes;
 mod clouds;
@@ -29,6 +30,7 @@ mod servers;
 mod storage;
 mod uptime;
 
+pub use billing::PgBillingLock;
 pub use changes::PgChangeFeed;
 pub use edges::PgEdgeLock;
 use sqlx::PgPool;
