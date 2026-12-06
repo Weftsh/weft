@@ -6,6 +6,7 @@
 
 pub mod accounts;
 pub mod activity;
+pub mod allowances;
 pub mod analytics;
 pub mod authorized_keys;
 pub mod background_jobs;
@@ -52,6 +53,7 @@ pub mod uptime;
 
 pub use accounts::{AccountStore, AccountStoreError};
 pub use activity::{ActivityStore, ActivityStoreError};
+pub use allowances::{AllowanceStore, AllowanceStoreError, Took};
 pub use analytics::{Analytics, AnalyticsError};
 pub use authorized_keys::{KEY_EDIT_COMMAND, KeyEdit};
 pub use background_jobs::{BackgroundJobError, BackgroundJobStore};

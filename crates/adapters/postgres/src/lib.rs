@@ -4,6 +4,7 @@
 
 mod accounts;
 mod activity;
+mod allowances;
 mod api_tokens;
 mod background_jobs;
 mod billing;

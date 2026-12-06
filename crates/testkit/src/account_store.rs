@@ -52,7 +52,8 @@ pub async fn finds_a_session_by_its_digest(store: &impl AccountStore) {
         orgs: BTreeSet::from(["acme".to_owned()]),
         teams: BTreeSet::from(["acme/design".to_owned(), "acme/web".to_owned()]),
         admin_of: BTreeSet::new(),
-        created_at: None,
+        // When the account was made is kept: a team of one's own may need it (decision 0088).
+        created_at: Some(Timestamp::from_millis(1_295_981_076_000)),
     };
     let signed_in = SignedIn { user, until: Timestamp::from_millis(43_200_000) };
     store.start_session("digest-1", signed_in.clone()).await.unwrap();

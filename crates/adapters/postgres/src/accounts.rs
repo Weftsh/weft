@@ -11,7 +11,7 @@ fn login(table: &str, text: &str) -> Result<GitHubLogin, AccountStoreError> {
     GitHubLogin::parse(text).map_err(|e| unavailable(corrupt(table, e)))
 }
 
-type SessionRow = (i64, String, Option<String>, Vec<String>, Vec<String>, i64);
+type SessionRow = (i64, String, Option<String>, Vec<String>, Vec<String>, i64, Option<i64>);
 
 impl AccountStore for PgStores {
     async fn add_member(&self, team: &TeamId, member: Member) -> Result<bool, AccountStoreError> {
@@ -65,8 +65,8 @@ impl AccountStore for PgStores {
     async fn start_session(&self, digest: &str, signed_in: SignedIn) -> Result<(), AccountStoreError> {
         let user = &signed_in.user;
         sqlx::query(
-            "INSERT INTO sessions (digest, github_id, login, name, orgs, teams, until) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            "INSERT INTO sessions (digest, github_id, login, name, orgs, teams, until, github_created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(digest)
         .bind(i64::try_from(user.id).map_err(unavailable)?)
@@ -75,6 +75,7 @@ impl AccountStore for PgStores {
         .bind(user.orgs.iter().cloned().collect::<Vec<_>>())
         .bind(user.teams.iter().cloned().collect::<Vec<_>>())
         .bind(millis(signed_in.until))
+        .bind(user.created_at.map(millis))
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -83,13 +84,13 @@ impl AccountStore for PgStores {
 
     async fn session(&self, digest: &str) -> Result<Option<SignedIn>, AccountStoreError> {
         let row: Option<SessionRow> = sqlx::query_as(
-            "SELECT github_id, login, name, orgs, teams, until FROM sessions WHERE digest = $1",
+            "SELECT github_id, login, name, orgs, teams, until, github_created_at FROM sessions WHERE digest = $1",
         )
         .bind(digest)
         .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
-        let Some((id, name_login, name, orgs, teams, until)) = row else { return Ok(None) };
+        let Some((id, name_login, name, orgs, teams, until, created_at)) = row else { return Ok(None) };
         let user = GitHubUser {
             id: u64::try_from(id).map_err(|e| unavailable(corrupt("sessions", e)))?,
             login: login("sessions", &name_login)?,
@@ -98,7 +99,7 @@ impl AccountStore for PgStores {
             teams: teams.into_iter().collect(),
             // Admin roles decide the one sign-in that links an installation, and are not kept (decision 0045).
             admin_of: std::collections::BTreeSet::new(),
-            created_at: None,
+            created_at: created_at.map(timestamp),
         };
         Ok(Some(SignedIn { user, until: timestamp(until) }))
     }

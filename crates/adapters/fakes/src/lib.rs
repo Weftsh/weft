@@ -5,6 +5,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 mod accounts;
 mod activity;
+mod allowances;
 mod analytics;
 mod background_jobs;
 mod billing;
@@ -53,6 +54,7 @@ mod uptime_probe;
 
 pub use accounts::MemoryAccounts;
 pub use activity::MemoryActivity;
+pub use allowances::MemoryAllowances;
 pub use analytics::RecordingAnalytics;
 pub use background_jobs::MemoryBackgroundJobs;
 pub use billing::{FakeStripe, HeldBilling, MemoryBilling, PLAN_PRICE};

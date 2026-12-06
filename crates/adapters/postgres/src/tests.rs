@@ -21,6 +21,9 @@ mod edges;
 #[path = "tests_billing.rs"]
 mod billing;
 
+#[path = "tests_allowances.rs"]
+mod allowances;
+
 /// Drives a test on a runtime of its own, as each test runs in its own process under nextest.
 fn run<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(future)
@@ -53,6 +56,7 @@ weft_testkit::server_store_contract!(async fresh(), run);
 weft_testkit::move_store_contract!(async fresh(), run);
 weft_testkit::edge_store_contract!(async fresh(), run);
 weft_testkit::billing_store_contract!(async fresh(), run);
+weft_testkit::allowance_store_contract!(async fresh(), run);
 weft_testkit::env_store_contract!(async fresh(), run);
 weft_testkit::log_store_contract!(async fresh(), run);
 weft_testkit::metric_store_contract!(async fresh(), run);

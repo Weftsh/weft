@@ -4,6 +4,7 @@
 
 pub mod account_store;
 pub mod activity_store;
+pub mod allowance_store;
 pub mod analytics;
 pub mod background_jobs;
 pub mod billing_provider;
