@@ -15,6 +15,8 @@ pub mod analytics;
 pub mod app_key;
 pub mod app_ports;
 pub mod autoscale;
+pub mod autoscale_load;
+mod autoscale_words;
 pub mod background_job;
 pub mod base64url;
 pub mod billing;
@@ -108,7 +110,9 @@ pub use app_key::{
     API_VARIABLE, AppAsks, AppKey, AppRefused, KEY_VARIABLE, PLAIN_VARIABLES, PROJECT_VARIABLE,
 };
 pub use app_ports::{APP_PORTS, FIREWALL_TABLE, firewall_rules};
-pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, explain, still_valid};
+pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, still_valid};
+pub use autoscale_load::{AppLoad, Busy, ServerLoad};
+pub use autoscale_words::{busy_words, explain};
 pub use background_job::{
     BackgroundJob, DEFAULT_ATTEMPTS, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState,
     JobInputError, JobPath, JobRequest, LastAnswer, MAX_ATTEMPTS, MOST_WAITING, Outcome, backoff,

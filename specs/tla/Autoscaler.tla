@@ -3,7 +3,9 @@
 (* The server pool under autoscaling (crates/domain/src/autoscale.rs).      *)
 (*                                                                         *)
 (* Several control-plane instances each read the pool, decide (scale out,  *)
-(* drain, undrain, destroy) and apply their decision later, while the      *)
+(* drain, undrain, destroy, or relieve a busy server by moving one of its  *)
+(* apps to another active one, decision 0093) and apply their decision    *)
+(* later, while the                                                       *)
 (* scheduler places waiting apps on active servers and moves apps off      *)
 (* draining ones. The policy's thresholds are abstracted away: an instance *)
 (* may propose anything the policy's structural guards allow, which covers *)
@@ -12,6 +14,8 @@
 (* predicate evaluated again when the decision is applied.                 *)
 (*                                                                         *)
 (* Naive = TRUE applies a decision as it was made, without the re-check.   *)
+(* UncheckedRelieve = TRUE re-checks every decision but a relief, which    *)
+(* moves its app wherever it was decided to go.                            *)
 (***************************************************************************)
 EXTENDS FiniteSets, Naturals
 
@@ -21,7 +25,8 @@ CONSTANTS
     Scalers,    \* control-plane instances running the autoscaler
     Max,        \* the admin's limit: most servers in the account
     First,      \* the server the team starts with
-    Naive
+    Naive,
+    UncheckedRelieve
 
 VARIABLES
     srv,        \* srv[s]: "absent", "provisioning", "active" or "draining"
@@ -31,9 +36,11 @@ VARIABLES
 vars == <<srv, where, pending>>
 
 None == "none"
-Idle == [kind |-> "none", target |-> None]
+Idle == [kind |-> "none", target |-> None, app |-> None, to |-> None]
 Decisions ==
-    {[kind |-> "out", target |-> None]} \cup [kind : {"drain", "undrain", "destroy"}, target : Servers]
+    {[kind |-> "out", target |-> None, app |-> None, to |-> None]}
+    \cup [kind : {"drain", "undrain", "destroy"}, target : Servers, app : {None}, to : {None}]
+    \cup [kind : {"relieve"}, target : Servers, app : Apps, to : Servers]
 
 Size == Cardinality({s \in Servers : srv[s] # "absent"})
 Active == {s \in Servers : srv[s] = "active"}
@@ -45,6 +52,9 @@ Valid(d) ==
       [] d.kind = "drain" -> srv[d.target] = "active" /\ Cardinality(Active) > 1
       [] d.kind = "undrain" -> srv[d.target] = "draining"
       [] d.kind = "destroy" -> srv[d.target] = "draining" /\ ~Hosts(d.target)
+      [] d.kind = "relieve" ->
+            /\ srv[d.target] = "active" /\ where[d.app] = d.target
+            /\ srv[d.to] = "active" /\ d.to # d.target
 
 Init ==
     /\ srv = [s \in Servers |-> IF s = First THEN "active" ELSE "absent"]
@@ -65,11 +75,19 @@ Effect(d) ==
       [] d.kind = "undrain" -> srv' = [srv EXCEPT ![d.target] = "active"]
       [] d.kind = "destroy" -> srv' = [srv EXCEPT ![d.target] = "absent"]
 
+\* A relief moves its app (the store books the move only onto an active server, decision 0071); every other
+\* decision changes the servers alone.
 Apply(i) ==
-    /\ pending[i] # Idle
-    /\ IF Naive \/ Valid(pending[i]) THEN Effect(pending[i]) ELSE UNCHANGED srv
-    /\ pending' = [pending EXCEPT ![i] = Idle]
-    /\ UNCHANGED where
+    LET d == pending[i]
+        checked == Naive \/ (UncheckedRelieve /\ d.kind = "relieve") \/ Valid(d)
+    IN /\ d # Idle
+       /\ IF d.kind = "relieve"
+             THEN /\ IF checked /\ where[d.app] # None THEN where' = [where EXCEPT ![d.app] = d.to]
+                                                     ELSE UNCHANGED where
+                  /\ UNCHANGED srv
+             ELSE /\ IF checked THEN Effect(d) ELSE UNCHANGED srv
+                  /\ UNCHANGED where
+       /\ pending' = [pending EXCEPT ![i] = Idle]
 
 \* cloud-init has installed the agent and it has dialled in.
 Boot(s) ==

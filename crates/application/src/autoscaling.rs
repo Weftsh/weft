@@ -168,7 +168,8 @@ where
         let kind = account.kind.as_str();
         Ok(match decision {
             Scaling::Hold(HoldReason::AtMaxServers) => Some((account.held(), false)),
-            Scaling::Hold(_) => None,
+            // Each server's load reaches the pool with decision 0093's next step; until then no server is busy.
+            Scaling::Hold(_) | Scaling::Relieve { .. } => None,
             // Written once, as a hold at the limit is: the next entry about it is the one that adds the server.
             Scaling::ScaleOut if self.plan.is_err() => {
                 let why = self.plan.as_ref().err().map(ToString::to_string).unwrap_or_default();
@@ -318,6 +319,7 @@ fn would(decision: &Scaling, kind: &str) -> String {
         Scaling::Drain(id) => format!("would move apps off {id} and remove it"),
         Scaling::Undrain(id) => format!("would keep {id}, which was being removed"),
         Scaling::Destroy(id) => format!("would destroy {id}"),
+        Scaling::Relieve { from, to, .. } => format!("would move an app off {from} to {to}"),
         Scaling::Hold(reason) => format!("would hold: {reason:?}"),
     }
 }

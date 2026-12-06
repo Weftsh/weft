@@ -1,6 +1,7 @@
 use proptest::prelude::*;
 
 use super::*;
+use crate::autoscale_words::explain;
 
 fn server(id: &str, state: PoolState, total: u64, reserved: u64, apps: u32) -> PoolServer {
     PoolServer {
@@ -12,6 +13,7 @@ fn server(id: &str, state: PoolState, total: u64, reserved: u64, apps: u32) -> P
         memory_total_mb: total,
         memory_reserved_mb: reserved,
         apps,
+        load: ServerLoad::default(),
     }
 }
 
@@ -38,7 +40,29 @@ fn scales_out_when_an_app_fits_nowhere() {
 
 #[test]
 fn scales_out_before_the_pool_is_full() {
-    assert_eq!(decide_now(&pool(vec![server("s1", Active, 1000, 850, 5)], 0, 3)), Scaling::ScaleOut);
+    assert_eq!(decide_now(&pool(vec![server("s1", Active, 4000, 3400, 5)], 0, 3)), Scaling::ScaleOut);
+}
+
+#[test]
+fn keeps_room_for_one_more_production_app() {
+    // 60% set aside, under the watermark, but no server could take another production app at once.
+    let tight = pool(vec![server("s1", Active, 1000, 600, 2)], 0, 3);
+    assert_eq!(decide_now(&tight), Scaling::ScaleOut);
+    let roomy = pool(vec![server("s1", Active, 1200, 600, 2)], 0, 3);
+    assert_eq!(decide_now(&roomy), Scaling::Hold(HoldReason::Steady));
+    let why = explain(&Scaling::ScaleOut, &ScalingPolicy::default(), &tight);
+    assert_eq!(
+        why,
+        "apps set aside 600 of 1000 MB on active servers (60%); no active server has room for another production \
+         app (512 MB)"
+    );
+}
+
+#[test]
+fn drains_no_server_whose_going_would_leave_no_room_for_another_production_app() {
+    // 28% set aside: s2's 512 MB would fit on s1, but leave it 420 MB, less than a production app.
+    let p = pool(vec![server("s1", Active, 1700, 768, 2), server("s2", Active, 2800, 512, 1)], 0, 5);
+    assert_eq!(decide_now(&p), Scaling::Hold(HoldReason::Steady));
 }
 
 #[test]

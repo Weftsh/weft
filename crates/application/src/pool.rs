@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use weft_domain::moves::with_bookings;
 use weft_domain::{
     CloudAccount, CloudServer, Connection, EdgeRecord, EnvTarget, Job, Need, Pool, PoolServer, PoolState,
-    ProjectId, ServerId, ServerRecord, Standing, Timestamp, capacities, place,
+    ProjectId, ServerId, ServerLoad, ServerRecord, Standing, Timestamp, capacities, place,
 };
 
 use crate::placing::app_of;
@@ -55,6 +55,7 @@ pub fn pool_of(
             memory_total_mb: c.memory_total_mb,
             memory_reserved_mb: c.memory_reserved_mb,
             apps: u32::try_from(apps_on(&c.id, whereabouts)).unwrap_or(u32::MAX),
+            load: ServerLoad::default(),
         })
         .collect();
     let called = |m: &&CloudServer| records.iter().any(|r| r.id == m.id);
@@ -67,6 +68,7 @@ pub fn pool_of(
         memory_total_mb: 0,
         memory_reserved_mb: 0,
         apps: 0,
+        load: ServerLoad::default(),
     }));
     let fixed = servers.iter().filter(|s| !s.removable).count();
     let gone_quiet = made.iter().filter(|m| !servers.iter().any(|s| s.id == m.id)).count();

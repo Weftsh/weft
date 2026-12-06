@@ -255,13 +255,18 @@ fn adds_a_server_for_an_app_that_fits_nowhere() {
     assert!(entry.why.starts_with("apps waiting for a server need 512 MB"), "{}", entry.why);
 }
 
-/// Another team's app is never placed on this team's servers, so it is no reason to add one here.
+/// Another team's app is never placed on this team's servers, so it is no reason to add one here: the server it adds
+/// is for the warm spare alone (decision 0093), which a 200 MB server lacks.
 #[test]
-fn adds_no_server_for_another_teams_waiting_app() {
+fn counts_no_other_teams_waiting_app_as_a_reason_to_add_a_server() {
     let world = World::new(200, "2", ScalingMode::On);
     world.waiting_build(&TeamId::parse("team_other").unwrap(), "prj_9");
-    assert_eq!(world.tick(), None);
-    assert_eq!(world.machines(), 0);
+    let entry = world.tick().expect("it adds a server for the warm spare");
+    assert_eq!(
+        entry.why,
+        "apps set aside 0 of 200 MB on active servers (0%); no active server has room for another production app \
+         (512 MB)"
+    );
 }
 
 #[test]
