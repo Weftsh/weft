@@ -1,6 +1,7 @@
 // Weft's GitHub App, as the GitHub stand-in (github.mjs) plays it for the dashboard's browser tests and the flows
 // in docs/e2e.md (decision 0045): an install page, the App's own calls (signed JWTs, checked against its key when
-// WEFT_GITHUB_APP_KEY names it), tokens that read one installation's repositories, and git over HTTP from
+// WEFT_GITHUB_APP_KEY names it), tokens for an installation's repositories with the permissions asked for (those
+// that write pull requests are taken by github-prs.mjs, decision 0092), and git over HTTP from
 // WEFT_E2E_GIT_ROOT, where a repository an installation marks private is read only with a token that covers it.
 // Its settings, all optional: WEFT_GITHUB_APP_ID (1), WEFT_GITHUB_APP_KEY, WEFT_E2E_SETUP_URL (where the install
 // page sends the browser), WEFT_E2E_ADMINS (`login:org,…`, who GitHub says is an admin of which organisation).
@@ -24,7 +25,7 @@ for (const pair of (process.env.WEFT_E2E_ADMINS ?? "").split(",").filter(Boolean
 
 /** Installation id → { account, type, repositories: [{ full_name, private, default_branch }] }. */
 const installations = new Map();
-/** Installation token → { installation, names: lowercased full names it reads }. */
+/** Installation token → { installation, names: lowercased full names it covers, permissions: as asked }. */
 const tokens = new Map();
 let next = 1;
 
@@ -104,13 +105,14 @@ async function issue(req, res, id) {
   const repositories = (asked.repositories ?? installation.repositories.map((r) => r.full_name.split("/")[1])).map(covered);
   if (repositories.some((r) => !r)) return send(res, 422, { message: "There is at least one repository that does not exist or is not accessible to the parent installation." });
   const token = `ghs_${randomBytes(18).toString("hex")}`;
-  tokens.set(token, { installation: id, names: repositories.map((r) => r.full_name) });
+  tokens.set(token, { installation: id, names: repositories.map((r) => r.full_name), permissions: asked.permissions ?? {} });
   const expires_at = new Date(Date.now() + 3_600_000).toISOString().replace(/\.\d+Z$/, "Z");
   return send(res, 201, { token, expires_at, permissions: asked.permissions ?? {}, repositories });
 }
 
 /** The installation token a request carries, if the stand-in issued it. */
 const tokenOf = (req) => tokens.get((req.headers.authorization ?? "").replace(/^(Bearer|token) /, ""));
+export const installationToken = tokenOf;
 
 /** Answers the App's requests; false for anything else. */
 export async function app(req, res, url) {
@@ -151,7 +153,9 @@ function mayRead(req, full) {
   if (!isPrivate) return true;
   const basic = (req.headers.authorization ?? "").replace(/^Basic /, "");
   const [user, token] = Buffer.from(basic, "base64").toString().split(":");
-  return user === "x-access-token" && (tokens.get(token)?.names ?? []).includes(full);
+  const held = tokens.get(token);
+  // A token that writes pull requests (decision 0092) reads no code: only one asked for contents does.
+  return user === "x-access-token" && Boolean(held?.permissions?.contents) && held.names.includes(full);
 }
 
 /** `git http-backend` over WEFT_E2E_GIT_ROOT, as GitHub serves a repository. */

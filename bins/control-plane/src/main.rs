@@ -122,10 +122,11 @@ fn with_weft_app<S: Stores>(
     let client = GitHubAppClient::at(&app.id, &app.slug, &pem, &urls.web, &urls.api)
         .map_err(|e| anyhow::anyhow!("WEFT_GITHUB_APP_KEY {}: {e}", app.key_path.display()))?;
     eprintln!(
-        "private repositories are cloned through the GitHub App {} (setup URL {}/v1/github/installed)",
+        "private repositories are cloned and pull requests commented through the GitHub App {} (setup URL {}/v1/github/installed)",
         app.slug, config.public_url
     );
-    Ok(state.with_github_app(client, installations))
+    let comments = weft_adapter_github::GitHubPullRequests::without_token(&urls.api);
+    Ok(state.with_github_app(client, installations).with_app_pull_requests(comments))
 }
 
 /// GitHub's webhook, sign-in and pull request comments, each when it is configured, and preview grants signed with the key derived
@@ -143,7 +144,9 @@ fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
     };
     let state = match &config.github_token {
         Some(token) => {
-            eprintln!("pull requests get their preview's link as a comment");
+            eprintln!(
+                "pull requests get their preview's link as a comment, with WEFT_GITHUB_TOKEN where the App does not"
+            );
             state.with_pull_requests(weft_adapter_github::GitHubPullRequests::at(
                 token,
                 &config.github_urls.api,

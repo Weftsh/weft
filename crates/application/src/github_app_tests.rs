@@ -80,6 +80,19 @@ fn a_build_gets_a_token_from_its_own_teams_installation_alone() {
 }
 
 #[test]
+fn a_pull_request_is_commented_with_a_token_from_its_own_teams_installation_alone() {
+    let (app, installations) = (github(), MemoryInstallations::default());
+    let apps = GitHubApps { app: &app, installations: &installations };
+    block_on(apps.link(&person("octocat", &["acme"]), &team("team_a"), 7)).unwrap();
+    let token = block_on(apps.comment_token_for(&team("team_a"), &repo("acme/secret"))).unwrap();
+    assert!(token.is_some_and(|t| t.reveal() == "ghs_fake_comments_acme_secret"));
+    assert_eq!(block_on(apps.comment_token_for(&team("team_b"), &repo("acme/secret"))), Ok(None));
+    assert_eq!(block_on(apps.comment_token_for(&team("team_a"), &repo("globex/secret"))), Ok(None));
+    assert_eq!(app.comment_tokens_given(), [(7, repo("acme/secret"))]);
+    assert!(app.tokens_given().is_empty(), "no token that reads contents");
+}
+
+#[test]
 fn a_repository_the_installation_does_not_cover_gets_no_token_and_says_why() {
     let (app, installations) = (github(), MemoryInstallations::default());
     let apps = GitHubApps { app: &app, installations: &installations };

@@ -23,6 +23,8 @@ pub struct InstalledRepo {
 /// - `repositories` lists what an installation covers, by full name, each with its default branch.
 /// - `repo_token` gives a token that reads one repository's contents and nothing else, for about an hour. A
 ///   repository the installation does not cover is `Refused`: GitHub never widens a token to fit.
+/// - `comment_token` gives a token that writes one repository's pull requests (their comments) and nothing else,
+///   for about an hour, refused alike (decision 0092).
 pub trait GitHubApp: Send + Sync {
     fn install_url(&self) -> String;
 
@@ -37,6 +39,12 @@ pub trait GitHubApp: Send + Sync {
     ) -> impl Future<Output = Result<Vec<InstalledRepo>, GitHubError>> + Send;
 
     fn repo_token(
+        &self,
+        installation: u64,
+        repo: &RepoRef,
+    ) -> impl Future<Output = Result<RepoToken, GitHubError>> + Send;
+
+    fn comment_token(
         &self,
         installation: u64,
         repo: &RepoRef,
@@ -109,5 +117,13 @@ impl<T: GitHubApp + ?Sized> GitHubApp for std::sync::Arc<T> {
         repo: &RepoRef,
     ) -> impl Future<Output = Result<RepoToken, GitHubError>> + Send {
         (**self).repo_token(installation, repo)
+    }
+
+    fn comment_token(
+        &self,
+        installation: u64,
+        repo: &RepoRef,
+    ) -> impl Future<Output = Result<RepoToken, GitHubError>> + Send {
+        (**self).comment_token(installation, repo)
     }
 }

@@ -1,5 +1,6 @@
 //! Weft's GitHub App in memory (decision 0045): installations a test sets up, the repositories each covers, and
-//! every token handed out, so a scenario can say which repository a build was given a token for. Installations'
+//! every token handed out, so a scenario can say which repository a build was given a token for, and which a
+//! comment was written with. Installations'
 //! links to teams are kept in `MemoryInstallations`.
 
 use std::collections::BTreeMap;
@@ -18,8 +19,10 @@ pub struct FakeGitHubApp {
     installations: Mutex<BTreeMap<u64, (InstallationAccount, Vec<InstalledRepo>)>>,
     /// Each repository's default branch, by full name, where a test named one other than `main`.
     default_branches: Mutex<BTreeMap<String, String>>,
-    /// Every token given: the installation and the repository it reads.
+    /// Every token given that reads a repository: the installation and the repository.
     given: Mutex<Vec<(u64, RepoRef)>>,
+    /// Every token given that writes a repository's pull requests: the installation and the repository.
+    comment_tokens: Mutex<Vec<(u64, RepoRef)>>,
 }
 
 impl FakeGitHubApp {
@@ -48,14 +51,39 @@ impl FakeGitHubApp {
         lock(&self.installations).remove(&id);
     }
 
-    /// Every token handed out, oldest first: the installation and the repository.
+    /// Every token handed out that reads a repository, oldest first: the installation and the repository.
     pub fn tokens_given(&self) -> Vec<(u64, RepoRef)> {
         lock(&self.given).clone()
+    }
+
+    /// Every token handed out that writes a repository's pull requests, oldest first.
+    pub fn comment_tokens_given(&self) -> Vec<(u64, RepoRef)> {
+        lock(&self.comment_tokens).clone()
     }
 
     /// The token the fake gives for `repo`, which a test compares with what a build carried.
     pub fn token_for(repo: &RepoRef) -> String {
         format!("ghs_fake_{}_{}", repo.owner(), repo.name())
+    }
+
+    /// The token the fake gives to write `repo`'s pull requests, which a test finds as a comment's author.
+    pub fn comment_token_for(repo: &RepoRef) -> String {
+        format!("ghs_fake_comments_{}_{}", repo.owner(), repo.name())
+    }
+
+    /// Whether installation `installation` covers `repo`; `Refused` when GitHub has no such installation.
+    fn covers(&self, installation: u64, repo: &RepoRef) -> Result<(), GitHubError> {
+        let covered = lock(&self.installations)
+            .get(&installation)
+            .ok_or_else(|| unknown(installation))?
+            .1
+            .iter()
+            .any(|r| r.repo == *repo);
+        if covered {
+            Ok(())
+        } else {
+            Err(GitHubError::Refused(format!("installation {installation} does not cover {repo}")))
+        }
     }
 }
 
@@ -89,17 +117,15 @@ impl GitHubApp for FakeGitHubApp {
     }
 
     async fn repo_token(&self, installation: u64, repo: &RepoRef) -> Result<RepoToken, GitHubError> {
-        let covered = lock(&self.installations)
-            .get(&installation)
-            .ok_or_else(|| unknown(installation))?
-            .1
-            .iter()
-            .any(|r| r.repo == *repo);
-        if !covered {
-            return Err(GitHubError::Refused(format!("installation {installation} does not cover {repo}")));
-        }
+        self.covers(installation, repo)?;
         lock(&self.given).push((installation, repo.clone()));
         Ok(RepoToken::new(Self::token_for(repo), EXPIRES))
+    }
+
+    async fn comment_token(&self, installation: u64, repo: &RepoRef) -> Result<RepoToken, GitHubError> {
+        self.covers(installation, repo)?;
+        lock(&self.comment_tokens).push((installation, repo.clone()));
+        Ok(RepoToken::new(Self::comment_token_for(repo), EXPIRES))
     }
 }
 

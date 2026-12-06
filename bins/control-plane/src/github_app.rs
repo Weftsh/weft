@@ -6,7 +6,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use weft_application::GitHubApps;
+use weft_application::{AppError, GitHubApps};
 use weft_domain::{Installation, InstallationAccount, RepoRef, RepoToken, TeamId};
 use weft_ports::{GitHubApp, GitHubError, InstallationStore, InstallationStoreError, InstalledRepo, Linked};
 
@@ -21,6 +21,7 @@ pub(crate) trait AppOnGitHub: Send + Sync {
     /// The repository is owned so the future borrows only the App: a future borrowing two things has no one
     /// lifetime the port's can be.
     fn repo_token(&self, id: u64, repo: RepoRef) -> Boxed<'_, Result<RepoToken, GitHubError>>;
+    fn comment_token(&self, id: u64, repo: RepoRef) -> Boxed<'_, Result<RepoToken, GitHubError>>;
 }
 
 impl<T: GitHubApp> AppOnGitHub for T {
@@ -35,6 +36,9 @@ impl<T: GitHubApp> AppOnGitHub for T {
     }
     fn repo_token(&self, id: u64, repo: RepoRef) -> Boxed<'_, Result<RepoToken, GitHubError>> {
         Box::pin(async move { GitHubApp::repo_token(self, id, &repo).await })
+    }
+    fn comment_token(&self, id: u64, repo: RepoRef) -> Boxed<'_, Result<RepoToken, GitHubError>> {
+        Box::pin(async move { GitHubApp::comment_token(self, id, &repo).await })
     }
 }
 
@@ -81,6 +85,13 @@ impl GitHubApp for DynApp {
     ) -> impl Future<Output = Result<RepoToken, GitHubError>> + Send {
         self.0.repo_token(id, repo.clone())
     }
+    fn comment_token(
+        &self,
+        id: u64,
+        repo: &RepoRef,
+    ) -> impl Future<Output = Result<RepoToken, GitHubError>> + Send {
+        self.0.comment_token(id, repo.clone())
+    }
 }
 
 /// The store of which team each installation is, as a port again.
@@ -116,6 +127,14 @@ impl InstallationStore for DynInstallations {
 pub(crate) struct WeftApp {
     app: DynApp,
     installations: DynInstallations,
+}
+
+/// Why the App got no token from GitHub, for a log: GitHub's own words when it refused.
+pub(crate) fn why_no_token(error: &AppError) -> String {
+    match error {
+        AppError::GitHub(GitHubError::Refused(why)) => format!("GitHub said: {why}"),
+        other => other.to_string(),
+    }
 }
 
 impl WeftApp {

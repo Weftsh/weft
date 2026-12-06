@@ -69,10 +69,13 @@ pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
     let vercel = std::sync::Arc::new(weft_adapter_fakes::FakeHost::default());
     world.vercel = Some(std::sync::Arc::clone(&vercel));
     state = state.with_importer(vercel);
-    // Pull requests on a GitHub in memory, which the scenarios open and read the comments of.
+    // Pull requests on a GitHub in memory, which the scenarios open and read the comments of: commented with the
+    // operator's token, or, with Weft's GitHub App, with its installations' tokens alone (decision 0092).
     let pull_requests = std::sync::Arc::new(weft_adapter_fakes::FakePullRequests::default());
     world.pull_requests = Some(std::sync::Arc::clone(&pull_requests));
-    state = state.with_pull_requests(pull_requests);
+    if world.github_app.is_none() {
+        state = state.with_pull_requests(pull_requests);
+    }
     // Every cloud is one account in memory, which the token `provider-token` may use, in `fra1`.
     let cloud = std::sync::Arc::new(weft_adapter_fakes::FakeCloud::for_token("provider-token"));
     world.cloud = Some(std::sync::Arc::clone(&cloud));
@@ -104,6 +107,9 @@ fn with_hosted_parts(world: &mut Weft, mut state: AppState<InMemory>) -> AppStat
             std::sync::Arc::clone(&app.github),
             weft_adapter_fakes::MemoryInstallations::default(),
         );
+        if let Some(pull_requests) = &world.pull_requests {
+            state = state.with_app_pull_requests(std::sync::Arc::clone(pull_requests));
+        }
     }
     if let Some(stripe) = &world.stripe {
         state = state.with_stripe(

@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use weft_domain::RepoRef;
+use weft_domain::{RepoRef, RepoToken};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PullRequestError {
@@ -18,6 +18,8 @@ pub enum PullRequestError {
 /// - `upsert_comment` leaves exactly one comment holding `marker` on the pull request: it edits the first
 ///   such comment if there is one, and adds `body` as a new comment otherwise. Others' comments are untouched.
 ///   `body` must contain `marker`.
+/// - `holding` is the same code host acting as whoever holds `token` (decision 0092): its comments are theirs,
+///   and the comment it edits is the first holding `marker` that the code host lets them edit.
 pub trait PullRequests: Send + Sync {
     fn open_for(
         &self,
@@ -32,10 +34,15 @@ pub trait PullRequests: Send + Sync {
         marker: &str,
         body: &str,
     ) -> impl Future<Output = Result<(), PullRequestError>> + Send;
+
+    #[must_use]
+    fn holding(&self, token: &RepoToken) -> Self
+    where
+        Self: Sized;
 }
 
 /// A shared code host: what the control plane and a test can both hold.
-impl<T: PullRequests + ?Sized> PullRequests for std::sync::Arc<T> {
+impl<T: PullRequests> PullRequests for std::sync::Arc<T> {
     fn open_for(
         &self,
         repo: &RepoRef,
@@ -52,5 +59,9 @@ impl<T: PullRequests + ?Sized> PullRequests for std::sync::Arc<T> {
         body: &str,
     ) -> impl Future<Output = Result<(), PullRequestError>> + Send {
         (**self).upsert_comment(repo, number, marker, body)
+    }
+
+    fn holding(&self, token: &RepoToken) -> Self {
+        Self::new((**self).holding(token))
     }
 }

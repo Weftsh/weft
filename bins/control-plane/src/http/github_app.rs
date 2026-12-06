@@ -133,8 +133,9 @@ pub(super) async fn token_for_build<S: Stores>(
         Ok(token) => token,
         Err(error) => {
             let text = format!(
-                "Weft's GitHub App could not give a token for {repo} ({error}): cloning it as anyone would, which \
-                 works only while it is public"
+                "Weft's GitHub App could not give a token for {repo} ({}): cloning it as anyone would, which works \
+                 only while it is public",
+                crate::github_app::why_no_token(&error)
             );
             let line = NewLogLine {
                 revision: revision.to_owned(),

@@ -16,6 +16,9 @@ use super::*;
 const TOKEN: &str = "github_pat_for-weft";
 /// Who the token is, as GitHub would say.
 const BOT: &str = "weft-bot";
+/// A token Weft's GitHub App was given for one repository, and who GitHub says writes with it.
+const APP_TOKEN: &str = "ghs_installation-token";
+const APP_BOT: &str = "weft[bot]";
 
 #[derive(Debug, Default)]
 struct Hub {
@@ -27,12 +30,15 @@ struct Hub {
 
 type Shared = Arc<Mutex<Hub>>;
 
-fn allowed(headers: &HeaderMap) -> Result<(), StatusCode> {
+/// Who the request's token is, or 401: GitHub reads public pull requests for anyone, but this stand-in holds
+/// every call to a token.
+fn allowed(headers: &HeaderMap) -> Result<&'static str, StatusCode> {
     let bearer = headers.get("authorization").and_then(|v| v.to_str().ok());
-    if bearer == Some(&format!("Bearer {TOKEN}")) && headers.get("user-agent").is_some() {
-        Ok(())
-    } else {
-        Err(StatusCode::UNAUTHORIZED)
+    match bearer {
+        _ if headers.get("user-agent").is_none() => Err(StatusCode::UNAUTHORIZED),
+        Some(bearer) if bearer == format!("Bearer {TOKEN}") => Ok(BOT),
+        Some(bearer) if bearer == format!("Bearer {APP_TOKEN}") => Ok(APP_BOT),
+        _ => Err(StatusCode::UNAUTHORIZED),
     }
 }
 
@@ -77,13 +83,13 @@ async fn add(
     Path((_, _, number)): Path<(String, String, u64)>,
     Json(body): Json<Value>,
 ) -> Result<(StatusCode, Json<Value>), StatusCode> {
-    allowed(&headers)?;
+    let who = allowed(&headers)?;
     let mut hub = hub.lock().unwrap();
     if !hub.pulls.contains_key(&number) {
         return Err(StatusCode::NOT_FOUND);
     }
     let id = hub.comments.keys().max().map_or(1, |last| last + 1);
-    hub.comments.insert(id, (number, BOT.to_owned(), body["body"].as_str().unwrap_or_default().to_owned()));
+    hub.comments.insert(id, (number, who.to_owned(), body["body"].as_str().unwrap_or_default().to_owned()));
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
 }
 
@@ -93,10 +99,10 @@ async fn edit(
     Path((_, _, id)): Path<(String, String, u64)>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
-    allowed(&headers)?;
+    let who = allowed(&headers)?;
     let mut hub = hub.lock().unwrap();
     let comment = hub.comments.get_mut(&id).ok_or(StatusCode::NOT_FOUND)?;
-    if comment.1 != BOT {
+    if comment.1 != who {
         return Err(StatusCode::FORBIDDEN);
     }
     comment.2 = body["body"].as_str().unwrap_or_default().to_owned();
@@ -122,6 +128,10 @@ impl PullRequests for Hosted {
         body: &str,
     ) -> Result<(), PullRequestError> {
         self.github.upsert_comment(repo, number, marker, body).await
+    }
+
+    fn holding(&self, token: &RepoToken) -> Self {
+        Self { github: self.github.holding(token), hub: Arc::clone(&self.hub) }
     }
 }
 
@@ -149,6 +159,15 @@ impl PullRequestHost for Hosted {
             .filter(|(pull, _, _)| *pull == number)
             .map(|(_, _, body)| body.clone())
             .collect()
+    }
+
+    fn authors(&self, number: u64) -> Vec<String> {
+        let hub = self.hub.lock().unwrap();
+        hub.comments.values().filter(|(pull, _, _)| *pull == number).map(|(_, who, _)| who.clone()).collect()
+    }
+
+    fn someone_else(&self) -> (RepoToken, String) {
+        (RepoToken::new(APP_TOKEN, weft_domain::Timestamp::from_millis(1)), APP_BOT.to_owned())
     }
 }
 
@@ -180,5 +199,21 @@ fn says_when_github_will_not_take_the_token() {
         assert!(matches!(wrong.open_for(&shop, "main").await, Err(PullRequestError::Refused(_))));
         let unreachable = GitHubPullRequests::at(TOKEN, "http://127.0.0.1:1");
         assert!(matches!(unreachable.open_for(&shop, "main").await, Err(PullRequestError::Unavailable(_))));
+    });
+}
+
+#[test]
+fn writes_nothing_without_a_token_and_everything_with_the_one_it_holds() {
+    run(async {
+        let (hosted, ()) = make().await;
+        let shop = RepoRef::parse("acme/shop").unwrap();
+        hosted.open(&shop, 1, "feature/x");
+        let anyone = GitHubPullRequests::without_token(&hosted.github.api);
+        let refused = anyone.upsert_comment(&shop, 1, "<!-- m -->", "<!-- m -->\nhi").await;
+        assert!(matches!(refused, Err(PullRequestError::Refused(_))), "{refused:?}");
+        let token = RepoToken::new(APP_TOKEN, weft_domain::Timestamp::from_millis(1));
+        anyone.holding(&token).upsert_comment(&shop, 1, "<!-- m -->", "<!-- m -->\nhi").await.unwrap();
+        assert_eq!(hosted.authors(1), [APP_BOT]);
+        assert!(!format!("{:?}", anyone.holding(&token)).contains(APP_TOKEN), "the token stays out of Debug");
     });
 }

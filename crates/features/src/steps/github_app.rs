@@ -225,6 +225,27 @@ async fn the_app_pushes(world: &mut Weft, branch: String, commit: String, repo: 
     deliver_event(world, "push", payload, WEBHOOK_SECRET).await;
 }
 
+#[then(
+    regex = r#"^that comment was written with a token GitHub gave for "([^"]+)" alone, to write its pull requests$"#
+)]
+async fn written_with_a_comment_token(world: &mut Weft, repo: String) {
+    let repo = RepoRef::parse(&repo).unwrap();
+    let pulls = world.pull_requests.clone().expect("the control plane is not running");
+    let ours: Vec<(String, String)> =
+        pulls.comments_by(7).into_iter().filter(|(_, text)| text.contains("<!-- weft:preview")).collect();
+    let authors: Vec<&str> = ours.iter().map(|(who, _)| who.as_str()).collect();
+    assert_eq!(authors, [FakeGitHubApp::comment_token_for(&repo)], "{ours:#?}");
+    let app = app(world);
+    let id = app.installed[repo.owner()];
+    let given = app.github.comment_tokens_given();
+    assert!(!given.is_empty() && given.iter().all(|g| *g == (id, repo.clone())), "{given:?}");
+    assert!(
+        app.github.tokens_given().is_empty(),
+        "no token that reads its contents: {:?}",
+        app.github.tokens_given()
+    );
+}
+
 /// The team a scenario's project `name` is in, when a GitHub App scenario made it.
 pub(crate) fn team_of_project(world: &Weft, name: &str) -> Option<TeamId> {
     world.github_app.as_ref()?.projects.get(name).map(|(team, _)| team.clone())

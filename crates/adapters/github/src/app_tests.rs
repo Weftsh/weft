@@ -187,6 +187,13 @@ impl GitHubApp for Hosted {
     ) -> impl std::future::Future<Output = Result<RepoToken, GitHubError>> + Send {
         self.client.repo_token(id, repo)
     }
+    fn comment_token(
+        &self,
+        id: u64,
+        repo: &RepoRef,
+    ) -> impl std::future::Future<Output = Result<RepoToken, GitHubError>> + Send {
+        self.client.comment_token(id, repo)
+    }
 }
 
 impl AppHost for Hosted {
@@ -243,6 +250,30 @@ fn asks_for_a_token_that_only_reads_the_contents_of_one_repository() {
             Timestamp::from_millis(1_796_295_600_000),
             "11:00 UTC on 3 December 2026"
         );
+    });
+}
+
+#[test]
+fn asks_for_a_token_that_only_writes_the_pull_requests_of_one_repository() {
+    run(async {
+        let (app, ()) = make().await;
+        app.install(7, "acme", AccountKind::Organization, &[("acme/shop", false), ("acme/secret", true)]);
+        let token = app.comment_token(7, &repo("acme/shop")).await.unwrap();
+        let hub = app.hub.lock().unwrap();
+        let (_, repos, asked) = &hub.tokens[token.reveal()];
+        assert_eq!(repos, &["acme/shop"]);
+        assert_eq!(asked, &json!({ "repositories": ["shop"], "permissions": { "pull_requests": "write" } }));
+    });
+}
+
+#[test]
+fn refuses_and_revokes_a_comment_token_for_the_same_name_in_the_installations_own_account() {
+    run(async {
+        let (app, ()) = make().await;
+        app.install(7, "acme", AccountKind::Organization, &[("acme/shop", false)]);
+        let answer = app.comment_token(7, &repo("globex/shop")).await;
+        assert!(matches!(answer, Err(GitHubError::Refused(_))), "{answer:?}");
+        assert_eq!(app.hub.lock().unwrap().revoked.len(), 1, "the token GitHub gave went straight back");
     });
 }
 

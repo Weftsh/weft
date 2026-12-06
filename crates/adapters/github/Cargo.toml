@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-github"
-description = "GitHubSignIn, GitHubApp and PullRequests over GitHub's OAuth web flow and REST API: who signed in, with their organisations, teams and admin roles; Weft's GitHub App, signing its own JWTs (ring), for which account an installation is on, what it covers and a token that reads one repository; and the comment on each pull request that says where its preview is"
+description = "GitHubSignIn, GitHubApp and PullRequests over GitHub's OAuth web flow and REST API: who signed in, with their organisations, teams and admin roles; Weft's GitHub App, signing its own JWTs (ring), for which account an installation is on, what it covers, a token that reads one repository and one that writes its pull requests; and the comment on each pull request that says where its preview is, with the operator's token or one of those"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

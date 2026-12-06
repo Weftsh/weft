@@ -13,7 +13,8 @@ more, and what does a push the App delivers deploy, when every team's projects c
 
 - **The operator registers one GitHub App** and gives the control plane its id, its name and its private key
   (`WEFT_GITHUB_APP_ID`, `WEFT_GITHUB_APP_SLUG`, `WEFT_GITHUB_APP_KEY`, a PEM file's path). The App asks for
-  `contents: read` and `metadata: read` and nothing else, and sends `push`, `pull_request` and `installation`
+  `contents: read` and `metadata: read` and nothing else (and, from decision 0092, `pull_requests: write`, for the
+  comment on each pull request), and sends `push`, `pull_request` and `installation`
   events to the same webhook as before, signed with the same secret (`WEFT_GITHUB_WEBHOOK_SECRET`). Its Setup URL
   is the control plane's `/v1/github/installed`, with "Redirect on update" on, so an admin who adds repositories
   later comes back through it too.

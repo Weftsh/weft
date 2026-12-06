@@ -1,6 +1,6 @@
 //! Weft's GitHub App, as a team uses it (decision 0045): linking an installation to the team of the person who
-//! installed it, listing what the team's installations cover, and the token a build of a private repository is
-//! cloned with.
+//! installed it, listing what the team's installations cover, the token a build of a private repository is
+//! cloned with, and the one its pull requests are commented with.
 
 use weft_domain::{GitHubUser, Installation, LinkRefused, RepoRef, RepoToken, TeamId, may_link};
 use weft_ports::{GitHubApp, GitHubError, InstallationStore, InstallationStoreError, InstalledRepo, Linked};
@@ -68,6 +68,19 @@ impl<A: GitHubApp, I: InstallationStore> GitHubApps<'_, A, I> {
         let installations = self.installations.of_team(team).await?;
         let Some(installation) = installations.iter().find(|i| i.owns(repo)) else { return Ok(None) };
         Ok(Some(self.app.repo_token(installation.id, repo).await?))
+    }
+
+    /// The token `team`'s pull requests on `repo` are commented with (decision 0092): from the team's own
+    /// installation on the repository's account, writing that repository's pull requests alone. `Ok(None)` when the
+    /// team has no such installation, and `Err` with why when GitHub would not give one.
+    pub async fn comment_token_for(
+        &self,
+        team: &TeamId,
+        repo: &RepoRef,
+    ) -> Result<Option<RepoToken>, AppError> {
+        let installations = self.installations.of_team(team).await?;
+        let Some(installation) = installations.iter().find(|i| i.owns(repo)) else { return Ok(None) };
+        Ok(Some(self.app.comment_token(installation.id, repo).await?))
     }
 
     /// `repo`'s default branch, as GitHub names it, when one of `team`'s own installations covers the repository

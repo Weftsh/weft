@@ -41,5 +41,6 @@ acceptance list says "A push to a branch creates a protected preview and comment
 - **The smoke-test screenshot**: it needs a browser beside the build on the server; the comment says where the
   preview is until then.
 - **A GitHub App** for the hosted product, so teams install it rather than hand over a token, with installation
-  tokens per repository. The port stays; the adapter gains a way to get its token.
+  tokens per repository. The port stays; the adapter gains a way to get its token. Done in decision 0092: each
+  team's installation comments with a token for one repository, and `WEFT_GITHUB_TOKEN` is the fallback.
 - Comments on pull requests in GitLab or Bitbucket: other adapters of the same port.

@@ -200,21 +200,24 @@ commit: the project's production branch goes live when it is ready, other branch
 `git.deploymentEnabled` is off, or one its `ignoreCommand` exits 0 for, run in the project's folder with Vercel's
 `VERCEL_GIT_COMMIT_REF`, `VERCEL_GIT_COMMIT_SHA` and the rest, on a checkout holding the branch's last 10 commits.
 A skipped deploy says what skipped it and never goes live; a deploy someone asks for builds whatever the rules
-say (decision 0068). Give the control plane `WEFT_GITHUB_TOKEN` (a fine-grained token with "Pull requests: write" on the
-repositories) and every open pull request gets one comment with its preview's link and how its build stands,
-edited as builds finish (decision 0032). Once a preview is routed, the server that built it requests its front page
+say (decision 0068). Every open pull request gets one comment with its preview's link and how its build stands,
+edited as builds finish (decision 0032): written by the team's installation of Weft's GitHub App (below) with a token
+for that one repository (decision 0092), or, for a repository no installation of the team covers, with
+`WEFT_GITHUB_TOKEN` when the control plane has it (a fine-grained token with "Pull requests: write" on the
+repositories). Once a preview is routed, the server that built it requests its front page
 through its router and takes a screenshot of it in headless Chrome, and the comment shows both; the deployment
 keeps how it answered (decision 0084). `WEFT_SCREENSHOT_IMAGE` on the agent names another Chrome image, or none
 when empty.
 
 Private repositories are read through Weft's GitHub App (decision 0045). Register a GitHub App with "Contents:
-read" and "Metadata: read", the push, pull request and installation events sent to the same webhook URL with the
+read", "Metadata: read" and "Pull requests: Read and write" (decision 0092), the push, pull request and installation events sent to the same webhook URL with the
 same secret, and its Setup URL at `<WEFT_PUBLIC_URL>/v1/github/installed` ("Redirect on update" on). Give the
 control plane `WEFT_GITHUB_APP_ID`, `WEFT_GITHUB_APP_SLUG` (the name in its address) and `WEFT_GITHUB_APP_KEY` (the
 path of its private key's PEM file), with GitHub sign-in set up as below. Someone who installs it on their own
 account, or on an organisation they are an admin of, comes back through sign-in, and the installation becomes
 their team's alone: `weft github repos` lists what it covers. Each build then clones with a token GitHub gives for
-that one repository, read-only, for an hour, and a push the App delivers deploys only that team's projects.
+that one repository, read-only, for an hour, a push the App delivers deploys only that team's projects, and each
+pull request's comment is written with a token that writes that repository's pull requests alone.
 
 A team can connect its own S3-compatible bucket (AWS S3, DigitalOcean Spaces, Cloudflare R2, Backblaze B2, MinIO;
 decision 0046). The control plane writes, reads and deletes a test object first and keeps nothing if one fails,

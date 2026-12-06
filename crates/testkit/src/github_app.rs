@@ -1,6 +1,6 @@
 //! The `GitHubApp` contract: `weft_testkit::github_app_contract!((app, guard))`, where `app` can also install
 //! itself on an account (`AppHost`), as a test sets up GitHub. A token reads one repository the installation
-//! covers, and nothing it does not (decision 0045).
+//! covers, and nothing it does not (decision 0045); another writes one repository's pull requests (decision 0092).
 
 use weft_domain::{AccountKind, InstallationAccount, RepoRef};
 use weft_ports::{GitHubApp, GitHubError, InstalledRepo};
@@ -75,6 +75,17 @@ pub async fn refuses_a_token_for_a_repository_it_does_not_cover(app: &impl AppHo
     assert!(matches!(app.repo_token(404, &repo("acme/shop")).await, Err(GitHubError::Refused(_))));
 }
 
+pub async fn gives_a_token_that_writes_the_pull_requests_of_a_covered_repository_alone(app: &impl AppHost) {
+    app.install(7, "acme", AccountKind::Organization, &[("acme/shop", false)]);
+    app.install(8, "globex", AccountKind::Organization, &[("globex/shop", true)]);
+    let token = app.comment_token(7, &repo("acme/shop")).await.unwrap();
+    assert!(!token.reveal().is_empty());
+    assert!(token.expires_at.as_millis() > 0);
+    assert!(matches!(app.comment_token(7, &repo("acme/secret")).await, Err(GitHubError::Refused(_))));
+    assert!(matches!(app.comment_token(7, &repo("globex/shop")).await, Err(GitHubError::Refused(_))));
+    assert!(matches!(app.comment_token(404, &repo("acme/shop")).await, Err(GitHubError::Refused(_))));
+}
+
 #[macro_export]
 macro_rules! github_app_contract {
     (async $make:expr, $run:path) => {
@@ -83,7 +94,8 @@ macro_rules! github_app_contract {
             use super::*;
             $crate::__contract_cases!(github_app; async $make, $run;
                 says_which_account_an_installation_is_on, lists_the_repositories_an_installation_covers,
-                says_each_repositorys_default_branch, gives_a_token_for_a_covered_repository, refuses_a_token_for_a_repository_it_does_not_cover);
+                says_each_repositorys_default_branch, gives_a_token_for_a_covered_repository, refuses_a_token_for_a_repository_it_does_not_cover,
+                gives_a_token_that_writes_the_pull_requests_of_a_covered_repository_alone);
         }
     };
     ($make:expr) => {
@@ -92,7 +104,8 @@ macro_rules! github_app_contract {
             use super::*;
             $crate::__contract_cases!(github_app; sync $make;
                 says_which_account_an_installation_is_on, lists_the_repositories_an_installation_covers,
-                says_each_repositorys_default_branch, gives_a_token_for_a_covered_repository, refuses_a_token_for_a_repository_it_does_not_cover);
+                says_each_repositorys_default_branch, gives_a_token_for_a_covered_repository, refuses_a_token_for_a_repository_it_does_not_cover,
+                gives_a_token_that_writes_the_pull_requests_of_a_covered_repository_alone);
         }
     };
 }

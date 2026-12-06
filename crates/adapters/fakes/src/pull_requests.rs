@@ -1,9 +1,11 @@
-//! A code host's pull requests in memory: tests open them, and read the comments left on them.
+//! A code host's pull requests in memory: tests open them, and read the comments left on them and who left each.
+//! The platform comments as `weft`, or, through `holding`, as the token it was given, so a test can tell which
+//! token wrote a comment.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use weft_domain::RepoRef;
+use weft_domain::{RepoRef, RepoToken};
 use weft_ports::{PullRequestError, PullRequests};
 
 use crate::lock;
@@ -17,43 +19,59 @@ struct Pull {
     comments: Vec<(String, String)>,
 }
 
-#[derive(Debug, Default)]
-pub struct FakePullRequests(Mutex<BTreeMap<u64, Pull>>);
+/// Who the platform comments as when it holds no token of anyone else's.
+const WEFT: &str = "weft";
+
+#[derive(Debug)]
+pub struct FakePullRequests {
+    pulls: Arc<Mutex<BTreeMap<u64, Pull>>>,
+    /// Who this one comments as: `weft`, or the token it holds.
+    holder: String,
+}
+
+impl Default for FakePullRequests {
+    fn default() -> Self {
+        Self { pulls: Arc::default(), holder: WEFT.to_owned() }
+    }
+}
 
 impl FakePullRequests {
     /// Opens pull request `number` on `repo` from `branch` of the same repository.
     pub fn open(&self, repo: &RepoRef, number: u64, branch: &str) {
         let pull =
             Pull { repo: repo.to_string(), branch: branch.to_owned(), open: true, comments: Vec::new() };
-        lock(&self.0).insert(number, pull);
+        lock(&self.pulls).insert(number, pull);
     }
 
     pub fn close(&self, number: u64) {
-        if let Some(pull) = lock(&self.0).get_mut(&number) {
+        if let Some(pull) = lock(&self.pulls).get_mut(&number) {
             pull.open = false;
         }
     }
 
     /// Someone other than the platform comments.
     pub fn comment_as(&self, number: u64, who: &str, text: &str) {
-        if let Some(pull) = lock(&self.0).get_mut(&number) {
+        if let Some(pull) = lock(&self.pulls).get_mut(&number) {
             pull.comments.push((who.to_owned(), text.to_owned()));
         }
     }
 
     /// Every comment on pull request `number`, in order.
     pub fn comments(&self, number: u64) -> Vec<String> {
-        lock(&self.0)
-            .get(&number)
-            .map(|pull| pull.comments.iter().map(|(_, text)| text.clone()).collect())
-            .unwrap_or_default()
+        self.comments_by(number).into_iter().map(|(_, text)| text).collect()
+    }
+
+    /// Every comment on pull request `number`, in order, with who wrote it: `weft`, someone a test named, or the
+    /// token the platform held.
+    pub fn comments_by(&self, number: u64) -> Vec<(String, String)> {
+        lock(&self.pulls).get(&number).map(|pull| pull.comments.clone()).unwrap_or_default()
     }
 }
 
 impl PullRequests for FakePullRequests {
     async fn open_for(&self, repo: &RepoRef, branch: &str) -> Result<Vec<u64>, PullRequestError> {
         let repo = repo.to_string();
-        Ok(lock(&self.0)
+        Ok(lock(&self.pulls)
             .iter()
             .filter(|(_, pull)| pull.open && pull.repo.eq_ignore_ascii_case(&repo) && pull.branch == branch)
             .map(|(number, _)| *number)
@@ -67,16 +85,21 @@ impl PullRequests for FakePullRequests {
         marker: &str,
         body: &str,
     ) -> Result<(), PullRequestError> {
-        let mut pulls = lock(&self.0);
+        let mut pulls = lock(&self.pulls);
+        let me = &self.holder;
         let pull = pulls
             .get_mut(&number)
             .filter(|pull| pull.repo.eq_ignore_ascii_case(&repo.to_string()))
             .ok_or_else(|| PullRequestError::Refused(format!("{repo} has no pull request #{number}")))?;
-        match pull.comments.iter_mut().find(|(who, text)| who == "weft" && text.contains(marker)) {
+        match pull.comments.iter_mut().find(|(who, text)| who == me && text.contains(marker)) {
             Some((_, text)) => body.clone_into(text),
-            None => pull.comments.push(("weft".to_owned(), body.to_owned())),
+            None => pull.comments.push((me.clone(), body.to_owned())),
         }
         Ok(())
+    }
+
+    fn holding(&self, token: &RepoToken) -> Self {
+        Self { pulls: Arc::clone(&self.pulls), holder: token.reveal().to_owned() }
     }
 }
 
@@ -101,6 +124,15 @@ mod tests {
 
         fn comments(&self, number: u64) -> Vec<String> {
             Self::comments(self, number)
+        }
+
+        fn authors(&self, number: u64) -> Vec<String> {
+            self.comments_by(number).into_iter().map(|(who, _)| who).collect()
+        }
+
+        fn someone_else(&self) -> (RepoToken, String) {
+            let token = RepoToken::new("ghs_someone", weft_domain::Timestamp::from_millis(1));
+            (token, "ghs_someone".to_owned())
         }
     }
 

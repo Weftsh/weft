@@ -70,8 +70,11 @@ pub struct AppState<S: Stores> {
     pub(crate) weft_app: Option<crate::github_app::WeftApp>,
     /// Signs the grants that open previews; routers get its public key (decision 0014).
     pub signer: Arc<dyn Signer>,
-    /// Comments each pull request's preview link (decision 0032); `None` comments nothing.
+    /// Comments each pull request's preview link with the operator's token (decision 0032); `None` comments
+    /// nothing but what the GitHub App does.
     pub(crate) pull_requests: Option<Arc<dyn crate::pull_requests::CommentOnPullRequests>>,
+    /// The code host the GitHub App's installations comment on, each with a token of its own (decision 0092).
+    pub(crate) app_pull_requests: Option<Arc<dyn crate::pull_requests::CommentOnPullRequests>>,
     /// Reads projects from Vercel to move them here (decision 0015); `None` turns importing off.
     pub importer: Option<Arc<dyn ImportFrom>>,
     /// Asks whether an app's address is listed as phishing or malware (decision 0089); `None` asks nothing.
@@ -179,6 +182,7 @@ impl<S: Stores> AppState<S> {
             importer: None,
             reputation: None,
             pull_requests: None,
+            app_pull_requests: None,
             analytics: None,
             ssh_keys: Arc::new(Ed25519SshKeys),
             shell: Shell(Arc::new(SshShell)),
@@ -240,6 +244,7 @@ impl<S: Stores> Clone for AppState<S> {
             importer: self.importer.clone(),
             reputation: self.reputation.clone(),
             pull_requests: self.pull_requests.clone(),
+            app_pull_requests: self.app_pull_requests.clone(),
             analytics: self.analytics.clone(),
             ssh_keys: Arc::clone(&self.ssh_keys),
             shell: self.shell.clone(),

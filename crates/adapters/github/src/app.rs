@@ -1,7 +1,8 @@
 //! Weft's GitHub App over GitHub's REST API (decision 0045). The App proves itself with a JWT it signs with its
 //! private key (RS256, through ring), good for nine minutes; with it, it reads an installation and asks for
-//! installation tokens: one that lists what an installation covers, and one that reads a single repository's
-//! contents. Tokens are asked for when needed and never kept. Calls run on tokio's blocking pool, since `ureq`
+//! installation tokens: one that lists what an installation covers, one that reads a single repository's
+//! contents, and one that writes a single repository's pull requests. Tokens are asked for when needed and never
+//! kept. Calls run on tokio's blocking pool, since `ureq`
 //! blocks.
 
 use std::sync::Arc;
@@ -182,8 +183,9 @@ impl GitHubAppClient {
         Ok(repos)
     }
 
-    fn repo_token_blocking(&self, id: u64, repo: &RepoRef) -> Result<RepoToken, GitHubError> {
-        let body = json!({ "repositories": [repo.name()], "permissions": { "contents": "read" } });
+    /// A token for `repo` alone, with `permissions` and nothing more.
+    fn one_repo_token(&self, id: u64, repo: &RepoRef, permissions: &Value) -> Result<RepoToken, GitHubError> {
+        let body = json!({ "repositories": [repo.name()], "permissions": permissions });
         let issued = self.installation_token(id, &body)?;
         // GitHub names repositories within the installation's account: a token asked for `globex/secret` from
         // acme's installation would read acme/secret. Only a token for exactly the repository asked for is kept.
@@ -197,6 +199,15 @@ impl GitHubAppClient {
             GitHubError::Unavailable(format!("GitHub sent an odd expiry: {}", issued.expires_at))
         })?;
         Ok(RepoToken::new(issued.token, Timestamp::from_millis(expires)))
+    }
+
+    fn repo_token_blocking(&self, id: u64, repo: &RepoRef) -> Result<RepoToken, GitHubError> {
+        self.one_repo_token(id, repo, &json!({ "contents": "read" }))
+    }
+
+    /// Listing a repository's pull requests and commenting on them both take "Pull requests" (decision 0092).
+    fn comment_token_blocking(&self, id: u64, repo: &RepoRef) -> Result<RepoToken, GitHubError> {
+        self.one_repo_token(id, repo, &json!({ "pull_requests": "write" }))
     }
 
     fn blocking<T: Send + 'static>(
@@ -276,6 +287,15 @@ impl GitHubApp for GitHubAppClient {
     ) -> impl std::future::Future<Output = Result<RepoToken, GitHubError>> + Send {
         let repo = repo.clone();
         self.blocking(move |app| app.repo_token_blocking(installation, &repo))
+    }
+
+    fn comment_token(
+        &self,
+        installation: u64,
+        repo: &RepoRef,
+    ) -> impl std::future::Future<Output = Result<RepoToken, GitHubError>> + Send {
+        let repo = repo.clone();
+        self.blocking(move |app| app.comment_token_blocking(installation, &repo))
     }
 }
 

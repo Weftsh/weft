@@ -53,10 +53,20 @@ impl<S: Stores> AppState<S> {
         self
     }
 
-    /// Comments each pull request's preview link through `pull_requests` (decision 0032).
+    /// Comments each pull request's preview link through `pull_requests`, with the operator's own token
+    /// (decision 0032).
     #[must_use]
     pub fn with_pull_requests(mut self, pull_requests: impl PullRequests + 'static) -> Self {
         self.pull_requests = Some(Arc::new(pull_requests));
+        self
+    }
+
+    /// Comments the pull requests of each repository a team's installation of the GitHub App covers through
+    /// `pull_requests`, holding a token from that installation for that repository alone (decision 0092), in place
+    /// of the operator's token.
+    #[must_use]
+    pub fn with_app_pull_requests(mut self, pull_requests: impl PullRequests + 'static) -> Self {
+        self.app_pull_requests = Some(Arc::new(pull_requests));
         self
     }
 
