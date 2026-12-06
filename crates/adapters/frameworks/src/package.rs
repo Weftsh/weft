@@ -14,6 +14,8 @@ pub(crate) struct Package {
     dependencies: BTreeSet<String>,
     /// Corepack's `packageManager`.
     pub(crate) manager: Option<String>,
+    /// `engines.node`: the Node it asks for (decision 0090).
+    pub(crate) node: Option<String>,
 }
 
 impl Package {
@@ -33,6 +35,11 @@ impl Package {
             scripts: keys("scripts")?.into_iter().collect(),
             dependencies,
             manager: string(&object, "packageManager")?,
+            node: object
+                .get("engines")
+                .and_then(|engines| engines.get("node"))
+                .and_then(Value::as_str)
+                .map(str::to_owned),
         })
     }
 

@@ -77,8 +77,10 @@ pub mod sign_up;
 pub mod smoke;
 pub mod storage;
 pub mod time;
+pub mod toolchain;
 pub mod uptime;
 pub mod url_style;
+pub mod version_range;
 pub mod wake;
 
 #[cfg(test)]
@@ -198,10 +200,15 @@ pub use sign_up::{TooNew, old_enough};
 pub use smoke::{InvalidScreenshotToken, LONGEST_SMOKE_NOTE, SCREENSHOT_PATH, ScreenshotToken, SmokeTest};
 pub use storage::{BucketArea, KeyError, ObjectKey};
 pub use time::Timestamp;
+pub use toolchain::{
+    ManagerAsk, ManagerTool, ManagerVersion, NodeAsk, NodeRelease, NodeWanted, Toolchain, ToolchainAsk,
+    choose_node, node_platform,
+};
 pub use uptime::{
     Applied, CHECK_MINUTE_MS, CHECK_TIMEOUT, Check, DOWN_AFTER, Found, KEPT_OUTAGES, KEPT_UPTIME_CHECKS,
     Outage, UPTIME_USER_AGENT, UptimeChange, UptimeStanding, UptimeStatus, answered, check_minute,
     in_minutes,
 };
 pub use url_style::canonical_path;
+pub use version_range::{Range, RangeError, Version};
 pub use wake::{AppMode, IllegalModeChange, ModeEvent, next_mode, should_freeze};

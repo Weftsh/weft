@@ -56,6 +56,13 @@ pub struct BuildSettings {
     /// image says how it runs, and no preset fills anything in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dockerfile: Option<String>,
+    /// What the repository asks of its runtime, as detection found it (decision 0090). The build reads it and keeps
+    /// what it chose in `toolchain`; it is never kept itself.
+    #[serde(skip)]
+    pub toolchain_ask: Option<crate::toolchain::ToolchainAsk>,
+    /// The runtime the build ran on (decision 0090), which its app, its one-off commands and its rebuilds run on too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toolchain: Option<crate::toolchain::Toolchain>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

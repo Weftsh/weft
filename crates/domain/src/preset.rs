@@ -43,6 +43,9 @@ impl DeploySpec {
                 *mine = theirs;
             }
         }
+        if own.toolchain_ask.is_none() {
+            own.toolchain_ask = build.toolchain_ask;
+        }
         if !chose_how_to_serve {
             own.output_directory = build.output_directory;
             self.services.extend(services.into_iter().filter(|s| s.kind == ServiceKind::Web));
@@ -126,5 +129,22 @@ mod tests {
         });
         assert_eq!(spec.web().map(|s| s.command.as_str()), Some("npm run start"));
         assert_eq!(spec.warnings.len(), 1);
+    }
+
+    #[test]
+    fn carries_what_the_repository_asks_of_its_runtime_whatever_config_won() {
+        let ask = crate::toolchain::ToolchainAsk {
+            node: Some(crate::toolchain::NodeAsk::parse("20", "engines.node").unwrap()),
+            manager: None,
+        };
+        let mut spec = DeploySpec::empty(ConfigKind::Procfile);
+        spec.services.push(web("node server.js"));
+        let mut build = settings("npm install", "npm run build", None);
+        build.toolchain_ask = Some(ask.clone());
+        spec.fill_from(Preset { build, services: Vec::new(), warnings: Vec::new() });
+        assert_eq!(spec.build.toolchain_ask, Some(ask));
+        // Never kept: the build keeps what it chose instead.
+        let json = serde_json::to_value(&spec).unwrap();
+        assert!(json["build"].get("toolchain_ask").is_none(), "{json}");
     }
 }

@@ -9,6 +9,7 @@
 mod framework;
 mod manager;
 mod package;
+mod runtime;
 
 use weft_domain::{BuildSettings, ConfigKind, ConfigWarning, Preset, Service, ServiceKind};
 use weft_ports::{ConfigError, FrameworkDetector, RepoFiles};
@@ -44,7 +45,10 @@ impl FrameworkDetector for PackageJson {
         let plan = framework.plan(&package, manager, files);
         warnings.extend(plan.problems.iter().map(|p| warning(p.file, p.key, p.message)));
         let build_command = if package.has_script("build") { Some(manager.run("build")) } else { plan.build };
+        let (toolchain_ask, unread) = runtime::ask(&package, manager, files);
+        warnings.extend(unread);
         let mut build = BuildSettings {
+            toolchain_ask: Some(toolchain_ask),
             install_command: Some(manager.install()),
             build_command,
             dev_command: package.has_script("dev").then(|| manager.run("dev")),

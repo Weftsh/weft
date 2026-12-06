@@ -174,3 +174,54 @@ fn reads_dev_dependencies_and_the_dev_script() {
     assert_eq!(preset.build.framework.as_deref(), Some("vite"));
     assert_eq!(preset.build.dev_command.as_deref(), Some("npm run dev"));
 }
+
+fn asks(files: &[(&str, &str)]) -> weft_domain::ToolchainAsk {
+    detect(files).build.toolchain_ask.expect("a package.json asks for a runtime")
+}
+
+fn node(files: &[(&str, &str)]) -> Option<String> {
+    asks(files).node.map(|ask| ask.to_string())
+}
+
+#[test]
+fn asks_for_the_node_engines_names_then_nvmrc_then_node_version() {
+    let engines = r#"{"engines":{"node":">=20 <23"}}"#;
+    let bare = r#"{"name":"x"}"#;
+    assert_eq!(
+        node(&[("package.json", engines), (".nvmrc", "18")]).as_deref(),
+        Some(">=20 <23 (engines.node)")
+    );
+    assert_eq!(
+        node(&[("package.json", bare), (".nvmrc", "# ours\n\nlts/iron\n"), (".node-version", "20")])
+            .as_deref(),
+        Some("lts/iron (.nvmrc)")
+    );
+    assert_eq!(
+        node(&[("package.json", bare), (".node-version", "v20.11.1\n")]).as_deref(),
+        Some("v20.11.1 (.node-version)")
+    );
+    assert_eq!(node(&[("package.json", bare)]), None);
+}
+
+#[test]
+fn warns_of_a_node_version_nobody_can_read_and_asks_for_none() {
+    let preset = detect(&[("package.json", r#"{"engines":{"node":"banana"}}"#)]);
+    assert_eq!(preset.build.toolchain_ask.and_then(|ask| ask.node), None);
+    let warning = preset.warnings.iter().find(|w| w.key == "engines.node").expect("a warning");
+    assert!(warning.message.contains("so the newest LTS release of Node is used"), "{}", warning.message);
+}
+
+#[test]
+fn asks_for_the_package_manager_detection_chose_at_the_version_corepack_names() {
+    let pinned = r#"{"packageManager":"pnpm@9.15.0+sha512.abc"}"#;
+    let ask = asks(&[("package.json", pinned)]).manager.expect("pnpm");
+    assert_eq!(
+        (ask.tool, ask.version.map(|v| v.to_string()), ask.hash.as_deref()),
+        (weft_domain::ManagerTool::Pnpm, Some("9.15.0".to_owned()), Some("sha512.abc"))
+    );
+    let locked = asks(&[("package.json", r#"{"name":"x"}"#), ("yarn.lock", "")]).manager.expect("yarn");
+    assert_eq!((locked.tool, locked.version), (weft_domain::ManagerTool::Yarn, None));
+    let berry = asks(&[("package.json", r#"{"packageManager":"yarn@4.5.3"}"#)]).manager.expect("yarn");
+    assert_eq!(berry.tool, weft_domain::ManagerTool::YarnBerry);
+    assert_eq!(asks(&[("package.json", r#"{"name":"x"}"#), ("package-lock.json", "{}")]).manager, None);
+}

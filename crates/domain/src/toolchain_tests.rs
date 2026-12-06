@@ -1,0 +1,109 @@
+use super::*;
+use crate::connect::Arch;
+
+fn release(version: &str, lts: Option<&str>) -> NodeRelease {
+    NodeRelease { version: Version::parse(version).unwrap(), lts: lts.map(str::to_owned) }
+}
+
+fn published() -> Vec<NodeRelease> {
+    vec![
+        release("18.20.5", Some("Hydrogen")),
+        release("20.18.1", Some("Iron")),
+        release("21.7.3", None),
+        release("22.11.0", Some("Jod")),
+        release("23.3.0", None),
+    ]
+}
+
+fn chosen(ask: &str, from: &'static str) -> Result<String, String> {
+    let ask = NodeAsk::parse(ask, from).unwrap();
+    choose_node(&published(), Some(&ask)).map(|v| v.to_string())
+}
+
+#[test]
+fn chooses_the_newest_lts_release_when_nothing_is_asked() {
+    assert_eq!(choose_node(&published(), None), Ok(Version::new(22, 11, 0)));
+}
+
+#[test]
+fn prefers_an_lts_release_within_the_range_to_a_newer_one_that_is_not() {
+    assert_eq!(chosen(">=18", "engines.node"), Ok("22.11.0".to_owned()));
+    assert_eq!(chosen("20.x", "engines.node"), Ok("20.18.1".to_owned()));
+}
+
+#[test]
+fn takes_the_newest_release_in_a_range_with_no_lts_release() {
+    assert_eq!(chosen("23", ".nvmrc"), Ok("23.3.0".to_owned()));
+    assert_eq!(chosen("node", ".nvmrc"), Ok("22.11.0".to_owned()));
+}
+
+#[test]
+fn reads_lts_codenames_as_nvm_does() {
+    assert_eq!(chosen("lts/*", ".nvmrc"), Ok("22.11.0".to_owned()));
+    assert_eq!(chosen("lts/iron", ".nvmrc"), Ok("20.18.1".to_owned()));
+    assert_eq!(chosen("LTS/Hydrogen", ".nvmrc"), Ok("18.20.5".to_owned()));
+}
+
+#[test]
+fn says_what_was_asked_and_where_when_no_release_matches() {
+    assert_eq!(
+        chosen("15.99", "engines.node"),
+        Err("No Node release matches 15.99 (engines.node)".to_owned())
+    );
+    assert_eq!(chosen("lts/argon", ".nvmrc"), Err("No Node release matches lts/argon (.nvmrc)".to_owned()));
+}
+
+#[test]
+fn asks_again_for_exactly_the_version_a_build_chose() {
+    let again = NodeAsk::exactly(Version::new(20, 18, 1));
+    assert_eq!(choose_node(&published(), Some(&again)), Ok(Version::new(20, 18, 1)));
+}
+
+#[test]
+fn reads_package_manager_as_corepack_writes_it() {
+    let pnpm = ManagerAsk::from_package_manager(
+        "pnpm@9.15.0+sha512.76e2379760a4328ec4415815bcd6628dee727af3779aaa4c914e3944156c4299",
+    )
+    .unwrap();
+    assert_eq!(pnpm.tool, ManagerTool::Pnpm);
+    assert_eq!(pnpm.version, Some(Version::new(9, 15, 0)));
+    assert!(pnpm.hash.as_deref().is_some_and(|hash| hash.starts_with("sha512.")));
+    assert_eq!(ManagerAsk::from_package_manager("yarn@1.22.22").unwrap().tool, ManagerTool::Yarn);
+    assert_eq!(ManagerAsk::from_package_manager("yarn@4.5.3").unwrap().tool, ManagerTool::YarnBerry);
+    assert_eq!(ManagerAsk::from_package_manager("bun@1.1.38").unwrap().tool, ManagerTool::Bun);
+    assert_eq!(ManagerAsk::from_package_manager("npm@10.9.0"), None);
+    assert_eq!(ManagerAsk::from_package_manager("pnpm@latest"), None);
+    assert_eq!(ManagerAsk::from_package_manager("pnpm"), None);
+}
+
+#[test]
+fn names_each_package_managers_package_on_the_registry() {
+    assert_eq!(ManagerTool::Pnpm.package(Arch::X86_64, false), "pnpm");
+    assert_eq!(ManagerTool::YarnBerry.package(Arch::X86_64, false), "@yarnpkg/cli-dist");
+    assert_eq!(ManagerTool::Bun.package(Arch::X86_64, false), "@oven/bun-linux-x64");
+    assert_eq!(ManagerTool::Bun.package(Arch::X86_64, true), "@oven/bun-linux-x64-baseline");
+    assert_eq!(ManagerTool::Bun.package(Arch::Aarch64, true), "@oven/bun-linux-aarch64");
+}
+
+#[test]
+fn says_a_toolchain_as_a_deployment_shows_it() {
+    let npm = Toolchain { node: Version::new(22, 11, 0), manager: None };
+    assert_eq!(npm.to_string(), "Node 22.11.0 with npm");
+    let pnpm = ManagerVersion { tool: ManagerTool::Pnpm, version: Version::new(9, 15, 0) };
+    assert_eq!(Toolchain { manager: Some(pnpm), ..npm }.to_string(), "Node 22.11.0 with pnpm 9.15.0");
+}
+
+#[test]
+fn keeps_a_toolchain_as_plain_json() {
+    let pnpm = ManagerVersion { tool: ManagerTool::YarnBerry, version: Version::new(4, 5, 3) };
+    let toolchain = Toolchain { node: Version::new(20, 18, 1), manager: Some(pnpm) };
+    let json = serde_json::to_value(toolchain).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({"node": "20.18.1", "manager": {"tool": "yarn-berry", "version": "4.5.3"}})
+    );
+    assert_eq!(serde_json::from_value::<Toolchain>(json).unwrap(), toolchain);
+    let ask = toolchain.ask();
+    assert_eq!(ask.node, Some(NodeAsk::exactly(Version::new(20, 18, 1))));
+    assert_eq!(ask.manager.and_then(|m| m.version), Some(Version::new(4, 5, 3)));
+}
