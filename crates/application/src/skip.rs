@@ -2,7 +2,7 @@
 //! branch's deploys turned off by `git.deploymentEnabled`, or its `ignoreCommand` exiting 0. A deploy someone
 //! asked for builds whatever they say.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use weft_domain::DeploySpec;
 use weft_ports::{CommandRunner, CommandSpec};
@@ -10,7 +10,8 @@ use weft_ports::{CommandRunner, CommandSpec};
 use crate::server_build::BuildRequest;
 
 /// Why the project's own rules skip this deploy, if they do. `env` is what the build's commands get, `dir` the
-/// project's folder in the checkout, and `commit` the commit fetched.
+/// project's folder in the checkout, `commit` the commit fetched, and `toolchain` the folders of the runtime the
+/// build runs on.
 pub(crate) fn skipped_by(
     request: &BuildRequest<'_>,
     runner: &dyn CommandRunner,
@@ -18,6 +19,7 @@ pub(crate) fn skipped_by(
     dir: &Path,
     env: &[(String, String)],
     commit: Option<&str>,
+    toolchain: &[PathBuf],
 ) -> Option<String> {
     if !request.pushed {
         return None;
@@ -41,7 +43,7 @@ pub(crate) fn skipped_by(
         wrapper: None,
         home: None,
         image_root: None,
-        toolchain: &[],
+        toolchain,
     };
     // Anything but exit 0 builds it, as on Vercel: another code, a signal, its time limit, or a command that
     // could not start, which the build's own commands then meet.

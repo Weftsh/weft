@@ -42,6 +42,7 @@ fn build_image(
         pushed: false,
         production: true,
         image: "localhost/weft-prj_shop",
+        toolchain: None,
     };
     let tools = BuildTools {
         source: &source,
@@ -51,6 +52,7 @@ fn build_image(
         detector: &PackageJson,
         images,
         cache: None,
+        toolchains: None,
         say: &|_| {},
     };
     let outcome = run_build(&request, &tools);

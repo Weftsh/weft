@@ -51,32 +51,6 @@ pub(super) async fn connect(world: &mut Weft) {
     connect_a_server(world, None).await;
 }
 
-/// The scenario's agent, with what the scenario gives its server: the team's bucket, and its releases.
-fn equipped(world: &Weft, mut agent: Agent, data: &std::path::Path) -> Agent {
-    // A Dockerfile's image is built by a builder that runs nothing (decision 0077), unless the scenario's server has none.
-    if !world.server_without_images {
-        agent = agent.with_images(super::smoke::ChromeImages);
-    }
-    // Where the control plane names a release, the server takes releases itself (decision 0069).
-    if let Some(published) = &world.published {
-        agent = agent.with_releases(published.installed(data));
-    }
-    // The team's bucket, if it connects one, is in memory: the agent opens it with what the control plane hands it.
-    if let Some(buckets) = world.buckets.clone() {
-        agent = agent.with_buckets(move |bucket| {
-            let place = weft_domain::BucketPlace::parse(
-                &bucket.endpoint,
-                &bucket.region,
-                &bucket.bucket,
-                Some(&bucket.prefix),
-            )
-            .map_err(|e| e.to_string())?;
-            weft_ports::Buckets::open(&*buckets, &place, &bucket.access_key_id, &bucket.secret_access_key)
-        });
-    }
-    agent
-}
-
 /// A server whose router serves HTTPS too, with certificates from a test authority (decision 0018).
 #[given("a server that serves HTTPS is connected")]
 async fn a_server_that_serves_https(world: &mut Weft) {
@@ -163,12 +137,15 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
         runtime: weft_agent::config::RuntimeChoice::Processes,
         public_address: kit.address,
         screenshot_image: Some(super::smoke::IMAGE.to_owned()),
+        node_dist: None,
+        npm_registry: String::new(),
+        cert_file: None,
     };
     let runtime = ProcessRuntime::new(data.path().join("run")).unwrap();
     let clock = Arc::new(ManualClock::at(0));
     let agent = Agent::new(config, kit.source, Box::new(super::smoke::Chrome), Box::new(runtime))
         .with_clock(Arc::clone(&clock));
-    let agent = equipped(world, agent, data.path());
+    let agent = super::equipped::equipped(world, agent, data.path());
     agent.listen().unwrap();
     // It reports how busy each app is, as the router's own loop does every second (decision 0035).
     let (reporting, writes) = (Arc::clone(&router_state), data.writes());

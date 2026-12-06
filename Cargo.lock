@@ -4730,6 +4730,7 @@ dependencies = [
  "weft-adapter-runc",
  "weft-adapter-s3",
  "weft-adapter-system",
+ "weft-adapter-toolchains",
  "weft-application",
  "weft-contracts",
  "weft-domain",

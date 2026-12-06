@@ -83,8 +83,9 @@ impl Apps {
         port.map_or(Ok(()), |port| self.serving(process, port).map_err(|why| why.reason(&process.id)))
     }
 
-    /// How a process runs: its command in its build, with its revision's variables, its `PORT`, and the server's
-    /// public identity key, which checks who the router says opened the app (decision 0059).
+    /// How a process runs: its command in its build, on the runtime its build ran on (decision 0090), with its
+    /// revision's variables, its `PORT`, and the server's public identity key, which checks who the router says opened
+    /// the app (decision 0059).
     fn process_spec(&self, process: &WantedProcess, port: Option<u16>) -> Result<ProcessSpec, String> {
         let mut env = self.env(&process.project, &process.revision);
         if let Some(port) = port {
@@ -101,6 +102,8 @@ impl Apps {
         let root = spec.as_ref().map(DeploySpec::root).transpose();
         let root = root.map_err(|e| format!("not starting {}: {e}", process.id))?.flatten();
         let mut dir = root.map_or_else(|| checkout.clone(), |root| checkout.join(root.as_str()));
+        let toolchain = crate::toolchains::folders(self.toolchains(), spec.as_ref())
+            .map_err(|why| format!("not starting {}: {why}", process.id))?;
         // An image app's web process (decision 0077); a runtime with no containers runs its command in the image's
         // working directory, in its filesystem.
         let image = spec.and_then(|spec| spec.image).zip(port).map(|(config, port)| {
@@ -116,7 +119,7 @@ impl Apps {
             env: env.into_iter().collect(),
             limits: self.held.limits(&Upstreams::key(&process.project, &process.revision)),
             image,
-            toolchain: Vec::new(),
+            toolchain,
         })
     }
 

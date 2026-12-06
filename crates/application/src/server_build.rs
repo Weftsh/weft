@@ -3,15 +3,17 @@
 //! command (a Procfile's `release:`, such as migrations): a revision takes traffic only if that succeeds. A
 //! deploy a push started is skipped first if the project's own rules say so (decision 0068). Every command has
 //! the project's build cache's home, and the framework's cache is put back first and kept once all succeed
-//! (decision 0079).
+//! (decision 0079). A repository with a `package.json` builds on the runtime it asks for, which the server provides
+//! (decision 0090).
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use weft_domain::{ConfigKind, DeploySpec, RepoRef, RepoToken, RootDirectory};
+use weft_domain::{ConfigKind, DeploySpec, RepoRef, RepoToken, RootDirectory, Toolchain};
 use weft_ports::{
-    BuildCache, CommandRunner, CommandSpec, ConfigSource, FrameworkDetector, ImageBuilder, RepoFiles, Source,
+    BuildCache, CommandRunner, CommandSpec, ConfigSource, FrameworkDetector, ImageBuilder, Provided,
+    RepoFiles, Source, Toolchains,
 };
 
 use crate::deploy_config::resolve_deploy;
@@ -45,6 +47,9 @@ pub struct BuildRequest<'a> {
     /// What the image is named on the server when the app is built from a Dockerfile (decision 0077): the same
     /// for every build of the project, so the next one finds the layers this one made.
     pub image: &'a str,
+    /// The runtime this revision built on before, for a rebuild on another server (decision 0090): asked for
+    /// exactly, whatever newer release the repository's ranges would choose now.
+    pub toolchain: Option<&'a Toolchain>,
 }
 
 /// How a build went: the outcome to report, the configuration it followed (with its warnings), and the commit
@@ -79,6 +84,8 @@ pub struct BuildTools<'a> {
     pub images: Option<&'a dyn ImageBuilder>,
     /// What the project's builds of this kind keep for the next one; none: each starts from nothing.
     pub cache: Option<&'a dyn BuildCache>,
+    /// What provides the runtime a repository asks for (decision 0090); none: builds use the server's own.
+    pub toolchains: Option<&'a dyn Toolchains>,
     /// Adds a line of the build's own to its log, beside its commands' output.
     pub say: &'a dyn Fn(&str),
 }
@@ -126,7 +133,14 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: &st
     let mut merged = spec.build.env.clone();
     merged.extend(request.env.iter().map(|(k, v)| (k.clone(), v.clone())));
     let env: Vec<(String, String)> = merged.into_iter().collect();
-    if let Some(reason) = skipped_by(request, tools.runner, &spec, &dir, &env, Some(commit)) {
+    let folders = match provide(request, tools, &spec) {
+        Ok(provided) => {
+            spec.build.toolchain = provided.as_ref().map(|provided| provided.toolchain);
+            provided.as_ref().map(Provided::folders).unwrap_or_default()
+        }
+        Err(reason) => return failed(reason, Some(spec)),
+    };
+    if let Some(reason) = skipped_by(request, tools.runner, &spec, &dir, &env, Some(commit), &folders) {
         return BuildOutcome { skipped: Some(reason), ..BuildOutcome::built(spec) };
     }
     if spec.build.dockerfile.is_some() {
@@ -139,7 +153,7 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: &st
             .cloned()
             .collect();
     let caches = crate::build_cache::restore(request, tools, &spec);
-    if let Err(reason) = run_commands(request, tools, &commands, &dir, &env) {
+    if let Err(reason) = run_commands(request, tools, &commands, &dir, &env, &folders) {
         return failed(reason, Some(spec));
     }
     crate::build_cache::keep(request, tools, &caches);
@@ -158,13 +172,40 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: &st
     }
 }
 
-/// Runs each command in `dir`, in turn, with the build cache's home: why the first that failed failed.
+/// The runtime the build runs on (decision 0090), each part said in the build's log as it is found: none for an
+/// image's build, a repository that asks nothing of one, or a server that provides none. Why it could not be had.
+fn provide(
+    request: &BuildRequest<'_>,
+    tools: &BuildTools<'_>,
+    spec: &DeploySpec,
+) -> Result<Option<Provided>, String> {
+    let Some(toolchains) = tools.toolchains.filter(|_| spec.build.dockerfile.is_none()) else {
+        return Ok(None);
+    };
+    let ask = match (request.toolchain, &spec.build.toolchain_ask) {
+        (Some(ran), _) => ran.ask(),
+        (None, Some(ask)) => ask.clone(),
+        (None, None) => return Ok(None),
+    };
+    let provided = toolchains.provide(&ask).map_err(|error| error.to_string())?;
+    for part in &provided.parts {
+        match &part.fetched_from {
+            Some(host) => (tools.say)(&format!("{}, fetched from {host}", part.name)),
+            None => (tools.say)(&format!("{}, kept on this server", part.name)),
+        }
+    }
+    Ok(Some(provided))
+}
+
+/// Runs each command in `dir`, in turn, with the build cache's home and the toolchain's `folders`: why the first
+/// that failed failed.
 fn run_commands(
     request: &BuildRequest<'_>,
     tools: &BuildTools<'_>,
     commands: &[String],
     dir: &Path,
     env: &[(String, String)],
+    folders: &[PathBuf],
 ) -> Result<(), String> {
     let home = tools.cache.map(|cache| cache.home());
     for command in commands {
@@ -178,7 +219,7 @@ fn run_commands(
             wrapper: None,
             home: home.as_deref(),
             image_root: None,
-            toolchain: &[],
+            toolchain: folders,
         };
         let outcome = tools.runner.run(&run).map_err(|error| error.to_string())?;
         if !outcome.succeeded {
@@ -216,6 +257,7 @@ fn built_output(
     output.build.env.clone_from(&spec.build.env);
     output.build.install_command.clone_from(&spec.build.install_command);
     output.build.build_command.clone_from(&spec.build.build_command);
+    output.build.toolchain = spec.build.toolchain;
     if output.crons.is_empty() {
         output.crons.clone_from(&spec.crons);
     }

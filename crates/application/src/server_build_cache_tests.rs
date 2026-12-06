@@ -41,6 +41,7 @@ fn build(
         pushed: false,
         production: true,
         image: "localhost/weft-prj_shop",
+        toolchain: None,
     };
     let said = RefCell::new(Vec::new());
     let say = |line: &str| said.borrow_mut().push(line.to_owned());
@@ -52,6 +53,7 @@ fn build(
         detector: &PackageJson,
         images: None,
         cache: Some(cache),
+        toolchains: None,
         say: &say,
     };
     let outcome = run_build(&request, &tools);

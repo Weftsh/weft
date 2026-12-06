@@ -24,6 +24,7 @@ mod dockerfile;
 mod domains;
 mod edge;
 mod env;
+mod equipped;
 mod firewall;
 mod frameworks;
 mod freeze;

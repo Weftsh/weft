@@ -98,6 +98,9 @@ fn agent(data: &TempDir, router: &str, control_plane: &str, clock: &Arc<ManualCl
         runtime: RuntimeChoice::Processes,
         public_address: None,
         screenshot_image: None,
+        node_dist: None,
+        npm_registry: String::new(),
+        cert_file: None,
     };
     Agent::new(
         config,

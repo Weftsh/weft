@@ -21,6 +21,7 @@ fn deploy(source: &FixtureSource, runner: &ScriptedRunner, branch: &str, pushed:
         pushed,
         production: branch == "main",
         image: "localhost/weft-prj_shop",
+        toolchain: None,
     };
     run_build(
         &request,
@@ -32,6 +33,7 @@ fn deploy(source: &FixtureSource, runner: &ScriptedRunner, branch: &str, pushed:
             detector: &PackageJson,
             images: None,
             cache: None,
+            toolchains: None,
             say: &|_| {},
         },
     )

@@ -82,6 +82,7 @@ impl Agent {
         {
             return Err("the app's image has no /bin/sh to run the command with".to_owned());
         }
+        let toolchain = crate::toolchains::folders(self.apps.toolchains(), spec.as_ref())?;
         copy_build(&build, copy)?;
         let image_root = image.map(|_| copy.join(ImageConfig::ROOTFS));
         let (dir, env): (PathBuf, Vec<(String, String)>) = match (image, &image_root) {
@@ -103,7 +104,7 @@ impl Agent {
             wrapper: None,
             home: None,
             image_root: image_root.as_deref(),
-            toolchain: &[],
+            toolchain: &toolchain,
         };
         self.runner.run(&spec).map_err(|e| e.to_string())
     }

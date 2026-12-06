@@ -94,6 +94,8 @@ pub(crate) struct Apps {
     keeper: remembered::Keeper,
     /// The apps a move keeps from running here (`moved`).
     held_back: Mutex<BTreeSet<String>>,
+    /// What provides the runtime each app's build ran on (decision 0090); none: apps use the server's own.
+    toolchains: Option<Arc<dyn weft_ports::Toolchains>>,
 }
 
 /// Lines the agent writes into a project's logs, from any thread.
@@ -129,6 +131,7 @@ impl Apps {
             minutes: Mutex::default(),
             keeper: remembered::Keeper::default(),
             held_back: Mutex::default(),
+            toolchains: None,
         }
     }
 
@@ -143,6 +146,15 @@ impl Apps {
 
     pub(crate) fn set_clock(&mut self, clock: Box<dyn Clock + Send + Sync>) {
         self.clock = clock;
+    }
+
+    pub(crate) fn set_toolchains(&mut self, toolchains: Arc<dyn weft_ports::Toolchains>) {
+        self.toolchains = Some(toolchains);
+    }
+
+    /// What provides the runtime each build and app runs on, where this server provides one.
+    pub(crate) fn toolchains(&self) -> Option<&dyn weft_ports::Toolchains> {
+        self.toolchains.as_deref()
     }
 
     fn listening(&self) -> MutexGuard<'_, BTreeMap<String, (String, u16)>> {

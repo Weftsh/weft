@@ -34,6 +34,13 @@ pub struct Config {
     /// The image headless Chrome comes from, for each preview's screenshot (`WEFT_SCREENSHOT_IMAGE`, decision 0084);
     /// none, set empty, where the server takes no screenshots.
     pub screenshot_image: Option<String>,
+    /// Where Node's releases come from (`WEFT_NODE_DIST`, decision 0090): nodejs.org's unless told; none, set empty,
+    /// where builds and apps use the server's own runtimes.
+    pub node_dist: Option<String>,
+    /// Where package managers come from (`WEFT_NPM_REGISTRY`): the npm registry unless told.
+    pub npm_registry: String,
+    /// The root certificates downloads trust in place of Mozilla's (`SSL_CERT_FILE`), behind a proxy that holds its own.
+    pub cert_file: Option<PathBuf>,
 }
 
 /// What apps run in.
@@ -101,6 +108,15 @@ impl Config {
                 None => Some(crate::screenshot::DEFAULT_IMAGE.to_owned()),
                 Some(image) => Some(image.trim().to_owned()).filter(|image| !image.is_empty()),
             },
+            node_dist: match get("WEFT_NODE_DIST") {
+                None => Some(weft_adapter_toolchains::NODE_DIST.to_owned()),
+                Some(dist) => Some(dist.trim().to_owned()).filter(|dist| !dist.is_empty()),
+            },
+            npm_registry: get("WEFT_NPM_REGISTRY")
+                .map(|registry| registry.trim().to_owned())
+                .filter(|registry| !registry.is_empty())
+                .unwrap_or_else(|| weft_adapter_toolchains::NPM_REGISTRY.to_owned()),
+            cert_file: get("SSL_CERT_FILE").filter(|v| !v.is_empty()).map(PathBuf::from),
         })
     }
 }
@@ -192,5 +208,28 @@ mod tests {
         assert!(pinned.contains("chromedp/headless-shell") && pinned.contains("@sha256:"), "{pinned}");
         assert_eq!(with("zenika/alpine-chrome:124"), Ok(Some("zenika/alpine-chrome:124".to_owned())));
         assert_eq!(with(""), Ok(None), "set empty, none are taken");
+    }
+
+    #[test]
+    fn fetches_runtimes_from_nodejs_org_and_npm_unless_told_where_or_told_not_to() {
+        let base =
+            [("WEFT_CONTROL_PLANE", "http://cp"), ("WEFT_AGENT_TOKEN", "t"), ("WEFT_SERVER_ID", "srv_1")];
+        let with = |pairs: &[(&'static str, &'static str)]| {
+            let mut all = base.to_vec();
+            all.extend_from_slice(pairs);
+            let config = Config::from_env(env(&all)).unwrap();
+            (config.node_dist, config.npm_registry)
+        };
+        let (dist, registry) = with(&[]);
+        assert_eq!(dist.as_deref(), Some("https://nodejs.org/dist"));
+        assert_eq!(registry, "https://registry.npmjs.org");
+        let mirror =
+            with(&[("WEFT_NODE_DIST", "file:///srv/dist"), ("WEFT_NPM_REGISTRY", "https://npm.acme.test")]);
+        assert_eq!(mirror, (Some("file:///srv/dist".to_owned()), "https://npm.acme.test".to_owned()));
+        assert_eq!(
+            with(&[("WEFT_NODE_DIST", "")]).0,
+            None,
+            "set empty, builds use the server's own runtimes"
+        );
     }
 }

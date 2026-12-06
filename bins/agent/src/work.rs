@@ -62,6 +62,7 @@ impl Agent {
                 self.apps.build_logs.finish(project, revision);
                 done
             });
+        self.prune_toolchains();
         done.map_err(|reason| redact(&reason, secrets(env)))
     }
 
@@ -136,6 +137,7 @@ impl Agent {
             detector: &PackageJson,
             images: self.images.as_deref(),
             cache: Some(&cache),
+            toolchains: self.apps.toolchains(),
             say: &|text| say(log, text),
         };
         let image = format!("localhost/weft-{}", project.to_ascii_lowercase());
@@ -152,6 +154,7 @@ impl Agent {
             pushed: *pushed,
             production: *production,
             image: &image,
+            toolchain: None,
         };
         let outcome = run_build(&request, &tools);
         worked.built.clone_from(&outcome.commit);

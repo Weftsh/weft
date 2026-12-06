@@ -60,6 +60,7 @@ fn build_full(
         pushed: false,
         production: true,
         image: "localhost/weft-prj_shop",
+        toolchain: None,
     };
     run_build(
         &request,
@@ -71,6 +72,7 @@ fn build_full(
             detector: &PackageJson,
             images: None,
             cache: None,
+            toolchains: None,
             say: &|_| {},
         },
     )
@@ -275,6 +277,7 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
         pushed: false,
         production: true,
         image: "localhost/weft-prj_shop",
+        toolchain: None,
     };
     let runner = ScriptedRunner::default();
     let tools = BuildTools {
@@ -285,6 +288,7 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
         detector: &PackageJson,
         images: None,
         cache: None,
+        toolchains: None,
         say: &|_| {},
     };
     let outcome = run_build(&request, &tools);
@@ -309,3 +313,6 @@ mod image;
 
 #[path = "server_build_cache_tests.rs"]
 mod cache;
+
+#[path = "server_build_runtime_tests.rs"]
+mod runtime;

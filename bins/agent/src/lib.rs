@@ -18,6 +18,7 @@ mod crons;
 mod deliveries;
 mod disk;
 mod edge;
+mod equip;
 mod held;
 mod listener;
 mod missing;
@@ -31,13 +32,13 @@ mod screenshot;
 mod shelf;
 mod smoke;
 mod socket;
+mod toolchains;
 mod work;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use weft_adapter_git::GitSource;
 use weft_adapter_system::SystemClock;
 use weft_contracts::{ApiError, AssignedJob, ErrorCode, RoutingTable, Work};
 use weft_ports::{CommandRunner, ImageBuilder, Runtime, Source};
@@ -144,50 +145,10 @@ impl Agent {
         }
     }
 
-    /// The same agent, building Dockerfiles with `images` (buildah on a server, a fake in tests).
-    #[must_use]
-    pub fn with_images(mut self, images: impl ImageBuilder + 'static) -> Self {
-        self.images = Some(Box::new(images));
-        self
-    }
-
-    /// The same agent, opening the team's bucket with `open` instead of over S3 (tests keep it in memory).
-    #[must_use]
-    pub fn with_buckets<T: weft_ports::ObjectStore + 'static>(
-        mut self,
-        open: impl Fn(&weft_contracts::AgentBucket) -> Result<T, String> + Send + Sync + 'static,
-    ) -> Self {
-        self.buckets =
-            Box::new(move |bucket| open(bucket).map(|store| Arc::new(store) as Arc<dyn shelf::Shelf>));
-        self
-    }
-
-    /// The same agent, telling time by `clock` (tests move time instead of waiting).
-    #[must_use]
-    pub fn with_clock(mut self, clock: impl weft_ports::Clock + 'static) -> Self {
-        if let Some(apps) = Arc::get_mut(&mut self.apps) {
-            apps.set_clock(Box::new(clock));
-        }
-        self
-    }
-
     /// Listens for the router beside it, which asks for idle apps to be frozen and woken (decision 0017),
     /// at `<data>/agent.sock`, on a thread of its own.
     pub fn listen(&self) -> std::io::Result<std::thread::JoinHandle<()>> {
         socket::listen(&self.apps, &self.config.data_dir.join(weft_contracts::AGENT_SOCKET))
-    }
-
-    /// The agent as it runs on a server: code from git, apps in containers where runc can make them (decision
-    /// 0047), each build command in a container of its own beside them (decision 0062), and Dockerfiles built with
-    /// buildah where it is installed (decision 0077).
-    pub fn standard(mut config: Config) -> std::io::Result<Self> {
-        let source = Box::new(GitSource::new(config.git_base.clone()));
-        let (runtime, runner, contained) = runtimes::chosen(&config)?;
-        let images = runtimes::images();
-        config.screenshot_image = runtimes::screenshots(config.screenshot_image, contained, images.is_some());
-        let mut agent = Self::new(config, source, runner, runtime);
-        agent.images = images;
-        Ok(agent)
     }
 
     /// Refreshes the routes and the apps, then claims one job and runs it. `None` when there was nothing

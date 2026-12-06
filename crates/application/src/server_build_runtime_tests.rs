@@ -1,0 +1,142 @@
+//! The runtime a build runs on (decision 0090): what the repository asks for, provided by the server, said in the
+//! build's log, handed to every command and recorded with the build.
+
+use std::cell::RefCell;
+
+use weft_adapter_config_vercel::VercelJson;
+use weft_adapter_fakes::{FixtureSource, MemoryFiles, MemoryToolchains, ScriptedRunner};
+use weft_adapter_frameworks::PackageJson;
+use weft_domain::{ManagerTool, ManagerVersion, Version};
+use weft_testkit::TempDir;
+use weft_testkit::toolchains::Published;
+
+use super::*;
+
+const ROOT: &str = "/var/lib/weft/toolchains";
+
+fn open(dir: &Path) -> Box<dyn RepoFiles> {
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+    let files: Vec<(String, String)> = ["vercel.json", "package.json"]
+        .iter()
+        .filter_map(|name| read(name).map(|t| ((*name).to_owned(), t)))
+        .collect();
+    let pairs: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+    Box::new(MemoryFiles::new(&pairs))
+}
+
+fn toolchains() -> MemoryToolchains {
+    let published = Published::usual();
+    MemoryToolchains::new(ROOT.into(), published.node, published.managers)
+}
+
+/// Builds `files` with `toolchains`, as a rebuild of one that ran on `ran` when it is given: how it went, what each
+/// command was handed, and the lines it added to its log.
+fn build(
+    files: &[(&str, &str)],
+    toolchains: &MemoryToolchains,
+    ran: Option<&Toolchain>,
+) -> (BuildOutcome, Vec<Vec<PathBuf>>, Vec<String>) {
+    let source = FixtureSource::new("acme/shop", files);
+    let runner = ScriptedRunner::default();
+    let dir = TempDir::new("runtime-build");
+    let repo = RepoRef::parse("acme/shop").unwrap();
+    let env = BTreeMap::new();
+    let request = BuildRequest {
+        repo: &repo,
+        branch: "main",
+        commit: None,
+        token: None,
+        workdir: dir.path(),
+        root: None,
+        timeout: Duration::from_secs(60),
+        env: &env,
+        log: None,
+        pushed: false,
+        production: true,
+        image: "localhost/weft-prj_shop",
+        toolchain: ran,
+    };
+    let said = RefCell::new(Vec::new());
+    let say = |line: &str| said.borrow_mut().push(line.to_owned());
+    let configs: [&dyn ConfigSource; 1] = [&VercelJson];
+    let tools = BuildTools {
+        source: &source,
+        runner: &runner,
+        open: &open,
+        configs: &configs,
+        detector: &PackageJson,
+        images: None,
+        cache: None,
+        toolchains: Some(toolchains),
+        say: &say,
+    };
+    let outcome = run_build(&request, &tools);
+    (outcome, runner.toolchains(), said.into_inner())
+}
+
+fn folder(tool: &str, version: &str) -> PathBuf {
+    Path::new(ROOT).join(tool).join(version)
+}
+
+const PNPM_ON_20: &str = r#"{"engines": {"node": "20.x"}, "packageManager": "pnpm@9.15.0",
+    "scripts": {"build": "vite build"}}"#;
+
+#[test]
+fn builds_on_the_runtime_the_repository_asks_for_and_says_where_it_came_from() {
+    let toolchains = toolchains();
+    let (outcome, handed, said) = build(&[("package.json", PNPM_ON_20)], &toolchains, None);
+    assert_eq!(outcome.result, Ok(()));
+    let ran = outcome.spec.unwrap().build.toolchain.unwrap();
+    assert_eq!(ran.to_string(), "Node 20.18.1 with pnpm 9.15.0");
+    assert_eq!(
+        said,
+        ["Node 20.18.1, fetched from nodejs.org", "pnpm 9.15.0, fetched from registry.npmjs.org"]
+    );
+    let both = vec![folder("pnpm", "9.15.0"), folder("node", "20.18.1")];
+    assert_eq!(handed, [both.clone(), both], "the install and the build both run on it");
+    let (_, _, again) = build(&[("package.json", PNPM_ON_20)], &toolchains, None);
+    assert_eq!(again, ["Node 20.18.1, kept on this server", "pnpm 9.15.0, kept on this server"]);
+}
+
+#[test]
+fn a_rebuild_runs_on_exactly_the_runtime_its_first_build_ran_on() {
+    let ran = Toolchain {
+        node: Version::new(20, 18, 1),
+        manager: Some(ManagerVersion { tool: ManagerTool::Pnpm, version: Version::new(9, 14, 4) }),
+    };
+    let asks_latest = r#"{"packageManager": "pnpm", "scripts": {"build": "vite build"}}"#;
+    let (outcome, handed, _) = build(&[("package.json", asks_latest)], &toolchains(), Some(&ran));
+    assert_eq!(outcome.spec.unwrap().build.toolchain, Some(ran));
+    assert_eq!(handed.first().unwrap(), &[folder("pnpm", "9.14.4"), folder("node", "20.18.1")]);
+}
+
+#[test]
+fn fails_the_build_saying_so_when_no_release_matches_and_runs_nothing() {
+    let asks = r#"{"engines": {"node": "15.99"}, "scripts": {"build": "vite build"}}"#;
+    let (outcome, handed, _) = build(&[("package.json", asks)], &toolchains(), None);
+    assert_eq!(outcome.result, Err("No Node release matches 15.99 (engines.node)".to_owned()));
+    assert!(handed.is_empty(), "{handed:?}");
+}
+
+#[test]
+fn refuses_a_download_that_does_not_match_its_published_sum() {
+    let tampered = toolchains().tampered(Version::new(22, 11, 0));
+    let asks = r#"{"scripts": {"build": "vite build"}}"#;
+    let (outcome, _, _) = build(&[("package.json", asks)], &tampered, None);
+    let why = outcome.result.unwrap_err();
+    assert!(
+        why.starts_with("node-v22.11.0-linux-") && why.ends_with("does not match SHASUMS256.txt"),
+        "{why}"
+    );
+    assert!(tampered.kept().is_empty());
+}
+
+#[test]
+fn gives_no_runtime_to_a_repository_with_no_package_json() {
+    let toolchains = toolchains();
+    let (outcome, handed, said) = build(&[("vercel.json", r#"{"buildCommand": "make"}"#)], &toolchains, None);
+    assert_eq!(outcome.result, Ok(()));
+    assert_eq!(outcome.spec.unwrap().build.toolchain, None);
+    assert_eq!((handed, said), (vec![Vec::new()], Vec::<String>::new()));
+    assert!(toolchains.kept().is_empty());
+}
