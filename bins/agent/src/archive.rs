@@ -64,23 +64,37 @@ fn pack_with(workdir: &Path, built: Option<&Built>, archive: &Path) -> std::io::
 /// Unpacks `archive` into `workdir`, which it replaces whole, and says what was built. An archive that is not
 /// one of Weft's leaves `workdir` as it was.
 pub(crate) fn unpack(archive: &Path, workdir: &Path) -> std::io::Result<Built> {
-    unpack_with(archive, workdir, read_manifest)
+    unpack_with(archive, workdir, Modes::AsPacked, read_manifest)
 }
 
 /// Unpacks a folder packed by `pack_folder` into `folder`, which it replaces whole.
 pub(crate) fn unpack_folder(archive: &Path, folder: &Path) -> std::io::Result<()> {
-    unpack_with(archive, folder, |_| Ok(()))
+    unpack_with(archive, folder, Modes::AsPacked, |_| Ok(()))
+}
+
+/// Unpacks a folder someone uploaded to deploy (decision 0096) into `folder`, which it replaces whole: as
+/// `unpack_folder`, but keeping only each file's read, write and execute bits, never a setuid, setgid or sticky one.
+pub(crate) fn unpack_upload(archive: &Path, folder: &Path) -> std::io::Result<()> {
+    unpack_with(archive, folder, Modes::Plain, |_| Ok(()))
+}
+
+/// Which of an entry's mode bits are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Modes {
+    AsPacked,
+    Plain,
 }
 
 fn unpack_with<T>(
     archive: &Path,
     workdir: &Path,
+    modes: Modes,
     read: impl FnOnce(&Path) -> std::io::Result<T>,
 ) -> std::io::Result<T> {
     let staging = beside(workdir, "unpacking");
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging)?;
-    let unpacked = unpack_into(archive, &staging).and_then(|()| read(&staging)).and_then(|built| {
+    let unpacked = unpack_into(archive, &staging, modes).and_then(|()| read(&staging)).and_then(|built| {
         // A real folder, never a link: `build` renamed into place as a link to `/etc` would serve `/etc`.
         let build = staging.join(BUILD);
         match std::fs::symlink_metadata(&build) {
@@ -100,9 +114,10 @@ fn unpack_with<T>(
     unpacked
 }
 
-fn unpack_into(archive: &Path, staging: &Path) -> std::io::Result<()> {
+fn unpack_into(archive: &Path, staging: &Path, modes: Modes) -> std::io::Result<()> {
     let mut tar = tar::Archive::new(GzDecoder::new(BufReader::new(File::open(archive)?)));
-    tar.set_preserve_permissions(true);
+    // Not kept, the mode is masked to its lowest nine bits.
+    tar.set_preserve_permissions(modes == Modes::AsPacked);
     // Entries that would land outside `staging` (`../`, an absolute path, through a link) are not written.
     tar.unpack(staging)
 }

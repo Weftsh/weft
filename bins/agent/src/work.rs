@@ -13,9 +13,10 @@ use weft_adapter_fs::FsRepo;
 use weft_application::{BuildRequest, BuildTools, redact, run_build, secrets};
 use weft_contracts::{AssignedJob, Work};
 use weft_domain::{ConfigKind, DeploySpec, RepoRef, RootDirectory};
-use weft_ports::{ConfigSource, RepoFiles};
+use weft_ports::{ConfigSource, RepoFiles, Source};
 
 use crate::Agent;
+use crate::folder::FolderSource;
 
 /// Every file a deploy is configured by, in the order they win (decision 0077 for the Dockerfile).
 const CONFIGS: [&dyn ConfigSource; 5] = [&BuildOutputApi, &PlatformJson, &VercelJson, &Procfile, &Dockerfile];
@@ -139,6 +140,7 @@ impl Agent {
             pushed,
             production,
             toolchain,
+            upload,
             ..
         } = &job.work
         else {
@@ -146,10 +148,22 @@ impl Agent {
         };
         let repo = RepoRef::parse(repo).map_err(|e| e.to_string())?;
         let root = RootDirectory::parse(root.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
+        let said = |text: &str| say(log, text);
+        // A deploy from a folder takes its archive in place of a clone (decision 0096).
+        let folder = upload.as_deref().map(|archive| FolderSource {
+            client: &self.client,
+            archive,
+            root: root.as_ref(),
+            say: &said,
+        });
+        let source: &dyn Source = match &folder {
+            Some(folder) => folder,
+            None => &*self.source,
+        };
         let open = |dir: &Path| -> Box<dyn RepoFiles> { Box::new(FsRepo::new(dir)) };
         let cache = self.project_cache(project, *production, env, log);
         let tools = BuildTools {
-            source: &*self.source,
+            source,
             runner: &*self.runner,
             open: &open,
             configs: &CONFIGS,
@@ -157,7 +171,7 @@ impl Agent {
             images: self.images.as_deref(),
             cache: Some(&cache),
             toolchains: self.apps.toolchains(),
-            say: &|text| say(log, text),
+            say: &said,
         };
         let image = format!("localhost/weft-{}", project.to_ascii_lowercase());
         let request = BuildRequest {
@@ -189,23 +203,26 @@ impl Agent {
         cache.settle();
         worked.cache = Some(cache);
         let spec = outcome.spec.unwrap_or_else(|| DeploySpec::empty(ConfigKind::Detected));
-        if let Some(output) = spec.output.as_ref().filter(|output| !output.functions.is_empty()) {
-            let dir = spec
-                .root()
-                .ok()
-                .flatten()
-                .map_or_else(|| workdir.to_path_buf(), |root| workdir.join(root.as_str()));
-            let host = dir.join(FUNCTION_HOST);
-            let limits = serde_json::to_vec(&output.time_limits).unwrap_or_default();
-            let written = host
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::write(&host, FUNCTION_HOST_SCRIPT))
-                .and_then(|()| std::fs::write(dir.join(FUNCTION_LIMITS), limits));
-            written.map_err(|e| format!("built, but could not write the function host: {e}"))?;
-        }
+        function_host(&spec, workdir)?;
         Ok(Some(spec))
     }
+}
+
+/// Writes the host for a build output's Node functions, and their time limits, beside the build, when it has any.
+fn function_host(spec: &DeploySpec, workdir: &Path) -> Result<(), String> {
+    let Some(output) = spec.output.as_ref().filter(|output| !output.functions.is_empty()) else {
+        return Ok(());
+    };
+    let dir =
+        spec.root().ok().flatten().map_or_else(|| workdir.to_path_buf(), |root| workdir.join(root.as_str()));
+    let host = dir.join(FUNCTION_HOST);
+    let limits = serde_json::to_vec(&output.time_limits).unwrap_or_default();
+    let written = host
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&host, FUNCTION_HOST_SCRIPT))
+        .and_then(|()| std::fs::write(dir.join(FUNCTION_LIMITS), limits));
+    written.map_err(|e| format!("built, but could not write the function host: {e}"))
 }
 
 /// An empty directory at `path`, whatever was there before.

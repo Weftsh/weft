@@ -236,6 +236,23 @@ impl Client {
         self.read(self.agent.get(&url).header("Authorization", &self.bearer()).call())
     }
 
+    /// A folder uploaded to deploy that the control plane holds (decision 0096), at `path`: at most `bytes` and one
+    /// more, given as long as 100 MB takes on a slow link.
+    pub(crate) fn folder(&self, path: &str, bytes: u64) -> Result<Vec<u8>, String> {
+        let url = format!("{}{path}", self.base);
+        let request = self.agent.get(&url).header("Authorization", &self.bearer());
+        let answer = request.config().timeout_global(Some(crate::folder::FETCH_WITHIN)).build().call();
+        let mut answer =
+            answer.map_err(|e| format!("cannot reach the control plane at {}: {e}", self.base))?;
+        let status = answer.status().as_u16();
+        if !(200..300).contains(&status) {
+            let text = answer.body_mut().read_to_string().unwrap_or_default();
+            let refused = serde_json::from_str::<ApiError>(&text).map(|error| error.message);
+            return Err(refused.unwrap_or_else(|_| format!("the control plane answered {status}: {text}")));
+        }
+        crate::folder::read_at_most(answer.body_mut().as_reader(), bytes)
+    }
+
     fn bearer(&self) -> String {
         format!("Bearer {}", self.token)
     }

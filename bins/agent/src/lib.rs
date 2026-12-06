@@ -21,6 +21,7 @@ mod deliveries;
 mod disk;
 mod edge;
 mod equip;
+mod folder;
 mod held;
 mod listener;
 mod missing;

@@ -43,9 +43,11 @@ no bucket ("With no S3 connected, deploys, previews and rollback work from local
   for an hour, or `/v1/agent/uploads/<upload>` on the control plane, with the agent's own token, for a server of the
   upload's team only), its size and its sha256. The agent fetches it beside its checkout and checks both before it
   opens it, then unpacks it into the checkout: nothing outside it (no `../`, no absolute path, nothing through a
-  link), at most 1 GB and 100,000 entries unpacked, so a small archive cannot fill the server. Its log says "unpacked
-  the folder uploaded for this deploy: N files", and the build goes on as from a clone; a build server can build it
-  ahead (decision 0094) the same way. The server reports no commit.
+  link), no setuid, setgid or sticky bit, at most 1 GB and 100,000 entries unpacked, so a small archive cannot fill
+  the server. Its log says "unpacked the folder uploaded for this deploy: N files", and the build goes on as from a
+  clone; a build server can build it ahead (decision 0094) the same way. The server reports no commit. A folder that
+  does not hold the project's root directory is taken as that directory, and the log says so: `weft deploy --folder .`
+  works from the top of a monorepo and from inside `apps/web` alike.
 - **Afterwards** the upload goes from wherever it was once the build has ended (ready, failed or skipped): the bucket's
   object or the control plane's copy, then its record. One nobody deployed goes an hour after it was made, and one
   whose build never said it ended (its leases ran out) a day after, swept by the control plane's half-minute loop: the

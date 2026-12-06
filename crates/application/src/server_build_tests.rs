@@ -3,6 +3,7 @@ use weft_adapter_config_vercel::{BuildOutputApi, VercelJson};
 use weft_adapter_fakes::{FixtureSource, MemoryFiles, ScriptedRunner};
 use weft_adapter_frameworks::PackageJson;
 use weft_domain::{ConfigKind, RootDirectory};
+use weft_ports::SourceError;
 use weft_testkit::TempDir;
 
 use super::*;
@@ -40,7 +41,7 @@ fn build_with(
 }
 
 fn build_full(
-    source: &FixtureSource,
+    source: &dyn Source,
     runner: &ScriptedRunner,
     env: &BTreeMap<String, String>,
     root: Option<&RootDirectory>,
@@ -76,6 +77,32 @@ fn build_full(
             say: &|_| {},
         },
     )
+}
+
+/// A folder uploaded to deploy (decision 0096): its files, and no commit.
+struct Folder;
+
+impl Source for Folder {
+    fn fetch(
+        &self,
+        _: &RepoRef,
+        _: &str,
+        _: Option<&str>,
+        _: Option<&RepoToken>,
+        into: &Path,
+    ) -> Result<String, SourceError> {
+        let config = r#"{"buildCommand": "npm run build"}"#;
+        std::fs::write(into.join("vercel.json"), config).map_err(|e| SourceError::Failed(e.to_string()))?;
+        Ok(String::new())
+    }
+}
+
+#[test]
+fn builds_a_folder_that_has_no_commit_and_reports_none() {
+    let runner = ScriptedRunner::default();
+    let outcome = build_full(&Folder, &runner, &BTreeMap::new(), None);
+    assert_eq!((outcome.result, outcome.commit), (Ok(()), None));
+    assert_eq!(runner.ran(), ["npm run build"]);
 }
 
 #[test]

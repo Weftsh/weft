@@ -98,13 +98,17 @@ impl std::fmt::Debug for BuildTools<'_> {
 
 pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOutcome {
     match tools.source.fetch(request.repo, request.branch, request.commit, request.token, request.workdir) {
-        Ok(commit) => BuildOutcome { commit: Some(commit.clone()), ..build_fetched(request, tools, &commit) },
+        Ok(commit) => {
+            // A folder has no commit (`Source`), and the build reports none.
+            let commit = Some(commit).filter(|commit| !commit.is_empty());
+            BuildOutcome { commit: commit.clone(), ..build_fetched(request, tools, commit.as_deref()) }
+        }
         Err(error) => BuildOutcome::failed(error.to_string(), None),
     }
 }
 
-/// The build, once `commit` is in the work directory.
-fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: &str) -> BuildOutcome {
+/// The build, once `commit` (or a folder, which has none) is in the work directory.
+fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: Option<&str>) -> BuildOutcome {
     let failed = BuildOutcome::failed;
     let dir = request
         .root
@@ -140,7 +144,7 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: &st
         }
         Err(reason) => return failed(reason, Some(spec)),
     };
-    if let Some(reason) = skipped_by(request, tools.runner, &spec, &dir, &env, Some(commit), &folders) {
+    if let Some(reason) = skipped_by(request, tools.runner, &spec, &dir, &env, commit, &folders) {
         return BuildOutcome { skipped: Some(reason), ..BuildOutcome::built(spec) };
     }
     if spec.build.dockerfile.is_some() {
