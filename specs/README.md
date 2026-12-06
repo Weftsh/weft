@@ -21,6 +21,7 @@ Two kinds of specification live here, and both are executable.
 | `Autoscaler.tla` | The server pool (`crates/domain/src/autoscale.rs`): two control-plane instances each deciding (scale out, drain, undrain, destroy) from what they read and applying later, while the scheduler places waiting apps and moves apps off draining servers, and new servers boot. Thresholds are abstracted: any proposal the policy's guards allow | **Yes**, every CI run: every state of `AutoscalerMC` (5,091 of them: three server ids against a limit of two, two apps, two instances), with every waiting app placed. Applying decisions without the re-check must break |
 | `CloudLimit.tla` | An account's server limit changed while servers are reserved under it (decision 0073; `crates/ports/src/clouds.rs`, both stores): control planes reading the account and then reserving a server, servers removed, and a person setting the limit at any moment | **Yes**, every CI run that touches a spec: every state of `CloudLimitMC` (3,459 of them: two planes, three server ids, limits of one to three), deadlock checking on. Two naive versions must break: a reservation against the limit its plane read before, and a limit set below the servers kept |
 | `Allowance.tla` | How many projects, or servers, a team adds in a day on a hosted control plane (decision 0088; `crates/ports/src/allowance.rs`, both stores): control planes taking a slot in the team's allowance and then adding the thing, giving the slot back when it is refused after all, or stopping between the two; things removed; time passing | **Yes**, every CI run that touches a spec: every state of `AllowanceMC` (32,325 of them: two planes, three things, two a window of two ticks, the clock to four). Two naive versions must break: a count and a write in two steps, and a count of what is there now |
+| `Takedown.tla` | Taking an app down and putting it back (decision 0089; `crates/ports/src/abuse.rs`, both stores, `crates/application/src/names.rs`): the operator taking a project down and restoring it, the reputation check on every control plane taking down what Web Risk lists, control planes' DNS passes reading where apps run and publishing part way through each other's, a deploy let through before the takedown going live after it, and the listing coming and going | **Yes**, every CI run that touches a spec: every state of `TakedownMC` (262 of them: two planes making passes, two running the check), with passes fair. Two naive versions must break: a check that reads and writes in two steps, and a takedown that removes the name once while the zone ignores takedowns |
 | `ServerOffline.tla` | A server going offline and coming back, told to its team once each (decision 0074; `crates/ports/src/servers.rs`, both stores, `crates/application/src/offline.rs`): control planes looking at the server with no lock between them while its agent stops and starts calling | **Yes**, every CI run that touches a spec: every state of `ServerOfflineMC` (506 of them: two planes, the agent starting or stopping four times), deadlock checking on. Two naive versions must break: a plane that writes what it decided from its own read, and a store that takes the plane's read of the last call |
 | `AliasSwap.tla` | A project's production alias (`crates/domain/src/alias.rs`): builds finishing ready, failed or skipped, two actors each reading the alias and promoting or rolling back with a compare-and-set, a bounded rollback history, and image garbage collection alongside | **Yes**, every CI run that touches a spec: every state of `AliasSwapMC` (98,191 of them: three revisions, two actors, one revision kept for rollback), deadlock checking on. A collector deleting from what it read earlier must break |
 | `JobLease.tla` | One job handed to agents under leases (`crates/domain/src/job.rs`): agents claiming, renewing, finishing, crashing, and losing the network and coming back after their lease ran out; leases ticking down; the last attempt expiring | **Yes**, every CI run that touches a spec: every state of `JobLeaseMC` (601 of them: two agents, three attempts, two renewals per attempt), with every job settling. Accepting a report from any agent that was working on the job must break |
@@ -342,6 +343,22 @@ lock for the team and the kind, the fake's mutex), and a slot stays taken when w
 `AllowanceMC.must-fail-unlocked.cfg` counts and writes in two steps: two planes both see room for one.
 `AllowanceMC.must-fail-existing.cfg` counts what is there now: removing a thing frees its slot, and the team adds
 again. The race the first must-fail finds is a test in the Postgres adapter, which fails with the lock taken out.
+
+## What `Takedown` claims
+
+- `OperatorHasTheLastWord`: the reputation check never takes down a project the operator restored; only the operator
+  takes it down again.
+- `LeavesDNS`: a project taken down leaves Weft's DNS, however other control planes' passes and a deploy that finishes
+  interleave with the takedown.
+- `ComesBack`: a project put back, with something live, has its name in DNS again.
+- `SaysWho`: who took it down is known while it is down, and only then.
+
+The zone is worked out leaving out what is taken down, so a pass that read before the takedown may publish the name
+once more and the next takes it out; the check's takedown is one write the store makes only while the project is
+neither down nor restored. `TakedownMC.must-fail-stale.cfg` reads, then writes later: a restore in between is undone.
+`TakedownMC.must-fail-imperative.cfg` removes the name once at the takedown while passes ignore takedowns: the next
+pass publishes it again, for ever. The first is a test of both stores: a restore between a check's read and its write
+leaves the project up.
 
 ## What `ServerOffline` claims
 
