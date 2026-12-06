@@ -1,0 +1,115 @@
+@pending
+Feature: Hosted billing: $5 a month with two servers, $3 for each after
+  On the hosted control plane a team pays $5 a month with two servers included and $3 a month for each server
+  after, prorated by Stripe whenever its count of connected servers changes. No card is asked for until the team's
+  first app is live; then new builds and a third server need the plan, while everything the team already has keeps
+  running. A self-hosted control plane never charges or asks (decision 0087).
+
+  Scenario: A self-hosted control plane never asks for a card
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And a deploy of main whose build succeeded
+    When I run `weft deploy shop`
+    Then the command succeeds
+    And `weft billing` says "this control plane does not bill"
+
+  Scenario: No card until the first app is live
+    Given the control plane bills through Stripe
+    And I ran `weft projects create shop --repo acme/shop`
+    When I run `weft deploy shop`
+    Then the command succeeds
+    And `weft billing` says "no plan yet: free until your first app is live"
+
+  Scenario: Once the first app is live, a new build asks for a card and the app keeps serving
+    Given the control plane bills through Stripe
+    And I ran `weft projects create shop --repo acme/shop`
+    And a deploy of main whose build succeeded
+    When I run `weft deploy shop --branch feature/login`
+    Then the command fails with exit code 8
+    And it says "Your first app is live. Add a card to keep deploying: $5 a month with 2 servers (weft billing checkout)"
+    And production serves the first deployment
+
+  Scenario: A third server needs the plan
+    Given the control plane bills through Stripe
+    And 2 servers are connected
+    When I run `weft servers connect 203.0.113.9`
+    Then the command fails with exit code 8
+    And it says "A third server needs a plan: $5 a month with 2 servers, $3 for each after (weft billing checkout)"
+
+  Scenario: Paying at the checkout link puts the plan on
+    Given the control plane bills through Stripe
+    And I ran `weft projects create shop --repo acme/shop`
+    And a deploy of main whose build succeeded
+    When I run `weft billing checkout`
+    Then it prints a Stripe Checkout link
+    When the person pays at that link
+    Then `weft billing` says "on: 1 server, $5.00 a month"
+    And I can run `weft deploy shop --branch feature/login`
+    And `weft activity` says once "plan on, by Stripe"
+
+  Scenario: Asking twice gives the same link
+    Given the control plane bills through Stripe
+    And I ran `weft billing checkout`
+    When I run `weft billing checkout`
+    Then it prints the same Stripe Checkout link
+    And Stripe holds one checkout session for the team
+
+  Scenario: A team on a plan is not given another
+    Given the control plane bills through Stripe
+    And the team is on a plan
+    When I run `weft billing checkout`
+    Then the command fails with exit code 6
+    And it says "Already on a plan: weft billing portal"
+
+  Scenario: The quantity follows the servers, and Stripe prorates the rest
+    Given the control plane bills through Stripe
+    And the team is on a plan
+    And 1 server is connected
+    When 2 more servers are connected
+    And half a minute passes
+    Then Stripe's subscription for the team has a quantity of 3
+    And `weft billing` says "on: 3 servers, $8.00 a month"
+
+  Scenario: A lapsed plan refuses new builds and keeps every app serving
+    Given the control plane bills through Stripe
+    And the team is on a plan
+    And I ran `weft projects create shop --repo acme/shop`
+    And a deploy of main whose build succeeded
+    When Stripe cancels the team's subscription
+    Then `weft billing` says "lapsed: new deploys and servers wait for a card (weft billing checkout)"
+    And `weft deploy shop` fails with exit code 8
+    And production serves the first deployment
+
+  Scenario: A declined card keeps the plan on while Stripe tries again
+    Given the control plane bills through Stripe
+    And the team is on a plan
+    When Stripe marks the team's subscription past due
+    Then `weft billing` says "on, but the last payment failed: Stripe is trying again"
+    And I can run `weft deploy shop`
+
+  Scenario: A late event never puts back an older standing
+    Given the control plane bills through Stripe
+    And the team is on a plan
+    When Stripe sends the "past_due" event from before the plan was paid
+    Then the control plane answers it 200
+    And `weft billing` says "on: 1 server, $5.00 a month"
+
+  Scenario: An event signed with another secret is refused
+    Given the control plane bills through Stripe
+    When an event arrives signed with another secret
+    Then the control plane answers it 400
+    And `weft billing` says "no plan yet: free until your first app is live"
+
+  Scenario: Cards and invoices are managed at Stripe
+    Given the control plane bills through Stripe
+    And the team is on a plan
+    When I run `weft billing portal`
+    Then it prints a Stripe billing portal link
+
+  Scenario: An agent cannot reach billing
+    Given the control plane bills through Stripe
+    And I ran `weft projects create shop --repo acme/shop`
+    And I made an agent token "release" with `weft tokens create --name release --project shop --reach production`
+    When the agent runs `weft billing checkout`
+    Then the command fails with exit code 4
+    And it says "a person's token"

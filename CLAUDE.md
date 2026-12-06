@@ -274,6 +274,9 @@ down gets paid for again.
   test thread, which also polls every scenario, and it had been a hair under that thread's 2 MiB. A step that builds the
   CLI does it in `spawn_blocking`, as `weft()` does. To find such a step: the run passes with `RUST_MIN_STACK=8388608`
   if it is depth, not recursion; then run each feature alone (`WEFT_FEATURE=<name>.feature`) to find the one that aborts.
+- After the cloud sandbox restarted, `weft-adapter-runc`'s image tests failed with pasta's "Failed to open() /dev/net/tun:
+  Permission denied": the restored machine's `/dev/net/tun` is `0600`, where Ubuntu and Debian leave it `0666` for the
+  app's user (decision 0077). `chmod 0666 /dev/net/tun` makes it a server's again; `uptime` says whether it restarted.
 - A CI run was cancelled at its ten-minute limit while the dashboard's features ran (`28ddf29`): the push touched
   `Cargo.lock` and one spec, so every gate ran, TLC on all 25 models (135 s) for one new spec. TLC now checks only
   the models a changed spec reaches (`xtask/src/specs.rs`), and every model only when how the gates run changes;
@@ -328,7 +331,7 @@ Generated from `cargo metadata` and `architecture.json` by `cargo xtask map --wr
 
 Planned layout (PRD, "Repo layout"): `crates/` holds domain, application, ports, contracts, adapters (one crate
 per vendor, plus `fakes`), frameworks, telemetry and testkit; `bins/` holds control-plane, agent, router and
-cli; `web/` the pnpm workspace (the marketing site `web/site`, the dashboard `web/dashboard`, its controls `web/ui` and the API's TypeScript `web/sdk`); `ee/` hosted-only crates; `specs/tla` and
+cli; `web/` the pnpm workspace (the marketing site `web/site`, the dashboard `web/dashboard`, its controls `web/ui` and the API's TypeScript `web/sdk`); `ee/` hosted-only crates (none until ee/ has its own license: hosted billing and abuse controls are public crates under FSL, turned on by the operator's settings, decision 0087); `specs/tla` and
 `specs/features`; `install/`, `skills/`, `docs/`. A crate is added to the workspace when it gets its first code,
 never as an empty shell.
 

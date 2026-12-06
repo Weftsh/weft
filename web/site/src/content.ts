@@ -231,8 +231,8 @@ export const PRICING = {
   faq: [
     {
       q: "Do autoscaled servers count?",
-      // Open in the PRD: kept as the placeholder the mockup has until it is decided.
-      a: "[Decision pending: billed at $3 each, prorated hourly, or included in a flat plan.]",
+      // Decision 0087: every connected server counts, and Stripe prorates each change to the second.
+      a: "Yes, like any server: $3 a month each after your first two, prorated to the second. One the autoscaler runs for six hours costs about 2.5 cents.",
     },
     { q: "Who bills me for the servers?", a: "Your cloud provider, directly, at their price. Weft never marks up compute." },
     {

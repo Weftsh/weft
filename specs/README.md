@@ -38,6 +38,8 @@ Two kinds of specification live here, and both are executable.
 | `Uptime.tla` | Uptime checks of one project's production (decision 0055; `crates/domain/src/uptime.rs`, `crates/application/src/uptime.rs`): every control plane running the loop with no lock between them, each claiming the minute's check in the store before making it, results moving the project's standing with a compare-and-set after any delay and in any order, control planes crashing with checks in flight | **Yes**, every CI run that touches a spec: every state of `UptimeMC` (30,876 of them: two control planes, four minutes, down after two failures, one crash), with liveness. Two naive designs must break: checking without claiming the minute (every control plane checks every minute), and applying each result as it arrives (a late success says production is up after newer checks found it down) |
 | `Moves.tla` | Moving an app from one server to another (decision 0071; `crates/domain/src/moves.rs`, `crates/application/src/moving.rs`): the move booked onto the target by compare-and-set, its build staged there, the leaving router holding the app's requests while its agent stops it and reports so, naming the move, the placement switched by compare-and-set, the app started on the target (its router holding requests as during a wake), the names following the placement and resolvers keeping the old answer for their TTL, the leaving router forwarding until they have forgotten it; moves cancelled while booked or staged and booked again, the leaving server running the app again; requests arriving at whichever server a resolver may send them to, another app placed meanwhile, a person stopping the drain at any point (`weft servers undrain`), and the autoscaler destroying the drained server. The phases it moves through equal the domain's table (a conformance test) | **Yes**, every CI run that touches a spec: every state of `MovesMC` (2,556 of them: two requests, two moves, another app being placed, room for one app a server), with liveness. Eight naive versions must break: starting on the target as soon as the build is staged, stopping before the router holds, forgetting the app at the switch, ending forwarding early, destroying the drained server while it forwards, a booking that holds no room, a switch that is not a compare-and-set on the move, and a report that names no move |
 | `EdgeAddress.tla` | A team's edge address (decision 0086): the provider's floating address on two of the team's servers, the holder and the standby; servers failing and recovering (their agent quiet or their router stopped), starting to drain and, once drained, destroyed; two control planes each reading the record and the servers, choosing the holder and the standby, writing the record by compare-and-set and then routing the address to the holder at the provider | **Yes**, every CI run that touches a spec: every state of `EdgeAddressMC` (153,690 of them: three servers, two control planes, two failures, recoveries or drains), with liveness. Three naive versions must break: a write judged against the servers as its plane read them, a provider call and a destroy that each read and then act with anything between, and a pass that keeps the holder it read |
+| `PlanStanding.tla` | A team's plan as Stripe's webhooks report it (decision 0087): Stripe changing the subscription and sending an event for each change, again until it is answered, so events arrive twice, late or out of order; two control planes taking deliveries at once, each stopping part way | **Yes**, every CI run that touches a spec: every state of `PlanStandingMC` (8,264 of them: two control planes, three changes, one stop), with liveness. Three naive versions must break: storing the event's own copy, reading Stripe without the lock, and answering before storing |
+| `Checkout.tla` | A team asking for a Stripe Checkout link (decision 0087): two requests at once through two control planes, each reading the session it kept from Stripe and giving it again or making a new one; people paying at links they were given, links expiring, plans lapsing unpaid, paid again or ending, and the webhook storing the standing late | **Yes**, every CI run that touches a spec: every state of `CheckoutMC` (413,596 of them: two requests, three sessions, one stop). Two naive versions must break: asking without the lock, and deciding by the store's standing instead of Stripe's |
 
 ## What `Idempotency` claims
 
@@ -486,3 +488,29 @@ meanwhile is written in. `EdgeAddressMC.must-fail-unlocked.cfg` lets each read a
 before it drained routes the address to it after its destroy checked, and the address goes with the machine.
 `EdgeAddressMC.must-fail-sticky.cfg` keeps the holder a pass read, whatever became of it: the address stays on a
 server that stopped.
+
+## What `PlanStanding` claims
+
+- `NeverGoesBack`: the plan the control plane stores never goes back to a state older than one it already stored: a
+  lapsed plan is never shown as on again by a late event, nor an active one as past due.
+- `CatchesUp`: once Stripe stops changing the subscription, the stored plan is what Stripe holds, and stays so.
+
+An event is a prompt only: under the team's billing lock the control plane reads the subscription from Stripe as it is
+now, stores it, and only then answers 2xx. `PlanStandingMC.must-fail-payload.cfg` stores the state the event carried:
+an older event delivered after a newer one overwrites it, lock or no lock. `PlanStandingMC.must-fail-unlocked.cfg`
+reads from Stripe without the lock: a read made before a change is stored after the read made after it.
+`PlanStandingMC.must-fail-early.cfg` answers 2xx as the delivery arrives: a control plane that stops before storing
+has told Stripe the event was delivered, and the change is never stored.
+
+## What `Checkout` claims
+
+- `OneLivePlan`: a team never pays for two plans at once, however many people, tabs and control planes ask for a
+  Checkout link, and whatever Stripe does meanwhile.
+
+A request takes the team's billing lock, reads the session it kept from Stripe, and gives that link again (still open),
+says the plan is on (paid, live), or makes a new session, keeps it in the team's row and only then gives its link; a
+plan lapsed unpaid, which paying would bring back, is cancelled before a new session is made. A session made but never
+kept was never given to anyone, so nobody can pay at it. `CheckoutMC.must-fail-unlocked.cfg` asks without the lock:
+two requests both find no session, each makes one, and both are paid. `CheckoutMC.must-fail-trusting.cfg` decides by
+the standing its own store holds: a session paid before its webhook was stored looks like no plan, a second session is
+made, and it is paid too.

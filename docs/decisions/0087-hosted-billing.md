@@ -1,0 +1,118 @@
+# 0087: Hosted billing: $5 a month with two servers, $3 for each after, prorated by Stripe
+
+Date: 2026-12-06. Status: accepted.
+
+## Question
+
+The PRD: "Hosted control plane: $5/month including 2 servers, then $3/month per additional server", "Hosted:
+subscription by connected server count through BillingProvider (Stripe first); no usage metering", "Card required
+for the hosted plan", and on weft.sh, "No card until your first app is live" beside every call to action. It leaves
+open "Do autoscaled servers bill at $3 each, prorated hourly, or inside a flat plan?", and puts billing, with managed
+DNS, abuse controls and the update channel, in "ee/ crates ... wired in at the composition root", where "ee/ carries
+a separate license". Self-host is free. How does a hosted team pay, what does it pay for, and what stops when it
+does not?
+
+## Decision
+
+- **Off unless the operator turns it on.** Billing is on when the control plane is given `WEFT_STRIPE_SECRET_KEY`,
+  `WEFT_STRIPE_WEBHOOK_SECRET` and `WEFT_STRIPE_PRICE`, all three or none (it refuses to start with some).
+  `WEFT_STRIPE_API` points it at another Stripe-shaped API, the stand-in in `tools/e2e/stripe.mjs`; it defaults to
+  `https://api.stripe.com`. A self-hosted control plane is given none, and then nothing is ever charged, asked for
+  or refused for billing, and `weft billing` says so.
+- **In the public crates, under FSL, until ee/ has its license.** The maintainer chose this on 6 December 2026: ee/
+  needs a license of its own, and the license service the PRD names (license.weft.sh) does not exist yet. Managed
+  DNS (decision 0050) and the update channel (decision 0069) were built the same way, in public crates and turned on
+  by the operator's settings. Billing is a port (`BillingProvider`), a Stripe adapter crate, use cases and
+  operations like any other feature; moving them to ee/ once it has its license moves crates and changes no port.
+  This differs from the PRD's "Same codebase; hosted adds ee/ crates", and is recorded here for that reason.
+- **One price, by connected servers.** The operator makes one monthly price in Stripe with graduated tiers: the first
+  two units for a flat $5.00, each unit after for $3.00 (`tiers_mode=graduated`; `tiers[0]`: `up_to=2`,
+  `flat_amount=500`, `unit_amount=0`; `tiers[1]`: `up_to=inf`, `unit_amount=300`), and names it in
+  `WEFT_STRIPE_PRICE`. As it starts, the control plane reads the price and refuses to start if its tiers are not
+  that plan, so what the dashboard shows is what Stripe charges (if Stripe cannot be reached it starts, and checks
+  again before its first checkout). A team's subscription has one item of that price, and its quantity is the
+  team's connected servers, at least one: the servers whose agents have called in and that have not been removed,
+  wherever they came from (SSH, the install script, `weft servers create`, the autoscaler). An offline or draining
+  server still counts: it is still the team's. A machine still booting does not, until it calls in.
+- **Prorated, never metered.** The open question, answered by the maintainer on 6 December 2026: when the count
+  changes the control plane sets the quantity and Stripe prorates the change to the second
+  (`proration_behavior=create_prorations`), charged on the next invoice. An autoscaled server that runs for six
+  hours costs about 2.5 cents ($3 × 6 / 730). No usage records, nothing per hour, nothing per app.
+- **The quantity follows the count every half minute.** With the control plane's other passes, for each team whose
+  plan is on and whose stored quantity is not its count, under the team's billing lock, it reads the count, sets the
+  item's quantity in Stripe to it, and stores what Stripe answered. The quantity is an absolute number read under
+  the lock, so two control planes never undo each other, and a set that was lost or failed is made again on the
+  next pass.
+- **No card until the first app is live.** A team with no plan may connect its two included servers and deploy until
+  one of its deployments is live (built and served, production or a preview). From then on a new build (a deploy, a
+  push from GitHub, a redeploy from the dashboard) needs the plan: it is refused with `402` and
+  `billing_required` (the CLI exits with 8, a new code: needs a plan), saying "Your first app is live. Add a card to keep deploying: $5 a month with 2 servers
+  (weft billing checkout)", and a push is answered as ignored, with the reason in the activity log. A third server
+  (connected over SSH, an install script, `weft servers create`, or the autoscaler adding one) is refused the same
+  way at any time. Nothing a team already has stops: apps keep serving, previews keep their links, a rollback or a
+  promote of a build that exists still works, servers can be drained and removed. This is the PRD's "card
+  required", and its first abuse control: no unpaid team builds more than one live app or holds more than two
+  servers.
+- **What Stripe's standing means.** `active` and `trialing`: the plan is on. `past_due`: still on; the team is told
+  its card was declined and that Stripe is trying again (how long is the operator's Stripe setting). `unpaid`,
+  `canceled`, `incomplete_expired` and `paused`: lapsed, which refuses new builds and servers as no plan does after
+  the first app is live, and nothing else. `incomplete`: not on yet. A plan set to cancel at the period's end is on
+  until then, and `weft billing` says when it ends.
+- **The standing comes from Stripe, never from a webhook's body.** Stripe sends `checkout.session.completed` and
+  `customer.subscription.created`, `.updated` and `.deleted` to `POST /v1/billing/stripe`, a webhook route like
+  GitHub's. The control plane checks the `Stripe-Signature` header (HMAC-SHA256 of `<t>.<body>` with the webhook
+  secret, compared in constant time, `t` within five minutes, any of its `v1` signatures may match) and refuses a
+  bad one with `400`. Then it takes the event as a prompt only: under the team's billing lock (a Postgres advisory
+  lock on the team) it reads the subscription from Stripe as it is now, stores that, and answers `200` once it is
+  stored. Stripe delivers each event at least once and in no set order, so storing the event's own copy would let a
+  late `past_due` overwrite the `active` that followed it; reading without the lock lets an older read be stored
+  after a newer one; and answering before storing loses a change when the control plane stops between the two
+  (`specs/tla/PlanStanding.tla`, which checks all three). The team is read from Stripe too: a checkout session's
+  `client_reference_id`, and the `weft_team` metadata the subscription was made with. An event about a subscription
+  this control plane did not make is answered `200` and ignored.
+- **One subscription per team: checkout under the lock.** `weft billing checkout` (`billing.checkout`, the MCP tool
+  `start_checkout`, the dashboard's Team page) answers a Stripe Checkout link. Under the team's billing lock: a plan
+  that is on is refused (`409`, "Already on a plan: weft billing portal"); a session the team was given before that
+  is still open is given again; one that was completed has its subscription read and stored, and the answer is that
+  the plan is on; otherwise (a plan lapsed `unpaid` or `paused`, which paying would bring back, is cancelled first) a
+  new session is made (subscription mode, the price at the team's count,
+  `client_reference_id` the team, `weft_team` metadata on the subscription, the team's Stripe customer when an
+  earlier plan made one, and the dashboard's Team page to come back to) and kept. Two tabs, two people or two
+  control planes therefore never make two subscriptions for one team (`specs/tla/Checkout.tla`). A Checkout Session
+  is completed once at most, which Stripe holds.
+- **Cards, invoices and cancelling are Stripe's.** `weft billing portal` (`billing.portal`, `open_billing_portal`)
+  answers a link to Stripe's customer portal for the team's customer, where a person changes the card, reads
+  invoices and cancels; refused (`409`, "No plan yet: weft billing checkout") before a team has one. Weft keeps no
+  card, address or invoice: its store holds the team's customer and subscription ids, the standing, the quantity,
+  the period's end, and the checkout session it gave last.
+- **A person's, never an agent's.** `weft billing` (`billing.show`, `show_billing`) says whether the control plane
+  bills, the standing, the servers counted, what a month costs at that count, when the period ends, and whether the
+  team may deploy now and why not. All three operations are `Guard::Team`: a person's session or personal token, or
+  the operator's; an agent token is refused (decision 0030's billing class: none of its classes reaches billing).
+  Each standing a plan moves to is in the activity log, by Stripe, and is an analytics event (`plan_started`,
+  `plan_lapsed`).
+
+## Why
+
+- Reading the subscription afresh under a lock makes every delivery, repeated or late or out of order, store what is
+  true now, without keeping an event log or comparing timestamps Stripe does not order. One read per event is far
+  inside Stripe's rate limits.
+- One graduated price makes the plan one subscription item with one number to keep right. Two items (a base and
+  extra servers) would need a quantity of zero, which Checkout does not take.
+- Gating only what is new (builds, servers) keeps the PRD's promise that apps keep serving whatever happens to the
+  control plane: a lapsed card is the control plane saying no to more work, never turning a customer's site off.
+- "No card until your first app is live" is the funnel the site sells: sign in, connect, deploy, see it live, then
+  pay. Counting any live deployment, a preview too, stops a team from building forever on previews alone.
+
+## Consequences
+
+- `crates/domain` gains the plan (included servers, base and per-server prices, the month's cost at a count), the
+  standing and its mapping from Stripe's statuses, and the rule for when a team may build or add a server.
+- `crates/ports` gains `BillingProvider` (read a price, make and read a checkout session, read a subscription, set
+  its quantity, make a portal session) with a fake and a contract suite in `crates/testkit`, and `BillingStore`
+  (each team's billing, and its billing lock) with a Postgres adapter (migration 0051).
+- `weft-adapter-stripe` alone speaks Stripe's REST API (form-encoded requests, no SDK), a `vendors` entry in
+  `architecture.json`; `tools/e2e/stripe.mjs` stands in for it in hand runs and the dashboard's tests.
+- The secret key and the webhook secret are read from the environment only, never printed or logged.
+- Abuse controls beyond the card (GitHub account age, limits on servers and apps per team, the report link and
+  takedown) are the next decision.
