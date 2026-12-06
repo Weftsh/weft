@@ -176,3 +176,18 @@ fn refuses_an_image_with_no_shell_to_run_the_command_with() {
         (Err("the app's image has no /bin/sh to run the command with".to_owned()), None)
     );
 }
+
+#[test]
+fn an_agent_that_starts_removes_the_copies_a_run_left_when_the_last_one_stopped_mid_run() {
+    let data = TempDir::new("agent-run-left");
+    let left = data.path().join("runs/cron-29943015-2");
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::write(left.join("server.py"), "print('hello')\n").unwrap();
+    std::fs::write(data.path().join("runs/cron-29943015-2.log"), "$ sleep 100\n").unwrap();
+    let agent = built(&data, &procfile());
+    let runs: Vec<_> =
+        std::fs::read_dir(data.path().join("runs")).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert!(runs.is_empty(), "nothing is left of a run no agent is sending: {runs:?}");
+    let (outcome, _, _) = ran(&agent, "true");
+    assert_eq!(outcome, Ok(()), "and runs go on as before");
+}

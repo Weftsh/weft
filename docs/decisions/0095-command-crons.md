@@ -61,3 +61,5 @@ That a run is never started while the last is going is one agent's lock, held to
   if exactly once is ever needed, a cron becomes a job in the queue with a key per scheduled minute.
 - A run that cannot start (the server no longer has the build, an image with no `/bin/sh`) is not tried again: the
   logs say why, and its next time is its next chance.
+- A run the agent's own stop cuts short (an update, a restart) is not finished or tried again: its container is
+  removed as the next agent's runner starts, and what it left in `<data>/runs` as the next agent starts.

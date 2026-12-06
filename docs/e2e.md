@@ -116,6 +116,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 79 | Pull request comments from each team's installation of the GitHub App: no WEFT_GITHUB_TOKEN, the App installed on acme for shop and site; shop's `feature/login` pushed through installation 1 and pull request #7 commented once, as `weft-e2e[bot]`, with a token for acme/shop that writes pull requests (and reads no code), edited as the build finished; counter, from acme/counter, which the installation did not cover, commented nothing, the log saying why; started again with WEFT_GITHUB_TOKEN, counter's comment written by the operator's token and shop's still by the App; the installation widened to counter, the App writing its own comment and editing it from then on, the operator's left as it was; no token in any log | 2026-12-06 | Pass (decision 0092) |
 | 80 | A busy server adds a server in DigitalOcean, and its busiest app moves there: srv_own's one processor kept at 93% by two real apps (hot and warm, each burning CPU in runc) for three minutes; the autoscaler adding a server in the DigitalOcean stand-in, saying why; that server's real agent and router coming online with two processors; after the cooldown, hot moved there while srv_own's router forwarded its requests, warm left where it was, and both servers then under 35%, so nothing more was done | 2026-12-06 | Pass (decision 0093) |
 | 81 | Builds on a build server, handed over in the team's bucket: srv_app labelled prod,preview and srv_build build, a moto bucket; a deploy built on srv_build, kept in the bucket and served by srv_app, which built nothing, with the build server's warning on the deployment; a failing build failed the deploy naming srv_build; a preview built ahead and smoke-tested on srv_app; with srv_build's agent stopped, srv_app built the next deploy itself once srv_build counted as offline | 2026-12-06 | Pass (decision 0094) |
+| 82 | Crons that run a command: a platform.json app with three command crons and a Procfile app with a `cron-digest` process, on a real agent that runs builds in runc; each minute's tick printed with production's variables and "exited with code 0"; a 100-second cron skipped the next minute because its last run was still going, then said "exited with code 0 after 100 s"; a cron that removed `server.py` from its copy exited with code 3 and production served on; the Procfile's cron ran each minute; `weft deployments list` named each cron's command; an agent stopped mid-run left a copy that the next agent removed as it started | 2026-12-06 | Pass (decision 0095) |
 
 ### 1. A static site
 
@@ -2654,3 +2655,44 @@ test: GET / answered 200 in 3 ms" (no screenshot: Chrome does not draw in this s
 srv_build's agent stopped, the next deploy of main waited until srv_build counted as offline (33 s), then srv_app built
 it itself ("kept this build in the team's bucket, for any server that lacks it") and served `shop v2 at /`; `weft servers
 list` showed srv_build offline. Last run 6 December 2026.
+
+### 82. Crons that run a command
+
+A control plane on :4790 with data in memory, and one real agent with its router started under `umask 022` with its
+data in `/tmp` (srv_a, 2048 MB, router on 127.0.0.1:8091), running builds and apps in runc ("builds run in containers,
+each command held to its limits"). Two repositories in a local git folder (`WEFT_GIT_BASE=file://...`), each a
+`python3 server.py` that answers `shop at <path>`: acme/shop, whose platform.json has three crons,
+
+```json
+{ "command": "echo tick for $SHOP_NAME at $(date -u +%H:%M:%S)", "schedule": "* * * * *" },
+{ "command": "sleep 100; echo slow one done", "schedule": "* * * * *" },
+{ "command": "rm server.py && echo removed server.py from the copy; exit 3", "schedule": "*/2 * * * *" }
+```
+
+and acme/digest, whose Procfile is `web: python3 server.py` and `cron-digest: * * * * * echo digest from the Procfile,
+$(ls server.py)`.
+
+```sh
+$W projects create shop --repo acme/shop && $W projects create digest --repo acme/digest
+$W env set shop SHOP_NAME Acme --environment production
+$W deploy shop && $W deploy digest
+$W deployments list shop; $W deployments list digest
+# three minutes later
+$W logs shop; $W logs digest
+curl --noproxy '*' -H 'Host: shop.weft.localhost' http://127.0.0.1:8091/after-crons
+# the agent stopped while a cron ran, then started again
+```
+
+Both deploys were ready within seconds, and `weft deployments list shop` named each cron: "runs: a cron running `echo
+tick for $SHOP_NAME at $(date -u +%H:%M:%S)` at * * * * *", and the same for the other two; digest's said "runs: a cron
+running `echo digest from the Procfile, $(ls server.py)` at * * * * *". From the next minute, `weft logs shop` showed,
+from the process `cron`, "$ echo tick for $SHOP_NAME at ...", "tick for Acme at 18:13:00" and "exited with code 0 after
+79 ms", once a minute. The slow cron started at 18:13; at 18:14 the logs said "skipped `sleep 100; echo slow one done`:
+its last run on this server is still going", and at 18:14:40 "exited with code 0 after 100 s"; it started again at
+18:15. At 18:14 (an even minute) the third said "removed server.py from the copy" and "exited with code 3 after 81 ms",
+and production still answered `shop at /after-crons`: what a cron removes goes with its copy. digest's cron printed
+"digest from the Procfile, server.py" and "exited with code 0" each minute, and digest answered through the router.
+
+The agent was then stopped while the slow cron ran. Its container went as the next agent's runner started, as a build's
+does, but its copy of the build and its log stayed in `<data>/runs`; the agent now clears that folder as it starts
+(a test holds it), and the next start left it empty. Last run 6 December 2026.

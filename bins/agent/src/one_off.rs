@@ -169,6 +169,16 @@ pub(crate) fn copy_build(build: &Path, copy: &Path) -> Result<(), String> {
     }
 }
 
+/// Removes what runs left in `<data>/runs` when the agent before this one stopped mid-run: each run's copy of a build
+/// and its log, which no agent sends once the one that started it is gone (the run's container goes as the runner
+/// starts).
+pub(crate) fn clear_runs(data_dir: &Path) {
+    for left in std::fs::read_dir(data_dir.join("runs")).into_iter().flatten().flatten() {
+        let path = left.path();
+        drop(if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) });
+    }
+}
+
 /// A time limit in the words a person reads it in.
 pub(crate) fn minutes(limit: Duration) -> String {
     match limit.as_secs() {
