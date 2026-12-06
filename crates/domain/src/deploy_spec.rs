@@ -122,11 +122,47 @@ pub struct HeaderRule {
     pub when: Conditions,
 }
 
-/// A schedule that calls `path` with an HTTP GET, as Vercel's crons do.
+/// A schedule, and what runs at each of its times (in UTC) on the server that serves production.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cron {
-    pub path: String,
+    /// Said as `path` or `command` beside `schedule`, so a cron from before commands reads as it was written.
+    #[serde(flatten)]
+    pub task: CronTask,
     pub schedule: String,
+}
+
+/// What a cron runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CronTask {
+    /// A path of the running app, called with an HTTP GET, as Vercel's crons are (decision 0012).
+    Path(String),
+    /// A command, run once as `weft run` runs one: in a throwaway copy of production's build, with its variables
+    /// (decision 0095).
+    Command(String),
+}
+
+impl Cron {
+    /// A cron calling `path` with GET.
+    pub fn path(path: impl Into<String>, schedule: impl Into<String>) -> Self {
+        Self { task: CronTask::Path(path.into()), schedule: schedule.into() }
+    }
+
+    /// A cron running `command` in a one-off container.
+    pub fn command(command: impl Into<String>, schedule: impl Into<String>) -> Self {
+        Self { task: CronTask::Command(command.into()), schedule: schedule.into() }
+    }
+}
+
+impl CronTask {
+    /// Its path or command, held to `limit` characters.
+    pub fn cut(self, limit: usize) -> Self {
+        let cut = |text: String| text.chars().take(limit).collect();
+        match self {
+            Self::Path(path) => Self::Path(cut(path)),
+            Self::Command(command) => Self::Command(cut(command)),
+        }
+    }
 }
 
 /// Settings for the functions whose files match `pattern`.
@@ -268,6 +304,17 @@ pub fn glob_matches(pattern: &str, text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cron_reads_as_written_before_commands_and_says_a_command_beside_its_schedule() {
+        let old: Cron =
+            serde_json::from_str(r#"{ "path": "/api/nightly", "schedule": "0 3 * * *" }"#).unwrap();
+        assert_eq!(old, Cron::path("/api/nightly", "0 3 * * *"));
+        let command = Cron::command("node nightly.js", "0 3 * * *");
+        let said = serde_json::to_value(&command).unwrap();
+        assert_eq!(said, serde_json::json!({ "command": "node nightly.js", "schedule": "0 3 * * *" }));
+        assert_eq!(serde_json::from_value::<Cron>(said).unwrap(), command);
+    }
 
     #[test]
     fn matches_branch_globs_the_way_people_write_them() {

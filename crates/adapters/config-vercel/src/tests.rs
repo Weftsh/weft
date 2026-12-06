@@ -88,7 +88,7 @@ fn reads_headers_clean_urls_and_trailing_slashes() {
 #[test]
 fn turns_crons_into_scheduled_requests() {
     let s = spec(r#"{"crons": [{"path": "/api/cleanup", "schedule": "0 5 * * *"}]}"#);
-    assert_eq!(s.crons, [Cron { path: "/api/cleanup".to_owned(), schedule: "0 5 * * *".to_owned() }]);
+    assert_eq!(s.crons, [Cron::path("/api/cleanup", "0 5 * * *")]);
 }
 
 #[test]

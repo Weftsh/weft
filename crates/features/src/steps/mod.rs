@@ -17,6 +17,7 @@ mod build_servers;
 mod builds;
 mod bypass;
 mod clouds;
+mod command_crons;
 mod config;
 mod connect;
 mod crons;

@@ -73,8 +73,9 @@ retry before then).
   of `vercel.json` (or `.vercel/output`) Weft read but does not apply. Mention them to the user rather than
   working around them.
 - **Deploy config**: a repository needs none. When it must say something (processes, routes, crons), write
-  `platform.json`, Weft's own file: vercel.json's keys said the same way, and `processes` as in a Procfile
-  (`web`, `release`, workers). Every key is checked against `platform.schema.json` beside this file
+  `platform.json`, Weft's own file: vercel.json's keys said the same way, a cron that runs a command
+  (`{ "command": "node nightly.js", "schedule": "0 3 * * *" }`, in a copy of production's build with its variables),
+  and `processes` as in a Procfile (`web`, `release`, workers, and `cron-nightly: 0 3 * * * node nightly.js`). Every key is checked against `platform.schema.json` beside this file
   (`$schema`: `https://weft.sh/schema/platform.json`), and a deploy that stops naming a platform.json key means
   that key is wrong. Never put a secret in it: make it a variable (`weft env set shop STRIPE_KEY`). A
   Dockerfile works too, when none of those files is beside it: the app is the image it builds on the server, its

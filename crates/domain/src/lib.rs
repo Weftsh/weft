@@ -139,8 +139,9 @@ pub use connect::{
 pub use cron::{CronError, CronSchedule};
 pub use custom_domain::{CustomDomain, DomainError};
 pub use deploy_spec::{
-    BranchRules, BuildSettings, Conditions, ConfigKind, ConfigWarning, Cron, DeploySpec, FunctionRule,
-    HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind, UrlStyle,
+    BranchRules, BuildSettings, Conditions, ConfigKind, ConfigWarning, Cron, CronTask, DeploySpec,
+    FunctionRule, HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind,
+    UrlStyle,
 };
 pub use disk_writes::{DiskWrites, MOST_PLACES};
 pub use dns::{RECORD_TTL_SECONDS, Zone, ZoneChange, wanted_zone, zone_changes};

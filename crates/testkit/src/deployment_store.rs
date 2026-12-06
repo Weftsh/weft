@@ -120,7 +120,7 @@ pub async fn keeps_what_a_revision_runs(store: &impl DeploymentStore) {
         }),
         functions: vec!["api/hello".to_owned()],
         workers: vec![Worker { name: "emails".to_owned(), command: "python3 emails.py".to_owned() }],
-        crons: vec![Cron { path: "/api/nightly".to_owned(), schedule: "0 3 * * *".to_owned() }],
+        crons: vec![Cron::path("/api/nightly", "0 3 * * *")],
     };
     store.set_running(&project("prj_a"), &rev("rev_1"), running.clone()).await.unwrap();
     let found = store.revision(&project("prj_a"), &rev("rev_1")).await.unwrap().unwrap();

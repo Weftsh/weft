@@ -40,4 +40,4 @@ path, as on Vercel", and weft.sh says they carry over as written. Until now they
   per scheduled minute (`specs/tla/JobLease.tla` already holds leases to one holder).
 - Cron jobs as one-off containers (the PRD's "Workloads" row): today a cron is a request to the running app,
   which is what `vercel.json` crons are. Schedules for worker commands (platform.json, Procfile) come with the
-  jobs API.
+  jobs API. (Decision 0095 runs them, by this same check, as `weft run` runs a command.)

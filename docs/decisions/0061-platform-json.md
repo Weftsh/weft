@@ -55,5 +55,5 @@ Procfile could not say between them, and could not say both in one file.
   They stay in the API, where the dashboard, CLI and MCP change them and each change is in the activity log; a file
   in the repository would be a second place to set the same thing, and which wins when they disagree is a question
   for the maintainer. Scripted with `weft --json`, they are reviewable today.
-- **Cron jobs that run a command** in a one-off container: crons stay requests to the running app (decision 0012).
+- **Cron jobs that run a command** in a one-off container: crons stay requests to the running app (decision 0012). Decision 0095 has since added them, as `command` in place of `path`.
 - **A Dockerfile** has its rank in the precedence but no reader yet.

@@ -3,27 +3,45 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use weft_domain::{Cron, CronSchedule, DeploySpec, FunctionRule, ImageSettings, RemotePattern};
+use weft_domain::{Cron, CronSchedule, CronTask, DeploySpec, FunctionRule, ImageSettings, RemotePattern};
 use weft_ports::ConfigError;
 
 use crate::json::{FILE, array, boolean, invalid, number, object, required_string, string_map, strings};
 
-pub(crate) fn crons(value: &Value) -> Result<Vec<Cron>, ConfigError> {
+/// `crons`, as Vercel reads them: each a path called with GET, and its schedule. With `commands`, as platform.json
+/// reads them (decision 0095): a `command` in place of a `path`, never both.
+pub(crate) fn crons(value: &Value, commands: bool) -> Result<Vec<Cron>, ConfigError> {
     array("crons", value)?
         .iter()
         .enumerate()
         .map(|(i, item)| {
             let key = format!("crons[{i}]");
             let job = object(&key, item)?;
-            let path = required_string(&format!("{key}.path"), job.get("path"))?;
-            if !path.starts_with('/') {
-                return Err(invalid(&format!("{key}.path"), "must start with `/`"));
-            }
+            let task = match (job.get("path"), job.get("command").filter(|_| commands)) {
+                (Some(_), Some(_)) => {
+                    return Err(invalid(&key, "has both `path` and `command`: give it one"));
+                }
+                (None, None) if commands => return Err(invalid(&key, "needs a `path` or a `command`")),
+                (None, Some(command)) => {
+                    let command = required_string(&format!("{key}.command"), Some(command))?;
+                    if command.trim().is_empty() {
+                        return Err(invalid(&format!("{key}.command"), "must not be empty"));
+                    }
+                    CronTask::Command(command.trim().to_owned())
+                }
+                (path, _) => {
+                    let path = required_string(&format!("{key}.path"), path)?;
+                    if !path.starts_with('/') {
+                        return Err(invalid(&format!("{key}.path"), "must start with `/`"));
+                    }
+                    CronTask::Path(path)
+                }
+            };
             let schedule = required_string(&format!("{key}.schedule"), job.get("schedule"))?;
             // A schedule that would never run as written stops the deploy, as it does on Vercel.
             let parsed = CronSchedule::parse(&schedule)
                 .map_err(|error| invalid(&format!("{key}.schedule"), &error.to_string()))?;
-            Ok(Cron { path, schedule: parsed.to_string() })
+            Ok(Cron { task, schedule: parsed.to_string() })
         })
         .collect()
 }

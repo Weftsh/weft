@@ -5,7 +5,8 @@
 //! production host, as `vercel-cron/1.0`, with `Authorization: Bearer <CRON_SECRET>` when the revision has
 //! that variable. The watermark (the last minute covered) is written to `<data>/crons.json` before any call
 //! is made, so a restart never calls a minute twice. Each call carries the server's own key
-//! (`<data>/local-key`, made here the first time), which lets it past the project's firewall (decision 0056).
+//! (`<data>/local-key`, made here the first time), which lets it past the project's firewall (decision 0056). A cron
+//! that runs a command runs it in a copy of the build instead (`cron_commands`, decision 0095).
 
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
@@ -17,7 +18,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use weft_application::{DueCron, Production, due_crons, minute_of, window};
 use weft_contracts::{AgentLogLine, LOCAL_KEY_FILE, LOCAL_KEY_HEADER, RouteEnvironment, RoutingTable};
-use weft_domain::{DeploySpec, Timestamp};
+use weft_domain::{CronTask, DeploySpec, Timestamp};
+
+use crate::cron_commands::{CRON_PROCESS, Running, skipped};
 
 const WATERMARK: &str = "crons.json";
 /// How long a cron's call may take: Vercel's longest function duration.
@@ -34,6 +37,8 @@ pub(crate) struct Crons {
     /// The router beside this agent: `http://127.0.0.1:8080`.
     router: String,
     http: ureq::Agent,
+    /// The command crons running here, none started again while it runs.
+    running: Arc<Running>,
 }
 
 impl Crons {
@@ -44,7 +49,7 @@ impl Crons {
             .timeout_global(Some(CALL_LIMIT))
             .build()
             .into();
-        Self { data_dir, router: router.trim_end_matches('/').to_owned(), http }
+        Self { data_dir, router: router.trim_end_matches('/').to_owned(), http, running: Arc::default() }
     }
 
     /// The minutes a check at `now` covers, or `None` when this minute is covered already.
@@ -74,12 +79,12 @@ impl Crons {
         Ok(due_crons(production, after, through))
     }
 
-    /// Calls one cron and says how it went, in a line for the project's logs.
-    pub(crate) fn call(&self, due: &DueCron, secret: Option<&str>) -> String {
+    /// Calls one cron's path and says how it went, in a line for the project's logs.
+    pub(crate) fn call(&self, due: &DueCron, path: &str, secret: Option<&str>) -> String {
         let started = Instant::now();
         let mut request = self
             .http
-            .get(format!("{}{}", self.router, due.path))
+            .get(format!("{}{path}", self.router))
             .header("host", &due.host)
             .header("user-agent", "vercel-cron/1.0");
         if let Some(secret) = secret {
@@ -91,13 +96,14 @@ impl Crons {
             Err(error) => eprintln!("cannot read or make {LOCAL_KEY_FILE}: {error}"),
         }
         match request.call() {
-            Ok(response) => format!(
-                "GET {} answered {} in {} ms",
-                due.path,
-                response.status().as_u16(),
-                started.elapsed().as_millis()
-            ),
-            Err(error) => format!("GET {} failed: {error}", due.path),
+            Ok(response) => {
+                format!(
+                    "GET {path} answered {} in {} ms",
+                    response.status().as_u16(),
+                    started.elapsed().as_millis()
+                )
+            }
+            Err(error) => format!("GET {path} failed: {error}"),
         }
     }
 
@@ -153,9 +159,10 @@ pub(crate) fn own_key(data_dir: &std::path::Path) -> std::io::Result<String> {
 
 impl crate::Agent {
     /// Calls the crons whose time came round since the last check, for the production builds on this
-    /// server (`crons`). The calls run on threads of their own; their handles are returned so a caller can
-    /// wait for them, and the agent's loop lets them run. Routes come fresh from the control plane, or from
-    /// the last table when it cannot be reached: production cannot move while it is down.
+    /// server (`crons`), and runs the commands of those that run one (`cron_commands`). The calls and runs are on
+    /// threads of their own; their handles are returned so a caller can wait for them, and the agent's loop lets
+    /// them run. Routes come fresh from the control plane, or from the last table when it cannot be reached:
+    /// production cannot move while it is down.
     pub fn run_crons(&self) -> Vec<std::thread::JoinHandle<()>> {
         let now = self.apps.now();
         let Some(window) = self.crons.window(now) else { return Vec::new() };
@@ -170,22 +177,41 @@ impl crate::Agent {
                 return Vec::new();
             }
         };
+        let at = now.as_millis();
+        let note = move |due: &DueCron, text: String| AgentLogLine {
+            project: due.project.clone(),
+            revision: due.revision.clone(),
+            process: CRON_PROCESS.to_owned(),
+            at,
+            text,
+        };
         due.into_iter()
-            .map(|due| {
-                let secret = self.apps.env(&due.project, &due.revision).remove("CRON_SECRET");
-                let (crons, notes) = (Arc::clone(&self.crons), self.apps.notes());
-                let at = now.as_millis();
-                std::thread::spawn(move || {
-                    let text = crons.call(&due, secret.as_deref());
-                    let line = AgentLogLine {
-                        project: due.project,
-                        revision: due.revision,
-                        process: "cron".to_owned(),
-                        at,
-                        text,
+            .enumerate()
+            .filter_map(|(index, due)| match due.task.clone() {
+                CronTask::Path(path) => {
+                    let secret = self.apps.env(&due.project, &due.revision).remove("CRON_SECRET");
+                    let (crons, notes) = (Arc::clone(&self.crons), self.apps.notes());
+                    Some(std::thread::spawn(move || {
+                        let line = note(&due, crons.call(&due, &path, secret.as_deref()));
+                        notes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(line);
+                    }))
+                }
+                CronTask::Command(command) => {
+                    let Some(place) = self.crons.running.take(&due.project, &command) else {
+                        let line = note(&due, skipped(&command));
+                        self.apps
+                            .notes()
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push(line);
+                        return None;
                     };
-                    notes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(line);
-                })
+                    let (one_off, key) = (self.one_off(), format!("cron-{}-{index}", window.1));
+                    Some(std::thread::spawn(move || {
+                        one_off.run_cron(&due, &command, &key);
+                        drop(place);
+                    }))
+                }
             })
             .collect()
     }

@@ -101,7 +101,7 @@ impl Running {
                 .map(|w| Worker { name: cut(w.name), command: cut(w.command) })
                 .collect(),
             crons: (self.crons.into_iter().take(RUNNING_LIST_LIMIT))
-                .map(|c| Cron { path: cut(c.path), schedule: cut(c.schedule) })
+                .map(|c| Cron { task: c.task.cut(TEXT_LIMIT), schedule: cut(c.schedule) })
                 .collect(),
         }
     }

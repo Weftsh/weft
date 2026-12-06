@@ -1,6 +1,7 @@
 //! platform.json, Weft's own deploy file (decision 0061): vercel.json's keys that Weft applies, said the same way
-//! and read by the same code, and a Procfile's processes as `processes`. Every document is checked against the
-//! published schema first, so a key Weft does not know stops the deploy rather than being ignored.
+//! and read by the same code, crons that run a command (decision 0095), and a Procfile's processes as `processes`.
+//! Every document is checked against the published schema first, so a key Weft does not know stops the deploy rather
+//! than being ignored.
 
 use serde_json::Value;
 use weft_domain::{ConfigKind, DeploySpec};
@@ -35,6 +36,7 @@ impl ConfigSource for PlatformJson {
         for (key, value) in keys {
             match key.as_str() {
                 "processes" => processes(&mut spec, value)?,
+                "crons" => spec.crons.extend(crate::settings::crons(value, true).map_err(ours)?),
                 _ => crate::apply(&mut spec, key, value).map_err(ours)?,
             }
         }

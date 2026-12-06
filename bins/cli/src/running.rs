@@ -1,6 +1,6 @@
 //! What a deployment runs, in the lines `weft deployments list` prints under it (decision 0080).
 
-use weft_domain::{Running, Site};
+use weft_domain::{Cron, CronTask, Running, Site};
 
 /// The most functions named one per line; past it, how many more there are.
 const FUNCTIONS_NAMED: usize = 5;
@@ -13,10 +13,17 @@ pub(crate) fn lines(running: &Running) -> Vec<String> {
         lines.push(format!("{} more functions", running.functions.len() - FUNCTIONS_NAMED));
     }
     lines.extend(running.workers.iter().map(|w| format!("the worker {}, `{}`", w.name, w.command)));
-    lines.extend(running.crons.iter().map(|c| format!("a cron calling {} at {}", c.path, c.schedule)));
+    lines.extend(running.crons.iter().map(cron));
     let mut lines: Vec<String> = lines.into_iter().map(|line| format!("runs: {line}")).collect();
     lines.extend(running.toolchain.map(|toolchain| format!("runs on {toolchain}")));
     lines
+}
+
+fn cron(cron: &Cron) -> String {
+    match &cron.task {
+        CronTask::Path(path) => format!("a cron calling {path} at {}", cron.schedule),
+        CronTask::Command(command) => format!("a cron running `{command}` at {}", cron.schedule),
+    }
 }
 
 fn site(site: &Site) -> String {
@@ -83,7 +90,8 @@ mod tests {
         let mut output = running(Site::Output);
         output.functions = (1..=7).map(|n| format!("fn{n}")).collect();
         output.workers = vec![Worker { name: "emails".to_owned(), command: "node mail.js".to_owned() }];
-        output.crons = vec![Cron { path: "/api/nightly".to_owned(), schedule: "0 3 * * *".to_owned() }];
+        output.crons =
+            vec![Cron::path("/api/nightly", "0 3 * * *"), Cron::command("node digest.js", "0 8 * * *")];
         let said = lines(&output);
         assert_eq!(
             said.first().map(String::as_str),
@@ -95,7 +103,11 @@ mod tests {
         );
         assert!(said.contains(&"runs: 2 more functions".to_owned()));
         assert!(said.contains(&"runs: the worker emails, `node mail.js`".to_owned()));
-        assert_eq!(said.last().map(String::as_str), Some("runs: a cron calling /api/nightly at 0 3 * * *"));
+        assert!(said.contains(&"runs: a cron calling /api/nightly at 0 3 * * *".to_owned()));
+        assert_eq!(
+            said.last().map(String::as_str),
+            Some("runs: a cron running `node digest.js` at 0 8 * * *")
+        );
     }
 
     #[test]

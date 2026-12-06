@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-config-procfile"
-description = "ConfigSource for a Procfile: web and worker processes, and the release phase"
+description = "ConfigSource for a Procfile: web and worker processes, the release phase, and cron jobs, a `cron` process whose command starts with its schedule"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -58,7 +58,7 @@ fn apply(spec: &mut DeploySpec, key: &str, value: &Value) -> Result<(), ConfigEr
         "headers" => spec.headers = routes::headers(value)?,
         "cleanUrls" => spec.url_style.clean_urls = boolean(key, value)?,
         "trailingSlash" => spec.url_style.trailing_slash = Some(boolean(key, value)?),
-        "crons" => spec.crons = settings::crons(value)?,
+        "crons" => spec.crons = settings::crons(value, false)?,
         "functions" => settings::functions(spec, value)?,
         "images" => settings::images(spec, value)?,
         "git" => settings::git(spec, value)?,

@@ -1,6 +1,6 @@
 use serde_json::Value;
 use weft_adapter_fakes::MemoryFiles;
-use weft_domain::ServiceKind;
+use weft_domain::{Cron, ServiceKind};
 
 use super::*;
 use crate::VercelJson;
@@ -103,6 +103,43 @@ fn stops_at_anything_it_does_not_know_and_says_where() {
     );
     assert_eq!(refused(r#"["processes"]"#), "`(top level)` must be an object");
     assert!(refused("{ nope").starts_with("is not valid JSON"));
+}
+
+#[test]
+fn runs_a_command_on_a_schedule_from_crons_and_from_a_cron_process() {
+    let spec = load(
+        r#"{ "crons": [{ "path": "/api/ping", "schedule": "*/5 * * * *" },
+                     { "command": " node nightly.js ", "schedule": "0  3 * * *" }],
+             "processes": { "web": "node server.js", "cron-digest": "0 8 * * 1 node digest.js" } }"#,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        spec.crons,
+        [
+            Cron::path("/api/ping", "*/5 * * * *"),
+            Cron::command("node nightly.js", "0 3 * * *"),
+            Cron::command("node digest.js", "0 8 * * 1")
+        ]
+    );
+    assert_eq!(spec.services.len(), 1, "the cron process is no worker: {:?}", spec.services);
+}
+
+#[test]
+fn a_cron_has_a_path_or_a_command_and_never_both() {
+    let both = r#"{ "crons": [{ "path": "/a", "command": "node a.js", "schedule": "0 3 * * *" }] }"#;
+    assert_eq!(refused(both), "`crons[0]` has both `path` and `command`: give it one");
+    assert_eq!(
+        refused(r#"{ "crons": [{ "schedule": "0 3 * * *" }] }"#),
+        "`crons[0]` needs a `path` or a `command`"
+    );
+    assert_eq!(
+        refused(r#"{ "crons": [{ "command": " ", "schedule": "0 3 * * *" }] }"#),
+        "`crons[0].command` must not be empty"
+    );
+    let unread = refused(r#"{ "processes": { "cron": "0 3 * * MON node a.js" } }"#);
+    let said = "`processes.cron` has a schedule Weft cannot read: `0 3 * * MON` is not a cron schedule";
+    assert!(unread.starts_with(said), "{unread}");
 }
 
 #[test]

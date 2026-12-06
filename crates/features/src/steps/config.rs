@@ -65,11 +65,14 @@ fn every_response_gets_the_header(world: &mut Weft, name: String, value: String)
 
 #[then(expr = "there is a cron job calling {string} on {string}")]
 fn a_cron_job(world: &mut Weft, path: String, schedule: String) {
-    assert!(
-        world.spec().crons.iter().any(|c| c.path == path && c.schedule == schedule),
-        "{:?}",
-        world.spec().crons
-    );
+    let cron = weft_domain::Cron::path(path, schedule);
+    assert!(world.spec().crons.contains(&cron), "{:?}", world.spec().crons);
+}
+
+#[then(expr = "there is a cron job running {string} on {string}")]
+fn a_command_cron_job(world: &mut Weft, command: String, schedule: String) {
+    let cron = weft_domain::Cron::command(command, schedule);
+    assert!(world.spec().crons.contains(&cron), "{:?}", world.spec().crons);
 }
 
 #[then(expr = "the build command is {string}")]

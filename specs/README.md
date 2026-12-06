@@ -271,6 +271,10 @@ idempotent. `CronFiringMC.must-fail.cfg` keeps an agent that asks "does the sche
 check, and calls a minute again and again; `CronFiringMC.must-fail-forgetful.cfg` keeps one whose watermark
 is in memory only, and calls a minute again after a restart within it.
 
+A cron that runs a command (decision 0095) is due by the same check and watermark, so these claims hold for it as
+written; that its command never runs twice at once on one server is one agent's lock, held by a test
+(`bins/agent/src/cron_commands.rs`), not a race between processes.
+
 ## What `Names` claims
 
 - `NeverInvented`: a name points only where its app ran at some time, or nowhere.

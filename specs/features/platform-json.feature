@@ -57,6 +57,8 @@ Feature: platform.json, Weft's own deploy file
       | { "processes": { "web worker": "node w.js" } }                                | `processes.web worker` is not a name of letters |
       | { "cleanUrls": "yes" }                                                        | `cleanUrls` must be true or false               |
       | [ "processes" ]                                                               | must be an object                             |
+      | { "crons": [{ "path": "/a", "command": "node a.js", "schedule": "0 3 * * *" }] } | `crons[0]` has both `path` and `command` |
+      | { "crons": [{ "schedule": "0 3 * * *" }] }                                    | `crons[0]` needs a `path` or a `command`      |
 
   Scenario: A variable whose name says it is a secret is named in a warning that says where secrets go
     Given a repository whose platform.json is

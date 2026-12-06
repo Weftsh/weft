@@ -29,6 +29,11 @@ test("says each thing it runs in full, with its command, path and schedule, a sc
     "The worker emails, `python3 emails.py`",
     "A cron job calling `/api/nightly` at `0\u00a03\u00a0*\u00a0*\u00a0*`",
   ]);
+  const command = { command: "node digest.js", schedule: "0 8 * * *" };
+  assert.deepEqual(runningLines({ site: { kind: "files" }, crons: [command] }), [
+    "The router, serving the build's files",
+    "A cron job running `node digest.js` at `0\u00a08\u00a0*\u00a0*\u00a0*`",
+  ]);
   assert.deepEqual(runningLines({ site: { kind: "files" } }), ["The router, serving the build's files"]);
   assert.deepEqual(runningLines({ site: { kind: "server", command: "node server.js", framework: "node" } }), [
     "A web process, `node server.js`",

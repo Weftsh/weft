@@ -10,7 +10,7 @@ use crate::world::Weft;
 
 /// An HTTP server on `$PORT` that answers every GET with `<greeting> at <path>`, and a request to switch to a
 /// WebSocket by agreeing and echoing every byte it reads.
-fn app_answering(greeting: &str) -> String {
+pub(crate) fn app_answering(greeting: &str) -> String {
     format!(
         r#"import http.server, os, time
 

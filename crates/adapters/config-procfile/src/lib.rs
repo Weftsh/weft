@@ -1,7 +1,10 @@
 //! A Procfile, read as Heroku reads it: one `type: command` per line.
 //!
 //! `web` receives HTTP traffic, `release` runs before a revision takes traffic (a failure aborts the
-//! release), and every other type is a background worker.
+//! release), a type starting with `cron` whose command starts with five cron fields is a cron job, as Piku reads it
+//! (`cron-nightly: 0 3 * * * node nightly.js`, decision 0095), and every other type is a background worker.
+
+use std::collections::BTreeSet;
 
 use weft_domain::{ConfigKind, DeploySpec, ProcessError};
 use weft_ports::{ConfigError, ConfigSource, RepoFiles};
@@ -20,19 +23,25 @@ impl ConfigSource for Procfile {
         let Some(bytes) = files.read(FILE) else { return Ok(None) };
         let text = String::from_utf8(bytes).map_err(|_| invalid(0, "is not UTF-8 text"))?;
         let mut spec = DeploySpec::empty(ConfigKind::Procfile);
+        // A cron job is not a service, so the domain cannot see a second one of the same name: this can.
+        let mut named = BTreeSet::new();
         for (index, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
             let (name, command) = parse_line(index + 1, line)?;
-            spec.add_process(name, command).map_err(|error| {
+            let again = if named.insert(name) { Ok(()) } else { Err(ProcessError::Again) };
+            again.and_then(|()| spec.add_process(name, command)).map_err(|error| {
                 let problem = match error {
                     ProcessError::Name => {
                         "has a process type that is not letters, digits, `_` or `-`".to_owned()
                     }
                     ProcessError::NoCommand => format!("gives `{name}` no command"),
                     ProcessError::Again => format!("defines `{name}` a second time"),
+                    ProcessError::Schedule(why) => {
+                        format!("gives `{name}` a schedule Weft cannot read: {why}")
+                    }
                 };
                 invalid(index + 1, &problem)
             })?;
@@ -86,6 +95,16 @@ mod tests {
     }
 
     #[test]
+    fn reads_a_cron_process_as_a_schedule_and_a_command() {
+        let spec = load("web: npm start\ncron-digest: 0 8 * * * node digest.js\ncron: node clock.js\n")
+            .unwrap()
+            .unwrap();
+        assert_eq!(spec.crons, [weft_domain::Cron::command("node digest.js", "0 8 * * *")]);
+        let names: Vec<&str> = spec.services.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["web", "cron"], "a cron process with no schedule is a worker");
+    }
+
+    #[test]
     fn keeps_colons_inside_the_command() {
         let spec = load("web: gunicorn app:server --bind 0.0.0.0:$PORT").unwrap().unwrap();
         assert_eq!(spec.services[0].command, "gunicorn app:server --bind 0.0.0.0:$PORT");
@@ -99,6 +118,12 @@ mod tests {
         };
         assert_eq!(message("web npm start"), "line 1 is not `type: command`");
         assert_eq!(message("web: a\nweb: b"), "line 2 defines `web` a second time");
+        assert_eq!(message("cron: 0 3 * * * a\ncron: 0 4 * * * b"), "line 2 defines `cron` a second time");
+        assert!(
+            message("web: a\ncron-x: 0 3 * * MON b")
+                .starts_with("line 2 gives `cron-x` a schedule Weft cannot read")
+        );
+        assert_eq!(message("cron: 0 3 * * *"), "line 1 gives `cron` no command");
         assert_eq!(message("\nworker:"), "line 2 gives `worker` no command");
         assert_eq!(message("my web: x"), "line 1 has a process type that is not letters, digits, `_` or `-`");
     }

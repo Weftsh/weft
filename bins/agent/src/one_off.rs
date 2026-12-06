@@ -7,29 +7,54 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 
 use weft_adapter_crypto::IdentityKey;
 use weft_application::{redact, secrets};
 use weft_contracts::{AssignedJob, IDENTITY_KEY_FILE, IDENTITY_KEY_VARIABLE, Work, run_process};
 use weft_domain::{DeploySpec, ImageConfig};
-use weft_ports::CommandSpec;
+use weft_ports::{CommandRunner, CommandSpec};
 
 use crate::Agent;
+use crate::apps::Apps;
 use crate::work::Worked;
 
+/// What a one-off command needs of the agent: a run's job, or a cron's command on a thread of its own
+/// (`cron_commands`, decision 0095).
+#[derive(Clone)]
+pub(crate) struct OneOff {
+    pub(crate) runner: Arc<dyn CommandRunner + Send + Sync>,
+    pub(crate) apps: Arc<Apps>,
+    pub(crate) data_dir: PathBuf,
+    /// A build's time limit, which a one-off command is held to.
+    pub(crate) timeout: Duration,
+}
+
 impl Agent {
+    /// What runs a one-off command here.
+    pub(crate) fn one_off(&self) -> OneOff {
+        OneOff {
+            runner: Arc::clone(&self.runner),
+            apps: Arc::clone(&self.apps),
+            data_dir: self.config.data_dir.clone(),
+            timeout: self.config.build_timeout,
+        }
+    }
+
     /// Runs a run job's command: `Ok` when it exited 0; otherwise why not, its exit code in `worked` when it ran to
     /// its end.
     pub(crate) fn run_command(&self, job: &AssignedJob, worked: &mut Worked) -> Result<(), String> {
         let Work::Run { project, revision, command } = &job.work else {
             return Err("not a run".to_owned());
         };
-        let env = self.run_env(project, revision);
+        let one_off = self.one_off();
+        let env = one_off.env(project, revision);
         let runs = self.config.data_dir.join("runs");
         let (copy, log) = (runs.join(&job.id), runs.join(format!("{}.log", job.id)));
         let process = run_process(&job.id);
         self.apps.build_logs.start_as(&log, project, revision, &process, &env)?;
-        let ran = self.run_in_copy(project, revision, command, &env, &copy, &log);
+        let ran = one_off.run_in_copy(project, revision, command, &env, &copy, &log);
         self.apps.build_logs.finish_as(&process);
         let _ = std::fs::remove_dir_all(&copy);
         let ended = ran.map_err(|why| redact(&why, secrets(&env)))?;
@@ -39,23 +64,27 @@ impl Agent {
             Some(code) => Err(format!("the command exited with code {code}")),
             None if ended.timed_out => Err(format!(
                 "the command ran out of time after {} and was stopped",
-                minutes(self.config.build_timeout.as_secs())
+                minutes(self.config.build_timeout)
             )),
             None => Err("the command was stopped before it ended".to_owned()),
         }
     }
+}
 
+impl OneOff {
     /// The variables the app runs with, as this server kept them when it built the deployment, and the server's
     /// public identity key; no `PORT`, since a run serves nothing.
-    fn run_env(&self, project: &str, revision: &str) -> BTreeMap<String, String> {
+    pub(crate) fn env(&self, project: &str, revision: &str) -> BTreeMap<String, String> {
         let mut env = self.apps.env(project, revision);
-        if let Ok(key) = IdentityKey::kept_at(&self.config.data_dir.join(IDENTITY_KEY_FILE)) {
+        if let Ok(key) = IdentityKey::kept_at(&self.data_dir.join(IDENTITY_KEY_FILE)) {
             env.insert(IDENTITY_KEY_VARIABLE.to_owned(), key.jwk());
         }
         env
     }
 
-    fn run_in_copy(
+    /// Runs `command` in a throwaway copy of the build of `revision` at `copy`, what it prints going to `log`; the
+    /// caller removes the copy.
+    pub(crate) fn run_in_copy(
         &self,
         project: &str,
         revision: &str,
@@ -64,7 +93,7 @@ impl Agent {
         copy: &Path,
         log: &Path,
     ) -> Result<weft_ports::CommandOutcome, String> {
-        let builds = self.config.data_dir.join("builds").join(project);
+        let builds = self.data_dir.join("builds").join(project);
         let build = builds.join(revision);
         if !build.is_dir() {
             return Err(format!(
@@ -99,7 +128,7 @@ impl Agent {
             dir: &dir,
             checkout: copy,
             env: &env,
-            timeout: self.config.build_timeout,
+            timeout: self.timeout,
             output: Some(log),
             wrapper: None,
             home: None,
@@ -141,8 +170,8 @@ pub(crate) fn copy_build(build: &Path, copy: &Path) -> Result<(), String> {
 }
 
 /// A time limit in the words a person reads it in.
-fn minutes(seconds: u64) -> String {
-    match seconds {
+pub(crate) fn minutes(limit: Duration) -> String {
+    match limit.as_secs() {
         60 => "a minute".to_owned(),
         s if s % 60 == 0 => format!("{} minutes", s / 60),
         s => format!("{s} seconds"),

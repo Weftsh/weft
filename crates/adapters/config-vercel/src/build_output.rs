@@ -163,7 +163,7 @@ impl ConfigSource for BuildOutputApi {
                 // The format's version (checked above), and which framework wrote it: nothing to apply.
                 "version" | "framework" => {}
                 "images" => settings::images(&mut spec, value)?,
-                "crons" => spec.crons = settings::crons(value)?,
+                "crons" => spec.crons = settings::crons(value, false)?,
                 other => spec.warn(FILE, other, "not applied yet"),
             }
         }

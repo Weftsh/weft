@@ -24,7 +24,7 @@ fn says_which_process_answers_and_which_run_beside_it() {
         service("web", "npm start", ServiceKind::Web),
         service("emails", "node mail.js", ServiceKind::Worker),
     ];
-    spec.crons = vec![Cron { path: "/api/nightly".to_owned(), schedule: "0 3 * * *".to_owned() }];
+    spec.crons = vec![Cron::path("/api/nightly", "0 3 * * *")];
     let running = Running::of(&spec);
     let server = Site::Server { command: "npm start".to_owned(), framework: Some("nextjs".to_owned()) };
     assert_eq!(running.site, server);
@@ -63,7 +63,7 @@ fn holds_what_an_agent_says_to_what_a_deployment_keeps() {
         toolchain: None,
         functions: vec![long.clone(); RUNNING_LIST_LIMIT + 5],
         workers: vec![Worker { name: long.clone(), command: long.clone() }],
-        crons: vec![Cron { path: long.clone(), schedule: long }],
+        crons: vec![Cron::path(long.clone(), long)],
     }
     .bounded();
     let Site::Server { command, .. } = &running.site else { panic!("still a server") };
@@ -72,6 +72,7 @@ fn holds_what_an_agent_says_to_what_a_deployment_keeps() {
     assert!(running.functions.iter().all(|f| f.chars().count() == 300));
     assert_eq!(running.workers[0].command.chars().count(), 300);
     assert_eq!(running.crons[0].schedule.chars().count(), 300);
+    assert!(matches!(&running.crons[0].task, crate::CronTask::Path(path) if path.chars().count() == 300));
 }
 
 #[test]

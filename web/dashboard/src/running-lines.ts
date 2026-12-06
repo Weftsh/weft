@@ -49,6 +49,12 @@ export function runningLines(running: Running): string[] {
   lines.push(...(running.workers ?? []).map((w) => `The worker ${w.name}, \`${w.command}\``));
   // A schedule reads as one thing: it never breaks across lines on a phone.
   const schedule = (cron: { schedule: string }) => cron.schedule.replaceAll(" ", " ");
-  lines.push(...(running.crons ?? []).map((c) => `A cron job calling \`${c.path}\` at \`${schedule(c)}\``));
+  lines.push(
+    ...(running.crons ?? []).map((c) =>
+      c.command === undefined
+        ? `A cron job calling \`${c.path}\` at \`${schedule(c)}\``
+        : `A cron job running \`${c.command}\` at \`${schedule(c)}\``,
+    ),
+  );
   return lines;
 }

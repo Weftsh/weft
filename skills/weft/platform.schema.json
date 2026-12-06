@@ -31,7 +31,7 @@
       "type": ["string", "null"]
     },
     "processes": {
-      "description": "A Procfile as an object, by its rules: `web` receives HTTP traffic on $PORT, `release` runs before a revision takes traffic and a failure stops the release, and every other name is a background worker. Names are letters, digits, `_` or `-`.",
+      "description": "A Procfile as an object, by its rules: `web` receives HTTP traffic on $PORT, `release` runs before a revision takes traffic and a failure stops the release, a name starting with `cron` whose command starts with five cron fields is a cron job (`cron-nightly`: `0 3 * * * node nightly.js`), and every other name is a background worker. Names are letters, digits, `_` or `-`.",
       "type": "object",
       "additionalProperties": { "type": "string", "minLength": 1 }
     },
@@ -59,14 +59,15 @@
       "type": "boolean"
     },
     "crons": {
-      "description": "Schedules that call a path of the app with GET, in UTC.",
+      "description": "Schedules, in UTC, run on the server that serves production: each calls a path of the app with GET, or runs a command once in a throwaway copy of production's build with its variables, as `weft run` does. Each cron has exactly one of `path` and `command`.",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["path", "schedule"],
+        "required": ["schedule"],
         "properties": {
-          "path": { "description": "The path called, starting with /.", "type": "string" },
+          "path": { "description": "The path called with GET, starting with /. Not with `command`.", "type": "string" },
+          "command": { "description": "The command run with `sh -c`, such as `node scripts/nightly.js`. Not with `path`.", "type": "string", "minLength": 1 },
           "schedule": { "description": "Five cron fields, such as `0 3 * * *`.", "type": "string" }
         }
       }

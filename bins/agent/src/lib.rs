@@ -15,6 +15,7 @@ mod archive;
 mod build_cache;
 mod client;
 pub mod config;
+mod cron_commands;
 mod crons;
 mod deliveries;
 mod disk;
@@ -73,7 +74,8 @@ pub struct Agent {
     config: Config,
     client: Client,
     source: Box<dyn Source + Send + Sync>,
-    runner: Box<dyn CommandRunner + Send + Sync>,
+    /// Shared with the threads that run crons' commands (decision 0095).
+    runner: Arc<dyn CommandRunner + Send + Sync>,
     apps: Arc<Apps>,
     crons: Arc<Crons>,
     /// Delivers the background jobs of the productions placed here (`deliveries`).
@@ -138,7 +140,7 @@ impl Agent {
             config,
             client,
             source,
-            runner,
+            runner: Arc::from(runner),
             apps,
             crons,
             deliverer,

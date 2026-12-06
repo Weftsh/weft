@@ -6,19 +6,20 @@
 //! once, however many of its times were missed. The agent writes the new watermark before it calls
 //! anything: a restart never calls a minute twice.
 
-use weft_domain::{CronSchedule, DeploySpec, Timestamp};
+use weft_domain::{CronSchedule, CronTask, DeploySpec, Timestamp};
 
 /// How far a check looks back, in minutes: a week. A server down for longer calls each cron once all the
 /// same, if the cron's time came round in the last week.
 pub const LONGEST_LOOK_BACK: u64 = 7 * 24 * 60;
 
-/// One call to make: GET `path` from `host`, for a production revision this server runs.
+/// One cron to run, for a production revision this server runs: a GET of its path from `host`, or its command in a
+/// copy of the build (decision 0095).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DueCron {
     pub project: String,
     pub revision: String,
     pub host: String,
-    pub path: String,
+    pub task: CronTask,
 }
 
 /// A production build this server runs, and the host its production answers on.
@@ -60,7 +61,7 @@ pub fn due_crons<'a>(
                     project: build.project.to_owned(),
                     revision: build.revision.to_owned(),
                     host: build.host.to_owned(),
-                    path: cron.path.clone(),
+                    task: cron.task.clone(),
                 });
             }
         }
@@ -79,8 +80,7 @@ mod tests {
 
     fn spec(crons: &[(&str, &str)]) -> DeploySpec {
         let mut spec = DeploySpec::empty(ConfigKind::Vercel);
-        spec.crons =
-            crons.iter().map(|(p, s)| Cron { path: (*p).to_owned(), schedule: (*s).to_owned() }).collect();
+        spec.crons = crons.iter().map(|(p, s)| Cron::path(*p, *s)).collect();
         spec
     }
 
@@ -98,10 +98,26 @@ mod tests {
         let spec =
             spec(&[("/api/digest", "0 8 * * *"), ("/api/hourly", "0 * * * *"), ("/api/never", "0 3 * * *")]);
         let due = due_crons([production(&spec)], EIGHT - 1, EIGHT);
-        let paths: Vec<&str> = due.iter().map(|d| d.path.as_str()).collect();
-        assert_eq!(paths, ["/api/digest", "/api/hourly"]);
+        let tasks: Vec<&CronTask> = due.iter().map(|d| &d.task).collect();
+        assert_eq!(
+            tasks,
+            [&CronTask::Path("/api/digest".to_owned()), &CronTask::Path("/api/hourly".to_owned())]
+        );
         assert_eq!(due[0].host, "shop.weft.test");
-        assert!(due_crons([production(&spec)], EIGHT, EIGHT + 1).iter().all(|d| d.path != "/api/digest"));
+        let digest = CronTask::Path("/api/digest".to_owned());
+        assert!(due_crons([production(&spec)], EIGHT, EIGHT + 1).iter().all(|d| d.task != digest));
+    }
+
+    #[test]
+    fn a_command_cron_is_due_as_a_path_cron_is() {
+        let mut spec = spec(&[]);
+        spec.crons = vec![Cron::command("node digest.js", "0 8 * * *")];
+        let due = due_crons([production(&spec)], EIGHT - 1, EIGHT);
+        assert_eq!(
+            due.iter().map(|d| &d.task).collect::<Vec<_>>(),
+            [&CronTask::Command("node digest.js".to_owned())]
+        );
+        assert!(due_crons([production(&spec)], EIGHT, EIGHT + 1).is_empty());
     }
 
     #[test]

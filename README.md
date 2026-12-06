@@ -407,6 +407,14 @@ running production calls the cron's path with a GET through its router, as `verc
 schedule missed while the server was down runs once when it is back; each call's answer is in the logs, from
 `cron` (decision 0012). The agent reaches its router at `WEFT_ROUTER_URL` (default `http://127.0.0.1:8080`).
 
+A cron can run a command instead, as Heroku's one-off dynos do: `{ "command": "node scripts/nightly.js",
+"schedule": "0 3 * * *" }` in `platform.json`'s `crons`, or a Procfile line whose process name starts with `cron`
+and whose command starts with the schedule, as Piku reads one: `cron-nightly: 0 3 * * * node scripts/nightly.js`
+(a `cron` process with no schedule in front stays a worker). At its time the same agent runs it once, as `weft run`
+does: in a throwaway copy of production's build, in a container of its own, with production's variables, held to a
+build's time limit. What it prints, and how it ended (`exited with code 0 after 2 s`), are in the logs from `cron`;
+one whose last run is still going is skipped, saying so (decision 0095).
+
 Background jobs go the same way. `weft jobs enqueue shop --path /api/email --payload '{"to":"ada"}'`, or the app
 itself with its `WEFT_TOKEN`, queues one in the control plane; the agent of the server running production claims it
 the moment it is due and POSTs the payload to that path through its router, as `weft-jobs/1.0` with

@@ -70,6 +70,18 @@ impl BuildLogs {
         self.started(path, process.to_owned(), (project, revision, process), env)
     }
 
+    /// A cron's command starting (decision 0095): its log at `path`, sent as `process` as it grows, and known by
+    /// `key`, since two crons' commands can run at once.
+    pub(crate) fn start_keyed(
+        &self,
+        path: &Path,
+        key: &str,
+        (project, revision, process): (&str, &str, &str),
+        env: &BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        self.started(path, key.to_owned(), (project, revision, process), env)
+    }
+
     fn started(
         &self,
         path: &Path,
@@ -97,7 +109,7 @@ impl BuildLogs {
         self.finish_as(&key(project, revision));
     }
 
-    /// A log that has ended, by what it is known by: a build's key, or a run's process.
+    /// A log that has ended, by what it is known by: a build's key, a run's process, or a cron's key.
     pub(crate) fn finish_as(&self, key: &str) {
         if let Some(building) = self.lock().get_mut(key) {
             building.finished = true;

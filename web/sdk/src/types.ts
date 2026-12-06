@@ -82,10 +82,15 @@ export interface Running {
   /** A build output's functions, by path. */
   readonly functions?: readonly string[];
   readonly workers?: readonly { readonly name: string; readonly command: string }[];
-  readonly crons?: readonly { readonly path: string; readonly schedule: string }[];
+  readonly crons?: readonly Cron[];
   /** The Node and package manager its build ran on, which its apps run on too (decision 0090); absent for an image. */
   readonly toolchain?: Toolchain;
 }
+
+/** `Cron`: a schedule, and a path it calls with GET or a command it runs in a copy of production's build (decision 0095). */
+export type Cron =
+  | { readonly path: string; readonly command?: never; readonly schedule: string }
+  | { readonly command: string; readonly path?: never; readonly schedule: string };
 
 /** `Toolchain`: a Node release and the package manager beside it; none means npm, which comes with Node. */
 export interface Toolchain {
