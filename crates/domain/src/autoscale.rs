@@ -30,6 +30,10 @@ pub struct PoolServer {
     /// Whether its apps may move to another server (decision 0071): not while one is a production whose custom
     /// domain reaches it by this server's address, which only the domain's owner can point elsewhere.
     pub movable: bool,
+    /// Named by its team's edge as the holder of the edge address or the one standing by (decision 0086): it is
+    /// kept, since removing it would leave the address with one server, or none, until a look at the edge finds
+    /// another.
+    pub edge: bool,
     pub memory_total_mb: u64,
     pub memory_reserved_mb: u64,
     pub apps: u32,
@@ -132,7 +136,8 @@ pub fn still_valid(decision: &Scaling, pool: &Pool) -> bool {
         Scaling::Hold(_) => true,
         Scaling::ScaleOut => pool_size(pool) < pool.max_servers,
         Scaling::Drain(id) => {
-            state_of(id).is_some_and(|s| s.state == PoolState::Active && s.movable) && active_count(pool) > 1
+            state_of(id).is_some_and(|s| s.state == PoolState::Active && s.movable && !s.edge)
+                && active_count(pool) > 1
         }
         Scaling::Undrain(id) => state_of(id).is_some_and(|s| s.state == PoolState::Draining && s.removable),
         Scaling::Destroy(id) => {
@@ -201,11 +206,12 @@ fn lowest_draining(pool: &Pool) -> Option<&PoolServer> {
         .min_by(|a, b| a.id.cmp(&b.id))
 }
 
-/// The active server Weft may remove, and whose apps may move, that has the least set aside on it.
+/// The active server Weft may remove, whose apps may move and which its team's edge does not name, that has the
+/// least set aside on it.
 fn lightest_active(pool: &Pool) -> Option<&PoolServer> {
     pool.servers
         .iter()
-        .filter(|s| s.state == PoolState::Active && s.removable && s.movable)
+        .filter(|s| s.state == PoolState::Active && s.removable && s.movable && !s.edge)
         .min_by(|a, b| a.memory_reserved_mb.cmp(&b.memory_reserved_mb).then_with(|| a.id.cmp(&b.id)))
 }
 

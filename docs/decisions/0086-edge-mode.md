@@ -50,7 +50,10 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   when it differs. A provider call that failed, or that crossed another control plane's, is put right on the next pass.
 - **A server leaves the edge before it leaves the pool.** A server that starts draining, is labelled away from
   `prod`, or is removed is replaced in the edge at the next pass, and a retired server is not destroyed while the edge
-  names it or the provider routes the address to it.
+  names it or the provider routes the address to it. The autoscaler never chooses one the edge names when it
+  frees room: it drains another server, or holds when only the edge's are left. A person may still drain one, and
+  the edge hands its part on. Should the edge name a server just as the autoscaler drains it, the next pass replaces
+  it, as for any server that starts draining.
 - **Turning it off** points every name back at its server's own address first, then gives the address back to the
   provider, and the edge servers stop passing.
 

@@ -36,6 +36,7 @@ pub mod names;
 pub mod offline;
 pub mod pinned;
 pub mod placing;
+pub mod pool;
 pub mod preview_comments;
 pub mod processes;
 pub mod projects;
@@ -59,7 +60,7 @@ pub use accounts::{AccountError, Accounts, Issued, SessionCaller};
 pub use agent_tokens::NewAgentToken;
 pub use agent_updates::{AgentUpdateError, AgentUpdates, Calling, RolloutOverview, waiting_on};
 pub use app_keys::AppKeys;
-pub use autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling, pool_of};
+pub use autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 pub use background_jobs::{BackgroundJobs, JobsError};
 pub use blobs::{Blob, BlobListing, Blobs, BlobsError};
 pub use builds::{BuildError, BuildPolicy, Builds, DeployPlan};
@@ -86,6 +87,7 @@ pub use names::{Names, NamesError, Pass};
 pub use offline::{Offline, OfflineError, Told, WATCHER};
 pub use pinned::pinned_productions;
 pub use placing::{Placing, app_of};
+pub use pool::pool_of;
 pub use preview_comments::{PreviewComments, PreviewNote, comment_body, marker};
 pub use processes::{
     ProcessPlan, STABLE_AFTER, WantedProcess, plan_processes, process_id, replica_id, restart_delay,

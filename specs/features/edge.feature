@@ -75,6 +75,13 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     Then the cloud routes 95.217.0.50 to the 2048 MB server
     And `weft edge` says "held by the 2048 MB server, with the 1024 MB server standing by", each server by its id
 
+  Scenario: Weft removes no server the edge names when the pool has room to spare
+    Given the servers Weft made in hetzner have called in with 4096, 2048 and 1024 MB
+    And I ran `weft edge enable --cloud hetzner`
+    When the autoscaler looks at the pool
+    Then `weft activity` says once "autoscaler: draining the 1024 MB server, which runs no apps, to remove it", each server by its id
+    And `weft edge` says "held by the 4096 MB server, with the 2048 MB server standing by", each server by its id
+
   @pending
   Scenario: The edge servers pass on requests for apps that run elsewhere
     Given the servers Weft made in hetzner have called in with 4096 and 2048 MB

@@ -8,6 +8,7 @@ fn server(id: &str, state: PoolState, total: u64, reserved: u64, apps: u32) -> P
         state,
         removable: true,
         movable: true,
+        edge: false,
         memory_total_mb: total,
         memory_reserved_mb: reserved,
         apps,
@@ -120,14 +121,14 @@ fn rejects_a_stale_scale_out_once_another_instance_reached_the_limit() {
 }
 
 fn any_pool() -> impl Strategy<Value = Pool> {
-    let one = (0..3u8, 0..4096u64, 0..4096u64, 0..4u32);
+    let one = (0..3u8, 0..4096u64, 0..4096u64, 0..4u32, any::<bool>());
     (prop::collection::vec(one, 0..5), 0..1024u64, 1..6u32).prop_map(|(specs, waiting_mb, max_servers)| {
         let servers = specs
             .into_iter()
             .enumerate()
-            .map(|(i, (state, total, reserved, apps))| {
+            .map(|(i, (state, total, reserved, apps, edge))| {
                 let state = [Provisioning, Active, Draining][usize::from(state)];
-                server(&format!("s{i}"), state, total, reserved.min(total), apps)
+                PoolServer { edge, ..server(&format!("s{i}"), state, total, reserved.min(total), apps) }
             })
             .collect();
         pool(servers, waiting_mb, max_servers)
@@ -163,6 +164,22 @@ fn drains_no_server_whose_apps_only_their_owner_can_move() {
         3,
     );
     assert!(!still_valid(&Scaling::Drain(id("s1")), &only), "re-checked as it is applied");
+}
+
+#[test]
+fn drains_no_server_the_edge_names() {
+    let holder = PoolServer { edge: true, ..server("s1", Active, 4096, 0, 0) };
+    let standby = PoolServer { edge: true, ..server("s2", Active, 4096, 0, 0) };
+    let third = server("s3", Active, 4096, 512, 1);
+    let three = pool(vec![holder.clone(), standby.clone(), third], 0, 3);
+    assert_eq!(
+        decide_now(&three),
+        Scaling::Drain(id("s3")),
+        "the one it may remove, though not the lightest"
+    );
+    let two = pool(vec![holder, standby], 0, 3);
+    assert_eq!(decide_now(&two), Scaling::Hold(HoldReason::Steady), "only the edge's servers are left");
+    assert!(!still_valid(&Scaling::Drain(id("s1")), &two), "re-checked as it is applied");
 }
 
 #[test]
