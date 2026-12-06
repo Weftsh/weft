@@ -2,6 +2,7 @@
 //! that hold everywhere else are lifted here, and only here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+pub mod abuse_store;
 pub mod account_store;
 pub mod activity_store;
 pub mod allowance_store;
@@ -52,5 +53,6 @@ pub mod storage_store;
 pub mod tokens;
 pub mod uptime_probe;
 pub mod uptime_store;
+pub mod url_reputation;
 
 pub use run::{TempDir, all_at_once, block_on};

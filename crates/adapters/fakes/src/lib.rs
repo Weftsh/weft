@@ -3,6 +3,7 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+mod abuse;
 mod accounts;
 mod activity;
 mod allowances;
@@ -52,6 +53,7 @@ mod tokens;
 mod uptime;
 mod uptime_probe;
 
+pub use abuse::{FakeReputation, MemoryAbuse};
 pub use accounts::MemoryAccounts;
 pub use activity::MemoryActivity;
 pub use allowances::MemoryAllowances;

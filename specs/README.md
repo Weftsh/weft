@@ -357,8 +357,9 @@ The zone is worked out leaving out what is taken down, so a pass that read befor
 once more and the next takes it out; the check's takedown is one write the store makes only while the project is
 neither down nor restored. `TakedownMC.must-fail-stale.cfg` reads, then writes later: a restore in between is undone.
 `TakedownMC.must-fail-imperative.cfg` removes the name once at the takedown while passes ignore takedowns: the next
-pass publishes it again, for ever. The first is a test of both stores: a restore between a check's read and its write
-leaves the project up.
+pass publishes it again, for ever. The race the first finds is a test in the Postgres adapter
+(`the_check_never_undoes_a_restore_made_while_it_runs`), which fails against a check that reads and then writes; the
+contract every store passes holds the same, one step after another.
 
 ## What `ServerOffline` claims
 

@@ -49,7 +49,7 @@ takedown does and how fast, and what a reputation check looks at?
     Safe Browsing's Lookup API (whose terms allow no commercial use), whether it lists each production name on the
     platform domain as phishing, malware or unwanted software: every half hour for an app live less than seven days,
     and once a day after. A name it lists is taken down at once, as if by the operator, with the listing as the reason,
-    and filed as a report closed as taken down so the operator sees it. When each name was last checked is kept in
+    and the operator sees it with the projects taken down, said to be the check's (`weft abuse`). When each name was last checked is kept in
     memory: a control plane that starts again checks every name once, and each control plane checks on its own.
   - The check never takes down a project the operator restored: restoring says the operator looked and vouches for it,
     and only the operator takes it down again. The store makes the check's takedown a write that holds only while

@@ -3,6 +3,7 @@
 //! Nothing here performs I/O or awaits anything. A rule that can be decided from values alone lives here,
 //! so it can be tested in microseconds and mirrored by the TLA+ specs in `specs/tla`.
 
+pub mod abuse;
 pub mod access;
 pub mod account;
 pub mod activity;
@@ -60,6 +61,7 @@ pub mod processes;
 pub mod project;
 pub mod remote_images;
 pub mod replicas;
+pub mod reputation;
 pub mod revision;
 pub mod rollout;
 pub mod route_pattern;
