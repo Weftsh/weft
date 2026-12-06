@@ -50,6 +50,7 @@ mod replicas;
 mod routing;
 mod running;
 mod runs;
+pub(crate) mod server_data;
 mod servers;
 mod sign_in;
 mod sign_up;

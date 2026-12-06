@@ -55,8 +55,8 @@ pub(crate) struct Weft {
     pub(crate) agent: Option<Arc<Agent>>,
     /// The status and body the control plane answered GitHub's last delivery with.
     pub(crate) delivery: Option<(u16, String)>,
-    /// The connected server's data directory, removed with the scenario.
-    pub(crate) agent_data: Option<TempDir>,
+    /// The connected server's data directory, removed with the scenario, its router's loops stopped first.
+    pub(crate) agent_data: Option<crate::steps::server_data::ServerData>,
     /// The connected server's clock, which the scenario moves.
     pub(crate) server_clock: Option<Arc<weft_adapter_fakes::ManualClock>>,
     /// The GitHub people sign in with, when the control plane offers sign-in.
@@ -138,6 +138,14 @@ pub(crate) struct Weft {
     pub(crate) screenshot: Option<String>,
     /// The link `weft --json logs shop --whole` gave (decision 0085).
     pub(crate) whole_log: Option<String>,
+}
+
+impl Drop for Weft {
+    /// The connected server's own loop stops before its folder goes. Fields drop in the order they are written,
+    /// and the folder comes first, so the agent took turns in it after it went and made it again.
+    fn drop(&mut self) {
+        self.running = None;
+    }
 }
 
 /// Requests that keep arriving: the flag that stops them, and what they were answered.

@@ -156,6 +156,11 @@ down gets paid for again.
   thread of its own (`held::running`), which was still dropping the runtime that stops its apps when the process
   ended. `Running` now waits, 15 s at most, for its thread when it is dropped. And after `N minutes pass`, agents in
   held claims look N minutes quiet (offline) until they call again: the step has the pool's servers call in.
+- `/tmp` held about 200 `weft-features-agent-*` folders per features run (15 GB over a session): each scenario's router
+  load report was a `tokio::spawn` loop on the run's one runtime that nothing stopped, so it wrote `load.json` into its
+  folder after the scenario removed it, which made the folder again. A world's `running` agent did the same, dropped
+  after the folder. A server's own loops are now held by its folder (`steps/server_data.rs`), stopped before it goes,
+  and the run fails if any agent folder of its own is left.
 - A second agent started by hand failed every build with `sh: 1: npm: Permission denied`, and another said "path must be
   shorter than SUN_LEN": a build runs as `nobody` in its container, which an agent started under `umask 077` left
   unable to read its own checkout; and the agent's socket path, in its data directory, is held to 108 bytes. Start a

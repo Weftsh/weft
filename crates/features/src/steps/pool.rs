@@ -49,7 +49,7 @@ pub(super) struct Server {
     _running: Running,
     pub(super) router: Arc<weft_router::RouterState>,
     pub(super) fetched: Fetches,
-    _data: weft_testkit::TempDir,
+    _data: super::server_data::ServerData,
 }
 
 /// One fetch: the commit it asked for (none for its branch's newest) and the one it got.

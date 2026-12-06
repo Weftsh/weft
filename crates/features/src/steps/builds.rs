@@ -4,15 +4,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::projects::weft;
+use super::server_data::ServerData;
+use crate::world::{AGENT_TOKEN, TOKEN, Weft};
 use cucumber::{given, then, when};
 use weft_adapter_fakes::{FixtureSource, ManualClock};
 use weft_adapter_process::ProcessRuntime;
 use weft_agent::{Agent, Config};
 use weft_domain::ServerId;
-use weft_testkit::TempDir;
-
-use super::projects::weft;
-use crate::world::{AGENT_TOKEN, TOKEN, Weft};
 
 #[given(regex = r#"^the repository (\S+) builds with "([^"]+)"$"#)]
 fn the_repository_builds_with(world: &mut Weft, repo: String, command: String) {
@@ -136,7 +135,7 @@ pub(super) struct Kit {
 /// A server started: its agent (not yet taking turns), its router listening, and where both keep their files.
 pub(super) struct Started {
     pub(super) agent: Agent,
-    pub(super) data: TempDir,
+    pub(super) data: ServerData,
     /// `<address>:<port>`, where its router listens.
     pub(super) router: String,
     pub(super) router_state: Arc<weft_router::RouterState>,
@@ -147,9 +146,9 @@ pub(super) struct Started {
 
 /// The real agent and the router beside it, as a server runs them, against the scenario's control plane.
 pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
-    let data = TempDir::new("features-agent");
+    let mut data = ServerData::new("features-agent");
     let (router_address, router_state, https) =
-        router_beside(world, &data, kit.listener, kit.forwarder, kit.authority).await;
+        router_beside(world, &mut data, kit.listener, kit.forwarder, kit.authority).await;
     let config = Config {
         control_plane: world.api.clone().expect("the control plane is not running"),
         token: AGENT_TOKEN.to_owned(),
@@ -172,16 +171,22 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
     let agent = equipped(world, agent, data.path());
     agent.listen().unwrap();
     // It reports how busy each app is, as the router's own loop does every second (decision 0035).
-    let reporting = Arc::clone(&router_state);
-    tokio::spawn(async move {
+    let (reporting, writes) = (Arc::clone(&router_state), data.writes());
+    let report = tokio::spawn(async move {
         loop {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-            let _ = reporting.report_load(u64::try_from(now.as_millis()).unwrap_or(u64::MAX));
+            if writes
+                .run(|| reporting.report_load(u64::try_from(now.as_millis()).unwrap_or(u64::MAX)))
+                .is_none()
+            {
+                return;
+            }
         }
     });
+    data.hold(report.abort_handle());
     let hello = Arc::clone(&router_state);
-    tokio::spawn(async move { hello.say_hello().await });
+    data.hold(tokio::spawn(async move { hello.say_hello().await }).abort_handle());
     Started { agent, data, router: router_address, router_state, https, clock }
 }
 
@@ -346,7 +351,7 @@ fn two_minutes_pass(world: &mut Weft) {
 /// and where it serves HTTPS when it has an authority to get certificates from.
 async fn router_beside(
     world: &Weft,
-    data: &TempDir,
+    data: &mut ServerData,
     listener: Option<tokio::net::TcpListener>,
     forwarder: Option<weft_router::Forwarder>,
     authority: Option<Arc<weft_adapter_fakes::TestCa>>,
@@ -380,11 +385,14 @@ async fn router_beside(
     if let Some(certificates) = certificates {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         https = Some(listener.local_addr().unwrap());
-        tokio::spawn(weft_router::https::serve(listener, Arc::clone(&router_state), certificates));
+        data.hold(
+            tokio::spawn(weft_router::https::serve(listener, Arc::clone(&router_state), certificates))
+                .abort_handle(),
+        );
     }
     // With each connection's address, as on a server: a project's firewall reads it (decision 0056).
     let router = weft_router::router(Arc::clone(&router_state))
         .into_make_service_with_connect_info::<std::net::SocketAddr>();
-    tokio::spawn(async move { axum::serve(listener, router).await });
+    data.hold(tokio::spawn(async move { axum::serve(listener, router).await }).abort_handle());
     (router_address, router_state, https)
 }

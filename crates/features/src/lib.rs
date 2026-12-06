@@ -56,5 +56,18 @@ mod run {
             summary.parsing_errors(),
             summary.hook_errors()
         );
+        // A scenario's servers go with it, their loops and their folders. Every scenario runs on this one runtime,
+        // so a loop nothing stopped kept writing into a folder its scenario had removed, and made it again.
+        let mark = format!("weft-features-agent-{}-", std::process::id());
+        let left: Vec<String> = std::fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with(&mark))
+            .collect();
+        assert!(
+            left.is_empty(),
+            "the folders of servers whose scenarios had ended were still there: {left:?}"
+        );
     }
 }
