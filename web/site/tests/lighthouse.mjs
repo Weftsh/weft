@@ -5,6 +5,9 @@
 // Each page is judged on the median of three runs, as Lighthouse advises: on a shared CI runner one run's
 // performance score can swing by ten points with nothing changed (it scored a page 89 once and 100 on every
 // other run). The third run is made only when the first two disagree, since two that agree decide the median.
+// Each line names every run's LCP and Lighthouse's benchmark of this machine's CPU as the run began: the LCP is
+// simulated from the CPU time observed, so a machine busy with something else reads slower (the home page, 840 ms
+// here alone, read 1504 ms just after the Rust tests and the dashboard's features had run), and a miss says which.
 
 import { launch } from "chrome-launcher";
 import lighthouse from "lighthouse";
@@ -42,13 +45,14 @@ try {
         lcp: number("largest-contentful-paint"),
         tbt: number("total-blocking-time"),
         cls: number("cumulative-layout-shift"),
+        cpu: result.lhr.environment?.benchmarkIndex ?? 0,
       });
     }
     const of = (key) => median(runs.map((r) => r[key]));
     const [performance, accessibility, lcp] = [of("performance"), of("accessibility"), of("lcp")];
-    const scores = runs.map((r) => Math.round(r.performance * 100)).join("/");
+    const each = (key, scale = 1) => runs.map((r) => Math.round(r[key] * scale)).join("/");
     console.log(
-      `${path.padEnd(18)} performance ${Math.round(performance * 100)} (${scores})  accessibility ${Math.round(accessibility * 100)}  LCP ${Math.round(lcp)} ms  TBT ${Math.round(of("tbt"))} ms  CLS ${of("cls").toFixed(3)}`,
+      `${path.padEnd(18)} performance ${Math.round(performance * 100)} (${each("performance", 100)})  accessibility ${Math.round(accessibility * 100)}  LCP ${Math.round(lcp)} ms (${each("lcp")})  TBT ${Math.round(of("tbt"))} ms  CLS ${of("cls").toFixed(3)}  CPU benchmark ${each("cpu")}`,
     );
     if (performance < MIN_SCORE) failures.push(`${path}: performance ${Math.round(performance * 100)} < 95`);
     if (accessibility < MIN_SCORE) failures.push(`${path}: accessibility ${Math.round(accessibility * 100)} < 95`);
