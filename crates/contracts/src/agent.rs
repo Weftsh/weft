@@ -17,6 +17,7 @@ pub const AGENT_ROUTES: &[(Method, &str)] = &[
     (Method::Post, "/v1/agent/logs"),
     (Method::Post, "/v1/agent/metrics"),
     (Method::Post, "/v1/agent/disk"),
+    crate::app_states::APPS_ROUTE,
     (Method::Post, "/v1/agent/smoke-tests"),
     (Method::Get, "/v1/agent/storage"),
     crate::uploads::FETCH_ROUTE,
@@ -240,6 +241,9 @@ pub struct RouterLoad {
     /// Each app's minute in progress and the four before it, as the router counted them (decision 0054).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub minutes: Vec<crate::RouterMinute>,
+    /// Each app the router has seen (`<project>/<revision>`): its mode and last visit (decision 0097).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub apps: std::collections::BTreeMap<String, crate::SeenApp>,
 }
 
 /// Reads each app's addresses as a list, or as one address.

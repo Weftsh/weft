@@ -10,6 +10,7 @@
 mod address;
 mod ahead;
 mod app_ports;
+mod app_states;
 mod apps;
 mod archive;
 mod build_cache;
@@ -98,6 +99,8 @@ pub struct Agent {
     images: Option<Box<dyn ImageBuilder>>,
     /// What the routed apps wrote to this server's disk, and what of it was sent (decision 0082).
     disk: disk::DiskWatch,
+    /// What the control plane last took of the apps this server serves (decision 0097).
+    states: app_states::StatesSent,
 }
 
 impl std::fmt::Debug for Agent {
@@ -154,6 +157,7 @@ impl Agent {
             releases,
             images: None,
             disk: disk::DiskWatch::default(),
+            states: app_states::StatesSent::default(),
         }
     }
 
@@ -266,6 +270,7 @@ impl Agent {
         self.ship_logs();
         self.ship_metrics();
         self.ship_disk();
+        self.ship_states();
         Ok(())
     }
 

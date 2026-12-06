@@ -207,6 +207,7 @@ async fn the_list_shows(world: &mut Weft, status: String) {
     let outcome = weft(world, "weft deployments list shop", TOKEN).await;
     let latest = outcome.stdout.lines().nth(1).unwrap_or_default().to_owned();
     assert!(latest.contains(&status), "{}", outcome.stdout);
+    world.last = Some(outcome);
 }
 
 #[then("nothing is in production")]

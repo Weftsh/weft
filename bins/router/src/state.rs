@@ -329,6 +329,9 @@ impl RouterState {
             let mut report = self.load.report(generation, at_ms, routed);
             // By the clock that put each answer in its minute.
             report.minutes = self.meter.report(self.clock.now().as_millis());
+            if let Some(lifecycle) = &self.lifecycle {
+                report.apps = lifecycle.seen();
+            }
             report
         };
         crate::load::write(&self.data_dir, &report)?;

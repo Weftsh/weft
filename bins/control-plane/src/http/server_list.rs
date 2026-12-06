@@ -1,17 +1,18 @@
 //! `servers.list`: every server of the team as `weft servers list` shows it. Its state, where it is, the apps placed
 //! on it and the memory they set aside (with the room a move booked onto it holds), the moves under way onto it or
-//! off it, and the custom domains it still forwards after a production moved off it (decision 0071).
+//! off it, and the custom domains it still forwards after a production moved off it (decision 0071); how many of its
+//! apps run or sleep, and how many more fit (decision 0097).
 
 use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::extract::State;
-use weft_contracts::{DomainView, MoveView, ServerView};
+use weft_contracts::{DomainView, MoveView, RoomView, ServerView};
 use weft_domain::{
-    CloudServer, Connection, EnvTarget, Move, Project, ServerConnection, ServerId, ServerRecord, Standing,
-    TeamId,
+    CloudServer, Connection, EnvTarget, Move, Project, Room, ServerConnection, ServerId, ServerRecord,
+    Standing, TeamId,
 };
-use weft_ports::{MoveStore, ProjectStore, ServerStore};
+use weft_ports::{Clock, MoveStore, ProjectStore, ServerStore};
 
 use super::Team;
 use super::agent::unavailable;
@@ -91,10 +92,15 @@ pub(super) async fn views<S: Stores>(state: &AppState<S>, team: &TeamId) -> Resu
     let mut held = held(state, team).await?;
     let connections = state.servers.connections(team).await.map_err(unavailable)?;
     let ssh = |id: &ServerId| connections.iter().find(|c| c.id == *id);
+    let mut states =
+        super::app_states::states_of(&super::app_states::fresh(state, team).await?, state.clock.now());
     let mut views: Vec<ServerView> = servers
         .iter()
         .map(|(record, connection)| {
-            of_record(record, *connection, ssh(&record.id), held.remove(&record.id).unwrap_or_default())
+            let mut view =
+                of_record(record, *connection, ssh(&record.id), held.remove(&record.id).unwrap_or_default());
+            view.states = states.remove(&view.id);
+            view
         })
         .collect();
     views.extend(connections.iter().filter(|c| servers.iter().all(|(r, _)| r.id != c.id)).map(not_installed));
@@ -135,6 +141,7 @@ fn of_record(
         last_seen: record.last_seen.as_millis(),
         memory_mb: record.memory_mb,
         address: record.address.map(|a| a.to_string()),
+        room: room(record, held.reserved_mb),
         reserved_mb: held.reserved_mb,
         apps: held.apps,
         labels: record.labels.iter().map(|l| l.as_str().to_owned()).collect(),
@@ -142,7 +149,23 @@ fn of_record(
         ssh_key: ssh.map(key_held),
         moving: held.moving,
         forwards: held.forwards,
+        states: None,
     }
+}
+
+/// How many more productions or projects' previews a server placement may still use holds, of those its labels let it
+/// take; none for a server placement does not use (draining or removed), whose memory it does not know, or that takes
+/// neither.
+fn room(record: &ServerRecord, reserved_mb: u64) -> Option<RoomView> {
+    let memory = record.memory_mb.filter(|_| record.standing == Standing::Active)?;
+    let takes = |label: &str| record.labels.iter().any(|l| l.as_str() == label);
+    if !takes("prod") && !takes("preview") {
+        return None;
+    }
+    let left = Room::left(memory, reserved_mb);
+    let productions = if takes("prod") { left.productions } else { 0 };
+    let previews = if takes("preview") { left.previews } else { 0 };
+    Some(RoomView { productions, previews })
 }
 
 fn not_installed(c: &ServerConnection) -> ServerView {
@@ -162,6 +185,8 @@ fn not_installed(c: &ServerConnection) -> ServerView {
         ssh_key: Some(key_held(c)),
         moving: Vec::new(),
         forwards: Vec::new(),
+        states: None,
+        room: None,
     }
 }
 
@@ -182,6 +207,8 @@ fn provisioning(c: &CloudServer) -> ServerView {
         ssh_key: None,
         moving: Vec::new(),
         forwards: Vec::new(),
+        states: None,
+        room: None,
     }
 }
 

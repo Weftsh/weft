@@ -53,6 +53,8 @@ pub struct AppState<S: Stores> {
     pub reports: Arc<S::Abuse>,
     /// Folders uploaded to deploy (decision 0096).
     pub uploads: Arc<S::Uploads>,
+    /// What each server last said of the apps it serves (decision 0097).
+    pub app_states: Arc<S::AppStates>,
     /// What a hosted control plane holds back (decision 0088): nothing, self-hosted.
     pub abuse: crate::config::AbuseSettings,
     /// Stripe and its settings, when the operator bills (decision 0087); `None` charges, asks for and refuses nothing.
@@ -150,6 +152,7 @@ impl<S: Stores> AppState<S> {
             allowances: Arc::new(stores.19),
             reports: Arc::new(stores.20),
             uploads: Arc::new(stores.21),
+            app_states: Arc::new(stores.22),
             abuse: config.abuse,
             stripe: None,
             buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
@@ -213,6 +216,7 @@ impl<S: Stores> Clone for AppState<S> {
             allowances: Arc::clone(&self.allowances),
             reports: Arc::clone(&self.reports),
             uploads: Arc::clone(&self.uploads),
+            app_states: Arc::clone(&self.app_states),
             abuse: self.abuse,
             stripe: self.stripe.clone(),
             buckets: self.buckets.clone(),

@@ -119,7 +119,7 @@ impl Load {
         }
         let in_flight =
             counts.by_address.iter().filter(|(_, n)| **n > 0).map(|(a, n)| (a.clone(), *n)).collect();
-        RouterLoad { generation, at, peaks, in_flight, routed, minutes: Vec::new() }
+        RouterLoad { generation, at, peaks, in_flight, routed, minutes: Vec::new(), apps: BTreeMap::new() }
     }
 }
 

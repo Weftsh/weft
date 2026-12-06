@@ -8,6 +8,7 @@ mod agent;
 mod agent_caller;
 mod agent_updates;
 mod allowance;
+mod app_states;
 mod auth;
 mod billing;
 mod blobs;
@@ -78,6 +79,7 @@ fn agent_routes<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
         .route("/v1/agent/logs", post(logs::record::<S>))
         .route("/v1/agent/metrics", post(metrics::record::<S>))
         .route("/v1/agent/disk", post(disk::record::<S>))
+        .route(weft_contracts::APPS_ROUTE.1, post(app_states::record::<S>))
         .route("/v1/agent/smoke-tests", post(smoke::record::<S>))
         .route("/v1/agent/storage", get(storage::for_agent::<S>))
         .route(weft_contracts::uploads::FETCH_ROUTE.1, get(uploads::fetch::<S>))
@@ -236,6 +238,8 @@ mod production_branch_tests;
 mod abuse_tests;
 #[cfg(test)]
 mod agent_updates_tests;
+#[cfg(test)]
+mod app_states_tests;
 #[cfg(test)]
 mod build_log_tests;
 #[cfg(test)]

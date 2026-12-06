@@ -13,20 +13,17 @@ Feature: Which apps run, idle and sleep, and how many more fit
     And I ran `weft deploy shop --branch feature/login`
     And the server took its next job
 
-  @pending
   Scenario: A preview someone opened is running
     When an agent opens "feature-login--shop.preview.test/" with the bypass token
     And the server next says what its apps are doing
     Then `weft deployments list shop` shows the latest deployment as "running"
 
-  @pending
   Scenario: A preview nobody has opened lately says when it freezes
     When nobody opens anything on the server for 10 minutes
     And the server next says what its apps are doing
     Then `weft deployments list shop` shows the latest deployment as "idle"
     And it prints "idle for 10 minutes: freezes in 5 unless someone opens it"
 
-  @pending
   Scenario: A frozen preview says the next visit wakes it, and runs again once someone opens it
     When nobody opens anything on the server for 16 minutes
     And the server next says what its apps are doing
@@ -36,7 +33,6 @@ Feature: Which apps run, idle and sleep, and how many more fit
     And the server next says what its apps are doing
     Then `weft deployments list shop` shows the latest deployment as "running"
 
-  @pending
   Scenario: Production stays on, and never says it will freeze
     Given I ran `weft deploy shop`
     And the server took its next job
@@ -44,14 +40,12 @@ Feature: Which apps run, idle and sleep, and how many more fit
     And the server next says what its apps are doing
     Then `weft deployments list shop` shows the latest deployment as "running"
 
-  @pending
   Scenario: Coding agents read the same states
     When nobody opens anything on the server for 16 minutes
     And the server next says what its apps are doing
     And I run `weft deployments list shop --json`
     Then the deployment of feature/login is "frozen" on srv_1
 
-  @pending
   Scenario: A server that has said nothing for three minutes is not taken at its word
     When nobody opens anything on the server for 16 minutes
     And the server next says what its apps are doing
@@ -60,7 +54,6 @@ Feature: Which apps run, idle and sleep, and how many more fit
     And I run `weft deployments list shop --json`
     Then the deployment of feature/login says nothing of its app
 
-  @pending
   Scenario: A server says how many of its apps sleep, and how many more fit
     When nobody opens anything on the server for 16 minutes
     And the server next says what its apps are doing

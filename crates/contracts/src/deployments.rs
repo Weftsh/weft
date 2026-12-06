@@ -101,6 +101,10 @@ pub struct DeploymentView {
     /// when it wrote nothing, or no server has said in the last ten minutes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disk_writes: Option<weft_domain::DiskWrites>,
+    /// What its app is doing, as the server serving it last said (decision 0097): absent when no server serving it
+    /// has said in the last three minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<crate::AppView>,
 }
 
 /// The domains URLs are built on.
@@ -128,6 +132,7 @@ impl DeploymentView {
             created_at: revision.created_at.as_millis(),
             waits: None,
             disk_writes: None,
+            app: None,
         }
     }
 }

@@ -1,0 +1,156 @@
+use std::time::Duration;
+
+use serde_json::json;
+use weft_adapter_fakes::{ManualClock, MemoryRuntime};
+use weft_contracts::SeenApp;
+use weft_domain::{ConfigKind, DeploySpec, Service, ServiceKind};
+use weft_testkit::TempDir;
+
+use super::*;
+
+const NOW: u64 = 1_796_580_000_000;
+const MINUTE: u64 = 60_000;
+
+/// Keeps a build of `project`'s `revision` here, running `kinds` of process (none: a static site).
+fn build(data: &TempDir, project: &str, revision: &str, kinds: &[ServiceKind]) {
+    let builds = data.path().join("builds").join(project);
+    std::fs::create_dir_all(builds.join(revision)).unwrap();
+    let mut spec = DeploySpec::empty(ConfigKind::Procfile);
+    for (n, kind) in kinds.iter().enumerate() {
+        spec.services.push(Service {
+            name: format!("p{n}"),
+            command: "python3 server.py".to_owned(),
+            kind: *kind,
+        });
+    }
+    std::fs::write(builds.join(format!("{revision}.deploy.json")), serde_json::to_vec(&spec).unwrap())
+        .unwrap();
+}
+
+fn apps(data: &TempDir) -> Apps {
+    Apps::new(
+        data.path().to_path_buf(),
+        Box::new(MemoryRuntime::default()),
+        Duration::from_secs(1),
+        Box::new(ManualClock::at(NOW)),
+    )
+}
+
+fn table(routes: &serde_json::Value) -> RoutingTable {
+    serde_json::from_value(json!({ "routes": routes })).unwrap()
+}
+
+fn route(host: &str, project: &str, revision: &str, freeze_after_seconds: Option<u64>) -> serde_json::Value {
+    let environment = if freeze_after_seconds.is_some() { "preview" } else { "production" };
+    let mut route =
+        json!({"host": host, "project": project, "revision": revision, "environment": environment});
+    if let Some(seconds) = freeze_after_seconds {
+        route["freeze_after_seconds"] = json!(seconds);
+    }
+    route
+}
+
+fn load(seen: &[(&str, &str, u64)]) -> RouterLoad {
+    let mut load = RouterLoad::default();
+    for (key, mode, last_visit) in seen {
+        load.apps.insert((*key).to_owned(), SeenApp { mode: (*mode).to_owned(), last_visit: *last_visit });
+    }
+    load
+}
+
+fn states(serving: &[ReportedApp]) -> Vec<(String, String, Option<u64>)> {
+    serving.iter().map(|a| (a.revision.clone(), a.state.clone(), a.freeze_after_seconds)).collect()
+}
+
+#[test]
+fn says_each_app_it_serves_and_only_a_web_app_freezes() {
+    let data = TempDir::new("agent-states-serving");
+    build(&data, "prj_1", "rev_1", &[ServiceKind::Web]);
+    build(&data, "prj_1", "rev_2", &[ServiceKind::Worker]);
+    build(&data, "prj_2", "rev_3", &[]);
+    let table = table(&json!([
+        route("a--shop.preview.test", "prj_1", "rev_1", Some(900)),
+        route("b--shop.preview.test", "prj_1", "rev_2", Some(900)),
+        route("blog.weft.test", "prj_2", "rev_3", None),
+        route("c--shop.preview.test", "prj_1", "rev_9", Some(900)),
+    ]));
+    let seen = load(&[("prj_1/rev_1", "open", NOW - 10 * MINUTE)]);
+    let serving = serving(&apps(&data), &table, Some(&seen), Timestamp::from_millis(NOW));
+    assert_eq!(
+        states(&serving),
+        [
+            ("rev_1".into(), "idle".into(), Some(900)),
+            ("rev_2".into(), "running".into(), None),
+            ("rev_3".into(), "running".into(), None),
+        ],
+        "rev_9 has no build here"
+    );
+    assert_eq!(serving[0].last_visit, Some(NOW - 10 * MINUTE));
+}
+
+#[test]
+fn an_app_on_several_hosts_freezes_after_the_longest_limit_or_never() {
+    let data = TempDir::new("agent-states-hosts");
+    build(&data, "prj_1", "rev_1", &[ServiceKind::Web]);
+    let longest = table(&json!([
+        route("a--shop.preview.test", "prj_1", "rev_1", Some(300)),
+        route("b--shop.preview.test", "prj_1", "rev_1", Some(900)),
+    ]));
+    let now = Timestamp::from_millis(NOW);
+    assert_eq!(serving(&apps(&data), &longest, None, now)[0].freeze_after_seconds, Some(900));
+    let never = table(&json!([
+        route("a--shop.preview.test", "prj_1", "rev_1", Some(300)),
+        route("shop.weft.test", "prj_1", "rev_1", None),
+    ]));
+    assert_eq!(serving(&apps(&data), &never, None, now)[0].freeze_after_seconds, None);
+}
+
+#[test]
+fn what_the_agent_froze_wins_over_the_routers_older_word() {
+    let data = TempDir::new("agent-states-frozen");
+    build(&data, "prj_1", "rev_1", &[ServiceKind::Web]);
+    std::fs::write(data.path().join("frozen.json"), r#"["prj_1/rev_1"]"#).unwrap();
+    let table = table(&json!([route("a--shop.preview.test", "prj_1", "rev_1", Some(900))]));
+    let seen = load(&[("prj_1/rev_1", "open", NOW)]);
+    let serving = serving(&apps(&data), &table, Some(&seen), Timestamp::from_millis(NOW));
+    assert_eq!(serving[0].state, "frozen");
+}
+
+#[test]
+fn says_what_the_router_says_of_an_app_it_is_freezing_or_waking() {
+    let data = TempDir::new("agent-states-router");
+    build(&data, "prj_1", "rev_1", &[ServiceKind::Web]);
+    let table = table(&json!([route("a--shop.preview.test", "prj_1", "rev_1", Some(900))]));
+    let now = Timestamp::from_millis(NOW);
+    for (mode, state) in [("frozen", "frozen"), ("waking", "waking"), ("starting", "running")] {
+        let seen = load(&[("prj_1/rev_1", mode, NOW)]);
+        assert_eq!(serving(&apps(&data), &table, Some(&seen), now)[0].state, state, "{mode}");
+    }
+}
+
+#[test]
+fn sends_again_when_anything_it_says_changes_or_a_minute_has_passed() {
+    let report = |state: &str| {
+        vec![ReportedApp {
+            project: "prj_1".to_owned(),
+            revision: "rev_1".to_owned(),
+            state: state.to_owned(),
+            last_visit: Some(NOW),
+            freeze_after_seconds: Some(900),
+        }]
+    };
+    let sent = StatesSent::default();
+    let at = |millis: u64| Timestamp::from_millis(millis);
+    assert!(sent.due(&report("running"), at(NOW)), "nothing was sent yet");
+    sent.took(&report("running"), at(NOW));
+    assert!(!sent.due(&report("running"), at(NOW + MINUTE - 1)));
+    assert!(sent.due(&report("idle"), at(NOW + 1)), "it turned idle");
+    let mut unseen = report("running");
+    unseen[0].last_visit = None;
+    assert!(sent.due(&unseen, at(NOW + 1)), "its router has not seen it");
+    let mut longer = report("running");
+    longer[0].freeze_after_seconds = Some(3_600);
+    assert!(sent.due(&longer, at(NOW + 1)), "it may go unvisited longer");
+    assert!(sent.due(&[], at(NOW + 1)), "it is served here no more");
+    assert!(sent.due(&report("running"), at(NOW + MINUTE)), "a minute has passed");
+}

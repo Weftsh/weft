@@ -317,3 +317,22 @@ async fn answers_an_uptime_check_as_not_ready_until_the_agent_has_said_what_is_f
     assert_eq!(text(answer).await.0, StatusCode::SERVICE_UNAVAILABLE);
     assert!(agent.said().is_empty());
 }
+
+#[tokio::test]
+async fn tells_the_agent_each_apps_mode_and_last_visit_in_its_load_report() {
+    let (dir, agent) = server(&[]).await;
+    let clock = Arc::new(ManualClock::at(1_000));
+    let state = state(&dir, &agent, &clock);
+    state.say_hello().await;
+    state.freeze_idle_apps().await;
+    clock.advance(Duration::from_secs(30));
+    router(Arc::clone(&state)).oneshot(get("shop.weft.test", false)).await.unwrap();
+    clock.advance(Duration::from_secs(60));
+    state.freeze_idle_apps().await;
+    state.report_load(91_000).unwrap();
+    let load: weft_contracts::RouterLoad =
+        serde_json::from_slice(&std::fs::read(dir.path().join("load.json")).unwrap()).unwrap();
+    let seen: Vec<_> =
+        load.apps.iter().map(|(key, app)| (key.as_str(), app.mode.as_str(), app.last_visit)).collect();
+    assert_eq!(seen, [("prj_1/rev_0", "open", 31_000), ("prj_1/rev_1", "frozen", 1_000)]);
+}

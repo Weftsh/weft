@@ -1,0 +1,124 @@
+//! What this server tells the control plane of the apps it serves (decision 0097): each routed revision it serves here,
+//! running, idle, frozen or waking, with its last visit and how long it may go unvisited before it freezes. The router
+//! says each app's mode and last visit in its load report; what the agent froze itself (`frozen.json`) wins over the
+//! router's word, which is a second old; an app with no web process is not frozen by the router, and never freezes.
+//!
+//! All of it is sent whenever what it says of any app changes (its state, whether its router has seen it, how long it
+//! may go unvisited), and at least once a minute: the control plane tells the time left before a freeze from the last
+//! visit, which is only sent again with one of those.
+
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use weft_contracts::{ReportedApp, RouterLoad, RoutingTable, Upstreams};
+use weft_domain::{Awake, ProjectId, ServerApp, Timestamp};
+
+use crate::Agent;
+use crate::apps::Apps;
+
+/// How often all of it is sent, changed or not.
+const AT_LEAST_EVERY: Duration = Duration::from_secs(60);
+
+/// What the control plane last took of each app, by `<project>/<revision>`, and when: its state word, whether its router
+/// had seen it, and how long it may go unvisited.
+#[derive(Debug, Default)]
+pub(crate) struct StatesSent(Mutex<Option<(BTreeMap<String, Said>, Timestamp)>>);
+
+type Said = (String, bool, Option<u64>);
+
+impl StatesSent {
+    /// Whether `apps` says something the control plane has not taken, or it took the last a minute ago or more.
+    fn due(&self, apps: &[ReportedApp], now: Timestamp) -> bool {
+        let sent = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match sent.as_ref() {
+            None => true,
+            Some((states, at)) => *states != words(apps) || now.since(*at) >= AT_LEAST_EVERY,
+        }
+    }
+
+    fn took(&self, apps: &[ReportedApp], now: Timestamp) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((words(apps), now));
+    }
+}
+
+fn words(apps: &[ReportedApp]) -> BTreeMap<String, Said> {
+    apps.iter()
+        .map(|app| {
+            let said = (app.state.clone(), app.last_visit.is_some(), app.freeze_after_seconds);
+            (Upstreams::key(&app.project, &app.revision), said)
+        })
+        .collect()
+}
+
+/// Each routed revision `apps` serves here, as it is at `now`, by what the router last said (`load`).
+pub(crate) fn serving(
+    apps: &Apps,
+    table: &RoutingTable,
+    load: Option<&RouterLoad>,
+    now: Timestamp,
+) -> Vec<ReportedApp> {
+    // An app moving here is served once it has arrived, and one leaving no more once the router lets go of it.
+    let held_back = crate::moves::held_back(table);
+    // An app on several hosts freezes only if every one of them lets it, after the longest limit, as the router has it.
+    let mut limits: BTreeMap<(&str, &str), Option<u64>> = BTreeMap::new();
+    for route in &table.routes {
+        let key = (route.project.as_str(), route.revision.as_str());
+        let merged = match limits.get(&key) {
+            None => route.freeze_after_seconds,
+            Some(known) => known.zip(route.freeze_after_seconds).map(|(a, b)| a.max(b)),
+        };
+        limits.insert(key, merged);
+    }
+    let mut serving = Vec::new();
+    for ((project, revision), limit) in limits {
+        let key = Upstreams::key(project, revision);
+        let Some(spec) = apps.spec(project, revision).filter(|_| !held_back.contains(&key)) else { continue };
+        let Ok(id) = ProjectId::parse(project) else { continue };
+        let seen = load.and_then(|load| load.apps.get(&key));
+        let awake = match seen.map(|seen| seen.mode.as_str()) {
+            _ if apps.is_frozen(project, revision) => Awake::Frozen,
+            Some("frozen") => Awake::Frozen,
+            Some("waking") => Awake::Waking,
+            _ => Awake::Running,
+        };
+        let app = ServerApp {
+            project: id,
+            revision: revision.to_owned(),
+            awake,
+            last_visit: seen.map(|seen| Timestamp::from_millis(seen.last_visit)),
+            freeze_after: limit.filter(|_| spec.web().is_some()).map(Duration::from_secs),
+        };
+        serving.push(ReportedApp {
+            project: project.to_owned(),
+            revision: revision.to_owned(),
+            state: app.state(now).word().to_owned(),
+            last_visit: app.last_visit.map(Timestamp::as_millis),
+            freeze_after_seconds: app.freeze_after.map(|after| after.as_secs()),
+        });
+    }
+    serving
+}
+
+impl Agent {
+    /// Tells the control plane what each app this server serves is doing, when that changed or a minute has passed.
+    /// What it does not take is sent again next turn.
+    pub(crate) fn ship_states(&self) {
+        let Some(table) = self.last_routes() else { return };
+        let now = self.apps.now();
+        let apps = serving(&self.apps, &table, self.apps.read_load().as_ref(), now);
+        if !self.states.due(&apps, now) {
+            return;
+        }
+        match self.client.app_states(&apps) {
+            Ok(()) => self.states.took(&apps, now),
+            Err(error) => {
+                eprintln!("what the apps are doing was not sent, trying again next turn: {}", error.message);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "app_states_tests.rs"]
+mod tests;

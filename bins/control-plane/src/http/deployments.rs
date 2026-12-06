@@ -115,6 +115,8 @@ async fn live<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Json<
 async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<DeploymentView>, Failure> {
     let list = state.deployments().list(&project.id).await?;
     let mut writes = super::disk::writes_of(state, &project.id).await?;
+    let words = super::app_states::fresh(state, &project.team).await?;
+    let mut apps = super::app_states::apps_of(&words, &project.id, state.clock.now());
     let mut views = Vec::with_capacity(list.revisions.len());
     for r in &list.revisions {
         let production = list.production.as_ref() == Some(&r.id);
@@ -122,6 +124,7 @@ async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<
         view.rolled_back = production && list.rolled_back;
         view.waits = waits(state, project, r).await?;
         view.disk_writes = writes.remove(&r.id.to_string()).filter(|w| !w.is_empty());
+        view.app = apps.remove(&r.id.to_string());
         views.push(view);
     }
     Ok(views)

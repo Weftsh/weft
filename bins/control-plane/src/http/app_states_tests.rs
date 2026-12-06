@@ -1,0 +1,121 @@
+//! `POST /v1/agent/apps`, `app` on each deployment and `states` on each server (decision 0097): what a server says of
+//! the apps it serves is read back while it is fresh, the more awake of two servers' words, and only for its own
+//! team's projects and deployments.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+use weft_adapter_fakes::ManualClock;
+use weft_application::ServerKeys;
+use weft_domain::{ServerId, TeamId};
+
+use super::tests::{TOKEN, agent, authed, call, state};
+
+/// A project `shop` with one deployment, served by a router whose clock is `clock`: the app, its id and the deployment's.
+async fn shop(clock: &Arc<ManualClock>) -> (axum::Router, String, String, super::tests::State) {
+    let mut state = state();
+    state.clock = clock.clone();
+    let app = super::super::router(state.clone());
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
+    let (_, started) = authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    let (_, project) = authed(&app, Method::GET, "/v1/projects/shop", None).await;
+    let id = |v: &Value| v["id"].as_str().unwrap().to_owned();
+    (app, id(&project), id(&started), state)
+}
+
+fn said(project: &str, revision: &str, state: &str, last_visit: Option<u64>, after: Option<u64>) -> Value {
+    json!({"project": project, "revision": revision, "state": state, "last_visit": last_visit,
+           "freeze_after_seconds": after})
+}
+
+/// The `app` of the project's only deployment, as `deployments.list` answers.
+async fn app_of(app: &axum::Router) -> Value {
+    let (status, list) = authed(app, Method::GET, "/v1/projects/shop/deployments", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    list[0].get("app").cloned().unwrap_or(Value::Null)
+}
+
+#[tokio::test]
+async fn a_deployment_says_what_its_app_is_doing_and_when_an_idle_one_freezes() {
+    let clock = Arc::new(ManualClock::at(1_000_000));
+    let (app, shop, revision, _) = shop(&clock).await;
+    let apps = [said(&shop, &revision, "running", Some(1_000_000), Some(900))];
+    let (status, kept) = agent(&app, "/v1/agent/apps", json!({"server": "srv_1", "apps": apps})).await;
+    assert_eq!((status, kept["kept"].as_u64()), (StatusCode::OK, Some(1)), "{kept}");
+    assert_eq!(app_of(&app).await["state"], "running");
+    // Ten minutes on, with nothing more said, the control plane tells the time left from the last visit.
+    clock.advance(Duration::from_secs(10 * 60));
+    agent(&app, "/v1/agent/apps", json!({"server": "srv_1", "apps": apps})).await;
+    assert_eq!(
+        app_of(&app).await,
+        json!({"state": "idle", "server": "srv_1", "last_visit": 1_000_000, "freeze_after_seconds": 900,
+               "freezes_in_seconds": 300})
+    );
+    let frozen = [said(&shop, &revision, "frozen", Some(1_000_000), Some(900))];
+    agent(&app, "/v1/agent/apps", json!({"server": "srv_1", "apps": frozen})).await;
+    let shown = app_of(&app).await;
+    assert_eq!((shown["state"].as_str(), shown.get("freezes_in_seconds")), (Some("frozen"), None));
+}
+
+#[tokio::test]
+async fn a_servers_word_holds_three_minutes_and_then_says_nothing() {
+    let clock = Arc::new(ManualClock::at(1_000_000));
+    let (app, shop, revision, _) = shop(&clock).await;
+    agent(&app, "/v1/agent/claim", json!({"server": "srv_1", "version": "0.3.0", "memory_mb": 2048})).await;
+    let apps = [said(&shop, &revision, "frozen", Some(1_000_000), Some(900))];
+    agent(&app, "/v1/agent/apps", json!({"server": "srv_1", "apps": apps})).await;
+    clock.advance(Duration::from_secs(170));
+    assert_eq!(app_of(&app).await["state"], "frozen");
+    let (_, servers) = authed(&app, Method::GET, "/v1/servers", None).await;
+    assert_eq!(servers[0]["states"], json!({"frozen": 1}), "{servers}");
+    clock.advance(Duration::from_secs(20));
+    assert_eq!(app_of(&app).await, Value::Null, "three minutes on, the server has not said again");
+    let (_, servers) = authed(&app, Method::GET, "/v1/servers", None).await;
+    assert_eq!(servers[0].get("states"), None, "{servers}");
+}
+
+#[tokio::test]
+async fn of_two_servers_serving_one_deployment_shows_the_one_that_runs_it() {
+    let clock = Arc::new(ManualClock::at(1_000_000));
+    let (app, shop, revision, _) = shop(&clock).await;
+    let running = [said(&shop, &revision, "running", Some(1_000_000), None)];
+    agent(&app, "/v1/agent/apps", json!({"server": "srv_2", "apps": running})).await;
+    let left = [said(&shop, &revision, "frozen", Some(900_000), None)];
+    agent(&app, "/v1/agent/apps", json!({"server": "srv_1", "apps": left})).await;
+    let shown = app_of(&app).await;
+    assert_eq!((shown["state"].as_str(), shown["server"].as_str()), (Some("running"), Some("srv_2")));
+}
+
+#[tokio::test]
+async fn keeps_nothing_of_a_revision_not_the_projects_or_a_state_that_is_not_one() {
+    let clock = Arc::new(ManualClock::at(1_000_000));
+    let (app, shop, revision, _) = shop(&clock).await;
+    let apps = [
+        said(&shop, "rev_madeup", "running", None, None),
+        said(&shop, "not an id", "running", None, None),
+        said("prj_madeup", &revision, "running", None, None),
+        said(&shop, &revision, "asleep", None, None),
+    ];
+    let (_, kept) = agent(&app, "/v1/agent/apps", json!({"server": "srv_1", "apps": apps})).await;
+    assert_eq!(kept["kept"].as_u64(), Some(0), "{kept}");
+    assert_eq!(app_of(&app).await, Value::Null);
+}
+
+#[tokio::test]
+async fn another_teams_server_says_nothing_of_this_teams_deployments() {
+    let clock = Arc::new(ManualClock::at(1_000_000));
+    let (app, shop, revision, state) = shop(&clock).await;
+    let keys = ServerKeys { auth: state.server_keys.as_ref() };
+    let outsider = keys.issue(&TeamId::parse("team_other").unwrap(), &ServerId::parse("srv_9").unwrap());
+    let body = json!({"server": "srv_9", "apps": [said(&shop, &revision, "frozen", None, None)]});
+    let (status, kept) = call(&app, Method::POST, "/v1/agent/apps", Some(body), Some(&outsider)).await;
+    assert_eq!((status, kept["kept"].as_u64()), (StatusCode::OK, Some(0)));
+    let (_, list) = call(&app, Method::GET, "/v1/projects/shop/deployments", None, Some(TOKEN)).await;
+    assert_eq!(list[0].get("app"), None);
+    let mine = keys.issue(&TeamId::first(), &ServerId::parse("srv_1").unwrap());
+    let as_another = json!({"server": "srv_2", "apps": []});
+    let (status, _) = call(&app, Method::POST, "/v1/agent/apps", Some(as_another), Some(&mine)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a server's key sends as its own server alone");
+}

@@ -6,6 +6,7 @@ mod access_policy;
 mod agent_tokens;
 pub(crate) mod agent_updates;
 mod agents;
+mod app_states;
 pub(crate) mod apps;
 mod autoscaling;
 mod autoscaling_load;

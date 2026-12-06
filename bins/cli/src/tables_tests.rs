@@ -23,6 +23,8 @@ fn shows_each_server_with_how_long_ago_it_called() {
         ssh_key: None,
         moving: Vec::new(),
         forwards: Vec::new(),
+        states: None,
+        room: None,
     };
     let printed = servers(&[server("srv_1", "online", 95_000), server("srv_2", "offline", 40_000)], 100_000);
     assert_eq!(
@@ -65,6 +67,8 @@ fn says_under_each_server_what_moves_onto_or_off_it_and_what_it_still_forwards()
         ssh_key: None,
         moving: Vec::new(),
         forwards: Vec::new(),
+        states: None,
+        room: None,
     };
     let moving = |phase: &str| MoveView {
         id: "mov_1".to_owned(),
@@ -128,6 +132,8 @@ fn shows_where_each_server_is_once_one_says() {
         ssh_key: None,
         moving: Vec::new(),
         forwards: Vec::new(),
+        states: None,
+        room: None,
     };
     let printed = servers(&[server("srv_1", Some("203.0.113.7")), server("srv_2", None)], 100_000);
     assert_eq!(
@@ -156,4 +162,55 @@ fn a_failed_build_shows_the_last_line_of_its_output_and_the_build_server_it_fail
         quiet.ends_with("\n    built on srv_b: the build server stopped responding on every attempt"),
         "{quiet}"
     );
+}
+
+#[test]
+fn says_under_each_server_how_many_of_its_apps_sleep_and_how_many_more_fit() {
+    let server = |id: &str| -> ServerView {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "agent_version": "0.1.0", "status": "online", "first_seen": 0, "last_seen": 95_000,
+            "memory_mb": 2048, "reserved_mb": 256, "apps": ["shop previews"]
+        }))
+        .unwrap()
+    };
+    let mut sleeping = server("srv_1");
+    sleeping.states = Some(weft_contracts::StatesView { frozen: 1, ..Default::default() });
+    sleeping.room = Some(weft_contracts::RoomView { productions: 3, previews: 7 });
+    let mut full = server("srv_2");
+    full.room = Some(weft_contracts::RoomView { productions: 0, previews: 0 });
+    let printed = servers(&[sleeping, full], 100_000);
+    assert!(
+        printed.contains(
+            "\n    shop previews; 1 frozen; room for 3 more productions or 7 more projects' previews\n"
+        ),
+        "{printed}"
+    );
+    assert!(printed.ends_with("\n    shop previews; full: new apps wait for another server"), "{printed}");
+}
+
+#[test]
+fn shows_what_each_deployments_app_is_doing_and_when_an_idle_one_freezes() {
+    let ready = |app: serde_json::Value| -> weft_contracts::DeploymentView {
+        serde_json::from_value(serde_json::json!({
+            "id": "rev_1", "branch": "feature/login", "status": "ready", "production": false,
+            "url": "https://feature-login--shop.preview.weft.test", "created_at": 0, "app": app
+        }))
+        .unwrap()
+    };
+    let idle = deployments(&[ready(serde_json::json!({
+        "state": "idle", "server": "srv_1", "last_visit": 0, "freeze_after_seconds": 900, "freezes_in_seconds": 300
+    }))]);
+    assert!(idle.contains("  idle      https://"), "{idle}");
+    assert!(idle.ends_with("\n    idle for 10 minutes: freezes in 5 unless someone opens it"), "{idle}");
+    let due = deployments(&[ready(serde_json::json!({
+        "state": "idle", "server": "srv_1", "freeze_after_seconds": 900, "freezes_in_seconds": 0
+    }))]);
+    assert!(due.ends_with("\n    idle for 15 minutes: freezes now unless someone opens it"), "{due}");
+    let frozen = deployments(&[ready(serde_json::json!({"state": "frozen", "server": "srv_1"}))]);
+    assert!(frozen.contains("  frozen    https://"), "{frozen}");
+    assert!(frozen.ends_with("\n    frozen: the next visit wakes it"), "{frozen}");
+    let running = deployments(&[ready(serde_json::json!({"state": "running", "server": "srv_1"}))]);
+    assert!(running.contains("  running   https://") && !running.contains("\n    "), "{running}");
+    let unsaid = deployments(&[ready(serde_json::Value::Null)]);
+    assert!(unsaid.contains("  ready     https://"), "{unsaid}");
 }

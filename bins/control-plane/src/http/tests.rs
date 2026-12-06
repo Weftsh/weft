@@ -69,6 +69,7 @@ pub(super) fn state() -> State {
         weft_adapter_fakes::MemoryAllowances::default(),
         weft_adapter_fakes::MemoryAbuse::default(),
         weft_adapter_fakes::MemoryUploads::default(),
+        weft_adapter_fakes::MemoryAppStates::default(),
     );
     AppState::new(stores, SequentialIds::default(), ManualClock::at(1_000), TestSealer::default(), &config)
 }
@@ -339,6 +340,7 @@ async fn lists_the_servers_whose_agents_called() {
     assert_eq!(
         servers,
         json!([{"id": "srv_1", "agent_version": "0.3.0", "status": "online", "first_seen": 1000, "last_seen": 1000,
-            "memory_mb": 3936, "reserved_mb": 0, "labels": ["build", "preview", "prod"]}])
+            "memory_mb": 3936, "reserved_mb": 0, "labels": ["build", "preview", "prod"],
+            "room": {"productions": 7, "previews": 15}}])
     );
 }

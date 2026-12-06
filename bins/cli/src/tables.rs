@@ -1,6 +1,8 @@
 //! The tables the CLI prints for people: projects, servers and deployments, in columns.
 
-use weft_contracts::{DeploymentStatus, DeploymentView, DomainView, MoveView, ProjectView, ServerView};
+use weft_contracts::{
+    AppView, DeploymentStatus, DeploymentView, DomainView, MoveView, ProjectView, ServerView,
+};
 
 pub(crate) fn table(projects: &[ProjectView]) -> String {
     let name_width = projects.iter().map(|p| p.name.len()).max().unwrap_or(0).max(4);
@@ -66,10 +68,11 @@ pub(crate) fn servers(list: &[ServerView], now: u64) -> String {
             (!s.labels.is_empty() && s.labels.len() < 3).then(|| format!("takes {}", s.labels.join(", ")));
         let key = s.add_key.as_ref().map(|command| format!("add its key: {command}"));
         let revoked = (s.ssh_key.as_deref() == Some("revoked")).then(|| "no SSH key".to_owned());
-        let under: Vec<String> = [(!s.apps.is_empty()).then(|| s.apps.join(", ")), takes, key, revoked]
-            .into_iter()
-            .flatten()
-            .collect();
+        // How many of its apps run or sleep, and how many more fit (decision 0097).
+        let states = s.states.as_ref().map(weft_contracts::StatesView::said).filter(|said| !said.is_empty());
+        let room = s.room.as_ref().map(weft_contracts::RoomView::said);
+        let apps = (!s.apps.is_empty()).then(|| s.apps.join(", "));
+        let under: Vec<String> = [apps, states, room, takes, key, revoked].into_iter().flatten().collect();
         let mut row = if under.is_empty() { row } else { format!("{row}\n    {}", under.join("; ")) };
         // Each move and each domain forwarded on a line of its own: the record a person makes copies whole.
         for line in s.moving.iter().map(moving).chain(s.forwards.iter().flat_map(forwards)) {
@@ -123,15 +126,20 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
     let branch_width = list.iter().map(|d| d.branch.len()).max().unwrap_or(0).max(6);
     let mut lines = vec![format!("  {:<id_width$}  {:<branch_width$}  {:<8}  URL", "ID", "BRANCH", "STATUS")];
     lines.extend(list.iter().map(|d| {
-        let status = match d.status {
-            DeploymentStatus::Building => "building",
-            DeploymentStatus::Ready => "ready",
-            DeploymentStatus::Failed => "failed",
-            DeploymentStatus::Skipped => "skipped",
+        // A build a server serves says what its app is doing (decision 0097).
+        let status = match (d.status, &d.app) {
+            (DeploymentStatus::Building, _) => "building",
+            (DeploymentStatus::Ready, Some(app)) => app.state.as_str(),
+            (DeploymentStatus::Ready, None) => "ready",
+            (DeploymentStatus::Failed, _) => "failed",
+            (DeploymentStatus::Skipped, _) => "skipped",
         };
         let live = if d.production { "*" } else { " " };
         let mut row =
             format!("{live} {:<id_width$}  {:<branch_width$}  {status:<8}  {}", d.id, d.branch, d.url);
+        if let Some(line) = d.app.as_ref().and_then(sleeping) {
+            row.push_str(&format!("\n    {line}"));
+        }
         if let Some(reason) = d.error.as_deref().and_then(failure) {
             row.push_str(&format!("\n    {reason}"));
         }
@@ -168,6 +176,27 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         );
     }
     lines.join("\n")
+}
+
+/// When an idle app freezes, or that a frozen one wakes on the next visit (decision 0097).
+fn sleeping(app: &AppView) -> Option<String> {
+    match app.state.as_str() {
+        "frozen" => Some("frozen: the next visit wakes it".to_owned()),
+        "idle" => {
+            let (after, left) = (app.freeze_after_seconds?, app.freezes_in_seconds?);
+            let idle = match (after - left.min(after)) / 60 {
+                1 => "1 minute".to_owned(),
+                n => format!("{n} minutes"),
+            };
+            let freezes = match left.div_ceil(60) {
+                0 => "freezes now".to_owned(),
+                1 => "freezes within a minute".to_owned(),
+                n => format!("freezes in {n}"),
+            };
+            Some(format!("idle for {idle}: {freezes} unless someone opens it"))
+        }
+        _ => None,
+    }
 }
 
 /// What a deployment's app wrote to its server's disk, and why that matters (decision 0082).

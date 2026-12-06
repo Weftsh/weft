@@ -300,7 +300,7 @@ impl Apps {
         self.data_dir.join("builds").join(project).join(format!("{revision}.env.json"))
     }
 
-    fn spec(&self, project: &str, revision: &str) -> Option<DeploySpec> {
+    pub(crate) fn spec(&self, project: &str, revision: &str) -> Option<DeploySpec> {
         let path = self.data_dir.join("builds").join(project).join(format!("{revision}.deploy.json"));
         serde_json::from_slice(&std::fs::read(path).ok()?).ok()
     }

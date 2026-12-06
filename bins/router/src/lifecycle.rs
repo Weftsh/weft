@@ -6,7 +6,7 @@
 //!
 //! Until the agent answers this router's hello, nothing is known to be open: requests wait.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use weft_contracts::{AgentAnswer, AgentCommand};
+use weft_contracts::{AgentAnswer, AgentCommand, SeenApp};
 use weft_domain::{AppMode, ModeEvent, Timestamp, next_mode, should_freeze};
 
 /// How the router reaches the agent beside it.
@@ -170,6 +170,26 @@ impl Lifecycle {
 
     fn lock(&self) -> MutexGuard<'_, Apps> {
         self.apps.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Each app this router has seen, its mode and last visit, for the agent to send on (decision 0097).
+    pub fn seen(&self) -> BTreeMap<String, SeenApp> {
+        let word = |mode| match mode {
+            AppMode::Starting => "starting",
+            AppMode::Open => "open",
+            AppMode::Frozen => "frozen",
+            AppMode::Waking => "waking",
+        };
+        let apps = self.lock();
+        apps.apps
+            .iter()
+            .map(|(key, app)| {
+                (
+                    key.clone(),
+                    SeenApp { mode: word(app.mode).to_owned(), last_visit: app.last_request.as_millis() },
+                )
+            })
+            .collect()
     }
 
     /// Says hello until the agent answers, then opens what is not frozen.

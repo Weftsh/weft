@@ -7,10 +7,10 @@ use weft_adapter_fakes::{
 use weft_adapter_postgres::PgStores;
 use weft_application::Autoscaling;
 use weft_ports::{
-    AbuseStore, AccountStore, ActivityStore, AllowanceStore, BackgroundJobStore, BillingStore, BypassStore,
-    Clock, CloudStore, DeploymentStore, DiskWriteStore, DomainStore, EdgeStore, EnvStore, IdempotencyStore,
-    Ids, JobQueue, LogStore, MetricStore, MoveStore, ProjectStore, RolloutStore, Sealer, ServerStore,
-    StorageStore, UploadStore, UptimeStore,
+    AbuseStore, AccountStore, ActivityStore, AllowanceStore, AppStateStore, BackgroundJobStore, BillingStore,
+    BypassStore, Clock, CloudStore, DeploymentStore, DiskWriteStore, DomainStore, EdgeStore, EnvStore,
+    IdempotencyStore, Ids, JobQueue, LogStore, MetricStore, MoveStore, ProjectStore, RolloutStore, Sealer,
+    ServerStore, StorageStore, UploadStore, UptimeStore,
 };
 
 pub trait Stores: Send + Sync + 'static {
@@ -46,6 +46,8 @@ pub trait Stores: Send + Sync + 'static {
     type Abuse: AbuseStore + 'static;
     /// Folders uploaded to deploy (decision 0096).
     type Uploads: UploadStore + 'static;
+    /// What each server last said of the apps it serves (decision 0097).
+    type AppStates: AppStateStore + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -75,6 +77,7 @@ impl Stores for InMemory {
     type Allowances = weft_adapter_fakes::MemoryAllowances;
     type Abuse = weft_adapter_fakes::MemoryAbuse;
     type Uploads = weft_adapter_fakes::MemoryUploads;
+    type AppStates = weft_adapter_fakes::MemoryAppStates;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -105,6 +108,7 @@ impl Stores for Postgres {
     type Allowances = PgStores;
     type Abuse = PgStores;
     type Uploads = PgStores;
+    type AppStates = PgStores;
 }
 
 /// The autoscaler over this control plane's stores.
@@ -169,4 +173,5 @@ pub type StoreSet<S> = (
     <S as Stores>::Allowances,
     <S as Stores>::Abuse,
     <S as Stores>::Uploads,
+    <S as Stores>::AppStates,
 );

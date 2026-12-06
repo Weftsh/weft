@@ -94,6 +94,7 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
         created_at: 1,
         waits: None,
         disk_writes: None,
+        app: None,
     }
 }
 

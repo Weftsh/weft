@@ -157,6 +157,14 @@ pub struct ServerView {
     /// server, so it is kept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forwards: Vec<crate::DomainView>,
+    /// How many of the apps it serves run, idle, sleep or wake, as it last said (decision 0097): absent when it has
+    /// not said in the last three minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub states: Option<crate::StatesView>,
+    /// How many more productions or projects' previews its free memory holds, by what placement sets aside (decision
+    /// 0097): absent when its memory is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<crate::RoomView>,
 }
 
 /// `servers.label`'s input.

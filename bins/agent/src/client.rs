@@ -210,6 +210,13 @@ impl Client {
         Ok(())
     }
 
+    /// Says what each app this server serves is doing (decision 0097).
+    pub(crate) fn app_states(&self, apps: &[weft_contracts::ReportedApp]) -> Result<(), ApiError> {
+        let report = weft_contracts::AppsReport { server: self.server.clone(), apps: apps.to_vec() };
+        let _: serde_json::Value = self.post(weft_contracts::APPS_ROUTE.1, &report)?;
+        Ok(())
+    }
+
     /// Says how a preview built here answered its smoke test (decision 0084).
     pub(crate) fn smoke_test(&self, report: &weft_contracts::SmokeReport) -> Result<(), ApiError> {
         let _: serde_json::Value = self.post("/v1/agent/smoke-tests", report)?;

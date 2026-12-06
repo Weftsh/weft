@@ -1,0 +1,95 @@
+//! What each server says of the apps it serves (decision 0097): the agent route that keeps its word
+//! (`POST /v1/agent/apps`), and what each deployment and server shows of the words still fresh.
+
+use std::collections::BTreeMap;
+
+use axum::Json;
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{Extension, State};
+use weft_contracts::{AppView, AppsReport, StatesView};
+use weft_domain::{Awake, ProjectId, ServerApp, ServerApps, ServerId, TeamId, Timestamp, most_awake};
+use weft_ports::{AppStateStore, AppStateStoreError, Clock};
+
+use super::agent_caller::AgentCaller;
+use super::failure::Failure;
+use super::metrics::known_deployments;
+use crate::state::{AppState, Stores};
+
+/// How long a server's word on its apps holds: three times how often an agent says it all, changed or not.
+pub(super) const FRESH_MS: u64 = 3 * 60_000;
+
+impl From<AppStateStoreError> for Failure {
+    fn from(error: AppStateStoreError) -> Self {
+        Self::new(weft_contracts::ErrorCode::Unavailable, error.to_string())
+    }
+}
+
+/// Keeps an agent's word on the apps its server serves, in place of what that server said before. An app of a
+/// project that is not its team's (decision 0041), of a revision that is not one of the project's deployments, or in
+/// a state that is not one, is left out; the answer counts those kept.
+pub(super) async fn record<S: Stores>(
+    State(state): State<AppState<S>>,
+    Extension(agent): Extension<AgentCaller>,
+    body: Result<Json<AppsReport>, JsonRejection>,
+) -> Result<Json<serde_json::Value>, Failure> {
+    let Json(report) = body?;
+    let server = agent.as_server(&report.server)?;
+    let mut by_project: BTreeMap<String, Vec<weft_contracts::ReportedApp>> = BTreeMap::new();
+    for app in report.apps {
+        by_project.entry(app.project.clone()).or_default().push(app);
+    }
+    let ours = state.projects().list(&agent.team).await?;
+    let mut apps = Vec::new();
+    for (project, said) in by_project {
+        let Some(project) = ProjectId::parse(&project).ok().filter(|id| ours.iter().any(|p| p.id == *id))
+        else {
+            continue;
+        };
+        let known = known_deployments(&state, &project, said.iter().map(|a| a.revision.as_str())).await?;
+        for app in said.into_iter().filter(|a| known.contains(&a.revision)) {
+            let Some(awake) = Awake::parse(&app.state) else { continue };
+            apps.push(ServerApp {
+                project: project.clone(),
+                revision: app.revision,
+                awake,
+                last_visit: app.last_visit.map(Timestamp::from_millis),
+                freeze_after: app.freeze_after_seconds.map(std::time::Duration::from_secs),
+            });
+        }
+    }
+    let kept = apps.len();
+    state.app_states.record(&agent.team, ServerApps { server, at: state.clock.now(), apps }).await?;
+    Ok(Json(serde_json::json!({ "kept": kept })))
+}
+
+/// What `team`'s servers said of their apps in the last three minutes.
+pub(super) async fn fresh<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<Vec<ServerApps>, Failure> {
+    let since = state.clock.now().as_millis().saturating_sub(FRESH_MS);
+    Ok(state.app_states.read(team, Timestamp::from_millis(since)).await?)
+}
+
+/// What each of `project`'s deployments is doing, by revision, as the servers serving it last said: the most awake
+/// word where two servers serve it (an app moving).
+pub(super) fn apps_of(
+    words: &[ServerApps],
+    project: &ProjectId,
+    now: Timestamp,
+) -> BTreeMap<String, AppView> {
+    let mut said: BTreeMap<&str, Vec<(&ServerId, &ServerApp)>> = BTreeMap::new();
+    for word in words {
+        for app in word.apps.iter().filter(|app| app.project == *project) {
+            said.entry(app.revision.as_str()).or_default().push((&word.server, app));
+        }
+    }
+    said.into_iter()
+        .filter_map(|(revision, words)| {
+            let (server, app) = most_awake(words)?;
+            Some((revision.to_owned(), AppView::of(server, app, now)))
+        })
+        .collect()
+}
+
+/// How many apps each server serves in each state, by the words still fresh.
+pub(super) fn states_of(words: &[ServerApps], now: Timestamp) -> BTreeMap<String, StatesView> {
+    words.iter().map(|word| (word.server.to_string(), word.counts(now).into())).collect()
+}
