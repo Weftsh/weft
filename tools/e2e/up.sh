@@ -12,7 +12,7 @@ cd $E
 pkill -f "$BIN/weft-" 2>/dev/null; pkill -f "$ROOT/tools/e2e/github.mjs" 2>/dev/null
 pkill -f "$ROOT/tools/e2e/cloud.mjs" 2>/dev/null; pkill -f "$ROOT/tools/e2e/vercel.mjs" 2>/dev/null
 pkill -f "$ROOT/tools/e2e/cloudflare.mjs" 2>/dev/null; pkill -f "moto_server -H 127.0.0.1 -p 4705" 2>/dev/null
-pkill -f "$ROOT/tools/e2e/stripe.mjs" 2>/dev/null; sleep 0.5
+pkill -f "$ROOT/tools/e2e/stripe.mjs" 2>/dev/null; pkill -f "$ROOT/tools/e2e/dns.mjs" 2>/dev/null; sleep 0.5
 umask 077
 [ -f token ] || openssl rand -hex 32 > token
 [ -f agent-token ] || openssl rand -hex 32 > agent-token
@@ -78,11 +78,23 @@ if [ "${WEFT_E2E_WEB_RISK:-0}" = 1 ]; then
   # The stand-in takes any key but one that starts `bad`: this one is no secret.
   export WEFT_WEB_RISK_KEY=e2e-web-risk WEFT_WEB_RISK_API=http://127.0.0.1:4707
 fi
+# Custom domains are checked as a visitor's machine finds them (decision 0098): DNS asked of the stand-in on :5354
+# (tools/e2e/dns.mjs), whose records a flow makes at :4708, and HTTPS on the router's TLS port, :8443 (there with
+# WEFT_E2E_HTTPS=1), checked against a throwaway authority made here, which tools/e2e/cert.sh signs a domain's
+# certificate with.
+nohup node $ROOT/tools/e2e/dns.mjs 5354 4708 > dns.log 2>&1 &
+if [ ! -f ca/ca.pem ]; then
+  mkdir -p ca
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -subj "/CN=Weft e2e authority" \
+    -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
+    -keyout ca/ca.key -out ca/ca.pem 2>/dev/null
+fi
+export WEFT_DOMAIN_RESOLVER=127.0.0.1:5354 WEFT_DOMAIN_HTTPS_PORT=8443
 # Uptime checks (decision 0055) go to the router here, with production's name as the host, since *.weft.localhost
 # resolves to nothing a check could reach.
 export WEFT_UPTIME_VIA=http://127.0.0.1:8080
 [ -d $ROOT/web/dashboard/out ] && export WEFT_DASHBOARD_DIR=$ROOT/web/dashboard/out
-nohup $BIN/weft-control-plane > cp.log 2>&1 &
+SSL_CERT_FILE=$E/ca/ca.pem nohup $BIN/weft-control-plane > cp.log 2>&1 &
 for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz && break; sleep 0.2; done
 mkdir -p data-a
 # The agent runs with systemd's umask, 022: its builds are for apps in containers to read, which run as another
@@ -91,8 +103,9 @@ mkdir -p data-a
 (umask 022 && WEFT_CONTROL_PLANE=http://127.0.0.1:4700 WEFT_SERVER_ID=srv_a WEFT_DATA_DIR=$E/data-a \
   WEFT_GIT_BASE=http://127.0.0.1:4701 WEFT_MEMORY_MB=2048 WEFT_ROUTER_URL=http://127.0.0.1:8080 \
   exec nohup $BIN/weft-agent) >> agent-a.log 2>&1 &
-WEFT_DATA_DIR=$E/data-a WEFT_ROUTER_LISTEN=127.0.0.1:8080 nohup $BIN/weft-router > router-a.log 2>&1 &
+: > router-a.log
+$ROOT/tools/e2e/router.sh
 sleep 1
 DNS="DNS :5353"; [ "${WEFT_E2E_DNS:-answer}" = cloudflare ] && DNS="Cloudflare :4704"
 [ "${WEFT_E2E_DNS:-answer}" = route53 ] && DNS="Route 53 :4705"
-echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080, GitHub :4701, Hetzner :4702, Vercel :4703, $DNS${WEFT_E2E_STRIPE:+, Stripe :4706}${WEFT_E2E_WEB_RISK:+, Web Risk :4707}"
+echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080${WEFT_E2E_HTTPS:+ and :8443}, DNS for custom domains :5354, GitHub :4701, Hetzner :4702, Vercel :4703, $DNS${WEFT_E2E_STRIPE:+, Stripe :4706}${WEFT_E2E_WEB_RISK:+, Web Risk :4707}"

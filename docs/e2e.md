@@ -31,6 +31,12 @@ GitHub goes to a stand-in (`tools/e2e/github.mjs`) whose page takes any login ty
 dashboard can be signed in to as anyone; a member is added with `$W members add <login>`. When the dashboard
 has been built (`pnpm --dir web/dashboard build`), the control plane serves it at `http://127.0.0.1:4700/`.
 
+Custom domains are checked (decision 0098) through a DNS stand-in on :5354 (`tools/e2e/dns.mjs`), whose records a
+flow makes with `POST :4708/_stand-in/records`, and HTTPS on :8443, where srv_a's router listens with
+`WEFT_E2E_HTTPS=1`. `tools/e2e/cert.sh <host>` signs a certificate for a host with the stack's throwaway authority
+(`$WEFT_E2E/ca`, which the control plane trusts in place of the system's roots) and starts the router again to serve
+it, as its ACME client would have.
+
 ## The flows
 
 | # | Flow | Last run | Result |
@@ -119,6 +125,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 82 | Crons that run a command: a platform.json app with three command crons and a Procfile app with a `cron-digest` process, on a real agent that runs builds in runc; each minute's tick printed with production's variables and "exited with code 0"; a 100-second cron skipped the next minute because its last run was still going, then said "exited with code 0 after 100 s"; a cron that removed `server.py` from its copy exited with code 3 and production served on; the Procfile's cron ran each minute; `weft deployments list` named each cron's command; an agent stopped mid-run left a copy that the next agent removed as it started | 2026-12-06 | Pass (decision 0095) |
 | 83 | Deploy from a folder: a folder of four files plus a `.env` and `node_modules`, deployed with `weft deploy --folder .` to production and as a preview, without a bucket (held by the control plane, gone once built) and with a moto bucket (sent by its signed URL alone, gone once built, the build kept there); a project rooted at `apps/web` deployed from a folder that lacks it; an upload never sent refused; another archive of the same size sent to the same URL refused by the server that fetched it, production serving on | 2026-12-06 | Pass (decision 0096) |
 | 84 | Which apps run, idle and sleep, and how many more fit: a production and a preview deployed from a folder to one real agent and router, the preview set to freeze after 3 idle minutes; the preview, opened once, read running, then "idle for 1 minute: freezes in 2 unless someone opens it", then "frozen: the next visit wakes it", and running again once opened, in `weft deployments list`, `--json` and MCP; `weft servers list` said "1 running, 1 frozen; room for 6 more productions or 13 more projects' previews"; three minutes after its agent stopped, neither said anything of the apps; the dashboard's rows said the same | 2026-12-06 | Pass (decision 0097) |
+| 85 | Where each custom domain stands: shop's domains checked by the control plane through a DNS stand-in (`tools/e2e/dns.mjs`) and HTTPS on the router's :8443, against a throwaway authority; one with no record `waiting`, one at Vercel `elsewhere` naming Vercel, one pointed at production `certificate` until its certificate was served, then `live` (and a visitor's HTTPS 200), one at 10.0.0.7 and 169.254.169.254 `elsewhere` and never connected to, one DNS failed for `unchecked`, one under `.example` `http`, and one whose A record reaches production with no certificate for it; the same in `weft domains add`, `list`, `--json` and MCP's `list_domains`; each check kept 20 s | 2026-12-06 | Pass (decision 0098), after a fix: Weft's own router refuses a name it has no certificate for with the alert `AccessDenied`, which the probe printed raw |
 
 ### 1. A static site
 
@@ -2776,3 +2783,38 @@ said "1,024 MB of 2,048 MB set aside · room for 2 more productions or 4 more pr
 apps, "1 running, 1 idle, 1 frozen". Once frozen, the row read "Frozen" with "Frozen: the next visit wakes it." and
 the server "1 running, 2 frozen". Nothing scrolled sideways; the only failed responses were `/v1/me` and
 `/v1/projects` before signing in. Last run 6 December 2026.
+
+### 85. Where each custom domain stands
+
+The e2e stack (`WEFT_E2E_HTTPS=1 tools/e2e/up.sh`), whose control plane checks custom domains with
+`WEFT_DOMAIN_RESOLVER=127.0.0.1:5354` (the DNS stand-in, records made at :4708) and `WEFT_DOMAIN_HTTPS_PORT=8443`,
+trusting the stack's throwaway authority (`$E/ca`) as browsers trust Let's Encrypt; srv_a's router serves HTTPS on
+:8443 with the certificates in `data-a/certs`. shop's production is live on srv_a, at 127.0.0.1
+(`WEFT_DNS_PRIVATE_ADDRESSES=1`).
+
+```sh
+dns() { curl -s --noproxy '*' -XPOST http://127.0.0.1:4708/_stand-in/records -d "$1"; }
+$W domains add shop www.shop.example.com                    # no record yet
+dns '{"name":"shop.example.com","cname":"cname.vercel-dns.com"}' && $W domains add shop shop.example.com
+dns '{"name":"www.shop.example.com","cname":"shop.weft.localhost"}' && $W domains list shop   # again 20 s later
+tools/e2e/cert.sh www.shop.example.com && $W domains list shop                               # 20 s later
+dns '{"name":"inside.example.com","a":["10.0.0.7","169.254.169.254"]}' && $W domains add shop inside.example.com
+dns '{"name":"down.example.com","servfail":true}' && $W domains add shop down.example.com
+dns '{"name":"www.shop.example","cname":"shop.weft.localhost"}' && $W domains add shop www.shop.example
+dns '{"name":"shop.example.com","a":["127.0.0.1"]}'
+$W domains list shop; $W domains list shop --json            # and MCP's list_domains
+```
+
+Adding `www.shop.example.com` gave its record, `CNAME www.shop shop.weft.localhost` at example.com, and "DNS has no
+record for it yet: make the record shown."; `shop.example.com`, still a CNAME to Vercel, "It points at Vercel
+(cname.vercel-dns.com): change it to the record shown." Once `www.shop.example.com` pointed at shop's name, the list
+still said `waiting` (the check kept from a moment before), and 20 s later `certificate`, "nothing answered HTTPS at
+127.0.0.1". With its certificate on the router it read `live`, with no sentence under the table, and curl, trusting
+the authority, had 200 from https://www.shop.example.com:8443/. `inside.example.com` read `elsewhere`, "It points at
+10.0.0.7, 169.254.169.254", and no check connects to either: HTTPS is asked of production's own addresses alone;
+`down.example.com` `unchecked`, "the resolver answered Server Failure"; `www.shop.example` `http`, "Live over HTTP: it
+points at production, and no public authority issues certificates for its name."; and `shop.example.com`, now an A
+record at 127.0.0.1, `certificate`, "HTTPS at 127.0.0.1 has no certificate for shop.example.com yet". `--json` and
+MCP gave each `status` and `status_detail`. Checking all five afresh took 16 ms; read again within 20 s, 11 ms.
+The first run found the router's refusal printed raw ("received fatal alert: AccessDenied"); the probe now says it
+has no certificate for the name yet, as for every other way a server refuses one. Last run 6 December 2026.

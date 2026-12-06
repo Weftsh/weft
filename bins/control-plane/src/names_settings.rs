@@ -94,11 +94,7 @@ impl Settings {
                 ));
             }
         };
-        let private = match set("WEFT_DNS_PRIVATE_ADDRESSES").as_deref() {
-            None | Some("0" | "false") => false,
-            Some("1" | "true") => true,
-            Some(other) => return Err(format!("WEFT_DNS_PRIVATE_ADDRESSES is 1 or 0, not `{other}`")),
-        };
+        let private = private_addresses(&get)?;
         Ok(Some(Self { publisher, private }))
     }
 
@@ -166,6 +162,16 @@ fn host(url: &str) -> Option<String> {
         None => authority.split(':').next()?,
     };
     (!host.is_empty()).then(|| host.to_owned())
+}
+
+/// Whether private addresses are published (`WEFT_DNS_PRIVATE_ADDRESSES`, 1 or 0): read on its own too, by what checks
+/// custom domains (decision 0098), which connects to a private address of production's only when they are.
+pub(crate) fn private_addresses(get: &impl Fn(&str) -> Option<String>) -> Result<bool, String> {
+    match get("WEFT_DNS_PRIVATE_ADDRESSES").as_deref().map(str::trim) {
+        None | Some("" | "0" | "false") => Ok(false),
+        Some("1" | "true") => Ok(true),
+        Some(other) => Err(format!("WEFT_DNS_PRIVATE_ADDRESSES is 1 or 0, not `{other}`")),
+    }
 }
 
 #[cfg(test)]

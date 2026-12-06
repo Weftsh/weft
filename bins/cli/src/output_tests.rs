@@ -250,6 +250,8 @@ fn says_what_a_drain_began_and_each_record_to_change_by_hand_last() {
         domain: "example.com".to_owned(),
         url: "https://example.com".to_owned(),
         records,
+        status: None,
+        status_detail: None,
     };
     let drained = ServerDrained {
         id: "srv_1".to_owned(),
@@ -315,6 +317,8 @@ fn says_which_domain_still_pointed_at_a_server_removed_or_destroyed_last() {
         domain: "example.com".to_owned(),
         url: "https://example.com".to_owned(),
         records: vec![record],
+        status: None,
+        status_detail: None,
     };
     let removed =
         ServerRemoved { id: "srv_1".to_owned(), taken_off: true, left: None, repoint: vec![domain.clone()] };

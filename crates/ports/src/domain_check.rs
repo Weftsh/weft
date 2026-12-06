@@ -26,3 +26,17 @@ pub trait DomainResolver: Send + Sync {
 pub trait CertificateProbe: Send + Sync {
     fn check(&self, domain: &str, address: IpAddr) -> impl Future<Output = Result<(), String>> + Send;
 }
+
+/// A shared resolver is a resolver, so a test can change what DNS answers while the control plane holds it.
+impl<T: DomainResolver + ?Sized> DomainResolver for std::sync::Arc<T> {
+    fn resolve(&self, domain: &str) -> impl Future<Output = Result<Resolved, String>> + Send {
+        (**self).resolve(domain)
+    }
+}
+
+/// A shared probe is a probe, for the same reason.
+impl<T: CertificateProbe + ?Sized> CertificateProbe for std::sync::Arc<T> {
+    fn check(&self, domain: &str, address: IpAddr) -> impl Future<Output = Result<(), String>> + Send {
+        (**self).check(domain, address)
+    }
+}

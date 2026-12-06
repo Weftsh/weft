@@ -235,8 +235,24 @@ fn check_reputation<S: Stores>(state: AppState<S>, config: &Config) -> AppState<
     state.with_reputation(std::sync::Arc::new(client))
 }
 
+/// Each custom domain checked as a visitor's machine finds it (decision 0098), unless nothing can be asked.
+fn check_domains<S: Stores>(state: AppState<S>) -> anyhow::Result<AppState<S>> {
+    use weft_control_plane::domain_check_settings::Settings as Checks;
+    let settings = Checks::from_env(|key| std::env::var(key).ok()).map_err(anyhow::Error::msg)?;
+    Ok(match settings.checking() {
+        Ok((checking, said)) => {
+            eprintln!("{said}");
+            state.with_domain_checks(checking)
+        }
+        Err(why) => {
+            eprintln!("custom domains are not checked: {why}");
+            state
+        }
+    })
+}
+
 async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<()> {
-    let state = check_reputation(bill(state, config).await?, config);
+    let state = check_domains(check_reputation(bill(state, config).await?, config))?;
     if let Some(said) = config.abuse.said() {
         eprintln!("{said}");
     }

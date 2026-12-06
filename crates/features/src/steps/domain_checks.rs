@@ -1,0 +1,78 @@
+//! `domains.feature`, where each custom domain stands (decision 0098): DNS as a visitor's resolver finds it and the
+//! certificates HTTPS answers with, both in memory, and what the CLI says of them.
+
+use std::net::IpAddr;
+use std::sync::Arc;
+
+use cucumber::{given, then, when};
+use weft_adapter_fakes::{MemoryCertificates, MemoryResolver};
+use weft_domain::Resolved;
+
+use super::projects::weft;
+use crate::world::{TOKEN, Weft};
+
+fn resolver(world: &Weft) -> &Arc<MemoryResolver> {
+    world.resolver.as_ref().expect("the control plane is not running")
+}
+
+fn certificates(world: &Weft) -> &Arc<MemoryCertificates> {
+    world.certificates.as_ref().expect("the control plane is not running")
+}
+
+#[given(regex = r#"^DNS points "([^"]+)" at "([^"]+)"$"#)]
+#[when(regex = r#"^DNS points "([^"]+)" at "([^"]+)"$"#)]
+fn dns_points_at_a_name(world: &mut Weft, domain: String, name: String) {
+    resolver(world).answer(&domain, Resolved { aliases: vec![name], addresses: Vec::new() });
+}
+
+#[given(regex = r#"^DNS points "([^"]+)" at ([0-9a-f.:]+)$"#)]
+#[when(regex = r#"^DNS points "([^"]+)" at ([0-9a-f.:]+)$"#)]
+fn dns_points_at_an_address(world: &mut Weft, domain: String, address: IpAddr) {
+    resolver(world).answer(&domain, Resolved { aliases: Vec::new(), addresses: vec![address] });
+}
+
+#[given(regex = r#"^DNS gives no answer for "([^"]+)": "([^"]+)"$"#)]
+fn dns_gives_no_answer(world: &mut Weft, domain: String, why: String) {
+    resolver(world).fail(&domain, &why);
+}
+
+#[when(regex = r#"^HTTPS at ([0-9a-f.:]+) answers with a certificate for "([^"]+)"$"#)]
+fn https_answers(world: &mut Weft, address: IpAddr, domain: String) {
+    certificates(world).serve(address, &[domain.as_str()]);
+}
+
+#[then(regex = r#"^no HTTPS check was made at ([0-9a-f.:]+)$"#)]
+fn no_https_check(world: &mut Weft, address: IpAddr) {
+    let asked = certificates(world).asked();
+    assert!(asked.iter().all(|(_, at)| *at != address), "HTTPS was asked at {address}: {asked:?}");
+}
+
+#[then(
+    regex = r#"^`(weft domains list [^`]+)` shows "(waiting|elsewhere|certificate|live|http|unchecked)" for "([^"]+)"$"#
+)]
+async fn the_list_shows_where_it_stands(world: &mut Weft, command: String, status: String, domain: String) {
+    let outcome = weft(world, &command, TOKEN).await;
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    let row = |line: &str| {
+        let mut words = line.split_whitespace();
+        (words.next() == Some(domain.as_str())) && (words.next() == Some(status.as_str()))
+    };
+    assert!(outcome.stdout.lines().any(row), "no row says {domain} is {status}: {}", outcome.stdout);
+}
+
+#[then(regex = r#"^the JSON has "([^"]+)" "([^"]+)" and "([^"]+)" "([^"]+)" for "([^"]+)"$"#)]
+fn the_json_has_for(
+    world: &mut Weft,
+    key: String,
+    value: String,
+    other: String,
+    also: String,
+    domain: String,
+) {
+    let printed = &world.last().stdout;
+    let json: serde_json::Value = serde_json::from_str(printed).expect("the command printed no JSON");
+    let domains = json["domains"].as_array().expect("the JSON lists no domains");
+    let found = domains.iter().find(|d| d["domain"] == domain.as_str()).expect("the JSON lacks the domain");
+    assert_eq!(found[key.as_str()], value.as_str(), "{found}");
+    assert_eq!(found[other.as_str()], also.as_str(), "{found}");
+}

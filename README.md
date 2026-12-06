@@ -272,9 +272,13 @@ builds it checks it against what was packed before unpacking it. Add `--branch f
 `--dry-run` to see what it would deploy and send nothing. A folder deploy has no commit, so it is never built again
 from source on another server: with a bucket its build is kept there, as every build is.
 
-Production also answers on custom domains: `cargo run -p weft-cli -- domains add hello www.example.com`, then
-point the domain's DNS at the server. A domain belongs to one project, and the platform's own domains are
-never a project's to claim.
+Production also answers on custom domains: `cargo run -p weft-cli -- domains add hello www.example.com` says the
+record to make at the domain's DNS provider (decision 0064), and `weft domains list hello` says where each domain
+stands as a visitor finds it (decision 0098): waiting for its record, pointing somewhere else (Vercel, say), pointing
+here with its certificate not served yet, or live. The control plane asks DNS as a visitor's machine does (the first
+nameserver in `/etc/resolv.conf`, or `WEFT_DOMAIN_RESOLVER`, such as `1.1.1.1:53`), then asks HTTPS of production's
+own address with the domain's name (port 443, or `WEFT_DOMAIN_HTTPS_PORT`), never of an address the domain's owner
+chose. A domain belongs to one project, and the platform's own domains are never a project's to claim.
 
 An installed server's router serves HTTPS on port 443 (`WEFT_ROUTER_TLS_LISTEN`) with certificates it gets
 itself from Let's Encrypt, answering the HTTP-01 challenge on port 80, for every host whose build it has; it

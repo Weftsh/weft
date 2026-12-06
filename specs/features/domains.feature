@@ -74,14 +74,12 @@ Feature: Custom domains
     Then it prints "shop runs on no server yet, so there is no address to point shop.example at"
     And `weft domains list shop` shows the record "- - once shop runs on a server" for "shop.example"
 
-  @pending
   Scenario: A domain with no record yet says to make the one shown
     Given the control plane answers DNS for its domains
     When I run `weft domains add shop www.shop.com`
     Then it prints "DNS has no record for it yet: make the record shown."
     And `weft domains list shop` shows "waiting" for "www.shop.com"
 
-  @pending
   Scenario: A domain still at Vercel says so, and what to change it to
     Given the control plane answers DNS for its domains
     And DNS points "www.shop.com" at "cname.vercel-dns.com"
@@ -89,7 +87,6 @@ Feature: Custom domains
     Then it prints "It points at Vercel (cname.vercel-dns.com): change it to the record shown."
     And `weft domains list shop` shows "elsewhere" for "www.shop.com"
 
-  @pending
   Scenario: A domain pointed at production waits for its certificate, then is live
     Given the control plane answers DNS for its domains
     And the repository acme/shop builds with "mkdir -p dist && echo '<h1>Shop</h1>' > dist/index.html" into "dist"
@@ -104,7 +101,6 @@ Feature: Custom domains
     And 30 seconds pass
     Then `weft domains list shop` shows "live" for "www.shop.com"
 
-  @pending
   Scenario: A domain no authority issues certificates for is live over HTTP once it points at production
     Given the control plane answers DNS for its domains
     And the repository acme/shop builds with "mkdir -p dist && echo '<h1>Shop</h1>' > dist/index.html" into "dist"
@@ -115,13 +111,11 @@ Feature: Custom domains
     When I run `weft domains add shop www.shop.example`
     Then `weft domains list shop` shows "http" for "www.shop.example"
 
-  @pending
   Scenario: A domain DNS gives no answer for says it was not checked, and why
     Given DNS gives no answer for "www.shop.com": "the resolver did not answer within 2 seconds"
     When I run `weft domains add shop www.shop.com`
     Then it prints "Not checked: DNS did not answer (the resolver did not answer within 2 seconds)."
 
-  @pending
   Scenario: The check never connects to an address a domain's owner chose
     Given the repository acme/shop builds with "mkdir -p dist && echo '<h1>Shop</h1>' > dist/index.html" into "dist"
     And a server at 95.217.0.10 is connected
@@ -132,7 +126,6 @@ Feature: Custom domains
     Then `weft domains list shop` shows "elsewhere" for "www.shop.com"
     And no HTTPS check was made at 10.0.0.7
 
-  @pending
   Scenario: An agent reads where each domain stands as JSON
     Given the control plane answers DNS for its domains
     And DNS points "www.shop.com" at "cname.vercel-dns.com"

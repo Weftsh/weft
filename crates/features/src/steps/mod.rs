@@ -25,6 +25,7 @@ mod crons;
 mod deployments;
 mod disk_writes;
 mod dockerfile;
+mod domain_checks;
 mod domains;
 mod edge;
 mod env;

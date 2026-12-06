@@ -33,8 +33,7 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore + EdgeStore> DomainRecords<'
         domains: Vec<CustomDomain>,
         now: Timestamp,
     ) -> Result<Vec<(CustomDomain, Vec<DnsRecord>)>, DomainsError> {
-        let reached = self.production_reached_at(project, now).await?;
-        let host = production_host(&project.name, self.platform_domain);
+        let (host, reached) = self.production(project, now).await?;
         let production = Production { host: &host, published: self.published, addresses: &reached };
         Ok(domains
             .into_iter()
@@ -43,6 +42,17 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore + EdgeStore> DomainRecords<'
                 (domain, records)
             })
             .collect())
+    }
+
+    /// Production's own name and the addresses it is reached at now: what a custom domain points at, by name or by
+    /// address, and what checking it from outside asks about (decision 0098).
+    pub async fn production(
+        &self,
+        project: &Project,
+        now: Timestamp,
+    ) -> Result<(String, BTreeSet<IpAddr>), DomainsError> {
+        let reached = self.production_reached_at(project, now).await?;
+        Ok((production_host(&project.name, self.platform_domain), reached))
     }
 
     /// Those of `domains` that reach `project`'s production by a server's address, each with the records it needs

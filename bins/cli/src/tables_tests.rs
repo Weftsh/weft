@@ -89,6 +89,8 @@ fn says_under_each_server_what_moves_onto_or_off_it_and_what_it_still_forwards()
             zone: "blog.example".to_owned(),
             value: "203.0.113.2".to_owned(),
         }],
+        status: None,
+        status_detail: None,
     }];
     let mut arriving = server("srv_2", "203.0.113.2");
     arriving.moving = vec![moving("booked")];

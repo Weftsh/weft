@@ -125,7 +125,13 @@ fn with_hosted_parts(world: &mut Weft, mut state: AppState<InMemory>) -> AppStat
     state = state.with_reputation(reputation);
     let buckets = std::sync::Arc::new(weft_adapter_fakes::FakeBuckets::default());
     world.buckets = Some(std::sync::Arc::clone(&buckets));
-    state.with_buckets(buckets)
+    // DNS and HTTPS as custom domains are checked from outside, in memory (decision 0098).
+    let resolver = std::sync::Arc::new(weft_adapter_fakes::MemoryResolver::default());
+    let certificates = std::sync::Arc::new(weft_adapter_fakes::MemoryCertificates::default());
+    world.resolver = Some(std::sync::Arc::clone(&resolver));
+    world.certificates = Some(std::sync::Arc::clone(&certificates));
+    let checking = weft_control_plane::domain_checks::DomainChecking::new(resolver, certificates, false);
+    state.with_buckets(buckets).with_domain_checks(checking)
 }
 
 /// The control plane's settings for a scenario on `address`.

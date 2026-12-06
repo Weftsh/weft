@@ -84,6 +84,14 @@ impl<S: Stores> AppState<S> {
         self
     }
 
+    /// Checks custom domains with `checking` (decision 0098): DNS and HTTPS asked as a visitor's machine asks them, or
+    /// stand-ins a test also holds.
+    #[must_use]
+    pub fn with_domain_checks(mut self, checking: crate::domain_checks::DomainChecking) -> Self {
+        self.domain_checks = Some(checking);
+        self
+    }
+
     /// Sends product analytics to `analytics` (decision 0028).
     #[must_use]
     pub fn with_analytics(mut self, analytics: impl weft_ports::Analytics + 'static) -> Self {

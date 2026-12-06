@@ -1,6 +1,9 @@
 //! What the CLI says of custom domains: the record each needs (decision 0064), when one is added and in the list.
 
 use weft_contracts::{DomainList, DomainRecord, DomainView};
+use weft_domain::DomainStatus;
+
+use crate::tables::columns;
 
 /// The record rows, in columns: `CNAME  www  shop.weft.sh`.
 fn rows(records: &[&DomainRecord]) -> Vec<String> {
@@ -10,10 +13,11 @@ fn rows(records: &[&DomainRecord]) -> Vec<String> {
 }
 
 pub(crate) fn added(project: &str, domain: &DomainView) -> String {
+    let standing = said(domain).map(|said| format!("\n{said}")).unwrap_or_default();
     let Some(zone) = domain.records.first().map(|r| r.zone.as_str()) else {
         return format!(
             "Added {} to {project}. {project} runs on no server yet, so there is no address to point {} at: `weft \
-             domains list {project}` shows the record to make once it does.",
+             domains list {project}` shows the record to make once it does.{standing}",
             domain.domain, domain.domain
         );
     };
@@ -22,9 +26,15 @@ pub(crate) fn added(project: &str, domain: &DomainView) -> String {
     let each = if records.len() == 1 { "this record" } else { "these records" };
     format!(
         "Added {} to {project}. Make {each} at the DNS provider for {zone}:\n{made}\nProduction answers on {} once \
-         it resolves.",
+         it resolves.{standing}",
         domain.domain, domain.url
     )
+}
+
+/// Where `domain` stands, in a sentence, where it was checked (decision 0098).
+fn said(domain: &DomainView) -> Option<String> {
+    let status = domain.status.as_deref()?;
+    Some(DomainStatus::from_word(status, domain.status_detail.as_deref())?.said())
 }
 
 pub(crate) fn list(project: &str, list: &DomainList) -> String {
@@ -33,6 +43,8 @@ pub(crate) fn list(project: &str, list: &DomainList) -> String {
             "{project} has no custom domains. Add one with `weft domains add {project} <domain>`."
         );
     }
+    // A STATUS column only where domains were checked.
+    let checked = list.domains.iter().any(|d| d.status.is_some());
     let waiting = DomainRecord {
         kind: "-".to_owned(),
         name: "-".to_owned(),
@@ -40,29 +52,35 @@ pub(crate) fn list(project: &str, list: &DomainList) -> String {
         value: format!("once {project} runs on a server"),
     };
     // A row per record, the domain on each; a domain with none yet says what it waits for.
-    let lines: Vec<(&str, &DomainRecord)> = list
+    let rows: Vec<Vec<String>> = list
         .domains
         .iter()
-        .flat_map(|d| match d.records.is_empty() {
-            true => vec![(d.domain.as_str(), &waiting)],
-            false => d.records.iter().map(|r| (d.domain.as_str(), r)).collect(),
+        .flat_map(|d| {
+            let records: Vec<&DomainRecord> =
+                if d.records.is_empty() { vec![&waiting] } else { d.records.iter().collect() };
+            records.into_iter().map(move |r| {
+                let status = checked.then(|| d.status.clone().unwrap_or_else(|| "-".to_owned()));
+                std::iter::once(d.domain.clone())
+                    .chain(status)
+                    .chain([r.kind.clone(), r.name.clone(), r.value.clone()])
+                    .collect()
+            })
         })
         .collect();
-    let header = DomainRecord {
-        kind: "TYPE".to_owned(),
-        name: "NAME".to_owned(),
-        zone: String::new(),
-        value: "VALUE".to_owned(),
+    let header: &[&str] = if checked {
+        &["DOMAIN", "STATUS", "TYPE", "NAME", "VALUE"]
+    } else {
+        &["DOMAIN", "TYPE", "NAME", "VALUE"]
     };
-    let records: Vec<&DomainRecord> = std::iter::once(&header).chain(lines.iter().map(|(_, r)| *r)).collect();
-    let domains: Vec<&str> = std::iter::once("DOMAIN").chain(lines.iter().map(|(d, _)| *d)).collect();
-    let width = domains.iter().map(|d| d.len()).max().unwrap_or(0);
-    domains
+    // Under the table, what each domain not yet live is waiting for.
+    let notes: Vec<String> = list
+        .domains
         .iter()
-        .zip(rows(&records))
-        .map(|(domain, row)| format!("{domain:<width$}  {row}"))
-        .collect::<Vec<_>>()
-        .join("\n")
+        .filter(|d| d.status.as_deref() != Some("live"))
+        .filter_map(|d| Some(format!("{}: {}", d.domain, said(d)?)))
+        .collect();
+    let table = columns(header, &rows);
+    if notes.is_empty() { table } else { format!("{table}\n\n{}", notes.join("\n")) }
 }
 
 #[cfg(test)]
@@ -79,7 +97,13 @@ mod tests {
     }
 
     fn domain(name: &str, records: Vec<DomainRecord>) -> DomainView {
-        DomainView { domain: name.to_owned(), url: format!("https://{name}"), records }
+        DomainView {
+            domain: name.to_owned(),
+            url: format!("https://{name}"),
+            records,
+            status: None,
+            status_detail: None,
+        }
     }
 
     #[test]
@@ -121,6 +145,51 @@ mod tests {
             super::list("shop", &list),
             "DOMAIN            TYPE   NAME  VALUE\nwww.shop.example  CNAME  www   shop.weft.sh\nshop.example      -      \
              -     once shop runs on a server"
+        );
+    }
+
+    fn checked(mut view: DomainView, status: &str, detail: Option<&str>) -> DomainView {
+        view.status = Some(status.to_owned());
+        view.status_detail = detail.map(str::to_owned);
+        view
+    }
+
+    #[test]
+    fn says_where_a_domain_stands_once_it_is_added() {
+        let cname = domain("www.shop.com", vec![record("CNAME", "www", "shop.com", "shop.weft.sh")]);
+        let elsewhere = checked(cname, "elsewhere", Some("Vercel (cname.vercel-dns.com)"));
+        assert!(
+            added("shop", &elsewhere).ends_with(
+                "once it resolves.\nIt points at Vercel (cname.vercel-dns.com): change it to the record shown."
+            ),
+            "{}",
+            added("shop", &elsewhere)
+        );
+    }
+
+    #[test]
+    fn lists_where_each_domain_stands_and_what_each_not_live_waits_for() {
+        let live = checked(
+            domain("www.shop.com", vec![record("CNAME", "www", "shop.com", "shop.weft.sh")]),
+            "live",
+            None,
+        );
+        let both =
+            vec![record("A", "@", "shop.com", "95.217.0.1"), record("AAAA", "@", "shop.com", "2a01:4f9::1")];
+        let waiting = checked(
+            domain("shop.com", both),
+            "certificate",
+            Some("HTTPS at 95.217.0.1 has no certificate for shop.com yet"),
+        );
+        let list = DomainList { domains: vec![live, waiting] };
+        assert_eq!(
+            super::list("shop", &list),
+            "DOMAIN        STATUS       TYPE   NAME  VALUE\n\
+             www.shop.com  live         CNAME  www   shop.weft.sh\n\
+             shop.com      certificate  A      @     95.217.0.1\n\
+             shop.com      certificate  AAAA   @     2a01:4f9::1\n\n\
+             shop.com: It points at production; its certificate is not served yet (HTTPS at 95.217.0.1 has no \
+             certificate for shop.com yet)."
         );
     }
 }

@@ -108,6 +108,9 @@ pub(crate) struct Weft {
     pub(crate) processors: Vec<(String, u32)>,
     /// Those whose agent says it builds for other servers (decision 0094).
     pub(crate) build_servers: Vec<String>,
+    /// DNS as the control plane's domain checks find it, and the certificates HTTPS answers with (decision 0098).
+    pub(crate) resolver: Option<Arc<weft_adapter_fakes::MemoryResolver>>,
+    pub(crate) certificates: Option<Arc<weft_adapter_fakes::MemoryCertificates>>,
     /// The control plane answering DNS for its domains, and its names loop, when a scenario has them.
     pub(crate) dns: Option<crate::steps::names::Answering>,
     /// What the last of them was given when it asked for work.

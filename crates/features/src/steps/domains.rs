@@ -43,8 +43,14 @@ async fn the_list_shows_the_record(world: &mut Weft, command: String, record: St
     let outcome = weft(world, &command, TOKEN).await;
     assert_eq!(outcome.code, 0, "{outcome:?}");
     let row = format!("{domain} {record}");
+    // Where domains are checked (decision 0098), the second column says where each stands.
+    let unchecked = |line: &str| {
+        let kept: Vec<&str> =
+            line.split_whitespace().enumerate().filter(|(i, _)| *i != 1).map(|(_, w)| w).collect();
+        kept.join(" ")
+    };
     assert!(
-        outcome.stdout.lines().any(|line| words(line) == row),
+        outcome.stdout.lines().any(|line| words(line) == row || unchecked(line) == row),
         "no row reads {row:?} in: {}",
         outcome.stdout
     );

@@ -1,9 +1,9 @@
 // The dashboard's promises (specs/features/dashboard, decision 0042), run in a real browser against the real
 // control plane, which serves the built dashboard from out/, with the GitHub stand-in to sign in through (and to
 // play Weft's GitHub App), the Hetzner stand-in to make servers in, the Vercel stand-in to import projects from
-// and the S3 stand-in to connect a bucket at. A second control plane bills through the Stripe stand-in (decision
-// 0087), at another loopback address so its sign-in cookie is its own, with open sign-up: each scenario there signs in
-// as someone new, whose team, and plan, start from nothing.
+// and the S3 stand-in to connect a bucket at, and the DNS stand-in to check custom domains against. A second control
+// plane bills through the Stripe stand-in (decision 0087), at another loopback address so its sign-in cookie is its
+// own, with open sign-up: each scenario there signs in as someone new, whose team, and plan, start from nothing.
 // `cargo build -p weft-control-plane` and `pnpm build` first (`cargo xtask gates` does both). `CHROME_PATH`
 // picks the browser. The operator's token is made here, for this run, and handed to the control plane through
 // its environment: never on a command line.
@@ -23,11 +23,14 @@ const VERCEL = 4713;
 const S3 = 4714;
 const BILLED = 4715;
 const STRIPE = 4716;
+const DNS = 4717;
+const DNS_RECORDS = 4718;
 process.env.WEFT_TEST_TOKEN ??= randomBytes(32).toString("hex");
 // The key the steps use to play a server's agent, through the agent API.
 process.env.WEFT_TEST_AGENT_TOKEN ??= randomBytes(32).toString("hex");
 process.env.WEFT_TEST_URL = `http://127.0.0.1:${CONTROL_PLANE}`;
 process.env.WEFT_TEST_S3 = `http://127.0.0.1:${S3}`;
+process.env.WEFT_TEST_DNS = `http://127.0.0.1:${DNS_RECORDS}`;
 process.env.WEFT_TEST_BILLED_URL = `http://127.0.0.2:${BILLED}`;
 // What the Stripe stand-in signs its events with and the billed control plane checks them by: made for this run.
 process.env.WEFT_TEST_STRIPE_WEBHOOK ??= `whsec_${randomBytes(16).toString("hex")}`;
@@ -52,9 +55,12 @@ const github = `http://127.0.0.1:${GITHUB}`;
 const hetzner = `http://127.0.0.1:${HETZNER}`;
 const vercel = `http://127.0.0.1:${VERCEL}`;
 const stripe = `http://127.0.0.1:${STRIPE}`;
-/** How each control plane signs people in: through the GitHub stand-in. */
+/** How each control plane signs people in: through the GitHub stand-in. Custom domains are checked (decision 0098)
+ * through the DNS stand-in, never the machine's own resolver, and HTTPS on a port where nothing listens. */
 const signIn = {
   WEFT_DASHBOARD_DIR: "out",
+  WEFT_DOMAIN_RESOLVER: `127.0.0.1:${DNS}`,
+  WEFT_DOMAIN_HTTPS_PORT: "9",
   WEFT_GITHUB_URL: github,
   WEFT_GITHUB_API_URL: github,
   WEFT_GITHUB_CLIENT_ID: "stand-in",
@@ -95,6 +101,11 @@ export default defineConfig({
       command: `node ../../tools/e2e/s3.mjs ${S3}`,
       // It answers 403 to a request that is not signed, which Playwright counts as up.
       url: process.env.WEFT_TEST_S3,
+      reuseExistingServer: false,
+    },
+    {
+      command: `node ../../tools/e2e/dns.mjs ${DNS} ${DNS_RECORDS}`,
+      url: `${process.env.WEFT_TEST_DNS}/_stand-in/asked`,
       reuseExistingServer: false,
     },
     {

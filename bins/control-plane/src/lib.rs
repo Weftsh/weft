@@ -9,6 +9,8 @@ pub mod buckets;
 pub mod changes;
 mod cloud;
 pub mod config;
+pub mod domain_check_settings;
+pub mod domain_checks;
 pub mod edge;
 mod github;
 mod github_app;

@@ -105,3 +105,31 @@ fn says_what_is_wrong_with_the_certificate_it_was_answered_with() {
         );
     });
 }
+
+/// What Weft's own router does for a name it holds no certificate for yet (decision 0018): no certificate to pick,
+/// so rustls refuses the handshake.
+#[derive(Debug)]
+struct NoCertificateYet;
+
+impl rustls::server::ResolvesServerCert for NoCertificateYet {
+    fn resolve(&self, _: rustls::server::ClientHello<'_>) -> Option<Arc<rustls::sign::CertifiedKey>> {
+        None
+    }
+}
+
+#[test]
+fn says_a_server_holding_no_certificate_for_the_name_has_none_yet() {
+    run(async {
+        let ((probe, _), _stop) = on_this_machine().await;
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let config = ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_cert_resolver(Arc::new(NoCertificateYet));
+        let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 4], probe.port))).await.unwrap();
+        let _serving = Stop(vec![serve(listener, Arc::new(config))]);
+        let refused = probe.check(CANNED_TLS_NAME, "127.0.0.4".parse().unwrap()).await;
+        assert_eq!(refused, Err(format!("HTTPS at 127.0.0.4 has no certificate for {CANNED_TLS_NAME} yet")));
+    });
+}

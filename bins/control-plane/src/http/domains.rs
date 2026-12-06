@@ -5,7 +5,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use weft_contracts::{AddDomain, DomainList, DomainRecord, DomainRemoved, DomainView, ErrorCode};
-use weft_domain::{CustomDomain, DnsRecord, Project};
+use weft_domain::{CustomDomain, DnsRecord, DomainStatus, Project};
 
 use super::Team;
 use super::failure::Failure;
@@ -21,17 +21,44 @@ pub(super) fn view((domain, records): (CustomDomain, Vec<DnsRecord>)) -> DomainV
             value: r.value,
         })
         .collect();
-    DomainView { url: format!("https://{domain}"), domain: domain.to_string(), records }
+    DomainView {
+        url: format!("https://{domain}"),
+        domain: domain.to_string(),
+        records,
+        status: None,
+        status_detail: None,
+    }
 }
 
-/// Each domain with the record it needs to reach `project`'s production, as things stand now (decision 0064).
+/// Each domain with the record it needs to reach `project`'s production, as things stand now (decision 0064), and
+/// where it stands as a visitor finds it (decision 0098): checked afresh when `fresh`, or else as checked within
+/// the last few seconds.
 async fn with_records<S: Stores>(
     state: &AppState<S>,
     project: &Project,
     domains: Vec<CustomDomain>,
+    fresh: bool,
 ) -> Result<Vec<DomainView>, Failure> {
-    let found = state.domain_records().of(project, domains, state.clock.now()).await?;
-    Ok(found.into_iter().map(view).collect())
+    let now = state.clock.now();
+    let records = state.domain_records();
+    let statuses = match &state.domain_checks {
+        Some(checks) if !domains.is_empty() => {
+            let (host, reached) = records.production(project, now).await?;
+            checks.statuses(&domains, &host, &reached, now, fresh).await.into_iter().map(Some).collect()
+        }
+        _ => vec![None; domains.len()],
+    };
+    let found = records.of(project, domains, now).await?;
+    Ok(found.into_iter().zip(statuses).map(|(found, status)| with_status(view(found), status)).collect())
+}
+
+fn with_status(view: DomainView, status: Option<DomainStatus>) -> DomainView {
+    let Some(status) = status else { return view };
+    DomainView {
+        status: Some(status.word().to_owned()),
+        status_detail: status.detail().map(str::to_owned),
+        ..view
+    }
 }
 
 pub(super) async fn add<S: Stores>(
@@ -43,7 +70,7 @@ pub(super) async fn add<S: Stores>(
     let Json(input) = body?;
     let project = state.projects().get(&team, &name).await?;
     let domain = state.custom_domains().add(&project, &input.domain).await?;
-    let mut added = with_records(&state, &project, vec![domain]).await?;
+    let mut added = with_records(&state, &project, vec![domain], true).await?;
     // One domain in, one view out.
     let added = added
         .pop()
@@ -58,7 +85,7 @@ pub(super) async fn list<S: Stores>(
 ) -> Result<Json<DomainList>, Failure> {
     let project = state.projects().get(&team, &name).await?;
     let domains = state.custom_domains().list(&project).await?;
-    Ok(Json(DomainList { domains: with_records(&state, &project, domains).await? }))
+    Ok(Json(DomainList { domains: with_records(&state, &project, domains, false).await? }))
 }
 
 pub(super) async fn remove<S: Stores>(

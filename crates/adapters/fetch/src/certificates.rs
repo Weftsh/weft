@@ -71,10 +71,12 @@ fn why(error: &io::Error, domain: &str, address: IpAddr) -> String {
         Some(rustls::Error::InvalidCertificate(
             CertificateError::Expired | CertificateError::ExpiredContext { .. },
         )) => format!("the certificate at {address} has expired"),
+        // How servers refuse a name they hold no certificate for: rustls (Weft's own router) says AccessDenied.
         Some(rustls::Error::AlertReceived(
             AlertDescription::HandshakeFailure
             | AlertDescription::UnrecognisedName
-            | AlertDescription::InternalError,
+            | AlertDescription::InternalError
+            | AlertDescription::AccessDenied,
         )) => format!("HTTPS at {address} has no certificate for {domain} yet"),
         Some(other) => format!("HTTPS at {address}: {other}"),
         None => format!("HTTPS at {address}: {error}"),

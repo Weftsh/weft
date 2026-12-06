@@ -83,6 +83,8 @@ pub struct AppState<S: Stores> {
     pub importer: Option<Arc<dyn ImportFrom>>,
     /// Asks whether an app's address is listed as phishing or malware (decision 0089); `None` asks nothing.
     pub reputation: Option<Arc<dyn crate::reputation::CheckUrls>>,
+    /// Checks where each custom domain stands, as a visitor finds it (decision 0098); `None` says nothing of it.
+    pub domain_checks: Option<crate::domain_checks::DomainChecking>,
     /// Where product analytics go (decision 0028); `None` sends nothing anywhere.
     pub(crate) analytics: Option<Arc<dyn crate::analytics::Capture>>,
     /// Makes each connected server a key of its own (decision 0016).
@@ -165,6 +167,7 @@ impl<S: Stores> AppState<S> {
             signer: Arc::new(Ed25519Signer::ephemeral()),
             importer: None,
             reputation: None,
+            domain_checks: None,
             pull_requests: None,
             app_pull_requests: None,
             analytics: None,
@@ -229,6 +232,7 @@ impl<S: Stores> Clone for AppState<S> {
             signer: Arc::clone(&self.signer),
             importer: self.importer.clone(),
             reputation: self.reputation.clone(),
+            domain_checks: self.domain_checks.clone(),
             pull_requests: self.pull_requests.clone(),
             app_pull_requests: self.app_pull_requests.clone(),
             analytics: self.analytics.clone(),
