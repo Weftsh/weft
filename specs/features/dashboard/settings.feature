@@ -4,8 +4,10 @@ Feature: The dashboard: a project's settings
   Settings tab a member says which folder, as `weft projects update --root-directory` does, and it applies from
   the project's next deploy. Which branch deploys to production is said there too, as `weft projects update
   --production-branch` does, from that branch's next deploy (decision 0065); the deploy form then offers that branch.
-  What a build runs is not set there: it comes from that folder's vercel.json, or the framework Weft finds in it,
-  and the tab says so. The tab also says when the project's apps freeze once nobody
+  What a build runs comes from that folder's vercel.json, or the framework Weft finds in it; the project's own
+  install command, build command, output directory and development command, set there as `weft projects update
+  --build-command` and the rest set them, fill what vercel.json leaves unset (decision 0098), from its next build.
+  The tab also says when the project's apps freeze once nobody
   opens them, and a member changes it for previews and for production apart, as `weft projects update
   --freeze-previews --freeze-production` does, at once (decision 0051).
 
@@ -59,6 +61,26 @@ Feature: The dashboard: a project's settings
     Then I see "is not a branch name git allows"
     And the API says "trunk-out" deploys "main" to production
 
+  Scenario: A member sets the project's own build command and output directory, then clears them
+    Given the team has a project "built" from "acme/built"
+    When I open the settings of "built" signed in as "octocat"
+    Then the line "Builds with" says "or else the framework Weft finds there"
+    When I set the build command to "npm run build:site" and the output directory to "public"
+    Then I see "Saved: the next build of built uses its own build command npm run build:site, output directory public."
+    And the API says "built" builds with "npm run build:site" into "public"
+    And the line "Builds with" says "Its own build command npm run build:site, output directory public"
+    When I clear the build settings
+    Then I see "Saved: the next build of built runs what its repository or framework says."
+    And the API says "built" sets no build settings of its own
+
+  Scenario: An output directory that leaves the project is refused, and nothing changes
+    Given the team has a project "built-out" from "acme/built"
+    When I open the settings of "built-out" signed in as "octocat"
+    And I set the build command to "make" and the output directory to "../site"
+    Then I see "the output directory must be a directory inside the project's"
+    And the refusal shows "../site" as code, as the API wrote it between backticks
+    And the API says "built-out" sets no build settings of its own
+
   Scenario: A member keeps previews on, then leaves them to Weft again
     Given the team has a project "idle" from "acme/idle"
     When I open the settings of "idle" signed in as "octocat"
@@ -93,5 +115,8 @@ Feature: The dashboard: a project's settings
     When I open the production branch and the root directory
     Then axe finds nothing wrong at desktop and phone widths
     When I open when the project's apps freeze
+    Then axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    When I open the build settings
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone

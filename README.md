@@ -371,7 +371,7 @@ update --production-branch`, or the dashboard's Settings tab, moves it from the 
 production's or a preview's from the moment it is made, and a build already under way stays what it was (decision
 0065). A project can set its own build settings, as Vercel's dashboard does: `weft projects update site
 --build-command "npm run export" --output-directory out` (also `--install-command` and `--dev-command`; `""` clears
-one). They are used where the repository's `vercel.json` or `platform.json` leaves the same setting unset, and the
+one), or the dashboard's Settings tab under "Builds with". They are used where the repository's `vercel.json` or `platform.json` leaves the same setting unset, and the
 framework's preset fills what both leave unset; a setting the file overrides is named in the deployment's warnings,
 and a Dockerfile, which says how its app is built and run, uses none of them. Each build reads them as it starts, as
 it reads the project's variables, and `weft dev` runs the project's dev command where the repository names none

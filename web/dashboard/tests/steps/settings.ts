@@ -1,5 +1,6 @@
-// Steps for specs/features/dashboard/settings.feature: a project's production branch, its root directory and when
-// its apps freeze, set on the page and read back from the API. Each opens from its line on the tab first.
+// Steps for specs/features/dashboard/settings.feature: a project's production branch, its root directory, its own
+// build settings and when its apps freeze, set on the page and read back from the API. Each opens from its line on the
+// tab first.
 
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
@@ -100,3 +101,40 @@ Then(
     expect(project.freeze).toMatchObject({ previews, production });
   },
 );
+
+// The project's own build settings: one form for the four, under the "Builds with" line.
+const buildForm = async (page: Page) => {
+  await reveal(page, "Change the build settings");
+  return page.getByRole("form", { name: "Build settings" });
+};
+
+const buildOf = async (request: Parameters<typeof asOperator>[0], name: string) =>
+  ((await asOperator(request, "GET", `/v1/projects/${name}`)) as { build?: Record<string, string> }).build;
+
+When(
+  "I set the build command to {string} and the output directory to {string}",
+  async ({ page }, command: string, output: string) => {
+    const form = await buildForm(page);
+    await form.getByRole("textbox", { name: "Build command" }).fill(command);
+    await form.getByRole("textbox", { name: "Output directory" }).fill(output);
+    await form.getByRole("button", { name: "Save" }).click();
+  },
+);
+
+When("I clear the build settings", async ({ page }) => {
+  const form = await buildForm(page);
+  for (const field of await form.getByRole("textbox").all()) await field.fill("");
+  await form.getByRole("button", { name: "Save" }).click();
+});
+
+When("I open the build settings", async ({ page }) => {
+  await expect((await buildForm(page)).getByRole("textbox", { name: "Install command" })).toBeVisible();
+});
+
+Then("the API says {string} builds with {string} into {string}", async ({ request }, name: string, command: string, output: string) => {
+  expect(await buildOf(request, name)).toEqual({ build_command: command, output_directory: output });
+});
+
+Then("the API says {string} sets no build settings of its own", async ({ request }, name: string) => {
+  expect(await buildOf(request, name)).toBeUndefined();
+});

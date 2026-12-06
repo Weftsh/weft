@@ -2,14 +2,16 @@
 
 // A project's Settings tab, in the Access tab's lines: where in its repository the project lives (Vercel's Root
 // Directory) and which branch deploys to production (decision 0065), as `weft projects update --root-directory` and
-// `--production-branch` set them, both from the project's next deploy, changed in place. What a build runs is not a
-// setting here: it comes from vercel.json in that folder, or the framework Weft finds there, and each deploy lists
-// what it did not apply; a line says so. The last says when the project's apps freeze once nobody opens them,
-// changed at once (freeze.tsx).
+// `--production-branch` set them, both from the project's next deploy, changed in place. What a build runs comes from
+// vercel.json in that folder, or the framework Weft finds there, and the project's own build settings fill what
+// vercel.json leaves unset (decision 0098, build-settings.tsx); each deploy lists what it did not apply. The last says
+// when the project's apps freeze once nobody opens them, changed at once (freeze.tsx).
 
 import { call, type Project } from "@weft/sdk";
 import { Words } from "@weft/ui";
 
+import { BuildSettings } from "./build-settings.tsx";
+import { buildsWith } from "./build-words.ts";
 import { FreezeSettings } from "./freeze.tsx";
 import { freezes } from "./freeze-words.ts";
 import { Setting } from "./setting.tsx";
@@ -77,10 +79,11 @@ export function Settings({ project, onChanged }: { project: Project; onChanged: 
       </Setting>
       <Setting
         label="Builds with"
-        state={
-          <Words text="`vercel.json` in that folder, a `Procfile` for long-running processes, or else the framework Weft finds there, as on Vercel. Each deployment lists what it read and did not apply." />
-        }
-      />
+        state={<Words text={buildsWith(project.build)} />}
+        change={{ words: "Change", name: "Change the build settings" }}
+      >
+        <BuildSettings project={project} onSaved={onChanged} />
+      </Setting>
       {project.freeze ? (
         <Setting label="Freezes" state={freezes(project.freeze)} change={{ words: "Change", name: "Change when apps freeze" }}>
           <FreezeSettings project={project} freeze={project.freeze} onSaved={onChanged} />

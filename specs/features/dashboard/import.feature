@@ -1,7 +1,8 @@
 @browser
 Feature: The dashboard: importing a project from Vercel
   A team moving from Vercel brings a project over from the Projects page, as `weft import vercel` does: its
-  repository, root directory, variables for production and previews, and custom domains, read with a Vercel token
+  repository, root directory, the build settings made on Vercel's dashboard (decision 0098), variables for production
+  and previews, and custom domains, read with a Vercel token
   that is used for that import and never kept. Whatever cannot carry over is named, with what to do instead. The
   browser tests' control plane reaches a stand-in for Vercel's API (tools/e2e/vercel.mjs), which has `storefront`,
   linked to acme/shop, and `loose`, linked to no repository.
@@ -16,6 +17,8 @@ Feature: The dashboard: importing a project from Vercel
     Then I see "Imported storefront from Vercel as a new project, storefront."
     And I see the project "storefront"
     And the API has "storefront" from "acme/shop" with the variable "GREETING" and the domain "www.storefront.example"
+    And I see "Carried the build settings made on Vercel's dashboard: build command npm run build --if-present."
+    And the API says "storefront" builds with the command "npm run build --if-present"
     And the import names "API_SECRET" among what it did not carry over
     And the page does not show the Vercel token
     And the Vercel token field is marked secret for a browser agent

@@ -77,3 +77,8 @@ Then("the page does not show the Vercel token", async ({ page }) => {
 Then("the Vercel token field is marked secret for a browser agent", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "Vercel token" })).toHaveAttribute("data-agent-secret", /.*/);
 });
+
+Then("the API says {string} builds with the command {string}", async ({ request }, name: string, command: string) => {
+  const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { build?: { build_command?: string } };
+  expect(project.build?.build_command).toBe(command);
+});

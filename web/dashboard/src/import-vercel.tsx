@@ -10,6 +10,7 @@ import { Button, Card, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { Advanced } from "./advanced.tsx";
+import { carriedBuild } from "./build-words.ts";
 import { projectHref } from "./links.ts";
 import { asApiError } from "./use-operation.ts";
 
@@ -18,11 +19,17 @@ const list = (items: readonly string[]) => (items.length === 0 ? "none" : items.
 function Report({ from, report }: { from: string; report: ImportReport }) {
   const name = report.project.name;
   const into = report.created ? `as a new project, ${name}` : `into ${name}, which the team had`;
+  const carried = carriedBuild(report.build);
   return (
     <div className="grid gap-3">
       <Notice>
         {`Imported ${from} from Vercel ${into}. Variables: ${list(report.variables)}. Domains: ${list(report.domains)}.`}
       </Notice>
+      {carried ? (
+        <p className="text-sm">
+          <Words text={carried} />
+        </p>
+      ) : null}
       {report.not_carried_over.length > 0 ? (
         <div className="grid gap-2">
           <h3 className="text-sm font-semibold">Not carried over</h3>
@@ -83,7 +90,7 @@ export function ImportVercel({ onImported, other }: { onImported: () => void; ot
     <Card title="Import from Vercel" actions={other}>
       <form onSubmit={submit} aria-label="Import from Vercel" className="grid gap-4">
         <p className="text-sm text-muted-foreground">
-          Its repository, root directory, variables for production and previews, and custom domains.
+          Its repository, root directory, build settings, variables for production and previews, and custom domains.
         </p>
         <TextField
           name="vercel_project"

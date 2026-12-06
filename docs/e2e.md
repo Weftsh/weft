@@ -126,7 +126,7 @@ it, as its ACME client would have.
 | 83 | Deploy from a folder: a folder of four files plus a `.env` and `node_modules`, deployed with `weft deploy --folder .` to production and as a preview, without a bucket (held by the control plane, gone once built) and with a moto bucket (sent by its signed URL alone, gone once built, the build kept there); a project rooted at `apps/web` deployed from a folder that lacks it; an upload never sent refused; another archive of the same size sent to the same URL refused by the server that fetched it, production serving on | 2026-12-06 | Pass (decision 0096) |
 | 84 | Which apps run, idle and sleep, and how many more fit: a production and a preview deployed from a folder to one real agent and router, the preview set to freeze after 3 idle minutes; the preview, opened once, read running, then "idle for 1 minute: freezes in 2 unless someone opens it", then "frozen: the next visit wakes it", and running again once opened, in `weft deployments list`, `--json` and MCP; `weft servers list` said "1 running, 1 frozen; room for 6 more productions or 13 more projects' previews"; three minutes after its agent stopped, neither said anything of the apps; the dashboard's rows said the same | 2026-12-06 | Pass (decision 0097) |
 | 85 | Where each custom domain stands: shop's domains checked by the control plane through a DNS stand-in (`tools/e2e/dns.mjs`) and HTTPS on the router's :8443, against a throwaway authority; one with no record `waiting`, one at Vercel `elsewhere` naming Vercel, one pointed at production `certificate` until its certificate was served, then `live` (and a visitor's HTTPS 200), one at 10.0.0.7 and 169.254.169.254 `elsewhere` and never connected to, one DNS failed for `unchecked`, one under `.example` `http`, and one whose A record reaches production with no certificate for it; the same in `weft domains add`, `list`, `--json` and MCP's `list_domains`, and as badges on the dashboard's Domains tab; each check kept 20 s | 2026-12-06 | Pass (decision 0098), after a fix: Weft's own router refuses a name it has no certificate for with the alert `AccessDenied`, which the probe printed raw |
-| 86 | A project's own build settings: `acme/plain`, a repository holding only a README, built by the project's build command into its output directory and served by the router; the build command changed and deployed again, served the new page; `acme/site`, whose vercel.json names `public`, built with the project's build command (which vercel.json leaves unset) and served from `public`, its deployment warning that vercel.json's outputDirectory passes over the project's `nowhere`; `weft dev` refused a README-only folder until the project had a dev command, then ran it | 2026-12-06 | Pass (decision 0098) |
+| 86 | A project's own build settings: `acme/plain`, a repository holding only a README, built by the project's build command into its output directory and served by the router; the build command changed and deployed again, served the new page; `acme/site`, whose vercel.json names `public`, built with the project's build command (which vercel.json leaves unset) and served from `public`, its deployment warning that vercel.json's outputDirectory passes over the project's `nowhere`; `weft dev` refused a README-only folder until the project had a dev command, then ran it; the dashboard's Settings tab changed them and the next deploy served what it set, and its Vercel import named the build command it carried | 2026-12-06 | Pass (decision 0098) |
 
 ### 1. A static site
 
@@ -2856,5 +2856,16 @@ project's output directory `nowhere` is not used", and its build log showed `$ e
 vercel.json wins setting by setting, and the project's settings fill what it leaves unset. `weft dev plain` in a
 clone of `acme/plain` exited 3 with "no dev command here: ... or set the project's with `weft projects update
 --dev-command`"; with the dev command set it said "plain runs at http://plain.localhost, with its 0 preview variables:
-python3 -m http.server $PORT", and `curl -H "Host: plain.localhost" http://127.0.0.1/README.md` had `# plain`. Last run
-6 December 2026.
+python3 -m http.server $PORT", and `curl -H "Host: plain.localhost" http://127.0.0.1/README.md` had `# plain`.
+
+The dashboard, on the same stack (its control plane serving this tree's `web/dashboard/out`), signed in as octocat
+through the GitHub stand-in: plain's Settings tab read "Builds with: Its own build command `mkdir -p out && ...`,
+output directory `out`, development command `python3 -m http.server $PORT`, where `vercel.json` does not set the
+same; the framework Weft finds fills the rest." Its Change button opened the four fields filled with what the project
+keeps; the build command set to write `site/index.html`, the output directory to `site` and the development command
+emptied, Save said "Saved: the next build of plain uses its own build command ..., output directory site." and the line
+changed to match; `../up` as the output directory was refused in the API's words. `$W deploy plain` then read "runs:
+the router, serving the files in `site`" and the router answered `<h1>From the dashboard</h1>`. Importing `storefront`
+from the Vercel stand-in on the Projects page (into `store4`, and `store5` at 390 px) said "Carried the build settings
+made on Vercel's dashboard: build command `npm run build --if-present`." under the import's notice. Both screens were
+looked at at 1280 and 390 px, light and dark, with nothing scrolling sideways. Last run 6 December 2026.

@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { buildsWith, carriedBuild, savedBuild, setSettings } from "./build-words.ts";
+
+test("lists only the settings a project sets, in the API's order, as the CLI words them", () => {
+  assert.equal(setSettings(undefined), "");
+  assert.equal(setSettings({}), "");
+  assert.equal(
+    setSettings({ output_directory: "public", build_command: "npm run build:site" }),
+    "build command `npm run build:site`, output directory `public`",
+  );
+});
+
+test("says where a build comes from, with or without the project's own settings", () => {
+  assert.match(buildsWith(undefined), /^`vercel.json` in that folder/);
+  assert.equal(
+    buildsWith({ dev_command: "pnpm dev" }),
+    "Its own development command `pnpm dev`, where `vercel.json` does not set the same; the framework Weft finds fills the rest. Each deployment lists what it did not use.",
+  );
+});
+
+test("says what a save kept, and when it cleared them all", () => {
+  assert.equal(savedBuild("site", { install_command: "npm ci" }), "Saved: the next build of site uses its own install command `npm ci`.");
+  assert.equal(savedBuild("site", undefined), "Saved: the next build of site runs what its repository or framework says.");
+});
+
+test("names what an import carried from Vercel's dashboard, and says nothing when it carried nothing", () => {
+  assert.equal(carriedBuild(undefined), undefined);
+  assert.equal(
+    carriedBuild({ build_command: "npm run build --if-present" }),
+    "Carried the build settings made on Vercel's dashboard: build command `npm run build --if-present`.",
+  );
+});
