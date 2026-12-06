@@ -29,6 +29,7 @@ mod edge;
 mod env;
 mod equipped;
 mod firewall;
+mod folder_deploys;
 mod frameworks;
 mod freeze;
 pub(crate) mod github_app;

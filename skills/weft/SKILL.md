@@ -36,7 +36,10 @@ retry before then).
    2,000), `weft logs shop --whole` prints all of them, 14 days, from the servers that keep them, oldest first, to
    pipe through `grep` (MCP `get_whole_log` gives a link to each, good for five minutes).
 4. **Fix it in the repository**, push to the same branch (a push deploys it again when the repository is
-   connected) or run `weft deploy shop --branch fix/login --json` again, and go back to step 2.
+   connected) or run `weft deploy shop --branch fix/login --json` again, and go back to step 2. To try a change
+   before committing it, deploy the folder as it is on disk: `weft deploy shop --folder . --branch fix/login
+   --json` packs what `git add -A` would commit (never `.env` files), sends it and deploys it as that branch's
+   preview; it has no commit, so a push of the branch replaces it.
 5. **Test the preview as a visitor would.** Previews need GitHub sign-in, which you cannot do. Make a bypass
    token once: `weft bypass create shop --json` (MCP `create_bypass_token`); its `token` is shown this once,
    so keep it somewhere safe and never print it in a commit, an issue or a log. Send it in the

@@ -117,6 +117,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 80 | A busy server adds a server in DigitalOcean, and its busiest app moves there: srv_own's one processor kept at 93% by two real apps (hot and warm, each burning CPU in runc) for three minutes; the autoscaler adding a server in the DigitalOcean stand-in, saying why; that server's real agent and router coming online with two processors; after the cooldown, hot moved there while srv_own's router forwarded its requests, warm left where it was, and both servers then under 35%, so nothing more was done | 2026-12-06 | Pass (decision 0093) |
 | 81 | Builds on a build server, handed over in the team's bucket: srv_app labelled prod,preview and srv_build build, a moto bucket; a deploy built on srv_build, kept in the bucket and served by srv_app, which built nothing, with the build server's warning on the deployment; a failing build failed the deploy naming srv_build; a preview built ahead and smoke-tested on srv_app; with srv_build's agent stopped, srv_app built the next deploy itself once srv_build counted as offline | 2026-12-06 | Pass (decision 0094) |
 | 82 | Crons that run a command: a platform.json app with three command crons and a Procfile app with a `cron-digest` process, on a real agent that runs builds in runc; each minute's tick printed with production's variables and "exited with code 0"; a 100-second cron skipped the next minute because its last run was still going, then said "exited with code 0 after 100 s"; a cron that removed `server.py` from its copy exited with code 3 and production served on; the Procfile's cron ran each minute; `weft deployments list` named each cron's command; an agent stopped mid-run left a copy that the next agent removed as it started | 2026-12-06 | Pass (decision 0095) |
+| 83 | Deploy from a folder: a folder of four files plus a `.env` and `node_modules`, deployed with `weft deploy --folder .` to production and as a preview, without a bucket (held by the control plane, gone once built) and with a moto bucket (sent by its signed URL alone, gone once built, the build kept there); a project rooted at `apps/web` deployed from a folder that lacks it; an upload never sent refused; another archive of the same size sent to the same URL refused by the server that fetched it, production serving on | 2026-12-06 | Pass (decision 0096) |
 
 ### 1. A static site
 
@@ -2696,3 +2697,49 @@ and production still answered `shop at /after-crons`: what a cron removes goes w
 The agent was then stopped while the slow cron ran. Its container went as the next agent's runner started, as a build's
 does, but its copy of the build and its log stayed in `<data>/runs`; the agent now clears that folder as it starts
 (a test holds it), and the next start left it empty. Last run 6 December 2026.
+
+### 83. Deploy from a folder
+
+A control plane on :4790 with data in memory, one real agent with its router (srv_hand1, router on 127.0.0.31:8093)
+under `umask 022`, running builds and apps in runc, and the real CLI. The folder is `site/`: a Procfile (`web: python3
+server.py`), a `server.py` that answers `/` with its `message.txt` and `/ls` with the names in its folder, `message.txt`
+("hello from my laptop"), `public/index.html`, a `.env` and `node_modules/x/index.js`. It is not a git checkout.
+
+```sh
+cd site
+$W deploy shop --folder . --dry-run          # packs, sends nothing, says what it would deploy
+$W deploy shop --folder . --branch feature/login
+$W deploy shop --folder .
+curl --noproxy '*' -H 'Host: shop.weft.localhost' http://127.0.0.31:8093/      # and /ls
+$W projects create mono --repo acme/mono --root-directory apps/web && $W deploy mono --folder .
+```
+
+Without a bucket: the dry run said "Packed 4 files (557 bytes) from <the folder's whole path>. Nothing was sent." and
+the plan. Each deploy said "Uploaded to the control plane." and "Deploying shop (...) as rev_...: building."; each build
+logged "unpacked the folder uploaded for this deploy: 4 files" and went ready running `python3 server.py`. The router
+answered shop.weft.localhost/ with "hello from my laptop" and /ls with "Procfile message.txt public server.py": no
+`.env`, no `node_modules`. The preview asked for sign-in (401). Once a build had ended, the agent's fetch of its upload
+answered 404 "... it went once its build ended ...; deploy the folder again". mono's build logged "the folder holds no
+apps/web, so it is taken as the project's root directory, apps/web" and mono.weft.localhost/ answered too. Before the
+agent ran, a claim made by hand showed the build's work with `commit: null` and `upload: {url:
+/v1/agent/uploads/upl_..., bytes, sha256}`; that URL gave the archive to the agent's token and 401 to the operator's.
+
+With a bucket: the control plane restarted with `WEFT_STORAGE_PRIVATE_ENDPOINTS=1`, moto on 127.0.0.1:5057 with a
+bucket `up-weft`, connected with `weft storage connect` (moto's stand-in key `x`).
+
+```sh
+$W --json uploads create shop --bytes <n> --sha256 <sum>   # place bucket, method PUT, a signed URL
+curl -X PUT --data-binary @site.tgz -H 'content-type: application/gzip' '<that URL>'   # no Weft token
+$W deploy shop --upload <its id>
+$W deploy shop --folder . --branch feature/login
+$W deploy shop --upload <an upload never sent>
+# another upload of the same size and sum, sent 607 random bytes by its URL, then deployed
+```
+
+The archive sat in the bucket at `weft/uploads/<project>/<upload>.tar.gz`, 607 bytes, its exact size; the deploy went
+ready and served "hello from my laptop", and afterwards the bucket held no uploads, but held the build under
+`weft/images/` and the build cache under `weft/cache/`. `weft deploy --folder` said "Uploaded to the team's bucket."
+and its preview went ready. The upload never sent was refused, exit 6: "has not arrived whole yet: send all of it to
+the URL it was given, then deploy it". The other archive of the same size was taken (the control plane checks the
+size), and its build failed on the server: "the folder's archive is not what was uploaded (its size or SHA-256
+differs): deploy the folder again", with production still serving. Last run 6 December 2026.
