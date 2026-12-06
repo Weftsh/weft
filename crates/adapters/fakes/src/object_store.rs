@@ -42,6 +42,11 @@ impl MemoryStore {
         lock(&self.denied).insert(operation.into());
     }
 
+    /// From now on, allow `operation` again.
+    pub fn allow(&self, operation: StoreOperation) {
+        lock(&self.denied).remove(&operation.into());
+    }
+
     pub(crate) fn check(&self, operation: StoreOperation) -> Result<(), StoreError> {
         if lock(&self.denied).contains(&operation.into()) {
             Err(StoreError::PermissionDenied { operation })

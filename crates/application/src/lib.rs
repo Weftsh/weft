@@ -62,6 +62,7 @@ pub mod ssh_key;
 pub mod storage;
 pub mod storage_check;
 mod uninstall;
+pub mod uploads;
 pub mod uptime;
 pub mod whereabouts;
 
@@ -117,5 +118,6 @@ pub use servers::{LabelServerError, Servers};
 pub use ssh_key::{KeyError, Revoked, Rotated, SshKey};
 pub use storage::{BucketAccess, Storage, StorageError};
 pub use storage_check::{StorageCheckError, check_storage};
+pub use uploads::{FetchFrom, SendTo, Uploads, UploadsError};
 pub use uptime::{Checked, UPTIME, Uptime, UptimeError, UptimeReport};
 pub use whereabouts::Whereabouts;

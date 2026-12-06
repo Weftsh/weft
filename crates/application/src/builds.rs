@@ -95,7 +95,20 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
         commit: Option<String>,
         pushed: bool,
     ) -> Result<(Revision, Job), BuildError> {
-        let revision = self.deployments().start(project, branch, commit.clone()).await?;
+        let id = self.deployments().next_id()?;
+        self.start_as(project, branch, commit, pushed, id).await
+    }
+
+    /// A deploy as the revision `id`, made beforehand.
+    pub(crate) async fn start_as(
+        &self,
+        project: &Project,
+        branch: &str,
+        commit: Option<String>,
+        pushed: bool,
+        id: RevisionId,
+    ) -> Result<(Revision, Job), BuildError> {
+        let revision = self.deployments().start_as(project, branch, commit.clone(), id).await?;
         let id =
             JobId::parse(&self.ids.next("job")).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
         let kind = JobKind::Build {

@@ -35,7 +35,7 @@ no bucket ("With no S3 connected, deploys, previews and rollback work from local
     has fetched it: the deploy's build is over, or an hour has passed.
 - **The deploy names it**: `deploy` takes `upload` in place of `commit` (both is refused). The control plane refuses
   an upload that is another project's, has not arrived whole (the bucket's object is not its size; the control plane
-  holds nothing for it), or was deployed already: one upload is one deploy.
+  holds nothing for it), was deployed already (one upload is one deploy), or was made more than 50 minutes ago.
 - **The server builds it like a clone.** The build's work carries a URL to fetch the archive from (a `GET` signed
   for an hour, or `/v1/agent/uploads/<upload>` on the control plane, with the agent's own token, for a server of the
   upload's team only), its size and its sha256. The agent fetches it beside its checkout and checks both before it
@@ -47,9 +47,11 @@ no bucket ("With no S3 connected, deploys, previews and rollback work from local
   object or the control plane's copy, then its record. One nobody deployed goes an hour after it was made, and one
   whose build never said it ended (its leases ran out) a day after, swept by the control plane's half-minute loop: the
   archive first, then the record, so a removal that fails is found and tried again at the next pass. A deploy marks
-  the record by one compare-and-set, which refuses an upload deployed already or past its hour, and the URL the
-  archive is sent to works for 15 minutes, so the sweep never races a deploy or an upload still on its way.
-  `specs/tla/FolderUpload.tla` holds all of this, with four naive versions that break.
+  the record by one compare-and-set before its revision is made, which refuses an upload deployed already or made
+  more than 50 minutes ago (well within its hour, so control planes whose clocks differ by minutes still never race
+  the sweep), and the URL the archive is sent to works for 15 minutes, so the sweep never races a deploy or an upload
+  still on its way. `specs/tla/FolderUpload.tla` holds all of this, with four naive versions that break. A team that
+  lets go of its bucket keeps what is in it, uploads included: the control plane can no longer reach it.
 
 ## Why
 

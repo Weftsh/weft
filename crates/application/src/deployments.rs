@@ -70,9 +70,23 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         branch: &str,
         commit: Option<String>,
     ) -> Result<Revision, DeployError> {
+        self.start_as(project, branch, commit, self.next_id()?).await
+    }
+
+    /// A new revision's id.
+    pub(crate) fn next_id(&self) -> Result<RevisionId, DeployError> {
+        RevisionId::parse(&self.ids.next("rev")).map_err(|e| DeployError::Unavailable(e.to_string()))
+    }
+
+    /// Starts a deploy of `branch` as the revision `id`, made beforehand (a folder's upload is marked with it first).
+    pub(crate) async fn start_as(
+        &self,
+        project: &Project,
+        branch: &str,
+        commit: Option<String>,
+        id: RevisionId,
+    ) -> Result<Revision, DeployError> {
         check(branch, commit.as_deref())?;
-        let id =
-            RevisionId::parse(&self.ids.next("rev")).map_err(|e| DeployError::Unavailable(e.to_string()))?;
         let revision = Revision {
             id,
             project: project.id.clone(),

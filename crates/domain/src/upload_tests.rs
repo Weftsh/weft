@@ -75,3 +75,15 @@ fn names_where_it_is_kept() {
     }
     assert_eq!(UploadPlace::parse("disk"), None);
 }
+
+#[test]
+fn is_deployed_within_fifty_minutes_well_before_the_sweep_takes_it() {
+    let made = upload(UploadPlace::Bucket);
+    let at = |minutes: u64| Timestamp::from_millis(minutes * 60_000);
+    assert_eq!(made.deployable_at(at(49)), Ok(()));
+    assert_eq!(made.deployable_at(at(50)), Err(UploadRefused::Expired("upl_1".to_owned())));
+    assert!(!made.stale(at(50)), "the sweep leaves it ten minutes more");
+    let since = Upload::made_since(at(50));
+    assert!(made.created_at < since, "a deploy's compare-and-set refuses it at 50 minutes too");
+    assert_eq!(Upload::made_since(at(49)), Timestamp::from_millis(1), "and takes it a minute before");
+}

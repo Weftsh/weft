@@ -15,6 +15,9 @@ pub const MOST_ENTRIES: u64 = 100_000;
 pub const SEND_WITHIN: Duration = Duration::from_secs(15 * 60);
 /// How long the server that builds an upload has to fetch it by the URL it is handed.
 pub const FETCH_WITHIN: Duration = Duration::from_secs(60 * 60);
+/// How long after it was made an upload may be deployed: well within `UNDEPLOYED_FOR`, so the sweep never takes the
+/// archive of an upload a deploy has just marked, even on control planes whose clocks differ by minutes.
+pub const DEPLOY_WITHIN: Duration = Duration::from_secs(50 * 60);
 /// An upload nobody deployed goes this long after it was made.
 pub const UNDEPLOYED_FOR: Duration = Duration::from_secs(60 * 60);
 /// A deployed upload whose build never said it ended (its leases ran out) goes this long after it was made.
@@ -82,6 +85,14 @@ pub enum UploadRefused {
     Deployed(String, String),
     #[error("a deploy is either a commit or an upload, never both")]
     CommitAndUpload,
+    #[error("upload {0} has arrived already: one upload is sent once")]
+    Arrived(String),
+    #[error("the 15 minutes to send upload {0} in have run out: upload the folder again")]
+    Late(String),
+    #[error("what arrived is not upload {0}: its size or sha256 is not what the upload was made for")]
+    Mismatch(String),
+    #[error("upload {0} was made too long ago to deploy (within 50 minutes): upload the folder again")]
+    Expired(String),
 }
 
 impl Upload {
@@ -117,6 +128,19 @@ impl Upload {
             return Err(UploadRefused::NotArrived(self.id.to_string()));
         }
         Ok(())
+    }
+
+    /// Whether it may still be deployed at `now`: within `DEPLOY_WITHIN` of being made.
+    pub fn deployable_at(&self, now: Timestamp) -> Result<(), UploadRefused> {
+        if now.since(self.created_at) >= DEPLOY_WITHIN {
+            return Err(UploadRefused::Expired(self.id.to_string()));
+        }
+        Ok(())
+    }
+
+    /// The earliest an upload may have been made to be deployed at `now`: what a deploy's compare-and-set holds it to.
+    pub fn made_since(now: Timestamp) -> Timestamp {
+        now.minus(DEPLOY_WITHIN).plus(Duration::from_millis(1))
     }
 
     /// Whether it is due to go at `now` whatever its build is doing: an hour after it was made if nobody deployed
