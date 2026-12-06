@@ -27,8 +27,8 @@ take the whole server's memory. How does an agent that is not root hold its apps
   without a cgroup of its own is started again, once, in one.
 - **Where it is handed none, the agent says why** as it starts ("apps run in containers, isolated but held to no
   limits: the agent is not root, and ..."), naming what is missing: cgroup v2, `Delegate=`, or `DelegateSubgroup=`,
-  which systemd has from version 254. On an older systemd (Ubuntu 22.04's 249, Debian 12's 252) the agent starts in
-  the unit's cgroup itself, which then cannot give its children controllers without systemd refusing to start the
+  which systemd has from version 254. On an older systemd (Ubuntu 22.04's 249, Debian 12's 252, which the check
+  before an install refuses since decision 0091) the agent starts in the unit's cgroup itself, which then cannot give its children controllers without systemd refusing to start the
   next agent there, so it holds nothing, and says so: install it on Ubuntu 24.04 or Debian 13, or later, to hold
   apps to their limits.
 - **Root's way is unchanged**: an agent that is root makes its containers' cgroups under `/weft`, as before.

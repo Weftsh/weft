@@ -11,10 +11,11 @@ use crate::connect::{ConnectError, ssh_key_context};
 use crate::install::{InstallSettings, UnsafeSetting, install_script};
 use crate::server_keys::ServerKeys;
 
-/// What the server is asked first: its processor, its system, systemd, root, and memory. Read-only, and
-/// the same on every server.
+/// What the server is asked first: its processor, its system, systemd and its version, root, and memory.
+/// Read-only, and the same on every server.
 pub const FACTS_COMMAND: &str = "uname -m; echo '--- os-release'; cat /etc/os-release 2>/dev/null; \
 echo '--- weft'; if [ -d /run/systemd/system ]; then echo systemd=yes; else echo systemd=no; fi; \
+systemctl --version 2>/dev/null | head -n 1; \
 if [ \"$(id -u)\" = 0 ]; then echo root=root; elif sudo -n true 2>/dev/null; then echo root=sudo; \
 else echo root=no; fi; grep -m1 '^MemTotal:' /proc/meminfo";
 
@@ -36,10 +37,16 @@ pub fn read_facts(printed: &str) -> ServerFacts {
         .lines()
         .find_map(|line| line.trim().strip_prefix("MemTotal:"))
         .and_then(|rest| rest.split_whitespace().next()?.parse().ok());
+    // `systemd 255 (255.4-1ubuntu8)`.
+    let systemd_version = ours
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("systemd "))
+        .and_then(|rest| rest.split_whitespace().next()?.parse().ok());
     ServerFacts {
         machine: machine.trim().to_owned(),
         os_release: os_release.trim().to_owned(),
         systemd: value("systemd") == Some("yes"),
+        systemd_version,
         root,
         memory_kib,
     }

@@ -1,7 +1,8 @@
 Feature: Installing Weft on a connected server
   Weft reaches the server over SSH with the key it made for it, asks what the server is, and installs the
-  agent and router only on a server that can run them (decision 0016). The server's own key is kept the
-  first time Weft connects; after that, Weft sends nothing to a server that presents another.
+  agent and router only on a server that can run them: Ubuntu 24.04 or Debian 13, or later, with systemd 254 or
+  later (decisions 0016 and 0091). The server's own key is kept the first time Weft connects; after that, Weft
+  sends nothing to a server that presents another.
 
   Background:
     Given the control plane is running
@@ -25,7 +26,32 @@ Feature: Installing Weft on a connected server
     When I run `weft servers install srv_1`
     Then the command fails with exit code 6
     And it says "CentOS Linux 7"
-    And it says "Ubuntu 22.04 or later"
+    And it says "Ubuntu 24.04 or later"
+    And the server at 203.0.113.10 never ran the install script
+
+  Scenario: An older Ubuntu is told how to upgrade, and nothing is installed
+    Given the server at 203.0.113.10 runs Ubuntu 22.04 and has Weft's key
+    When I run `weft servers install srv_1`
+    Then the command fails with exit code 6
+    And it says "Ubuntu 22.04.5 LTS"
+    And it says "hold each app to its own limits"
+    And it says "do-release-upgrade"
+    And the server at 203.0.113.10 never ran the install script
+
+  Scenario: An older Debian is told how to upgrade, and nothing is installed
+    Given the server at 203.0.113.10 runs Debian 12 and has Weft's key
+    When I run `weft servers install srv_1`
+    Then the command fails with exit code 6
+    And it says "Debian GNU/Linux 12 (bookworm)"
+    And it says "Debian 13 (trixie)"
+    And the server at 203.0.113.10 never ran the install script
+
+  Scenario: A server whose systemd is older than 254 is told why, and nothing is installed
+    Given the server at 203.0.113.10 runs Ubuntu 24.04 with systemd 252 and has Weft's key
+    When I run `weft servers install srv_1`
+    Then the command fails with exit code 6
+    And it says "systemd is 252"
+    And it says "254 or later"
     And the server at 203.0.113.10 never ran the install script
 
   Scenario: Weft says how to add its key when the server does not have it yet

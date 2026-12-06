@@ -2,7 +2,7 @@
 # Self-hosts Weft on this server in one command (decision 0060): the control plane with Postgres, then this server's
 # own agent and router, installed by the control plane's own install script as any server is.
 #   curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/self-host.sh | sudo bash
-# As root, on Ubuntu or Debian with systemd. Running it again keeps the token, the key, the data and the ports, and
+# As root, on Ubuntu 24.04 or Debian 13 or later (decision 0091). Running it again keeps the token, the key, the data and the ports, and
 # installs the release asked for. Settings go after sudo (`... | sudo WEFT_DOMAIN=example.com bash`):
 #   WEFT_VERSION       the release to install (the one this script came with, unless set)
 #   WEFT_DOMAIN        apps at <project>.<domain> and previews at <branch>--<project>.preview.<domain>
@@ -63,6 +63,49 @@ check_download() {
   [ "$actual" = "$expected" ] || fail "$file does not match its SHA256SUMS ($actual, not $expected): nothing was installed"
 }
 
+# Why the system cannot run Weft, one problem a line, each with what to do about it; nothing when it can (decision
+# 0091: Ubuntu 24.04 or Debian 13, or later, with systemd 254 or later). The words are the check's before an install
+# over SSH. `os_release` names the system; `systemd` is the first line `systemctl --version` says.
+system_problem() {
+  local os_release="$1" systemd="$2" id version name major minor found
+  [ -r "$os_release" ] || os_release=/dev/null
+  id="$(sed -n 's/^ID=//p' "$os_release" | tr -d '"' | head -n 1)"
+  version="$(sed -n 's/^VERSION_ID=//p' "$os_release" | tr -d '"' | head -n 1)"
+  name="$(sed -n 's/^PRETTY_NAME=//p' "$os_release" | tr -d '"' | head -n 1)"
+  id="${id:-unknown}"
+  name="${name:-$id}"
+  major="${version%%.*}"
+  minor=0
+  case "$version" in *.*) minor="${version#*.}" minor="${minor%%.*}" ;; esac
+  case "$major" in '' | *[!0-9]*) major=0 ;; esac
+  case "$minor" in '' | *[!0-9]*) minor=0 ;; esac
+  major=$((10#$major)) minor=$((10#$minor))
+  local needs="Weft needs Ubuntu 24.04 or later, or Debian 13 or later, to hold each app to its own limits and to run"
+  needs="$needs apps from a Dockerfile"
+  case "$id" in
+    ubuntu)
+      if [ "$major" -lt 24 ] || { [ "$major" -eq 24 ] && [ "$minor" -lt 4 ]; }; then
+        echo "the system is $name: $needs: upgrade it with \`do-release-upgrade\`, or reinstall it with Ubuntu 24.04"
+      fi
+      ;;
+    debian)
+      if [ "$major" -lt 13 ]; then
+        echo "the system is $name: $needs: upgrade it to Debian 13 (trixie) as Debian's release notes describe, or" \
+          "reinstall it with Debian 13"
+      fi
+      ;;
+    *)
+      echo "the system is $name: Weft supports Ubuntu 24.04 or later and Debian 13 or later first; reinstall the" \
+        "server with one of them"
+      ;;
+  esac
+  found="$(printf '%s\n' "$systemd" | sed -n 's/^systemd \([0-9][0-9]*\).*/\1/p')"
+  if [ -n "$found" ] && [ "$found" -lt 254 ]; then
+    echo "systemd is $found: Weft needs systemd 254 or later, which holds each app to its own limits without root" \
+      "(Ubuntu 24.04 and Debian 13 have it); upgrade the system, or reinstall it with one of them"
+  fi
+}
+
 check_server() {
   [ "$(id -u)" -eq 0 ] || fail "run this as root: curl -fsSL .../self-host.sh | sudo bash"
   case "$(uname -m)" in
@@ -72,6 +115,12 @@ check_server() {
   esac
   command -v systemctl >/dev/null || fail "Weft runs as systemd services, and systemd is not here"
   command -v apt-get >/dev/null || fail "this script installs with apt, on Ubuntu or Debian"
+  local problems problem
+  problems="$(system_problem /etc/os-release "$(systemctl --version 2>/dev/null | sed -n 1p || true)")"
+  if [ -n "$problems" ]; then
+    while IFS= read -r problem; do echo "weft self-host: $problem" >&2; done <<<"$problems"
+    exit 1
+  fi
   version="${WEFT_VERSION:-@WEFT_VERSION@}"
   case "$version" in
     @*) fail "say which release to install: WEFT_VERSION=0.1.0" ;;

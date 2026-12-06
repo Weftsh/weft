@@ -45,7 +45,7 @@ has been built (`pnpm --dir web/dashboard build`), the control plane serves it a
 | 8 | Restart on Postgres keeps everything; an idle preview freezes and wakes | 2026-12-02 | Pass |
 | 9 | A second server: a new app placed by free memory, routed only where it runs | 2026-12-02 | Pass |
 | 10 | An agent over MCP with a previews-only token: deploy, retry with the same key, read, refused production | 2026-12-02 | Pass |
-| 11 | Connect a server over SSH; the install's preflight says what to change | 2026-12-02 | Pass (the install itself needs systemd) |
+| 11 | Connect a server over SSH; the install's preflight says what to change, Ubuntu 22.04, Debian 12 and a systemd older than 254 included, and self-host's says the same | 2026-12-06 | Pass (the install itself needs systemd) |
 | 12 | The agent restarts (an upgrade) and every app keeps serving; it freezes and wakes them as before | 2026-12-03 | Pass, in containers (decision 0034), after a fix: a restarted agent refused every freeze and wake |
 | 13 | `weft link` and `weft dev` in a checkout | 2026-12-02 | Pass |
 | 14 | A server that lost its builds (a new data folder) builds its apps again, from the commits they were deployed at, and one that failed in the next round | 2026-12-02 | Pass, after two fixes (decisions 0036 and 0039) |
@@ -202,6 +202,16 @@ Run an `sshd` on :2222 with a `deploy` user, then `weft servers connect 127.0.0.
 the printed key, and `weft servers install <id>`: in a container without systemd it installs nothing and says
 what to change (systemd, root or passwordless sudo). Until it is installed, `weft servers list` shows the server as not installed
 with the command that adds its key under it, so the key can be found again (last checked 3 December 2026).
+
+Then the supported systems (decision 0091): the same sshd started in a mount namespace (`unshare -m`) that binds
+another `/etc/os-release` over the sandbox's (Ubuntu 24.04.5), a tmpfs with `system/` over `/run/systemd`, and a
+stand-in `systemctl` that says a systemd version, logged into as root with the server's key, against a control plane
+in memory on :4790. Ubuntu 22.04.5 with systemd 249 was refused (exit 6) with `do-release-upgrade` and "systemd is
+249: Weft needs systemd 254 or later"; Debian 12 (bookworm) with 252 with "upgrade it to Debian 13 (trixie)" and the
+same for 252; Ubuntu 24.04 with systemd 252 with the systemd line alone; `weft servers list` kept it not installed.
+`install/self-host.sh` in the same namespaces said the same three, word for word, and exited 1 before installing
+anything; on the sandbox as it is (systemd 255) it passed the check and stopped at "say which release to install"
+(last run 6 December 2026).
 
 ### 12. The agent restarts
 

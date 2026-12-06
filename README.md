@@ -85,8 +85,8 @@ curl -H "Host: hello.weft.localhost" http://127.0.0.1:8080/        # the build, 
 
 To connect a real server, `cargo run -p weft-cli -- servers connect <host> [--user deploy]` makes it an SSH key
 of its own (the private half sealed, never shown) and prints the line that adds the public half to the server.
-Then `weft servers install <id>` connects over SSH with that key, checks the server (Ubuntu 22.04+ or Debian 12+
-on x86-64 or arm64, systemd, root or passwordless sudo, for now: decision 0016) and installs nothing on one that
+Then `weft servers install <id>` connects over SSH with that key, checks the server (Ubuntu 24.04+ or Debian 13+
+on x86-64 or arm64, systemd 254+, root or passwordless sudo: decisions 0016 and 0091) and installs nothing on one that
 fails, saying what to change. On one that passes it runs the install script as root: the agent and router as
 systemd services, from a release it checks against the release's `SHA256SUMS`, and the agent dials out. The router
 takes ports 80 and 443, or, when another program holds one, the next free port from 8080 or 8443, saying which

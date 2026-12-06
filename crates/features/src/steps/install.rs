@@ -6,6 +6,8 @@ use crate::world::Weft;
 
 pub(crate) const UBUNTU: &str = "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n";
 const CENTOS: &str = "PRETTY_NAME=\"CentOS Linux 7 (Core)\"\nVERSION_ID=\"7\"\nID=centos\n";
+const JAMMY: &str = "PRETTY_NAME=\"Ubuntu 22.04.5 LTS\"\nVERSION_ID=\"22.04\"\nID=ubuntu\n";
+const BOOKWORM: &str = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nVERSION_ID=\"12\"\nID=debian\n";
 
 /// The public key the scenario's `weft servers connect` printed.
 pub(crate) fn printed_key(world: &Weft) -> String {
@@ -25,12 +27,27 @@ pub(crate) fn printed_key(world: &Weft) -> String {
 /// A server at `host` with `os_release`, answering the facts as a fresh one would and the script with
 /// what the real one prints last.
 pub(crate) fn add_server(world: &mut Weft, host: &str, os_release: &'static str, root: &'static str) {
+    add_server_with(world, host, os_release, root, systemd_of(os_release));
+}
+
+/// The systemd each system comes with: 255 on Ubuntu 24.04, 249 on 22.04, 252 on Debian 12, 219 on CentOS 7.
+fn systemd_of(os_release: &str) -> u32 {
+    match os_release {
+        JAMMY => 249,
+        BOOKWORM => 252,
+        CENTOS => 219,
+        _ => 255,
+    }
+}
+
+/// A server as `add_server` makes it, saying its systemd is `systemd`.
+fn add_server_with(world: &mut Weft, host: &str, os_release: &'static str, root: &'static str, systemd: u32) {
     let servers = world.ssh.as_ref().expect("the control plane is not running");
     servers.add(host, move |command, _stdin| {
         if command == weft_application::FACTS_COMMAND {
             let facts = format!(
-                "x86_64\n--- os-release\n{os_release}--- weft\nsystemd=yes\nroot={root}\n\
-                 MemTotal:        4014340 kB\n"
+                "x86_64\n--- os-release\n{os_release}--- weft\nsystemd=yes\nsystemd {systemd} ({systemd}.4-1)\n\
+                 root={root}\nMemTotal:        4014340 kB\n"
             );
             (0, facts.into_bytes(), Vec::new())
         } else {
@@ -43,6 +60,8 @@ fn system(name: &str) -> &'static str {
     match name {
         "Ubuntu 24.04" => UBUNTU,
         "CentOS 7" => CENTOS,
+        "Ubuntu 22.04" => JAMMY,
+        "Debian 12" => BOOKWORM,
         other => panic!("no system called {other} in these scenarios"),
     }
 }
@@ -52,10 +71,19 @@ fn server_runs(world: &mut Weft, host: String, name: String) {
     add_server(world, &host, system(&name), "root");
 }
 
-#[given(regex = r"^the server at (\S+) runs (Ubuntu 24\.04|CentOS 7) and has Weft's key$")]
+#[given(
+    regex = r"^the server at (\S+) runs (Ubuntu 24\.04|Ubuntu 22\.04|Debian 12|CentOS 7) and has Weft's key$"
+)]
 fn server_runs_with_key(world: &mut Weft, host: String, name: String) {
     let root = if name == "CentOS 7" { "no" } else { "root" };
     add_server(world, &host, system(&name), root);
+    let key = printed_key(world);
+    world.ssh.as_ref().unwrap().authorize(&host, "deploy", &key);
+}
+
+#[given(regex = r"^the server at (\S+) runs Ubuntu 24\.04 with systemd (\d+) and has Weft's key$")]
+fn server_with_systemd(world: &mut Weft, host: String, systemd: u32) {
+    add_server_with(world, &host, UBUNTU, "root", systemd);
     let key = printed_key(world);
     world.ssh.as_ref().unwrap().authorize(&host, "deploy", &key);
 }

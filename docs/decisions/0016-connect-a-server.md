@@ -26,8 +26,8 @@ connects out to us"). How is a server connected, and what is checked before anyt
 - **`weft servers install-script <id>`** prints the same script, for an install by hand
   (`weft servers install-script srv_… | ssh root@host bash`).
 - **The check comes first, and says exactly what to fix** (`weft_domain::check_server`): the processor
-  (x86-64 or arm64), the system (provisionally Ubuntu 22.04 or later and Debian 12 or later, the PRD's "first"),
-  systemd, and root or passwordless sudo. Less than 1 GiB of memory is a warning, not a refusal.
+  (x86-64 or arm64), the system (provisionally Ubuntu 22.04 or later and Debian 12 or later, the PRD's "first";
+  Ubuntu 24.04 and Debian 13 since decision 0091), systemd, and root or passwordless sudo. Less than 1 GiB of memory is a warning, not a refusal.
 - **The install script is generated, not hand-written per server** (`weft_application::install_script`), and
   tested as text. Its body is one function called with standard input closed, so bash reads all of it before
   any of it runs, and nothing it runs (apt, dpkg) can read the rest of the script piped to it. It installs the

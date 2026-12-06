@@ -198,3 +198,62 @@ fn self_host_connects_its_server_afresh_once_it_was_removed() {
     let connecting = &connecting[..in_self_host(connecting, "cli servers connect")];
     assert!(connecting.contains("\\\"status\\\":\\\"removed\\\""), "{connecting}");
 }
+
+/// What self-host's own check says of a system: its `system_problem`, run on `os_release` and `systemd`.
+fn self_host_says_of(os_release: &str, systemd: &str) -> String {
+    let script = std::fs::read_to_string(SELF_HOST).unwrap();
+    let start = in_self_host(&script, "system_problem() {");
+    let function = &script[start..start + in_self_host(&script[start..], "\n}\n") + 3];
+    let dir = TempDir::new("self-host-system");
+    let file = dir.path().join("os-release");
+    std::fs::write(&file, os_release).unwrap();
+    let out = Command::new("bash")
+        .args(["-euo", "pipefail", "-c"])
+        .arg(format!("{function}system_problem \"$1\" \"$2\""))
+        .arg("check")
+        .arg(&file)
+        .arg(systemd)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", said(&out));
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// Self-host refuses what `weft servers install` refuses over SSH (decision 0091), in the same words, before it
+/// installs anything.
+#[test]
+fn self_host_refuses_an_older_system_as_the_check_over_ssh_does() {
+    let noble = "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n";
+    let systems = [
+        (noble, 255),
+        ("PRETTY_NAME=\"Ubuntu 26.04 LTS\"\nVERSION_ID=\"26.04\"\nID=ubuntu\n", 258),
+        ("PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nVERSION_ID=\"13\"\nID=debian\n", 257),
+        ("PRETTY_NAME=\"Ubuntu 22.04.5 LTS\"\nVERSION_ID=\"22.04\"\nID=ubuntu\n", 249),
+        ("PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nVERSION_ID=\"12\"\nID=debian\n", 252),
+        ("PRETTY_NAME=\"Ubuntu 23.10\"\nVERSION_ID=\"23.10\"\nID=ubuntu\n", 254),
+        ("PRETTY_NAME=\"CentOS Linux 7 (Core)\"\nVERSION_ID=\"7\"\nID=\"centos\"\n", 219),
+        (noble, 252),
+        ("", 255),
+    ];
+    for (os_release, systemd) in systems {
+        let facts = weft_domain::ServerFacts {
+            machine: "x86_64".to_owned(),
+            os_release: os_release.to_owned(),
+            systemd: true,
+            systemd_version: Some(systemd),
+            root: weft_domain::RootAccess::Root,
+            memory_kib: Some(4_000_000),
+        };
+        let over_ssh = weft_domain::check_server(&facts).err().unwrap_or_default();
+        let line = format!("systemd {systemd} ({systemd}.4-1)");
+        let said: Vec<String> = self_host_says_of(os_release, &line).lines().map(str::to_owned).collect();
+        assert_eq!(said, over_ssh, "{os_release}");
+    }
+    assert!(
+        self_host_says_of(noble, "").is_empty(),
+        "a systemd that says no version is judged by its system"
+    );
+    let script = std::fs::read_to_string(SELF_HOST).unwrap();
+    let checked = in_self_host(&script, "problems=\"$(system_problem /etc/os-release");
+    assert!(checked < in_self_host(&script, "apt-get update"), "checked before anything is installed");
+}

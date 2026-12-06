@@ -7,7 +7,7 @@ use super::*;
 use crate::connect::Connect;
 
 const UBUNTU: &str = "x86_64\n--- os-release\nPRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n\
---- weft\nsystemd=yes\nroot=root\nMemTotal:        2014340 kB\n";
+--- weft\nsystemd=yes\nsystemd 255 (255.4-1ubuntu8.18)\n+PAM +AUDIT +SELINUX\nroot=root\nMemTotal:        2014340 kB\n";
 
 struct World {
     store: MemoryServers,
@@ -54,10 +54,13 @@ fn reads_what_a_server_says_about_itself() {
     let facts = read_facts(UBUNTU);
     assert_eq!(facts.machine, "x86_64");
     assert!(facts.os_release.contains("ID=ubuntu") && !facts.os_release.contains("systemd"));
-    assert!(facts.systemd);
+    assert_eq!((facts.systemd, facts.systemd_version), (true, Some(255)));
     assert_eq!((facts.root, facts.memory_kib), (RootAccess::Root, Some(2_014_340)));
     let bare = read_facts("armv7l\n--- os-release\n--- weft\nsystemd=no\nroot=no\n");
-    assert_eq!((bare.root, bare.systemd, bare.memory_kib), (RootAccess::No, false, None));
+    assert_eq!(
+        (bare.root, bare.systemd, bare.systemd_version, bare.memory_kib),
+        (RootAccess::No, false, None, None)
+    );
 }
 
 #[test]
@@ -80,7 +83,7 @@ fn checks_the_server_then_runs_the_script_as_root_and_pins_its_key() {
 #[test]
 fn becomes_root_with_sudo_when_the_user_is_not() {
     let world = world(
-        "aarch64\n--- os-release\nPRETTY_NAME=\"Debian GNU/Linux 12\"\nVERSION_ID=\"12\"\nID=debian\n--- weft\n\
+        "aarch64\n--- os-release\nPRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nVERSION_ID=\"13\"\nID=debian\n--- weft\n\
          systemd=yes\nroot=sudo\n",
         (0, "done"),
     );

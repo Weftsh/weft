@@ -108,6 +108,8 @@ pub struct ServerFacts {
     /// `/etc/os-release`.
     pub os_release: String,
     pub systemd: bool,
+    /// `systemctl --version`'s number, when it said one.
+    pub systemd_version: Option<u32>,
     pub root: RootAccess,
     pub memory_kib: Option<u64>,
 }
@@ -135,6 +137,31 @@ fn at_least(version: &str, major: u32, minor: u32) -> bool {
     found >= (major, minor)
 }
 
+/// The oldest systemd that hands the agent's unit a cgroup of its own to give its apps limits in (decision 0078).
+const SYSTEMD_AT_LEAST: u32 = 254;
+
+/// Why the system named by `id` and `version` cannot run Weft, with what to do about it; none when it can
+/// (decision 0091: Ubuntu 24.04 or Debian 13, or later).
+fn system_problem(id: &str, version: &str, system: &str) -> Option<String> {
+    const NEEDS: &str = "Weft needs Ubuntu 24.04 or later, or Debian 13 or later, to hold each app to its own \
+                         limits and to run apps from a Dockerfile";
+    match id {
+        "ubuntu" if at_least(version, 24, 4) => None,
+        "debian" if at_least(version, 13, 0) => None,
+        "ubuntu" => Some(format!(
+            "the system is {system}: {NEEDS}: upgrade it with `do-release-upgrade`, or reinstall it with Ubuntu 24.04"
+        )),
+        "debian" => Some(format!(
+            "the system is {system}: {NEEDS}: upgrade it to Debian 13 (trixie) as Debian's release notes describe, \
+             or reinstall it with Debian 13"
+        )),
+        _ => Some(format!(
+            "the system is {system}: Weft supports Ubuntu 24.04 or later and Debian 13 or later first; reinstall \
+             the server with one of them"
+        )),
+    }
+}
+
 /// The check before an install (decision 0016): every problem, each with exactly what to do about it.
 pub fn check_server(facts: &ServerFacts) -> Result<ServerCheck, Vec<String>> {
     let mut problems = Vec::new();
@@ -149,19 +176,18 @@ pub fn check_server(facts: &ServerFacts) -> Result<ServerCheck, Vec<String>> {
     let id = field(&facts.os_release, "ID").unwrap_or("unknown");
     let version = field(&facts.os_release, "VERSION_ID").unwrap_or("");
     let system = field(&facts.os_release, "PRETTY_NAME").unwrap_or(id).to_owned();
-    let supported = match id {
-        "ubuntu" => at_least(version, 22, 4),
-        "debian" => at_least(version, 12, 0),
-        _ => false,
-    };
-    if !supported {
-        problems.push(format!(
-            "the system is {system}: Weft supports Ubuntu 22.04 or later and Debian 12 or later first; reinstall the \
-             server with one of them"
-        ));
+    if let Some(problem) = system_problem(id, version, &system) {
+        problems.push(problem);
     }
     if !facts.systemd {
         problems.push("systemd is not running: Weft's agent and router run as systemd services".to_owned());
+    }
+    if let Some(found) = facts.systemd_version.filter(|v| *v < SYSTEMD_AT_LEAST) {
+        problems.push(format!(
+            "systemd is {found}: Weft needs systemd {SYSTEMD_AT_LEAST} or later, which holds each app to its own \
+             limits without root (Ubuntu 24.04 and Debian 13 have it); upgrade the system, or reinstall it with one of \
+             them"
+        ));
     }
     if facts.root == RootAccess::No {
         problems.push(
@@ -189,6 +215,7 @@ mod tests {
             machine: machine.to_owned(),
             os_release: os_release.to_owned(),
             systemd: true,
+            systemd_version: Some(255),
             root: RootAccess::Root,
             memory_kib: Some(2 * 1024 * 1024),
         }
@@ -226,8 +253,45 @@ mod tests {
         let check = check_server(&facts("x86_64", UBUNTU)).unwrap();
         assert_eq!((check.arch, check.system.as_str()), (Arch::X86_64, "Ubuntu 24.04.1 LTS"));
         assert!(check.warnings.is_empty());
-        let debian = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nVERSION_ID=\"12\"\nID=debian\n";
+        let debian = "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nVERSION_ID=\"13\"\nID=debian\n";
         assert_eq!(check_server(&facts("aarch64", debian)).unwrap().arch, Arch::Aarch64);
+        let later = "PRETTY_NAME=\"Ubuntu 26.04 LTS\"\nVERSION_ID=\"26.04\"\nID=ubuntu\n";
+        assert!(check_server(&facts("x86_64", later)).is_ok());
+        let mut unsaid = facts("x86_64", UBUNTU);
+        unsaid.systemd_version = None;
+        assert!(
+            check_server(&unsaid).is_ok(),
+            "a server that does not say its systemd is judged by its system"
+        );
+    }
+
+    #[test]
+    fn tells_an_older_ubuntu_or_debian_how_to_upgrade() {
+        let jammy = "PRETTY_NAME=\"Ubuntu 22.04.5 LTS\"\nVERSION_ID=\"22.04\"\nID=ubuntu\n";
+        let problems = check_server(&facts("x86_64", jammy)).unwrap_err();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].starts_with("the system is Ubuntu 22.04.5 LTS: Weft needs Ubuntu 24.04 or later")
+        );
+        assert!(problems[0].contains("upgrade it with `do-release-upgrade`"), "{}", problems[0]);
+        let bookworm = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nVERSION_ID=\"12\"\nID=debian\n";
+        let problems = check_server(&facts("aarch64", bookworm)).unwrap_err();
+        assert!(problems[0].contains("upgrade it to Debian 13 (trixie)"), "{problems:?}");
+    }
+
+    #[test]
+    fn refuses_a_systemd_too_old_to_hold_apps_to_their_limits() {
+        let mut old = facts("x86_64", UBUNTU);
+        old.systemd_version = Some(252);
+        let problems = check_server(&old).unwrap_err();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].starts_with("systemd is 252: Weft needs systemd 254 or later"),
+            "{}",
+            problems[0]
+        );
+        old.systemd_version = Some(254);
+        assert!(check_server(&old).is_ok());
     }
 
     #[test]
@@ -238,7 +302,7 @@ mod tests {
         bad.root = RootAccess::No;
         let problems = check_server(&bad).unwrap_err();
         assert_eq!(problems.len(), 4, "{problems:?}");
-        assert!(problems[1].contains("Ubuntu 20.04.6 LTS") && problems[1].contains("22.04 or later"));
+        assert!(problems[1].contains("Ubuntu 20.04.6 LTS") && problems[1].contains("24.04 or later"));
         assert!(problems[3].contains("NOPASSWD"));
     }
 
