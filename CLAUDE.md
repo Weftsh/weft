@@ -105,6 +105,9 @@ down gets paid for again.
   What counts is what a user can do: a feature that is missing, does not work, or does less than the PRD
   promises is a gap, and a gap is built or turned on, never left standing as a recorded difference. (Said 5
   December 2026.)
+- When gaps remain, build every one of them, layer after layer, without stopping to ask whether to go on; a
+  question goes to the maintainer only when the work cannot go on without their answer, and the work that does
+  not depend on it carries on meanwhile. ("So we need lots here!", said 5 and 6 December 2026.)
 
 ### Known fixes
 

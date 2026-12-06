@@ -71,7 +71,10 @@ and what makes it safe and easy for an agent in a browser to drive?
   whose code was there still took 350 ms to draw; `later` draws code it has at once. `@weft/ui` declares
   `sideEffects: false`, without which every page took every control from its barrel. The SDK's client reads
   `ROUTES` (each operation's method, path and input names), generated beside `OPERATIONS` (every summary
-  too), so a page carries what a request needs and no operation's description.
+  too), so a page carries what a request needs and no operation's description. It reads only what a browser's
+  session may be allowed: what the operator's token alone may do (taking a project down, halting the agent
+  rollout) is never sent from a page, so its routes are `OPERATOR_ROUTES`, a generated module of their own that
+  only the activity log reads, since a bundler keeps a module's used exports together wherever they are used.
   The build writes a Brotli and a gzip copy beside each text file (`scripts/compress.mjs`, at the strongest
   settings), and the control plane sends the copy a browser takes, saying so in `Content-Encoding` and `Vary`:
   compressing once at build time costs no CPU as pages are served. Every file carries an `ETag` (its size and

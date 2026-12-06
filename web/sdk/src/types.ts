@@ -6,6 +6,7 @@
 import type { Access, BypassMade, BypassToken, Firewall, ShareLinkMade } from "./access-types.ts";
 import type { BillingView, CheckoutLink, PortalLink } from "./billing-types.ts";
 import type { Job, JobList } from "./job-types.ts";
+import type { MetricsView, UptimeView } from "./metrics-types.ts";
 import type {
   Cloud,
   CloudServerMade,
@@ -38,6 +39,19 @@ export interface Project {
   readonly production?: Deployment;
   /** The newest deployment when production does not serve it: a build under way, one that failed, or a preview. */
   readonly newest?: Deployment;
+  /** Why the project is taken down, while it is (decision 0089): its names are out of DNS and nothing serves it. */
+  readonly taken_down?: Takedown;
+}
+
+/** `TakedownView`: who took a project down (`operator`, or `check` for the reputation check), why and when. */
+export interface Takedown {
+  readonly project: string;
+  readonly team: string;
+  readonly by: "operator" | "check";
+  readonly reason: string;
+  readonly at: number;
+  /** All of it in words, as the team is shown it: "taken down by this control plane's operator: ...". */
+  readonly said: string;
 }
 
 /** `FreezeView`: each environment's setting (idle minutes, `never` or `default`), and what it comes to here. */
@@ -247,71 +261,6 @@ export interface StoragePolicy {
   readonly prefix: string;
   readonly iam: string;
   readonly elsewhere: readonly string[];
-}
-
-/** `MinuteView`: one minute of a project, summed across its deployments and servers (decision 0054). */
-export interface MinuteView {
-  /** When it began. */
-  readonly at: number;
-  readonly requests: number;
-  /** Answered 1xx or 2xx. */
-  readonly ok: number;
-  readonly redirects: number;
-  readonly client_errors: number;
-  readonly server_errors: number;
-  /** Half the answers' heads were ready within this many microseconds. */
-  readonly p50_us: number;
-  /** 95 in 100 were ready within this many. */
-  readonly p95_us: number;
-  readonly bytes_out: number;
-  /** CPU time the apps used, in milliseconds; absent where the runtime cannot tell. */
-  readonly cpu_ms?: number;
-  /** The most memory they held at once, in megabytes; absent where the runtime cannot tell. */
-  readonly memory_mb?: number;
-}
-
-/** `MetricsView`: the minutes something was counted in, oldest first. */
-export interface MetricsView {
-  readonly minutes: readonly MinuteView[];
-}
-
-/** `CheckView`: one check of production from outside (decision 0055). */
-export interface UptimeCheck {
-  /** When it was made, in milliseconds since the Unix epoch. */
-  readonly at: number;
-  /** Whether it found production up: an answer under 500. */
-  readonly up: boolean;
-  /** The answer's status; absent if no answer came. */
-  readonly status?: number;
-  /** Why no answer came; absent if one did. */
-  readonly why?: string;
-  readonly took_ms: number;
-}
-
-/** `OutageView`: a time production was down. */
-export interface Outage {
-  /** The first of the failed checks that made it down. */
-  readonly started: number;
-  /** The check that found it up again; absent while it lasts. */
-  readonly ended?: number;
-  /** What the check that made it down found: a status, or why no answer came. */
-  readonly reason: string;
-}
-
-/** `UptimeView`: whether production is up and since when, as Weft's checks once a minute find it. */
-export interface UptimeView {
-  /** Where production is checked; absent while there is no production. */
-  readonly url?: string;
-  /** Absent before the first check. */
-  readonly status?: "up" | "down";
-  readonly since?: number;
-  /** How many of the last 24 hours' checks found it up, of how many. */
-  readonly answered: number;
-  readonly checked: number;
-  /** The last hour's checks, oldest first. */
-  readonly checks: readonly UptimeCheck[];
-  /** The last 30 days' outages, oldest first; the last may still be going on. */
-  readonly outages: readonly Outage[];
 }
 
 interface Known {

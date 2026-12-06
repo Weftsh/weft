@@ -15,7 +15,7 @@ use crate::config::Config;
 use crate::github::SignInWithGitHub;
 use crate::importer::ImportFrom;
 use crate::shell::Shell;
-pub use crate::stores::{AutoscalingOf, InMemory, MovingOf, Postgres, StoreSet, Stores};
+pub use crate::stores::{AbuseOf, AutoscalingOf, InMemory, MovingOf, Postgres, StoreSet, Stores};
 
 pub struct AppState<S: Stores> {
     pub projects: Arc<S::Projects>,

@@ -3,8 +3,9 @@
 // are matched against the operation's route in the contract, so every write the API offers has its words; a test
 // holds that. Entries the autoscaler writes are sentences already and pass through.
 
-// `ROUTES`, not `OPERATIONS`: every page shows the log's words, and needs each route, not each summary.
-import { ROUTES, type OperationId } from "@weft/sdk";
+// `ROUTES`, not `OPERATIONS`: the log needs each route, not each summary. And `OPERATOR_ROUTES`, read only here: what
+// the operator's token did is logged too, though no page ever sends it.
+import { OPERATOR_ROUTES, ROUTES, type OperationId } from "@weft/sdk";
 
 type Named = Readonly<Record<string, string>>;
 
@@ -58,6 +59,9 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "tokens.create": () => "made a token",
   "tokens.revoke": (p) => `revoked ${p.id}`,
   "agents.halt": () => "halted the agent rollout",
+  "abuse.takedown": (p) => `took ${p.project} down`,
+  "abuse.restore": (p) => `put ${p.project} back`,
+  "abuse.dismiss": () => "dismissed a report of abuse",
 };
 
 /** The names a path gives its route's placeholders: `…/projects/{name}` and `…/projects/site` give `name: site`. */
@@ -75,8 +79,10 @@ export function named(route: string, path: string): Named | undefined {
   return found;
 }
 
+const EVERY_ROUTE: { readonly [Id in OperationId]: readonly [string, string, ...string[]] } = { ...ROUTES, ...OPERATOR_ROUTES };
+
 function isOperation(id: string): id is OperationId {
-  return Object.hasOwn(ROUTES, id);
+  return Object.hasOwn(EVERY_ROUTE, id);
 }
 
 /** The entry's `what` as a sentence's predicate: "rolled site back". Anything it cannot read passes through. */
@@ -84,7 +90,7 @@ export function said(what: string): string {
   const [id = "", path = ""] = what.split(" ");
   if (!isOperation(id)) return what;
   const say = SAYS[id];
-  const names = named(ROUTES[id][1], path);
+  const names = named(EVERY_ROUTE[id][1], path);
   return say && names ? say(names) : what;
 }
 
@@ -109,5 +115,5 @@ export function runs<T extends { by: string; what: string; why: string; done: bo
 
 /** The operations that change something, which the log records: each must have its words (a test holds it). */
 export function unsaid(): string[] {
-  return (Object.keys(ROUTES) as OperationId[]).filter((id) => ROUTES[id][0] !== "GET" && !SAYS[id]);
+  return (Object.keys(EVERY_ROUTE) as OperationId[]).filter((id) => EVERY_ROUTE[id][0] !== "GET" && !SAYS[id]);
 }

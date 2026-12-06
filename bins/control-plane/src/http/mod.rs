@@ -2,6 +2,7 @@
 //! personal token, an agent token) or a browser's sign-in session; the sign-in pages a browser uses (decision
 //! 0013); and the dashboard's files (decision 0042).
 
+mod abuse;
 mod access;
 mod agent;
 mod agent_caller;
@@ -90,6 +91,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/share", post(access::share::<S>))
         .merge(project_parts::<S>())
         .merge(agent_updates::routes::<S>())
+        .merge(abuse::routes::<S>())
         .route("/v1/projects/{name}/deployments", post(deployments::start::<S>).get(deployments::list::<S>))
         .route("/v1/projects/{name}/deployments/{id}/promote", post(deployments::promote::<S>))
         .route("/v1/projects/{name}/deployments/{id}/logs", get(logs::build::<S>))
@@ -221,6 +223,8 @@ mod jobs_tests;
 #[path = "production_branch_tests.rs"]
 mod production_branch_tests;
 
+#[cfg(test)]
+mod abuse_tests;
 #[cfg(test)]
 mod agent_updates_tests;
 #[cfg(test)]

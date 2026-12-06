@@ -131,6 +131,8 @@ pub enum Command {
     /// The operator's: move every server's agent to the control plane's release in stages, or halt it
     #[command(subcommand)]
     Agents(AgentsCommand),
+    /// The operator's: reports of abuse from anyone, and taking a project down or putting it back
+    Abuse(crate::abuse::AbuseArgs),
     /// Serve every operation as an MCP tool over stdin and stdout, for coding agents
     Mcp,
     /// Link this folder to a project, so commands here may leave it out; unnamed, the one of its GitHub remote

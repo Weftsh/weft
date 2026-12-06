@@ -93,7 +93,9 @@ fn a_takedown_closes_reports_logs_it_to_the_team_and_answers_later_reports_witho
     let world = World::default();
     world.project("prj_shop", "team_a", "shop");
     world.report("https://shop.weft.app/", "phishing").unwrap();
-    let takedown = block_on(world.abuse().take_down("shop", " Phishing for a bank's customers ")).unwrap();
+    let taken = block_on(world.abuse().take_down("shop", " Phishing for a bank's customers ")).unwrap();
+    assert_eq!((taken.project.as_str(), taken.team.as_str()), ("shop", "team_a"));
+    let takedown = taken.takedown;
     assert_eq!(
         takedown.said(),
         "taken down by this control plane's operator: Phishing for a bank's customers"
@@ -124,7 +126,7 @@ fn says_why_a_deploy_of_a_project_taken_down_is_refused_until_it_is_put_back() {
         refusal.starts_with("shop was taken down by this control plane's operator: Phishing."),
         "{refusal}"
     );
-    block_on(world.abuse().restore("shop")).unwrap();
+    assert_eq!(block_on(world.abuse().restore("shop")).unwrap().id, shop.id);
     assert_eq!(block_on(takedown_refusal(&world.store, &shop)), Ok(None));
     let logged = block_on(world.activity.recent(&shop.team, 10)).unwrap();
     assert_eq!(logged[0].what, "put shop back");

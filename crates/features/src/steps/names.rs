@@ -65,6 +65,7 @@ async fn resolves_to(world: &mut Weft, name: String, address: String) {
 
 /// A name that is not there could merely not be there yet: one pass of the names loop is run first, so what
 /// is answered is what the zone holds with everything up to date.
+#[given(expr = "{string} does not exist")]
 #[then(expr = "{string} does not exist")]
 async fn does_not_exist(world: &mut Weft, name: String) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");

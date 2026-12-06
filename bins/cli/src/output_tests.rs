@@ -21,6 +21,7 @@ fn project(name: &str) -> ProjectView {
         created_at: 1,
         production: None,
         newest: None,
+        taken_down: None,
     }
 }
 

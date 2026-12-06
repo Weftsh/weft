@@ -1,6 +1,7 @@
 //! The `weft` command. `run` takes everything from outside as arguments (argv, environment, output
 //! streams), so tests drive it exactly as a shell would.
 
+mod abuse;
 mod access;
 mod agents;
 mod args;
@@ -248,6 +249,7 @@ fn execute(
         Command::Github(GithubCommand::Repos) => client.get("/v1/github/repositories").map(Done::GitHubRepos),
         Command::Servers(command) => servers::execute(&client, command, env, input),
         Command::Agents(command) => agents::execute(&client, command),
+        Command::Abuse(args) => abuse::execute(&client, args.command),
         Command::Share { project, branch, days } => access::share(&client, &project, branch, days),
         Command::Members(command) => execute_members(&client, command),
         Command::Login { .. } | Command::Logout | Command::Run { .. } | Command::Runs(_) => {

@@ -178,6 +178,7 @@ pub(crate) fn text(done: &Done) -> String {
         Done::StoragePolicy(policy) => crate::storage::policy_text(policy),
         Done::Rollout(view, now) => crate::agents::text(view, *now),
         Done::Edge(done) => crate::edge::text(done),
+        Done::Abuse(done) => crate::abuse::text(done),
         Done::Billing(done) => crate::billing::text(done),
         Done::Diagnosis(diagnosis) => crate::diagnose::text(diagnosis),
     }
@@ -259,6 +260,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::SshKey(done) => crate::servers::json(done),
         Done::Activity(entries) => serde_json::to_string_pretty(entries),
         Done::Edge(done) => crate::edge::json(done),
+        Done::Abuse(done) => crate::abuse::json(done),
         Done::Billing(done) => crate::billing::json(done),
         Done::GitHubRepos(listed) => serde_json::to_string_pretty(listed),
         Done::MemberRemoved(removed) => serde_json::to_string_pretty(removed),
@@ -329,6 +331,9 @@ fn details(project: &ProjectView) -> String {
         let previews = idle("previews", freeze.previews_after_minutes, &freeze.previews);
         let production = idle("production", freeze.production_after_minutes, &freeze.production);
         lines.push_str(&format!("\n  freeze  {previews}; {production}"));
+    }
+    if let Some(down) = &project.taken_down {
+        lines.push_str(&format!("\n  {} was {}", project.name, down.said));
     }
     lines
 }

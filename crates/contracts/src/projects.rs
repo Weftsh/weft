@@ -60,6 +60,9 @@ pub struct ProjectView {
     /// failed, or a preview.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newest: Option<crate::DeploymentView>,
+    /// Why the project is taken down, while it is (decision 0089): its names are out of DNS and nothing serves it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_down: Option<crate::TakedownView>,
 }
 
 /// When a project's apps freeze, as it stands: each environment's setting (minutes, `never` or `default`), and
@@ -103,6 +106,7 @@ impl ProjectView {
             created_at: project.created_at.as_millis(),
             production: None,
             newest: None,
+            taken_down: None,
         }
     }
 }

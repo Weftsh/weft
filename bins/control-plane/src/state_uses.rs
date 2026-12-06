@@ -7,12 +7,12 @@ use weft_application::{
     DomainRecords, Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, Projects, Removal, Servers,
     SshKey,
 };
-use weft_domain::{CloudKind, TeamId};
+use weft_domain::{CloudKind, OurDomains, TeamId};
 use weft_ports::{Clock, Ids, Sealer, SshKeys, Tokens};
 
 use crate::cloud::Cloud;
 use crate::shell::Shell;
-use crate::state::{AppState, AutoscalingOf, MovingOf, Stores};
+use crate::state::{AbuseOf, AppState, AutoscalingOf, MovingOf, Stores};
 
 impl<S: Stores> AppState<S> {
     /// The provider for `kind`.
@@ -43,6 +43,19 @@ impl<S: Stores> AppState<S> {
             clock: &*self.clock,
             ids: &*self.ids,
             per_day: self.abuse.per_day,
+        }
+    }
+
+    /// Reports of abuse and takedowns (decision 0089).
+    pub fn abuse_reports(&self) -> AbuseOf<'_, S> {
+        weft_application::Abuse {
+            store: &self.reports,
+            projects: &self.projects,
+            domains: &self.custom_domains,
+            activity: &self.activity,
+            clock: &*self.clock,
+            ids: &*self.ids,
+            ours: OurDomains { platform: &self.domains.platform, previews: &self.domains.previews },
         }
     }
 

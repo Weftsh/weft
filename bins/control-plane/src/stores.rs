@@ -128,6 +128,17 @@ pub type MovingOf<'a, S> = weft_application::Moving<
     dyn Clock,
 >;
 
+/// Reports of abuse and takedowns (decision 0089), over this control plane's stores.
+pub type AbuseOf<'a, S> = weft_application::Abuse<
+    'a,
+    <S as Stores>::Abuse,
+    <S as Stores>::Projects,
+    <S as Stores>::Domains,
+    <S as Stores>::Activity,
+    dyn Clock,
+    dyn Ids,
+>;
+
 /// One of each store, as `AppState::new` takes them.
 pub type StoreSet<S> = (
     <S as Stores>::Projects,

@@ -149,8 +149,8 @@ where
     }
 
     /// The operator takes a project down: its names leave DNS and its routes every routing table from the next pass,
-    /// its open reports close, and its team sees why in its activity.
-    pub async fn take_down(&self, name: &str, reason: &str) -> Result<Takedown, AbuseError> {
+    /// its open reports close, and its team sees why in its activity. The takedown, with the project's name and team.
+    pub async fn take_down(&self, name: &str, reason: &str) -> Result<TakedownOf, AbuseError> {
         let reason = takedown_reason(reason)?;
         let project = self.project_named(name).await?;
         let takedown =
@@ -158,17 +158,18 @@ where
         self.store.take_down(&takedown).await?;
         let what = format!("took {} down", project.name);
         self.log(&project, what, takedown.said()).await?;
-        Ok(takedown)
+        Ok(TakedownOf { takedown, project: project.name, team: project.team })
     }
 
-    /// The operator puts a project back; from then the reputation check leaves it alone.
-    pub async fn restore(&self, name: &str) -> Result<(), AbuseError> {
+    /// The operator puts a project back; from then the reputation check leaves it alone. The project put back.
+    pub async fn restore(&self, name: &str) -> Result<Project, AbuseError> {
         let project = self.project_named(name).await?;
         if !self.store.restore(&project.id).await? {
             return Err(AbuseError::NotDown(project.name.to_string()));
         }
         let what = format!("put {} back", project.name);
-        self.log(&project, what, "this control plane's operator restored it".to_owned()).await
+        self.log(&project, what, "this control plane's operator restored it".to_owned()).await?;
+        Ok(project)
     }
 
     /// The operator closes a report with nothing done.

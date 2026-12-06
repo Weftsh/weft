@@ -46,6 +46,9 @@ pub(super) async fn vercel<S: Stores>(
                     ),
                 )
             })?;
+            if state.open_sign_up {
+                super::projects::screen_name(&plan.name)?;
+            }
             let new = NewProject {
                 name: plan.name.clone(),
                 repo,

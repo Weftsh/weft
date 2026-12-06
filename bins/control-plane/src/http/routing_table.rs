@@ -10,7 +10,7 @@ use weft_contracts::{
     RoutingTable,
 };
 use weft_domain::{EnvTarget, OurDomains, ServerId, TeamId, app_names};
-use weft_ports::{BypassStore, DomainStore, ServerStore};
+use weft_ports::{AbuseStore, BypassStore, DomainStore, ServerStore};
 
 use super::agent::unavailable;
 use super::agent_caller::AgentCaller;
@@ -67,7 +67,10 @@ pub(super) async fn table_for<S: Stores>(
     };
     let mut routes = Vec::new();
     let mut live_of = std::collections::BTreeMap::new();
-    let projects = state.projects().list(team).await?;
+    let mut projects = state.projects().list(team).await?;
+    // A project taken down has no routes, so no server serves or runs it (decision 0089).
+    let down = state.reports.taken_down().await.map_err(unavailable)?;
+    projects.retain(|project| !down.iter().any(|t| t.project == project.id));
     let (access, firewalls) = guards(&projects);
     for project in &projects {
         let list = state.deployments().list(&project.id).await?;

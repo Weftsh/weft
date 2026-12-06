@@ -5,7 +5,7 @@
 // behind it; a read already on its way (a page's preload, another component's) is shared, never sent twice
 // (decision 0042, "Fast by construction").
 
-import { ApiError, call, type Inputs, type OperationId } from "@weft/sdk";
+import { ApiError, call, type Inputs, type SessionOperationId } from "@weft/sdk";
 import type { Outputs } from "@weft/sdk";
 import { useCallback, useEffect, useState } from "react";
 
@@ -40,12 +40,12 @@ interface Kept {
 
 const kept = new Map<string, Kept>();
 
-function keyOf(id: OperationId, inputs: unknown): string {
+function keyOf(id: SessionOperationId, inputs: unknown): string {
   return `${id} ${JSON.stringify(inputs)}`;
 }
 
 /** The answer kept for a read, if one came. */
-export function keptAnswer<Id extends OperationId>(id: Id, inputs: Inputs[Id]): Outputs[Id] | undefined {
+export function keptAnswer<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id]): Outputs[Id] | undefined {
   return kept.get(keyOf(id, inputs))?.data as Outputs[Id] | undefined;
 }
 
@@ -59,7 +59,7 @@ function shares(latest: Latest | undefined, sharing: Sharing, now: number): late
 }
 
 /** Reads `id`, or shares a read of the same inputs as `sharing` allows, and keeps the newest read's answer. */
-export function read<Id extends OperationId>(id: Id, inputs: Inputs[Id], sharing: Sharing): Promise<Outputs[Id]> {
+export function read<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id], sharing: Sharing): Promise<Outputs[Id]> {
   const key = keyOf(id, inputs);
   const was = kept.get(key);
   const now = Date.now();
@@ -82,12 +82,12 @@ export function read<Id extends OperationId>(id: Id, inputs: Inputs[Id], sharing
 }
 
 /** Starts a read a page is about to make, so its answer is on its way, or kept, when the page draws. */
-export function preload<Id extends OperationId>(id: Id, inputs: Inputs[Id]): void {
+export function preload<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id]): void {
   // The page's own read shares this one and shows a refusal; a preload has nobody to show it to.
   read(id, inputs, { startedWithinMs: RECENT_MS }).catch(() => undefined);
 }
 
-export function useOperation<Id extends OperationId>(id: Id, inputs: Inputs[Id]): Read<Outputs[Id]> {
+export function useOperation<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id]): Read<Outputs[Id]> {
   const key = JSON.stringify(inputs);
   const [round, setRound] = useState(0);
   const [state, setState] = useState<{ data?: Outputs[Id]; error?: ApiError; loading: boolean }>(() => {

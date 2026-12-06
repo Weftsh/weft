@@ -20,6 +20,10 @@ export interface OperationSpec {
 
 /** What each operation takes: a path placeholder, a body field, or a query parameter. */
 export interface Inputs {
+  "abuse.list": Record<string, never>;
+  "abuse.takedown": { project: string; reason: string };
+  "abuse.restore": { project: string };
+  "abuse.dismiss": { report: string };
   "access.show": { name: string };
   "access.allow": { name: string; who: string };
   "access.deny": { name: string; who: string };
@@ -105,15 +109,19 @@ export interface Inputs {
 
 export type OperationId = keyof Inputs;
 
+/** What only the operator's token may do: no browser's session is ever allowed it. */
+export type OperatorOperationId = "abuse.list" | "abuse.takedown" | "abuse.restore" | "abuse.dismiss" | "agents.rollout" | "agents.halt";
+
+/** What a browser's session may be allowed, as a member of a team. */
+export type SessionOperationId = Exclude<OperationId, OperatorOperationId>;
+
 /** What a request needs: method, path, and the names of the inputs not in its path, `?` after one that may be left out. */
-export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, ...string[]] } = {
+export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, string, ...string[]] } = {
   "access.show": ["GET", "/v1/projects/{name}/access"],
   "access.allow": ["POST", "/v1/projects/{name}/access/allow", "who"],
   "access.deny": ["POST", "/v1/projects/{name}/access/deny", "who"],
   "access.protect_production": ["PUT", "/v1/projects/{name}/access/production", "protect"],
   "share.create": ["POST", "/v1/projects/{name}/share", "branch?", "days?"],
-  "agents.rollout": ["GET", "/v1/agents/rollout"],
-  "agents.halt": ["POST", "/v1/agents/rollout/halt"],
   "blobs.upload": ["POST", "/v1/projects/{name}/blobs", "path"],
   "blobs.url": ["GET", "/v1/projects/{name}/blobs/url", "path", "expires?"],
   "blobs.list": ["GET", "/v1/projects/{name}/blobs", "prefix?"],
@@ -191,6 +199,10 @@ export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, .
 };
 
 export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
+  "abuse.list": { id: "abuse.list", method: "GET", path: "/v1/abuse", summary: "Show the reports of abuse waiting to be read, of every team, and the projects taken down, with why", inputs: [] },
+  "abuse.takedown": { id: "abuse.takedown", method: "POST", path: "/v1/abuse/takedowns/{project}", summary: "Take a project down: its names leave DNS and its servers stop serving and running it within a minute, deploys are refused, its open reports close, and its team is shown why", inputs: [{ name: "project", summary: "The project's name", required: true, flag: false }, { name: "reason", summary: "Why, in words its team is shown: \"Phishing for a bank's customers\"", required: true, flag: false }] },
+  "abuse.restore": { id: "abuse.restore", method: "DELETE", path: "/v1/abuse/takedowns/{project}", summary: "Put a project taken down back: its names and routes return, and the reputation check leaves it alone from then", inputs: [{ name: "project", summary: "The project's name", required: true, flag: false }] },
+  "abuse.dismiss": { id: "abuse.dismiss", method: "POST", path: "/v1/abuse/reports/{report}/dismiss", summary: "Close a report of abuse with nothing done: the app was not what it said", inputs: [{ name: "report", summary: "The report's id, from `weft abuse`", required: true, flag: false }] },
   "access.show": { id: "access.show", method: "GET", path: "/v1/projects/{name}/access", summary: "Who may open a project's previews, and whether production asks for sign-in too", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
   "access.allow": { id: "access.allow", method: "POST", path: "/v1/projects/{name}/access/allow", summary: "Let someone into a project's previews: its team members, a GitHub org, team or user", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "who", summary: "team-members, org:<org>, team:<org>/<team>, user:<login> (as GitHub names them) or share-links", required: true, flag: false }] },
   "access.deny": { id: "access.deny", method: "POST", path: "/v1/projects/{name}/access/deny", summary: "Stop letting someone into a project's previews; whoever is signed in is checked on their next request", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "who", summary: "team-members, org:<org>, team:<org>/<team>, user:<login> (as GitHub names them) or share-links", required: true, flag: false }] },

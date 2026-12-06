@@ -93,6 +93,11 @@ async fn the_list_shows_an_app_on(world: &mut Weft, app: String, server: String)
     assert!(apps.split(", ").any(|placed| placed == app), "{}", outcome.stdout);
 }
 
+#[then(expr = "the server's routing table has no route for {string}")]
+async fn the_routing_table_has_no_route_for(world: &mut Weft, host: String) {
+    the_routes_for_send_nothing_to(world, "srv_1".to_owned(), host).await;
+}
+
 #[then(expr = "the routes for {word} send nothing to {word}")]
 async fn the_routes_for_send_nothing_to(world: &mut Weft, server: String, host: String) {
     let body = agent_call(world, "GET", format!("/v1/agent/routes?server={server}"), None).await;

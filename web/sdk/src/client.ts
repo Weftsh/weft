@@ -1,8 +1,9 @@
 // Calls an operation of the contract with the browser's session (decision 0042): its inputs fill the path's
 // placeholders, and the rest go in the query string (GET, DELETE) or the JSON body (POST, PUT). Every write
-// carries an idempotency key, so a request sent twice happens once.
+// carries an idempotency key, so a request sent twice happens once. Only what a session may be allowed: what only
+// the operator's token may do is never sent from a page, so its routes stay off every page.
 
-import { ROUTES, type Inputs, type OperationId } from "./operations.ts";
+import { ROUTES, type Inputs, type SessionOperationId } from "./operations.ts";
 import type { Outputs } from "./types.ts";
 
 /** What the API answered when it refused: its code (`not_found`, `conflict`, ...) and why, in words. */
@@ -29,7 +30,7 @@ export interface CallOptions {
 type Value = string | boolean;
 
 /** The request an operation and its inputs make: its URL, method and body. */
-export function request<Id extends OperationId>(id: Id, inputs: Inputs[Id], base = "") {
+export function request<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id], base = "") {
   // `ROUTES`, not `OPERATIONS`: a page carries what a request needs, not every operation's summary. A route names
   // only the inputs its path does not hold: each `{name}` in the path is an input, and always given.
   const [method, template, ...names] = ROUTES[id];
@@ -58,7 +59,7 @@ export function request<Id extends OperationId>(id: Id, inputs: Inputs[Id], base
 }
 
 /** Calls `id` with `inputs`; what it answers, or an `ApiError` saying why not. */
-export async function call<Id extends OperationId>(
+export async function call<Id extends SessionOperationId>(
   id: Id,
   inputs: Inputs[Id],
   options: CallOptions = {},

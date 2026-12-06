@@ -1,16 +1,20 @@
 //! The contract as TypeScript, for `web/sdk` (decision 0042): every operation's method, path and inputs, and the
 //! type of what each takes, so the dashboard can call only what the API, CLI and MCP also offer. A test holds
-//! `web/sdk/src/operations.ts` to it; `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` rewrites it.
+//! `web/sdk/src/operations.ts` and `web/sdk/src/operator-routes.ts` to it; `WEFT_WRITE=1 cargo nextest run -p
+//! weft-contracts typescript` rewrites them.
 //!
-//! Two tables: `ROUTES`, only what a request needs (method, path, and the names of the inputs its path does not
+//! Three tables: `ROUTES`, only what a request needs (method, path, and the names of the inputs its path does not
 //! hold, since each `{name}` in a path is an input that is always given), which the SDK's client reads and so every
-//! page carries; and `OPERATIONS`, with every summary, for what describes operations (to a person or a browser
-//! agent), which stays out of a page that does not.
+//! page carries, for every operation a browser's session may be allowed; `OPERATOR_ROUTES`, the same for what only
+//! the operator's token may do, which no session ever is, so no page sends it: a module of its own, since a bundler
+//! keeps a module's used exports together, and the activity log reads it (lazily) to word what the operator did; and
+//! `OPERATIONS`, with every summary, for what describes operations (to a person or a browser agent), which stays out
+//! of a page that does not.
 
 use std::fmt::Write as _;
 
 use crate::OPERATIONS;
-use crate::operations::{Input, Operation};
+use crate::operations::{Guard, Input, Operation};
 
 /// `web/sdk/src/operations.ts`, as the contract says it should be.
 pub fn typescript() -> String {
@@ -31,20 +35,43 @@ pub fn typescript() -> String {
         let _ = writeln!(out, "  {}: {};", quoted(op.id), input_type(op.inputs));
     }
     out.push_str("}\n\nexport type OperationId = keyof Inputs;\n\n");
+    let operator: Vec<String> =
+        OPERATIONS.iter().filter(|op| operator_only(op)).map(|op| quoted(op.id)).collect();
+    out.push_str("/** What only the operator's token may do: no browser's session is ever allowed it. */\n");
+    let _ = writeln!(out, "export type OperatorOperationId = {};\n", operator.join(" | "));
+    out.push_str("/** What a browser's session may be allowed, as a member of a team. */\n");
+    out.push_str("export type SessionOperationId = Exclude<OperationId, OperatorOperationId>;\n\n");
     out.push_str(
         "/** What a request needs: method, path, and the names of the inputs not in its path, `?` after one that may be \
          left out. */\n",
     );
     out.push_str(
-        "export const ROUTES: { readonly [Id in OperationId]: readonly [Method, string, ...string[]] } = {\n",
+        "export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, string, ...string[]] } = {\n",
     );
-    for op in OPERATIONS {
+    for op in OPERATIONS.iter().filter(|op| !operator_only(op)) {
         out.push_str(&route(op));
     }
     out.push_str("};\n\n");
     out.push_str("export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {\n");
     for op in OPERATIONS {
         out.push_str(&spec(op));
+    }
+    out.push_str("};\n");
+    out
+}
+
+/// `web/sdk/src/operator-routes.ts`: the routes of what only the operator's token may do, which no page sends.
+pub fn operator_routes_typescript() -> String {
+    let mut out = String::from(
+        "// Generated from weft_contracts::OPERATIONS: do not edit. After changing an operation, run\n\
+         // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).\n\n\
+         import type { Method, OperatorOperationId } from \"./operations.ts\";\n\n\
+         /** The routes of what only the operator's token may do: no browser's session is ever allowed it, so no page \
+         sends it. */\n\
+         export const OPERATOR_ROUTES: { readonly [Id in OperatorOperationId]: readonly [Method, string, ...string[]] } = {\n",
+    );
+    for op in OPERATIONS.iter().filter(|op| operator_only(op)) {
+        out.push_str(&route(op));
     }
     out.push_str("};\n");
     out
@@ -63,6 +90,11 @@ fn input_type(inputs: &[Input]) -> String {
         })
         .collect();
     format!("{{ {} }}", fields.join("; "))
+}
+
+/// Whether only the operator's token may do `op`: a browser's session never is the operator.
+fn operator_only(op: &Operation) -> bool {
+    op.guard == Guard::Operator
 }
 
 /// Whether `input` is one of `op`'s path placeholders.
@@ -116,17 +148,21 @@ mod tests {
 
     #[test]
     fn web_sdk_has_every_operation_of_the_contract() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/sdk/src/operations.ts");
-        let wanted = typescript();
-        if std::env::var_os("WEFT_WRITE").is_some() {
-            std::fs::write(path, &wanted).unwrap();
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/sdk/src/");
+        for (file, wanted) in
+            [("operations.ts", typescript()), ("operator-routes.ts", operator_routes_typescript())]
+        {
+            let path = format!("{dir}{file}");
+            if std::env::var_os("WEFT_WRITE").is_some() {
+                std::fs::write(&path, &wanted).unwrap();
+            }
+            let found = std::fs::read_to_string(&path).unwrap_or_default();
+            assert!(
+                found == wanted,
+                "web/sdk/src/{file} is not the contract's: run `WEFT_WRITE=1 cargo nextest run -p weft-contracts \
+                 typescript` and commit it"
+            );
         }
-        let found = std::fs::read_to_string(path).unwrap_or_default();
-        assert!(
-            found == wanted,
-            "web/sdk/src/operations.ts is not the contract's: run `WEFT_WRITE=1 cargo nextest run -p weft-contracts \
-             typescript` and commit it"
-        );
     }
 
     #[test]
@@ -155,6 +191,30 @@ mod tests {
         let routes =
             ts.split("export const ROUTES").nth(1).and_then(|t| t.split("};").next()).unwrap_or_default();
         assert!(!routes.contains("summary"), "no summaries in what every page carries");
+    }
+
+    #[test]
+    fn a_page_carries_no_route_only_the_operators_token_may_take() {
+        let (ours, operators) = (typescript(), operator_routes_typescript());
+        let routes =
+            ours.split("export const ROUTES:").nth(1).and_then(|t| t.split("};").next()).unwrap_or_default();
+        for op in OPERATIONS {
+            let line = format!("  {}: [", quoted(op.id));
+            if operator_only(op) {
+                assert!(
+                    operators.contains(&line) && !routes.contains(&line),
+                    "{} is the operator's alone",
+                    op.id
+                );
+            } else {
+                assert!(routes.contains(&line) && !operators.contains(&line), "{} is a session's", op.id);
+            }
+        }
+        assert!(!ours.contains("OPERATOR_ROUTES"), "the operator's routes are a module of their own");
+        assert!(
+            operators.contains(r#""abuse.takedown": ["POST", "/v1/abuse/takedowns/{project}", "reason"],"#),
+            "{operators}"
+        );
     }
 
     /// The client reads a path's inputs from the path and asks for each, so none of them may be left out.

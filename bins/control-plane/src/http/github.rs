@@ -100,6 +100,11 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
     };
     let (mut started, mut held) = (Vec::new(), Vec::new());
     for project in reached(state, &push.repository.full_name, push.installation.as_ref()).await? {
+        // A project taken down builds nothing (decision 0089).
+        if let Some(why) = weft_application::takedown_refusal(&*state.reports, &project).await? {
+            held.push(json!({ "project": project.name.to_string(), "waits": why }));
+            continue;
+        }
         // A team whose first app is live builds a push only on the plan (decision 0087).
         if let Some(why) = state.held_push(&project, branch).await? {
             held.push(json!({ "project": project.name.to_string(), "waits": why.to_string() }));

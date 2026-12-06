@@ -3,9 +3,9 @@
 
 use crate::operations::{Guard, Input, Method, Operation};
 use crate::{
-    catalog_access, catalog_agents, catalog_billing, catalog_blobs, catalog_clouds, catalog_edge,
-    catalog_firewall, catalog_github, catalog_jobs, catalog_logs, catalog_members, catalog_projects,
-    catalog_runs, catalog_servers, catalog_storage, catalog_tokens,
+    catalog_abuse, catalog_access, catalog_agents, catalog_billing, catalog_blobs, catalog_clouds,
+    catalog_edge, catalog_firewall, catalog_github, catalog_jobs, catalog_logs, catalog_members,
+    catalog_projects, catalog_runs, catalog_servers, catalog_storage, catalog_tokens,
 };
 
 const ENV_KEY: Input = Input {
@@ -26,6 +26,10 @@ const DRY_RUN: Input = Input {
 };
 
 pub const OPERATIONS: &[Operation] = &[
+    catalog_abuse::LIST,
+    catalog_abuse::TAKEDOWN,
+    catalog_abuse::RESTORE,
+    catalog_abuse::DISMISS,
     catalog_access::SHOW,
     catalog_access::ALLOW,
     catalog_access::DENY,

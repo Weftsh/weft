@@ -2,6 +2,51 @@
 
 Generated from the contract by `weft reference`; do not edit. Every operation is one HTTP route, one `weft` command and one MCP tool (`weft mcp`), so what one can do, the others can. Add `--json` to any command for machine-readable output. Exit codes: 0 done, 2 the command was mistyped, 3 an input was refused, 4 the token was refused or does not reach this, 5 no such thing, 6 it conflicts with what is there, 7 the control plane is unreachable, 8 it needs the team's plan (`weft billing checkout`). A write may carry an idempotency key (`--idempotency-key`, MCP `idempotency_key`, header `Idempotency-Key`): sent again, it happens once.
 
+## `weft abuse`
+
+Show the reports of abuse waiting to be read, of every team, and the projects taken down, with why.
+
+- HTTP: `GET /v1/abuse`
+- MCP tool: `list_abuse`
+- Token: the operator's own, the control plane's `WEFT_TOKEN`; never a person's or an agent's
+
+## `weft abuse takedown`
+
+Take a project down: its names leave DNS and its servers stop serving and running it within a minute, deploys are refused, its open reports close, and its team is shown why.
+
+- HTTP: `POST /v1/abuse/takedowns/{project}`
+- MCP tool: `take_down_project`
+- Token: the operator's own, the control plane's `WEFT_TOKEN`; never a person's or an agent's
+
+| Input | | What it is |
+| --- | --- | --- |
+| `project` | required | The project's name |
+| `reason` | required | Why, in words its team is shown: "Phishing for a bank's customers" |
+
+## `weft abuse restore`
+
+Put a project taken down back: its names and routes return, and the reputation check leaves it alone from then.
+
+- HTTP: `DELETE /v1/abuse/takedowns/{project}`
+- MCP tool: `restore_project`
+- Token: the operator's own, the control plane's `WEFT_TOKEN`; never a person's or an agent's
+
+| Input | | What it is |
+| --- | --- | --- |
+| `project` | required | The project's name |
+
+## `weft abuse dismiss`
+
+Close a report of abuse with nothing done: the app was not what it said.
+
+- HTTP: `POST /v1/abuse/reports/{report}/dismiss`
+- MCP tool: `dismiss_report`
+- Token: the operator's own, the control plane's `WEFT_TOKEN`; never a person's or an agent's
+
+| Input | | What it is |
+| --- | --- | --- |
+| `report` | required | The report's id, from `weft abuse` |
+
 ## `weft access show`
 
 Who may open a project's previews, and whether production asks for sign-in too.

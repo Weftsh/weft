@@ -2,6 +2,7 @@
 //! MCP tool, all listed in `OPERATIONS`. Each surface has a parity test that fails if it lacks one, so a
 //! UI-only or CLI-only feature cannot land.
 
+pub mod abuse;
 pub mod access;
 pub mod activity;
 pub mod agent;
@@ -12,6 +13,7 @@ pub mod billing;
 mod blobs;
 pub mod bypass;
 pub mod catalog;
+mod catalog_abuse;
 mod catalog_access;
 mod catalog_agents;
 mod catalog_billing;
@@ -60,6 +62,7 @@ mod version;
 pub mod wake;
 pub mod whole_log;
 
+pub use abuse::{AbuseView, ReportDismissed, ReportView, Restored, TakeDown, TakedownView};
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction};
 pub use activity::ActivityView;
 pub use agent::{

@@ -1,14 +1,19 @@
 //! `projects.create`, `projects.list`, `projects.get`, `projects.update` (its root directory, its production
 //! branch: decision 0065, and when its apps freeze: decision 0051).
 
+use std::collections::BTreeMap;
+
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use weft_application::NewProject;
-use weft_contracts::{CreateProject, DeploymentView, ProjectView, UpdateProject};
+use weft_application::{AbuseError, NewProject};
+use weft_contracts::{CreateProject, DeploymentView, ErrorCode, ProjectView, TakedownView, UpdateProject};
+use weft_domain::abuse::Takedown;
 use weft_domain::allowance::Added;
+use weft_domain::reputation::{reads_like_a_sign_in, sign_in_refusal};
 use weft_domain::{Project, ProjectId, RepoRef, TeamId};
+use weft_ports::AbuseStore;
 
 use super::Team;
 use super::failure::Failure;
@@ -20,6 +25,9 @@ pub(super) async fn create<S: Stores>(
     body: Result<Json<CreateProject>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ProjectView>), Failure> {
     let Json(input) = body?;
+    if state.open_sign_up {
+        screen_name(&input.name)?;
+    }
     let production_branch = match input.production_branch.filter(|b| !b.trim().is_empty()) {
         Some(branch) => Some(branch),
         None => default_branch(&state, &team, &input.repo).await,
@@ -36,6 +44,16 @@ pub(super) async fn create<S: Stores>(
         StatusCode::CREATED,
         Json(ProjectView::of(&project, &state.domains.platform, state.freeze_previews_after)),
     ))
+}
+
+/// On a control plane open to sign-up, a name that reads like a brand's sign-in page is refused (decision 0089): a
+/// free name on Weft's domain is what a phishing page wants.
+pub(super) fn screen_name(name: &str) -> Result<(), Failure> {
+    let name = name.trim();
+    match reads_like_a_sign_in(name) {
+        Some(brand) => Err(Failure::new(ErrorCode::InvalidInput, sign_in_refusal(name, brand))),
+        None => Ok(()),
+    }
 }
 
 /// The repository's default branch, when one of the team's own installations of Weft's GitHub App covers it
@@ -110,6 +128,14 @@ async fn one<S: Stores>(state: &AppState<S>, project: Project) -> Result<Project
 async fn standing<S: Stores>(state: &AppState<S>, projects: &[Project]) -> Result<Vec<ProjectView>, Failure> {
     let ids: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).collect();
     let stands = state.deployments().standing(&ids).await?;
+    let down: BTreeMap<ProjectId, Takedown> = state
+        .reports
+        .taken_down()
+        .await
+        .map_err(AbuseError::from)?
+        .into_iter()
+        .map(|t| (t.project.clone(), t))
+        .collect();
     let mut views = Vec::with_capacity(projects.len());
     for (project, stands) in projects.iter().zip(stands) {
         let serving = stands.production.as_ref().map(|r| r.id.clone());
@@ -121,6 +147,8 @@ async fn standing<S: Stores>(state: &AppState<S>, projects: &[Project]) -> Resul
             shown.waits = super::deployments::waits(state, project, &newest).await?;
             view.newest = Some(shown);
         }
+        view.taken_down =
+            down.get(&project.id).map(|t| TakedownView::of(t, project.name.as_str(), project.team.as_str()));
         views.push(view);
     }
     Ok(views)

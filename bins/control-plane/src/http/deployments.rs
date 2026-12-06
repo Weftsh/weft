@@ -28,6 +28,7 @@ pub(super) async fn start<S: Stores>(
         })?
     };
     let project = state.projects().get(&team, &name).await?;
+    super::abuse::refuse_taken_down(&state, &project).await?;
     let branch = input.branch.unwrap_or_else(|| project.production_branch.clone());
     // A team whose first app is live needs the plan for a new build, a dry run's included (decision 0087).
     state.may_build(&team).await?;
