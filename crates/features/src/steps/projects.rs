@@ -161,6 +161,7 @@ fn config(address: std::net::SocketAddr, open_sign_up: bool) -> Config {
         vercel_api: None,
         open_sign_up,
         private_buckets: false,
+        private_ssh: false,
         stripe: None,
         web_risk: None,
         preview_wildcard: true,

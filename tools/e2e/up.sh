@@ -28,7 +28,7 @@ fi
 export WEFT_TOKEN=$(cat token) WEFT_AGENT_TOKEN=$(cat agent-token) WEFT_SECRET_KEY=$(cat secret-key) \
   WEFT_GITHUB_WEBHOOK_SECRET=$(cat webhook-secret)
 export WEFT_DATABASE_URL=postgres://weft@127.0.0.1:55432/postgres WEFT_LISTEN=127.0.0.1:4700 \
-  WEFT_FREEZE_PREVIEWS_AFTER=${FREEZE_MINUTES:-15} WEFT_DNS_PRIVATE_ADDRESSES=1
+  WEFT_FREEZE_PREVIEWS_AFTER=${FREEZE_MINUTES:-15} WEFT_DNS_PRIVATE_ADDRESSES=1 WEFT_SSH_PRIVATE_ADDRESSES=1
 # Signing in with GitHub goes to the stand-in (tools/e2e/github.mjs), which takes any login typed in. It plays
 # Weft's GitHub App too (tools/e2e/github-app.mjs), with a key made here, and serves the repositories in $E/git over
 # HTTP, as GitHub does: one the App was installed on is private, read only with the App's token. octocat is an

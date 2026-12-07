@@ -38,6 +38,7 @@ fn state() -> AppState<InMemory> {
         vercel_api: None,
         open_sign_up: false,
         private_buckets: false,
+        private_ssh: false,
         stripe: None,
         web_risk: None,
         preview_wildcard: true,

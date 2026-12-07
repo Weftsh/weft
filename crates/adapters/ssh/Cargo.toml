@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-ssh"
-description = "RemoteShell over SSH (russh): runs commands and the install script on a server with its own key, and trusts the host key it first saw"
+description = "RemoteShell over SSH (russh): runs commands and the install script on a server with its own key, and trusts the host key it first saw; held, on the control plane, to servers at public addresses"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

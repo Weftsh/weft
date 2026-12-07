@@ -158,7 +158,7 @@ async fn make() -> (SshShell, TestServer) {
         fresh_key: FRESH.to_owned(),
         fresh_line: line(FRESH, "weft@srv_1"),
     };
-    (SshShell, server)
+    (SshShell::default(), server)
 }
 
 fn run<F: std::future::Future>(future: F) -> F::Output {
@@ -175,8 +175,36 @@ fn says_when_nothing_answers_at_the_address() {
         drop(free);
         let target = SshTarget::parse("127.0.0.1", Some("deploy"), Some(&port)).unwrap();
         let remote = Remote { target: &target, credential: Credential::Key(OURS), host_key: None };
-        let refused = SshShell.run(&remote, "echo hello", b"", Duration::from_secs(5)).await;
+        let refused = SshShell::default().run(&remote, "echo hello", b"", Duration::from_secs(5)).await;
         assert!(matches!(refused, Err(RemoteError::Unreachable(_))), "{refused:?}");
+    });
+}
+
+#[test]
+fn never_connects_to_a_server_at_an_address_its_rule_refuses() {
+    run(async {
+        let (_, server) = make().await;
+        let listening = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listening.set_nonblocking(true).unwrap();
+        let port = listening.local_addr().unwrap().port().to_string();
+        let shell = SshShell::default().only_to(weft_domain::is_public);
+        for host in ["127.0.0.1", "localhost"] {
+            let target = SshTarget::parse(host, Some("deploy"), Some(&port)).unwrap();
+            let remote = Remote { target: &target, credential: Credential::Key(&server.key), host_key: None };
+            let refused = shell.run(&remote, "echo hello", b"", Duration::from_secs(5)).await;
+            let Err(RemoteError::Unreachable(why)) = refused else { panic!("{host}: {refused:?}") };
+            assert!(why.contains("not at a public address"), "{why}");
+        }
+        let accepted = listening.accept();
+        assert!(accepted.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock), "{accepted:?}");
+        // The same server is reached by a shell whose rule accepts it.
+        let remote =
+            Remote { target: &server.target, credential: Credential::Key(&server.key), host_key: None };
+        let ran = SshShell::default()
+            .only_to(|_| true)
+            .run(&remote, "echo hello", b"", Duration::from_secs(5))
+            .await;
+        assert_eq!(ran.unwrap().status, Some(0));
     });
 }
 

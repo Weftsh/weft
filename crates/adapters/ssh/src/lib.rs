@@ -1,8 +1,11 @@
 //! `RemoteShell` over SSH with russh (decision 0016). It signs in with the Ed25519 key Weft made for the
 //! server (its seed, as `Ed25519SshKeys` keeps it) or, once, a password its owner gave (decision 0070), trusts
 //! the server's own key the first time and holds to it after that, and feeds a command its standard input while
-//! reading what it says, so neither side waits on the other.
+//! reading what it says, so neither side waits on the other. A shell can be held to the addresses a rule accepts
+//! (`only_to`): the control plane holds it to public ones, so a server's address can never point it at its own
+//! network (decision 0111).
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -15,8 +18,20 @@ use weft_ports::{Credential, Ran, Remote, RemoteError, RemoteShell};
 /// How long a server has to answer at all.
 const CONNECT_LIMIT: Duration = Duration::from_secs(20);
 
+/// Runs commands on servers over SSH, at any address a server's name resolves to unless held to fewer.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct SshShell;
+pub struct SshShell {
+    allowed: Option<fn(IpAddr) -> bool>,
+}
+
+impl SshShell {
+    /// The same shell, connecting only to the addresses `allowed` accepts, as a server's name resolves at each
+    /// connection: the address it connects to is the one that was judged.
+    #[must_use]
+    pub fn only_to(self, allowed: fn(IpAddr) -> bool) -> Self {
+        Self { allowed: Some(allowed) }
+    }
+}
 
 /// The key from its 32-byte seed in hex.
 fn private_key(seed_hex: &str) -> Result<PrivateKey, RemoteError> {
@@ -97,28 +112,56 @@ async fn exec(
     Ok(said)
 }
 
-async fn connect(remote: &Remote<'_>, limit: Duration) -> Result<(Handle<Trust>, String), RemoteError> {
+/// The addresses `remote`'s name resolves to, keeping only those `allowed` accepts when there is a rule.
+async fn addresses(
+    remote: &Remote<'_>,
+    allowed: Option<fn(IpAddr) -> bool>,
+) -> Result<Vec<SocketAddr>, RemoteError> {
+    let target = remote.target;
+    let unreachable =
+        |why: String| RemoteError::Unreachable(format!("{}:{}: {why}", target.host, target.port));
+    let resolved = tokio::net::lookup_host((target.host.as_str(), target.port)).await;
+    let resolved: Vec<SocketAddr> = resolved.map_err(|error| unreachable(error.to_string()))?.collect();
+    let Some(allowed) = allowed else {
+        return Ok(resolved);
+    };
+    let kept: Vec<SocketAddr> = resolved.into_iter().filter(|address| allowed(address.ip())).collect();
+    if kept.is_empty() {
+        return Err(unreachable("not at a public address".to_owned()));
+    }
+    Ok(kept)
+}
+
+async fn connect(
+    remote: &Remote<'_>,
+    limit: Duration,
+    allowed: Option<fn(IpAddr) -> bool>,
+) -> Result<(Handle<Trust>, String), RemoteError> {
     let target = remote.target;
     let seen = Arc::new(Mutex::new(None));
     let trust = Trust { expected: remote.host_key.map(str::to_owned), seen: Arc::clone(&seen) };
     let config = Arc::new(client::Config { inactivity_timeout: Some(limit), ..client::Config::default() });
-    let address = (target.host.as_str(), target.port);
-    let connected = tokio::time::timeout(CONNECT_LIMIT, client::connect(config, address, trust)).await;
+    let reached = tokio::time::timeout(CONNECT_LIMIT, async {
+        let addresses = addresses(remote, allowed).await?;
+        Ok(client::connect(config, addresses.as_slice(), trust).await)
+    })
+    .await;
     let found = seen.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    match connected {
+    match reached {
         Err(_) => Err(RemoteError::Unreachable(format!(
             "{}:{} did not answer within {} seconds",
             target.host,
             target.port,
             CONNECT_LIMIT.as_secs()
         ))),
-        Ok(Err(error)) => match (remote.host_key, found) {
+        Ok(Err(refused)) => Err(refused),
+        Ok(Ok(Err(error))) => match (remote.host_key, found) {
             (Some(expected), Some(found)) => {
                 Err(RemoteError::HostKeyChanged { expected: expected.to_owned(), found })
             }
             _ => Err(RemoteError::Unreachable(format!("{}:{}: {error}", target.host, target.port))),
         },
-        Ok(Ok(session)) => Ok((session, found.unwrap_or_default())),
+        Ok(Ok(Ok(session))) => Ok((session, found.unwrap_or_default())),
     }
 }
 
@@ -130,7 +173,7 @@ impl RemoteShell for SshShell {
         stdin: &[u8],
         limit: Duration,
     ) -> Result<Ran, RemoteError> {
-        let (mut session, host_key) = connect(remote, limit).await?;
+        let (mut session, host_key) = connect(remote, limit, self.allowed).await?;
         let target = remote.target;
         let (user, whom) = (target.user.as_str(), format!("{}@{}", target.user, target.host));
         let refused = match remote.credential {
