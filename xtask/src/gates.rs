@@ -7,11 +7,11 @@ use std::time::Instant;
 
 use crate::affected::{self, Plan, Scope};
 use crate::architecture::Architecture;
-use crate::containers::{self, AsRoot};
 use crate::metadata::{self, cargo};
-use crate::postgres::{self, Throwaway};
 use crate::specs::Specs;
-use crate::{Result, app_sdk, changelog, dashboard, images, map, migrations, scan, site, tlc, web_rules};
+use crate::{
+    Result, app_sdk, changelog, coverage, dashboard, map, migrations, rust_tests, scan, site, tlc, web_rules,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -54,7 +54,10 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     step("format", || run(root, &cargo(), &["fmt", "--all", "--check"]))?;
     step("static checks", || static_checks(root))?;
     step("clippy", || clippy(root, &plan.rust))?;
-    step("tests", || tests(root, &plan.rust, mode))?;
+    // The crates held to a coverage floor run their tests once, measured, in the last gate (decision 0113).
+    let measured = coverage::chosen(root, mode, &plan.measure)?;
+    let names = measured.iter().map(|c| c.name.clone()).collect();
+    step("tests", || rust_tests::tests(root, &plan.rust.without_all(&names), mode))?;
     if plan.deny {
         step("licences, advisories, bans", || deny(root, mode))?;
     }
@@ -70,6 +73,10 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     }
     if plan.dashboard {
         step("dashboard", || dashboard::gate(root, mode))?;
+    }
+    // Last: in CI it builds the workspace's crates again, instrumented, in the run's own target directory.
+    if !measured.is_empty() {
+        step("coverage", || coverage::gate(root, mode, &measured))?;
     }
     println!("\nall gates green in {:.1}s", started.elapsed().as_secs_f64());
     Ok(())
@@ -99,22 +106,6 @@ fn describe(changed: Option<&[String]>, plan: &Plan) {
 
 const fn ran(yes: bool) -> &'static str {
     if yes { "runs" } else { "skipped, inputs unchanged" }
-}
-
-/// `cargo` arguments selecting the crates in `scope`, or `None` when there are none.
-fn selection(scope: &Scope) -> Option<Vec<String>> {
-    match scope {
-        Scope::Everything => Some(vec!["--workspace".to_owned()]),
-        Scope::AllBut(names) => Some(
-            ["--workspace"]
-                .into_iter()
-                .chain(names.iter().flat_map(|n| ["--exclude", n]))
-                .map(str::to_owned)
-                .collect(),
-        ),
-        Scope::Packages(names) if names.is_empty() => None,
-        Scope::Packages(names) => Some(names.iter().flat_map(|n| ["-p".to_owned(), n.clone()]).collect()),
-    }
 }
 
 pub(crate) fn pre_commit(root: &Path) -> Result {
@@ -155,136 +146,11 @@ pub(crate) fn specs(root: &Path, mode: Mode) -> Result {
 }
 
 fn clippy(root: &Path, scope: &Scope) -> Result {
-    let Some(selected) = selection(scope) else { return skip("no crate changed") };
+    let Some(selected) = rust_tests::selection(scope) else { return skip("no crate changed") };
     let mut args = vec!["clippy", "--all-targets", "--locked"];
     args.extend(selected.iter().map(String::as_str));
     args.extend(["--", "-D", "warnings"]);
     run(root, &cargo(), &args)
-}
-
-fn tests(root: &Path, scope: &Scope, mode: Mode) -> Result {
-    let (database, scope) = database_for(scope, mode)?;
-    let env: Vec<(&str, &str)> = database.iter().map(|db| (postgres::URL_VAR, db.url.as_str())).collect();
-    let scope = images::scope_for(scope, mode)?;
-    let (scope, sudo) = containers_for(&scope, mode)?;
-    let containers = scope.has(containers::CRATE) || sudo.is_some();
-    let leave_out: Vec<&str> =
-        [snapshots_for(containers, mode)?, delegation_for(containers, mode)?].into_iter().flatten().collect();
-    let selected = selection(&scope);
-    if selected.is_none() && sudo.is_none() {
-        return skip("no crate changed");
-    }
-    if let Some(selected) = selected {
-        nextest(root, &selected, &env, mode, &leave_out)?;
-    }
-    if let Some(sudo) = sudo {
-        // The container tests alone run under sudo, each binary as root.
-        let variable = containers::runner_variable()?;
-        let runc = ["-p".to_owned(), containers::CRATE.to_owned()];
-        nextest(root, &runc, &[(variable.as_str(), sudo)], mode, &leave_out)?;
-    }
-    Ok(())
-}
-
-/// Whether to leave out the container tests that snapshot with CRIU, when the container tests run: a laptop that
-/// cannot snapshot leaves them out, loudly; CI fails.
-fn snapshots_for(containers: bool, mode: Mode) -> Result<Option<&'static str>> {
-    if !containers {
-        return Ok(None);
-    }
-    match containers::snapshots() {
-        Ok(()) => Ok(None),
-        Err(why) if mode == Mode::Local => {
-            eprintln!("  SKIPPED {}'s snapshot tests: {why}. CI runs them.", containers::CRATE);
-            Ok(Some(containers::SNAPSHOT_TESTS))
-        }
-        Err(why) => Err(format!("{}'s snapshot tests need CRIU in CI: {why}", containers::CRATE).into()),
-    }
-}
-
-/// Whether to leave out the container tests of a cgroup systemd hands an agent that is not root, when the container
-/// tests run: a machine without systemd 254 or later on cgroup v2 leaves them out, loudly; CI fails.
-fn delegation_for(containers: bool, mode: Mode) -> Result<Option<&'static str>> {
-    if !containers {
-        return Ok(None);
-    }
-    match containers::delegation() {
-        Ok(()) => Ok(None),
-        Err(why) if mode == Mode::Local => {
-            eprintln!(
-                "  SKIPPED {}'s tests of cgroups systemd hands the agent: {why}. CI runs them.",
-                containers::CRATE
-            );
-            Ok(Some(containers::DELEGATION_TESTS))
-        }
-        Err(why) => {
-            Err(format!("{}'s tests of cgroups systemd hands the agent: {why}", containers::CRATE).into())
-        }
-    }
-}
-
-/// Runs the tests of `selected`, leaving out those whose names start with one of `skip`.
-fn nextest(root: &Path, selected: &[String], env: &[(&str, &str)], mode: Mode, skip: &[&str]) -> Result {
-    let selected: Vec<&str> = selected.iter().map(String::as_str).collect();
-    let filter = (!skip.is_empty()).then(|| {
-        skip.iter().map(|prefix| format!("not test(/^{prefix}/)")).collect::<Vec<_>>().join(" and ")
-    });
-    if has_tool(&cargo(), &["nextest", "--version"]) {
-        let mut args = vec!["nextest", "run", "--locked", "--no-tests=pass", "--status-level", "fail"];
-        args.extend(&selected);
-        if let Some(filter) = &filter {
-            args.extend(["-E", filter.as_str()]);
-        }
-        return run_with(root, &cargo(), &args, env);
-    }
-    if mode == Mode::Ci {
-        return missing("cargo-nextest", mode);
-    }
-    eprintln!(
-        "  cargo-nextest not installed: falling back to cargo test (install: cargo install cargo-nextest)"
-    );
-    let mut args = vec!["test", "--locked"];
-    args.extend(&selected);
-    if !skip.is_empty() {
-        args.push("--");
-        for prefix in skip {
-            args.extend(["--skip", prefix]);
-        }
-    }
-    run_with(root, &cargo(), &args, env)
-}
-
-/// The scope to test as it is, and the command the container tests run under when they need one. Without root
-/// or runc a laptop leaves them out, loudly; CI fails.
-fn containers_for(scope: &Scope, mode: Mode) -> Result<(Scope, Option<&'static str>)> {
-    if !scope.has(containers::CRATE) {
-        return Ok((scope.clone(), None));
-    }
-    match containers::as_root() {
-        Ok(AsRoot::Already) => Ok((scope.clone(), None)),
-        Ok(AsRoot::Under(sudo)) => Ok((scope.without(containers::CRATE), Some(sudo))),
-        Err(why) if mode == Mode::Local => {
-            eprintln!("  SKIPPED {}'s tests: {why}. CI runs them.", containers::CRATE);
-            Ok((scope.without(containers::CRATE), None))
-        }
-        Err(why) => Err(format!("{} needs runc and root in CI: {why}", containers::CRATE).into()),
-    }
-}
-
-/// A throwaway Postgres when the Postgres adapter's tests are in scope (unless one is given), and the scope
-/// to test. Without Postgres a laptop leaves that crate out, loudly; CI fails.
-fn database_for(scope: &Scope, mode: Mode) -> Result<(Option<Throwaway>, Scope)> {
-    if !scope.has(postgres::CRATE) || std::env::var_os(postgres::URL_VAR).is_some() {
-        return Ok((None, scope.clone()));
-    }
-    match Throwaway::start() {
-        Ok(database) => Ok((Some(database), scope.clone())),
-        Err(error) if mode == Mode::Local => {
-            eprintln!("  SKIPPED {}'s tests: {error}. CI runs them.", postgres::CRATE);
-            Ok((None, scope.without(postgres::CRATE)))
-        }
-        Err(error) => Err(format!("{} needs Postgres in CI: {error}", postgres::CRATE).into()),
-    }
 }
 
 pub(crate) fn skip(why: &str) -> Result {
@@ -326,7 +192,7 @@ pub(crate) fn run(root: &Path, program: &str, args: &[&str]) -> Result {
     run_with(root, program, args, &[])
 }
 
-fn run_with(root: &Path, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result {
+pub(crate) fn run_with(root: &Path, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result {
     let status = Command::new(program).args(args).envs(env.iter().copied()).current_dir(root).status()?;
     if status.success() {
         Ok(())

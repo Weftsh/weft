@@ -7,6 +7,7 @@ mod architecture;
 mod background;
 mod changelog;
 mod containers;
+mod coverage;
 mod dashboard;
 mod gates;
 mod images;
@@ -14,6 +15,7 @@ mod map;
 mod metadata;
 mod migrations;
 mod postgres;
+mod rust_tests;
 mod scan;
 mod site;
 mod specs;
@@ -33,6 +35,7 @@ cargo xtask <command>
   pre-commit   formatting, the static checks and clippy: what the git hook runs
   map          print the crate map; `map --write` rewrites it in CLAUDE.md
   specs        model-check every TLA+ spec in specs/tla (needs Java)
+  coverage     each gated crate's own tests measured and held to its layer's floor; name crates to measure only them
   needs-node   prints whether `ci --base` would run a web gate (true or false): CI sets up Node only then
   needs-criu   prints whether `ci --base` would run the container tests: CI installs CRIU only then
   needs-buildah  prints whether `ci --base` would run the image builder's tests: CI sees to buildah only then
@@ -56,6 +59,7 @@ fn main() -> ExitCode {
         Some("pre-commit") => gates::pre_commit(&root),
         Some("map") => map::run(&root, args.get(1).is_some_and(|flag| flag == "--write")),
         Some("specs") => gates::specs(&root, gates::Mode::Ci),
+        Some("coverage") => coverage::standalone(&root, args.get(1..).unwrap_or_default()),
         Some("needs-node") => affected::needs_node(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
             .map(|yes| println!("{yes}")),
         Some("needs-criu") => affected::needs_criu(&root, flag(&args, "--base").filter(|b| !b.is_empty()))

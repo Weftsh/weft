@@ -5,9 +5,9 @@ name: CI
 # - docs-only changes do not start it at all, but for the two guides weft.sh renders at /docs (decision 0104),
 #   CLAUDE.md (its crate map) and CHANGELOG.md (its shape, decision 0110);
 # - it runs only what changed since the last commit CI passed on (a pull request's base): clippy and tests on
-#   the changed crates and everything that depends on them, TLC only when a spec changed, cargo-deny only when a manifest changed. A change to a
-#   global input (toolchain, lockfile, workspace config, this workflow, xtask) or an unknown base runs
-#   everything;
+#   the changed crates and everything that depends on them, TLC only when a spec changed, cargo-deny only when a manifest changed,
+#   coverage only of the gated crates a change has files of (decision 0113). A change to a global input (toolchain,
+#   lockfile, workspace config, this workflow, xtask) or an unknown base runs everything;
 # - the pinned toolchain, dependencies, tools and the TLC jar come from caches saved by main;
 # - the Postgres adapter's tests get a throwaway Postgres from the runner's own binaries (decision 0004);
 # - the web gates (the marketing site, the dashboard) set up Node and pnpm only when a change can reach them,
@@ -29,7 +29,8 @@ on:
       - "docs/self-hosting.md"
       - "docs/openapi.json"
   # By hand, when GitHub started no run for a push to main (see CLAUDE.md, "Known fixes"): with no base
-  # commit, every gate runs. Never scheduled.
+  # commit, every gate runs, coverage of every gated crate included, so such a run has twenty minutes where a push
+  # or a pull request has ten. Never scheduled.
   workflow_dispatch:
   pull_request:
     paths:
@@ -68,7 +69,7 @@ env:
 jobs:
   gates:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 20 || 10 }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -90,12 +91,15 @@ jobs:
       # runner's own stable changes when GitHub rolls out an image, which would miss every cache below.
       - name: Read the pinned toolchain
         run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      # With LLVM's tools, which the coverage gate reads its counts with (decision 0113).
       - uses: actions/cache@v4
         with:
           path: |
             ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
-          key: rustup-${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - name: LLVM's tools for the pinned toolchain
+        run: cargo --version && rustup component add llvm-tools
       # Only main writes the cache; pull requests restore it and never pay for an upload.
       - uses: Swatinem/rust-cache@v2
         with:
@@ -104,7 +108,7 @@ jobs:
       # Prebuilt binaries: seconds, where `cargo install` would take minutes.
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-nextest,cargo-deny
+          tool: cargo-nextest,cargo-deny,cargo-llvm-cov
       # The web gates (the marketing site, the dashboard) need Node (web/.node-version) and pnpm (the version
       # web/package.json pins, from corepack): set up only when the plan runs one of them, as xtask decides
       # from the same lists it plans with, or the base is unknown.
