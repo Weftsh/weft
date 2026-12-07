@@ -17,13 +17,15 @@ set -euo pipefail
 # One configuration checked, for the run below, which starts several at once: $2 the config, $3 the module. TLC's
 # output and exit code go beside the config in the working copy, and each run keeps its own metadata folder, so two
 # started in the same second never share one, and its own temp folder: TLC copies its standard modules (Naturals,
-# FiniteSets) there, and two runs writing the same /tmp/Naturals.tla at once read it half written.
+# FiniteSets) there, and two runs writing the same /tmp/Naturals.tla at once read it half written. Most runs are a JVM
+# starting up for a model checked in a second, so it starts light: one garbage collector thread, and the quick
+# compiler alone (every model: 74 s where it took 91, and a quarter less processor time, with the same 134 answers).
 if [ "${1:-}" = "--one" ]; then
   cd "$WEFT_TLC_WORK"
   mkdir -p "tmp-$2"
   status=0
-  "$WEFT_TLC_JAVA" -XX:+UseParallelGC -Xss4m -Djava.io.tmpdir="$WEFT_TLC_WORK/tmp-$2" -cp "$WEFT_TLC_JAR" \
-    tlc2.TLC -workers 1 -cleanup -metadir "meta-$2" -config "$2.cfg" "$3.tla" >"$2.out" 2>&1 || status=$?
+  "$WEFT_TLC_JAVA" -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss4m -Djava.io.tmpdir="$WEFT_TLC_WORK/tmp-$2" \
+    -cp "$WEFT_TLC_JAR" tlc2.TLC -workers 1 -cleanup -metadir "meta-$2" -config "$2.cfg" "$3.tla" >"$2.out" 2>&1 || status=$?
   echo "$status" >"$2.code"
   exit 0
 fi
