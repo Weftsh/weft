@@ -1,0 +1,120 @@
+//! Serving visitors' connections, on both listeners: each connection's requests go to the router, and once the router
+//! stops taking connections, each closes as soon as its request is answered.
+
+use std::convert::Infallible;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use hyper::body::Incoming;
+use hyper_util::rt::TokioIo;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpListener;
+use tokio::sync::Notify;
+use tower::ServiceExt;
+
+use crate::state::RouterState;
+use crate::stopping::{DRAIN, Stop};
+
+/// How long a connection taken but not yet asked anything has, once the router stops, for its first request: well
+/// inside the drain, and long enough for a TLS handshake and a request from across the world.
+const FIRST_REQUEST_WITHIN: Duration = Duration::from_secs(DRAIN.as_secs() / 2);
+
+/// Accepts plain HTTP connections on `listener` until `stop` is asked for, then lets the listener go and returns once
+/// every connection it took has closed.
+pub async fn serve_until(listener: TcpListener, state: Arc<RouterState>, mut stop: Stop) {
+    let app = crate::router(state);
+    let mut connections = tokio::task::JoinSet::new();
+    loop {
+        let accepted = tokio::select! {
+            accepted = listener.accept() => accepted,
+            () = stop.asked() => break,
+        };
+        while connections.try_join_next().is_some() {}
+        let Some((stream, visitor)) = taken(accepted).await else { continue };
+        let (app, stop) = (app.clone(), stop.clone());
+        connections.spawn(async move {
+            let service = hyper::service::service_fn(move |mut request: hyper::Request<Incoming>| {
+                request.extensions_mut().insert(ConnectInfo::<SocketAddr>(visitor));
+                app.clone().oneshot(request.map(Body::new))
+            });
+            connection(stream, service, stop).await;
+        });
+    }
+    drop(listener);
+    while connections.join_next().await.is_some() {}
+}
+
+/// A connection accepted, or none: a visitor gone before it was taken is passed over, and anything else (out of file
+/// descriptors, say) is waited out for a moment, as axum's own loop does, rather than tried again at once.
+pub(crate) async fn taken<T>(accepted: std::io::Result<T>) -> Option<T> {
+    match accepted {
+        Ok(taken) => Some(taken),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::ConnectionReset
+            ) =>
+        {
+            None
+        }
+        Err(error) => {
+            eprintln!("weft router cannot take a connection: {error}");
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            None
+        }
+    }
+}
+
+/// Serves one visitor's connection until it closes, or until the router is asked to stop, when it closes once its
+/// request is answered. hyper closes a connection that has not yet been asked anything at once when told to stop, so a
+/// visitor whose connection was taken a moment before, with the request on its way, would be turned away: such a
+/// connection is first given a moment for its request (decision 0115).
+pub(crate) async fn connection<I, S>(io: I, service: S, mut stop: Stop)
+where
+    I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    S: hyper::service::Service<
+            hyper::Request<Incoming>,
+            Response = axum::response::Response,
+            Error = Infallible,
+        > + Send
+        + 'static,
+    S::Future: Send + 'static,
+{
+    let (asked, first) = (Arc::new(AtomicBool::new(false)), Arc::new(Notify::new()));
+    let service = {
+        let (asked, first) = (Arc::clone(&asked), Arc::clone(&first));
+        hyper::service::service_fn(move |request| {
+            if !asked.swap(true, Ordering::Relaxed) {
+                first.notify_one();
+            }
+            hyper::service::Service::call(&service, request)
+        })
+    };
+    // `with_upgrades`: a WebSocket switches protocol on the visitor's connection.
+    let connection = hyper::server::conn::http1::Builder::new()
+        .serve_connection(TokioIo::new(io), service)
+        .with_upgrades();
+    let mut connection = std::pin::pin!(connection);
+    // A visitor who goes away mid-request is no error of the router's.
+    tokio::select! {
+        _closed = connection.as_mut() => return,
+        () = stop.asked() => {}
+    }
+    if !asked.load(Ordering::Relaxed) {
+        tokio::select! {
+            _closed = connection.as_mut() => return,
+            () = first.notified() => {}
+            () = tokio::time::sleep(FIRST_REQUEST_WITHIN) => {}
+        }
+    }
+    connection.as_mut().graceful_shutdown();
+    let _closed = connection.await;
+}
+
+#[cfg(test)]
+#[path = "serving_tests.rs"]
+mod tests;

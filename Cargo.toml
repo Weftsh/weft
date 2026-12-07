@@ -127,6 +127,8 @@ psl = { version = "2.1", default-features = false, features = ["helpers"] }
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "0.8"
+# Safe calls for what std leaves unstable: passing the router's listening sockets to the next release (decision 0115).
+rustix = { version = "1.1", features = ["net"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 russh = { version = "0.65", default-features = false, features = ["ring"] }
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki"] }

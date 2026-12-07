@@ -50,6 +50,10 @@ fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
     assert!(router_unit.contains("AmbientCapabilities=CAP_NET_BIND_SERVICE"), "{router_unit}");
     assert!(router_unit.contains("EnvironmentFile=/etc/weft/router.env"), "{router_unit}");
     assert!(
+        router_unit.contains("\nNotifyAccess=all\n"),
+        "the next release's router takes the service over: {router_unit}"
+    );
+    assert!(
         script.contains("WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port\n"),
         "HTTPS, with certificates issued here"
     );
