@@ -22,7 +22,7 @@ export interface TextFieldProps {
   placeholder?: string;
   autoComplete?: string;
   spellCheck?: boolean;
-  inputMode?: "text" | "numeric";
+  inputMode?: "text" | "numeric" | "email";
   pattern?: string;
   /** The id of a `<datalist>` whose options the browser offers as the person types. */
   list?: string;

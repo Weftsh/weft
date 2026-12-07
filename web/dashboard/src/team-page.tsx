@@ -1,7 +1,8 @@
 "use client";
 
-// The team's page: its members, the tokens that reach its projects, who changed what, and, where the control plane
-// bills, the plan that pays for it (decision 0087). A team is one customer, a person or an organisation, and its
+// The team's page: its members, the tokens that reach its projects, where its alerts are mailed (only where the
+// control plane mails them, decision 0100), who changed what, and, where the control plane bills, the plan that pays
+// for it (decision 0087). A team is one customer, a person or an organisation, and its
 // servers and projects are its own (decision 0041). Which tab is open is in the query string; each tab's code loads
 // when it is opened, so the page keeps to its JavaScript budget.
 
@@ -15,14 +16,17 @@ import { Activity, Members, Tokens } from "./tab-code.ts";
 
 // Here rather than in `tab-code.ts`, which every page loads: only a team on a control plane that bills opens it.
 const Plan = later(() => import("./plan.tsx").then((m) => m.Plan));
+// The same, for a control plane that mails.
+const Alerts = later(() => import("./alerts.tsx").then((m) => m.Alerts));
 
 export function TeamPage() {
   const asked = useSearchParams().get("tab");
   return (
     <Shell page="team">
       {(me) => {
-        // A control plane that does not bill, as every self-hosted one, has no plan to show.
-        const shown = TEAM_TABS.filter((t) => t.id !== "plan" || me.bills);
+        // A control plane that does not bill, as every self-hosted one, has no plan to show; one with no mail relay
+        // has no addresses to mail alerts to.
+        const shown = TEAM_TABS.filter((t) => (t.id !== "plan" || me.bills) && (t.id !== "alerts" || me.mails));
         const tab: TeamTab = shown.some((t) => t.id === asked) && isTeamTab(asked) ? asked : "members";
         const tabs = shown.map((t) => ({
           id: t.id,
@@ -34,7 +38,7 @@ export function TeamPage() {
             <div className="grid gap-1">
               <h1 className="text-2xl font-semibold tracking-tight">Team</h1>
               <p className="text-sm text-muted-foreground">
-                Who may sign in, the tokens agents use,{" "}
+                Who may sign in, the tokens agents use, {me.mails ? "where alerts are mailed, " : null}
                 {me.bills ? "every change made and the plan" : "and every change made"}. Your team&apos;s servers and
                 projects are its own: no other team sees them.
               </p>
@@ -42,6 +46,7 @@ export function TeamPage() {
             <TabLinks label="The team's pages" tabs={tabs} current={tab} />
             {tab === "members" ? <Members me={me.login} /> : null}
             {tab === "tokens" ? <Tokens /> : null}
+            {tab === "alerts" ? <Alerts /> : null}
             {tab === "activity" ? <Activity /> : null}
             {tab === "plan" ? <Plan /> : null}
           </div>

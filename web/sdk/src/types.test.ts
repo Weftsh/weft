@@ -8,7 +8,7 @@ import { test } from "node:test";
 // name as the contract's struct.
 
 const CONTRACTS = new URL("../../../crates/contracts/src/", import.meta.url);
-const TYPES = ["types.ts", "access-types.ts", "billing-types.ts", "job-types.ts", "server-types.ts"].map((file) => new URL(file, import.meta.url));
+const TYPES = ["types.ts", "access-types.ts", "alert-types.ts", "billing-types.ts", "job-types.ts", "server-types.ts"].map((file) => new URL(file, import.meta.url));
 
 /** Each struct in the contract, with the fields the API may leave out. */
 function leftOutWhenEmpty(): Map<string, string[]> {

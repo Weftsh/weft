@@ -582,6 +582,15 @@ Google lists as phishing, malware or unwanted software is taken down at once; on
 alone. Web Risk bills each lookup past its free tier to the key's project. The e2e stack runs it against a stand-in
 with `WEFT_E2E_WEB_RISK=1 tools/e2e/up.sh` (`tools/e2e/webrisk.mjs`).
 
+A control plane given an SMTP relay mails each team's alerts (decision 0100): a server gone offline and back, the
+servers limit near, production down and back up, and a takedown and its restore, each to the addresses the team named
+with `weft alerts add ops@example.com` (or on the Team page's Alerts tab) once someone has opened the link mailed there
+and pressed Confirm. `WEFT_SMTP_URL` is the relay, `smtps://user:password@host:465` (TLS from the start) or
+`smtp://user:password@host:587` (upgraded with STARTTLS, and refused without it), `WEFT_ALERTS_FROM` the address mails
+come from, and `WEFT_SMTP_CA` a file of PEM certificates to trust beside Mozilla's roots, for a relay of one's own. A
+team is sent 30 alert mails an hour at most. Without the relay, alerts are in the activity log alone (`weft activity`),
+as before. The e2e stack mails through a stand-in (`tools/e2e/smtp.mjs`) that writes each mail to `/tmp/weft-e2e/mail`.
+
 Coding agents get the same operations as MCP tools: add `weft mcp` as a stdio MCP server (with
 `WEFT_API_URL` and `WEFT_TOKEN` in its environment) to Claude Code or any MCP client. The agent skill in
 `skills/weft/SKILL.md` (copy the folder into `.claude/skills/` in a project, or `~/.claude/skills/`) teaches

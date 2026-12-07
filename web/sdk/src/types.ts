@@ -4,6 +4,7 @@
 // milliseconds since the Unix epoch, as `Date.now()` is.
 
 import type { Access, BypassMade, BypassToken, Firewall, ShareLinkMade } from "./access-types.ts";
+import type { AlertAddressAdded, AlertAddressRemoved, AlertAddressView } from "./alert-types.ts";
 import type { BillingView, CheckoutLink, PortalLink } from "./billing-types.ts";
 import type { Job, JobList } from "./job-types.ts";
 import type { MetricsView, UptimeView } from "./metrics-types.ts";
@@ -229,6 +230,8 @@ export interface WhoAmI {
   readonly operator: boolean;
   /** True when this control plane bills each team for its plan (decision 0087). */
   readonly bills?: boolean;
+  /** True when this control plane mails alerts (decision 0100). */
+  readonly mails?: boolean;
 }
 
 /** `MemberView` */
@@ -337,6 +340,9 @@ interface Known {
   "tokens.list": readonly Token[];
   "tokens.create": TokenMade;
   "tokens.revoke": { readonly id: string; readonly revoked: boolean };
+  "alerts.list": readonly AlertAddressView[];
+  "alerts.add": AlertAddressAdded;
+  "alerts.remove": AlertAddressRemoved;
   "clouds.list": readonly Cloud[];
   "clouds.connect": Cloud;
   "clouds.scaling": Cloud;

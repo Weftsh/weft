@@ -12,7 +12,8 @@ cd $E
 pkill -f "$BIN/weft-" 2>/dev/null; pkill -f "$ROOT/tools/e2e/github.mjs" 2>/dev/null
 pkill -f "$ROOT/tools/e2e/cloud.mjs" 2>/dev/null; pkill -f "$ROOT/tools/e2e/vercel.mjs" 2>/dev/null
 pkill -f "$ROOT/tools/e2e/cloudflare.mjs" 2>/dev/null; pkill -f "moto_server -H 127.0.0.1 -p 4705" 2>/dev/null
-pkill -f "$ROOT/tools/e2e/stripe.mjs" 2>/dev/null; pkill -f "$ROOT/tools/e2e/dns.mjs" 2>/dev/null; sleep 0.5
+pkill -f "$ROOT/tools/e2e/stripe.mjs" 2>/dev/null; pkill -f "$ROOT/tools/e2e/dns.mjs" 2>/dev/null
+pkill -f "$ROOT/tools/e2e/smtp.mjs" 2>/dev/null; sleep 0.5
 umask 077
 [ -f token ] || openssl rand -hex 32 > token
 [ -f agent-token ] || openssl rand -hex 32 > agent-token
@@ -90,6 +91,21 @@ if [ ! -f ca/ca.pem ]; then
     -keyout ca/ca.key -out ca/ca.pem 2>/dev/null
 fi
 export WEFT_DOMAIN_RESOLVER=127.0.0.1:5354 WEFT_DOMAIN_HTTPS_PORT=8443
+# Alerts (decision 0100) are mailed through the SMTP stand-in (tools/e2e/smtp.mjs) on :4709, over TLS from the first
+# byte with a certificate from the same authority, signed in with a password made here; each mail it takes is written
+# to $E/mail as <n>.eml, and `touch $E/mail/refuse-next` has it refuse the next one.
+[ -f smtp-password ] || openssl rand -hex 16 > smtp-password
+if [ ! -f ca/smtp.pem ]; then
+  openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=localhost" \
+    -keyout ca/smtp.key -out ca/smtp.csr 2>/dev/null
+  printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > ca/smtp.ext
+  openssl x509 -req -in ca/smtp.csr -CA ca/ca.pem -CAkey ca/ca.key -CAcreateserial -days 30 -extfile ca/smtp.ext \
+    -out ca/smtp.pem 2>/dev/null
+fi
+SMTP_PASSWORD=$(cat smtp-password) nohup node $ROOT/tools/e2e/smtp.mjs 4709 $E/ca/smtp.key $E/ca/smtp.pem $E/mail \
+  > smtp.log 2>&1 &
+export WEFT_SMTP_URL="smtps://e2e:$(cat smtp-password)@localhost:4709" WEFT_ALERTS_FROM=alerts@weft.localhost \
+  WEFT_SMTP_CA=$E/ca/ca.pem
 # Uptime checks (decision 0055) go to the router here, with production's name as the host, since *.weft.localhost
 # resolves to nothing a check could reach.
 export WEFT_UPTIME_VIA=http://127.0.0.1:8080
@@ -109,4 +125,4 @@ $ROOT/tools/e2e/router.sh
 sleep 1
 DNS="DNS :5353"; [ "${WEFT_E2E_DNS:-answer}" = cloudflare ] && DNS="Cloudflare :4704"
 [ "${WEFT_E2E_DNS:-answer}" = route53 ] && DNS="Route 53 :4705"
-echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080${WEFT_E2E_HTTPS:+ and :8443}, DNS for custom domains :5354, GitHub :4701, Hetzner :4702, Vercel :4703, $DNS${WEFT_E2E_STRIPE:+, Stripe :4706}${WEFT_E2E_WEB_RISK:+, Web Risk :4707}"
+echo "up: control plane :4700 (Postgres :55432), agent srv_a, router :8080${WEFT_E2E_HTTPS:+ and :8443}, DNS for custom domains :5354, GitHub :4701, Hetzner :4702, Vercel :4703, $DNS${WEFT_E2E_STRIPE:+, Stripe :4706}${WEFT_E2E_WEB_RISK:+, Web Risk :4707}, mail :4709"

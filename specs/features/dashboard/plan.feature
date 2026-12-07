@@ -9,7 +9,7 @@ Feature: The dashboard: the team's plan
   Scenario: A control plane that does not bill has no Plan tab
     Given octocat is a member of the team
     When I open the team's members signed in as "octocat"
-    Then the team's tabs are "Members, Tokens, Activity"
+    Then the team's tabs are "Members, Tokens, Alerts, Activity"
 
   Scenario: Paying at Stripe puts the plan on as soon as the person is back, before Stripe's own word arrives
     When I open the plan where the control plane bills, signed in as "plan-payer"

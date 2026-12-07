@@ -29,8 +29,9 @@ const SITE_INPUTS: [&str; 2] = ["web/site/", "skills/"];
 /// Inputs of the dashboard's gate (decision 0042) beyond what every web package shares: its packages and
 /// scenarios, and what its browser features run against (the control plane's HTTP layer, where sessions and the
 /// dashboard's files are served; the contract; the GitHub stand-in they sign in through, the Hetzner one they
-/// make servers in, the Vercel one they import from and the S3 one they connect a bucket at).
-const DASHBOARD_INPUTS: [&str; 10] = [
+/// make servers in, the Vercel one they import from, the S3 one they connect a bucket at and the SMTP one their
+/// alerts' confirmation links are mailed through).
+const DASHBOARD_INPUTS: [&str; 11] = [
     "web/sdk/",
     "web/ui/",
     "web/dashboard/",
@@ -42,6 +43,7 @@ const DASHBOARD_INPUTS: [&str; 10] = [
     "tools/e2e/cloud.mjs",
     "tools/e2e/vercel.mjs",
     "tools/e2e/s3.mjs",
+    "tools/e2e/smtp.mjs",
 ];
 
 /// Directories some crate reads (at compile time or when it runs) without them being inside the crate.

@@ -37,6 +37,8 @@ export const SERVERS_HREF = "/servers/";
 export const TEAM_TABS = [
   { id: "members", label: "Members" },
   { id: "tokens", label: "Tokens" },
+  // Only where the control plane mails alerts (`WhoAmI.mails`, decision 0100).
+  { id: "alerts", label: "Alerts" },
   { id: "activity", label: "Activity" },
   // Only where the control plane bills (`WhoAmI.bills`, decision 0087).
   { id: "plan", label: "Plan" },

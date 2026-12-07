@@ -55,4 +55,7 @@ pub struct WhoAmI {
     /// True when this control plane bills each team for its plan (decision 0087): `weft billing` has one to show.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bills: bool,
+    /// True when this control plane mails alerts (decision 0100): `weft alerts add` can name an address.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mails: bool,
 }

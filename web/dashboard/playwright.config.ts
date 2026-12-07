@@ -1,13 +1,15 @@
 // The dashboard's promises (specs/features/dashboard, decision 0042), run in a real browser against the real
 // control plane, which serves the built dashboard from out/, with the GitHub stand-in to sign in through (and to
 // play Weft's GitHub App), the Hetzner stand-in to make servers in, the Vercel stand-in to import projects from
-// and the S3 stand-in to connect a bucket at, and the DNS stand-in to check custom domains against. A second control
+// and the S3 stand-in to connect a bucket at, the DNS stand-in to check custom domains against, and the SMTP stand-in
+// to mail alerts through (decision 0100). A second control
 // plane bills through the Stripe stand-in (decision 0087), at another loopback address so its sign-in cookie is its
 // own, with open sign-up: each scenario there signs in as someone new, whose team, and plan, start from nothing.
 // `cargo build -p weft-control-plane` and `pnpm build` first (`cargo xtask gates` does both). `CHROME_PATH`
 // picks the browser. The operator's token is made here, for this run, and handed to the control plane through
 // its environment: never on a command line.
 
+import { execFileSync } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,6 +27,7 @@ const BILLED = 4715;
 const STRIPE = 4716;
 const DNS = 4717;
 const DNS_RECORDS = 4718;
+const SMTP = 4719;
 process.env.WEFT_TEST_TOKEN ??= randomBytes(32).toString("hex");
 // The key the steps use to play a server's agent, through the agent API.
 process.env.WEFT_TEST_AGENT_TOKEN ??= randomBytes(32).toString("hex");
@@ -43,6 +46,24 @@ process.env.WEFT_TEST_APP_KEY ??= (() => {
   return path;
 })();
 const app = { WEFT_GITHUB_APP_ID: "1", WEFT_GITHUB_APP_KEY: process.env.WEFT_TEST_APP_KEY };
+// The SMTP stand-in's password, and an authority and the certificate it signed for the stand-in, made for this run in
+// a folder of its own, readable by this user alone (keys never in the repo); its mail lands in `mail/` there, where
+// the steps read it (WEFT_TEST_MAIL).
+process.env.WEFT_TEST_SMTP_PASSWORD ??= randomBytes(16).toString("hex");
+process.env.WEFT_TEST_SMTP_DIR ??= (() => {
+  const dir = mkdtempSync(join(tmpdir(), "weft-smtp-"));
+  const openssl = (...args: string[]) => execFileSync("openssl", args, { cwd: dir, stdio: "ignore" });
+  const ec = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes"];
+  openssl("req", "-x509", ...ec, "-days", "2", "-subj", "/CN=Weft test", "-keyout", "ca.key", "-out", "ca.pem");
+  openssl("req", "-new", ...ec, "-subj", "/CN=localhost", "-keyout", "smtp.key", "-out", "smtp.csr");
+  const ext = ["subjectAltName=DNS:localhost", "basicConstraints=CA:FALSE", "extendedKeyUsage=serverAuth"];
+  writeFileSync(join(dir, "smtp.ext"), `${ext.join("\n")}\n`);
+  const signed = ["-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-days", "2", "-extfile", "smtp.ext"];
+  openssl("x509", "-req", "-in", "smtp.csr", ...signed, "-out", "smtp.pem");
+  return dir;
+})();
+const smtpDir = process.env.WEFT_TEST_SMTP_DIR;
+process.env.WEFT_TEST_MAIL = join(smtpDir, "mail");
 
 const testDir = defineBddConfig({
   featuresRoot: "../../specs/features/dashboard",
@@ -109,6 +130,13 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: `node ../../tools/e2e/smtp.mjs ${SMTP} ${smtpDir}/smtp.key ${smtpDir}/smtp.pem ${smtpDir}/mail`,
+      // Over TLS from the first byte, so no URL to fetch: up once it takes a connection.
+      port: SMTP,
+      reuseExistingServer: false,
+      env: { SMTP_PASSWORD: process.env.WEFT_TEST_SMTP_PASSWORD },
+    },
+    {
       command: process.env.WEFT_CONTROL_PLANE_BIN ?? "../../target/debug/weft-control-plane",
       url: `${process.env.WEFT_TEST_URL}/`,
       reuseExistingServer: false,
@@ -126,6 +154,10 @@ export default defineConfig({
         WEFT_STORAGE_PRIVATE_ENDPOINTS: "1",
         // Uptime checks (decision 0055) go to a stand-in on this machine, never out to whatever a name resolves to.
         WEFT_UPTIME_VIA: github,
+        // Alerts are mailed through the SMTP stand-in, its certificate checked against this run's authority.
+        WEFT_SMTP_URL: `smtps://e2e:${process.env.WEFT_TEST_SMTP_PASSWORD}@localhost:${SMTP}`,
+        WEFT_ALERTS_FROM: "alerts@weft.test",
+        WEFT_SMTP_CA: join(smtpDir, "ca.pem"),
       },
     },
     {
