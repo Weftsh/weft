@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::Result;
+use crate::coverage::Measure;
 use crate::metadata::Package;
 use crate::specs::Specs;
 
@@ -73,18 +74,24 @@ const READ_BY: [(&str, &str); 8] = [
 pub(crate) enum Scope {
     Everything,
     /// Every package but these (a laptop without what their tests need).
-    AllBut(BTreeSet<&'static str>),
+    AllBut(BTreeSet<String>),
     /// Only these packages (possibly none).
     Packages(BTreeSet<String>),
 }
 
 impl Scope {
     /// The same scope without `name`.
-    pub(crate) fn without(&self, name: &'static str) -> Self {
+    pub(crate) fn without(&self, name: &str) -> Self {
+        self.without_all(&BTreeSet::from([name.to_owned()]))
+    }
+
+    /// The same scope without any of `gone`.
+    pub(crate) fn without_all(&self, gone: &BTreeSet<String>) -> Self {
         match self {
-            Self::Everything => Self::AllBut(BTreeSet::from([name])),
-            Self::AllBut(names) => Self::AllBut(names.iter().copied().chain([name]).collect()),
-            Self::Packages(names) => Self::Packages(names.iter().filter(|n| *n != name).cloned().collect()),
+            Self::Everything if gone.is_empty() => Self::Everything,
+            Self::Everything => Self::AllBut(gone.clone()),
+            Self::AllBut(names) => Self::AllBut(names.union(gone).cloned().collect()),
+            Self::Packages(names) => Self::Packages(names.difference(gone).cloned().collect()),
         }
     }
 
@@ -112,6 +119,8 @@ pub(crate) struct Plan {
     pub(crate) dashboard: bool,
     /// Whether the app SDK's gate runs (its types, tests and what npm would be given; decision 0105).
     pub(crate) app_sdk: bool,
+    /// Which gated crates the coverage gate measures (decision 0113).
+    pub(crate) measure: Measure,
 }
 
 impl Plan {
@@ -122,6 +131,7 @@ impl Plan {
         site: true,
         dashboard: true,
         app_sdk: true,
+        measure: Measure::Every,
     };
 }
 
@@ -205,14 +215,15 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     } else {
         Specs::of(changed)
     };
+    // A crate's coverage moves with its own code and tests: the crates a change has files of are measured.
+    let own: BTreeSet<String> =
+        changed.iter().filter_map(|file| owner(file, packages)).map(str::to_owned).collect();
+    let measure = Measure::Touched(own.clone());
     if global {
-        return Plan { site, dashboard, app_sdk, specs, ..Plan::EVERYTHING };
+        return Plan { site, dashboard, app_sdk, specs, measure, ..Plan::EVERYTHING };
     }
-    let mut touched = BTreeSet::new();
+    let mut touched = own;
     for file in changed {
-        if let Some(package) = owner(file, packages) {
-            touched.insert(package.to_owned());
-        }
         for (dir, package) in READ_BY {
             if file.starts_with(dir) {
                 touched.insert(package.to_owned());
@@ -226,6 +237,7 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
         site,
         dashboard,
         app_sdk,
+        measure,
     }
 }
 

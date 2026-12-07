@@ -11,7 +11,8 @@ people and coding agents alike.
 2. **For anything bigger than a fix, open an issue first**, so we can agree on what changes for the user before
    you write code.
 3. **Install the tools** listed under "Working here" in CLAUDE.md (Rust from `rust-toolchain.toml`,
-   `cargo-nextest`, `cargo-deny`; Node and pnpm for the web packages), then turn on the git hooks once:
+   `cargo-nextest`, `cargo-deny`, `cargo-llvm-cov` with `rustup component add llvm-tools` for coverage; Node and pnpm
+   for the web packages), then turn on the git hooks once:
    `git config core.hooksPath .githooks`.
 
 ## How a change is made

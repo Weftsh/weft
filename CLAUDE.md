@@ -20,6 +20,7 @@ cargo run -p weft-cli -- reference > skills/weft/reference.md   # after changing
 WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript   # after changing an operation: web/sdk's list of them, held by a test
 WEFT_WRITE=1 cargo nextest run -p weft-contracts openapi   # after changing an operation or what one answers: docs/openapi.json, held by a test
 cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11+)
+cargo xtask coverage       # each gated crate's own tests measured against its layer's floor; name crates to measure only them
 cargo nextest run -p weft-domain    # one crate's tests
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
 WEFT_FEATURE=replicas cargo nextest run -p weft-features --no-capture   # only the features whose file name holds it
@@ -37,7 +38,8 @@ pnpm --dir web/dashboard test   # its features in Chrome against the real contro
 pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weft/app, the SDK an app imports (decision 0105)
 ```
 
-Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, Java 11+ for TLC,
+Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, `cargo-llvm-cov` and
+the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (decision 0113), Java 11+ for TLC,
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
 for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
 root: under `sudo -n` when the gates are not root (decision 0047), with nftables (`nft`) for the test that closes an
@@ -534,6 +536,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |
 | Unit, property, contract (fakes, and Postgres on a throwaway server), conformance tests (nextest) | | Affected crates |
 | Cucumber features in `specs/features` (one nextest test in `weft-features`) | | When a scenario or anything the runner uses changed |
+| Coverage (decision 0113): each gated crate's own tests run at least 90% of its lines (domain, application) or 75% (adapters), cargo-llvm-cov, last, in place of those crates' plain test run | | The gated crates a change has files of; every one with no base |
 | Changelog (decision 0110): `CHANGELOG.md`'s shape in `cargo xtask check`; a change to a scenario or the contract's catalog with no change to it fails the run | Its shape | Yes |
 | cargo-deny: licences, advisories, bans, sources | | When a manifest changed |
 | TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`), and `CloudLimit` when `.github/` or `xtask/` changed; every model when `tools/check-specs.sh` changed |
@@ -548,20 +551,22 @@ input leaves alone: they build with Node, and TLC reads the specs and nothing el
 crate that reads files outside its own directory at compile time is listed there too (`READ_BY`), so a change
 to `specs/tla` reruns the domain's conformance test.
 
-Planned as the code arrives (PRD, "Quality gates"): coverage (domain and application ≥ 90%,
-adapters ≥ 75%). Mutation testing, fuzzing,
-the VM matrix, benchmarks and real-vendor contracts run in an on-demand workflow, not on every push, until the
-maintainer agrees to a schedule.
+Planned as the code arrives (PRD, "Quality gates"): mutation testing, fuzzing, the VM matrix, benchmarks and
+real-vendor contracts run in an on-demand workflow, not on every push, until the maintainer agrees to a schedule.
 
 ## CI budget
 
 CI minutes are a cost we keep as low as possible without lowering the bar. CI confirms; it does not discover.
 
-- One job, one runner, `timeout-minutes: 10`, and beside it on a pull request only `cla.yml`, a two-minute job that
+- One job, one runner, `timeout-minutes: 10` (20 for a run started by hand, which has no base and measures every
+  gated crate's coverage besides every other gate, decision 0113), and beside it on a pull request only `cla.yml`, a two-minute job that
   reads no code: whether the author signed `CLA.md` (decision 0110). The gates run in order and the first red one stops the run. Nothing
   runs beside TLC: beside the dashboard's browser features it slowed them 2.3 times on the runner. The browser
   features run in two shards side by side, each with its own control planes and stand-ins
   (`web/dashboard/tests/shards.mjs`).
+- Coverage measures only the gated crates a change has files of, last, in place of their plain test run; a change
+  to `xtask/` or `.github/` measures none, so it lands apart from a change to a gated crate, which would otherwise
+  be measured on top of a full run.
 - Only what a change affects runs (`cargo xtask ci --base <commit>`, see "Quality gates"). The base is the
   pull request's base, or the newest commit on `main` whose run passed, so the changes of a run cancelled by the
   next push, or of a red one, are checked by the next run rather than never; CI fetches only that one commit,

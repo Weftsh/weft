@@ -72,7 +72,8 @@ fn runs_nothing_rust_for_a_docs_or_architecture_change() {
             deny: false,
             site: false,
             dashboard: false,
-            app_sdk: false
+            app_sdk: false,
+            measure: nothing(),
         }
     );
 }
@@ -95,18 +96,48 @@ fn checks_licences_when_a_crate_manifest_changes() {
 
 #[test]
 fn runs_everything_when_a_global_input_changes() {
-    for global in [".github/workflows/ci.yml", "xtask/src/gates.rs"] {
-        let every_gate = Plan { specs: smoke(&[]), ..Plan::EVERYTHING };
+    for (global, own) in
+        [(".github/workflows/ci.yml", nothing()), ("xtask/src/gates.rs", measure(&["xtask"]))]
+    {
+        let every_gate = Plan { specs: smoke(&[]), measure: own, ..Plan::EVERYTHING };
         assert_eq!(plan_for(&files(&[global]), &workspace()), every_gate, "{global}");
     }
     // A Rust-wide input runs every Rust gate, but not the web ones, which build with Node, nor TLC, which reads
     // the specs alone.
     for rust_wide in ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".unslop/clippy.toml"] {
         let plan = plan_for(&files(&[rust_wide]), &workspace());
-        let rust_only =
-            Plan { site: false, dashboard: false, app_sdk: false, specs: Specs::Skip, ..Plan::EVERYTHING };
+        let rust_only = Plan {
+            site: false,
+            dashboard: false,
+            app_sdk: false,
+            specs: Specs::Skip,
+            measure: nothing(),
+            ..Plan::EVERYTHING
+        };
         assert_eq!(plan, rust_only, "{rust_wide}");
     }
+}
+
+/// The coverage gate measuring the gated crates among `names`.
+fn measure(names: &[&str]) -> Measure {
+    Measure::Touched(names.iter().copied().map(str::to_owned).collect())
+}
+
+fn nothing() -> Measure {
+    measure(&[])
+}
+
+#[test]
+fn measures_the_coverage_of_the_crates_a_change_has_files_of() {
+    let plan =
+        plan_for(&files(&["crates/domain/src/lib.rs", "crates/adapters/fakes/src/x.rs"]), &workspace());
+    assert_eq!(plan.measure, measure(&["weft-adapter-fakes", "weft-domain"]));
+    // A spec the domain's conformance test reads tests the domain again, but moves none of its coverage.
+    let plan = plan_for(&files(&["specs/tla/Lifecycle.tla"]), &workspace());
+    assert_eq!(plan.measure, nothing());
+    // A global input runs every crate's tests, and measures only the crates it has files of.
+    let plan = plan_for(&files(&["Cargo.lock", "crates/application/src/lib.rs"]), &workspace());
+    assert_eq!((plan.rust, plan.measure), (Scope::Everything, measure(&["weft-application"])));
 }
 
 /// The smoke model with `modules`: what TLC checks when how the gates run changed but its own script did not.
@@ -139,7 +170,8 @@ fn runs_only_the_site_gate_when_only_the_site_changes() {
             deny: false,
             site: true,
             dashboard: false,
-            app_sdk: false
+            app_sdk: false,
+            measure: nothing(),
         }
     );
 }
@@ -155,6 +187,7 @@ fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
             site: false,
             dashboard: true,
             app_sdk: false,
+            measure: nothing(),
         };
         assert_eq!(plan, only_dashboard, "{changed}");
     }
@@ -194,6 +227,7 @@ fn runs_the_app_sdks_gate_when_the_package_or_the_operations_it_is_held_to_chang
         site: false,
         dashboard: false,
         app_sdk: true,
+        measure: nothing(),
     };
     assert_eq!(plan, only_app_sdk);
     let plan = plan_for(&files(&["web/sdk/src/operations.ts"]), &workspace());
