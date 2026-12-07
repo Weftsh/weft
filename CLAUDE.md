@@ -42,7 +42,7 @@ for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which m
 root: under `sudo -n` when the gates are not root (decision 0047), with nftables (`nft`) for the test that closes an
 app's port (decision 0076), pasta (`passt`) for an image app's network (decision 0077), and CRIU for its snapshot tests (Ubuntu's own package
 from 26.04, CRIU's PPA on 24.04; left out where root lacks the capabilities CRIU needs, decision 0052), and gVisor's
-`runsc` for its tests under gVisor (`with_runsc::`, Ubuntu's `runsc` package; left out where it is missing, decision 0107), and
+`runsc` for its tests under gVisor (`with_runsc::`, gVisor's own repository's: Ubuntu 26.04's crashes; left out where it is missing, decision 0107), and
 `sshd` (`openssh-server`) and `ip netns` for the test that a server Weft makes is locked down (decision 0108). `weft-features` runs a build output's function host under Node 18 or
 later (every CI runner has it). The web packages (`web/site`, `web/dashboard`) need Node (pinned in `web/.node-version`),
 pnpm (`corepack enable`; the version is pinned in `web/package.json`) and Google Chrome (`CHROME_PATH`). A local
@@ -293,6 +293,11 @@ down gets paid for again.
   has `delete --force` and `list --format json` as runc does, so pass them through unchanged. Rootless runsc cannot
   start in a user namespace the config names: under gVisor rootless, the config names none. Find leftover sandboxes
   with `pgrep -a runsc` and kill those whose `--root` folder is gone.
+- gVisor's tests passed here and failed now and then on CI, an app's output empty and its sandbox gone: Ubuntu 26.04's
+  runsc (20240729) panicked "running on goroutine 824633732608 (task goroutine for kernel.Task ... is 0)" as a shell
+  waited for a command it started. It reads goroutine ids at the wrong place in Go's runtime (that "id" is a heap
+  address); 20230807, here, does not. The agent's check runs eight child commands before its word and refuses such a
+  runsc (decision 0107); CI needs gVisor's own repository's. The tests print what runsc said before its first goroutine.
 - After the cloud sandbox restarted, `weft-adapter-runc`'s image tests failed with pasta's "Failed to open() /dev/net/tun:
   Permission denied": the restored machine's `/dev/net/tun` is `0600`, where Ubuntu and Debian leave it `0666` for the
   app's user (decision 0077). `chmod 0666 /dev/net/tun` makes it a server's again; `uptime` says whether it restarted.

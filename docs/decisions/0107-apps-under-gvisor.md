@@ -32,6 +32,10 @@ it keep of what runc gives it?
   systrap what it needs, as nested virtual machines often cannot) it uses `ptrace`, which runs wherever runsc does,
   more slowly, and says which in its first lines: "apps run in containers under gVisor (runsc, on its ptrace
   platform), each held to its limits".
+- **A runsc that works, or none.** That first container runs eight commands, each started and waited for by its
+  shell, before it says its word, as a build or an app does at once. A runsc whose sandbox dies as a shell waits is
+  refused as the agent starts, with what the container said and, under gVisor, where a runsc that works comes from
+  (gVisor's own apt repository), rather than taken and found broken by each app and build.
 - **The network.** An app under gVisor is on the server's network (`--network=host`), so the router reaches it on
   loopback at its `PORT` as it reaches a runc app, and the install's nftables rule (decision 0076) still closes
   20000-29999 to all but the server.
@@ -59,8 +63,14 @@ it keep of what runc gives it?
   app's build; answers on the loopback the router reaches; is held to its limits and raised in place; a frozen app
   is stopped with gVisor's reason; each build command runs under gVisor and leaves no container behind; a platform
   the machine cannot give is refused with why and leaves no container; a Dockerfile app is refused with its reason.
-  `cargo xtask` runs them where runsc is installed, and leaves them out and says so where it is not. CI installs
-  runsc (Ubuntu's `runsc` package, in universe from 24.04) and runs them.
+  `cargo xtask` runs them where runsc is installed, and leaves them out and says so where it is not. Release
+  20230807, here, passes them all.
+- Not yet on CI. Ubuntu 26.04's `runsc` package (release 20240729), on GitHub's runner, crashed in some of them: its
+  sentry panicked with `running on goroutine 824633732608 (task goroutine for kernel.Task ... is 0)` as a shell
+  waited for a command it had started. gVisor checks that a task runs on its own goroutine by reading the
+  goroutine's id at a fixed place in Go's runtime, and the "id" it read, 0xc000002e00, is a heap address: that
+  build reads another field there. CI needs a runsc that works (gVisor's own apt repository's) before these tests
+  run on it; the agent's check above refuses the package's.
 - By hand, on `up.sh`'s stack: the agent restarted with `WEFT_RUNTIME=gvisor` picked `ptrace` (this machine's systrap
   never ran a process), took the runc apps over and served `appsdk` and the Next.js app `nxcache` (200). Inside
   one: kernel 4.4.0, uid 65534, no `/etc/weft/agent.env`, and its cgroup at 536870912 bytes, a quota of 100000 and
@@ -70,7 +80,8 @@ it keep of what runc gives it?
 
 ## Consequences
 
-- A server gets gVisor with one package (`apt install runsc`) and one setting; an app does not change.
+- A server gets gVisor with one package (`runsc`, from gVisor's own repository where the distribution's crashes, as
+  Ubuntu 26.04's does) and one setting; an app does not change.
 - Under gVisor apps start more slowly and system calls cost more, the more so on `ptrace`; it is for teams that want
   the stronger wall, not the default.
 - Until the next step, apps under gVisor are not snapshotted (they wake from a fresh start) and Dockerfile apps

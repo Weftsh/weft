@@ -131,7 +131,7 @@ impl BuildContainers {
             .and_then(|()| std::fs::set_permissions(&checkout, std::fs::Permissions::from_mode(0o755)))
             .map_err(|e| format!("cannot make its folder: {e}"))?;
         let spec = CommandSpec {
-            command: "echo weft-check",
+            command: crate::check::CHECK,
             dir: &checkout,
             checkout: &checkout,
             env: &[],
@@ -146,7 +146,7 @@ impl BuildContainers {
         drop(std::fs::remove_dir_all(&checkout));
         match ran {
             Ok(outcome) if outcome.succeeded && outcome.output_tail == "weft-check" => Ok(()),
-            Ok(outcome) => Err(format!("a test build said {:?}", outcome.output_tail)),
+            Ok(outcome) => Err(crate::check::unheard(&self.oci.engine, "build", &outcome.output_tail)),
             Err(error) => Err(error.reason),
         }
     }

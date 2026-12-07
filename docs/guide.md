@@ -243,7 +243,8 @@ the agent's token, not another app), as `nobody` or the build's owner, held to i
 when the agent is root, and beside the agent in the cgroup systemd hands its unit when it is not (decision 0078;
 systemd 254 or later: Ubuntu 24.04, Debian 13). A preview
 promoted to production is raised to production's limits without a restart. `WEFT_RUNTIME=gvisor` puts each process
-and build command under gVisor instead (`apt install runsc`, decision 0107): the same limits, with gVisor's own kernel
+and build command under gVisor instead (`runsc` from gVisor's own repository, decision 0107: Ubuntu 26.04's own package
+crashes, and the agent refuses it as it starts): the same limits, with gVisor's own kernel
 between the app and the server's; `WEFT_GVISOR_PLATFORM` picks its platform, which is otherwise found as the agent
 starts. Under gVisor idle apps are stopped rather than snapshotted, and an app from a Dockerfile runs only in runc for
 now. `WEFT_RUNTIME=processes` runs plain processes of the agent's user instead, as an agent with no runc does, and says

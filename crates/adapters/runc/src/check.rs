@@ -16,6 +16,23 @@ const ANYWHERE: &str = "ptrace";
 /// How long the container gets to say its word.
 const GRACE: Duration = Duration::from_secs(5);
 
+/// What a check runs: eight commands, each started by the shell and waited for, then a word. A command that waits
+/// for another it started is where a runsc built wrong dies (Ubuntu 26.04's sentry panics as the shell waits, decision
+/// 0107), so a check that only said its word would pass a runtime no app or build could run on.
+pub(crate) const CHECK: &str = "for i in 1 2 3 4 5 6 7 8; do sh -c :; done; echo weft-check";
+
+/// What a check that did not hear its word answers: what the container said, and under gVisor what to do when its
+/// sandbox died.
+pub(crate) fn unheard(engine: &Engine, what: &str, said: &str) -> String {
+    match engine {
+        Engine::Runc => format!("a test {what} said {said:?}"),
+        Engine::Gvisor { .. } => format!(
+            "a test {what} said {said:?}; if runsc's sandbox died as a command waited for another it started, as \
+             Ubuntu 26.04's runsc does (decision 0107), install runsc from gVisor's own repository"
+        ),
+    }
+}
+
 impl RuncRuntime {
     /// A runtime whose containers gVisor makes (decision 0107), on `platform`; or else on runsc's own default where
     /// a container runs on it, and on `ptrace`, which runs wherever runsc does, where none does (a machine that
@@ -46,7 +63,7 @@ impl RuncRuntime {
             .map_err(|e| format!("cannot make its folder: {e}"))?;
         let spec = ProcessSpec {
             id: ID.to_owned(),
-            command: "echo weft-check".to_owned(),
+            command: CHECK.to_owned(),
             build: build.clone(),
             dir: build,
             env: Vec::new(),
@@ -60,10 +77,18 @@ impl RuncRuntime {
                 std::thread::sleep(Duration::from_millis(10));
             }
             let said = log::tail(&self.log(ID));
-            if said.trim() == "weft-check" { Ok(()) } else { Err(format!("a test container said {said:?}")) }
+            if said.trim() == "weft-check" {
+                Ok(())
+            } else {
+                Err(unheard(&self.oci.engine, "container", &said))
+            }
         });
         drop(self.stop(ID));
         drop(std::fs::remove_file(self.log(ID)));
         ran
     }
 }
+
+#[cfg(test)]
+#[path = "check_tests.rs"]
+mod tests;
