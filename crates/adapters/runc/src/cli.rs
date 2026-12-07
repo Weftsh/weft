@@ -153,8 +153,11 @@ pub(crate) mod tests {
     #[test]
     fn calls_runsc_on_the_servers_network_rootless_where_the_agent_is_not_root() {
         let oci = |engine, rootless| Oci { engine, state: PathBuf::from("/data/state"), rootless };
-        let words =
-            |oci: Oci| oci.words().iter().map(|w| w.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        // Tests have runsc say what it does beside its state; that is no part of what a server runs.
+        let words = |oci: Oci| {
+            let words = oci.words().iter().map(|w| w.to_string_lossy().into_owned()).collect::<Vec<_>>();
+            words.into_iter().filter(|w| !w.starts_with("--debug")).collect::<Vec<_>>()
+        };
         assert_eq!(words(oci(Engine::Runc, true)), ["runc", "--root", "/data/state"]);
         let gvisor = Engine::Gvisor { platform: Some("ptrace".to_owned()) };
         assert_eq!(
