@@ -14,6 +14,7 @@ use weft_domain::{ImageFormat, ImageSettings, ImageSource, answer_format, image_
 use weft_ports::{ImageError, Tokens};
 
 use crate::files::{self, Site};
+use crate::percent::{self, Malformed};
 use crate::proxy::plain as text;
 use crate::remote_images;
 use crate::state::RouterState;
@@ -25,22 +26,10 @@ pub(crate) const IMAGE_PATH: &str = "/_vercel/image";
 /// How long browsers keep one when the deployment names no `minimumCacheTTL`.
 const DEFAULT_TTL_SECONDS: u64 = 60;
 
-fn parameter(uri: &Uri, name: &str) -> Option<String> {
-    let raw = uri.query()?.split('&').find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))?;
-    let mut bytes = Vec::with_capacity(raw.len());
-    let mut chars = raw.bytes();
-    while let Some(b) = chars.next() {
-        match b {
-            b'%' => {
-                let hex: Vec<u8> = chars.by_ref().take(2).collect();
-                let value = std::str::from_utf8(&hex).ok().and_then(|h| u8::from_str_radix(h, 16).ok())?;
-                bytes.push(value);
-            }
-            b'+' => bytes.push(b' '),
-            other => bytes.push(other),
-        }
-    }
-    String::from_utf8(bytes).ok()
+/// A parameter of an image request, refused when an escape in it is malformed: the router must not guess at a URL
+/// to fetch or a width to make.
+pub(crate) fn parameter(uri: &Uri, name: &str) -> Option<String> {
+    percent::parameter(uri, name, Malformed::Refuse)
 }
 
 fn image(bytes: Vec<u8>, format: ImageFormat, ttl: u64) -> Response {

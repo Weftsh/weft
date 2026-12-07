@@ -47,6 +47,7 @@ mod meter;
 mod middleware;
 mod moving;
 mod output;
+mod percent;
 mod prefixed;
 mod preview;
 mod proxy;
