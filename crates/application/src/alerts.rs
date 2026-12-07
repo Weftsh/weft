@@ -1,0 +1,202 @@
+//! Alerts by email (decision 0100): the addresses a team names, each confirmed by a link mailed to it, and the pass
+//! that mails each alert in the outbox to the team's confirmed addresses (`specs/tla/AlertOutbox.tla`).
+
+use std::time::Duration;
+
+use weft_domain::{
+    ALERT_LEASE, ALERTS_PER_HOUR, Alert, AlertAddress, AlertEnd, CONFIRM_WITHIN, EmailAddress,
+    EmailAddressError, GIVE_UP_AFTER, MOST_ALERT_ADDRESSES, TeamId, Timestamp, alert_mail, confirmation_mail,
+};
+use weft_ports::{AddedAddress, AlertStore, AlertStoreError, Clock, Mailer, MailerError, Tokens};
+
+/// How long a lease must still have to run for a mail to be sent under it: more than a send takes, the SMTP adapter's
+/// time limit with room to spare.
+pub const SEND_MARGIN: Duration = Duration::from_secs(60);
+
+/// The most alerts one pass claims, one at a time, each with its own lease.
+pub const ALERTS_PER_PASS: usize = 20;
+
+const HOUR: Duration = Duration::from_secs(60 * 60);
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AlertsError {
+    #[error(transparent)]
+    Address(#[from] EmailAddressError),
+    #[error(
+        "this control plane sends no mail: alerts are in the activity log (`weft activity`); its operator sets \
+         WEFT_SMTP_URL and WEFT_ALERTS_FROM to mail them"
+    )]
+    NoMail,
+    #[error("a team names {MOST_ALERT_ADDRESSES} addresses at most: remove one first (`weft alerts remove`)")]
+    TooMany,
+    #[error(
+        "the confirmation mail to {0} was not sent ({1}): run `weft alerts add {0}` again to send another"
+    )]
+    NotMailed(EmailAddress, MailerError),
+    #[error("{0}")]
+    Store(#[from] AlertStoreError),
+}
+
+/// What naming an address did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Named {
+    /// A link to confirm it was mailed to it.
+    Mailed,
+    /// It was confirmed already: nothing was sent.
+    AlreadyConfirmed,
+}
+
+/// What a pass over the outbox did, for the control plane's log.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Delivered {
+    /// Mails sent.
+    pub mails: usize,
+    /// Alerts every address was mailed.
+    pub sent: usize,
+    /// Alerts not mailed for the team's hourly cap.
+    pub held: usize,
+    /// Alerts to be tried again, with why.
+    pub retrying: Vec<String>,
+    /// Alerts given up a day after they were raised.
+    pub gave_up: usize,
+    /// Alerts let go of as their lease ran short, to be claimed again.
+    pub let_go: usize,
+}
+
+/// The ports alerts need. `mailer` is `None` on a control plane that sends no mail.
+#[derive(Debug)]
+pub struct Alerts<'a, S: ?Sized, M: ?Sized, T: ?Sized, C: ?Sized> {
+    pub store: &'a S,
+    pub mailer: Option<&'a M>,
+    pub tokens: &'a T,
+    pub clock: &'a C,
+    /// Where browsers reach the control plane, for the links mails carry.
+    pub public_url: &'a str,
+}
+
+impl<S, M, T, C> Alerts<'_, S, M, T, C>
+where
+    S: AlertStore + ?Sized,
+    M: Mailer + ?Sized,
+    T: Tokens + ?Sized,
+    C: Clock + ?Sized,
+{
+    /// Names `address` for `team`'s alerts and mails it a link to confirm, good for a day; naming an address that
+    /// waits mails it a new link, and the old one works no more.
+    pub async fn add(&self, team: &TeamId, address: &str) -> Result<Named, AlertsError> {
+        let address = EmailAddress::parse(address)?;
+        let mailer = self.mailer.ok_or(AlertsError::NoMail)?;
+        let token = self.tokens.issue();
+        let now = self.clock.now();
+        let digest = self.tokens.digest(&token);
+        match self.store.add_address(team, &address, &digest, now, now.plus(CONFIRM_WITHIN)).await? {
+            AddedAddress::AlreadyConfirmed => Ok(Named::AlreadyConfirmed),
+            AddedAddress::TooMany => Err(AlertsError::TooMany),
+            AddedAddress::Waiting => {
+                let link = format!("{}/alerts/confirm?token={token}", self.public_url.trim_end_matches('/'));
+                let mail = confirmation_mail(&address, team, &link);
+                mailer.send(&mail).await.map_err(|e| AlertsError::NotMailed(address, e))?;
+                Ok(Named::Mailed)
+            }
+        }
+    }
+
+    /// The team and address a link's token would confirm, while it still may.
+    pub async fn confirming(&self, token: &str) -> Result<Option<(TeamId, EmailAddress)>, AlertsError> {
+        Ok(self.store.waiting(&self.tokens.digest(token), self.clock.now()).await?)
+    }
+
+    /// Confirms the address a link's token is for, once.
+    pub async fn confirm(&self, token: &str) -> Result<Option<(TeamId, EmailAddress)>, AlertsError> {
+        Ok(self.store.confirm(&self.tokens.digest(token), self.clock.now()).await?)
+    }
+
+    /// Stops mailing `address`, whether it was confirmed or waits; whether the team named it.
+    pub async fn remove(&self, team: &TeamId, address: &str) -> Result<bool, AlertsError> {
+        let address = EmailAddress::parse(address)?;
+        Ok(self.store.remove_address(team, &address).await?)
+    }
+
+    pub async fn list(&self, team: &TeamId) -> Result<Vec<AlertAddress>, AlertsError> {
+        Ok(self.store.addresses(team).await?)
+    }
+
+    /// Mails the alerts that are due, each claimed under its own lease: to each confirmed address it has not been
+    /// mailed to, while the lease has `SEND_MARGIN` left and the team is under its hourly cap.
+    pub async fn deliver(&self) -> Result<Delivered, AlertsError> {
+        let mut delivered = Delivered::default();
+        let Some(mailer) = self.mailer else { return Ok(delivered) };
+        for _ in 0..ALERTS_PER_PASS {
+            let claimed_at = self.clock.now();
+            let Some(alert) = self.store.claim_alerts(claimed_at, ALERT_LEASE, 1).await?.pop() else { break };
+            let end = self.mail(mailer, &alert, claimed_at, &mut delivered).await?;
+            let Some(end) = end else {
+                delivered.let_go += 1;
+                continue;
+            };
+            match end {
+                AlertEnd::Sent => delivered.sent += 1,
+                AlertEnd::Held => delivered.held += 1,
+                AlertEnd::GaveUp => delivered.gave_up += 1,
+                AlertEnd::Retry(_) => {}
+            }
+            self.store.end_alert(&alert, end).await?;
+        }
+        Ok(delivered)
+    }
+
+    /// Mails one claimed alert and says how its claim ends, or `None` when it is let go of (its lease ran short, or the
+    /// store holds the claim no more).
+    async fn mail(
+        &self,
+        mailer: &M,
+        alert: &Alert,
+        claimed_at: Timestamp,
+        delivered: &mut Delivered,
+    ) -> Result<Option<AlertEnd>, AlertsError> {
+        let raised = alert.entry.at;
+        if claimed_at > raised.plus(GIVE_UP_AFTER) {
+            return Ok(Some(AlertEnd::GaveUp));
+        }
+        let team = &alert.entry.team;
+        let to: Vec<EmailAddress> = self
+            .store
+            .addresses(team)
+            .await?
+            .into_iter()
+            .filter(|named| named.confirmed() && !alert.sent_to.contains(&named.address))
+            .map(|named| named.address)
+            .collect();
+        let lease_ends = claimed_at.plus(ALERT_LEASE);
+        let mut failed = None;
+        for address in to {
+            let now = self.clock.now();
+            if now.plus(SEND_MARGIN) >= lease_ends {
+                return Ok(None);
+            }
+            if self.store.mails_since(team, now.minus(HOUR)).await? >= ALERTS_PER_HOUR {
+                return Ok(Some(AlertEnd::Held));
+            }
+            match mailer.send(&alert_mail(&alert.entry, &address, self.public_url)).await {
+                Ok(()) => {
+                    delivered.mails += 1;
+                    if !self.store.mailed(alert, &address, self.clock.now()).await? {
+                        return Ok(None);
+                    }
+                }
+                Err(error) => failed = Some(error),
+            }
+        }
+        Ok(Some(match failed {
+            None => AlertEnd::Sent,
+            Some(error) => {
+                delivered.retrying.push(format!("{}: {error}", alert.entry.what));
+                AlertEnd::after_failure(raised, alert.tries, self.clock.now())
+            }
+        }))
+    }
+}
+
+#[cfg(test)]
+#[path = "alerts_tests.rs"]
+mod tests;

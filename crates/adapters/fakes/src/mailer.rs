@@ -20,6 +20,11 @@ impl MemoryMailer {
         lock(&self.sent).clone()
     }
 
+    /// Forgets what was sent so far.
+    pub fn forget(&self) {
+        lock(&self.sent).clear();
+    }
+
     /// The next mail is refused, and nothing of it sent.
     pub fn refuse_next(&self) {
         self.refuse_next.store(true, Ordering::SeqCst);
