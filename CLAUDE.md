@@ -447,7 +447,9 @@ list `forbiddenCode` (`std::fs`, `std::net`, `std::process`, `std::env`, `System
 - **Idempotent, observable jobs.** Every job has an idempotency key, a `tracing` span and a telemetry event.
 - **Config is declarative.** `platform.json` per project, schema-validated; secrets only through the
   environment, never in code or in a committed file (the static checks scan for credential shapes).
-- **Migrations expand, then contract**, checked by a migration lint once Postgres lands.
+- **Migrations expand, then contract** (decision 0112): a migration only widens what the release before it may do, and
+  what narrows it (a drop, a rename, a new constraint) waits for a later one that says `-- contract: <release>`;
+  a migration `main` has is never edited. `cargo xtask check` holds the first, the affected gates the second.
 - **Small files, one job each.** Under 400 lines (`.rs`, `.ts`, `.tsx`, `.tla`, `.astro`, `.mjs`), enforced. Split by
   responsibility before a file takes on a second job; tests for a large module go in a sibling
   `<module>_tests.rs` included with `#[path]`.
@@ -527,7 +529,8 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Gate | Pre-commit hook | CI (pull request and `main`) |
 | --- | --- | --- |
 | rustfmt | Yes | Yes |
-| Architecture (dependencies, and no I/O calls in pure layers), file sizes, crate map, secret scan (`cargo xtask check`) | Yes | Yes |
+| Architecture (dependencies, and no I/O calls in pure layers), file sizes, crate map, secret scan, migration lint (`cargo xtask check`) | Yes | Yes |
+| No migration the base has edited or removed (decision 0112) | | Yes |
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |
 | Unit, property, contract (fakes, and Postgres on a throwaway server), conformance tests (nextest) | | Affected crates |
 | Cucumber features in `specs/features` (one nextest test in `weft-features`) | | When a scenario or anything the runner uses changed |
@@ -546,7 +549,7 @@ crate that reads files outside its own directory at compile time is listed there
 to `specs/tla` reruns the domain's conformance test.
 
 Planned as the code arrives (PRD, "Quality gates"): coverage (domain and application ≥ 90%,
-adapters ≥ 75%), API/CLI/MCP parity, migration lint. Mutation testing, fuzzing,
+adapters ≥ 75%). Mutation testing, fuzzing,
 the VM matrix, benchmarks and real-vendor contracts run in an on-demand workflow, not on every push, until the
 maintainer agrees to a schedule.
 

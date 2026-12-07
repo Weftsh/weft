@@ -12,6 +12,7 @@ mod gates;
 mod images;
 mod map;
 mod metadata;
+mod migrations;
 mod postgres;
 mod scan;
 mod site;
