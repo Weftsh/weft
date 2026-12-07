@@ -45,6 +45,7 @@ Two kinds of specification live here, and both are executable.
 | `EdgeAddress.tla` | A team's edge address (decision 0086): the provider's floating address on two of the team's servers, the holder and the standby; servers failing and recovering (their agent quiet or their router stopped), starting to drain and, once drained, destroyed; two control planes each reading the record and the servers, choosing the holder and the standby, writing the record by compare-and-set and then routing the address to the holder at the provider | **Yes**, every CI run that touches a spec: every state of `EdgeAddressMC` (153,690 of them: three servers, two control planes, two failures, recoveries or drains), with liveness. Three naive versions must break: a write judged against the servers as its plane read them, a provider call and a destroy that each read and then act with anything between, and a pass that keeps the holder it read |
 | `PlanStanding.tla` | A team's plan as Stripe's webhooks report it (decision 0087): Stripe changing the subscription and sending an event for each change, again until it is answered, so events arrive twice, late or out of order; two control planes taking deliveries at once, each stopping part way | **Yes**, every CI run that touches a spec: every state of `PlanStandingMC` (8,264 of them: two control planes, three changes, one stop), with liveness. Three naive versions must break: storing the event's own copy, reading Stripe without the lock, and answering before storing |
 | `Checkout.tla` | A team asking for a Stripe Checkout link (decision 0087): two requests at once through two control planes, each reading the session it kept from Stripe and giving it again or making a new one; people paying at links they were given, links expiring, plans lapsing unpaid, paid again or ending, and the webhook storing the standing late | **Yes**, every CI run that touches a spec: every state of `CheckoutMC` (413,596 of them: two requests, three sessions, one stop). Two naive versions must break: asking without the lock, and deciding by the store's standing instead of Stripe's |
+| `DnsChallenges.tla` | The values of an ACME DNS-01 challenge for the previews wildcard (decision 0101; `crates/application/src/challenges.rs`, `crates/application/src/names.rs`): the routers of several servers each storing a value of their own at the one name, waiting until it is published, having the authority check it and taking it out again, or dying with it stored until its lease runs out; every control plane bringing the published values to the stored ones with no lock between them, a pass reading what is published, then what is stored, then adding and removing one value at a time | **Yes**, every CI run that touches a spec: every state of `DnsChallengesMC` (19,287 of them: two routers, two control planes), with liveness. Two naive designs must break: a pass that sets the name to exactly what it read as stored, and a router that has the authority check its value as soon as it is stored |
 
 ## What `Idempotency` claims
 
@@ -599,3 +600,21 @@ an upload past its hour: the sweep has just taken its archive. `FolderUploadMC.m
 record first: a failed removal of the archive leaves it behind. `FolderUploadMC.must-fail-lingering.cfg` lets the URL
 the archive is sent to work past the hour: the archive lands after the sweep removed it, and is left behind; so the
 URL lasts 15 minutes, and the control plane refuses an upload sent to it later than that.
+
+## What `DnsChallenges` claims
+
+- `CheckedWhilePublished`: while the authority may check a router's value, DNS answers it.
+- `NothingInvented`: nothing is published at the name that no router stored.
+- `EveryLiveRouterDone`: a router that stays alive gets its value checked and takes it out again.
+- `NothingLeftOver`: once every router is done, or dead with its lease run out, the name ends up answering nothing,
+  and stays so.
+
+A pass changes the published values one at a time, adding each it read as stored but not published and removing each
+it read as published but no longer stored: a value is removed only once its router took it out of the store, which a
+router does only after the authority answered. A stale pass can put a finished router's value back for a pass; the next
+takes it down. `DnsChallengesMC.must-fail-exact.cfg` sets the name to exactly what a pass read as stored, as names are
+set: a pass that read the store before a second router stored its value takes that value down while the authority
+checks it. `DnsChallengesMC.must-fail-nowait.cfg` has the router ask the authority as soon as its value is stored,
+before any control plane published it. Not modelled: that a dead router's lease outlasts a live one's check, which is
+time (ten minutes against the 90 seconds an order waits for the authority).
+
