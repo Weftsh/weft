@@ -55,7 +55,7 @@ fn row(minute: &MinuteView) -> String {
 }
 
 /// `850 µs`, `12 ms`, `1.4 s`; `-` for a minute with no requests.
-fn latency(micros: u64, requests: u64) -> String {
+pub(crate) fn latency(micros: u64, requests: u64) -> String {
     match micros {
         _ if requests == 0 => "-".to_owned(),
         0..1_000 => format!("{micros} µs"),
@@ -66,7 +66,7 @@ fn latency(micros: u64, requests: u64) -> String {
 }
 
 /// `512 B`, `3.4 KB`, `12 MB`, in powers of 1024.
-fn bytes(n: u64) -> String {
+pub(crate) fn bytes(n: u64) -> String {
     const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
     if n < 1_024 {
         return format!("{n} B");

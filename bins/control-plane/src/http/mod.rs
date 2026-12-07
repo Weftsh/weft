@@ -38,6 +38,7 @@ mod pages;
 mod preview_sign_in;
 mod projects;
 mod report;
+mod router_links;
 mod routing_edge;
 mod routing_moves;
 mod routing_table;
@@ -52,7 +53,6 @@ mod team;
 mod tokens;
 mod uploads;
 mod uptime;
-mod whole_log;
 
 use axum::Router;
 use axum::middleware;
@@ -106,7 +106,8 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/env/{key}", put(env::set::<S>).delete(env::unset::<S>))
         .route("/v1/projects/{name}/env/values/{environment}", get(env::pull::<S>))
         .route("/v1/projects/{name}/logs", get(logs::get::<S>))
-        .route("/v1/projects/{name}/logs/whole", get(whole_log::links::<S>))
+        .route("/v1/projects/{name}/logs/whole", get(router_links::whole_log::<S>))
+        .route("/v1/projects/{name}/metrics/full", get(router_links::full_metrics::<S>))
         .route("/v1/projects/{name}/metrics", get(metrics::get::<S>))
         .route("/v1/projects/{name}/uptime", get(uptime::get::<S>))
         .route("/v1/projects/{name}/bypass-tokens", post(bypass::create::<S>).get(bypass::list::<S>))
@@ -256,6 +257,8 @@ mod metrics_tests;
 #[cfg(test)]
 mod moves_tests;
 #[cfg(test)]
+mod router_links_tests;
+#[cfg(test)]
 mod runs_tests;
 #[cfg(test)]
 mod smoke_tests;
@@ -263,5 +266,3 @@ mod smoke_tests;
 mod uploads_tests;
 #[cfg(test)]
 mod uptime_tests;
-#[cfg(test)]
-mod whole_log_tests;

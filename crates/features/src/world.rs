@@ -148,7 +148,7 @@ pub(crate) struct Weft {
     /// Where a pull request's comment showed its preview's screenshot: `<host>/_weft/screenshots/<token>.png`.
     pub(crate) screenshot: Option<String>,
     /// The link `weft --json logs shop --whole` gave (decision 0085).
-    pub(crate) whole_log: Option<String>,
+    pub(crate) router_link: Option<String>,
     /// Stripe in memory, when the scenario's control plane bills through it (decision 0087), and what the control
     /// plane answered the last event sent to it.
     pub(crate) stripe: Option<Arc<weft_adapter_fakes::FakeStripe>>,

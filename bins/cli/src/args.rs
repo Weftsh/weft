@@ -95,9 +95,12 @@ pub enum Command {
         /// Only this deployment's minutes (its id, from `weft deployments list`)
         #[arg(long)]
         deployment: Option<String>,
-        /// How many minutes back, the one in progress included (at most 1440, a day)
+        /// How many minutes back, the one in progress included (at most 1440, a day; with --full, 20160, two weeks)
         #[arg(long, default_value_t = 60)]
         minutes: u64,
+        /// What its servers keep (two weeks), read from each and added up: the busiest routes and the slowest requests
+        #[arg(long, conflicts_with = "deployment")]
+        full: bool,
     },
     /// Say whether a project's production is up and since when, its outages and its newest checks
     Uptime {

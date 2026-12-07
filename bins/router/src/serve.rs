@@ -51,6 +51,7 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
     let screened = firewall::screen(&state, &host, (&route.project, guard.as_deref()), &mut request);
     let screenshot = weft_domain::ScreenshotToken::of_path(request.uri().path());
     let whole_log = request.uri().path() == weft_contracts::WHOLE_LOG_PATH;
+    let full_metrics = request.uri().path() == weft_contracts::METRICS_PATH;
     let (mut response, ours) = match screened {
         Some(refused) => (refused, true),
         None => match matched {
@@ -58,6 +59,11 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
             Some(_) if whole_log => {
                 let (method, uri) = (request.method(), request.uri());
                 (crate::whole_log::answer(&state, &host, &route.project, method, uri), false)
+            }
+            // Its full metrics, to a grant for this host (decision 0099): not a request of the app's either.
+            Some(_) if full_metrics => {
+                let (method, uri) = (request.method(), request.uri());
+                (crate::full_metrics::answer(&state, &host, &route.project, method, uri).await, false)
             }
             // A preview's screenshot is for anyone its firewall lets in, signed in or not (decision 0084).
             Some(_) if let Some(token) = screenshot => {

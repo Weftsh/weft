@@ -335,6 +335,7 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_runs::CREATE,
     catalog_runs::GET,
     catalog_logs::METRICS,
+    catalog_logs::FULL_METRICS,
     catalog_logs::UPTIME,
     catalog_members::WHOAMI,
     catalog_members::ADD,

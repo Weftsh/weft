@@ -25,6 +25,7 @@ mod done;
 mod edge;
 mod firewall;
 mod folder;
+mod full_metrics;
 mod import_words;
 mod jobs;
 mod link;
@@ -117,6 +118,9 @@ pub fn run_with(
     }
     if matches!(cli.command, Command::Logs { follow: true, .. } | Command::Logs { whole: true, .. }) {
         return logs::run(&cli, &env, open, out, err);
+    }
+    if matches!(cli.command, Command::Metrics { full: true, .. }) {
+        return full_metrics::run(&cli, &env, open, out, err);
     }
     if matches!(cli.command, Command::Run { .. } | Command::Runs(_)) {
         return run_command(&cli, &env, out, err);
@@ -266,7 +270,7 @@ fn execute(
             let project = named(project)?;
             client.get(&logs::path(&project, lines, after)).map(|view| Done::Logs(project, view))
         }
-        Command::Metrics { project, deployment, minutes } => {
+        Command::Metrics { project, deployment, minutes, .. } => {
             project_commands::metrics(&client, named(project)?, deployment.as_deref(), minutes)
         }
         Command::Uptime { project } => project_commands::uptime(&client, named(project)?),

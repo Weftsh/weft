@@ -79,3 +79,19 @@ proptest! {
         prop_assert!(off * 32 <= truth, "read {read} for {truth}");
     }
 }
+
+#[test]
+fn minutes_kept_apart_and_merged_read_as_if_counted_at_once() {
+    let (mut whole, mut first, mut second) =
+        (Latencies::default(), Latencies::default(), Latencies::default());
+    for micros in 1..=200_u64 {
+        whole.record(micros * 997);
+        if micros % 3 == 0 { first.record(micros * 997) } else { second.record(micros * 997) }
+    }
+    let written = serde_json::to_string(&first).unwrap();
+    let mut read: Latencies = serde_json::from_str(&written).unwrap();
+    assert_eq!(read, first);
+    read.merge(&second);
+    assert_eq!(read, whole);
+    assert_eq!((read.total(), read.quantile(95)), (200, whole.quantile(95)));
+}

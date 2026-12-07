@@ -1,6 +1,6 @@
 use std::io::{BufReader, Cursor, Read};
 
-use weft_contracts::{ErrorCode, WholeLogLink, WholeLogLinks};
+use weft_contracts::{ErrorCode, RouterLink, RouterLinks};
 
 use super::{merge, open, whole_log};
 
@@ -8,16 +8,16 @@ fn body(text: &str) -> BufReader<Box<dyn Read>> {
     BufReader::new(Box::new(Cursor::new(text.as_bytes().to_vec())))
 }
 
-fn links(servers: &[&str]) -> WholeLogLinks {
+fn links(servers: &[&str]) -> RouterLinks {
     let links = servers
         .iter()
-        .map(|server| WholeLogLink {
+        .map(|server| RouterLink {
             server: (*server).to_owned(),
             url: format!("https://{server}.weft.test/.weft/logs?grant=g"),
             expires_at: 1,
         })
         .collect();
-    WholeLogLinks { links }
+    RouterLinks { links }
 }
 
 #[test]
@@ -56,7 +56,7 @@ fn prints_the_links_as_json_and_reads_none_of_them() {
     let open = |_: &str| -> Result<Box<dyn Read>, String> { panic!("read a link it was to print") };
     let (mut out, mut err) = (Vec::new(), Vec::new());
     whole_log("shop", links(&["srv_a"]), true, &open, &mut out, &mut err).unwrap();
-    let printed: WholeLogLinks = serde_json::from_slice(&out).unwrap();
+    let printed: RouterLinks = serde_json::from_slice(&out).unwrap();
     assert_eq!(printed, links(&["srv_a"]));
 }
 

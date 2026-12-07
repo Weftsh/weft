@@ -70,8 +70,10 @@ impl MinuteTotals {
     }
 }
 
-/// How many latencies fell in each bucket: a bucket's bounds are a sixteenth of a power of two apart.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// How many latencies fell in each bucket: a bucket's bounds are a sixteenth of a power of two apart. Written as a
+/// map of bucket to count, so a server can keep a minute's and add minutes up later (`merge`) as if counted at once.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(from = "BTreeMap<u16, u64>", into = "BTreeMap<u16, u64>")]
 pub struct Latencies {
     buckets: BTreeMap<u16, u64>,
     total: u64,
@@ -102,11 +104,39 @@ fn middle(index: u16) -> u64 {
     low.saturating_add(((1_u64 << shift) - 1) / 2)
 }
 
+impl From<BTreeMap<u16, u64>> for Latencies {
+    fn from(buckets: BTreeMap<u16, u64>) -> Self {
+        let total = buckets.values().fold(0_u64, |sum, count| sum.saturating_add(*count));
+        Self { buckets, total }
+    }
+}
+
+impl From<Latencies> for BTreeMap<u16, u64> {
+    fn from(latencies: Latencies) -> Self {
+        latencies.buckets
+    }
+}
+
 impl Latencies {
     pub fn record(&mut self, micros: u64) {
         let count = self.buckets.entry(bucket(micros)).or_default();
         *count = count.saturating_add(1);
         self.total = self.total.saturating_add(1);
+    }
+
+    /// Adds what `other` recorded, as if recorded here.
+    pub fn merge(&mut self, other: &Self) {
+        for (index, count) in &other.buckets {
+            let mine = self.buckets.entry(*index).or_default();
+            *mine = mine.saturating_add(*count);
+        }
+        self.total = self.total.saturating_add(other.total);
+    }
+
+    /// How many latencies it holds.
+    #[must_use]
+    pub const fn total(&self) -> u64 {
+        self.total
     }
 
     /// The latency `percent` in 100 were within, in microseconds; 0 with none recorded.

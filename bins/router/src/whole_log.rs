@@ -14,7 +14,7 @@ use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use hyper::body::Frame;
 use weft_adapter_crypto::Ed25519Check;
-use weft_contracts::{AgentLogLine, LogGrant, WHOLE_LOG_DIR, whole_log_line};
+use weft_contracts::{AgentLogLine, Kept, RouterGrant, WHOLE_LOG_DIR, whole_log_line};
 use weft_domain::ProjectId;
 use weft_ports::SignatureCheck;
 
@@ -30,7 +30,7 @@ pub(crate) fn answer(state: &RouterState, host: &str, project: &str, method: &Me
     if method != Method::GET && method != Method::HEAD {
         return text(StatusCode::METHOD_NOT_ALLOWED, "a whole log answers GET and HEAD only");
     }
-    let Some(project) = granted(state, host, project, uri) else { return missing() };
+    let Some(project) = granted(state, host, project, uri, Kept::Logs) else { return missing() };
     let files = files(&state.data_dir().join(WHOLE_LOG_DIR).join(project.as_str()));
     if files.is_empty() {
         return missing();
@@ -57,12 +57,19 @@ pub(crate) fn answer(state: &RouterState, host: &str, project: &str, method: &Me
     response
 }
 
-/// The project a good grant in the request opens: signed with the key the routing table names, for this host and the
-/// project it routes, still current.
-fn granted(state: &RouterState, host: &str, routed: &str, uri: &Uri) -> Option<ProjectId> {
+/// The project a good grant for what `kept` names in the request opens: signed with the key the routing table names,
+/// for this host and the project it routes, still current.
+pub(crate) fn granted(
+    state: &RouterState,
+    host: &str,
+    routed: &str,
+    uri: &Uri,
+    kept: Kept,
+) -> Option<ProjectId> {
     let key = state.signing_key()?;
     let text = crate::preview::query(uri, "grant")?;
-    let grant = LogGrant::decode(&text, |json, signature| Ed25519Check.verify(&key, json, signature))?;
+    let grant =
+        RouterGrant::decode(&text, kept, |json, signature| Ed25519Check.verify(&key, json, signature))?;
     if grant.project != routed || !grant.holds(host, state.clock.now()) {
         return None;
     }

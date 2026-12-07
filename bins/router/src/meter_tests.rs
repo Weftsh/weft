@@ -1,0 +1,138 @@
+use super::*;
+
+fn home() -> Asked {
+    Asked::of("GET", "/")
+}
+
+const TWO: u64 = 29_413_440 * MINUTE_MS;
+
+fn for_app(body: Body) -> Response {
+    let mut response = Response::new(body);
+    response.extensions_mut().insert(ForApp("prj_a/rev_1".to_owned()));
+    response
+}
+
+#[tokio::test]
+async fn counts_a_streamed_body_as_it_is_sent_and_leaves_a_known_length_as_it_is() {
+    use axum::body::Bytes;
+    use tower::ServiceExt;
+    let dir = weft_testkit::TempDir::new("meter");
+    let clock = weft_adapter_fakes::ManualClock::at(TWO);
+    let state = Arc::new(RouterState::new(dir.path()).with_clock(clock));
+    let app = axum::Router::new()
+        .route("/whole", axum::routing::get(|| async { for_app(Body::from("12345")) }))
+        .route(
+            "/streamed",
+            axum::routing::get(|| async {
+                for_app(Body::new(http_body_util::Full::new(Bytes::from("abc")).map_frame(|frame| frame)))
+            }),
+        )
+        .route("/other", axum::routing::get(|| async { "not an app's" }))
+        .layer(axum::middleware::from_fn_with_state(Arc::clone(&state), measure));
+    for (path, length) in [("/whole", Some(5)), ("/streamed", None), ("/other", Some(12))] {
+        let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.body().size_hint().exact(), length, "{path}");
+        response.into_body().collect().await.unwrap();
+    }
+    let [minute] = state.meter.report(TWO).try_into().unwrap();
+    assert_eq!((minute.totals.requests, minute.totals.bytes_out), (2, 8));
+}
+
+#[test]
+fn counts_each_answer_in_its_minute_by_status_class_with_its_latency_and_bytes() {
+    let meter = Meter::default();
+    for (status, micros) in [(200, 1_000), (200, 3_000), (304, 500), (404, 800), (502, 30_000_000)] {
+        let minute = meter.answered("prj_a/rev_1", &home(), TWO + 12_000, status, micros);
+        meter.sent("prj_a/rev_1", minute, "/", 100);
+    }
+    meter.answered("prj_a/rev_1", &home(), TWO + MINUTE_MS + 5, 101, 40);
+    let report = meter.report(TWO + MINUTE_MS + 10);
+    assert_eq!(report.len(), 2);
+    let first = report[0].totals;
+    assert_eq!((report[0].app.as_str(), report[0].minute), ("prj_a/rev_1", TWO));
+    assert_eq!(
+        (first.requests, first.ok, first.redirects, first.client_errors, first.server_errors),
+        (5, 2, 1, 1, 1)
+    );
+    assert_eq!(first.bytes_out, 500);
+    assert!((960..=1_040).contains(&first.p50_us), "{}", first.p50_us);
+    assert!(first.p95_us > 29_000_000, "{}", first.p95_us);
+    assert_eq!((report[1].minute, report[1].totals.ok, report[1].totals.p50_us), (TWO + MINUTE_MS, 1, 40));
+    assert_eq!(report[1].totals.cpu_ms, None, "the router cannot tell what an app used");
+}
+
+#[test]
+fn keeps_apps_apart_and_reports_the_minute_in_progress_and_four_before_it() {
+    let meter = Meter::default();
+    for minute in 0..7 {
+        meter.answered("prj_a/rev_1", &home(), TWO + minute * MINUTE_MS, 200, 1);
+    }
+    meter.answered("prj_b/rev_9", &home(), TWO + 6 * MINUTE_MS, 200, 1);
+    let report = meter.report(TWO + 6 * MINUTE_MS + 59_999);
+    let seen: Vec<(u64, &str)> =
+        report.iter().map(|m| ((m.minute - TWO) / MINUTE_MS, m.app.as_str())).collect();
+    assert_eq!(
+        seen,
+        [
+            (2, "prj_a/rev_1"),
+            (3, "prj_a/rev_1"),
+            (4, "prj_a/rev_1"),
+            (5, "prj_a/rev_1"),
+            (6, "prj_a/rev_1"),
+            (6, "prj_b/rev_9")
+        ]
+    );
+    meter.sent("prj_a/rev_1", TWO, "/", 1_000);
+    assert!(
+        meter.report(TWO + 6 * MINUTE_MS).iter().all(|m| m.totals.bytes_out == 0),
+        "a forgotten minute stays forgotten"
+    );
+}
+
+#[test]
+fn counts_each_route_with_ids_made_one_and_keeps_the_slowest_requests() {
+    let meter = Meter::default();
+    for (path, micros) in [("/orders/1234", 900), ("/orders/98", 4_000), ("/", 50), ("/orders/7", 20_000)] {
+        let asked = Asked::of("GET", path);
+        let minute = meter.answered("prj_a/rev_1", &asked, TWO, 200, micros);
+        meter.sent("prj_a/rev_1", minute, &asked.route, 10);
+    }
+    let [(project, kept)] = meter.ended(TWO + 2 * MINUTE_MS).try_into().unwrap();
+    assert_eq!((project.as_str(), kept.revision.as_str(), kept.minute), ("prj_a", "rev_1", TWO));
+    let routes: Vec<(&str, u64, u64)> = kept
+        .routes
+        .iter()
+        .map(|r| (r.route.as_str(), r.counted.totals.requests, r.counted.totals.bytes_out))
+        .collect();
+    assert_eq!(routes, [("/orders/:id", 3, 30), ("/", 1, 10)]);
+    let slowest: Vec<(&str, u64)> = kept.slowest.iter().map(|r| (r.path.as_str(), r.micros)).collect();
+    assert_eq!(slowest[..2], [("/orders/7", 20_000), ("/orders/98", 4_000)]);
+    assert_eq!(kept.slowest[0].deployment, "rev_1");
+}
+
+#[test]
+fn hands_a_minute_over_once_it_has_been_over_for_a_minute_and_only_once() {
+    let meter = Meter::default();
+    meter.answered("prj_a/rev_1", &home(), TWO + 5, 200, 1);
+    meter.answered("prj_b/rev_2", &home(), TWO + 5, 200, 1);
+    assert!(meter.ended(TWO + MINUTE_MS + 59_999).is_empty(), "a long answer may still be sending");
+    assert_eq!(meter.unkept("prj_a").len(), 1);
+    assert_eq!(meter.ended(TWO + 2 * MINUTE_MS).len(), 2);
+    assert!(meter.ended(TWO + 3 * MINUTE_MS).is_empty());
+    assert!(meter.unkept("prj_a").is_empty(), "what was handed over is read from where it was kept");
+    assert_eq!(meter.report(TWO + 2 * MINUTE_MS).len(), 2, "the agent's report still carries it");
+}
+
+#[test]
+fn counts_routes_past_a_hundred_in_a_minute_as_other() {
+    let meter = Meter::default();
+    for n in 0..150 {
+        meter.answered("prj_a/rev_1", &Asked::of("GET", &format!("/page-{n}")), TWO, 200, 1);
+    }
+    let [(_, kept)] = meter.ended(TWO + 2 * MINUTE_MS).try_into().unwrap();
+    assert_eq!(kept.routes.len(), 21, "20 routes and the rest");
+    let other = kept.routes.iter().find(|r| r.route == OTHER_ROUTES).unwrap();
+    assert_eq!(other.counted.totals.requests, 130);
+    assert_eq!(kept.all.totals.requests, 150);
+}

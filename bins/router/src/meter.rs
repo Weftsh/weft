@@ -1,7 +1,8 @@
 //! Each app's minutes, as the router answers them (decision 0054): every answer for a build's host is counted
 //! in the minute its head was ready, by status class, with how long that took, and the bytes of its body as
 //! they are sent. The load report beside the agent carries the minute in progress and the four before it, so
-//! an agent that missed a turn still sends each minute whole.
+//! an agent that missed a turn still sends each minute whole. Each minute also counts its routes and its slowest
+//! requests, and is handed over to be kept on the server once it has been over for a minute (decision 0099).
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -12,9 +13,10 @@ use axum::extract::{Request, State};
 use axum::middleware::Next;
 use axum::response::Response;
 use http_body_util::BodyExt;
-use weft_contracts::RouterMinute;
-use weft_domain::{Latencies, MinuteTotals};
+use weft_contracts::{RouterMinute, SlowRequest};
+use weft_domain::{OTHER_ROUTES, metric_route, shortened};
 
+use crate::kept_minute::{Counted, KeptMinute, note_slow};
 use crate::state::RouterState;
 
 const MINUTE_MS: u64 = 60_000;
@@ -22,14 +24,37 @@ const MINUTE_MS: u64 = 60_000;
 /// How many minutes before the one in progress a report carries.
 const MINUTES_BEFORE: u64 = 4;
 
+/// How many routes a minute counts apart; the rest are counted as `(other)`.
+const MOST_ROUTES: usize = 100;
+
+/// The longest path a slow request is kept with.
+const LONGEST_PATH: usize = 200;
+
 /// Which app an answer is for (`<project>/<revision>`), set on the response by whatever answered for it.
 #[derive(Debug, Clone)]
 pub(crate) struct ForApp(pub(crate) String);
 
+/// What was asked: its method, its path (never its query) and the route it is counted under.
+#[derive(Debug, Clone)]
+pub(crate) struct Asked {
+    pub(crate) method: String,
+    pub(crate) path: String,
+    pub(crate) route: String,
+}
+
+impl Asked {
+    pub(crate) fn of(method: &str, path: &str) -> Self {
+        Self { method: method.to_owned(), path: shortened(path, LONGEST_PATH), route: metric_route(path) }
+    }
+}
+
 #[derive(Debug, Default)]
 struct Minute {
-    totals: MinuteTotals,
-    latencies: Latencies,
+    all: Counted,
+    routes: BTreeMap<String, Counted>,
+    slowest: Vec<SlowRequest>,
+    /// Handed over to be kept on the server.
+    kept: bool,
 }
 
 #[derive(Debug, Default)]
@@ -43,23 +68,34 @@ impl Meter {
         self.minutes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Counts an answer for `app` with `status`, its head ready at `at_ms`, `micros` after the request came
-    /// in. Returns the minute it was counted in, for its body's bytes.
-    pub(crate) fn answered(&self, app: &str, at_ms: u64, status: u16, micros: u64) -> u64 {
+    /// Counts an answer to `asked` for `app` with `status`, its head ready at `at_ms`, `micros` after the request
+    /// came in. Returns the minute it was counted in, for its body's bytes.
+    pub(crate) fn answered(&self, app: &str, asked: &Asked, at_ms: u64, status: u16, micros: u64) -> u64 {
         let minute = at_ms - at_ms % MINUTE_MS;
         let mut minutes = self.minutes();
         let counted = minutes.entry((minute, app.to_owned())).or_default();
-        counted.totals.count(status);
-        counted.latencies.record(micros);
-        counted.totals.p50_us = counted.latencies.quantile(50);
-        counted.totals.p95_us = counted.latencies.quantile(95);
+        counted.all.count(status, micros);
+        let route = if counted.routes.len() < MOST_ROUTES || counted.routes.contains_key(&asked.route) {
+            asked.route.clone()
+        } else {
+            OTHER_ROUTES.to_owned()
+        };
+        counted.routes.entry(route).or_default().count(status, micros);
+        let deployment = app.split_once('/').map_or(app, |(_, revision)| revision).to_owned();
+        let (method, path) = (asked.method.clone(), asked.path.clone());
+        note_slow(&mut counted.slowest, SlowRequest { at: at_ms, deployment, method, path, status, micros });
         minute
     }
 
-    /// Adds `bytes` of an answer's body to the minute its head was counted in, if that minute is still kept.
-    pub(crate) fn sent(&self, app: &str, minute: u64, bytes: u64) {
+    /// Adds `bytes` of an answer's body to the minute its head was counted in, and to its route, if that minute is
+    /// still kept.
+    pub(crate) fn sent(&self, app: &str, minute: u64, route: &str, bytes: u64) {
         if let Some(counted) = self.minutes().get_mut(&(minute, app.to_owned())) {
-            counted.totals.bytes_out = counted.totals.bytes_out.saturating_add(bytes);
+            counted.all.totals.bytes_out = counted.all.totals.bytes_out.saturating_add(bytes);
+            let route = if counted.routes.contains_key(route) { route } else { OTHER_ROUTES };
+            if let Some(route) = counted.routes.get_mut(route) {
+                route.totals.bytes_out = route.totals.bytes_out.saturating_add(bytes);
+            }
         }
     }
 
@@ -71,33 +107,65 @@ impl Meter {
         let report = minutes.iter().map(|((minute, app), counted)| RouterMinute {
             app: app.clone(),
             minute: *minute,
-            totals: counted.totals,
+            totals: counted.all.totals,
         });
         report.collect()
     }
+
+    /// Each minute that has been over for a minute at `now_ms` and is not yet kept, by project, now handed over: a
+    /// long answer's bytes have had a minute to be counted.
+    pub(crate) fn ended(&self, now_ms: u64) -> Vec<(String, KeptMinute)> {
+        let mut minutes = self.minutes();
+        let ended = minutes
+            .iter_mut()
+            .filter(|((minute, _), counted)| !counted.kept && minute.saturating_add(2 * MINUTE_MS) <= now_ms);
+        ended
+            .map(|((minute, app), counted)| {
+                counted.kept = true;
+                kept(*minute, app, counted)
+            })
+            .collect()
+    }
+
+    /// `project`'s minutes not yet kept, as they would be.
+    pub(crate) fn unkept(&self, project: &str) -> Vec<KeptMinute> {
+        let minutes = self.minutes();
+        let of_project = minutes.iter().filter(|((_, app), counted)| {
+            !counted.kept && app.split_once('/').is_some_and(|(owner, _)| owner == project)
+        });
+        of_project.map(|((minute, app), counted)| kept(*minute, app, counted).1).collect()
+    }
+}
+
+fn kept(minute: u64, app: &str, counted: &Minute) -> (String, KeptMinute) {
+    let (project, revision) = app.split_once('/').unwrap_or((app, ""));
+    let kept = KeptMinute::of(minute, revision, &counted.all, &counted.routes, &counted.slowest);
+    (project.to_owned(), kept)
 }
 
 /// Counts every answer that says which app it is for: its status and how long its head took now, and its
 /// body's bytes: its length when known, else as they are sent.
 pub(crate) async fn measure(State(state): State<Arc<RouterState>>, request: Request, next: Next) -> Response {
     let started = Instant::now();
+    let asked = Asked::of(request.method().as_str(), request.uri().path());
     let response = next.run(request).await;
     let Some(ForApp(app)) = response.extensions().get::<ForApp>().cloned() else {
         return response;
     };
     let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
     let meter = Arc::clone(&state.meter);
-    let minute = meter.answered(&app, state.clock.now().as_millis(), response.status().as_u16(), micros);
+    let minute =
+        meter.answered(&app, &asked, state.clock.now().as_millis(), response.status().as_u16(), micros);
     // A body whose length is known is counted whole now and sent as it is: wrapping it would lose its length,
     // and the answer its Content-Length.
     if let Some(bytes) = response.body().size_hint().exact() {
-        meter.sent(&app, minute, bytes);
+        meter.sent(&app, minute, &asked.route, bytes);
         return response;
     }
     response.map(|body| {
         Body::new(body.map_frame(move |frame| {
             if let Some(data) = frame.data_ref() {
-                meter.sent(&app, minute, u64::try_from(data.len()).unwrap_or(u64::MAX));
+                meter.sent(&app, minute, &asked.route, u64::try_from(data.len()).unwrap_or(u64::MAX));
             }
             frame
         }))
@@ -105,95 +173,5 @@ pub(crate) async fn measure(State(state): State<Arc<RouterState>>, request: Requ
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const TWO: u64 = 29_413_440 * MINUTE_MS;
-
-    fn for_app(body: Body) -> Response {
-        let mut response = Response::new(body);
-        response.extensions_mut().insert(ForApp("prj_a/rev_1".to_owned()));
-        response
-    }
-
-    #[tokio::test]
-    async fn counts_a_streamed_body_as_it_is_sent_and_leaves_a_known_length_as_it_is() {
-        use axum::body::Bytes;
-        use tower::ServiceExt;
-        let dir = weft_testkit::TempDir::new("meter");
-        let clock = weft_adapter_fakes::ManualClock::at(TWO);
-        let state = Arc::new(RouterState::new(dir.path()).with_clock(clock));
-        let app = axum::Router::new()
-            .route("/whole", axum::routing::get(|| async { for_app(Body::from("12345")) }))
-            .route(
-                "/streamed",
-                axum::routing::get(|| async {
-                    for_app(Body::new(http_body_util::Full::new(Bytes::from("abc")).map_frame(|frame| frame)))
-                }),
-            )
-            .route("/other", axum::routing::get(|| async { "not an app's" }))
-            .layer(axum::middleware::from_fn_with_state(Arc::clone(&state), measure));
-        for (path, length) in [("/whole", Some(5)), ("/streamed", None), ("/other", Some(12))] {
-            let request = Request::builder().uri(path).body(Body::empty()).unwrap();
-            let response = app.clone().oneshot(request).await.unwrap();
-            assert_eq!(response.body().size_hint().exact(), length, "{path}");
-            response.into_body().collect().await.unwrap();
-        }
-        let [minute] = state.meter.report(TWO).try_into().unwrap();
-        assert_eq!((minute.totals.requests, minute.totals.bytes_out), (2, 8));
-    }
-
-    #[test]
-    fn counts_each_answer_in_its_minute_by_status_class_with_its_latency_and_bytes() {
-        let meter = Meter::default();
-        for (status, micros) in [(200, 1_000), (200, 3_000), (304, 500), (404, 800), (502, 30_000_000)] {
-            let minute = meter.answered("prj_a/rev_1", TWO + 12_000, status, micros);
-            meter.sent("prj_a/rev_1", minute, 100);
-        }
-        meter.answered("prj_a/rev_1", TWO + MINUTE_MS + 5, 101, 40);
-        let report = meter.report(TWO + MINUTE_MS + 10);
-        assert_eq!(report.len(), 2);
-        let first = report[0].totals;
-        assert_eq!((report[0].app.as_str(), report[0].minute), ("prj_a/rev_1", TWO));
-        assert_eq!(
-            (first.requests, first.ok, first.redirects, first.client_errors, first.server_errors),
-            (5, 2, 1, 1, 1)
-        );
-        assert_eq!(first.bytes_out, 500);
-        assert!((960..=1_040).contains(&first.p50_us), "{}", first.p50_us);
-        assert!(first.p95_us > 29_000_000, "{}", first.p95_us);
-        assert_eq!(
-            (report[1].minute, report[1].totals.ok, report[1].totals.p50_us),
-            (TWO + MINUTE_MS, 1, 40)
-        );
-        assert_eq!(report[1].totals.cpu_ms, None, "the router cannot tell what an app used");
-    }
-
-    #[test]
-    fn keeps_apps_apart_and_reports_the_minute_in_progress_and_four_before_it() {
-        let meter = Meter::default();
-        for minute in 0..7 {
-            meter.answered("prj_a/rev_1", TWO + minute * MINUTE_MS, 200, 1);
-        }
-        meter.answered("prj_b/rev_9", TWO + 6 * MINUTE_MS, 200, 1);
-        let report = meter.report(TWO + 6 * MINUTE_MS + 59_999);
-        let seen: Vec<(u64, &str)> =
-            report.iter().map(|m| ((m.minute - TWO) / MINUTE_MS, m.app.as_str())).collect();
-        assert_eq!(
-            seen,
-            [
-                (2, "prj_a/rev_1"),
-                (3, "prj_a/rev_1"),
-                (4, "prj_a/rev_1"),
-                (5, "prj_a/rev_1"),
-                (6, "prj_a/rev_1"),
-                (6, "prj_b/rev_9")
-            ]
-        );
-        meter.sent("prj_a/rev_1", TWO, 1_000);
-        assert!(
-            meter.report(TWO + 6 * MINUTE_MS).iter().all(|m| m.totals.bytes_out == 0),
-            "a forgotten minute stays forgotten"
-        );
-    }
-}
+#[path = "meter_tests.rs"]
+mod tests;

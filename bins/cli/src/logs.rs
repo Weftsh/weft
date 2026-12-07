@@ -4,7 +4,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 
-use weft_contracts::{ApiError, ErrorCode, LogView, WholeLogLinks};
+use weft_contracts::{ApiError, ErrorCode, LogView, RouterLinks};
 
 use crate::client::segment;
 use crate::{Cli, Command, Open, connect, link, output};
@@ -27,8 +27,7 @@ pub(crate) fn run(
     let read = link::project_or_linked(project.clone(), &link::folder(env)).and_then(|project| {
         let client = connect(cli, env)?;
         if *whole {
-            let links: WholeLogLinks =
-                client.get(&format!("/v1/projects/{}/logs/whole", segment(&project)))?;
+            let links: RouterLinks = client.get(&format!("/v1/projects/{}/logs/whole", segment(&project)))?;
             whole_log(&project, links, cli.json, open, out, err)
         } else {
             follow(&client, &project, *lines, *after, cli.json, out)
@@ -70,7 +69,7 @@ fn follow(
 /// whose link could not be read is named, and the lines of the others are printed all the same.
 fn whole_log(
     project: &str,
-    links: WholeLogLinks,
+    links: RouterLinks,
     json: bool,
     open: Open<'_>,
     out: &mut dyn Write,

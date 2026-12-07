@@ -318,6 +318,9 @@ impl RouterState {
     /// requests take, so the report is one moment. Then each minute of the access log that has ended, beside it
     /// (`<data>/access/`).
     pub fn report_load(&self, at_ms: u64) -> std::io::Result<()> {
+        // Minutes over are kept on the server before the report lets go of them (decision 0099).
+        let now = self.clock.now().as_millis();
+        crate::kept_metrics::keep(&self.data_dir, self.meter.ended(now), now)?;
         let report = {
             let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
             let table = routes.current(&self.data_dir.join("routes.json"));

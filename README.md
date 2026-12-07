@@ -347,6 +347,12 @@ it was answered, how long the answer took and the bytes it sent, the agent adds 
 processes used and sends each minute as it goes, and the control plane keeps a day of them:
 `cargo run -p weft-cli -- metrics hello` (the last hour; `--minutes`, `--deployment <id>`, `--json`), the
 `get_metrics` MCP tool, or the project's Metrics tab in the dashboard, which charts the last hour, six hours or day.
+Each server's router keeps more, two weeks of it (decision 0099): its requests by the minute with their latencies, the
+routes they were for (with ids made `:id`, never a query) and each minute's five slowest requests.
+`weft metrics hello --full` reads them from each server that routes one of the project's apps, through a link the
+control plane signs for five minutes, adds them up and prints the period's totals, its busiest routes and its slowest
+requests (`--minutes` up to 20160; `--json` prints the links and what they answered); MCP's `get_full_metrics` gives
+agents the links. Each router answers its own part at `/.weft/metrics?grant=…&minutes=N`, as JSON any page may read.
 
 Each production is checked from outside once a minute, as a visitor reaches it (decision 0055): an answer under
 500 is up, and two checks in a row without one are down. Going down and coming back are each written once to the

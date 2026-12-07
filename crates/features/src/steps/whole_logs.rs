@@ -1,11 +1,12 @@
-//! `whole-logs.feature` (decision 0085): `weft logs --whole` and its links, read from the scenario's own router as
-//! if each link's host were that router's address.
+//! `whole-logs.feature` (decision 0085) and `full-metrics.feature` (decision 0099): `weft logs --whole`,
+//! `weft metrics --full` and their links, read from the scenario's own router as if each link's host were that
+//! router's address.
 
 use std::io::Read;
 use std::time::Duration;
 
-use cucumber::{given, then};
-use weft_contracts::WholeLogLinks;
+use cucumber::{given, then, when};
+use weft_contracts::RouterLinks;
 
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
@@ -46,16 +47,40 @@ fn status(world: &Weft, url: &str, host: Option<&str>) -> u16 {
 }
 
 fn link(world: &Weft) -> &str {
-    world.whole_log.as_deref().expect("no link to a whole log yet")
+    world.router_link.as_deref().expect("no link to what a server keeps yet")
+}
+
+/// The one link `command` prints with `--json`.
+async fn only_link(world: &mut Weft, command: &str) -> String {
+    let outcome = weft(world, command, TOKEN).await;
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    let links: RouterLinks = serde_json::from_str(&outcome.stdout).unwrap();
+    let [only] = links.links.as_slice() else { panic!("one link, one server: {links:?}") };
+    only.url.clone()
 }
 
 #[given("I have the link to shop's whole log")]
 async fn the_link(world: &mut Weft) {
-    let outcome = weft(world, "weft --json logs shop --whole", TOKEN).await;
-    assert_eq!(outcome.code, 0, "{outcome:?}");
-    let links: WholeLogLinks = serde_json::from_str(&outcome.stdout).unwrap();
-    let [only] = links.links.as_slice() else { panic!("one link, one server: {links:?}") };
-    world.whole_log = Some(only.url.clone());
+    world.router_link = Some(only_link(world, "weft --json logs shop --whole").await);
+}
+
+#[given("I have the link to shop's full metrics")]
+async fn the_metrics_link(world: &mut Weft) {
+    world.router_link = Some(only_link(world, "weft --json metrics shop --full").await);
+}
+
+#[then(expr = "the link with a whole log's grant for its grant gets status {int}")]
+async fn a_log_grant_for_a_grant_gets(world: &mut Weft, expected: u16) {
+    let log = only_link(world, "weft --json logs shop --whole").await;
+    let (_, grant) = log.split_once("grant=").unwrap();
+    let (start, _) = link(world).split_once("grant=").unwrap();
+    assert_eq!(status(world, &format!("{start}grant={grant}"), None), expected);
+}
+
+#[when("the router on that server writes what it counted")]
+fn the_router_writes(world: &mut Weft) {
+    let state = world.router_state.clone().expect("no server is connected");
+    state.report_load(0).unwrap();
 }
 
 #[then(expr = "the link gets status {int}")]

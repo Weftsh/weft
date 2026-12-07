@@ -97,6 +97,20 @@ pub(crate) const METRICS: Operation = Operation {
     ],
 };
 
+pub(crate) const FULL_METRICS: Operation = Operation {
+    id: "metrics.full",
+    guard: Guard::Read,
+    method: Method::Get,
+    path: "/v1/projects/{name}/metrics/full",
+    cli: &["metrics", "--full"],
+    mcp_tool: "get_full_metrics",
+    summary: "Read a project's full metrics, which its servers keep for 14 days: requests, latency and bytes by \
+              the minute, the busiest routes and the slowest requests; a link to each server that routes one of its \
+              apps, read from that server's router (add `&minutes=N`, at most 20160), good for five minutes; \
+              `weft metrics --full` reads them all and adds them up",
+    inputs: &[PROJECT],
+};
+
 pub(crate) const UPTIME: Operation = Operation {
     id: "uptime.get",
     guard: Guard::Read,

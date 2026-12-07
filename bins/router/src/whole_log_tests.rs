@@ -9,7 +9,7 @@ use serde_json::json;
 use tower::ServiceExt;
 use weft_adapter_crypto::Ed25519Signer;
 use weft_adapter_fakes::ManualClock;
-use weft_contracts::{AgentLogLine, LogGrant, ShareLink, WHOLE_LOG_DIR, WHOLE_LOG_GRANT_MS};
+use weft_contracts::{AgentLogLine, Kept, ROUTER_GRANT_MS, RouterGrant, ShareLink, WHOLE_LOG_DIR};
 use weft_domain::Timestamp;
 use weft_ports::Signer;
 use weft_testkit::TempDir;
@@ -52,7 +52,8 @@ fn data(signer: &Ed25519Signer) -> TempDir {
 }
 
 fn grant(signer: &Ed25519Signer, project: &str, host: &str, issued_at: u64) -> String {
-    LogGrant::new(project, host, Timestamp::from_millis(issued_at)).encode(|json| signer.sign(json))
+    RouterGrant::new(Kept::Logs, project, host, Timestamp::from_millis(issued_at))
+        .encode(|json| signer.sign(json))
 }
 
 async fn ask(dir: &TempDir, method: Method, host: &str, grant: &str) -> Response {
@@ -120,7 +121,7 @@ async fn opens_nothing_to_a_grant_run_out_changed_signed_by_anyone_else_or_for_a
     }
     .encode(|json| signer.sign(json));
     let refused = [
-        ("ran out", "shop.weft.test", grant(&signer, "prj_shop", "shop.weft.test", NOW - WHOLE_LOG_GRANT_MS)),
+        ("ran out", "shop.weft.test", grant(&signer, "prj_shop", "shop.weft.test", NOW - ROUTER_GRANT_MS)),
         ("changed", "shop.weft.test", changed),
         (
             "another signer",

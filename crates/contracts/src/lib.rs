@@ -41,6 +41,7 @@ pub mod edge;
 pub mod env;
 pub mod errors;
 pub mod firewall;
+pub mod full_metrics;
 pub mod github;
 pub mod idempotency;
 pub mod identity;
@@ -53,6 +54,7 @@ pub mod moves;
 pub mod operations;
 pub mod preview;
 pub mod projects;
+pub mod router_grant;
 pub mod runs;
 pub mod share;
 pub mod smoke;
@@ -98,6 +100,11 @@ pub use edge::{EdgePass, EdgeRole, EdgeShown, EdgeView, EnableEdge};
 pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv, UnsetEnv};
 pub use errors::{ApiError, ErrorCode};
 pub use firewall::{ChangeIpRule, FirewallView, IpRuleView, ProjectFirewall, RateLimitView, SetRateLimit};
+pub use full_metrics::{
+    BUSIEST_ROUTES, DEFAULT_METRICS_MINUTES, FullMetrics, KEPT_METRICS_DAYS, LONGEST_METRICS_MINUTES,
+    METRICS_DIR, METRICS_PATH, MetricsPoint, RouteTotals, SLOWEST_REQUESTS, SlowRequest, busiest,
+    metrics_step,
+};
 pub use github::{GitHubRepositories, GitHubRepository};
 pub use idempotency::{IDEMPOTENCY_KEY_ARGUMENT, IDEMPOTENCY_KEY_HEADER, REPLAYED_HEADER};
 pub use identity::{
@@ -118,6 +125,7 @@ pub use projects::{
     ConnectServer, CreateProject, FreezeView, InstallScript, InstallServer, KeyRevoked, KeyRotated,
     LabelServer, ProjectView, ServerConnected, ServerInstalled, ServerRemoved, ServerView, UpdateProject,
 };
+pub use router_grant::{Kept, ROUTER_GRANT_MS, RouterGrant, RouterLink, RouterLinks};
 pub use runs::{RunLine, RunOutput, RunView, StartRun, run_process};
 pub use share::{CreateShareLink, LONGEST_SHARE_DAYS, SHARE_COOKIE, SHARE_PATH, ShareLink, ShareLinkView};
 pub use smoke::{
@@ -130,6 +138,4 @@ pub use uploads::{CreateUpload, FolderArchive, UploadReceived, UploadView};
 pub use uptime::{CheckView, OutageView, UptimeView};
 pub use version::VERSION;
 pub use wake::{AGENT_SOCKET, AgentAnswer, AgentCommand, LOCAL_KEY_FILE, LOCAL_KEY_HEADER};
-pub use whole_log::{
-    LogGrant, WHOLE_LOG_DIR, WHOLE_LOG_GRANT_MS, WHOLE_LOG_PATH, WholeLogLink, WholeLogLinks, whole_log_line,
-};
+pub use whole_log::{WHOLE_LOG_DIR, WHOLE_LOG_PATH, whole_log_line};

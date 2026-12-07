@@ -88,6 +88,7 @@ export interface Inputs {
   "runs.create": { name: string; command: string; deployment?: string };
   "runs.get": { name: string; id: string; after?: string };
   "metrics.get": { name: string; deployment?: string; minutes?: string };
+  "metrics.full": { name: string };
   "uptime.get": { name: string };
   "auth.whoami": Record<string, never>;
   "members.add": { login: string };
@@ -180,6 +181,7 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "runs.create": ["POST", "/v1/projects/{name}/runs", "command", "deployment?"],
   "runs.get": ["GET", "/v1/projects/{name}/runs/{id}", "after?"],
   "metrics.get": ["GET", "/v1/projects/{name}/metrics", "deployment?", "minutes?"],
+  "metrics.full": ["GET", "/v1/projects/{name}/metrics/full"],
   "uptime.get": ["GET", "/v1/projects/{name}/uptime"],
   "auth.whoami": ["GET", "/v1/me"],
   "members.add": ["POST", "/v1/members", "login"],
@@ -269,6 +271,7 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "runs.create": { id: "runs.create", method: "POST", path: "/v1/projects/{name}/runs", summary: "Run a shell command once against a deployment (a migration, a seed script), on the server that runs its app, in a copy of its build with its variables; then read what it prints and how it ended with `runs.get`", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "command", summary: "The shell command, as `sh -c` takes it, at most 4096 bytes", required: true, flag: false }, { name: "deployment", summary: "The deployment to run it against (its id) [default: production's]", required: false, flag: false }] },
   "runs.get": { id: "runs.get", method: "GET", path: "/v1/projects/{name}/runs/{id}", summary: "Read a run: how far it has got, its exit code once it ends, and what it printed, with secrets redacted", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "id", summary: "The run's id, from `runs.create`", required: true, flag: false }, { name: "after", summary: "Only lines after this one (a `seq`, or `next` from the last read), to follow the run", required: false, flag: false }] },
   "metrics.get": { id: "metrics.get", method: "GET", path: "/v1/projects/{name}/metrics", summary: "Read what a project's apps did by the minute: requests by how they were answered, p50 and p95 latency, bytes sent, CPU and memory, summed across its deployments and servers, kept for a day", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "deployment", summary: "Only this deployment's minutes (its id)", required: false, flag: false }, { name: "minutes", summary: "How many minutes back, the one in progress included (default 60, at most 1440)", required: false, flag: false }] },
+  "metrics.full": { id: "metrics.full", method: "GET", path: "/v1/projects/{name}/metrics/full", summary: "Read a project's full metrics, which its servers keep for 14 days: requests, latency and bytes by the minute, the busiest routes and the slowest requests; a link to each server that routes one of its apps, read from that server's router (add `&minutes=N`, at most 20160), good for five minutes; `weft metrics --full` reads them all and adds them up", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
   "uptime.get": { id: "uptime.get", method: "GET", path: "/v1/projects/{name}/uptime", summary: "Read whether a project's production is up and since when, as Weft's checks from outside find it once a minute: the share of the last day's checks it answered, its outages of the last 30 days and the last hour's checks", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
   "auth.whoami": { id: "auth.whoami", method: "GET", path: "/v1/me", summary: "Say who the API takes you to be: a member's GitHub login, or the operator's token", inputs: [] },
   "members.add": { id: "members.add", method: "POST", path: "/v1/members", summary: "Add someone to the team by GitHub login: they can sign in, use the API and open previews", inputs: [{ name: "login", summary: "A GitHub login, such as octocat", required: true, flag: false }] },
