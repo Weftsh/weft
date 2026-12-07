@@ -18,8 +18,12 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 /// One connection pool for every app on the server.
 pub(crate) type AppClient = Client<HttpConnector, Body>;
 
+/// Each write to an app leaves at once (`TCP_NODELAY`), as on every connection the router takes: a request's body
+/// sent after its head would otherwise wait for the app's acknowledgement of the head.
 pub(crate) fn client() -> AppClient {
-    Client::builder(TokioExecutor::new()).build_http()
+    let mut connector = HttpConnector::new();
+    connector.set_nodelay(true);
+    Client::builder(TokioExecutor::new()).build(connector)
 }
 
 /// Headers that describe one connection, not the request: never passed on (RFC 9110, section 7.6.1).

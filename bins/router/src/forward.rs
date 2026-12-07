@@ -84,7 +84,7 @@ impl Forwarder {
 }
 
 async fn tcp(address: SocketAddr) -> Result<TcpStream, String> {
-    TcpStream::connect(address).await.map_err(|e| format!("cannot reach {address}: {e}"))
+    crate::serving::connect(address).await.map_err(|e| format!("cannot reach {address}: {e}"))
 }
 
 /// HTTP/1.1 over `io`, its connection kept by a task of its own, which lets it switch protocol (a WebSocket).

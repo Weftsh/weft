@@ -51,3 +51,22 @@ async fn closes_a_connection_that_never_asks_once_its_moment_has_passed() {
     let mut rest = Vec::new();
     assert_eq!(visitor.read_to_end(&mut rest).await.unwrap(), 0, "closed with nothing said");
 }
+
+/// A proxied answer leaves in two writes, its head and then its body as the app sends it. With Nagle's algorithm on,
+/// the body waits for the visitor to acknowledge the head, which a visitor delays by up to 40 ms: the load suite
+/// measured 41 ms at the 95th percentile where the app answered in 0.14 ms (decision 0118).
+#[tokio::test]
+async fn every_connection_the_router_takes_sends_each_write_at_once() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let _visitor = tokio::net::TcpStream::connect(address).await.unwrap();
+    let (stream, _) = taken(listener.accept().await).await.unwrap();
+    assert!(stream.nodelay().unwrap(), "Nagle's algorithm is off");
+}
+
+#[tokio::test]
+async fn every_connection_the_router_makes_sends_each_write_at_once() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let stream = connect(listener.local_addr().unwrap()).await.unwrap();
+    assert!(stream.nodelay().unwrap(), "Nagle's algorithm is off");
+}
