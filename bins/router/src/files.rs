@@ -1,5 +1,15 @@
 //! From a URL path to a file under a build's served directory, never outside it.
+//!
+//! The router runs as the user that can read the agent's settings and the server's keys, so a link a build leaves
+//! that leads out of it (`public/x` to `/etc/weft/agent.env`, from its repository, its build command or its app) is
+//! never followed out: `resolve` names only files whose real place is inside the build, and every read checks the file
+//! it opened, so a link put in place after `resolve` looked is refused too. Links that stay inside, as package managers
+//! make, are followed.
 
+use std::fs::{File, Metadata, OpenOptions};
+use std::io::Read;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use weft_domain::never_served;
@@ -21,6 +31,39 @@ impl Site {
     pub(crate) fn resolve(&self, url_path: &str) -> Option<PathBuf> {
         resolve(&self.root, url_path, self.clean_urls, self.checkout)
     }
+
+    /// The bytes of `found`, a file `resolve` named, read only if the file opened is this build's own.
+    pub(crate) async fn read(&self, found: &Path) -> Option<Vec<u8>> {
+        read_within(&self.root, found).await
+    }
+}
+
+/// The bytes of `found`, read only if the file opened is a plain file under `root`.
+pub(crate) async fn read_within(root: &Path, found: &Path) -> Option<Vec<u8>> {
+    let (root, found) = (root.to_owned(), found.to_owned());
+    let read = tokio::task::spawn_blocking(move || {
+        let (mut file, _) = open_within(&root, &found)?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).ok()?;
+        Some(bytes)
+    });
+    read.await.ok().flatten()
+}
+
+/// `found` opened, and what it is, when the file opened is a plain file under `root`: judged by where the kernel says
+/// the open file is (`/proc/self/fd`), not by the path before it was opened. It never waits on a pipe a build left.
+pub(crate) fn open_within(root: &Path, found: &Path) -> Option<(File, Metadata)> {
+    let file =
+        OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC).open(found).ok()?;
+    let opened = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()?;
+    let meta = file.metadata().ok()?;
+    (meta.is_file() && opened.starts_with(root.canonicalize().ok()?)).then_some((file, meta))
+}
+
+/// Whether `path`'s real place, every link on the way followed, is under `root`'s.
+fn inside(root: &Path, path: &Path) -> bool {
+    let (Ok(root), Ok(path)) = (root.canonicalize(), path.canonicalize()) else { return false };
+    path.starts_with(root)
 }
 
 fn resolve(root: &Path, url_path: &str, clean_urls: bool, checkout: bool) -> Option<PathBuf> {
@@ -35,18 +78,19 @@ fn resolve(root: &Path, url_path: &str, clean_urls: bool, checkout: bool) -> Opt
         }
         path.push(segment);
     }
-    if path.is_dir() {
+    let found = if path.is_dir() {
         let index = path.join("index.html");
-        return index.is_file().then_some(index);
-    }
-    if path.is_file() {
-        return Some(path);
-    }
-    // Appended, not swapped: `/v1.2` is `v1.2.html`, never `v1.html`.
-    let mut html = path.into_os_string();
-    html.push(".html");
-    let html = PathBuf::from(html);
-    (clean_urls && html.is_file()).then_some(html)
+        index.is_file().then_some(index)
+    } else if path.is_file() {
+        Some(path)
+    } else {
+        // Appended, not swapped: `/v1.2` is `v1.2.html`, never `v1.html`.
+        let mut html = path.into_os_string();
+        html.push(".html");
+        let html = PathBuf::from(html);
+        (clean_urls && html.is_file()).then_some(html)
+    };
+    found.filter(|found| inside(root, found))
 }
 
 /// Percent-decodes one path segment; `None` if it is not valid UTF-8 or a `%` is malformed.
@@ -138,6 +182,26 @@ mod tests {
         ] {
             assert_eq!(resolve(dir.path(), path, true, false), None, "{path}");
         }
+    }
+
+    #[test]
+    fn refuses_a_file_swapped_for_a_link_out_after_it_was_resolved() {
+        let dir = site();
+        let secret = TempDir::new("router-files-secret");
+        std::fs::write(secret.path().join("agent.env"), "WEFT_AGENT_TOKEN=x").unwrap();
+        let found = resolve(dir.path(), "/about", true, false).unwrap();
+        assert!(open_within(dir.path(), &found).is_some());
+        std::fs::remove_file(&found).unwrap();
+        std::os::unix::fs::symlink(secret.path().join("agent.env"), &found).unwrap();
+        assert!(open_within(dir.path(), &found).is_none(), "an app swapped a link in after resolve looked");
+    }
+
+    #[test]
+    fn opens_a_pipe_a_build_left_without_waiting_and_refuses_it() {
+        let dir = site();
+        let pipe = dir.path().join("pipe.html");
+        assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+        assert!(open_within(dir.path(), &pipe).is_none());
     }
 
     #[test]
