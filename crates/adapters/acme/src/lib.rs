@@ -40,6 +40,31 @@ fn unavailable(error: impl std::fmt::Display) -> CertError {
     CertError::Unavailable(error.to_string())
 }
 
+/// The problems an authority reports when a check of `host` failed (RFC 8555, section 6.7): the name's own, so
+/// `Refused`, as the port promises for a challenge that goes unanswered. Anything else (a limit, a server error, a
+/// bad nonce) is the authority's for now, so `Unavailable`.
+fn not_ready(host: &str, error: instant_acme::Error) -> CertError {
+    const FAILED_CHECKS: [&str; 8] = [
+        "unauthorized",
+        "connection",
+        "dns",
+        "incorrectResponse",
+        "caa",
+        "tls",
+        "rejectedIdentifier",
+        "unsupportedIdentifier",
+    ];
+    let failed = |kind: &str| {
+        kind.strip_prefix("urn:ietf:params:acme:error:").is_some_and(|kind| FAILED_CHECKS.contains(&kind))
+    };
+    match &error {
+        instant_acme::Error::Api(problem) if problem.r#type.as_deref().is_some_and(failed) => {
+            CertError::Refused { host: host.to_owned(), detail: error.to_string() }
+        }
+        _ => unavailable(error),
+    }
+}
+
 impl AcmeAuthority {
     /// The authority at `directory`, with the account kept in `account_file` (made on first use).
     pub fn new(directory: &str, account_file: impl Into<PathBuf>) -> Self {
@@ -208,7 +233,7 @@ impl CertificateAuthority for AcmeAuthority {
         let mut tokens = Vec::new();
         let proved = prove(&mut order, http01, &mut tokens).await;
         let ready = match proved {
-            Ok(()) => order.poll_ready(&PATIENCE).await.map_err(unavailable),
+            Ok(()) => order.poll_ready(&PATIENCE).await.map_err(|error| not_ready(host, error)),
             Err(error) => Err(error),
         };
         for token in &tokens {
@@ -229,7 +254,7 @@ impl CertificateAuthority for AcmeAuthority {
         let mut published = Vec::new();
         let proved = prove_dns(&mut order, dns01, &mut published).await;
         let ready = match proved {
-            Ok(()) => order.poll_ready(&PATIENCE).await.map_err(unavailable),
+            Ok(()) => order.poll_ready(&PATIENCE).await.map_err(|error| not_ready(&wildcard, error)),
             Err(error) => Err(error),
         };
         for (name, value) in &published {
@@ -245,7 +270,7 @@ impl CertificateAuthority for AcmeAuthority {
 
 #[cfg(test)]
 mod tests {
-    use super::kept_for;
+    use super::{CertError, kept_for, not_ready};
 
     const KEPT: &str =
         r#"{"id":"https://acme.test/acct/1","key_pkcs8":"AAAA","directory":"https://acme.test/directory"}"#;
@@ -259,6 +284,20 @@ mod tests {
     fn makes_a_new_account_when_the_authority_has_changed() {
         // Let's Encrypt's staging, say, then its production: an account at one is no account at the other.
         assert!(kept_for(KEPT.as_bytes(), "https://other.test/directory").unwrap().is_none());
+    }
+
+    fn problem(kind: &str) -> instant_acme::Error {
+        let json = format!(r#"{{"type":"urn:ietf:params:acme:error:{kind}","detail":"said","status":403}}"#);
+        instant_acme::Error::Api(serde_json::from_str(&json).unwrap())
+    }
+
+    #[test]
+    fn a_check_the_name_failed_is_refused_and_anything_else_unavailable() {
+        // Pebble's answer when nothing answered the challenge: the name's, not the authority's.
+        assert!(matches!(not_ready("shop.example", problem("unauthorized")), CertError::Refused { .. }));
+        assert!(matches!(not_ready("shop.example", problem("connection")), CertError::Refused { .. }));
+        assert!(matches!(not_ready("shop.example", problem("rateLimited")), CertError::Unavailable(_)));
+        assert!(matches!(not_ready("shop.example", problem("serverInternal")), CertError::Unavailable(_)));
     }
 }
 
