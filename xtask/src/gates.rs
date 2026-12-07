@@ -11,7 +11,7 @@ use crate::containers::{self, AsRoot};
 use crate::metadata::{self, cargo};
 use crate::postgres::{self, Throwaway};
 use crate::specs::Specs;
-use crate::{Result, app_sdk, changelog, dashboard, images, map, scan, site, tlc, web_rules};
+use crate::{Result, app_sdk, changelog, dashboard, images, map, migrations, scan, site, tlc, web_rules};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -39,6 +39,12 @@ pub(crate) fn affected(root: &Path, mode: Mode, base: Option<&str>) -> Result {
     describe(changed.as_deref(), &plan);
     if let Some(why) = changed.as_deref().and_then(changelog::missing) {
         return Err(why.into());
+    }
+    if let (Some(base), Some(_)) = (base, &changed) {
+        let edits = migrations::edited(root, base)?;
+        if !edits.is_empty() {
+            return Err(edits.join("\n").into());
+        }
     }
     run_plan(root, mode, &plan)
 }
@@ -127,6 +133,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(scan::secrets(root, &files));
     problems.extend(web_rules::violations(root, &files));
     problems.extend(changelog::shape(root));
+    problems.extend(migrations::shape(root));
     problems.extend(packages.iter().filter(|p| p.description.is_none()).map(|p| {
         format!("{} has no `description` in its Cargo.toml: say in one line what it is for", p.name)
     }));
