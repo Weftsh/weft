@@ -4,7 +4,7 @@ import { test } from "node:test";
 import type { MinuteView } from "@weft/sdk";
 
 import { periodOf } from "./metrics-periods.ts";
-import { bars, count, cpu, latency, MINUTE_MS, readout, share, size, span, totals } from "./metrics-words.ts";
+import { bars, count, cpu, latency, MINUTE_MS, per, readout, share, size, span, stamp, totals } from "./metrics-words.ts";
 
 /** 14:00 UTC on some day. */
 const TWO = 29_414_280 * MINUTE_MS;
@@ -29,6 +29,30 @@ test("takes the period the address names, or the last hour", () => {
   assert.equal(periodOf("24").perBar, 15);
   assert.equal(periodOf(null).hours, 1);
   assert.equal(periodOf("7").hours, 1, "a period nobody offers");
+  assert.equal(periodOf("336").fromServers, true, "two weeks, which only the servers keep");
+  assert.equal(periodOf("24").fromServers, false);
+});
+
+test("gives a time from today alone, and one from before with its day", () => {
+  assert.equal(stamp(TWO - 5 * MINUTE_MS, TWO, "UTC"), "13:55");
+  assert.equal(stamp(TWO - 15 * 60 * MINUTE_MS, TWO, "UTC"), "Wed 3 Dec 23:00");
+});
+
+test("says how long a bar is, in minutes or hours", () => {
+  assert.deepEqual(["1", "6", "168", "336"].map((hours) => per(periodOf(hours))), ["minute", "5 minutes", "2 hours", "4 hours"]);
+});
+
+test("gathers two weeks of hours into 84 bars of four hours each, a bar of hours named with its day", () => {
+  const fortnight = periodOf("336");
+  const hour = (back: number, requests: number) => minute(TWO - back * 60 * MINUTE_MS, { requests, ok: requests, p95_us: 1_000 * back });
+  const drawn = bars([hour(1, 4), hour(3, 6), hour(10 * 24, 900), hour(15 * 24, 1)], fortnight, TWO + 30_000);
+  assert.equal(drawn.length, 84);
+  assert.equal(drawn.reduce((sum, bar) => sum + bar.requests, 0), 910, "all but what is older than two weeks");
+  const newest = [...drawn].reverse().find((bar) => bar.requests > 0);
+  assert.ok(newest);
+  assert.equal(newest.requests, 4, "13:00 falls in the bar from 12:00, 11:00 in the one before");
+  assert.equal(span(newest, fortnight, "UTC"), "Thu 4 Dec 12:00–16:00");
+  assert.equal(drawn[drawn.indexOf(newest) - 1]?.requests, 6);
 });
 
 test("gathers a period's minutes into bars up to now, oldest first, empty where nothing was counted", () => {

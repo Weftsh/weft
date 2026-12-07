@@ -118,10 +118,30 @@ export function share(part: number, whole: number): string {
   return percent < 10 ? `${percent.toFixed(1)}%` : `${Math.round(percent)}%`;
 }
 
-/** A bar's time of day, "14:05", or "14:05–14:10" for a bar of several minutes. */
+/** How long one bar is: "minute", "5 minutes", "4 hours". */
+export function per(period: Period): string {
+  if (period.perBar === 1) return "minute";
+  return period.perBar < 60 ? `${period.perBar} minutes` : `${period.perBar / 60} hours`;
+}
+
+/** The day `millis` falls on, "Mon 3 Dec", in the browser's time zone unless given. */
+export function dayOf(millis: number, timeZone?: string): string {
+  return new Date(millis).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone });
+}
+
+/** When something happened, to the minute: "14:05" today, "Sun 6 Dec 23:10" before. */
+export function stamp(millis: number, now: number, timeZone?: string): string {
+  const time = minuteOf(millis, timeZone);
+  return dayOf(millis, timeZone) === dayOf(now, timeZone) ? time : `${dayOf(millis, timeZone)} ${time}`;
+}
+
+/** A bar's time of day, "14:05", or "14:05–14:10" for a bar of several minutes; with its day, "Mon 3 Dec 12:00–16:00",
+ * for a bar of hours, since a period of them spans days. */
 export function span(bar: Bar, period: Period, timeZone?: string): string {
   const start = minuteOf(bar.at, timeZone);
-  return period.perBar === 1 ? start : `${start}–${minuteOf(bar.at + period.perBar * MINUTE_MS, timeZone)}`;
+  if (period.perBar === 1) return start;
+  const range = `${start}–${minuteOf(bar.at + period.perBar * MINUTE_MS, timeZone)}`;
+  return period.perBar < 60 ? range : `${dayOf(bar.at, timeZone)} ${range}`;
 }
 
 /** What a bar counted, in one line: "14:05 · 120 requests, 2 4xx, 1 5xx · p95 12 ms". */

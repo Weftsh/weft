@@ -10,6 +10,7 @@ export {
   type SessionOperationId,
 } from "./operations.ts";
 export { OPERATOR_ROUTES } from "./operator-routes.ts";
+export { readLink, type RouterLink } from "./router-link.ts";
 export type * from "./access-types.ts";
 export type * from "./billing-types.ts";
 export type * from "./job-types.ts";

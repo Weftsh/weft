@@ -35,6 +35,11 @@ reaches further back or says which routes were busy or slow. What does a server 
   all and adds them up (counts and bytes add; a point's or route's p50 and p95 are the highest of the servers', exact
   for an app on one server), and prints the period's totals, its busiest routes and its slowest requests; with
   `--json`, the links and what it read from them, added up.
+- **The dashboard's Metrics tab** reads them when a member looks back over 7 or 14 days, which the control plane does
+  not keep, and for every period the busiest routes and slowest requests below its charts. It asks the control plane
+  for the links, fetches each from the browser, and adds them up as the CLI does. A server it cannot reach is named,
+  and the rest are shown. The control plane's minutes still draw the hour, six hours and day, with what the apps held
+  of their server, which the router does not count.
 
 ## Why
 

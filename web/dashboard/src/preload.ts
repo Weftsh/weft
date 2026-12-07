@@ -20,7 +20,7 @@ import {
   Tokens,
   Variables,
 } from "./tab-code.ts";
-import { metricsRead } from "./metrics-periods.ts";
+import { metricsRead, periodOf } from "./metrics-periods.ts";
 import { preload } from "./use-operation.ts";
 
 function project(name: string, asked: string | null, hours: string | null): void {
@@ -44,7 +44,7 @@ function project(name: string, asked: string | null, hours: string | null): void
       Logs.preload();
       break;
     case "metrics":
-      preload("metrics.get", metricsRead(name, hours));
+      if (!periodOf(hours).fromServers) preload("metrics.get", metricsRead(name, hours));
       Metrics.preload();
       break;
     case "jobs":

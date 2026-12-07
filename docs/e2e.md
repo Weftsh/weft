@@ -127,7 +127,7 @@ it, as its ACME client would have.
 | 84 | Which apps run, idle and sleep, and how many more fit: a production and a preview deployed from a folder to one real agent and router, the preview set to freeze after 3 idle minutes; the preview, opened once, read running, then "idle for 1 minute: freezes in 2 unless someone opens it", then "frozen: the next visit wakes it", and running again once opened, in `weft deployments list`, `--json` and MCP; `weft servers list` said "1 running, 1 frozen; room for 6 more productions or 13 more projects' previews"; three minutes after its agent stopped, neither said anything of the apps; the dashboard's rows said the same | 2026-12-06 | Pass (decision 0097) |
 | 85 | Where each custom domain stands: shop's domains checked by the control plane through a DNS stand-in (`tools/e2e/dns.mjs`) and HTTPS on the router's :8443, against a throwaway authority; one with no record `waiting`, one at Vercel `elsewhere` naming Vercel, one pointed at production `certificate` until its certificate was served, then `live` (and a visitor's HTTPS 200), one at 10.0.0.7 and 169.254.169.254 `elsewhere` and never connected to, one DNS failed for `unchecked`, one under `.example` `http`, and one whose A record reaches production with no certificate for it; the same in `weft domains add`, `list`, `--json` and MCP's `list_domains`, and as badges on the dashboard's Domains tab; each check kept 20 s | 2026-12-06 | Pass (decision 0098), after a fix: Weft's own router refuses a name it has no certificate for with the alert `AccessDenied`, which the probe printed raw |
 | 86 | A project's own build settings: `acme/plain`, a repository holding only a README, built by the project's build command into its output directory and served by the router; the build command changed and deployed again, served the new page; `acme/site`, whose vercel.json names `public`, built with the project's build command (which vercel.json leaves unset) and served from `public`, its deployment warning that vercel.json's outputDirectory passes over the project's `nowhere`; `weft dev` refused a README-only folder until the project had a dev command, then ran it; the dashboard's Settings tab changed them and the next deploy served what it set, and its Vercel import named the build command it carried | 2026-12-06 | Pass (decision 0098) |
-| 87 | Full metrics from the router: shop6's requests counted by srv_a's router, ids made `:id` and a token in a query never kept; `weft metrics --full` in text and `--json`, the link through the router (GET, HEAD, POST, CORS) and every grant it must refuse; the minutes written to the server's disk and read back after a restart; MCP's `get_full_metrics` | 2026-12-07 | Pass |
+| 87 | Full metrics from the router: shop6's requests counted by srv_a's router, ids made `:id` and a token in a query never kept; `weft metrics --full` in text and `--json`, the link through the router (GET, HEAD, POST, CORS) and every grant it must refuse; the minutes written to the server's disk and read back after a restart; MCP's `get_full_metrics`; the dashboard's 7 and 14 days, busiest routes and slowest requests, read from the router by the browser over TLS | 2026-12-07 | Pass |
 
 ### 1. A static site
 
@@ -2926,4 +2926,19 @@ metrics grant did not). At 00:31 the router wrote the 00:29 minute to `data-a/me
 from it. A project no server routes: "no server routes an app of quietfm, so none keeps its metrics", exit 5, and
 `--json` an empty list. Without `WEFT_LINKS_VIA` the CLI named `srv_a: ...` (the proxy refused the name), printed
 nothing of what was counted and exited 7. `weft mcp` listed `get_full_metrics`, which gave the same kind of link, and
-an error for a project that does not exist. Last run 7 December 2026.
+an error for a project that does not exist.
+
+The dashboard, after `tools/e2e/cert.sh shop6.weft.localhost` gave shop6 a certificate from the stack's authority (what
+the router's ACME client does on a server): a Playwright script opened shop6's Metrics tab at 1 hour, then 14 days, in
+Chromium launched with `--host-resolver-rules="MAP *.weft.localhost 127.0.0.1:8443"`, signed in as octocat at 1280
+and 390 px, and noted each answer to a `/.weft/metrics` link with its grant masked. The browser fetched srv_a's link itself, over TLS, `&minutes=60` for the hour and `&minutes=20160` for 14 days, and
+each answered 200 with `access-control-allow-origin: *`. Under the hour's charts (the control plane's minutes, with
+memory) "Busiest routes" listed `/` 21, `/api/tick` 18, `/orders/:id` 14, `/users/:id` 3, `/assets/:id/app.js` 1 and
+`/status/:id` 1, and "Slowest requests" `GET /api/tick` at 118 ms first, `GET /orders/1234` among them, no query
+anywhere and no "hunter2" on the page. "14 days" drew three figures (no memory, which only the control plane keeps),
+"Requests per 4 hours" with the bar Mon 7 Dec 00:00–04:00, the same two tables and "Every hour". Nothing scrolled
+sideways at either width; at 390 px a path breaks only after a slash. Before the certificate, the page named the
+server instead: "Left out of the busiest routes and slowest requests: srv_a (its router did not answer)". Comparing the
+hour minute by minute with the control plane's showed the control plane had lost two minutes the router kept (00:51's
+15 requests read 0, with its CPU): the agent sent them again without their requests once the router restarted. That is
+fixed in the next commit. Last run 7 December 2026.

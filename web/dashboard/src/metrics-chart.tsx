@@ -10,7 +10,7 @@ import { cx } from "@weft/ui";
 import { type ReactNode, useState } from "react";
 
 import type { Period } from "./metrics-periods.ts";
-import { type Bar, count, latency, readout } from "./metrics-words.ts";
+import { type Bar, count, latency, per as perBar, readout } from "./metrics-words.ts";
 
 const SERIES = [
   { key: "answered", label: "Answered", swatch: "bg-chart-answered" },
@@ -100,7 +100,7 @@ export function Charts({ bars, period }: { bars: readonly Bar[]; period: Period 
   const bar = bars[shown];
   const most = Math.max(1, ...bars.map((b) => b.requests));
   const slowest = Math.max(1, ...bars.map((b) => b.p95 ?? 0));
-  const per = period.perBar === 1 ? "minute" : `${period.perBar} minutes`;
+  const per = perBar(period);
   return (
     <figure className="grid min-w-0 gap-3 rounded-lg border border-border bg-card p-4">
       <figcaption className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

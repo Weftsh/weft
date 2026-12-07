@@ -1,10 +1,9 @@
-// What the API answers about how a project's apps are doing: their minutes (decision 0054) and production's uptime
-// checks (decision 0055). Each mirrors a type in `crates/contracts`; every time is milliseconds since the Unix epoch.
+// What the API answers about how a project's apps are doing: their minutes (decision 0054), what their servers keep of
+// them (decision 0099) and production's uptime checks (decision 0055). Each mirrors a type in `crates/contracts`;
+// every time is milliseconds since the Unix epoch.
 
-/** `MinuteView`: one minute of a project, summed across its deployments and servers (decision 0054). */
-export interface MinuteView {
-  /** When it began. */
-  readonly at: number;
+/** `MinuteTotals`: what a project's apps answered in a minute, or in several added up. */
+export interface MinuteTotals {
   readonly requests: number;
   /** Answered 1xx or 2xx. */
   readonly ok: number;
@@ -22,9 +21,56 @@ export interface MinuteView {
   readonly memory_mb?: number;
 }
 
+/** `MinuteView`: one minute of a project, summed across its deployments and servers (decision 0054). */
+export interface MinuteView extends MinuteTotals {
+  /** When it began. */
+  readonly at: number;
+}
+
 /** `MetricsView`: the minutes something was counted in, oldest first. */
 export interface MetricsView {
   readonly minutes: readonly MinuteView[];
+}
+
+/** `MetricsPoint`: one step of a period a server's router kept, its deployments added up (decision 0099). */
+export interface MetricsPoint {
+  /** Where it starts. */
+  readonly at: number;
+  readonly totals: MinuteTotals;
+}
+
+/** `RouteTotals`: one route's requests over a period: its path with what looks like an id made `:id`, or `(other)`. */
+export interface RouteTotals {
+  readonly route: string;
+  readonly totals: MinuteTotals;
+}
+
+/** `SlowRequest`: one of the slowest requests of its minute. */
+export interface SlowRequest {
+  /** When its head was ready. */
+  readonly at: number;
+  readonly deployment: string;
+  readonly method: string;
+  /** Its path, never its query. */
+  readonly path: string;
+  readonly status: number;
+  /** How long its head took, in microseconds. */
+  readonly micros: number;
+}
+
+/** `FullMetrics`: a period of a project's minutes as a server's router keeps them, 14 days of them, or several
+ * servers' added up (decision 0099). */
+export interface FullMetrics {
+  readonly from: number;
+  readonly to: number;
+  /** How long each point is, in milliseconds. */
+  readonly step: number;
+  /** The steps that saw requests, oldest first. */
+  readonly points: readonly MetricsPoint[];
+  /** The busiest routes, busiest first: 50 at most. */
+  readonly routes: readonly RouteTotals[];
+  /** The slowest requests, slowest first: 20 at most. */
+  readonly slowest: readonly SlowRequest[];
 }
 
 /** `CheckView`: one check of production from outside (decision 0055). */

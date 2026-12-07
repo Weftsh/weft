@@ -5,6 +5,8 @@
 import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { test as base } from "playwright-bdd";
 
+import { NOTHING_KEPT, routersKeep } from "./routers.ts";
+
 export const URL = process.env.WEFT_TEST_URL ?? "";
 const TOKEN = process.env.WEFT_TEST_TOKEN ?? "";
 const AGENT_TOKEN = process.env.WEFT_TEST_AGENT_TOKEN ?? "";
@@ -17,6 +19,8 @@ export const S3 = process.env.WEFT_TEST_S3 ?? "";
 export interface Fixtures {
   /** Narrows what the test server takes ("preview,build") for this scenario alone. */
   readonly narrowServer: (labels: string) => Promise<void>;
+  /** Every server's router, as the metrics tab fetches it: keeping nothing, unless a scenario says it does. */
+  readonly routers: void;
 }
 
 export const test = base.extend<Fixtures>({
@@ -33,6 +37,13 @@ export const test = base.extend<Fixtures>({
     });
     if (before) await asOperator(request, "PUT", `/v1/servers/${SERVER}/labels`, { labels: before });
   },
+  routers: [
+    async ({ page }, use) => {
+      await routersKeep(page, NOTHING_KEPT);
+      await use();
+    },
+    { auto: true },
+  ],
 });
 
 /** The operator calls `method path` with `body`; what it answered, failing on anything but success or `ok`. */

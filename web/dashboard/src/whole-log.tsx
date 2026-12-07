@@ -5,7 +5,7 @@
 // the page asks for the links only when someone wants them, opens each in a tab of its own, and lets them go as they
 // run out rather than offer one that no longer opens.
 
-import { call, type WholeLogLink } from "@weft/sdk";
+import { call, type RouterLink } from "@weft/sdk";
 import { Button, Notice, Words } from "@weft/ui";
 import { useEffect, useState } from "react";
 
@@ -13,7 +13,7 @@ import { asApiError } from "./use-operation.ts";
 
 /** Asks for the links, and forgets them once the first runs out. */
 function useWholeLog(name: string) {
-  const [links, setLinks] = useState<readonly WholeLogLink[]>();
+  const [links, setLinks] = useState<readonly RouterLink[]>();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   useEffect(() => {

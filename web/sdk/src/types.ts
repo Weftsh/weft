@@ -7,6 +7,7 @@ import type { Access, BypassMade, BypassToken, Firewall, ShareLinkMade } from ".
 import type { BillingView, CheckoutLink, PortalLink } from "./billing-types.ts";
 import type { Job, JobList } from "./job-types.ts";
 import type { MetricsView, UptimeView } from "./metrics-types.ts";
+import type { RouterLink } from "./router-link.ts";
 import type {
   Cloud,
   CloudServerMade,
@@ -222,14 +223,6 @@ export interface LogView {
   readonly next: number;
 }
 
-/** `WholeLogLink`: one server's whole log, read from its own router (decision 0085). */
-export interface WholeLogLink {
-  readonly server: string;
-  /** `https://<host>/.weft/logs?grant=…`: its grant opens the log until `expires_at`, five minutes on. */
-  readonly url: string;
-  readonly expires_at: number;
-}
-
 /** `WhoAmI` */
 export interface WhoAmI {
   readonly login?: string;
@@ -331,7 +324,8 @@ interface Known {
   "domains.add": Domain;
   "domains.remove": { readonly domain: string; readonly removed: boolean };
   "logs.get": LogView;
-  "logs.whole": { readonly links: readonly WholeLogLink[] };
+  "logs.whole": { readonly links: readonly RouterLink[] };
+  "metrics.full": { readonly links: readonly RouterLink[] };
   "metrics.get": MetricsView;
   "uptime.get": UptimeView;
   "jobs.enqueue": Job;

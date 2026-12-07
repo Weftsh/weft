@@ -352,7 +352,9 @@ routes they were for (with ids made `:id`, never a query) and each minute's five
 `weft metrics hello --full` reads them from each server that routes one of the project's apps, through a link the
 control plane signs for five minutes, adds them up and prints the period's totals, its busiest routes and its slowest
 requests (`--minutes` up to 20160; `--json` prints the links and what they answered); MCP's `get_full_metrics` gives
-agents the links. Each router answers its own part at `/.weft/metrics?grant=…&minutes=N`, as JSON any page may read.
+agents the links. Each router answers its own part at `/.weft/metrics?grant=…&minutes=N`, as JSON any page may read:
+the Metrics tab reads them from the browser for the last 7 or 14 days, and for the busiest routes and slowest
+requests below its charts.
 
 Each production is checked from outside once a minute, as a visitor reaches it (decision 0055): an answer under
 500 is up, and two checks in a row without one are down. Going down and coming back are each written once to the
