@@ -70,6 +70,7 @@ impl CommandRunner for ShellRunner {
         let mut command = Command::new("sh");
         // `exec 2>&1` sends errors down the same pipe as output, so the log keeps the order it was written in
         // (two pipes read by two threads would interleave by chance).
+        // nosemgrep: shell-script-built-from-values -- a build command is the project's own shell line
         command
             .arg("-c")
             .arg(format!("exec 2>&1\n{}", spec.wrapper.unwrap_or(spec.command)))

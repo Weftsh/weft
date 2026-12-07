@@ -1,0 +1,16 @@
+rules:
+  - id: html-from-a-string
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      A string read as HTML runs whatever script is in it, in a page signed in to someone's team. Render text
+      as text (React escapes it), or build elements; never `innerHTML`, `eval` or their kin.
+    pattern-either:
+      - pattern: <$EL dangerouslySetInnerHTML={...} />
+      - pattern: <$EL dangerouslySetInnerHTML={...}>...</$EL>
+      - pattern: $X.innerHTML = $V
+      - pattern: $X.outerHTML = $V
+      - pattern: $X.insertAdjacentHTML(...)
+      - pattern: document.write(...)
+      - pattern: eval(...)
+      - pattern: new Function(...)

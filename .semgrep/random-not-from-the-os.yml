@@ -1,0 +1,13 @@
+rules:
+  - id: random-not-from-the-os
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Tokens, keys and ids come from the operating system's randomness (the Ids port, getrandom), never from a
+      seeded or thread-local generator whose output can be guessed.
+    pattern-either:
+      - pattern: rand::thread_rng()
+      - pattern: rand::rng()
+      - pattern: rand::random(...)
+      - pattern: fastrand::$F(...)
+      - pattern: $R::seed_from_u64(...)

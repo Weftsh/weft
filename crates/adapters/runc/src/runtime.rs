@@ -201,6 +201,7 @@ impl RuncRuntime {
         // Under a umask of 022, whatever the agent's: the folders runc makes for mount points (`/etc`, the
         // build's parents) must be ones the app's user can pass through. An image app inherits its open files'.
         let raise = crate::image::open_files(&self.host, spec).map(|n| format!(" && ulimit -Sn {n}"));
+        // nosemgrep: shell-script-built-from-values -- formats only a number, the open files' limit
         let ran = Command::new("sh")
             .args([
                 "-c",

@@ -1,0 +1,17 @@
+rules:
+  - id: shell-script-built-from-values
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      A value formatted into a `sh -c` script is run as shell: a branch or a path with `;` or `$(...)` in it runs
+      too. Keep the script constant and pass values after it, where it reads them as "$0" and "$@". Where the
+      script is meant to be someone's own command, say so beside it with `nosemgrep`.
+    patterns:
+      - pattern-not-inside: |
+          mod tests { ... }
+      - pattern-either:
+          - pattern: $C.arg("-c").arg(format!(...))
+          - pattern: $C.arg("-c").arg(&format!(...))
+          - pattern: $C.args(["-c", format!(...), ...])
+          - pattern: $C.args(["-c", &format!(...), ...])
+          - pattern: $C.args(&["-c", &format!(...), ...])

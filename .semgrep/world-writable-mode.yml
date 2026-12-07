@@ -1,0 +1,15 @@
+rules:
+  - id: world-writable-mode
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Mode $M lets every user on the server write here, and apps and builds run as other users on the same
+      server. Give write to the owner alone.
+    patterns:
+      - pattern-either:
+          - pattern: $X::from_mode($M)
+          - pattern: $X.mode($M)
+          - pattern: $X.set_mode($M)
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^0o[0-7]*[2367]$

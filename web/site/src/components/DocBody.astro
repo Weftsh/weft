@@ -7,4 +7,5 @@ import { docHtml } from "../docs-links.mjs";
 const html = await Astro.slots.render("default");
 ---
 
+{/* nosemgrep: astro-set-html -- this repository's own Markdown, rendered when the site is built */}
 <Fragment set:html={docHtml(html)} />

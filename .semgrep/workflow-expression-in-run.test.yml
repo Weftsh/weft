@@ -1,0 +1,20 @@
+on: [pull_request, workflow_dispatch]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      # ruleid: workflow-expression-in-run
+      - run: echo "${{ github.event.pull_request.title }}"
+      - name: Branch
+        # ruleid: workflow-expression-in-run
+        run: |
+          git checkout ${{ github.head_ref }}
+      # ruleid: workflow-expression-in-run
+      - run: tools/upgrade-test.sh ${{ inputs.from }}
+      - name: Through the environment
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        # ok: workflow-expression-in-run
+        run: echo "$TITLE"
+      # ok: workflow-expression-in-run
+      - run: cargo xtask fuzz ${{ matrix.target }}
