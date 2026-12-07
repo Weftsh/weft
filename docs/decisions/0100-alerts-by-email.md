@@ -11,15 +11,19 @@ what, and how is it never sent twice, or to someone who did not ask?
 
 ## Decision
 
-- **Alerts are mailed**, the first channel: every team has email, and a chat tool takes mail too. Six things are
+- **Alerts are mailed**, the first channel: every team has email, and a chat tool takes mail too. Seven things are
   alerts, each already told once in the team's activity log by the compare-and-set that decides who tells: a server
   gone offline and back (0074), the servers limit near (0073), production down and back up (0055), and a takedown
-  (0089). Nothing else is mailed: a build that failed is for the person who pushed, and is shown where they look.
+  (0089), and its project put back. "The servers limit near" is the autoscaler adding a server that leaves the account
+  one short of its limit or at it, and holding at the limit; a dry run's words and a server added with room to spare
+  stay in the log alone. Nothing else is mailed: a build that failed is for the person who pushed, and is shown where they look.
 - **To the addresses the team names, each confirmed first.** `weft alerts add ops@example.com` (the dashboard's team
   settings, the MCP tool `add_alert_address`) mails the address a link; until someone opens it and presses Confirm,
   the address gets nothing. So Weft is never a way to mail someone who did not ask, which matters on a hosted control
   plane anyone may sign up to (0088). The link's token is random, kept only as its digest, and good for a day; the page
-  it opens confirms on a press, not on the GET, which mail scanners make. Up to 10 addresses a team; `weft alerts`
+  it opens (`/alerts/confirm`) confirms on a press, a POST of its form, not on the GET, which mail scanners make. It
+  is served with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, since its address holds the token, and
+  a token that is not one is answered 404 without being shown back. Up to 10 addresses a team; `weft alerts`
   lists them, each confirmed or waiting, and `weft alerts remove` stops one at once. An address is 254 characters at
   most with nothing in it a mail header could be split on.
 - **From an outbox written with the entry.** The entry that tells the team and its alert are written in one
@@ -57,4 +61,4 @@ what, and how is it never sent twice, or to someone who did not ask?
 
 - No chat webhooks yet: a Slack or Discord channel takes mail at its own address. A webhook channel would need
   requests to any host, which the fetch adapter refuses for private addresses, and comes when asked for.
-- No per-alert choice: an address gets all six. The hourly cap is the only volume control.
+- No per-alert choice: an address gets every one. The hourly cap is the only volume control.

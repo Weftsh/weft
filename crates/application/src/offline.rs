@@ -8,7 +8,7 @@
 use weft_domain::{
     Activity, OFFLINE_AFTER, ServerId, ServerRecord, Tell, Timestamp, came_back, went_offline,
 };
-use weft_ports::{ActivityStore, ActivityStoreError, Clock, ServerStore, ServerStoreError};
+use weft_ports::{ActivityStore, ActivityStoreError, AlertStore, Clock, ServerStore, ServerStoreError};
 
 /// Who an offline server's entry in the activity log is from.
 pub const WATCHER: &str = "weft";
@@ -46,7 +46,7 @@ pub struct Offline<'a, S, A, C: ?Sized> {
     pub clock: &'a C,
 }
 
-impl<S: ServerStore, A: ActivityStore, C: Clock + ?Sized> Offline<'_, S, A, C> {
+impl<S: ServerStore, A: ActivityStore + AlertStore, C: Clock + ?Sized> Offline<'_, S, A, C> {
     /// One look at every server that is not retired: what each team was told, as written to its activity log.
     pub async fn look(&self) -> Result<Vec<Told>, OfflineError> {
         let now = self.clock.now();
@@ -54,7 +54,7 @@ impl<S: ServerStore, A: ActivityStore, C: Clock + ?Sized> Offline<'_, S, A, C> {
         for server in self.servers.fleet(Timestamp::from_millis(0)).await? {
             let Some(tell) = server.to_tell(now) else { continue };
             if let Some(entry) = self.tell(&server, tell, now).await? {
-                self.activity.record(entry.clone()).await?;
+                self.activity.record_alert(entry.clone()).await.map_err(ActivityStoreError::from)?;
                 told.push(Told { server: server.id, tell, entry });
             }
         }

@@ -1,0 +1,140 @@
+//! `alerts.list`, `alerts.add` and `alerts.remove` (decision 0100): the addresses a team's alerts are mailed to; and
+//! the page the link mailed to an address opens, outside the contract and with no account, which confirms it on a
+//! press of its button and never on the GET a mail scanner makes. The link's token is the only thing that confirms,
+//! so the page sends it nowhere: no referrer, and nothing of the page kept by a browser or a proxy.
+
+use axum::extract::{Path, Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{delete, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use weft_application::alerts::{AlertsError, Named};
+use weft_contracts::{AddAlertAddress, AlertAddressAdded, AlertAddressRemoved, AlertAddressView, ErrorCode};
+use weft_domain::{AlertAddress, EmailAddress};
+
+use super::Team;
+use super::failure::Failure;
+use super::pages::{escape, form_field, page};
+use crate::state::{AppState, Stores};
+
+/// The team's addresses, behind the token check with the rest of the API.
+pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
+    Router::new()
+        .route("/v1/alerts", post(add::<S>).get(list::<S>))
+        .route("/v1/alerts/{address}", delete(remove::<S>))
+}
+
+impl From<AlertsError> for Failure {
+    fn from(error: AlertsError) -> Self {
+        let code = match &error {
+            AlertsError::Address(_) => ErrorCode::InvalidInput,
+            AlertsError::TooMany => ErrorCode::Conflict,
+            AlertsError::NoMail | AlertsError::NotMailed(..) | AlertsError::Store(_) => {
+                ErrorCode::Unavailable
+            }
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
+async fn list<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+) -> Result<Json<Vec<AlertAddressView>>, Failure> {
+    Ok(Json(state.alerts().list(&team).await?.iter().map(view).collect()))
+}
+
+async fn add<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+    body: Result<Json<AddAlertAddress>, axum::extract::rejection::JsonRejection>,
+) -> Result<(StatusCode, Json<AlertAddressAdded>), Failure> {
+    let Json(input) = body?;
+    let named = state.alerts().add(&team, &input.address).await?;
+    let address = EmailAddress::parse(&input.address).map_err(AlertsError::from)?.to_string();
+    let (status, confirmed) = match named {
+        Named::Mailed => (StatusCode::CREATED, false),
+        Named::AlreadyConfirmed => (StatusCode::OK, true),
+    };
+    Ok((status, Json(AlertAddressAdded { address, confirmed })))
+}
+
+async fn remove<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+    Path(address): Path<String>,
+) -> Result<Json<AlertAddressRemoved>, Failure> {
+    let removed = state.alerts().remove(&team, &address).await?;
+    let address = EmailAddress::parse(&address).map_err(AlertsError::from)?.to_string();
+    Ok(Json(AlertAddressRemoved { address, removed }))
+}
+
+fn view(address: &AlertAddress) -> AlertAddressView {
+    AlertAddressView {
+        address: address.address.to_string(),
+        added_at: address.added_at.as_millis(),
+        confirmed_at: address.confirmed_at.map(|at| at.as_millis()),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct Link {
+    #[serde(default)]
+    token: String,
+}
+
+const GONE: &str = "<p>This link has been used, or is more than a day old, or the address was removed. Ask whoever \
+                    named it to name it again: <code>weft alerts add</code> mails a new link.</p>";
+
+/// The page the mailed link opens: who is asking, and a button that confirms.
+pub(super) async fn confirming<S: Stores>(
+    State(state): State<AppState<S>>,
+    Query(link): Query<Link>,
+) -> Response {
+    match state.alerts().confirming(&link.token).await {
+        Ok(Some((team, address))) => private(page(
+            "Confirm Weft alerts",
+            &format!(
+                "<p>Mail the alerts of the Weft team <strong>{team}</strong> to <strong>{address}</strong>: a server \
+                 gone offline or back, production down or back up, the servers limit near, and a takedown.</p>\
+                 <form method=\"post\" action=\"/alerts/confirm\"><input type=\"hidden\" name=\"token\" \
+                 value=\"{token}\"><button type=\"submit\">Confirm</button></form>",
+                team = escape(team.as_str()),
+                address = escape(address.as_str()),
+                token = escape(&link.token),
+            ),
+        )),
+        Ok(None) => (StatusCode::NOT_FOUND, private(page("This link does not work", GONE))).into_response(),
+        Err(error) => unavailable(&error),
+    }
+}
+
+/// Confirm pressed: the address gets the team's alerts from now.
+pub(super) async fn confirm<S: Stores>(State(state): State<AppState<S>>, body: String) -> Response {
+    let token = form_field(&body, "token").unwrap_or_default();
+    match state.alerts().confirm(&token).await {
+        Ok(Some((team, address))) => private(page(
+            "Confirmed",
+            &format!(
+                "<p><strong>{address}</strong> gets the alerts of the Weft team <strong>{team}</strong> from now. \
+                 Each mail says how to stop them.</p>",
+                team = escape(team.as_str()),
+                address = escape(address.as_str()),
+            ),
+        )),
+        Ok(None) => (StatusCode::NOT_FOUND, private(page("This link does not work", GONE))).into_response(),
+        Err(error) => unavailable(&error),
+    }
+}
+
+fn unavailable(error: &AlertsError) -> Response {
+    let body = format!("<p>{}. Try again in a minute.</p>", escape(&error.to_string()));
+    (StatusCode::SERVICE_UNAVAILABLE, private(page("Not now", &body))).into_response()
+}
+
+/// A page nobody keeps and that sends its address, which holds the link's token, nowhere.
+fn private(html: String) -> Response {
+    ([(header::CACHE_CONTROL, "no-store"), (header::REFERRER_POLICY, "no-referrer")], Html(html))
+        .into_response()
+}

@@ -9,6 +9,7 @@ pub mod agent;
 pub mod agent_jobs;
 pub mod agent_moves;
 pub mod agents;
+pub mod alerts;
 pub mod app_states;
 pub mod billing;
 mod blobs;
@@ -17,6 +18,7 @@ pub mod catalog;
 mod catalog_abuse;
 mod catalog_access;
 mod catalog_agents;
+mod catalog_alerts;
 mod catalog_billing;
 mod catalog_blobs;
 mod catalog_clouds;
@@ -78,6 +80,7 @@ pub use agent::{
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
 pub use agent_moves::{MoveReached, MoveReport, RouteMove};
 pub use agents::{RolloutView, StuckView, TookView, Update};
+pub use alerts::{AddAlertAddress, AlertAddressAdded, AlertAddressRemoved, AlertAddressView};
 pub use app_states::{APPS_ROUTE, AppView, AppsReport, ReportedApp, RoomView, SeenApp, StatesView};
 pub use billing::{BillingView, CheckoutLink, PortalLink};
 pub use blobs::{

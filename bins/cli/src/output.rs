@@ -177,6 +177,7 @@ pub(crate) fn text(done: &Done) -> String {
         Done::Edge(done) => crate::edge::text(done),
         Done::Abuse(done) => crate::abuse::text(done),
         Done::Billing(done) => crate::billing::text(done),
+        Done::Alerts(done) => crate::alerts::text(done),
         Done::Diagnosis(diagnosis) => crate::diagnose::text(diagnosis),
     }
 }
@@ -260,6 +261,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Edge(done) => crate::edge::json(done),
         Done::Abuse(done) => crate::abuse::json(done),
         Done::Billing(done) => crate::billing::json(done),
+        Done::Alerts(done) => crate::alerts::json(done),
         Done::GitHubRepos(listed) => serde_json::to_string_pretty(listed),
         Done::MemberRemoved(removed) => serde_json::to_string_pretty(removed),
         Done::EnvList(_, list) => serde_json::to_string_pretty(list),

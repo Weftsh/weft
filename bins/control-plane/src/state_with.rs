@@ -92,6 +92,18 @@ impl<S: Stores> AppState<S> {
         self
     }
 
+    /// Mails alerts through `mailer` (decision 0100): the operator's SMTP relay, or a stand-in a test also holds.
+    #[must_use]
+    pub fn with_mailer(mut self, mailer: impl weft_ports::Mailer + 'static) -> Self {
+        self.mailer = Some(Arc::new(mailer));
+        self
+    }
+
+    /// Whether this control plane mails alerts.
+    pub fn mails(&self) -> bool {
+        self.mailer.is_some()
+    }
+
     /// Sends product analytics to `analytics` (decision 0028).
     #[must_use]
     pub fn with_analytics(mut self, analytics: impl weft_ports::Analytics + 'static) -> Self {

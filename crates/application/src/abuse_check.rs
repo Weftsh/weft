@@ -7,7 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_domain::reputation::{check_due, listing_reason};
 use weft_domain::{Activity, OurDomains, ProjectId, Timestamp};
-use weft_ports::{AbuseStore, ActivityStore, Clock, DeploymentStore, ProjectStore, UrlReputation};
+use weft_ports::{
+    AbuseStore, ActivityStore, ActivityStoreError, AlertStore, Clock, DeploymentStore, ProjectStore,
+    UrlReputation,
+};
 
 use crate::abuse::AbuseError;
 
@@ -38,7 +41,7 @@ where
     P: ProjectStore,
     D: DeploymentStore,
     R: UrlReputation,
-    V: ActivityStore,
+    V: ActivityStore + AlertStore,
     C: Clock + ?Sized,
 {
     /// One pass over every project with something in production and not taken down, asking about each name that is
@@ -84,7 +87,7 @@ where
                     why: takedown.said(),
                     done: true,
                 };
-                self.activity.record(entry).await?;
+                self.activity.record_alert(entry).await.map_err(ActivityStoreError::from)?;
                 pass.taken_down.push(url);
             }
         }

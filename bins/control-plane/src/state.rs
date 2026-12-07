@@ -85,6 +85,8 @@ pub struct AppState<S: Stores> {
     pub reputation: Option<Arc<dyn crate::reputation::CheckUrls>>,
     /// Checks where each custom domain stands, as a visitor finds it (decision 0098); `None` says nothing of it.
     pub domain_checks: Option<crate::domain_checks::DomainChecking>,
+    /// The relay alerts are mailed through (decision 0100); `None` mails nothing, and alerts stay in the log.
+    pub(crate) mailer: Option<Arc<dyn crate::alerts::SendMail>>,
     /// Where product analytics go (decision 0028); `None` sends nothing anywhere.
     pub(crate) analytics: Option<Arc<dyn crate::analytics::Capture>>,
     /// Makes each connected server a key of its own (decision 0016).
@@ -170,6 +172,7 @@ impl<S: Stores> AppState<S> {
             domain_checks: None,
             pull_requests: None,
             app_pull_requests: None,
+            mailer: None,
             analytics: None,
             ssh_keys: Arc::new(Ed25519SshKeys),
             shell: Shell(Arc::new(SshShell)),
@@ -235,6 +238,7 @@ impl<S: Stores> Clone for AppState<S> {
             domain_checks: self.domain_checks.clone(),
             pull_requests: self.pull_requests.clone(),
             app_pull_requests: self.app_pull_requests.clone(),
+            mailer: self.mailer.clone(),
             analytics: self.analytics.clone(),
             ssh_keys: Arc::clone(&self.ssh_keys),
             shell: self.shell.clone(),

@@ -4,6 +4,7 @@
 mod abuse;
 mod access;
 mod agents;
+mod alerts;
 mod args;
 mod args_blobs;
 mod args_deployments;
@@ -253,6 +254,7 @@ fn execute(
         Command::Storage(command) => storage::execute(&client, command, env, input),
         Command::Edge(args) => edge::execute(&client, args.command),
         Command::Billing(args) => billing::execute(&client, args.command),
+        Command::Alerts(args) => alerts::execute(&client, args.command),
         Command::Activity => client.get("/v1/activity").map(Done::Activity),
         Command::Github(GithubCommand::Repos) => client.get("/v1/github/repositories").map(Done::GitHubRepos),
         Command::Servers(command) => servers::execute(&client, command, env, input),

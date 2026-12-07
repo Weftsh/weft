@@ -5,7 +5,8 @@
 
 use weft_domain::{CloudKind, CloudServer, ServerRecord, lost};
 use weft_ports::{
-    ActivityStore, Clock, CloudStore, ComputeProvider, Ids, JobQueue, ProjectStore, Sealer, ServerStore,
+    ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, Ids, JobQueue, ProjectStore, Sealer,
+    ServerStore,
 };
 
 use crate::autoscaling::{AutoscaleError, Autoscaling};
@@ -15,7 +16,7 @@ where
     Sv: ServerStore + weft_ports::MoveStore + weft_ports::EdgeStore,
     Cl: CloudStore,
     Q: JobQueue,
-    A: ActivityStore,
+    A: ActivityStore + AlertStore,
     Pr: ProjectStore,
     D: weft_ports::DomainStore,
     Me: weft_ports::MetricStore,

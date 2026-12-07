@@ -94,6 +94,7 @@ pub(crate) enum Done {
     Edge(crate::edge::EdgeDone),
     Abuse(crate::abuse::AbuseDone),
     Billing(crate::billing::BillingDone),
+    Alerts(crate::alerts::AlertsDone),
     GitHubRepos(weft_contracts::GitHubRepositories),
     /// The team's bucket after `storage connect`, `show` or `disconnect`, and which it was.
     Storage(crate::storage::Said, weft_contracts::StorageStatus),

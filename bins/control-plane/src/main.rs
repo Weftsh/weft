@@ -251,8 +251,25 @@ fn check_domains<S: Stores>(state: AppState<S>) -> anyhow::Result<AppState<S>> {
     })
 }
 
+/// Alerts mailed through the operator's relay (decision 0100), when `WEFT_SMTP_URL` and `WEFT_ALERTS_FROM` name one.
+fn mail<S: Stores>(state: AppState<S>) -> anyhow::Result<AppState<S>> {
+    let read = |path: &str| std::fs::read(path);
+    match weft_control_plane::mail_settings::mailer(|key| std::env::var(key).ok(), read)
+        .map_err(anyhow::Error::msg)?
+    {
+        Some((mailer, said)) => {
+            eprintln!("{said}");
+            Ok(state.with_mailer(mailer))
+        }
+        None => {
+            eprintln!("alerts are not mailed: set WEFT_SMTP_URL and WEFT_ALERTS_FROM to mail them");
+            Ok(state)
+        }
+    }
+}
+
 async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<()> {
-    let state = check_domains(check_reputation(bill(state, config).await?, config))?;
+    let state = mail(check_domains(check_reputation(bill(state, config).await?, config))?)?;
     if let Some(said) = config.abuse.said() {
         eprintln!("{said}");
     }
@@ -270,6 +287,9 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
     tokio::spawn(weft_control_plane::upload_sweep::run(state.clone()));
     tokio::spawn(weft_control_plane::moving::run(state.clone()));
     tokio::spawn(weft_control_plane::offline::run(state.clone()));
+    if state.mails() {
+        tokio::spawn(weft_control_plane::alerts::run(state.clone()));
+    }
     let probe = weft_control_plane::uptime::probe(std::env::var("WEFT_UPTIME_VIA").ok().as_deref())
         .map_err(anyhow::Error::msg)?;
     tokio::spawn(weft_control_plane::uptime::run(state.clone(), probe));

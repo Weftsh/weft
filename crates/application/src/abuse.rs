@@ -10,8 +10,8 @@ use weft_domain::abuse::{
 };
 use weft_domain::{Activity, OurDomains, Project, ProjectId, ProjectSlug, TeamId};
 use weft_ports::{
-    AbuseStore, AbuseStoreError, ActivityStore, ActivityStoreError, Clock, DomainStore, DomainStoreError,
-    Ids, ProjectStore, ProjectStoreError, ReputationError,
+    AbuseStore, AbuseStoreError, ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore,
+    DomainStoreError, Ids, ProjectStore, ProjectStoreError, ReputationError,
 };
 
 /// Who the activity log names for a takedown or a restore the operator made.
@@ -93,7 +93,7 @@ where
     A: AbuseStore,
     P: ProjectStore,
     D: DomainStore,
-    V: ActivityStore,
+    V: ActivityStore + AlertStore,
     C: Clock + ?Sized,
     I: Ids + ?Sized,
 {
@@ -195,7 +195,7 @@ where
             why,
             done: true,
         };
-        Ok(self.activity.record(entry).await?)
+        Ok(self.activity.record_alert(entry).await.map_err(ActivityStoreError::from)?)
     }
 }
 

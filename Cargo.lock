@@ -4884,6 +4884,7 @@ dependencies = [
  "weft-adapter-posthog",
  "weft-adapter-route53",
  "weft-adapter-s3",
+ "weft-adapter-smtp",
  "weft-adapter-ssh",
  "weft-adapter-stripe",
  "weft-adapter-system",

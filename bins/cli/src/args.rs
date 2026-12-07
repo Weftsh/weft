@@ -198,6 +198,8 @@ pub enum Command {
     Billing(crate::billing::BillingArgs),
     /// What the platform did on its own, or would have done, and why: every autoscaling action
     Activity,
+    /// The addresses the team's alerts are mailed to: a server offline or back, production down or back up
+    Alerts(crate::alerts::AlertsArgs),
     /// Weft's GitHub App: the repositories it reads for the team, private ones included
     #[command(subcommand)]
     Github(GithubCommand),

@@ -391,8 +391,9 @@ fn keeps_a_server_whose_agent_calls_in_however_late() {
     assert_eq!(world.machines(), 1);
 }
 
-#[path = "autoscaling_moves_tests.rs"]
-mod moves;
-
+#[path = "autoscaling_alerts_tests.rs"]
+mod alerts;
 #[path = "autoscaling_load_tests.rs"]
 mod load;
+#[path = "autoscaling_moves_tests.rs"]
+mod moves;

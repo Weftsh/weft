@@ -120,6 +120,9 @@ fn with_hosted_parts(world: &mut Weft, mut state: AppState<InMemory>) -> AppStat
             weft_adapter_fakes::PLAN_PRICE,
         );
     }
+    if let Some(mailbox) = &world.mail {
+        state = state.with_mailer(mailbox.mailer.clone());
+    }
     let reputation = std::sync::Arc::new(weft_adapter_fakes::FakeReputation::default());
     world.reputation = Some(std::sync::Arc::clone(&reputation));
     state = state.with_reputation(reputation);
@@ -203,6 +206,13 @@ fn it_prints(world: &mut Weft, text: String) {
 #[then(expr = "it does not print {string}")]
 fn it_does_not_print(world: &mut Weft, text: String) {
     assert!(!world.last().stdout.contains(&text), "stdout has {text:?}: {}", world.last().stdout);
+}
+
+#[then(expr = "it fails with {string}")]
+fn it_fails_with(world: &mut Weft, text: String) {
+    let last = world.last();
+    assert_ne!(last.code, 0, "it did not fail: {}", last.stdout);
+    assert!(last.stderr.contains(&text), "stderr lacks {text:?}: {}", last.stderr);
 }
 
 #[then(expr = "it says {string}")]

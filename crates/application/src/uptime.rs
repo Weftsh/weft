@@ -8,8 +8,8 @@ use weft_domain::{
     in_minutes, production_host,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, Clock, DeploymentStore, DeploymentStoreError, ProjectStore,
-    ProjectStoreError, UptimeProbe, UptimeRecord, UptimeStore, UptimeStoreError,
+    ActivityStore, ActivityStoreError, AlertStore, Clock, DeploymentStore, DeploymentStoreError,
+    ProjectStore, ProjectStoreError, UptimeProbe, UptimeRecord, UptimeStore, UptimeStoreError,
 };
 
 /// Who an uptime entry in the activity log is from.
@@ -87,7 +87,7 @@ where
     /// Checks `project`'s production for the minute in progress, if no control plane has claimed that minute
     /// yet: through `probe`, its result kept and applied to the standing, and a change to it written once to the
     /// team's activity log. None if the minute was claimed already.
-    pub async fn check<B: UptimeProbe, A: ActivityStore>(
+    pub async fn check<B: UptimeProbe, A: ActivityStore + AlertStore>(
         &self,
         project: &Project,
         probe: &B,
@@ -102,7 +102,10 @@ where
         let check = Check { minute, at, found: probe.check(&url).await };
         let change = self.store.record(&project.id, check.clone()).await?;
         if let Some(change) = &change {
-            activity.record(entry(project, &url, &check, change)).await?;
+            activity
+                .record_alert(entry(project, &url, &check, change))
+                .await
+                .map_err(ActivityStoreError::from)?;
         }
         Ok(Some(Checked { check, change }))
     }

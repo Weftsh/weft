@@ -7,6 +7,7 @@ mod access;
 mod agent;
 mod agent_caller;
 mod agent_updates;
+mod alerts;
 mod allowance;
 mod app_states;
 mod auth;
@@ -147,6 +148,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/members/{login}", axum::routing::delete(members::remove::<S>))
         .route("/v1/tokens", post(tokens::create::<S>).get(tokens::list::<S>))
         .route("/v1/tokens/{id}", delete(tokens::revoke::<S>))
+        .merge(alerts::routes::<S>())
         // Inside the token check (layers added later run first), so both see who called. An agent token is
         // held to its scope innermost, so a request it may not make is neither run nor counted.
         .route_layer(middleware::from_fn_with_state(
@@ -185,6 +187,8 @@ fn pages<S: Stores>() -> Router<AppState<S>> {
         .route(weft_contracts::SIGN_IN_PATH, get(preview_sign_in::sign_in::<S>))
         // Anyone's report of an app, with no account (decision 0089).
         .route("/report", get(report::form::<S>).post(report::send::<S>))
+        // The link mailed to an address named for a team's alerts (decision 0100).
+        .route("/alerts/confirm", get(alerts::confirming::<S>).post(alerts::confirm::<S>))
 }
 
 /// Compares in time that depends only on the length, so a token cannot be guessed byte by byte.
@@ -198,6 +202,9 @@ mod tests;
 #[cfg(test)]
 #[path = "analytics_tests.rs"]
 mod analytics_tests;
+
+#[cfg(test)]
+mod alerts_tests;
 
 #[cfg(test)]
 mod report_tests;

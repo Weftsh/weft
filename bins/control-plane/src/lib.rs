@@ -2,6 +2,7 @@
 //! the CLI, the MCP server and agents all use. It holds config and state only; it never runs customer code.
 
 mod abuse_settings;
+pub mod alerts;
 mod analytics;
 pub mod autoscaler;
 pub mod billing;
@@ -18,6 +19,7 @@ mod http;
 mod idempotency;
 mod importer;
 pub mod job_upkeep;
+pub mod mail_settings;
 pub mod moving;
 pub mod names;
 mod names_settings;

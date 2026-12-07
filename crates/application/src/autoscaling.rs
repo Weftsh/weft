@@ -11,12 +11,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::autoscale::decide;
 use weft_domain::{
-    Activity, CloudAccount, CloudKind, CloudServer, EnvTarget, HoldReason, Job, MoveCause, NeedsPlan, Pool,
-    Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerId, ServerRecord, Standing, TeamId,
-    Timestamp, explain,
+    Activity, CloudAccount, CloudKind, CloudServer, EnvTarget, Headroom, HoldReason, Job, MoveCause,
+    NeedsPlan, Pool, Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerId, ServerRecord,
+    Standing, TeamId, Timestamp, explain,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, Clock, CloudStore, ComputeProvider, DeploymentStore,
+    ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
     DeploymentStoreError, DomainStore, DomainStoreError, EdgeStore, Ids, JobQueue, JobQueueError,
     MetricStore, MetricStoreError, MoveStore, ProjectStore, ProjectStoreError, Sealer, ServerStore,
     ServerStoreError,
@@ -93,7 +93,7 @@ where
     Sv: ServerStore + MoveStore + EdgeStore,
     Cl: CloudStore,
     Q: JobQueue,
-    A: ActivityStore,
+    A: ActivityStore + AlertStore,
     Pr: ProjectStore,
     D: DomainStore,
     Me: MetricStore,
@@ -144,10 +144,10 @@ where
         // action out of sight of the cooldown.
         let recent = self.activity.recent_by(self.team, AUTOSCALER, 50).await?;
         if let Some(note) = self.upkeep(provider, account.kind, &made, &records).await? {
-            return self.write(&recent, note).await;
+            return self.write(&recent, note, false).await;
         }
         if let Some(note) = self.finish_retired(provider, &made, &records).await? {
-            return self.write(&recent, note).await;
+            return self.write(&recent, note, false).await;
         }
         let projects = self.projects.list(self.team).await?;
         let waiting = self.waiting(&projects, now).await?;
@@ -168,7 +168,15 @@ where
         else {
             return Ok(None);
         };
-        self.write(&recent, (what, why, done)).await
+        // Mailed as well (decision 0100): a server added near or at the limit, and a hold at it.
+        let kept = u32::try_from(made.len()).unwrap_or(u32::MAX).saturating_add(1);
+        let alert = matches!(account.scaling, ScalingMode::On)
+            && match decision {
+                Scaling::Hold(_) => true,
+                Scaling::ScaleOut => done && Headroom::of(kept, account.max_servers) != Headroom::Room,
+                _ => false,
+            };
+        self.write(&recent, (what, why, done), alert).await
     }
 
     /// Does what `decision` says, through the store's compare-and-sets: what it did, in the activity log's
@@ -323,6 +331,7 @@ where
         &self,
         recent: &[Activity],
         (what, why, done): (String, String, bool),
+        alert: bool,
     ) -> Result<Option<Activity>, AutoscaleError> {
         let newest = recent.iter().find(|e| e.by == AUTOSCALER);
         if !done && newest.is_some_and(|e| !e.done && e.what == what) {
@@ -336,7 +345,11 @@ where
             why,
             done,
         };
-        self.activity.record(entry.clone()).await?;
+        if alert {
+            self.activity.record_alert(entry.clone()).await.map_err(ActivityStoreError::from)?;
+        } else {
+            self.activity.record(entry.clone()).await?;
+        }
         Ok(Some(entry))
     }
 

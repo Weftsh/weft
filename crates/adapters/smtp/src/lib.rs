@@ -60,6 +60,11 @@ impl fmt::Debug for SmtpMailer {
 }
 
 impl SmtpMailer {
+    /// The relay mail goes to, `host:port`, which says nothing secret.
+    pub fn relay(&self) -> &str {
+        &self.relay
+    }
+
     /// A mailer for the relay `url` names, sending as `from`, trusting the PEM certificates in `roots` beside
     /// Mozilla's. Nothing is sent until the first mail.
     pub fn new(url: &str, from: &EmailAddress, roots: Option<&[u8]>) -> Result<Self, SmtpSettingsError> {

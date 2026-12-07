@@ -1055,6 +1055,38 @@ Stop a token on its next request.
 | --- | --- | --- |
 | `id` | required | The token's id, from `weft tokens list` |
 
+## `weft alerts`
+
+List the addresses the team's alerts are mailed to, each confirmed or waiting for someone to open the link mailed to it.
+
+- HTTP: `GET /v1/alerts`
+- MCP tool: `list_alert_addresses`
+- Token: a person's or the operator's; never an agent token
+
+## `weft alerts add`
+
+Mail the team's alerts (a server offline or back, production down or back up, the servers limit near, a takedown) to an address, once someone opens the link mailed to it and confirms.
+
+- HTTP: `POST /v1/alerts`
+- MCP tool: `add_alert_address`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `address` | required | The email address, such as ops@example.com |
+
+## `weft alerts remove`
+
+Stop mailing the team's alerts to an address, at once.
+
+- HTTP: `DELETE /v1/alerts/{address}`
+- MCP tool: `remove_alert_address`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `address` | required | The email address, from `weft alerts` |
+
 ## On this machine only
 
 These run where `weft` runs and are no API operation, so no MCP tool:

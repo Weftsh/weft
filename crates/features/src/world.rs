@@ -158,6 +158,8 @@ pub(crate) struct Weft {
     pub(crate) reputation: Option<Arc<weft_adapter_fakes::FakeReputation>>,
     pub(crate) reputation_checked: std::collections::BTreeMap<weft_domain::ProjectId, weft_domain::Timestamp>,
     pub(crate) report_answer: Option<(u16, String)>,
+    /// The mail the control plane sent, when it mails alerts (decision 0100), and the page a link in one opened.
+    pub(crate) mail: Option<crate::steps::alerts::Mailbox>,
 }
 
 impl Drop for Weft {

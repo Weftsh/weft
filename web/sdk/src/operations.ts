@@ -107,6 +107,9 @@ export interface Inputs {
   "tokens.create": { name: string; project: string; reach?: string; days?: string };
   "tokens.list": Record<string, never>;
   "tokens.revoke": { id: string };
+  "alerts.list": Record<string, never>;
+  "alerts.add": { address: string };
+  "alerts.remove": { address: string };
 }
 
 export type OperationId = keyof Inputs;
@@ -200,6 +203,9 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "tokens.create": ["POST", "/v1/tokens", "name", "project", "reach?", "days?"],
   "tokens.list": ["GET", "/v1/tokens"],
   "tokens.revoke": ["DELETE", "/v1/tokens/{id}"],
+  "alerts.list": ["GET", "/v1/alerts"],
+  "alerts.add": ["POST", "/v1/alerts", "address"],
+  "alerts.remove": ["DELETE", "/v1/alerts/{address}"],
 };
 
 export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
@@ -290,4 +296,7 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "tokens.create": { id: "tokens.create", method: "POST", path: "/v1/tokens", summary: "Make a token for an agent that reaches one project's previews, or its production too, for some days; shown once", inputs: [{ name: "name", summary: "What the agent is called, such as claude", required: true, flag: false }, { name: "project", summary: "The one project it reaches", required: true, flag: false }, { name: "reach", summary: "previews (the default) or production", required: false, flag: false }, { name: "days", summary: "How many days it works for (default 30, at most 365)", required: false, flag: false }] },
   "tokens.list": { id: "tokens.list", method: "GET", path: "/v1/tokens", summary: "List the team's tokens: whose each is, what it reaches and when it stops, never the token", inputs: [] },
   "tokens.revoke": { id: "tokens.revoke", method: "DELETE", path: "/v1/tokens/{id}", summary: "Stop a token on its next request", inputs: [{ name: "id", summary: "The token's id, from `weft tokens list`", required: true, flag: false }] },
+  "alerts.list": { id: "alerts.list", method: "GET", path: "/v1/alerts", summary: "List the addresses the team's alerts are mailed to, each confirmed or waiting for someone to open the link mailed to it", inputs: [] },
+  "alerts.add": { id: "alerts.add", method: "POST", path: "/v1/alerts", summary: "Mail the team's alerts (a server offline or back, production down or back up, the servers limit near, a takedown) to an address, once someone opens the link mailed to it and confirms", inputs: [{ name: "address", summary: "The email address, such as ops@example.com", required: true, flag: false }] },
+  "alerts.remove": { id: "alerts.remove", method: "DELETE", path: "/v1/alerts/{address}", summary: "Stop mailing the team's alerts to an address, at once", inputs: [{ name: "address", summary: "The email address, from `weft alerts`", required: true, flag: false }] },
 };

@@ -216,6 +216,12 @@ impl Browser {
         Page { url: url.to_owned(), status, body, via_github: false }
     }
 
+    /// Sends a page's form to `url`, as pressing its button does, without following where it leads.
+    pub(crate) fn submit(&mut self, url: &str, form: &str) -> Page {
+        let (status, _, body) = self.send("POST", url, Some(form));
+        Page { url: url.to_owned(), status, body, via_github: false }
+    }
+
     /// Starts signing in and stops where GitHub would take over: the address GitHub would send it back to.
     pub(crate) fn start_at_github(&mut self, url: &str, person: &AtGitHub<'_>) -> String {
         let (_, location, _) = self.send("GET", url, None);

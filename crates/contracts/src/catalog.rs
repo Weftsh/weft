@@ -3,9 +3,10 @@
 
 use crate::operations::{Guard, Input, Method, Operation};
 use crate::{
-    catalog_abuse, catalog_access, catalog_agents, catalog_billing, catalog_blobs, catalog_clouds,
-    catalog_edge, catalog_firewall, catalog_github, catalog_jobs, catalog_logs, catalog_members,
-    catalog_projects, catalog_runs, catalog_servers, catalog_storage, catalog_tokens, catalog_uploads,
+    catalog_abuse, catalog_access, catalog_agents, catalog_alerts, catalog_billing, catalog_blobs,
+    catalog_clouds, catalog_edge, catalog_firewall, catalog_github, catalog_jobs, catalog_logs,
+    catalog_members, catalog_projects, catalog_runs, catalog_servers, catalog_storage, catalog_tokens,
+    catalog_uploads,
 };
 
 const ENV_KEY: Input = Input {
@@ -354,6 +355,9 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_tokens::CREATE,
     catalog_tokens::LIST,
     catalog_tokens::REVOKE,
+    catalog_alerts::LIST,
+    catalog_alerts::ADD,
+    catalog_alerts::REMOVE,
 ];
 
 #[cfg(test)]

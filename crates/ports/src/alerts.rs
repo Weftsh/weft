@@ -12,6 +12,16 @@ pub enum AlertStoreError {
     Unavailable(String),
 }
 
+/// The outbox is written with the activity log: a producer that told its team through `record_alert` fails as the
+/// log would have.
+impl From<AlertStoreError> for crate::ActivityStoreError {
+    fn from(error: AlertStoreError) -> Self {
+        match error {
+            AlertStoreError::Unavailable(why) => Self::Unavailable(why),
+        }
+    }
+}
+
 /// What naming an address did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AddedAddress {
