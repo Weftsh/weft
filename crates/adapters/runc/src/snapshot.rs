@@ -38,8 +38,16 @@ const RESTORING: &str = "tcp-close\nmntns-compat-mode\n";
 const NEEDED: [(u32, &str); 4] =
     [(12, "CAP_NET_ADMIN"), (19, "CAP_SYS_PTRACE"), (21, "CAP_SYS_ADMIN"), (24, "CAP_SYS_RESOURCE")];
 
-/// Whether containers can be snapshotted here, and why not.
-pub(crate) fn probe(root: bool) -> Result<(), String> {
+/// Why gVisor's containers are not snapshotted (decision 0107): on the server's network, as apps here are, its
+/// checkpoint refuses them.
+pub(crate) const UNDER_GVISOR: &str =
+    "gVisor cannot checkpoint an app on the server's network, which is how the router reaches it";
+
+/// Whether `engine`'s containers can be snapshotted here, and why not.
+pub(crate) fn probe(root: bool, engine: &crate::Engine) -> Result<(), String> {
+    if engine.gvisor() {
+        return Err(UNDER_GVISOR.to_owned());
+    }
     if !root {
         return Err("the agent is not root, which CRIU needs".to_owned());
     }
@@ -124,8 +132,8 @@ impl RuncRuntime {
         let errors = log.try_clone().map_err(|e| e.to_string())?;
         // As `make` runs runc: what it makes for mount points must be ones the app's user can pass through.
         let ran = Command::new("sh")
-            .args(["-c", "umask 022 && exec runc \"$@\"", "runc", "--root"])
-            .arg(self.dir.join("state"))
+            .args(["-c", "umask 022 && exec \"$0\" \"$@\""])
+            .args(self.oci.words())
             .args(["restore", "--detach", "--image-path"])
             .arg(image)
             .arg("--bundle")

@@ -11,7 +11,7 @@ use super::*;
 
 /// Runs a shell line and waits for it: what the agent's own runner (`weft-adapter-process`) does, short of the log
 /// and its own time limit, since an adapter's tests may not use another adapter.
-struct Sh;
+pub(crate) struct Sh;
 
 impl CommandRunner for Sh {
     fn run(&self, spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
@@ -97,7 +97,7 @@ impl Fixture {
 
     /// Nothing of any command is left: no container, bundle or `/tmp`.
     fn left(&self) -> Vec<String> {
-        let containers = cli::list(&self.runner.state()).unwrap().into_keys();
+        let containers = self.runner.oci.list().unwrap().into_keys();
         let folders = ["bundles", "scratch"].into_iter().flat_map(|folder| {
             std::fs::read_dir(self.runner.dir.join(folder))
                 .unwrap()
@@ -134,7 +134,7 @@ fn a_build_cannot_read_the_agents_token_another_build_or_the_agents_data() {
     let other = fixture.dir.path().join("builds/prj_2/rev_9");
     std::fs::create_dir_all(&other).unwrap();
     std::fs::write(other.join(".env"), "SECRET=another-projects").unwrap();
-    let state = fixture.runner.state();
+    let state = &fixture.runner.oci.state;
     let outcome = fixture.run(&format!(
         "cat {} {}/.env; ls /etc/weft {}; echo done",
         token.display(),
@@ -311,13 +311,12 @@ fn removes_a_build_an_agent_that_stopped_mid_build_left_running() {
         toolchain: &[],
     };
     let (bundle, _) = fixture.runner.prepare("build-left", &spec, NOBODY).unwrap();
-    let state = fixture.runner.state();
-    let started =
-        cli::runc(&state).args(["run", "--detach", "--bundle"]).arg(&bundle).arg("build-left").status();
+    let oci = &fixture.runner.oci;
+    let started = oci.command().args(["run", "--detach", "--bundle"]).arg(&bundle).arg("build-left").status();
     assert!(started.unwrap().success());
-    assert_eq!(cli::list(&state).unwrap().get("build-left").map(String::as_str), Some("running"));
+    assert_eq!(oci.list().unwrap().get("build-left").map(String::as_str), Some("running"));
     let again = BuildContainers::new(&fixture.runner.dir, &fixture.cgroups, Box::new(Sh)).unwrap();
-    assert_eq!(cli::list(&again.state()).unwrap().len(), 0);
+    assert_eq!(again.oci.list().unwrap().len(), 0);
     assert_eq!(fixture.left(), Vec::<String>::new());
 }
 

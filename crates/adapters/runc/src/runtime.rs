@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use weft_domain::AppLimits;
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
-use crate::cli;
+use crate::cli::{self, Engine, Oci};
 use crate::config::{self, Launch, NOBODY, fingerprint};
 use crate::delegation;
 use crate::held_to;
@@ -42,6 +42,8 @@ pub struct RuncRuntime {
     handed_over: AtomicBool,
     /// Whether CRIU can snapshot containers here, and why not (`snapshot::probe`).
     pub(crate) snapshots: Result<(), String>,
+    /// Its engine, runc or gVisor's runsc (decision 0107), and where it keeps what that knows of its containers.
+    pub(crate) oci: Oci,
 }
 
 impl RuncRuntime {
@@ -49,14 +51,20 @@ impl RuncRuntime {
     /// cgroups under `cgroups` (`/weft`) when the agent is root, and in the cgroup systemd handed it otherwise.
     /// Fails when runc cannot be run here.
     pub fn new(dir: impl Into<PathBuf>, cgroups: &str) -> std::io::Result<Self> {
+        Self::with_engine(dir, cgroups, Engine::Runc)
+    }
+
+    /// The same, its containers made by `engine` (decision 0107). Fails when that cannot be run here.
+    pub fn with_engine(dir: impl Into<PathBuf>, cgroups: &str, engine: Engine) -> std::io::Result<Self> {
         let dir = dir.into();
-        cli::usable(cgroups)?;
+        cli::usable(&engine, cgroups)?;
         std::fs::create_dir_all(dir.join("state"))?;
         std::fs::create_dir_all(dir.join("bundles"))?;
         let host = Host::probe(&dir);
         let (passed, certificates) = host::passed();
         let runtime = Self {
-            snapshots: crate::snapshot::probe(host.root),
+            snapshots: crate::snapshot::probe(host.root, &engine),
+            oci: Oci { engine, state: cli::state(&dir), rootless: !host.root },
             cgroups: delegation::parent(&host, cgroups.trim_end_matches('/'), ""),
             host,
             passed,
@@ -75,49 +83,22 @@ impl RuncRuntime {
         self.cgroups.as_ref().map(drop).map_err(Clone::clone)
     }
 
-    /// Makes one container that says a word and ends, and removes it: whether runc can make containers on this
-    /// server at all, which an installed runc does not promise (a kernel or security policy that refuses user
-    /// namespaces refuses rootless ones). Answers why not when it cannot.
-    pub fn check(&self) -> Result<(), String> {
-        const ID: &str = "weft-check";
-        let build = self.dir.join("check");
-        std::fs::create_dir_all(&build)
-            .and_then(|()| std::fs::set_permissions(&build, std::fs::Permissions::from_mode(0o755)))
-            .map_err(|e| format!("cannot make its folder: {e}"))?;
-        let spec = ProcessSpec {
-            id: ID.to_owned(),
-            command: "echo weft-check".to_owned(),
-            build: build.clone(),
-            dir: build,
-            env: Vec::new(),
-            limits: AppLimits::for_environment(weft_domain::EnvTarget::Preview),
-            image: None,
-            toolchain: Vec::new(),
-        };
-        let ran = self.start(&spec).map_err(|e| e.to_string()).and_then(|()| {
-            let started = Instant::now();
-            while self.status(ID).is_some_and(|s| s == "running") && started.elapsed() < GRACE {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            let said = log::tail(&self.log(ID));
-            if said.trim() == "weft-check" { Ok(()) } else { Err(format!("a test container said {said:?}")) }
-        });
-        drop(self.stop(ID));
-        drop(std::fs::remove_file(self.log(ID)));
-        ran
-    }
-
     pub(crate) fn known(&self) -> MutexGuard<'_, BTreeSet<String>> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn runc(&self) -> Command {
-        cli::runc(&self.dir.join("state"))
+    /// What its containers are made with.
+    pub fn engine(&self) -> &Engine {
+        &self.oci.engine
     }
 
-    /// Runs runc, answering what it printed, or what it said went wrong.
+    pub(crate) fn runc(&self) -> Command {
+        self.oci.command()
+    }
+
+    /// Runs its engine, answering what it printed, or what it said went wrong.
     pub(crate) fn call<const N: usize>(&self, args: [&str; N]) -> Result<String, String> {
-        cli::call(&self.dir.join("state"), &args)
+        self.oci.call(&args)
     }
 
     pub(crate) fn bundle(&self, id: &str) -> PathBuf {
@@ -134,7 +115,7 @@ impl RuncRuntime {
 
     /// Every container runc knows here, with its status (`running`, `stopped`, `created`, `paused`).
     fn list(&self) -> Result<BTreeMap<String, String>, String> {
-        cli::list(&self.dir.join("state"))
+        self.oci.list()
     }
 
     pub(crate) fn status(&self, id: &str) -> Option<String> {
@@ -194,21 +175,18 @@ impl RuncRuntime {
         let log = self
             .write_config(spec, holder)
             // runc gives the container's user its output file (it hands a process its own stdio), which is what
-            // lets the wrapper open it again inside, at `OUTPUT`.
+            // lets the wrapper open it again inside, at `OUTPUT`. runsc gives it to root, and the app keeps the output
+            // it is handed.
             .and_then(|()| File::options().append(true).open(self.log(&spec.id)))
             .map_err(|e| format!("cannot prepare its container: {e}"))?;
         let errors = log.try_clone().map_err(|e| e.to_string())?;
         // Under a umask of 022, whatever the agent's: the folders runc makes for mount points (`/etc`, the
         // build's parents) must be ones the app's user can pass through. An image app inherits its open files'.
         let raise = crate::image::open_files(&self.host, spec).map(|n| format!(" && ulimit -Sn {n}"));
+        let program = self.oci.engine.program();
         let ran = Command::new("sh")
-            .args([
-                "-c",
-                &format!("umask 022{} && exec runc \"$@\"", raise.unwrap_or_default()),
-                "runc",
-                "--root",
-            ])
-            .arg(self.dir.join("state"))
+            .args(["-c", &format!("umask 022{} && exec \"$0\" \"$@\"", raise.unwrap_or_default())])
+            .args(self.oci.words())
             .args(["run", "--detach", "--bundle"])
             .arg(self.bundle(&spec.id))
             .arg(&spec.id)
@@ -216,19 +194,23 @@ impl RuncRuntime {
             .stdout(log)
             .stderr(errors)
             .status()
-            .map_err(|e| format!("cannot run runc: {e}"))?;
+            .map_err(|e| format!("cannot run {program}: {e}"))?;
         if !ran.success() {
             drop(self.call(["delete", "--force", &spec.id]));
             let said = log::tail(&self.log(&spec.id));
-            return Err(if said.is_empty() { format!("runc exited with {ran}") } else { said });
+            return Err(if said.is_empty() { format!("{program} exited with {ran}") } else { said });
         }
         Ok(())
     }
 
     /// Who the container's process runs as inside: for a rootful container the build's owner (never root), for a
-    /// rootless one the namespace's root, which is the agent's own user.
+    /// rootless one the namespace's root, which is the agent's own user; under gVisor rootless, that user itself.
     pub(crate) fn user_for(&self, spec: &ProcessSpec) -> (u32, u32) {
-        if self.host.root { owner(&spec.build) } else { (0, 0) }
+        match (self.host.root, self.oci.engine.gvisor()) {
+            (true, _) => owner(&spec.build),
+            (false, true) => (self.host.uid, self.host.gid),
+            (false, false) => (0, 0),
+        }
     }
 
     /// Writes the container's `config.json` into its bundle, as `spec` says it runs now; an image app's joins the
@@ -245,6 +227,7 @@ impl RuncRuntime {
             certificates: &self.certificates,
             output: &self.log(&spec.id),
             criu: &bundle.join(crate::snapshot::OPTIONS),
+            gvisor: self.oci.engine.gvisor(),
         };
         let config = match (&spec.image, holder) {
             (Some(image), Some(holder)) => crate::image::config(&launch, image, holder),

@@ -31,6 +31,9 @@ pub struct Config {
     pub cpus: Option<u32>,
     /// What apps run in (`WEFT_RUNTIME`, decision 0047).
     pub runtime: RuntimeChoice,
+    /// The platform gVisor runs apps on (`WEFT_GVISOR_PLATFORM`, decision 0107); `None` takes runsc's default where
+    /// it runs a container, and `ptrace` where it does not.
+    pub gvisor_platform: Option<String>,
     /// Where the server is reached from the internet (`WEFT_PUBLIC_ADDRESS`), for a server behind NAT; `None`
     /// tells the control plane the address its route to the control plane leaves from (decision 0050).
     pub public_address: Option<std::net::IpAddr>,
@@ -55,6 +58,9 @@ pub enum RuntimeChoice {
     Containers,
     /// Plain processes of the agent's user, isolated from nothing (`processes`).
     Processes,
+    /// Containers made by gVisor's runsc, each app on a kernel of its own, or the agent does not start (`gvisor`,
+    /// decision 0107).
+    Gvisor,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -69,7 +75,7 @@ pub enum ConfigError {
     BadMemory,
     #[error("WEFT_CPUS must be a whole number of processors, at least one")]
     BadCpus,
-    #[error("WEFT_RUNTIME is `containers` or `processes`, not `{0}`")]
+    #[error("WEFT_RUNTIME is `containers`, `gvisor` or `processes`, not `{0}`")]
     BadRuntime(String),
     #[error("WEFT_PUBLIC_ADDRESS is an IPv4 or IPv6 address, not `{0}`")]
     BadAddress(String),
@@ -107,8 +113,12 @@ impl Config {
                 None => RuntimeChoice::Either,
                 Some("containers") => RuntimeChoice::Containers,
                 Some("processes") => RuntimeChoice::Processes,
+                Some("gvisor") => RuntimeChoice::Gvisor,
                 Some(other) => return Err(ConfigError::BadRuntime(other.to_owned())),
             },
+            gvisor_platform: get("WEFT_GVISOR_PLATFORM")
+                .map(|p| p.trim().to_owned())
+                .filter(|p| !p.is_empty()),
             public_address: get("WEFT_PUBLIC_ADDRESS")
                 .filter(|v| !v.is_empty())
                 .map(|text| text.trim().parse().map_err(|_| ConfigError::BadAddress(text)))
@@ -204,6 +214,12 @@ mod tests {
         assert_eq!(Config::from_env(env(&base)).map(|c| c.runtime), Ok(RuntimeChoice::Either));
         assert_eq!(with("containers"), Ok(RuntimeChoice::Containers));
         assert_eq!(with("processes"), Ok(RuntimeChoice::Processes));
+        assert_eq!(with("gvisor"), Ok(RuntimeChoice::Gvisor));
+        let platform = [&base[..], &[("WEFT_GVISOR_PLATFORM", " ptrace ")]].concat();
+        assert_eq!(
+            Config::from_env(env(&platform)).map(|c| c.gvisor_platform),
+            Ok(Some("ptrace".to_owned()))
+        );
         assert_eq!(with("docker"), Err(ConfigError::BadRuntime("docker".to_owned())));
     }
 

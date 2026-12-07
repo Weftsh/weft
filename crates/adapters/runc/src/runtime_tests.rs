@@ -11,8 +11,8 @@ use super::*;
 
 /// A runtime in a folder of its own, with its containers' cgroups under one of their own.
 pub(crate) struct Fixture {
-    runtime: Option<RuncRuntime>,
-    cgroups: String,
+    pub(crate) runtime: Option<RuncRuntime>,
+    pub(crate) cgroups: String,
     pub(crate) dir: TempDir,
 }
 

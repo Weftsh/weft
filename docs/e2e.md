@@ -141,6 +141,7 @@ it, as its ACME client would have.
 | 93 | weft.sh's docs (decision 0104): the site built, /docs, /docs/guide and /docs/self-hosting in Chrome at 1280 and 390 px with nothing scrolling sideways and nothing failing to load; a reader's walk on a phone from the home page's Docs through the guide, a section from its list, self-hosting from its first paragraph and on to /docs#quick-start; each guide as Markdown with its links sent to the site, both listed in llms.txt; Lighthouse 100 on all three pages | 2026-12-07 | Pass (decision 0104) |
 | 94 | The app SDK, `@weft/app` (decision 0105): an app installed from the package as `pnpm pack` makes it (its types built, its licence beside it), deployed with a moto bucket; a file kept, read back, listed under a prefix with its size, opened by a link the SDK made and removed, each through the router in 10 to 54 ms, the file in the bucket under the project's id with its content type; another project's blobs refused with the API's reason; a job the app queued, and one delayed 5 s, delivered "by Weft"; a POST with a made-up key and one with none answered 401 by `jobs.isFromWeft`; with the bucket disconnected, a `WeftError` naming `weft storage connect`; no log holding a signed URL or an app key; the same under Bun | 2026-12-07 | Pass (decision 0105) |
 | 95 | Image and page caches in the team's bucket (decision 0106): with a moto bucket, a Next.js 15 app's optimised image and a page it rendered again, and the router's optimised image of a static site, in the bucket a minute later, none of the build's prerendered pages with them; the server's disk wiped and the stack started again: both builds and their caches taken from the bucket before the apps started, the router's image on disk before any request, Next.js serving its image from the restored cache and, first, the page as it was last rendered before the wipe; the images Next.js then replaced gone from the bucket at the next pass, after a fix; no log holding a signed URL or an app key | 2026-12-07 | Pass, after a fix |
+| 96 | Apps and builds under gVisor (decision 0107): the agent restarted with `WEFT_RUNTIME=gvisor` picking `ptrace` where systrap never ran, taking the runc apps over and serving `appsdk` and the Next.js `nxcache` (200); inside one gVisor's kernel (4.4.0, the server's 6.18), uid 65534, no `/etc/weft/agent.env`, its cgroup at 512 MB, a core and 1024 processes; `weft deploy appsdk` built under gVisor and served 200, no build container left; restarted without the setting, the apps back in runc (200), no runsc process left | 2026-12-07 | Pass (decision 0107) |
 
 ### 1. A static site
 
@@ -3228,3 +3229,26 @@ of `/isr`, a second later, was the page rendered at 10:07:46 on the server befor
 behind it), not the build's. After an image request and the next pass, the bucket kept one image, the one Next.js had just
 made, beside the three page files. No log of the stack, nor `weft logs` of either, held `X-Amz-Signature`,
 `X-Amz-Credential` or `wak1.`. Last run 7 December 2026.
+
+### 96. Apps and builds under gVisor
+
+With `up.sh`'s stack running `appsdk` and `nxcache` in runc, and `runsc` installed (Ubuntu's package):
+
+```sh
+pid=$(pgrep -x weft-agent); kill -TERM $pid    # wait for it to go
+# the agent's own environment, with WEFT_RUNTIME=gvisor added, started again
+r appsdk.weft.localhost / ; r nxcache.weft.localhost /                  # 200, 200
+runsc --root /tmp/weft-e2e/data-a/gvisor exec <id> uname -r             # 4.4.0
+$W deploy appsdk && ready appsdk && r appsdk.weft.localhost /           # built under gVisor, 200
+# stopped, and started again without WEFT_RUNTIME
+```
+
+Its first lines said "apps run in containers under gVisor (runsc, on its ptrace platform), each held to its limits",
+"frozen apps are stopped, and started afresh when woken: gVisor cannot checkpoint an app on the server's network,
+which is how the router reaches it", and "builds run in containers under gVisor (runsc, on its ptrace platform)": this machine's systrap never ran
+a process, so the 5 s check moved to ptrace. It took the runc apps over and both answered 200. Inside `appsdk`'s
+container the kernel was gVisor's 4.4.0 (the server's 6.18.44), `id -u` 65534, and `/etc/weft/agent.env` absent; its
+cgroup held `memory.limit_in_bytes` 536870912, `cpu.cfs_quota_us` 100000 and `pids.max` 1024. The deploy's log showed
+`npm install` and the build in containers under gVisor; the new revision served 200, and `runsc list` on
+`gvisor-builds` was empty afterwards. Started again with the default runtime, the agent retired the gVisor apps to runc
+(both 200), and `pgrep -c runsc` found none. Last run 7 December 2026.

@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-runc"
-description = "Runtime over runc: each app process in a container that sees the system's programs read-only and its own build, nothing else of the server (not the agent's token, not another app), held to its memory, CPU and process limits in a cgroup (where the agent is not root, beside it in the cgroup systemd hands its unit), and snapshotted and restored with CRIU where the agent can; and CommandRunner, each build command in a container of its own the same way, seeing its own checkout, stopped with all it started at its time limit"
+description = "Runtime over runc, or gVisor's runsc where a server asks for it: each app process in a container that sees the system's programs read-only and its own build, nothing else of the server (not the agent's token, not another app), held to its memory, CPU and process limits in a cgroup (where the agent is not root, beside it in the cgroup systemd hands its unit), and snapshotted and restored with CRIU where the agent can; and CommandRunner, each build command in a container of its own the same way, seeing its own checkout, stopped with all it started at its time limit"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
