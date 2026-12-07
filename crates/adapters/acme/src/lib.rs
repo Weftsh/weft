@@ -112,7 +112,7 @@ impl AcmeAuthority {
             (None, None) => Account::builder(),
         }
         .map_err(unavailable)?;
-        let kept = match std::fs::read(&self.account_file) {
+        let kept = match tokio::fs::read(&self.account_file).await {
             Ok(bytes) => kept_for(&bytes, &self.directory)
                 .map_err(|e| unavailable(format!("{}: {e}", self.account_file.display())))?,
             Err(_) => None,

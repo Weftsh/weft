@@ -137,11 +137,12 @@ impl Drop for Listening {
 /// Starts `next` and hands it the sockets; succeeds once it says it serves.
 async fn offer(data_dir: &Path, next: &Path, sockets: &Sockets) -> Result<Handed, String> {
     let path = data_dir.join(SOCKET);
-    let _stale = std::fs::remove_file(&path);
+    let _stale = tokio::fs::remove_file(&path).await;
     let listener = tokio::net::UnixListener::bind(&path)
         .map_err(|e| format!("cannot listen on {}: {e}", path.display()))?;
     let _listening = Listening(path.clone());
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    let private = std::fs::Permissions::from_mode(0o600);
+    tokio::fs::set_permissions(&path, private).await.map_err(|e| e.to_string())?;
     let child = tokio::process::Command::new(next).env(TAKE_OVER, &path).stdin(Stdio::null()).spawn();
     let mut started = Started(Some(child.map_err(|e| format!("it would not start: {e}"))?));
     let handing = async {
