@@ -48,10 +48,17 @@ pub enum SessionCaller {
 }
 
 /// A personal token `weft login` takes back, shown this once, and the moment it stops.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Issued {
     pub token: String,
     pub expires_at: Timestamp,
+}
+
+/// When it stops, and never the token itself.
+impl std::fmt::Debug for Issued {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Issued").field("expires_at", &self.expires_at).finish_non_exhaustive()
+    }
 }
 
 /// The ports these use cases need.

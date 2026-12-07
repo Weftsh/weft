@@ -14,7 +14,7 @@ pub use crate::args_servers::{
 pub(crate) use crate::runs::RunsCommand;
 pub use crate::tokens::TokensCommand;
 
-#[derive(Debug, Parser)]
+#[derive(Parser)]
 #[command(name = "weft", version = weft_contracts::VERSION, about = "Weft Deploy: Vercel simplicity on your own servers")]
 pub struct Cli {
     /// Print machine-readable JSON instead of text (errors too, on stdout).
@@ -36,6 +36,18 @@ pub struct Cli {
 
     #[command(subcommand)]
     pub command: Command,
+}
+
+/// Everything but the token, which a `{:?}` in a log or an error must never print.
+impl std::fmt::Debug for Cli {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Cli")
+            .field("json", &self.json)
+            .field("api", &self.api)
+            .field("idempotency_key", &self.idempotency_key)
+            .field("command", &self.command)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -347,39 +359,5 @@ pub fn command_for<'a>(root: &'a clap::Command, words: &[&str]) -> Option<&'a cl
 }
 
 #[cfg(test)]
-mod tests {
-    use clap::CommandFactory;
-    use weft_contracts::OPERATIONS;
-
-    use super::*;
-
-    /// CLI parity: every operation in the contract is a command.
-    #[test]
-    fn has_a_command_for_every_operation() {
-        let root = Cli::command();
-        for op in OPERATIONS {
-            let found = command_for(&root, op.cli);
-            assert!(found.is_some(), "`weft {}` is missing for {}", op.cli.join(" "), op.id);
-        }
-    }
-
-    /// Every flag in the contract (`dry_run`) is a switch on its command (`--dry-run`), so no surface lacks it.
-    #[test]
-    fn has_every_flag_the_contract_gives_an_operation() {
-        let root = Cli::command();
-        for op in OPERATIONS {
-            let command = command_for(&root, op.cli).unwrap();
-            for input in op.inputs.iter().filter(|i| i.flag) {
-                let long = input.name.replace('_', "-");
-                let arg = command.get_arguments().find(|a| a.get_long() == Some(long.as_str()));
-                let arg = arg.unwrap_or_else(|| panic!("`weft {}` lacks --{long}", op.cli.join(" ")));
-                assert!(matches!(arg.get_action(), clap::ArgAction::SetTrue), "--{long} is not a switch");
-            }
-        }
-    }
-
-    #[test]
-    fn checks_its_own_definition() {
-        Cli::command().debug_assert();
-    }
-}
+#[path = "args_tests.rs"]
+mod tests;

@@ -6,7 +6,7 @@ pub use crate::abuse_settings::AbuseSettings;
 pub use crate::cloud::CloudApis;
 pub use crate::stripe_settings::StripeSettings;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Config {
     pub listen: SocketAddr,
     /// Production URLs are `https://<project>.<platform_domain>`.
@@ -85,6 +85,16 @@ pub struct Config {
     /// Whether the operator's own servers are offered a wildcard certificate for previews, proved by DNS-01
     /// (decision 0101), where names are published and sign-up is closed: on unless `WEFT_PREVIEW_WILDCARD=0`.
     pub preview_wildcard: bool,
+}
+
+/// Its secrets (tokens, keys, and the database's URL, which may hold a password) never show in a `{:?}`.
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut shown = f.debug_struct("Config");
+        shown.field("listen", &self.listen).field("public_url", &self.public_url);
+        shown.field("platform_domain", &self.platform_domain).field("previews_domain", &self.previews_domain);
+        shown.finish_non_exhaustive()
+    }
 }
 
 /// A PostHog project: where, and its key (public by design: it can send events, not read them).

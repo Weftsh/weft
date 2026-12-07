@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use weft_domain::ServerId;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Config {
     pub control_plane: String,
     pub token: String,
@@ -73,6 +73,20 @@ pub enum ConfigError {
     BadRuntime(String),
     #[error("WEFT_PUBLIC_ADDRESS is an IPv4 or IPv6 address, not `{0}`")]
     BadAddress(String),
+}
+
+/// Everything but the token, which a `{:?}` in a log or an error must never print.
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("control_plane", &self.control_plane)
+            .field("server", &self.server)
+            .field("data_dir", &self.data_dir)
+            .field("git_base", &self.git_base)
+            .field("router", &self.router)
+            .field("runtime", &self.runtime)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Config {
@@ -153,6 +167,19 @@ mod tests {
         let bad = Config::from_env(env(&[("WEFT_SERVER_ID", "Bad Id")]));
         assert_eq!(bad, Err(ConfigError::BadServer("Bad Id".to_owned())));
         assert_eq!(ok.memory_mb, None, "the server's own memory, unless told otherwise");
+    }
+
+    #[test]
+    fn never_shows_its_token() {
+        let config = Config::from_env(env(&[
+            ("WEFT_CONTROL_PLANE", "https://cp.example"),
+            ("WEFT_AGENT_TOKEN", "the-agents-own-token"),
+            ("WEFT_SERVER_ID", "srv_1"),
+        ]))
+        .unwrap();
+        let shown = format!("{config:?} {config:#?} {:?}", Ok::<_, ConfigError>(config.clone()));
+        assert!(!shown.contains("the-agents-own-token"), "{shown}");
+        assert!(shown.contains("srv_1") && shown.contains("https://cp.example"), "{shown}");
     }
 
     #[test]

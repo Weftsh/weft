@@ -19,6 +19,14 @@ fn settings<'a>(server: &'a ServerId, token: &'a str) -> InstallSettings<'a> {
     }
 }
 
+#[test]
+fn never_shows_the_agents_token_in_debug_output() {
+    let server = ServerId::parse("srv_abc").unwrap();
+    let shown = format!("{:?}", settings(&server, TOKEN));
+    assert!(!shown.contains(TOKEN), "{shown}");
+    assert!(shown.contains("srv_abc") && shown.contains("https://cp.example.com/"), "{shown}");
+}
+
 pub(super) fn script() -> String {
     let server = ServerId::parse("srv_abc").unwrap();
     install_script(&settings(&server, TOKEN)).unwrap()

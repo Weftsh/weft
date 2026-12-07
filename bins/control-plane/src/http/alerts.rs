@@ -78,7 +78,7 @@ fn view(address: &AlertAddress) -> AlertAddressView {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub(super) struct Link {
     #[serde(default)]
     token: String,
