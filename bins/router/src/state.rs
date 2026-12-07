@@ -88,8 +88,10 @@ impl std::fmt::Debug for RouterState {
 
 impl RouterState {
     pub fn new(data_dir: impl Into<PathBuf>) -> Self {
+        let data_dir: PathBuf = data_dir.into();
         Self {
-            data_dir: data_dir.into(),
+            meter: Arc::new(crate::meter::Meter::after(crate::load::last_minutes(&data_dir))),
+            data_dir,
             routes: Mutex::default(),
             upstreams: Mutex::default(),
             compiled: Mutex::default(),
@@ -103,7 +105,6 @@ impl RouterState {
             fetcher: None,
             load: Arc::default(),
             gzipped: crate::gzip::Gzipped::default(),
-            meter: Arc::default(),
             trusted_proxies: Vec::new(),
             limiter: crate::limiter::Limiter::default(),
             identities: crate::identity::Identities::default(),

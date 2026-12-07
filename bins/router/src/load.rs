@@ -152,6 +152,15 @@ impl Drop for Matched {
     }
 }
 
+/// The minutes in the last report written in `data_dir`, by this router or the one before it; none if there is none.
+pub(crate) fn last_minutes(data_dir: &Path) -> Vec<weft_contracts::RouterMinute> {
+    let report = std::fs::read(data_dir.join("load.json")).ok();
+    report
+        .and_then(|json| serde_json::from_slice::<RouterLoad>(&json).ok())
+        .map(|report| report.minutes)
+        .unwrap_or_default()
+}
+
 /// Writes a report where the agent reads it, whole or not at all.
 pub(crate) fn write(data_dir: &Path, report: &RouterLoad) -> std::io::Result<()> {
     let json = serde_json::to_vec(report).map_err(std::io::Error::other)?;

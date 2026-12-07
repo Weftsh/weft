@@ -30,6 +30,10 @@ does the control plane keep?
   progress is seen as it goes; the control plane keeps one row per app, server and minute, the last sent. Without
   a fresh report from the router (decision 0035) it sends nothing, since a minute's requests are not known, and
   keeps what the apps used for when they are; a minute the control plane did not take is sent again next turn.
+  Since the control plane keeps the last sent, a router started again (an update, a new certificate) would make
+  the minutes it had counted read as nothing, and the one in progress start again from nought: a router starting
+  reads the last report beside the agent, its predecessor's, at most a second old, and adds what that one counted
+  to what it counts in each minute of its own reports, so a restart loses only the requests of its last second.
 - **Read with `metrics.get`** (`weft metrics <project>`, the MCP tool `get_metrics`): the project's minutes, its
   deployments' summed, or one deployment's (`--deployment`), the last hour unless asked for more, oldest first.
   Counts, bytes, CPU and memory add up across deployments and servers; a minute's p50 and p95 are the highest of

@@ -14,7 +14,7 @@ use axum::middleware::Next;
 use axum::response::Response;
 use http_body_util::BodyExt;
 use weft_contracts::{RouterMinute, SlowRequest};
-use weft_domain::{OTHER_ROUTES, metric_route, shortened};
+use weft_domain::{MinuteTotals, OTHER_ROUTES, metric_route, shortened};
 
 use crate::kept_minute::{Counted, KeptMinute, note_slow};
 use crate::state::RouterState;
@@ -61,9 +61,18 @@ struct Minute {
 pub(crate) struct Meter {
     /// By minute (its start, in milliseconds since the epoch), then app.
     minutes: Mutex<BTreeMap<(u64, String), Minute>>,
+    /// What the router before this one counted, as its last load report said.
+    before: Vec<RouterMinute>,
 }
 
 impl Meter {
+    /// A meter that carries on from what the router before it counted in each minute (`before`, its last report):
+    /// a router started again counts from nothing, and the control plane keeps the last count the agent sends
+    /// (decision 0054), so without it a minute would lose every request counted before the restart.
+    pub(crate) fn after(before: Vec<RouterMinute>) -> Self {
+        Self { minutes: Mutex::default(), before }
+    }
+
     fn minutes(&self) -> MutexGuard<'_, BTreeMap<(u64, String), Minute>> {
         self.minutes.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -99,17 +108,21 @@ impl Meter {
         }
     }
 
-    /// The minute in progress at `now_ms` and the four before it, by app; older minutes are forgotten.
+    /// The minute in progress at `now_ms` and the four before it, by app, with what the router before this one
+    /// counted in them; older minutes are forgotten.
     pub(crate) fn report(&self, now_ms: u64) -> Vec<RouterMinute> {
         let oldest = (now_ms - now_ms % MINUTE_MS).saturating_sub(MINUTES_BEFORE * MINUTE_MS);
         let mut minutes = self.minutes();
         minutes.retain(|(minute, _), _| *minute >= oldest);
-        let report = minutes.iter().map(|((minute, app), counted)| RouterMinute {
-            app: app.clone(),
-            minute: *minute,
-            totals: counted.all.totals,
-        });
-        report.collect()
+        let mut report: BTreeMap<(u64, String), MinuteTotals> = BTreeMap::new();
+        for before in self.before.iter().filter(|before| before.minute >= oldest) {
+            report.insert((before.minute, before.app.clone()), before.totals);
+        }
+        for ((minute, app), counted) in minutes.iter() {
+            let totals = report.entry((*minute, app.clone())).or_default();
+            *totals = totals.plus(counted.all.totals);
+        }
+        report.into_iter().map(|((minute, app), totals)| RouterMinute { app, minute, totals }).collect()
     }
 
     /// Each minute that has been over for a minute at `now_ms` and is not yet kept, by project, now handed over: a

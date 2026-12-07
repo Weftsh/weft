@@ -2942,3 +2942,10 @@ server instead: "Left out of the busiest routes and slowest requests: srv_a (its
 hour minute by minute with the control plane's showed the control plane had lost two minutes the router kept (00:51's
 15 requests read 0, with its CPU): the agent sent them again without their requests once the router restarted. That is
 fixed in the next commit. Last run 7 December 2026.
+
+The fix, on a stack started again on its binaries: a script sent shop6 one request over TLS every 0.2 s for 270 s,
+counting by the minute what was answered, and restarted only the router (`tools/e2e/router.sh`) at 01:26:53, 01:28:08
+and 01:29:13. `weft metrics shop6` then read 240, 258, 251, 249 and 143 requests for 01:26 to 01:30, where the
+router had answered 241, 258, 252, 250 and 143 (the script's, the uptime check's one a minute, and 01:26's three 502s
+as the app started): a restart lost the one request of the router's last second. Before the fix, the same run with
+restarts at 01:16:34, 01:17:49 and 01:18:54 read 196, 218 and 196 for minutes the router answered 252, 254 and 253 in.

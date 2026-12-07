@@ -136,3 +136,42 @@ fn counts_routes_past_a_hundred_in_a_minute_as_other() {
     assert_eq!(other.counted.totals.requests, 130);
     assert_eq!(kept.all.totals.requests, 150);
 }
+
+/// A router started again (an update, a new certificate) counts every minute from nothing, and the control plane
+/// keeps the last count the agent sends (decision 0054): its reports carry on from what the router before it last
+/// reported, so neither the minutes before nor the one in progress lose what was counted.
+#[test]
+fn reports_what_the_router_before_it_counted_in_each_minute_with_its_own() {
+    let dir = weft_testkit::TempDir::new("meter-restart");
+    let clock = Arc::new(weft_adapter_fakes::ManualClock::at(TWO + 30_000));
+    let first = RouterState::new(dir.path()).with_clock(Arc::clone(&clock));
+    for at in [TWO - 3 * MINUTE_MS, TWO - 6 * MINUTE_MS, TWO + 10_000, TWO + 20_000] {
+        first.meter.answered("prj_a/rev_1", &home(), at, 200, 900);
+    }
+    first.report_load(TWO + 30_000).unwrap();
+    drop(first);
+    let second = RouterState::new(dir.path()).with_clock(Arc::clone(&clock));
+    second.meter.answered("prj_a/rev_1", &home(), TWO + 40_000, 500, 3_000);
+    second.meter.answered("prj_b/rev_2", &home(), TWO + 40_000, 200, 100);
+    let seen = |report: Vec<RouterMinute>| {
+        // Minutes after 13:54, so 14:00 is 6.
+        let minutes =
+            report.into_iter().map(|m| (m.app, (m.minute + 6 * MINUTE_MS - TWO) / MINUTE_MS, m.totals));
+        minutes.map(|(app, minute, t)| (app, minute, t.requests, t.server_errors)).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        seen(second.meter.report(TWO + 45_000)),
+        [
+            ("prj_a/rev_1".to_owned(), 3, 1, 0),
+            ("prj_a/rev_1".to_owned(), 6, 3, 1),
+            ("prj_b/rev_2".to_owned(), 6, 1, 0)
+        ],
+        "a minute more than four before the one in progress is forgotten, as it was"
+    );
+    second.report_load(TWO + 45_000).unwrap();
+    drop(second);
+    let third = RouterState::new(dir.path()).with_clock(clock);
+    third.meter.answered("prj_a/rev_1", &home(), TWO + 50_000, 200, 900);
+    assert_eq!(seen(third.meter.report(TWO + 50_000))[1], ("prj_a/rev_1".to_owned(), 6, 4, 1), "and so on");
+    assert_eq!(third.meter.report(TWO + 4 * MINUTE_MS).len(), 2, "until the window moves past them");
+}
