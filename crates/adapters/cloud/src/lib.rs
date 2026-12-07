@@ -80,6 +80,8 @@ impl Api {
         let http = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(CALL_LIMIT))
+            // Its own host alone: a redirect is never followed (decision 0111).
+            .max_redirects(0)
             .user_agent("weft-autoscaler")
             .build()
             .into();

@@ -90,3 +90,15 @@ fn gives_up_on_a_posthog_that_takes_the_batch_and_never_answers() {
 }
 
 weft_testkit::analytics_contract!(async here(), run);
+
+#[test]
+fn never_follows_a_redirect_off_its_host() {
+    run(async {
+        let vendor = weft_testkit::redirect::Redirecting::start();
+        let sent = PostHog::new(&vendor.url, "phc_key")
+            .capture(vec![weft_testkit::analytics::event("signed_in")])
+            .await;
+        assert!(sent.is_err(), "{sent:?}");
+        vendor.assert_nothing_followed();
+    });
+}

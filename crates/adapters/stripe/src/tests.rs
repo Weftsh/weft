@@ -327,3 +327,12 @@ fn says_stripe_could_not_be_reached() {
         assert!(matches!(stripe.price(PLAN).await, Err(weft_ports::BillingError::Unreachable(_))));
     });
 }
+
+#[test]
+fn never_follows_a_redirect_off_its_api() {
+    run(async {
+        let vendor = weft_testkit::redirect::Redirecting::start();
+        assert!(Stripe::at(&vendor.url, KEY).price("price_plan").await.is_err());
+        vendor.assert_nothing_followed();
+    });
+}

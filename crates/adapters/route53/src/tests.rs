@@ -256,3 +256,14 @@ fn leaves_a_challenge_name_its_owner_keeps() {
         assert!(matches!(outside, Err(DnsError::Refused(_))), "{outside:?}");
     });
 }
+
+#[test]
+fn never_follows_a_redirect_off_its_api_and_so_never_hands_a_session_token_there() {
+    run(async {
+        let vendor = weft_testkit::redirect::Redirecting::start();
+        let credentials = Credentials { session_token: Some("the-session-token".into()), ..key(KEY_ID) };
+        let dns = Route53::at(&vendor.url, credentials, &["weft.test"]);
+        assert!(dns.publish("shop.weft.test", &at(&["203.0.113.7"])).await.is_err());
+        vendor.assert_nothing_followed();
+    });
+}

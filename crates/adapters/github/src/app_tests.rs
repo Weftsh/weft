@@ -331,3 +331,13 @@ fn sends_people_to_install_the_app_by_its_name_and_keeps_its_key_out_of_debug() 
     assert_eq!(app.install_url(), "https://github.com/apps/weft%20deploy/installations/new");
     assert!(!format!("{app:?}").contains("PRIVATE"), "{app:?}");
 }
+
+#[test]
+fn never_follows_a_redirect_off_githubs_api() {
+    run(async {
+        let vendor = weft_testkit::redirect::Redirecting::start();
+        let app = GitHubAppClient::at("1", "weft", the_apps_key(), &vendor.url, &vendor.url).unwrap();
+        assert!(app.account(7).await.is_err());
+        vendor.assert_nothing_followed();
+    });
+}

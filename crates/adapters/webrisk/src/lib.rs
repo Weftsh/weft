@@ -43,6 +43,9 @@ impl WebRisk {
         let http = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(CALL_LIMIT))
+            // Its own host alone: ureq keeps every header but Authorization on a redirect, the key's included
+            // (decision 0111).
+            .max_redirects(0)
             .user_agent("weft-control-plane")
             .build()
             .into();

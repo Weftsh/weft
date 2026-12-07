@@ -1,6 +1,6 @@
 [package]
 name = "weft-testkit"
-description = "Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on and temporary directories"
+description = "Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on, temporary directories, and a vendor that redirects elsewhere"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

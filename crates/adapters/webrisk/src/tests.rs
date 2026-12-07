@@ -48,3 +48,15 @@ fn reads_only_the_threats_it_knows() {
     assert_eq!(threats(&body), vec![Threat::Malware]);
     assert!(threats(&serde_json::json!({})).is_empty());
 }
+
+#[test]
+fn never_follows_a_redirect_off_its_host_and_so_never_hands_the_key_there() {
+    run(async {
+        let vendor = weft_testkit::redirect::Redirecting::start();
+        let answer =
+            WebRisk::at(&vendor.url, "the-operators-own-key").listed("https://shop.weft.test/").await;
+        vendor.assert_nothing_followed();
+        let Err(ReputationError::Unavailable(why)) = answer else { panic!("{answer:?}") };
+        assert!(!why.contains("the-operators-own-key"), "{why}");
+    });
+}

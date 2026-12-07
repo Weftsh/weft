@@ -186,3 +186,13 @@ fn refuses_a_challenge_outside_its_domains() {
         assert!(account.lock().unwrap().records.is_empty());
     });
 }
+
+#[test]
+fn never_follows_a_redirect_off_its_api() {
+    run(async {
+        let vendor = weft_testkit::redirect::Redirecting::start();
+        let dns = Cloudflare::at(&vendor.url, TOKEN, &["weft.test"]);
+        assert!(dns.publish("shop.weft.test", &at(&["203.0.113.7"])).await.is_err());
+        vendor.assert_nothing_followed();
+    });
+}

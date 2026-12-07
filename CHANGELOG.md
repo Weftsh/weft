@@ -40,6 +40,10 @@ The first release, 0.1.0, will hold everything below.
 - Builds kept in your bucket, with their dependency, image and page caches.
 - Import a project, its variables and domains from Vercel.
 
+### Security
+
+- The control plane follows no redirect from a vendor's API, so no key or token it sends there reaches another host.
+
 ### Ways in
 
 - The web dashboard, the `weft` command line (`--json` on every command) and an MCP server, all generated from one

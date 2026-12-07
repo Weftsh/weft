@@ -61,6 +61,8 @@ impl Analytics for PostHog {
             let agent: ureq::Agent = ureq::Agent::config_builder()
                 .http_status_as_error(false)
                 .timeout_global(Some(limit))
+                // Its own host alone: a redirect is never followed (decision 0111).
+                .max_redirects(0)
                 .build()
                 .into();
             agent.post(&url).send_json(&body).map(|response| response.status().as_u16())

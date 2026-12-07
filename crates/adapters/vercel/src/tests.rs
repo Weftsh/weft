@@ -86,3 +86,12 @@ fn says_vercel_is_unreachable_rather_than_that_the_token_is_wrong() {
     let answer = run(VercelApi::at("http://127.0.0.1:1").read("vercel-token", None, "storefront"));
     assert!(matches!(answer, Err(ImportError::Unavailable(_))), "{answer:?}");
 }
+
+#[test]
+fn never_follows_a_redirect_off_its_api() {
+    run(async {
+        let vendor = weft_testkit::redirect::Redirecting::start();
+        assert!(VercelApi::at(&vendor.url).read("the-teams-token", None, "shop").await.is_err());
+        vendor.assert_nothing_followed();
+    });
+}
