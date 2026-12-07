@@ -239,7 +239,8 @@ fn explain(run: &Path, cgroups: &str, runtime: Option<&RuncRuntime>) -> String {
     logs.sort();
     let telling = |line: &&str| line.starts_with('W') || line.starts_with('E');
     let warned: Vec<(std::path::PathBuf, Vec<String>)> = logs
-        .into_iter()
+        .iter()
+        .cloned()
         .map(|path| {
             let text = std::fs::read_to_string(&path).unwrap_or_default();
             let lines = text.lines().filter(telling).map(str::to_owned).collect::<Vec<_>>();
@@ -255,10 +256,44 @@ fn explain(run: &Path, cgroups: &str, runtime: Option<&RuncRuntime>) -> String {
             last.join("\n  ")
         ));
     }
+    // The last sandbox and gofer runsc started, at every level: how one ended is in its last lines.
+    for kind in [".boot.txt", ".gofer.txt"] {
+        if let Some(path) = logs.iter().rev().find(|path| path.to_string_lossy().ends_with(kind)) {
+            let text = std::fs::read_to_string(path).unwrap_or_default();
+            let last: Vec<&str> = text.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect();
+            let cut: Vec<String> = last.iter().map(|line| line.chars().take(300).collect()).collect();
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            said.push(format!("{name}, its last lines:\n  {}", cut.join("\n  ")));
+        }
+    }
+    said.extend(the_server_now());
+    said.join("\n")
+}
+
+/// What the server says of itself as a test fails: its uptime (to read dmesg's times against), runsc's processes,
+/// and what its journal and kernel said last.
+fn the_server_now() -> Vec<String> {
+    let mut said = Vec::new();
+    said.push(format!("uptime: {}", std::fs::read_to_string("/proc/uptime").unwrap_or_default().trim()));
+    if let Ok(ps) = Command::new("ps").args(["-eo", "pid,ppid,pgid,sid,etimes,stat,args"]).output() {
+        let text = String::from_utf8_lossy(&ps.stdout).into_owned();
+        let runsc: Vec<&str> = text.lines().filter(|line| line.contains("runsc")).take(30).collect();
+        let cut: Vec<String> = runsc.iter().map(|line| line.chars().take(160).collect()).collect();
+        said.push(format!("runsc's processes now:\n  {}", cut.join("\n  ")));
+    }
+    let mut journal = Command::new("journalctl");
+    journal.args(["-o", "short-precise", "--no-pager", "--since", "-1min"]);
+    if let Ok(journal) = journal.output() {
+        let text = String::from_utf8_lossy(&journal.stdout).into_owned();
+        let words = ["kill", "Kill", "runsc", "oom", "weft", "segfault", "trap", "signal"];
+        let last: Vec<&str> =
+            text.lines().filter(|line| words.iter().any(|w| line.contains(w))).rev().take(30).collect();
+        said.push(format!("the journal's last minute, last first:\n  {}", last.join("\n  ")));
+    }
     if let Ok(dmesg) = Command::new("dmesg").output() {
         let text = String::from_utf8_lossy(&dmesg.stdout).into_owned();
         let last: Vec<&str> = text.lines().rev().take(8).collect();
         said.push(format!("dmesg, last first:\n  {}", last.join("\n  ")));
     }
-    said.join("\n")
+    said
 }
