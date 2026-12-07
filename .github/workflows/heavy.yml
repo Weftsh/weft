@@ -1,0 +1,84 @@
+# The heavy suites the PRD runs nightly or before a release (decision 0114): too long for a push, which CI keeps under
+# ten minutes. Started by hand, as the CI budget asks of a heavy suite until the maintainer agrees to a schedule:
+# Actions, Heavy suites, Run workflow, or
+#   gh api -X POST repos/Weftsh/weft/actions/workflows/heavy.yml/dispatches -f ref=main
+# Never scheduled.
+#
+# - Mutants: cargo-mutants on the domain, in ten parts side by side (each about half an hour), judged together at
+#   the end and held to 70% caught (`cargo xtask mutants`). Each part's missed mutants and logs are kept as an
+#   artifact.
+name: Heavy suites
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
+jobs:
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      # The toolchain pinned in rust-toolchain.toml and the dependencies, from the caches main's CI saves; this
+      # workflow saves nothing.
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest,cargo-mutants@27.1.0
+      - name: Part ${{ matrix.part }} of ten
+        run: cargo xtask mutants --shard ${{ matrix.part }}/10 --jobs 2 --out "$RUNNER_TEMP/mutants"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants-${{ matrix.part }}
+          path: ${{ runner.temp }}/mutants/mutants.out
+          retention-days: 14
+
+  mutation-score:
+    needs: mutants
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mutants-*
+          path: ${{ runner.temp }}/parts
+      # Every part must have run: a part that did not leaves no outcomes.json, and the judging fails on it.
+      - name: The domain's mutation score, every part together
+        run: cargo xtask mutants --judge $(for part in 0 1 2 3 4 5 6 7 8 9; do echo "$RUNNER_TEMP/parts/mutants-$part"; done)

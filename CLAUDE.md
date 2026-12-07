@@ -21,6 +21,7 @@ WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript   # after changing a
 WEFT_WRITE=1 cargo nextest run -p weft-contracts openapi   # after changing an operation or what one answers: docs/openapi.json, held by a test
 cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11+)
 cargo xtask coverage       # each gated crate's own tests measured against its layer's floor; name crates to measure only them
+cargo xtask mutants        # the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part; decision 0114)
 cargo nextest run -p weft-domain    # one crate's tests
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
 WEFT_FEATURE=replicas cargo nextest run -p weft-features --no-capture   # only the features whose file name holds it
@@ -39,7 +40,8 @@ pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weft/app, t
 ```
 
 Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, `cargo-llvm-cov` and
-the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (decision 0113), Java 11+ for TLC,
+the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (decision 0113), `cargo-mutants` for the
+domain's mutation score (decision 0114), Java 11+ for TLC,
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
 for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
 root: under `sudo -n` when the gates are not root (decision 0047), with nftables (`nft`) for the test that closes an
@@ -551,8 +553,9 @@ input leaves alone: they build with Node, and TLC reads the specs and nothing el
 crate that reads files outside its own directory at compile time is listed there too (`READ_BY`), so a change
 to `specs/tla` reruns the domain's conformance test.
 
-Planned as the code arrives (PRD, "Quality gates"): mutation testing, fuzzing, the VM matrix, benchmarks and
-real-vendor contracts run in an on-demand workflow, not on every push, until the maintainer agrees to a schedule.
+The heavy suites run on demand in `.github/workflows/heavy.yml`, never on a push and never scheduled until the
+maintainer agrees to a schedule (decision 0114): the domain's mutation score (cargo-mutants, at least 70%). Planned
+there as the code arrives (PRD, "Quality gates"): fuzzing, the VM matrix, benchmarks and real-vendor contracts.
 
 ## CI budget
 
