@@ -75,7 +75,7 @@ pub use billing::{
 pub use blobs::{BlobInfo, BlobStore, Listed, SignedFor, SignedUrl, signed_until};
 pub use build_cache::{BuildCache, BuildCacheError};
 pub use bypass::{BypassStore, BypassStoreError};
-pub use certificates::{CertError, CertificateAuthority, Http01, IssuedCertificate};
+pub use certificates::{CertError, CertificateAuthority, Dns01, Http01, IssuedCertificate, Publishing};
 pub use challenge_store::{ChallengeStore, StoredChallenge};
 pub use changes::{ChangeFeed, ChangeFeedError, Heard};
 pub use clock::Clock;

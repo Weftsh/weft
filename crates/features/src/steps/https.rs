@@ -13,7 +13,7 @@ async fn asks_for_certificates(world: &mut Weft) {
 }
 
 /// `GET /` for `host` on the server's HTTPS listener, trusting only the test authority.
-async fn https_get(world: &Weft, host: &str) -> String {
+pub(super) async fn https_get(world: &Weft, host: &str) -> String {
     let authority = world.authority.as_ref().expect("the server does not serve HTTPS");
     let mut roots = rustls::RootCertStore::empty();
     for cert in rustls::pki_types::pem::PemObject::pem_slice_iter(authority.root_pem().as_bytes()) {

@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-acme"
-description = "CertificateAuthority over ACME (instant-acme): certificates from Let's Encrypt, or any ACME authority, by HTTP-01 challenges the router answers, with the account kept on the server"
+description = "CertificateAuthority over ACME (instant-acme): certificates from Let's Encrypt, or any ACME authority, by HTTP-01 challenges the router answers, or for the previews wildcard by DNS-01 values the control plane publishes, with the account kept on the server"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

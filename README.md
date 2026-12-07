@@ -290,7 +290,12 @@ An installed server's router serves HTTPS on port 443 (`WEFT_ROUTER_TLS_LISTEN`)
 itself from Let's Encrypt, answering the HTTP-01 challenge on port 80, for every host whose build it has; it
 renews them 30 days before they run out, and sends plain HTTP to HTTPS once a host has one (decision 0018).
 `WEFT_ACME_DIRECTORY` points it at another ACME authority. Names reserved for tests and local networks
-(`.localhost`, `.test` and the like) stay on plain HTTP.
+(`.localhost`, `.test` and the like) stay on plain HTTP, unless `WEFT_ACME_ROOT` names a test authority's root,
+which issues for them. Where the routing table offers the previews wildcard (above), the router first asks for
+`*.<previews domain>`, handing its DNS-01 value to its agent, which has the control plane publish it; every preview
+is then served with that one certificate from its first request. Until it has one, or once the authority refuses it
+(Let's Encrypt issues five a week for the same names), each preview gets its own by HTTP-01 and the wildcard is
+asked for again an hour later (decision 0101).
 
 Previews are closed to anyone the router cannot identify. With GitHub sign-in on, a browser opening a preview
 is sent to sign in, and the router lets in the team's members (decision 0014): it checks each request itself,

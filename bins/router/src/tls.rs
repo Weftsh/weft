@@ -4,6 +4,10 @@
 //! the name the browser asks for (SNI). It asks for a certificate for every host whose build is on this
 //! server and that has none, or one with less than 30 days left; a host the authority refuses is tried
 //! again an hour later, so a host whose DNS points elsewhere never runs into the authority's limits.
+//!
+//! Where the routing table offers the previews wildcard, it asks for `*.<previews domain>` first, proved by a
+//! DNS-01 value the control plane publishes (decision 0101), and a preview it covers needs nothing of its own;
+//! until it has one, or once the authority refuses it, each preview is asked for by HTTP-01 as any host.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -19,12 +23,15 @@ use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use serde::{Deserialize, Serialize};
 use weft_domain::{Timestamp, can_have_public_certificate};
-use weft_ports::{CertError, CertificateAuthority, Http01, IssuedCertificate};
+use weft_ports::{CertError, CertificateAuthority, Dns01, Http01, IssuedCertificate};
 
 /// Renew this long before a certificate runs out.
 const RENEW_BEFORE: Duration = Duration::from_secs(30 * 24 * 3600);
 /// After a refusal, wait this long before asking for that host again.
 const RETRY_AFTER: Duration = Duration::from_secs(3600);
+/// A wildcard covers its hosts while it has this long left: one it could not renew in the first half of its
+/// last 30 days leaves its hosts to certificates of their own before it runs out.
+const COVERS_FOR: Duration = Duration::from_secs(15 * 24 * 3600);
 
 /// The authority as the router holds it: whichever adapter it was given, behind one object-safe trait.
 pub trait IssueFrom: Send + Sync {
@@ -32,6 +39,12 @@ pub trait IssueFrom: Send + Sync {
         &'a self,
         host: &'a str,
         http01: &'a dyn Http01,
+    ) -> Pin<Box<dyn Future<Output = Result<IssuedCertificate, CertError>> + Send + 'a>>;
+
+    fn issue_wildcard<'a>(
+        &'a self,
+        domain: &'a str,
+        dns01: &'a dyn Dns01,
     ) -> Pin<Box<dyn Future<Output = Result<IssuedCertificate, CertError>> + Send + 'a>>;
 }
 
@@ -43,6 +56,27 @@ impl<T: CertificateAuthority> IssueFrom for T {
     ) -> Pin<Box<dyn Future<Output = Result<IssuedCertificate, CertError>> + Send + 'a>> {
         Box::pin(CertificateAuthority::issue(self, host, http01))
     }
+
+    fn issue_wildcard<'a>(
+        &'a self,
+        domain: &'a str,
+        dns01: &'a dyn Dns01,
+    ) -> Pin<Box<dyn Future<Output = Result<IssuedCertificate, CertError>> + Send + 'a>> {
+        Box::pin(CertificateAuthority::issue_wildcard(self, domain, dns01))
+    }
+}
+
+/// The file a certificate for `host` is kept in: a wildcard's `*` is `_` there.
+fn file_for(host: &str) -> String {
+    match host.strip_prefix("*.") {
+        Some(domain) => format!("_.{domain}.json"),
+        None => format!("{host}.json"),
+    }
+}
+
+/// The wildcard that would cover `host`: `*.` and every label of it but its first.
+fn wildcard_over(host: &str) -> Option<String> {
+    host.split_once('.').map(|(_, domain)| format!("*.{domain}"))
 }
 
 /// A certificate as kept on disk.
@@ -66,6 +100,8 @@ pub struct Certificates {
     challenges: Mutex<HashMap<String, String>>,
     /// Hosts the authority refused, and when to ask again.
     refused: Mutex<HashMap<String, Timestamp>>,
+    /// Whether it asks for names a public authority would not issue for: a test authority's (decision 0101).
+    any_name: bool,
 }
 
 impl std::fmt::Debug for Certificates {
@@ -92,7 +128,9 @@ impl Certificates {
         let mut loaded = HashMap::new();
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let path = entry.path();
-            let Some(host) = path.file_stem().and_then(|s| s.to_str()).map(str::to_owned) else { continue };
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else { continue };
+            let host =
+                stem.strip_prefix("_.").map_or_else(|| stem.to_owned(), |domain| format!("*.{domain}"));
             if path.extension().and_then(|e| e.to_str()) != Some("json") {
                 continue;
             }
@@ -114,44 +152,77 @@ impl Certificates {
             loaded: RwLock::new(loaded),
             challenges: Mutex::default(),
             refused: Mutex::default(),
+            any_name: false,
         }
     }
 
-    /// Whether `host` has a certificate to serve.
-    pub fn has(&self, host: &str) -> bool {
-        self.loaded.read().unwrap_or_else(PoisonError::into_inner).contains_key(host)
+    /// Asks for names a public authority would not issue for, such as those under `.localhost`: for a test
+    /// authority, which the e2e stack's domains need (`WEFT_ACME_ROOT`, decision 0101).
+    #[must_use]
+    pub fn asking_for_any_name(mut self) -> Self {
+        self.any_name = true;
+        self
     }
 
-    /// Whether `host` should be issued a certificate now.
+    /// Whether `host` has a certificate to serve, its own or a wildcard's.
+    pub fn has(&self, host: &str) -> bool {
+        let loaded = self.loaded.read().unwrap_or_else(PoisonError::into_inner);
+        loaded.contains_key(host)
+            || wildcard_over(host).is_some_and(|wildcard| loaded.contains_key(&wildcard))
+    }
+
+    /// Whether `host` (or a wildcard, `*.<domain>`) should be issued a certificate now.
     fn wants(&self, host: &str, now: Timestamp) -> bool {
         let refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner).get(host).copied();
-        if refused.is_some_and(|until| now < until) || !can_have_public_certificate(host) {
+        let name = host.strip_prefix("*.").unwrap_or(host);
+        if refused.is_some_and(|until| now < until) || !(self.any_name || can_have_public_certificate(name)) {
             return false;
         }
         let loaded = self.loaded.read().unwrap_or_else(PoisonError::into_inner);
-        loaded.get(host).is_none_or(|cert| cert.not_after < now.plus(RENEW_BEFORE))
+        let covered = wildcard_over(host)
+            .and_then(|wildcard| loaded.get(&wildcard).map(|cert| cert.not_after))
+            .is_some_and(|not_after| now.plus(COVERS_FOR) < not_after);
+        !covered && loaded.get(host).is_none_or(|cert| cert.not_after < now.plus(RENEW_BEFORE))
     }
 
-    /// Issues what `hosts` lack, one at a time. Returns what went wrong, for the log.
-    pub async fn issue_for(&self, hosts: &[String], now: Timestamp) -> Vec<String> {
+    /// Issues what `hosts` lack, one at a time, after the wildcard of `previews` (its domain, and where its DNS-01
+    /// values are published) when the routing table offers one. Returns what went wrong, for the log.
+    pub async fn issue_for(
+        &self,
+        hosts: &[String],
+        previews: Option<(&str, &dyn Dns01)>,
+        now: Timestamp,
+    ) -> Vec<String> {
         let mut problems = Vec::new();
-        for host in hosts.iter().filter(|host| self.wants(host, now)) {
-            match self.authority.issue(host, self).await {
-                Ok(issued) => {
-                    if let Err(reason) = self.keep(host, &issued) {
-                        problems.push(format!("{host}: {reason}"));
-                    }
-                }
-                Err(error) => {
-                    self.refused
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .insert(host.clone(), now.plus(RETRY_AFTER));
-                    problems.push(format!("{host}: {error}; trying again in an hour"));
-                }
+        if let Some((domain, dns01)) = previews {
+            let wildcard = format!("*.{domain}");
+            if self.wants(&wildcard, now) {
+                let issued = self.authority.issue_wildcard(domain, dns01).await;
+                problems.extend(self.issued(&wildcard, issued, now));
             }
         }
+        for host in hosts.iter().filter(|host| self.wants(host, now)) {
+            let issued = self.authority.issue(host, self).await;
+            problems.extend(self.issued(host, issued, now));
+        }
         problems
+    }
+
+    /// Keeps what the authority issued for `host`, or notes its refusal for an hour. What went wrong, for the log.
+    fn issued(
+        &self,
+        host: &str,
+        issued: Result<IssuedCertificate, CertError>,
+        now: Timestamp,
+    ) -> Option<String> {
+        match issued {
+            Ok(issued) => self.keep(host, &issued).err().map(|reason| format!("{host}: {reason}")),
+            Err(error) => {
+                let mut refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+                refused.insert(host.to_owned(), now.plus(RETRY_AFTER));
+                Some(format!("{host}: {error}; trying again in an hour"))
+            }
+        }
     }
 
     /// Serves `issued` for `host` from now on, and keeps it for the next start.
@@ -163,7 +234,7 @@ impl Certificates {
             not_after: issued.not_after.as_millis(),
         };
         write_private(
-            &self.dir.join(format!("{host}.json")),
+            &self.dir.join(file_for(host)),
             &serde_json::to_vec(&kept).map_err(|e| e.to_string())?,
         )?;
         let loaded = Loaded { key, not_after: issued.not_after };
@@ -207,10 +278,19 @@ impl Http01 for Certificates {
 impl ResolvesServerCert for Certificates {
     fn resolve(&self, hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
         let host = hello.server_name()?.to_ascii_lowercase();
-        self.loaded
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&host)
+        let loaded = self.loaded.read().unwrap_or_else(PoisonError::into_inner);
+        // Its own certificate or the wildcard over it, whichever lasts longer: one it no longer renews for itself
+        // gives way to the wildcard.
+        let own = loaded.get(&host);
+        let wildcard = wildcard_over(&host).and_then(|wildcard| loaded.get(&wildcard));
+        [own, wildcard]
+            .into_iter()
+            .flatten()
+            .max_by_key(|cert| cert.not_after)
             .map(|cert| Arc::clone(&cert.key))
     }
 }
+
+#[cfg(test)]
+#[path = "tls_wildcard_tests.rs"]
+mod wildcard_tests;

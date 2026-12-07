@@ -17,6 +17,13 @@ pub(crate) struct Answering {
     publishing: tokio::task::JoinHandle<()>,
 }
 
+impl Answering {
+    /// Where the name server answers.
+    pub(crate) fn address(&self) -> std::net::SocketAddr {
+        self.serving.address
+    }
+}
+
 impl Drop for Answering {
     fn drop(&mut self) {
         self.publishing.abort();

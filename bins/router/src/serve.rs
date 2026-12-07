@@ -343,7 +343,7 @@ mod wake_tests;
 
 #[cfg(test)]
 #[path = "serve_tls_tests.rs"]
-mod tls_tests;
+pub(crate) mod tls_tests;
 
 #[cfg(test)]
 #[path = "serve_share_tests.rs"]

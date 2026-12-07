@@ -62,6 +62,8 @@ impl AgentLink for Agent {
                 AgentCommand::Hello { .. } => "hello".to_owned(),
                 AgentCommand::Freeze { app, .. } => format!("freeze {app}"),
                 AgentCommand::Wake { app, .. } => format!("wake {app}"),
+                AgentCommand::Publish { name, .. } => format!("publish {name}"),
+                AgentCommand::TakeBack { name, .. } => format!("take back {name}"),
             };
             self.said.lock().unwrap().push(line);
             let unheard = std::mem::replace(&mut *self.unheard.lock().unwrap(), false);
@@ -75,6 +77,7 @@ impl AgentLink for Agent {
                     self.upstreams(&["prj_1/rev_0"]);
                     Ok(AgentAnswer::Done)
                 }
+                AgentCommand::Publish { .. } | AgentCommand::TakeBack { .. } => Ok(AgentAnswer::Done),
                 AgentCommand::Wake { .. } => {
                     tokio::time::sleep(self.wake_takes).await;
                     if self.wake_fails {

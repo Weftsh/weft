@@ -72,3 +72,4 @@ mod storage;
 pub(crate) mod taking;
 mod uptime;
 mod whole_logs;
+mod wildcard;

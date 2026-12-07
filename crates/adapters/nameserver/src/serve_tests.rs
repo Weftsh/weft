@@ -6,7 +6,7 @@ use hickory_proto::rr::{Name, RecordType};
 use weft_ports::Dns;
 
 use super::*;
-use crate::{Answered, Authority, ask};
+use crate::{Answered, Authority, ask, ask_txt};
 
 async fn serving() -> (NameServer, Serving) {
     let server = NameServer::new(Authority::new(&["weft.app", "weft.page"], &["ns1.weft.sh"]).unwrap());
@@ -29,6 +29,25 @@ async fn answers_a_resolver_over_udp() {
         ask(serving.address, "gone.weft.app").await.unwrap(),
         published,
         "answered as soon as it is published"
+    );
+}
+
+#[tokio::test]
+async fn answers_a_challenges_values_as_an_authority_asks_for_them() {
+    let (server, serving) = serving().await;
+    let at = "_acme-challenge.weft.page";
+    assert_eq!(ask_txt(serving.address, at).await.unwrap(), Vec::<String>::new());
+    // Two values shaped as ACME's: 32 bytes each, in base64url.
+    let (a, b) = ("A".repeat(43), format!("{}A", "B".repeat(42)));
+    server.add_challenge(at, &a).await.unwrap();
+    server.add_challenge(at, &b).await.unwrap();
+    assert_eq!(ask_txt(serving.address, at).await.unwrap(), [a.clone(), b]);
+    server.remove_challenge(at, &a).await.unwrap();
+    assert_eq!(ask_txt(serving.address, at).await.unwrap().len(), 1);
+    assert_eq!(
+        ask_txt(serving.address, "shop.weft.app").await.unwrap(),
+        Vec::<String>::new(),
+        "no TXT there"
     );
 }
 

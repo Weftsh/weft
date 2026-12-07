@@ -1,15 +1,20 @@
 //! A certificate authority for tests. It checks each challenge through the server's own `Http01`, as an
-//! ACME authority would over HTTP, and signs with a root of its own, which a test's client can trust, so a
-//! router's TLS is tried with a real handshake.
+//! ACME authority would over HTTP, and each DNS-01 value in the DNS it was given (`resolving`), and signs with a
+//! root of its own, which a test's client can trust, so a router's TLS is tried with a real handshake.
 
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair};
 use weft_domain::Timestamp;
-use weft_ports::{CertError, CertificateAuthority, Http01, IssuedCertificate};
+use weft_ports::{CertError, CertificateAuthority, Dns01, Http01, IssuedCertificate};
 
 use crate::lock;
+
+/// The TXT values DNS answers at a name.
+type Lookup = Arc<dyn Fn(String) -> Pin<Box<dyn Future<Output = Vec<String>> + Send>> + Send + Sync>;
 
 pub struct TestCa {
     root: CertifiedIssuer<'static, KeyPair>,
@@ -17,6 +22,12 @@ pub struct TestCa {
     /// What the certificates it issues say they are valid until.
     not_after: Mutex<Timestamp>,
     issued: Mutex<Vec<String>>,
+    /// Where it looks for DNS-01 values: none, and it finds none.
+    dns: Option<Lookup>,
+    /// Every DNS-01 value it found where it looked, with the name it was at.
+    found: Mutex<Vec<(String, String)>>,
+    /// Whether it refuses wildcards, as Let's Encrypt does past five a week for the same names.
+    no_wildcards: AtomicBool,
 }
 
 impl std::fmt::Debug for TestCa {
@@ -40,7 +51,31 @@ impl TestCa {
             orders: AtomicU64::new(0),
             not_after: Mutex::new(FAR_FUTURE),
             issued: Mutex::default(),
+            dns: None,
+            found: Mutex::default(),
+            no_wildcards: AtomicBool::new(false),
         })
+    }
+
+    /// Checks DNS-01 values in what `lookup` answers for a name, as an authority asks DNS.
+    #[must_use]
+    pub fn resolving<F, A>(mut self, lookup: F) -> Self
+    where
+        F: Fn(String) -> A + Send + Sync + 'static,
+        A: Future<Output = Vec<String>> + Send + 'static,
+    {
+        self.dns = Some(Arc::new(move |name| Box::pin(lookup(name))));
+        self
+    }
+
+    /// From now on, it refuses every wildcard, whatever DNS says.
+    pub fn refuse_wildcards(&self) {
+        self.no_wildcards.store(true, Ordering::SeqCst);
+    }
+
+    /// Every DNS-01 value it found, and the name it found it at, in order.
+    pub fn found(&self) -> Vec<(String, String)> {
+        lock(&self.found).clone()
     }
 
     /// The root its certificates chain to, in PEM, for a client to trust.
@@ -63,7 +98,50 @@ fn unavailable(error: impl std::fmt::Display) -> CertError {
     CertError::Unavailable(error.to_string())
 }
 
+impl TestCa {
+    /// A certificate for `name`, signed by its root.
+    fn sign(&self, name: &str) -> Result<IssuedCertificate, CertError> {
+        let key = KeyPair::generate().map_err(unavailable)?;
+        let leaf = CertificateParams::new(vec![name.to_owned()])
+            .and_then(|params| params.signed_by(&key, &self.root))
+            .map_err(unavailable)?;
+        lock(&self.issued).push(name.to_owned());
+        Ok(IssuedCertificate {
+            chain_pem: format!("{}{}", leaf.pem(), self.root.pem()),
+            key_pem: key.serialize_pem(),
+            not_after: *lock(&self.not_after),
+        })
+    }
+}
+
 impl CertificateAuthority for TestCa {
+    async fn issue_wildcard(&self, domain: &str, dns01: &dyn Dns01) -> Result<IssuedCertificate, CertError> {
+        let wildcard = format!("*.{domain}");
+        let order = self.orders.fetch_add(1, Ordering::Relaxed);
+        // A value shaped as ACME's: the digest of a key authorization, 32 bytes in base64url.
+        let mut digest = [0_u8; 32];
+        digest[..8].copy_from_slice(&order.to_le_bytes());
+        let value = weft_domain::base64url::encode(&digest);
+        let name = weft_domain::challenge_name(domain);
+        dns01.publish(&name, &value).await?;
+        let answered = match &self.dns {
+            Some(lookup) => lookup(name.clone()).await,
+            None => Vec::new(),
+        };
+        dns01.take_back(&name, &value).await;
+        if self.no_wildcards.load(Ordering::SeqCst) {
+            let detail =
+                "too many certificates already issued for this exact set of names this week".to_owned();
+            return Err(CertError::Refused { host: wildcard, detail });
+        }
+        if !answered.contains(&value) {
+            let detail = format!("the DNS-01 value was not found at {name}");
+            return Err(CertError::Refused { host: wildcard, detail });
+        }
+        lock(&self.found).push((name, value));
+        self.sign(&wildcard)
+    }
+
     async fn issue(&self, host: &str, http01: &dyn Http01) -> Result<IssuedCertificate, CertError> {
         let token = format!("token-{}", self.orders.fetch_add(1, Ordering::Relaxed));
         let key_authorization = format!("{token}.test-thumbprint");
@@ -74,16 +152,7 @@ impl CertificateAuthority for TestCa {
             let detail = "the challenge at /.well-known/acme-challenge/ was not answered".to_owned();
             return Err(CertError::Refused { host: host.to_owned(), detail });
         }
-        let key = KeyPair::generate().map_err(unavailable)?;
-        let leaf = CertificateParams::new(vec![host.to_owned()])
-            .and_then(|params| params.signed_by(&key, &self.root))
-            .map_err(unavailable)?;
-        lock(&self.issued).push(host.to_owned());
-        Ok(IssuedCertificate {
-            chain_pem: format!("{}{}", leaf.pem(), self.root.pem()),
-            key_pem: key.serialize_pem(),
-            not_after: *lock(&self.not_after),
-        })
+        self.sign(host)
     }
 }
 
@@ -93,8 +162,11 @@ mod tests {
 
     use super::*;
 
-    async fn make() -> (TestCa, ChallengeBoard) {
-        (TestCa::new().unwrap(), ChallengeBoard::for_host("shop.example.com"))
+    async fn make() -> (TestCa, Arc<ChallengeBoard>) {
+        let board = Arc::new(ChallengeBoard::for_host("shop.example.com"));
+        let dns = Arc::clone(&board);
+        let lookup = move |name: String| std::future::ready(dns.txt(&name));
+        (TestCa::new().unwrap().resolving(lookup), board)
     }
 
     weft_testkit::certificate_authority_contract!(async make(), weft_testkit::block_on);

@@ -164,7 +164,11 @@ impl Agent {
     /// Listens for the router beside it, which asks for idle apps to be frozen and woken (decision 0017),
     /// at `<data>/agent.sock`, on a thread of its own.
     pub fn listen(&self) -> std::io::Result<std::thread::JoinHandle<()>> {
-        socket::listen(&self.apps, &self.config.data_dir.join(weft_contracts::AGENT_SOCKET))
+        socket::listen(
+            &self.apps,
+            self.client.clone(),
+            &self.config.data_dir.join(weft_contracts::AGENT_SOCKET),
+        )
     }
 
     /// Refreshes the routes and the apps, then claims one job and runs it. `None` when there was nothing

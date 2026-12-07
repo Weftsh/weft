@@ -264,6 +264,43 @@ impl Client {
         format!("Bearer {}", self.token)
     }
 
+    /// Has the control plane publish a DNS-01 value the router beside it proves the previews wildcard with
+    /// (decision 0101); returns once it is published.
+    pub(crate) fn publish_challenge(&self, name: &str, value: &str) -> Result<(), ApiError> {
+        let url = format!("{}{}", self.base, weft_contracts::challenges::KEEP_ROUTE.1);
+        let put = self
+            .agent
+            .put(&url)
+            .header("Authorization", &self.bearer())
+            .send_json(self.challenge(name, value));
+        let _: weft_contracts::challenges::ChallengeKept = self.read(put)?;
+        Ok(())
+    }
+
+    /// Has the control plane take a DNS-01 value back out.
+    pub(crate) fn take_back_challenge(&self, name: &str, value: &str) -> Result<(), ApiError> {
+        let url = format!("{}{}", self.base, weft_contracts::challenges::TAKE_BACK_ROUTE.1);
+        let request = self.agent.delete(&url).header("Authorization", &self.bearer()).force_send_body();
+        let mut response = request.send_json(self.challenge(name, value)).map_err(|e| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                format!("cannot reach the control plane at {}: {e}", self.base),
+            )
+        })?;
+        let status = response.status().as_u16();
+        if (200..300).contains(&status) {
+            return Ok(());
+        }
+        let text = response.body_mut().read_to_string().unwrap_or_default();
+        Err(serde_json::from_str(&text)
+            .unwrap_or_else(|_| ApiError::new(ErrorCode::Internal, format!("{status}: {text}"))))
+    }
+
+    fn challenge(&self, name: &str, value: &str) -> weft_contracts::challenges::ChallengeValue {
+        let (server, name, value) = (self.server.clone(), name.to_owned(), value.to_owned());
+        weft_contracts::challenges::ChallengeValue { server, name, value }
+    }
+
     fn post<B: Serialize, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, ApiError> {
         let url = format!("{}{path}", self.base);
         self.read(self.agent.post(&url).header("Authorization", &self.bearer()).send_json(body))

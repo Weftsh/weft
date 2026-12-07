@@ -29,10 +29,12 @@ async fn main() -> anyhow::Result<()> {
         .with_trusted_proxies(config.trusted_proxies.clone())
         .with_forwarder(forwarder(&config));
     // HTTPS with certificates issued here (decision 0018): the authority's challenges come in on the plain
-    // listener, so it must be reachable on port 80.
-    let certificates = config
-        .tls_listen
-        .map(|_| Arc::new(Certificates::load(config.data_dir.join("certs"), authority(&config))));
+    // listener, so it must be reachable on port 80. A test authority's root lets it ask for names a public
+    // authority would not issue for, as the e2e stack's (decision 0101).
+    let certificates = config.tls_listen.map(|_| {
+        let certificates = Certificates::load(config.data_dir.join("certs"), authority(&config));
+        Arc::new(if config.acme_root.is_some() { certificates.asking_for_any_name() } else { certificates })
+    });
     if let Some(certificates) = &certificates {
         state = state.with_tls(Arc::clone(certificates));
     }

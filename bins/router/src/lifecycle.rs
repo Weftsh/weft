@@ -172,6 +172,11 @@ impl Lifecycle {
         self.apps.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The agent beside this router, for what goes through it besides freezes and wakes (decision 0101).
+    pub(crate) fn agent(&self) -> &dyn AgentLink {
+        self.link.as_ref()
+    }
+
     /// Each app this router has seen, its mode and last visit, for the agent to send on (decision 0097).
     pub fn seen(&self) -> BTreeMap<String, SeenApp> {
         let word = |mode| match mode {

@@ -45,6 +45,20 @@ pub async fn ask(server: SocketAddr, name: &str) -> io::Result<Answered> {
     Ok(Answered::Addresses(addresses))
 }
 
+/// Asks the name server at `server` for the TXT values at `name` over UDP, as an ACME authority checks a DNS-01
+/// value (decision 0101). None where it holds none, or answers no such name.
+pub async fn ask_txt(server: SocketAddr, name: &str) -> io::Result<Vec<String>> {
+    let reply = exchange(server, name, RecordType::TXT).await?;
+    Ok(reply
+        .answers
+        .iter()
+        .filter_map(|record| match &record.data {
+            RData::TXT(txt) => Some(txt.to_string()),
+            _ => None,
+        })
+        .collect())
+}
+
 /// One question and its answer, checked to be the answer to it.
 pub(crate) async fn exchange(server: SocketAddr, name: &str, kind: RecordType) -> io::Result<Message> {
     let name = Name::from_ascii(name).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;

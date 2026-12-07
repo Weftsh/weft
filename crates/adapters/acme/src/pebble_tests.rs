@@ -1,16 +1,19 @@
-//! The contract against Pebble, Let's Encrypt's test authority: real ACME, real HTTP-01 checks over the
-//! network, nothing issued that a browser would trust. On demand, as other real vendors' contracts are:
+//! The contract against Pebble, Let's Encrypt's test authority: real ACME, real HTTP-01 and DNS-01 checks over
+//! the network, nothing issued that a browser would trust. On demand, as other real vendors' contracts are
+//! (`.github/workflows/pebble.yml` runs it):
 //!
 //! ```sh
 //! go install github.com/letsencrypt/pebble/v2/cmd/pebble@latest
-//! cd "$(go env GOMODCACHE)"/github.com/letsencrypt/pebble/v2@*/ && \
-//!   PEBBLE_VA_NOSLEEP=1 PEBBLE_WFE_NONCEREJECT=0 ~/go/bin/pebble -config test/config/pebble-config.json &
+//! cd "$(go env GOMODCACHE)"/github.com/letsencrypt/pebble/v2@*/ && PEBBLE_VA_NOSLEEP=1 PEBBLE_WFE_NONCEREJECT=0 \
+//!   ~/go/bin/pebble -config test/config/pebble-config.json -dnsserver 127.0.0.1:8053 &
 //! WEFT_PEBBLE_ROOT="$(go env GOMODCACHE)"/github.com/letsencrypt/pebble/v2@<version>/test/certs/pebble.minica.pem \
 //!   cargo nextest run -p weft-adapter-acme --features pebble -j 1
 //! ```
 //!
-//! Pebble checks each challenge at `http://localhost:5002/.well-known/acme-challenge/<token>`, which each
-//! test serves from its board (so the tests take turns: `-j 1`).
+//! Pebble asks DNS at 127.0.0.1:8053, which each test answers from its board: every name is this machine, and
+//! the TXT values at a name are those the board publishes. It checks each HTTP-01 challenge at
+//! `http://localhost:5002/.well-known/acme-challenge/<token>`, which each test serves from its board too (so the
+//! tests take turns: `-j 1`).
 
 use std::sync::Arc;
 
@@ -39,11 +42,61 @@ async fn make() -> (AcmeAuthority, Arc<ChallengeBoard>) {
     let listener =
         tokio::net::TcpListener::bind("127.0.0.1:5002").await.expect("port 5002, where Pebble checks");
     tokio::spawn(async move { axum::serve(listener, app).await });
+    let dns = tokio::net::UdpSocket::bind("127.0.0.1:8053").await.expect("port 8053, where Pebble asks DNS");
+    tokio::spawn(answer_dns(dns, Arc::clone(&board)));
     // Each test has an account of its own, as a fresh server would.
     let dir = Box::leak(Box::new(TempDir::new("acme-account")));
     let authority =
         AcmeAuthority::new("https://localhost:14000/dir", dir.path().join("account.json")).trusting(root);
     (authority, board)
+}
+
+/// Answers Pebble's DNS questions from `board`: an A record of 127.0.0.1 for every name, the board's TXT values,
+/// and nothing else.
+async fn answer_dns(socket: tokio::net::UdpSocket, board: Arc<ChallengeBoard>) {
+    let mut buffer = [0_u8; 512];
+    loop {
+        let Ok((length, from)) = socket.recv_from(&mut buffer).await else { continue };
+        if let Some(answer) = dns_answer(&buffer[..length], &board) {
+            let _sent = socket.send_to(&answer, from).await;
+        }
+    }
+}
+
+fn dns_answer(query: &[u8], board: &ChallengeBoard) -> Option<Vec<u8>> {
+    let (mut at, mut labels) = (12, Vec::new());
+    loop {
+        let length = usize::from(*query.get(at)?);
+        at += 1;
+        if length == 0 {
+            break;
+        }
+        labels.push(std::str::from_utf8(query.get(at..at + length)?).ok()?.to_ascii_lowercase());
+        at += length;
+    }
+    let kind = u16::from_be_bytes([*query.get(at)?, *query.get(at + 1)?]);
+    let records: Vec<Vec<u8>> = match kind {
+        1 => vec![vec![127, 0, 0, 1]],
+        16 => board
+            .txt(&labels.join("."))
+            .into_iter()
+            .map(|value| [&[u8::try_from(value.len()).unwrap()][..], value.as_bytes()].concat())
+            .collect(),
+        _ => Vec::new(),
+    };
+    let mut answer = query.get(..2)?.to_vec();
+    answer.extend([0x84, 0x00, 0, 1]);
+    answer.extend(u16::try_from(records.len()).unwrap().to_be_bytes());
+    answer.extend([0, 0, 0, 0]);
+    answer.extend(query.get(12..at + 4)?);
+    for record in records {
+        answer.extend([0xC0, 0x0C]);
+        answer.extend(kind.to_be_bytes());
+        answer.extend([0, 1, 0, 0, 0, 0]);
+        answer.extend(u16::try_from(record.len()).unwrap().to_be_bytes());
+        answer.extend(record);
+    }
+    Some(answer)
 }
 
 fn run<F: std::future::Future>(future: F) -> F::Output {

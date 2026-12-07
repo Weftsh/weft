@@ -64,7 +64,7 @@ async fn a_server_that_serves_https(world: &mut Weft) {
     connect_a_server(world, Some(authority)).await;
 }
 
-async fn connect_a_server(world: &mut Weft, authority: Option<Arc<weft_adapter_fakes::TestCa>>) {
+pub(super) async fn connect_a_server(world: &mut Weft, authority: Option<Arc<weft_adapter_fakes::TestCa>>) {
     let source = repository(world);
     let kit = Kit {
         id: "srv_1".to_owned(),
@@ -359,8 +359,10 @@ async fn router_beside(
     if let Some(forwarder) = forwarder {
         router_state = router_state.with_forwarder(forwarder);
     }
-    let certificates = authority
-        .map(|authority| Arc::new(weft_router::Certificates::load(data.path().join("certs"), authority)));
+    let certificates = authority.map(|authority| {
+        let certificates = weft_router::Certificates::load(data.path().join("certs"), authority);
+        Arc::new(if world.any_name { certificates.asking_for_any_name() } else { certificates })
+    });
     if let Some(certificates) = &certificates {
         router_state = router_state.with_tls(Arc::clone(certificates));
     }

@@ -2,7 +2,9 @@
 //! one JSON object per line, over the Unix socket `<data>/agent.sock`. Every command carries the router's
 //! boot; the agent ignores a freeze or wake from a boot older than the last hello it answered, and one that
 //! reaches it before any hello since it started (it restarted) is answered `unheard`, for the router to say hello
-//! again and ask once more (`specs/tla/FreezeWake.tla`).
+//! again and ask once more (`specs/tla/FreezeWake.tla`). The router also hands the agent the DNS-01 values it
+//! proves the previews wildcard with, for the agent to have the control plane publish (decision 0101): those carry
+//! no boot, since publishing a value twice, or taking back one already gone, does no harm.
 
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +27,10 @@ pub enum AgentCommand {
     Freeze { boot: String, app: String },
     /// Start the app's processes, then clear the record; answered once its web process listens.
     Wake { boot: String, app: String },
+    /// Have the control plane publish `value` at `name`, a DNS-01 challenge's name; answered once it is published.
+    Publish { name: String, value: String },
+    /// Have the control plane take `value` back out of `name`.
+    TakeBack { name: String, value: String },
 }
 
 /// From the agent.
@@ -35,7 +41,7 @@ pub enum AgentAnswer {
     Hello {
         frozen: Vec<String>,
     },
-    /// The freeze or wake is done.
+    /// The freeze or wake is done, or the value is published or taken back.
     Done,
     /// A command of a router boot that is gone: nothing was done.
     Stale,

@@ -27,6 +27,7 @@
 mod access;
 mod challenges;
 pub mod config;
+mod dns01;
 mod edge;
 mod files;
 mod firewall;

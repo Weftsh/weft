@@ -22,7 +22,7 @@ use weft_domain::{Challenges, Zone, is_challenge_name, is_challenge_value};
 use weft_ports::{Dns, DnsError};
 
 pub use authority::{Authority, AuthorityError};
-pub use client::{Answered, ask};
+pub use client::{Answered, ask, ask_txt};
 pub use resolver::StubResolver;
 pub use serve::Serving;
 

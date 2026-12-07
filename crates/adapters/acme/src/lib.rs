@@ -1,6 +1,7 @@
 //! `CertificateAuthority` over ACME (decision 0018): Let's Encrypt by default, or any ACME authority. The
 //! account is made once and kept on the server (its key in a file readable by the router alone); each host
-//! is proved with an HTTP-01 challenge that the router answers on port 80.
+//! is proved with an HTTP-01 challenge that the router answers on port 80, and the previews wildcard with a
+//! DNS-01 value the control plane publishes (decision 0101).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -11,7 +12,7 @@ use instant_acme::{
 };
 use tokio::sync::Mutex;
 use weft_domain::Timestamp;
-use weft_ports::{CertError, CertificateAuthority, Http01, IssuedCertificate};
+use weft_ports::{CertError, CertificateAuthority, Dns01, Http01, IssuedCertificate};
 
 /// Let's Encrypt's directory.
 pub const LETS_ENCRYPT: &str = "https://acme-v02.api.letsencrypt.org/directory";
@@ -144,6 +145,50 @@ async fn prove(order: &mut Order, http01: &dyn Http01, tokens: &mut Vec<String>)
     Ok(())
 }
 
+/// Publishes the DNS-01 value of every pending authorization of `order` through `dns01`, noting each it published.
+async fn prove_dns(
+    order: &mut Order,
+    dns01: &dyn Dns01,
+    published: &mut Vec<(String, String)>,
+) -> Result<(), CertError> {
+    let mut authorizations = order.authorizations();
+    while let Some(authorization) = authorizations.next().await {
+        let mut authorization = authorization.map_err(unavailable)?;
+        if authorization.status == AuthorizationStatus::Valid {
+            continue;
+        }
+        let Identifier::Dns(proved) = authorization.identifier().identifier.clone() else {
+            return Err(unavailable("the authority asked to prove something that is not a name"));
+        };
+        let mut challenge =
+            authorization.challenge(ChallengeType::Dns01).ok_or_else(|| CertError::Refused {
+                host: proved.clone(),
+                detail: "the authority offers no DNS-01 challenge".to_owned(),
+            })?;
+        let (name, value) = (weft_domain::challenge_name(&proved), challenge.key_authorization().dns_value());
+        dns01.publish(&name, &value).await?;
+        published.push((name, value));
+        challenge.set_ready().await.map_err(unavailable)?;
+    }
+    Ok(())
+}
+
+/// The certificate for a ready `order`, once the authority has issued it; `Refused` with `why` if it is not ready.
+async fn certificate(
+    order: &mut Order,
+    ready: OrderStatus,
+    name: &str,
+    why: &str,
+) -> Result<IssuedCertificate, CertError> {
+    if ready != OrderStatus::Ready {
+        let detail = format!("the order is {ready:?}: {why}");
+        return Err(CertError::Refused { host: name.to_owned(), detail });
+    }
+    let key_pem = order.finalize().await.map_err(unavailable)?;
+    let chain_pem = order.poll_certificate(&PATIENCE).await.map_err(unavailable)?;
+    Ok(IssuedCertificate { not_after: not_after(&chain_pem)?, chain_pem, key_pem })
+}
+
 impl CertificateAuthority for AcmeAuthority {
     async fn issue(&self, host: &str, http01: &dyn Http01) -> Result<IssuedCertificate, CertError> {
         let account = self.account().await?;
@@ -158,22 +203,32 @@ impl CertificateAuthority for AcmeAuthority {
         for token in &tokens {
             http01.remove(token);
         }
-        match ready? {
-            OrderStatus::Ready => {}
-            status => {
-                return Err(CertError::Refused {
-                    host: host.to_owned(),
-                    detail: format!(
-                        "the order is {status:?}: the authority could not fetch \
-                         http://{host}/.well-known/acme-challenge/ from this server (is its DNS pointed here, and \
-                         port 80 open?)"
-                    ),
-                });
-            }
+        let why = format!(
+            "the authority could not fetch http://{host}/.well-known/acme-challenge/ from this server (is its DNS \
+             pointed here, and port 80 open?)"
+        );
+        certificate(&mut order, ready?, host, &why).await
+    }
+
+    async fn issue_wildcard(&self, domain: &str, dns01: &dyn Dns01) -> Result<IssuedCertificate, CertError> {
+        let wildcard = format!("*.{domain}");
+        let account = self.account().await?;
+        let identifiers = [Identifier::Dns(wildcard.clone())];
+        let mut order = account.new_order(&NewOrder::new(&identifiers)).await.map_err(unavailable)?;
+        let mut published = Vec::new();
+        let proved = prove_dns(&mut order, dns01, &mut published).await;
+        let ready = match proved {
+            Ok(()) => order.poll_ready(&PATIENCE).await.map_err(unavailable),
+            Err(error) => Err(error),
+        };
+        for (name, value) in &published {
+            dns01.take_back(name, value).await;
         }
-        let key_pem = order.finalize().await.map_err(unavailable)?;
-        let chain_pem = order.poll_certificate(&PATIENCE).await.map_err(unavailable)?;
-        Ok(IssuedCertificate { not_after: not_after(&chain_pem)?, chain_pem, key_pem })
+        let why = format!(
+            "the authority did not find the DNS-01 value at {}",
+            weft_domain::challenge_name(&wildcard)
+        );
+        certificate(&mut order, ready?, &wildcard, &why).await
     }
 }
 

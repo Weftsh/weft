@@ -14,7 +14,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tower::ServiceExt;
 use weft_adapter_fakes::{ManualClock, TestCa};
 use weft_domain::Timestamp;
-use weft_ports::{CertError, CertificateAuthority, Http01, IssuedCertificate};
+use weft_ports::{CertError, CertificateAuthority, Dns01, Http01, IssuedCertificate};
 use weft_testkit::TempDir;
 
 use crate::{Certificates, RouterState, router};
@@ -53,7 +53,11 @@ fn state(
 }
 
 /// `GET /` for `host` over HTTPS, trusting only `root`.
-async fn https_get(address: std::net::SocketAddr, host: &str, root: &str) -> Result<String, String> {
+pub(crate) async fn https_get(
+    address: std::net::SocketAddr,
+    host: &str,
+    root: &str,
+) -> Result<String, String> {
     let mut roots = rustls::RootCertStore::empty();
     for cert in rustls::pki_types::pem::PemObject::pem_slice_iter(root.as_bytes()) {
         roots.add(cert.unwrap()).unwrap();
@@ -140,6 +144,11 @@ impl CertificateAuthority for Refusing {
     async fn issue(&self, host: &str, _http01: &dyn Http01) -> Result<IssuedCertificate, CertError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Err(CertError::Refused { host: host.to_owned(), detail: "its DNS points elsewhere".to_owned() })
+    }
+
+    async fn issue_wildcard(&self, domain: &str, _dns01: &dyn Dns01) -> Result<IssuedCertificate, CertError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Err(CertError::Refused { host: format!("*.{domain}"), detail: "too many this week".to_owned() })
     }
 }
 

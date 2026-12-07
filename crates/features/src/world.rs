@@ -76,6 +76,10 @@ pub(crate) struct Weft {
     /// Where that router serves HTTPS, when it does, and the test authority its certificates come from.
     pub(crate) https: Option<std::net::SocketAddr>,
     pub(crate) authority: Option<Arc<weft_adapter_fakes::TestCa>>,
+    /// Whether the server's router asks for names a public authority would not issue for (decision 0101).
+    pub(crate) any_name: bool,
+    /// What the server's agent last answered a command sent over its socket.
+    pub(crate) agent_answer: Option<weft_contracts::AgentAnswer>,
     /// A browser that keeps its cookies from one step to the next.
     pub(crate) browser: Option<crate::browser::Browser>,
     /// What the control plane holds back, set before it starts (decision 0088).
