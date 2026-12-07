@@ -456,7 +456,8 @@ proxy's `X-Forwarded-For`. The server's own crons pass with a key the agent keep
 Behind Cloudflare's proxy, `weft firewall cloudflare shop on` serves the project's custom domains to Cloudflare's
 addresses alone (anyone else gets 403) and believes Cloudflare's `CF-Connecting-IP` about who each visitor is, so the
 firewall and rate limit judge the visitor rather than Cloudflare; Weft's own names stay open, and `off` undoes it
-(decision 0102). To put a domain behind Cloudflare: make the record Weft shows at Cloudflare with the proxy off, wait
+(decision 0102); the dashboard's Access tab has the same switch, and its Domains tab offers it while a domain reads
+`cloudflare` and Cloudflare is not in front yet. To put a domain behind Cloudflare: make the record Weft shows at Cloudflare with the proxy off, wait
 until `weft domains list` says the domain is live (production then has its certificate), turn the proxy on with
 SSL/TLS set to Full (strict), then turn Cloudflare in front on. Once proxied, the domain's status reads `cloudflare`:
 Weft cannot see past Cloudflare to the record behind it, so it says whether production still serves a valid

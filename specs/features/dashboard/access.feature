@@ -4,7 +4,8 @@ Feature: The dashboard: who may open a project's previews
   tab a member lets in a GitHub organisation, team or user, or stops letting them in, as `weft access allow` and
   `weft access deny` do; asks for sign-in on production too; makes a link that opens a branch's preview for
   someone without GitHub, as `weft share` does (decisions 0019 and 0020); and refuses addresses, lets in only some,
-  and holds each to a rate limit, as `weft firewall` does (decision 0056). Each is one line that says how it stands,
+  and holds each to a rate limit, as `weft firewall` does (decision 0056); and puts Cloudflare in front of its custom
+  domains, as `weft firewall cloudflare` does (decision 0102). Each is one line that says how it stands,
   with the one thing to do about it beside it.
 
   Background:
@@ -88,6 +89,17 @@ Feature: The dashboard: who may open a project's previews
     And the API's firewall of "wall-limit" holds each address to 100 requests in 60 seconds
     When I turn the rate limit off
     Then I see "Off: an address may send as many requests as it likes."
+
+  Scenario: A member puts Cloudflare in front of the custom domains, and takes it away
+    Given the team has a project "wall-cf" from "acme/gate"
+    When I open the access of "wall-cf" signed in as "octocat"
+    Then I see "Off: its custom domains answer every address."
+    And the button "Put Cloudflare in front" is marked for a person to confirm
+    When I press "Put Cloudflare in front"
+    Then I see "In front of its custom domains: they answer Cloudflare alone, and Cloudflare is believed about who each visitor is."
+    And the API says Cloudflare is in front of "wall-cf"
+    When I press "Take Cloudflare away"
+    Then I see "Off: its custom domains answer every address."
 
   Scenario: The Access tab has nothing axe finds wrong, and nothing scrolls sideways on a phone
     Given the team has a project "gate-look" that lets in "team:acme/design"

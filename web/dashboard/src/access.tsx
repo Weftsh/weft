@@ -1,9 +1,9 @@
 "use client";
 
 // A project's Access tab, as `weft access`, `weft share`, `weft bypass` and `weft firewall` drive it (decisions 0019,
-// 0020 and 0056): six lines, each saying how one thing stands and offering the one thing to do about it. Who may
-// open previews, the bypass tokens, the firewall's addresses and its rate limit open their controls in place;
-// production's sign-in and turning share links on happen at once.
+// 0020, 0056 and 0102): seven lines, each saying how one thing stands and offering the one thing to do about it. Who
+// may open previews, the bypass tokens, the firewall's addresses and its rate limit open their controls in place;
+// production's sign-in, turning share links on and putting Cloudflare in front happen at once.
 
 import type { Project } from "@weft/sdk";
 import { Notice } from "@weft/ui";
@@ -11,8 +11,9 @@ import { Notice } from "@weft/ui";
 import { AccessWho } from "./access-who.tsx";
 import { bypassTokens, previewsOpenTo, production, SHARE_LINKS, shareLinks } from "./access-words.ts";
 import { BypassTokens } from "./bypass-tokens.tsx";
+import { CloudflareInFront } from "./cloudflare-in-front.tsx";
 import { FirewallLimit, FirewallRules } from "./firewall.tsx";
-import { addresses, rateLimit } from "./firewall-words.ts";
+import { addresses, cloudflare, rateLimit } from "./firewall-words.ts";
 import { Loading } from "./loading.tsx";
 import { ProtectProduction } from "./protect-production.tsx";
 import { Setting } from "./setting.tsx";
@@ -77,6 +78,15 @@ export function Access({ project }: { project: Project }) {
       >
         <FirewallLimit name={name} limit={firewall.data?.rate_limit} onChanged={firewall.reload} />
       </Setting>
+      <Setting
+        label="Cloudflare"
+        state={firewall.data ? cloudflare(firewall.data.cloudflare ?? false) : firewall.error?.message}
+        action={
+          firewall.data ? (
+            <CloudflareInFront name={name} on={firewall.data.cloudflare ?? false} onChanged={firewall.reload} />
+          ) : null
+        }
+      />
     </ul>
   );
 }

@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { IpRule } from "@weft/sdk";
 
-import { addresses, perWindow, rateLimit } from "./firewall-words.ts";
+import { addresses, cloudflare, cloudflareNotInFront, perWindow, rateLimit } from "./firewall-words.ts";
 
 const block = (range: string): IpRule => ({ range, action: "block" });
 const allow = (range: string): IpRule => ({ range, action: "allow" });
@@ -28,4 +28,13 @@ test("a rate limit reads per its window, in plain words for the usual ones", () 
   assert.equal(perWindow({ requests: 5, per_seconds: 90 }), "5 requests every 90 seconds");
   assert.equal(rateLimit({ requests: 100, per_seconds: 3600 }), "Each address may send 100 requests an hour.");
   assert.equal(rateLimit(undefined), "Off: an address may send as many requests as it likes.");
+});
+
+test("says whether Cloudflare is in front of the custom domains, and what is gone around while it is not", () => {
+  assert.equal(
+    cloudflare(true),
+    "In front of its custom domains: they answer Cloudflare alone, and Cloudflare is believed about who each visitor is.",
+  );
+  assert.equal(cloudflare(false), "Off: its custom domains answer every address.");
+  assert.match(cloudflareNotInFront("shop"), /^Cloudflare is not in front of shop yet: /);
 });

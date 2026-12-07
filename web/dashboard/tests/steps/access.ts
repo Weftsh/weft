@@ -62,6 +62,15 @@ Then("the button {string} is marked for a person to confirm", async ({ page }, n
   await expect(page.getByRole("button", { name, exact: true })).toHaveAttribute("data-agent-confirm", /\w/);
 });
 
+Then("the API says Cloudflare is in front of {string}", async ({ request }, name: string) => {
+  const view = (await asOperator(request, "GET", `/v1/projects/${name}/firewall`)) as { readonly cloudflare?: boolean };
+  expect(view.cloudflare).toBe(true);
+});
+
+Then("the page no longer says {string}", async ({ page }, words: string) => {
+  await expect(page.getByText(words)).toHaveCount(0);
+});
+
 Then("the API says production of {string} asks for sign-in", async ({ request }, name: string) => {
   expect((await access(request, name)).protect_production).toBe(true);
 });

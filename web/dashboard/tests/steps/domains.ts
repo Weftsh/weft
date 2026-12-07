@@ -64,6 +64,11 @@ Given("DNS points {string} at {string}", async ({ request }, domain: string, nam
   expect(made.status()).toBe(200);
 });
 
+Given("DNS answers {string} with the address {string}", async ({ request }, domain: string, address: string) => {
+  const made = await request.post(`${process.env.WEFT_TEST_DNS}/_stand-in/records`, { data: { name: domain, a: [address] } });
+  expect(made.status()).toBe(200);
+});
+
 Then("{string} stands {string} and says {string}", async ({ page }, domain: string, badge: string, words: string) => {
   await expect(row(page, domain).getByText(badge, { exact: true })).toBeVisible();
   await expect(row(page, domain)).toContainText(words);

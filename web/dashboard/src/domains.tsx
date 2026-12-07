@@ -2,13 +2,16 @@
 
 // A project's custom domains: add one, or remove one after typing it, as `weft domains add` and `weft domains
 // remove` do. Each says the one DNS record to make for it (decision 0064), and where it stands as a visitor finds it
-// (decision 0098): a badge, and until it is live, what it waits for.
+// (decision 0098): a badge, and until it is live, what it waits for. While a domain resolves to Cloudflare and
+// Cloudflare is not in front of the project, a line says so, with the button that puts it there (decision 0102).
 
 import { call, type Domain, type Project } from "@weft/sdk";
 import { Badge, Button, Card, Confirm, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { CloudflareInFront } from "./cloudflare-in-front.tsx";
 import { added as addedWords, standing, waiting, where } from "./domain-words.ts";
+import { cloudflareNotInFront } from "./firewall-words.ts";
 import { Reveal } from "./reveal.tsx";
 import { asApiError, useOperation } from "./use-operation.ts";
 
@@ -124,6 +127,20 @@ function Row({ project, domain, onRemoved }: { project: string; domain: Domain; 
   );
 }
 
+/** While a domain resolves to Cloudflare and Cloudflare is not in front, says so, with the button that puts it there. */
+function PutCloudflareInFront({ name }: { name: string }) {
+  const firewall = useOperation("firewall.show", { name });
+  if (!firewall.data || firewall.data.cloudflare) return null;
+  return (
+    <div className="grid justify-items-start gap-2 rounded-lg border border-border bg-card px-4 py-3 sm:flex sm:items-center sm:justify-between sm:gap-4">
+      <p className="text-sm text-muted-foreground">{cloudflareNotInFront(name)}</p>
+      <div className="shrink-0">
+        <CloudflareInFront name={name} on={false} onChanged={firewall.reload} />
+      </div>
+    </div>
+  );
+}
+
 export function Domains({ project }: { project: Project }) {
   const list = useOperation("domains.list", { name: project.name });
   const domains = list.data?.domains;
@@ -155,6 +172,7 @@ export function Domains({ project }: { project: Project }) {
           />
         </p>
       ) : null}
+      {domains?.some((domain) => domain.status === "cloudflare") ? <PutCloudflareInFront name={project.name} /> : null}
       {domains?.length ? (
         <ul aria-label="Domains" className="divide-y divide-border rounded-lg border border-border bg-card">
           {domains.map((domain) => (

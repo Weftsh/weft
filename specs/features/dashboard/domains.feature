@@ -32,6 +32,19 @@ Feature: The dashboard: a project's custom domains
     Then "www.doms-moving.example.com" stands "Points elsewhere" and says "It points at Vercel (cname.vercel-dns.com): change it to the record shown."
     And "doms-dns.example" stands "Waiting for DNS" and says "DNS has no record for it yet: make the record shown."
 
+  Scenario: A domain behind Cloudflare says so, and offers to put Cloudflare in front until it is
+    Given DNS answers "www.doms-cf.example.com" with the address "104.21.48.1"
+    And the team has a project "doms-cf" with the domain "www.doms-cf.example.com"
+    When I open the domains of "doms-cf" signed in as "octocat"
+    Then "www.doms-cf.example.com" stands "Through Cloudflare" and says "it resolves to Cloudflare, which Weft cannot see past"
+    And I see "Cloudflare is not in front of doms-cf yet: its custom domains still answer every address, so Cloudflare's firewall and cache can be gone around."
+    And the button "Put Cloudflare in front" is marked for a person to confirm
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    When I press "Put Cloudflare in front"
+    Then the page no longer says "Cloudflare is not in front of doms-cf yet"
+    And the API says Cloudflare is in front of "doms-cf"
+
   Scenario: Removing a domain asks for it to be typed, and then it is gone
     Given the team has a project "doms-gone" with the domain "old.doms.example"
     When I open the domains of "doms-gone" signed in as "octocat"

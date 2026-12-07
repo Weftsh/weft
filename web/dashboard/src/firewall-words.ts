@@ -29,3 +29,14 @@ export function perWindow(limit: RateLimit): string {
 export function rateLimit(limit: RateLimit | undefined): string {
   return limit ? `Each address may send ${perWindow(limit)}.` : "Off: an address may send as many requests as it likes.";
 }
+
+/** Whether Cloudflare is in front of the project's custom domains (decision 0102), as the Access tab's row says it. */
+export function cloudflare(on: boolean): string {
+  return on
+    ? "In front of its custom domains: they answer Cloudflare alone, and Cloudflare is believed about who each visitor is."
+    : "Off: its custom domains answer every address.";
+}
+
+/** What the Domains tab says while a domain resolves to Cloudflare and Cloudflare is not in front yet. */
+export const cloudflareNotInFront = (project: string): string =>
+  `Cloudflare is not in front of ${project} yet: its custom domains still answer every address, so Cloudflare's firewall and cache can be gone around.`;

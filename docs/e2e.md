@@ -136,7 +136,7 @@ it, as its ACME client would have.
 | 88 | The router restarted under traffic: SIGTERM with five two-second requests in flight, each answered; a script sending shop6 a request every 0.2 s while only the router restarts three times, the control plane's minutes and the router's own kept minutes both equal to what was answered | 2026-12-07 | Pass, after two fixes: a restarted router's minutes lost in the control plane (flow 87), and SIGTERM cutting every request in flight |
 | 89 | Alerts by email: an address named on the Team page's Alerts tab and with `weft alerts add`, mailed a link through the SMTP stand-in, confirmed only by pressing Confirm; the agent stopped and started again, each alert mailed to the confirmed address once, a refused mail tried again; MCP lists it; removed twice | 2026-12-07 | Pass |
 | 90 | Certificates over ACME: the router, pointed at the ACME stand-in, proves the previews wildcard by DNS-01 through its agent and every other host by HTTP-01; previews served with the wildcard, nothing asked again after a restart; an account kept at another authority replaced | 2026-12-07 | Pass, after two fixes |
-| 91 | Cloudflare in front: `weft firewall cloudflare shop on` (and MCP's `set_cloudflare_in_front`); www.shop.example then answers only requests reaching Weft from Cloudflare's addresses (403 "served through Cloudflare" to anyone else), Cloudflare's `CF-Connecting-IP` believed for the project's blocks, ignored on shop.weft.localhost; `firewall show` and `--json` say so; off answers everyone again; `orange` refused; a domain at Cloudflare's addresses read `cloudflare` in the CLI, `--json`, MCP and the Domains tab ("Through Cloudflare"), first with production's missing certificate named, then, once the router had one, saying production serves a valid certificate for it | 2026-12-07 | Pass (decision 0102) |
+| 91 | Cloudflare in front: `weft firewall cloudflare shop on` (and MCP's `set_cloudflare_in_front`); www.shop.example then answers only requests reaching Weft from Cloudflare's addresses (403 "served through Cloudflare" to anyone else), Cloudflare's `CF-Connecting-IP` believed for the project's blocks, ignored on shop.weft.localhost; `firewall show` and `--json` say so; off answers everyone again; `orange` refused; a domain at Cloudflare's addresses read `cloudflare` in the CLI, `--json`, MCP and the Domains tab ("Through Cloudflare"), first with production's missing certificate named, then, once the router had one, saying production serves a valid certificate for it; in the dashboard, the Domains tab offered "Put Cloudflare in front" while it was off, and the Access tab's Cloudflare row turned it on and off, the router refusing 127.0.0.1 for www.shopcf.com within half a second of each press | 2026-12-07 | Pass (decision 0102) |
 | 92 | The servers on jemalloc, with nothing blocking a request thread (decision 0103): the stack rebuilt and restarted, all three binaries linking jemalloc; 30 slow requests to shop answered 200 by four replicas, then 12 in flight held three to each; shop deployed twice under a request every 20 ms, 415 answers through the second deploy, all 200 (152 from v2, then 263 from v3); a folder holding a 4 MB file deployed with no bucket and served; `load.json` rewritten every second; flow 91 run again and read the same | 2026-12-07 | Pass (decision 0103) |
 
 ### 1. A static site
@@ -3098,6 +3098,22 @@ router, 21 s later: "... and production serves a valid certificate for it, as Cl
 `--json` and MCP `status` `cloudflare` with no `status_detail`. The probe named production's own 127.0.0.1, the
 address it asked (the feature holds that Cloudflare's are never asked). shop's Domains tab, signed in as octocat, gave it a "Through Cloudflare" badge and the same
 sentence above its record, at 1280 and 390 px with nothing scrolling sideways.
+
+The switch in the dashboard, signed in as octocat, driven by Playwright with each step's answer read:
+
+```sh
+curl --noproxy '*' --resolve www.shopcf.com:8443:127.0.0.1 --cacert /tmp/weft-e2e/ca/ca.pem https://www.shopcf.com:8443/
+```
+
+With Cloudflare not in front, shop's Domains tab said "Cloudflare is not in front of shop yet: its custom domains still
+answer every address, so Cloudflare's firewall and cache can be gone around." above the list, beside a "Put Cloudflare in
+front" button marked for a person to confirm. Pressing it took the prompt away and `weft firewall show shop --json`
+carried `"cloudflare": true`; the Access tab's Cloudflare row read "In front of its custom domains: they answer Cloudflare
+alone, and Cloudflare is believed about who each visitor is." with "Take Cloudflare away", and pressing that read "Off:
+its custom domains answer every address." and brought the prompt back on the Domains tab. Pressed from the Access tab,
+the request above answered 200 (shop v3) before, 403 "www.shopcf.com is served through Cloudflare." 435 ms after
+"Put Cloudflare in front", and 200 again 208 ms after "Take Cloudflare away". Both tabs, before and after, at 1280 and
+390 px, with nothing scrolling sideways.
 Last run 7 December 2026.
 
 ### 92. jemalloc, and nothing blocking a request thread
