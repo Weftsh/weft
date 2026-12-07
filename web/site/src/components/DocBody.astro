@@ -1,0 +1,10 @@
+---
+// A guide as it is written in docs/, rendered, with each link sent where it leads on weft.sh (decision 0104). The
+// links are rewritten in the HTML, after rendering: Astro's Markdown processor takes no plugins without another
+// package, and the HTML it writes always quotes an href the same way. Each block of code takes the keyboard's focus.
+import { docHtml } from "../docs-links.mjs";
+
+const html = await Astro.slots.render("default");
+---
+
+<Fragment set:html={docHtml(html)} />

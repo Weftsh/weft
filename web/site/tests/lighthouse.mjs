@@ -15,7 +15,7 @@ import { launch } from "chrome-launcher";
 import lighthouse from "lighthouse";
 import { serve } from "./serve.mjs";
 
-const PAGES = ["/", "/pricing", "/move-from-vercel"];
+const PAGES = ["/", "/pricing", "/move-from-vercel", "/docs", "/docs/guide", "/docs/self-hosting"];
 const MIN_SCORE = 0.95;
 const MAX_LCP_MS = 1500;
 const PORT = 4411;
@@ -38,6 +38,7 @@ try {
         output: "json",
         logLevel: "error",
         onlyCategories: ["performance", "accessibility"],
+        disableFullPageScreenshot: true,
       });
       const { categories, audits } = result.lhr;
       const number = (id) => audits[id]?.numericValue ?? Infinity;

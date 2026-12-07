@@ -1,0 +1,236 @@
+/* The docs: the index, and each guide set as a long read beside the list of its sections. Code is the site's own
+   monospace on a card, never coloured; on a phone the sections come first, in two columns, then the guide. */
+
+.docs-group {
+  color: var(--muted);
+  font: 500 14px/1.4 var(--sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* `.wrap.` so the gaps below win over .wrap's own padding, whichever stylesheet comes first. */
+.wrap.docs-start,
+.wrap.docs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: clamp(48px, 6vw, 72px);
+}
+
+.docs-ways {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.docs-ways article {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 28px 32px 8px 0;
+  border-top: 1px solid var(--ink);
+}
+
+.docs-ways article + article {
+  padding-left: 32px;
+  border-left: 1px solid var(--rule);
+}
+
+.docs-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.docs-act .note {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.docs-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--ink);
+}
+
+.docs-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 6px 32px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.docs-ways pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.docs-ways pre,
+.prose pre {
+  margin: 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  color: var(--ink);
+  font: 14px/1.55 var(--mono);
+}
+
+/* A guide */
+
+.wrap.guide {
+  display: grid;
+  grid-template-columns: 14em minmax(0, 1fr);
+  gap: 64px;
+  align-items: start;
+  padding-top: clamp(40px, 6vw, 72px);
+  padding-bottom: clamp(64px, 8vw, 104px);
+}
+
+.guide-toc {
+  position: sticky;
+  top: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.guide-toc ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-toc ul a {
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+
+.guide-toc ul a:hover {
+  color: var(--clay-ink);
+  text-decoration: underline;
+}
+
+.guide-up {
+  color: var(--clay-ink);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.prose {
+  min-width: 0;
+  max-width: 44em;
+}
+
+.prose > * + * {
+  margin-top: 1em;
+}
+
+.prose h1 {
+  margin-bottom: 0.45em;
+  font-size: clamp(40px, 5.5vw, 64px);
+}
+
+.prose h2 {
+  margin-top: 2.2em;
+  font-size: clamp(28px, 3.4vw, 38px);
+}
+
+.prose h3 {
+  margin-top: 1.8em;
+  font-size: 19px;
+}
+
+.prose h2,
+.prose h3 {
+  scroll-margin-top: 24px;
+}
+
+.prose a {
+  color: var(--clay-ink);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.prose strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.prose code {
+  padding: 0.1em 0.3em;
+  background: var(--band);
+  border-radius: 3px;
+  color: var(--ink);
+  font: 0.86em var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.prose pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+  overflow-wrap: normal;
+}
+
+.prose ul,
+.prose ol {
+  padding-left: 1.3em;
+}
+
+.prose li + li {
+  margin-top: 0.35em;
+}
+
+.prose blockquote {
+  margin: 0;
+  padding-left: 1em;
+  border-left: 2px solid var(--clay);
+}
+
+@media (max-width: 860px) {
+  .docs-ways {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .docs-ways article {
+    padding-right: 0;
+  }
+
+  .docs-ways article + article {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .docs-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wrap.guide {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 36px;
+  }
+
+  .guide-toc {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .guide-toc ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 20px;
+  }
+}

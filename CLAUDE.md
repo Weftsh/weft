@@ -501,7 +501,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | cargo-deny: licences, advisories, bans, sources | | When a manifest changed |
 | TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`), and `CloudLimit` when `.github/` or `xtask/` changed; every model when `tools/check-specs.sh` changed |
 | Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in two shards, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, `.github/` or `xtask/` changed |
-| Marketing site (`web/site`): build, Playwright (every call to action sends its event, copy rules, attribution, axe at desktop and phone widths, no sideways scroll), Lighthouse on every page as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) | | When `web/`, `.github/` or `xtask/` changed |
+| Marketing site (`web/site`) and the docs it renders at /docs: build, Playwright (every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll), Lighthouse on every page as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) | | When `web/`, `skills/`, `docs/guide.md`, `docs/self-hosting.md`, `.github/` or `xtask/` changed |
 
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.
 A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`,
@@ -532,7 +532,8 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
   `cargo xtask affected` (or `gates`) before pushing.
 - `concurrency` cancels a superseded run on the same branch.
 - Changes that touch only docs (`**/*.md`, `docs/`) do not start CI, except `CLAUDE.md`, whose map is checked,
-  and `skills/`, whose agent skill the CLI's tests hold to the contract.
+  `skills/`, whose agent skill the CLI's tests hold to the contract, and `docs/guide.md` and `docs/self-hosting.md`,
+  which weft.sh renders at /docs (decision 0104).
 - Caches: the pinned toolchain (`rust-toolchain.toml`), Rust dependencies and the TLC jar come from caches;
   dependencies are saved only from `main`. Tools come as prebuilt binaries (`taiki-e/install-action`), never
   `cargo install` in CI. Never build with the runner's floating stable: see "Known fixes".

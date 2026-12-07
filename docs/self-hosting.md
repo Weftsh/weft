@@ -1,7 +1,7 @@
 # Self-hosting Weft
 
 Run the whole platform, control plane included, on servers of your own. Using Weft once it runs is in the
-[guide](guide.md); the quick start is in the [README](../README.md).
+[guide](guide.md), and the shortest way in is the [quick start](../README.md#quick-start).
 
 ## One command
 

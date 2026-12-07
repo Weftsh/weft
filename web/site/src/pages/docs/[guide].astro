@@ -1,0 +1,43 @@
+---
+// Each guide for people (decision 0104), rendered from docs/ as it is written there, so the site never holds a
+// copy that could drift: its sections listed beside it, its links sent where they lead here (DocBody).
+import type { GetStaticPaths } from "astro";
+import Base from "../../layouts/Base.astro";
+import DocBody from "../../components/DocBody.astro";
+import FinalCta from "../../components/FinalCta.astro";
+import { DOCS, NO_CARD, PAGES } from "../../content";
+import * as guide from "../../../../../docs/guide.md";
+import * as selfHosting from "../../../../../docs/self-hosting.md";
+import "../../styles/docs.css";
+
+export const getStaticPaths = (() => [
+  { params: { guide: "guide" }, props: { doc: guide, page: PAGES.guide } },
+  { params: { guide: "self-hosting" }, props: { doc: selfHosting, page: PAGES.selfHosting } },
+]) satisfies GetStaticPaths;
+
+const { doc, page } = Astro.props;
+const { Content } = doc;
+const sections = doc.getHeadings().filter((heading) => heading.depth === 2);
+---
+
+<Base page={page}>
+  <div class="wrap guide">
+    <nav class="guide-toc" aria-label={DOCS.onThisPage}>
+      <a class="guide-up" href={PAGES.docs.path}>← {DOCS.headline}</a>
+      <p class="docs-group">{DOCS.onThisPage}</p>
+      <ul>
+        {
+          sections.map((section) => (
+            <li>
+              <a href={`#${section.slug}`}>{section.text}</a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+    <article class="prose">
+      <DocBody><Content /></DocBody>
+    </article>
+  </div>
+  <FinalCta title={DOCS.final} note={NO_CARD} />
+</Base>

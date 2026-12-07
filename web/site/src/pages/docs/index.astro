@@ -1,0 +1,55 @@
+---
+// /docs (PRD: "docs stay at /docs"): how to start, hosted or on a server of your own, and where each guide is.
+import Base from "../../layouts/Base.astro";
+import Cta from "../../components/Cta.astro";
+import { DOCS, NO_CARD, PAGES } from "../../content";
+import "../../styles/docs.css";
+
+const { start, forPeople, forAgents } = DOCS;
+---
+
+<Base page={PAGES.docs}>
+  <section class="wrap page-head" aria-labelledby="docs-title">
+    <h1 id="docs-title">{DOCS.headline}</h1>
+    <p class="lead">{DOCS.lead}</p>
+  </section>
+
+  <section class="wrap docs-start" aria-labelledby="quick-start">
+    <h2 id="quick-start" class="docs-group">{start.title}</h2>
+    <div class="docs-ways">
+      <article aria-labelledby="hosted-title">
+        <h3 id="hosted-title">{start.hosted.name}</h3>
+        <p>{start.hosted.body}</p>
+        <div class="docs-act">
+          <Cta position="docs" />
+          <p class="note">{NO_CARD}</p>
+        </div>
+      </article>
+      <article aria-labelledby="self-title">
+        <h3 id="self-title">{start.selfHosted.name}</h3>
+        <p>{start.selfHosted.body}</p>
+        <pre><code>{start.selfHosted.command}</code></pre>
+      </article>
+    </div>
+  </section>
+
+  {
+    [forPeople, forAgents].map((group, i) => (
+      <section class="wrap docs-list" aria-labelledby={`docs-group-${i}`}>
+        <h2 id={`docs-group-${i}`} class="docs-group">
+          {group.title}
+        </h2>
+        <ul>
+          {group.items.map((item) => (
+            <li>
+              <a class="link" href={item.href}>
+                {item.name}
+              </a>
+              <p>{item.body}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))
+  }
+</Base>

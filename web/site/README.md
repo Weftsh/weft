@@ -4,6 +4,12 @@ The marketing site: three static pages (Home, Pricing, Move from Vercel) that sa
 simplicity on your own servers, and push one action, Deploy with GitHub. The spec is the PRD's "Marketing
 site" section; the copy comes from the mockups canvas (Marketing site page), and lives in `src/content.ts`.
 
+The docs live at `/docs` (decision 0104): a quick start and a list of the guides, and each guide in the
+repository's `docs/` (`guide.md`, `self-hosting.md`) rendered as it is written there, beside the list of its
+sections. Their relative links are sent where they lead on the site or on GitHub (`src/docs-links.mjs`), and each
+is served as Markdown too (`/docs/guide.md`), with the agent skill and the reference, all listed in `/llms.txt`.
+Edit a guide in `docs/`, never here; the site's gate runs when one changes.
+
 The look is its own (decision 0037): warm paper and ink, one clay accent, Newsreader for what is said and
 Schibsted Grotesk for the rest, both self-hosted. Its one picture is a loom (`src/loom.ts`): in weaving the
 weft is the thread carried across the warp, so the servers are the warp and each app a thread across them,
@@ -49,14 +55,14 @@ GitHub's runners and in this repo's sandbox).
 | Nothing fetched from another host without an analytics key | `tests/site.spec.ts` |
 | Every page its own title (65 characters at most) and description (70 to 160), as search results show them | `tests/site.spec.ts` |
 | A shared link shows the share picture (`public/og.png`, drawn from the copy, never edited by hand) | `tests/site.spec.ts` |
+| The docs at /docs: each guide rendered from `docs/`, every link in it leading somewhere real, its sections listed, and served as Markdown | `tests/docs.spec.ts` |
 
 ## Before launch
 
 - **Placeholders from the mockups**, still open in the PRD: the Teams price (`[Team price]`) and whether
   autoscaled servers count toward the bill (the Pricing FAQ).
-- **Links**: the dashboard's sign-in URL (`PUBLIC_SIGN_IN_URL`), the control plane's report form
-  (`PUBLIC_REPORT_URL`), and the docs, which point at the
-  repository's README until they live at `/docs`. "Talk to us" points at the repository.
+- **Links**: the dashboard's sign-in URL (`PUBLIC_SIGN_IN_URL`) and the control plane's report form
+  (`PUBLIC_REPORT_URL`). "Talk to us" points at the repository.
 - **Claims the product has to meet first.** The copy promises what the PRD plans for v1, and some of it is
   not built yet: functions, middleware and image optimization, autoscaling on DigitalOcean, Hetzner and
   Vultr, installing over SSH, and free app subdomains. Each needs to work, or its line needs to change,

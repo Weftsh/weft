@@ -9,6 +9,8 @@ interface Props {
 }
 
 const { current } = Astro.props;
+// A guide's page is part of the docs, so Docs stays marked on it.
+const here = (href: string) => href === current || (href.startsWith("/") && current.startsWith(`${href}/`));
 ---
 
 <header class="wrap site-header">
@@ -16,7 +18,7 @@ const { current } = Astro.props;
   <nav class="nav" aria-label="Main">
     {
       NAV.map((item) => (
-        <a href={item.href} aria-current={item.href === current ? "page" : undefined}>
+        <a href={item.href} aria-current={here(item.href) ? "page" : undefined}>
           {item.label}
         </a>
       ))

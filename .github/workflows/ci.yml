@@ -2,7 +2,7 @@ name: CI
 
 # CI confirms what the local gates already proved, as cheaply as it can (CLAUDE.md, "CI budget"):
 # - one job on one runner, stopping at the first red gate;
-# - docs-only changes do not start it at all;
+# - docs-only changes do not start it at all, but for the two guides weft.sh renders at /docs (decision 0104);
 # - it runs only what changed since the last commit CI passed on (a pull request's base): clippy and tests on
 #   the changed crates and everything that depends on them, TLC only when a spec changed, cargo-deny only when a manifest changed. A change to a
 #   global input (toolchain, lockfile, workspace config, this workflow, xtask) or an unknown base runs
@@ -23,6 +23,8 @@ on:
       - "!LICENSE.md"
       - "CLAUDE.md"
       - "skills/**"
+      - "docs/guide.md"
+      - "docs/self-hosting.md"
   # By hand, when GitHub started no run for a push to main (see CLAUDE.md, "Known fixes"): with no base
   # commit, every gate runs. Never scheduled.
   workflow_dispatch:
@@ -34,6 +36,8 @@ on:
       - "!LICENSE.md"
       - "CLAUDE.md"
       - "skills/**"
+      - "docs/guide.md"
+      - "docs/self-hosting.md"
 
 concurrency:
   group: ci-${{ github.ref }}

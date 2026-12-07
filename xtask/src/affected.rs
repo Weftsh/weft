@@ -30,8 +30,9 @@ const WEB_SHARED: [&str; 6] = [
     ".github/",
     "xtask/",
 ];
-/// Inputs of the marketing site's gate beyond what every web package shares.
-const SITE_INPUTS: [&str; 2] = ["web/site/", "skills/"];
+/// Inputs of the marketing site's gate beyond what every web package shares: the site, the agent skill it serves,
+/// and the guides it renders at /docs (decision 0104).
+const SITE_INPUTS: [&str; 4] = ["web/site/", "skills/", "docs/guide.md", "docs/self-hosting.md"];
 /// Inputs of the dashboard's gate (decision 0042) beyond what every web package shares: its packages and
 /// scenarios, and what its browser features run against (the control plane's HTTP layer, where sessions and the
 /// dashboard's files are served; the contract; the GitHub stand-in they sign in through, the Hetzner one they

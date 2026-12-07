@@ -1,7 +1,7 @@
 # The Weft guide
 
-Everything Weft does, with the commands that do it. The [README](../README.md) has the quick start; running your own
-control plane is in [self-hosting](self-hosting.md); every operation's command, MCP tool and HTTP route is in the
+Everything Weft does, with the commands that do it. To begin, follow the [quick start](../README.md#quick-start); running
+your own control plane is in [self-hosting](self-hosting.md); every operation's command, MCP tool and HTTP route is in the
 [reference](../skills/weft/reference.md). Each feature names the decision record (`docs/decisions/`) that explains
 it.
 

@@ -16,6 +16,8 @@ preview with a bypass token, using a token that reaches one project's previews.
 
 ## Docs
 
+- [The Weft guide](${SITE.url}/docs/guide.md): everything Weft does for the people using it, with the commands that do it
+- [Self-hosting](${SITE.url}/docs/self-hosting.md): running the whole platform, control plane included, on servers of your own
 - [Working on Weft as an agent](${SITE.url}/docs/agents.md): the deploy, read, fix, redeploy and test loop, and what else an agent may be asked
 - [Reference](${SITE.url}/docs/reference.md): every command and MCP tool, with its HTTP route, inputs and the token it needs
 - [platform.json schema](${SITE.url}/schema/platform.json): every key Weft's own deploy file takes, as JSON Schema

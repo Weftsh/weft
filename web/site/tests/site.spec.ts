@@ -27,7 +27,9 @@ test("llms.txt says what Weft is, and every doc it links is served, platform.jso
   const text = await llms.text();
   expect(text.startsWith("# Weft Deploy\n\n> ")).toBe(true);
   const links = [...text.matchAll(/\]\((https:\/\/weft\.sh[^)]*)\)/g)].map((m) => m[1].replace(SITE.url, ""));
-  expect(links).toEqual(expect.arrayContaining(["/docs/agents.md", "/docs/reference.md"]));
+  expect(links).toEqual(
+    expect.arrayContaining(["/docs/agents.md", "/docs/reference.md", "/docs/guide.md", "/docs/self-hosting.md"]),
+  );
   for (const path of links) {
     const doc = await request.get(path);
     expect(doc.ok(), path).toBe(true);
@@ -83,14 +85,16 @@ for (const path of PATHS) {
       await expect(report).toHaveAttribute("href", "/report");
     });
 
+    // A link to sign-in by where it goes, not by its words: a guide links its own section on GitHub sign-in.
     test("every link to sign-in is a tracked call to action", async ({ page }) => {
       await page.goto(path);
-      const links = page.locator('a[href*="sign-in"]');
-      expect(await links.count()).toBeGreaterThan(0);
-      for (const link of await links.all()) {
-        await expect(link).toHaveAttribute("data-cta");
-        await expect(link).toHaveAttribute("data-signup");
-      }
+      const links = await page.locator("a").evaluateAll((all) =>
+        all
+          .filter((a) => new URL(a.href).pathname.endsWith("/sign-in"))
+          .map((a) => ({ cta: a.hasAttribute("data-cta"), signup: a.hasAttribute("data-signup"), href: a.href })),
+      );
+      expect(links.length).toBeGreaterThan(0);
+      for (const link of links) expect(link, link.href).toEqual({ cta: true, signup: true, href: link.href });
     });
 
     test("the call to action says the same words everywhere, with no card needed beside it", async ({ page }) => {

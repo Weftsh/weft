@@ -20,8 +20,8 @@ export const SHARE_IMAGE = { path: "/og.png", width: 1200, height: 630 } as cons
 /** Where links point; each can be set at build time (see `config.ts`). */
 export const LINKS = {
   repo: "https://github.com/weftsh/weft",
-  /** Until the docs live at /docs (PRD: "docs stay at /docs"), the repository's README. */
-  docs: "https://github.com/weftsh/weft#readme",
+  /** PRD: "docs stay at /docs". */
+  docs: "/docs",
 } as const;
 
 export interface Page {
@@ -48,6 +48,24 @@ export const PAGES = {
     title: "Move from Vercel to your own servers · Weft",
     description:
       "Keep your code and your vercel.json. Same push-to-deploy, previews and rollbacks, on servers you own, for $5 a month.",
+  },
+  docs: {
+    path: "/docs",
+    title: "Docs: using Weft and running it yourself · Weft",
+    description:
+      "How to deploy on your own servers with Weft, and how to run the whole platform yourself, with the commands that do each thing.",
+  },
+  guide: {
+    path: "/docs/guide",
+    title: "The Weft guide: servers, deploys, previews and more · Weft",
+    description:
+      "Everything Weft does, with the commands that do it: servers, deploys, previews, domains and HTTPS, scaling, logs, crons, jobs, files and tokens.",
+  },
+  selfHosting: {
+    path: "/docs/self-hosting",
+    title: "Self-hosting Weft: the whole platform on your servers · Weft",
+    description:
+      "Run Weft's control plane on a server of your own with one command, then add GitHub sign-in, DNS, email alerts and updates as you need them.",
   },
 } satisfies Record<string, Page>;
 
@@ -268,6 +286,50 @@ export const MOVE = {
   ],
   final: "Try it on one project today",
   finalNote: "Your Vercel project keeps running until you switch DNS",
+};
+
+/** The docs (PRD: "docs stay at /docs"): the guides for people, rendered from docs/, and the Markdown agents read. */
+export const DOCS = {
+  headline: "Docs",
+  lead: "How to deploy on your own servers with Weft, and how to run the whole platform yourself.",
+  start: {
+    title: "Quick start",
+    hosted: {
+      name: "Hosted",
+      body: "Weft runs the control plane and your apps run on your servers: sign in with GitHub, connect a server, pick a repository.",
+    },
+    selfHosted: {
+      name: "Self-hosted",
+      body: "Free. On a fresh Ubuntu 24.04+ or Debian 13+ server, this installs the control plane and lets the server run apps too:",
+      command: "curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/self-host.sh | sudo bash",
+    },
+  },
+  forPeople: {
+    title: "Guides",
+    items: [
+      {
+        name: "The guide",
+        href: PAGES.guide.path,
+        body: "Everything Weft does, with the commands that do it: servers, deploys, previews, domains, scaling, logs, jobs and files.",
+      },
+      {
+        name: "Self-hosting",
+        href: PAGES.selfHosting.path,
+        body: "Run the whole platform yourself: one command, then GitHub sign-in, DNS, email alerts and updates.",
+      },
+    ],
+  },
+  forAgents: {
+    title: "For coding agents, as Markdown",
+    items: [
+      { name: "Working on Weft as an agent", href: "/docs/agents.md", body: "The deploy, read, fix, redeploy and test loop." },
+      { name: "Reference", href: "/docs/reference.md", body: "Every command and MCP tool, with its HTTP route, inputs and the token it needs." },
+      { name: "platform.json schema", href: "/schema/platform.json", body: "Every key Weft's own deploy file takes." },
+    ],
+  },
+  /** Above each guide's list of its sections. */
+  onThisPage: "On this page",
+  final: "Deploy your first app",
 };
 
 /** Social proof ships empty and fills only with real logos, quotes and counts: nothing invented (PRD). */

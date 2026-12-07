@@ -1,7 +1,7 @@
 {
   "name": "@weft/site",
   "private": true,
-  "description": "weft.sh: the marketing site, three static pages that push one action (Deploy with GitHub), and the docs agents read (llms.txt)",
+  "description": "weft.sh: the marketing site, three static pages that push one action (Deploy with GitHub), the guides in docs/ rendered at /docs, and the docs agents read (llms.txt)",
   "type": "module",
   "scripts": {
     "dev": "astro dev",

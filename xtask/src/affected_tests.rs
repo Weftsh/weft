@@ -197,6 +197,17 @@ fn checks_deploys_and_the_site_again_when_the_platform_json_schema_changes() {
 }
 
 #[test]
+fn checks_the_site_again_when_a_guide_it_renders_changes_and_nothing_for_other_docs() {
+    for guide in ["docs/guide.md", "docs/self-hosting.md"] {
+        let plan = plan_for(&files(&[guide]), &workspace());
+        assert!(plan.site, "weft.sh renders {guide} at /docs");
+        assert_eq!(plan.rust, crates(&[]), "{guide} is read by no crate");
+    }
+    let plan = plan_for(&files(&["docs/e2e.md", "docs/decisions/0104-docs-on-weft-sh.md"]), &workspace());
+    assert!(!plan.site, "the site renders the two guides alone");
+}
+
+#[test]
 fn a_laptop_leaves_out_every_crate_it_cannot_test_not_only_the_last() {
     let scope = Scope::Everything.without("weft-adapter-postgres").without("weft-adapter-runc");
     assert!(!scope.has("weft-adapter-postgres") && !scope.has("weft-adapter-runc"));

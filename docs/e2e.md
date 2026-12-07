@@ -138,6 +138,7 @@ it, as its ACME client would have.
 | 90 | Certificates over ACME: the router, pointed at the ACME stand-in, proves the previews wildcard by DNS-01 through its agent and every other host by HTTP-01; previews served with the wildcard, nothing asked again after a restart; an account kept at another authority replaced | 2026-12-07 | Pass, after two fixes |
 | 91 | Cloudflare in front: `weft firewall cloudflare shop on` (and MCP's `set_cloudflare_in_front`); www.shop.example then answers only requests reaching Weft from Cloudflare's addresses (403 "served through Cloudflare" to anyone else), Cloudflare's `CF-Connecting-IP` believed for the project's blocks, ignored on shop.weft.localhost; `firewall show` and `--json` say so; off answers everyone again; `orange` refused; a domain at Cloudflare's addresses read `cloudflare` in the CLI, `--json`, MCP and the Domains tab ("Through Cloudflare"), first with production's missing certificate named, then, once the router had one, saying production serves a valid certificate for it; in the dashboard, the Domains tab offered "Put Cloudflare in front" while it was off, and the Access tab's Cloudflare row turned it on and off, the router refusing 127.0.0.1 for www.shopcf.com within half a second of each press | 2026-12-07 | Pass (decision 0102) |
 | 92 | The servers on jemalloc, with nothing blocking a request thread (decision 0103): the stack rebuilt and restarted, all three binaries linking jemalloc; 30 slow requests to shop answered 200 by four replicas, then 12 in flight held three to each; shop deployed twice under a request every 20 ms, 415 answers through the second deploy, all 200 (152 from v2, then 263 from v3); a folder holding a 4 MB file deployed with no bucket and served; `load.json` rewritten every second; flow 91 run again and read the same | 2026-12-07 | Pass (decision 0103) |
+| 93 | weft.sh's docs (decision 0104): the site built, /docs, /docs/guide and /docs/self-hosting in Chrome at 1280 and 390 px with nothing scrolling sideways and nothing failing to load; a reader's walk on a phone from the home page's Docs through the guide, a section from its list, self-hosting from its first paragraph and on to /docs#quick-start; each guide as Markdown with its links sent to the site, both listed in llms.txt; Lighthouse 100 on all three pages | 2026-12-07 | Pass (decision 0104) |
 
 ### 1. A static site
 
@@ -3142,4 +3143,23 @@ folder uploaded for this deploy: 5 files", and folderdemo.weft.localhost answere
 "Procfile message.txt public server.py". `load.json` was rewritten each second. Flow 91 read as it did on its own run:
 403 to a request not from Cloudflare, 200 from 104.16.0.1 and 2606:4700::1, the block list applied to
 `CF-Connecting-IP` on the custom domain alone, 200 again once off, and `orange` refused with exit 3.
+Last run 7 December 2026.
+
+### 93. weft.sh's docs
+
+```sh
+pnpm --dir web/site build
+PORT=4455 node web/site/tests/serve.mjs   # then Playwright's Chrome on /docs, /docs/guide and /docs/self-hosting
+pnpm --dir web/site lighthouse
+```
+
+Each page at 1280 and 390 px scrolled sideways by 0 px and loaded nothing that failed. Then a reader's walk on a
+phone, the pages served in two pieces as the Lighthouse gate serves them: the home page's Docs
+went to /docs ("Docs", its quick start beside the guides), "The guide" to /docs/guide ("The Weft guide"), "Firewall
+and rate limits" in its list of sections put that heading 24 px from the top, "self-hosting" in its first paragraph
+went to /docs/self-hosting ("Self-hosting Weft"), and "quick start" there to /docs#quick-start with the Quick start
+heading in view. /docs/self-hosting.md began "# Self-hosting Weft" and linked `/docs/guide.md`, `/docs#quick-start`
+and `/docs/guide.md#on-every-push-with-a-comment-on-each-pull-request`; llms.txt listed both guides' Markdown before
+the agent skill and the reference. Lighthouse as a phone: performance and accessibility 100 on /docs (LCP 776 ms),
+/docs/guide (906 ms) and /docs/self-hosting (757 ms).
 Last run 7 December 2026.
