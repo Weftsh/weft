@@ -184,3 +184,19 @@ fn addresses_an_aws_bucket_by_host_and_any_other_by_path() {
     let store = S3Store::new(&r2, KEY, "x", "").unwrap();
     assert_eq!(store.bucket.base_url().as_str(), "https://abc.r2.cloudflarestorage.com/acme-weft/");
 }
+
+#[test]
+fn never_follows_a_redirect_off_its_endpoint() {
+    run(async {
+        let vendor = weft_testkit::redirect::Redirecting::start();
+        let location = S3Location {
+            endpoint: vendor.url.clone(),
+            bucket: "weft".to_owned(),
+            region: "us-east-1".to_owned(),
+        };
+        let store = S3Store::new(&location, KEY, SECRET, "").unwrap();
+        assert!(store.get(&key("x")).await.is_err());
+        assert!(store.put(&key("x"), b"kept".to_vec()).await.is_err());
+        vendor.assert_nothing_followed();
+    });
+}

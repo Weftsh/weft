@@ -217,3 +217,14 @@ fn writes_nothing_without_a_token_and_everything_with_the_one_it_holds() {
         assert!(!format!("{:?}", anyone.holding(&token)).contains(APP_TOKEN), "the token stays out of Debug");
     });
 }
+
+#[test]
+fn never_follows_a_redirect_off_githubs_api() {
+    run(async {
+        let vendor = weft_testkit::redirect::Redirecting::start();
+        let shop = RepoRef::parse("acme/shop").unwrap();
+        assert!(GitHubPullRequests::at("the-token", &vendor.url).open_for(&shop, "feature").await.is_err());
+        assert!(GitHubPullRequests::without_token(&vendor.url).open_for(&shop, "feature").await.is_err());
+        vendor.assert_nothing_followed();
+    });
+}

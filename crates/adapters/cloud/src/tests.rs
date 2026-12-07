@@ -18,6 +18,9 @@ mod prices;
 #[path = "tests_addresses.rs"]
 mod addresses;
 
+#[path = "tests_redirect.rs"]
+mod redirect;
+
 #[derive(Clone, Debug)]
 struct Stored {
     id: u64,

@@ -122,3 +122,13 @@ fn refuses_when_the_apps_secret_is_wrong() {
         assert_eq!(answer, Err(GitHubError::Refused("incorrect_client_credentials".to_owned())));
     });
 }
+
+#[test]
+fn never_follows_a_redirect_off_github_and_so_never_hands_the_apps_secret_there() {
+    run(async {
+        let vendor = weft_testkit::redirect::Redirecting::start();
+        let github = GitHubOAuth::at("the-client", "the-apps-secret", &vendor.url, &vendor.url);
+        assert!(github.identify("a-code", "https://weft.test/back").await.is_err());
+        vendor.assert_nothing_followed();
+    });
+}

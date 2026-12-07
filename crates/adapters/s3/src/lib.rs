@@ -231,6 +231,8 @@ fn config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_global(Some(LONGEST))
+        // The endpoint alone: a redirect is never followed (decision 0111).
+        .max_redirects(0)
 }
 
 /// Resolves as the system does, then keeps only the addresses `allowed` accepts.
