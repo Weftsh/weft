@@ -69,6 +69,10 @@ pub struct Config {
     /// MinIO on the operator's own network). Off, the control plane checks only buckets on the public internet,
     /// so a bucket's endpoint can never point it at its own network (decision 0046).
     pub private_buckets: bool,
+    /// Whether servers may be reached over SSH at private addresses (`WEFT_SSH_PRIVATE_ADDRESSES=1`: servers on the
+    /// operator's own network). Off, a server is reached only at a public address, so an address a team gives
+    /// can never point the control plane at its own network (decision 0111).
+    pub private_ssh: bool,
     /// The operator's Stripe (`WEFT_STRIPE_SECRET_KEY`, `WEFT_STRIPE_WEBHOOK_SECRET`, `WEFT_STRIPE_PRICE`, and
     /// `WEFT_STRIPE_API`), decision 0087; without it nothing is ever charged, asked for or refused for billing.
     pub stripe: Option<StripeSettings>,
@@ -338,6 +342,7 @@ impl Config {
                 "WEFT_STORAGE_PRIVATE_ENDPOINTS",
                 get("WEFT_STORAGE_PRIVATE_ENDPOINTS").as_deref(),
             )?,
+            private_ssh: switch("WEFT_SSH_PRIVATE_ADDRESSES", get("WEFT_SSH_PRIVATE_ADDRESSES").as_deref())?,
             stripe: crate::stripe_settings::stripe(&get)?,
             web_risk: crate::web_risk_settings::web_risk(&get)?,
             preview_wildcard: on_unless_off(

@@ -166,3 +166,13 @@ fn checks_only_public_buckets_unless_told_private_ones_are_allowed() {
         Err(ConfigError::BadSwitch("WEFT_STORAGE_PRIVATE_ENDPOINTS", "maybe".to_owned()))
     );
 }
+
+#[test]
+fn reaches_servers_over_ssh_only_at_public_addresses_unless_told_private_ones_are_allowed() {
+    let token = "a".repeat(64);
+    let with =
+        |value: &str| Config::from_env(env(&[("WEFT_TOKEN", &token), ("WEFT_SSH_PRIVATE_ADDRESSES", value)]));
+    assert!(!Config::from_env(env(&[("WEFT_TOKEN", &token)])).unwrap().private_ssh);
+    assert!(with("1").unwrap().private_ssh);
+    assert_eq!(with("yes"), Err(ConfigError::BadSwitch("WEFT_SSH_PRIVATE_ADDRESSES", "yes".to_owned())));
+}

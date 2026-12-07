@@ -126,6 +126,15 @@ come from, and `WEFT_SMTP_CA` a file of PEM certificates to trust beside Mozilla
 team is sent 30 alert mails an hour at most. Without the relay, alerts are in the activity log alone (`weft activity`).
 The e2e stack mails through a stand-in (`tools/e2e/smtp.mjs`) that writes each mail to `/tmp/weft-e2e/mail`.
 
+## What the control plane reaches
+
+The addresses teams name (their buckets' endpoints, their servers over SSH, their productions, which it checks from
+outside once a minute, and their custom domains, whose certificates it checks) are reached directly, never through a
+proxy, and only at public addresses, so nothing a team types can point the control plane at the network it runs on
+(decision 0111). On a network of your own, `WEFT_STORAGE_PRIVATE_ENDPOINTS=1` lets buckets be at private addresses (a
+MinIO beside the control plane), `WEFT_SSH_PRIVATE_ADDRESSES=1` servers, and `WEFT_DNS_PRIVATE_ADDRESSES=1` custom
+domains.
+
 ## A hosted control plane
 
 What the operator of a control plane open to everyone (as weft.sh's is) turns on. Each is off when unset.

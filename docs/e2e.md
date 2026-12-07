@@ -143,6 +143,8 @@ it, as its ACME client would have.
 | 95 | Image and page caches in the team's bucket (decision 0106): with a moto bucket, a Next.js 15 app's optimised image and a page it rendered again, and the router's optimised image of a static site, in the bucket a minute later, none of the build's prerendered pages with them; the server's disk wiped and the stack started again: both builds and their caches taken from the bucket before the apps started, the router's image on disk before any request, Next.js serving its image from the restored cache and, first, the page as it was last rendered before the wipe; the images Next.js then replaced gone from the bucket at the next pass, after a fix; no log holding a signed URL or an app key | 2026-12-07 | Pass, after a fix |
 | 97 | A server Weft makes is locked down (decision 0108): `weft servers create hetzner` through a stand-in that keeps the user data; its first boot's firewall and lockdown run in a network namespace standing in for the new server: the app ports' table and `weft_lockdown` loaded, 22, 80 and 443 answering from outside and an app port, Postgres's and 9100 not, the app port answering on the server's own loopback; sshd taking the drop-in over the host's real file (no passwords, root by key, three tries), apt reading daily upgrades and no restart, the first updates started; a connected server's script with none of it but `weft-uninstall`'s line | 2026-12-07 | Pass (decision 0108) |
 | 98 | A change to a variable deploys again what runs (decision 0109): `env set` on shop with production and the preview of feature/login live deployed both again at their commits, each serving the new value 6.9 s later; a preview-only change rebuilt the preview alone; `--no-redeploy` and a dry run made no deployment, the dry run listing both; `env unset` rebuilt both, which then read the variable as unset; a folder's deploy kept, with why; `--json` naming the new deployment; the dashboard's Variables tab saying what it deployed again at 1280 and 390 px, nothing scrolling sideways, and the badge gone once production's new deploy was live; MCP's `set_env` dry run and `unset_env` with `no_redeploy` | 2026-12-07 | Pass, after a fix |
+| 99 | The API answers as its OpenAPI document says (decision 0110): the document served at `/v1/openapi.json` the same bytes as `docs/openapi.json` and valid OpenAPI 3.1, and 31 calls' answers, two refusals among them, each fitting its operation's schema under Python's `jsonschema` | 2026-12-07 | Pass |
+| 100 | What the control plane reaches (decision 0111): with Stripe's and Vercel's API pointed at a stand-in that redirects every request elsewhere, the Stripe check at start and `weft import vercel` each reported the 302 and nothing reached the other host; a server at 127.0.0.1 refused over SSH ("not at a public address") with no connection in the sshd's log, then reached and signed in to with `WEFT_SSH_PRIVATE_ADDRESSES=1` | 2026-12-07 | Pass |
 
 ### 1. A static site
 
@@ -228,7 +230,8 @@ until ready, `get_logs`; `deploy` of production, `rollback` and another project'
 
 ### 11. A server over SSH
 
-Run an `sshd` on :2222 with a `deploy` user, then `weft servers connect 127.0.0.1 --user deploy --port 2222`, add
+Run an `sshd` on :2222 with a `deploy` user, then, against a control plane with `WEFT_SSH_PRIVATE_ADDRESSES=1` (as
+`up.sh` starts it: 127.0.0.1 is not a public address), `weft servers connect 127.0.0.1 --user deploy --port 2222`, add
 the printed key, and `weft servers install <id>`: in a container without systemd it installs nothing and says
 what to change (systemd, root or passwordless sudo). Until it is installed, `weft servers list` shows the server as not installed
 with the command that adds its key under it, so the key can be found again (last checked 3 December 2026).
@@ -1791,7 +1794,8 @@ December 2026.
 
 ### 53. SSH keys: a one-time password, rotate and revoke
 
-A control plane on :4790 handing out flow 40's release, and a second real sshd on 127.0.0.1:2223 that takes passwords
+A control plane on :4790 handing out flow 40's release (with `WEFT_SSH_PRIVATE_ADDRESSES=1` since decision 0111),
+and a second real sshd on 127.0.0.1:2223 that takes passwords
 and lets in one throwaway user, `wefttest`, who has a key of their own in `authorized_keys` and may use sudo (with
 `tools/e2e/systemctl` first on sudo's path, as in flow 46). Passwords and keys were made for the run, read from files
 and never printed (decision 0070).
@@ -3309,3 +3313,26 @@ Then 31 calls with the operator's token, each answer held to the schema the docu
 that cannot be one (400), each an `ApiError`. All 31 fit. Two calls first sent inputs the operation does not take
 (`cidr` for `range`, `name` and `address` for `host`) and were refused with 400 and an `ApiError` that fits; with the
 inputs the document names, both succeeded. Last run 7 December 2026.
+
+### 100. What the control plane reaches
+
+A stand-in that answers every request with a 302 to a second port, which logs what reaches it, and a control plane
+started by hand on 127.0.0.1:4790 (data in memory) with `WEFT_STRIPE_API` and `WEFT_VERCEL_API_URL` pointed at the
+stand-in, the Stripe settings the stand-in values of the tests (decision 0111):
+
+```sh
+target/debug/weft-control-plane   # "billing is on, but Stripe could not be reached to check WEFT_STRIPE_PRICE: Stripe answered 302"
+VERCEL_TOKEN=... weft import vercel shop   # exit 7: "Vercel: the host could not be reached: Vercel answered 302"
+```
+
+The second port's log stayed empty: no request followed the redirect. Then a throwaway `sshd` on 127.0.0.1:2224 that
+lets root in by key, and a control plane without `WEFT_SSH_PRIVATE_ADDRESSES`:
+
+```sh
+weft --json servers connect 127.0.0.1 --port 2224 --user root   # its public key put in the sshd's authorized keys
+weft servers install srv_51p2gza36petgeax   # exit 7: "could not reach the server over SSH: 127.0.0.1:2224: not at a public address"
+```
+
+The sshd logged no connection. The same with the control plane restarted with `WEFT_SSH_PRIVATE_ADDRESSES=1` (a new
+server, since its data was in memory): the sshd logged the connection and accepted the key, and `install` exited 6,
+"this server cannot run Weft yet: systemd is not running", as on this machine in flow 11. Last run 7 December 2026.
