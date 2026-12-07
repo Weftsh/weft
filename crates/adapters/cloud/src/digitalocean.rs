@@ -11,6 +11,9 @@ use crate::{Api, blocking, digitalocean_ips, price, read};
 /// The image every droplet starts from.
 const IMAGE: &str = "ubuntu-24-04-x64";
 
+/// Where its API is, unless a client is made [`at`](DigitalOcean::at) another address.
+pub const API: &str = "https://api.digitalocean.com";
+
 #[derive(Debug, Clone)]
 pub struct DigitalOcean {
     api: Api,
@@ -18,7 +21,7 @@ pub struct DigitalOcean {
 
 impl Default for DigitalOcean {
     fn default() -> Self {
-        Self::at("https://api.digitalocean.com")
+        Self::at(API)
     }
 }
 

@@ -48,9 +48,9 @@ use serde::de::DeserializeOwned;
 use weft_domain::MonthlyPrice;
 use weft_ports::ProviderError;
 
-pub use digitalocean::DigitalOcean;
-pub use hetzner::Hetzner;
-pub use vultr::Vultr;
+pub use digitalocean::{API as DIGITALOCEAN_API, DigitalOcean};
+pub use hetzner::{API as HETZNER_API, Hetzner};
+pub use vultr::{API as VULTR_API, Vultr};
 
 const CALL_LIMIT: Duration = Duration::from_secs(30);
 

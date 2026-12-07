@@ -45,6 +45,7 @@ The first release, 0.1.0, will hold everything below.
 - The control plane follows no redirect from a vendor's API, so no key or token it sends there reaches another host.
 - Servers are reached over SSH only at public addresses, unless a self-hosted control plane is told otherwise
   (`WEFT_SSH_PRIVATE_ADDRESSES=1`).
+- A self-hosted control plane logs, as it starts, every host it will reach, so a firewall can let out only those.
 
 ### Ways in
 

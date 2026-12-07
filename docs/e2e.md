@@ -145,7 +145,7 @@ it, as its ACME client would have.
 | 97 | A server Weft makes is locked down (decision 0108): `weft servers create hetzner` through a stand-in that keeps the user data; its first boot's firewall and lockdown run in a network namespace standing in for the new server: the app ports' table and `weft_lockdown` loaded, 22, 80 and 443 answering from outside and an app port, Postgres's and 9100 not, the app port answering on the server's own loopback; sshd taking the drop-in over the host's real file (no passwords, root by key, three tries), apt reading daily upgrades and no restart, the first updates started; a connected server's script with none of it but `weft-uninstall`'s line | 2026-12-07 | Pass (decision 0108) |
 | 98 | A change to a variable deploys again what runs (decision 0109): `env set` on shop with production and the preview of feature/login live deployed both again at their commits, each serving the new value 6.9 s later; a preview-only change rebuilt the preview alone; `--no-redeploy` and a dry run made no deployment, the dry run listing both; `env unset` rebuilt both, which then read the variable as unset; a folder's deploy kept, with why; `--json` naming the new deployment; the dashboard's Variables tab saying what it deployed again at 1280 and 390 px, nothing scrolling sideways, and the badge gone once production's new deploy was live; MCP's `set_env` dry run and `unset_env` with `no_redeploy` | 2026-12-07 | Pass, after a fix |
 | 99 | The API answers as its OpenAPI document says (decision 0110): the document served at `/v1/openapi.json` the same bytes as `docs/openapi.json` and valid OpenAPI 3.1, and 31 calls' answers, two refusals among them, each fitting its operation's schema under Python's `jsonschema` | 2026-12-07 | Pass |
-| 100 | What the control plane reaches (decision 0111): with Stripe's and Vercel's API pointed at a stand-in that redirects every request elsewhere, the Stripe check at start and `weft import vercel` each reported the 302 and nothing reached the other host; a server at 127.0.0.1 refused over SSH ("not at a public address") with no connection in the sshd's log, then reached and signed in to with `WEFT_SSH_PRIVATE_ADDRESSES=1` | 2026-12-07 | Pass |
+| 100 | What the control plane reaches (decision 0111): with Stripe's and Vercel's API pointed at a stand-in that redirects every request elsewhere, the Stripe check at start and `weft import vercel` each reported the 302 and nothing reached the other host; a server at 127.0.0.1 refused over SSH ("not at a public address") with no connection in the sshd's log, then reached and signed in to with `WEFT_SSH_PRIVATE_ADDRESSES=1`; started on Postgres with passwords in its database and mail URLs and a Cloudflare token, the control plane logged the eleven hosts it reaches and the four kinds of address teams name, and none of its five secrets | 2026-12-07 | Pass |
 
 ### 1. A static site
 
@@ -3359,4 +3359,30 @@ weft servers install srv_51p2gza36petgeax   # exit 7: "could not reach the serve
 
 The sshd logged no connection. The same with the control plane restarted with `WEFT_SSH_PRIVATE_ADDRESSES=1` (a new
 server, since its data was in memory): the sshd logged the connection and accepted the key, and `install` exited 6,
-"this server cannot run Weft yet: systemd is not running", as on this machine in flow 11. Last run 7 December 2026.
+"this server cannot run Weft yet: systemd is not running", as on this machine in flow 11.
+
+Last, a control plane on its own database in the e2e stack's Postgres, its URL holding a password, with alerts mailed
+through a relay whose URL holds another (a `/` and an `@` in it), Weft's names in Cloudflare with a token, GitHub's
+and Hetzner's APIs and the resolver pointed at the stand-ins, and Web Risk and PostHog turned on. As it started it
+logged:
+
+```
+the control plane reaches out to:
+  127.0.0.1:55432: what it keeps (WEFT_DATABASE_URL)
+  127.0.0.1:4701: GitHub's API: who signed in, Weft's GitHub App, pull request comments
+  api.digitalocean.com:443: servers in a team's DigitalOcean account
+  127.0.0.1:4702: servers in a team's Hetzner account
+  api.vultr.com:443: servers in a team's Vultr account
+  api.vercel.com:443: projects imported from Vercel
+  127.0.0.1:4798: Weft's names in Cloudflare
+  127.0.0.1:4709: alerts by email (WEFT_SMTP_URL)
+  webrisk.googleapis.com:443: apps' addresses checked with Web Risk
+  127.0.0.1:4797: product analytics in PostHog
+  127.0.0.1:5354: custom domains looked up (WEFT_DOMAIN_RESOLVER)
+and the addresses teams name, directly and never through a proxy:
+  their buckets' endpoints, at public addresses only
+  ...
+```
+
+`grep -c` found neither password (the relay's as written or percent-encoded), the Cloudflare token, the operator's
+token nor the secret key anywhere in what it wrote. Last run 7 December 2026.

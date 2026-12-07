@@ -27,12 +27,18 @@ does an operator who wants a wall of their own know what to let through?
   connected to, and nothing is sent through a proxy that would be judged in their place. Before this decision, a
   server's address was not held so: `weft servers connect 10.0.0.5` then `install` had the control plane open a
   connection on its own network, and say whether something answered there.
+- **The control plane says what it reaches.** As it starts it logs each host its settings make it reach, as
+  `host:port` with what for (the database, GitHub, the clouds, Vercel, where names are published, the mail relay,
+  Stripe, Web Risk, PostHog, the resolver custom domains are looked up with), so an operator can let exactly those
+  through, and which addresses teams name it reaches at public addresses only. A URL's user and password are never
+  said: everything before its last `@` is left out.
 - **Each vendor client has a test that tries it.** `weft_testkit::redirect::Redirecting` is a vendor whose every
   answer is a 302 (which a client follows for any method) to a second address that records what reached it. Each
   client is pointed at it and must send nothing there: before this decision, each of them did.
 
 ## Where it stands
 
-The first two points are built; the vendor clients' tests fail without `max_redirects(0)`, and the SSH adapter's
-without its rule. The list of hosts a control plane's settings make it reach, logged as it starts and set out for
-operators in `docs/self-hosting.md`, comes next.
+Built. The vendor clients' tests fail without `max_redirects(0)`, and the SSH adapter's without its rule. As it starts,
+the control plane logs every host its settings make it reach, `host:port` and what for, with no URL's user or password
+(`bins/control-plane/src/egress.rs`), and which of the addresses teams name it reaches at private addresses too;
+`docs/self-hosting.md` sets the same out as a table for an operator's firewall.
