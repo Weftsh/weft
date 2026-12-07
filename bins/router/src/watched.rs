@@ -2,7 +2,8 @@
 //!
 //! Every request looks at it, on every thread of the runtime, so a look costs a `stat` and the clone of an `Arc`,
 //! and never waits on a reload: a change is read and parsed by one caller at a time, outside the lock the others
-//! read through, and they carry on with the contents before it until it is in.
+//! read through, and they carry on with the contents before it until it is in. A caller those contents can mislead
+//! waits for the change instead (`fresh`).
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, RwLock, TryLockError};
@@ -29,6 +30,16 @@ impl<T: DeserializeOwned> Watched<T> {
     /// The newest contents: read again first if the file changed, unless another caller is reading it right now,
     /// when this one has the contents before the change.
     pub(crate) fn current(&self, path: &Path) -> Arc<T> {
+        self.look(path, false)
+    }
+
+    /// The newest contents, as `current`, but waiting for another caller reading a change to finish: for a caller
+    /// the contents before the change can mislead (a request choosing a replica, which may have stopped since).
+    pub(crate) fn fresh(&self, path: &Path) -> Arc<T> {
+        self.look(path, true)
+    }
+
+    fn look(&self, path: &Path, wait: bool) -> Arc<T> {
         let seen = std::fs::metadata(path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
         let (held_seen, held) = self.held_with_stamp();
         if seen.is_none() || seen == held_seen {
@@ -37,6 +48,9 @@ impl<T: DeserializeOwned> Watched<T> {
         let _reading = match self.reading.try_lock() {
             Ok(reading) => reading,
             Err(TryLockError::Poisoned(reading)) => reading.into_inner(),
+            Err(TryLockError::WouldBlock) if wait => {
+                self.reading.lock().unwrap_or_else(PoisonError::into_inner)
+            }
             Err(TryLockError::WouldBlock) => return held,
         };
         // Another caller may have read this change while this one looked.
@@ -52,6 +66,12 @@ impl<T: DeserializeOwned> Watched<T> {
         let mut kept = self.held.write().unwrap_or_else(PoisonError::into_inner);
         *kept = Held { seen, value: Arc::clone(&value) };
         value
+    }
+
+    /// Holds the lock a caller reading a change holds, as if it were reading one.
+    #[cfg(test)]
+    pub(crate) fn hold_reading(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.reading.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The contents as last read, without looking at the file.
@@ -96,5 +116,27 @@ mod tests {
         assert_eq!(*watched.current(&path), [1], "the contents before the change, at once");
         drop(reading);
         assert_eq!(*watched.current(&path), [1, 2, 3], "then the change, once nobody is reading it");
+    }
+
+    #[test]
+    fn a_caller_that_must_have_the_change_waits_for_the_one_reading_it() {
+        let dir = weft_testkit::TempDir::new("router-watched");
+        let path = dir.path().join("upstreams.json");
+        let watched = Watched::<Vec<u32>>::default();
+        std::fs::write(&path, "[1]").unwrap();
+        assert_eq!(*watched.current(&path), [1]);
+        std::fs::write(&path, "[1, 2, 3]").unwrap();
+        let reading = watched.hold_reading();
+        let (sent, answer) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| sent.send(watched.fresh(&path)).unwrap());
+            let early = answer.recv_timeout(std::time::Duration::from_millis(200));
+            assert!(
+                early.is_err(),
+                "it waits while the change is being read, where `current` answered at once"
+            );
+            drop(reading);
+            assert_eq!(*answer.recv().unwrap(), [1, 2, 3], "then it has the change");
+        });
     }
 }
