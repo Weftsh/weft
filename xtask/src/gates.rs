@@ -1,5 +1,5 @@
 //! The gates, in the order CI runs them. The first red gate stops the run: a failure costs no more minutes
-//! than it has to.
+//! than it has to. TLC alone runs beside another gate, the dashboard's browser features, when both run (`tlc.rs`).
 
 use std::path::Path;
 use std::process::Command;
@@ -11,7 +11,7 @@ use crate::containers::{self, AsRoot};
 use crate::metadata::{self, cargo};
 use crate::postgres::{self, Throwaway};
 use crate::specs::Specs;
-use crate::{Result, dashboard, images, map, scan, site, web_rules};
+use crate::{Result, dashboard, images, map, scan, site, tlc, web_rules};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -49,14 +49,16 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     if plan.deny {
         step("licences, advisories, bans", || deny(root, mode))?;
     }
-    if plan.specs.runs() {
-        step("TLA+ specs", || check_specs(root, mode, &plan.specs))?;
-    }
     if plan.site {
         step("marketing site", || site::gate(root, mode))?;
     }
     if plan.dashboard {
-        step("dashboard", || dashboard::gate(root, mode))?;
+        let beside = plan.specs.runs().then_some(&plan.specs);
+        if let Some(tlc) = step("dashboard", || dashboard::gate(root, mode, beside))? {
+            tlc.finish()?;
+        }
+    } else if plan.specs.runs() {
+        step("TLA+ specs", || tlc::check(root, mode, &plan.specs))?;
     }
     println!("\nall gates green in {:.1}s", started.elapsed().as_secs_f64());
     Ok(())
@@ -135,30 +137,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
 
 /// Every TLA+ model, as `cargo xtask specs` checks them.
 pub(crate) fn specs(root: &Path, mode: Mode) -> Result {
-    check_specs(root, mode, &Specs::All)
-}
-
-/// The models `which` asks for: every one, or those that reach a changed spec.
-fn check_specs(root: &Path, mode: Mode, which: &Specs) -> Result {
-    let models = match which {
-        Specs::Skip => return skip("no spec changed"),
-        Specs::All => Vec::new(),
-        Specs::Touching(touched) => {
-            let uses = crate::specs::uses(&crate::specs::sources(&root.join("specs/tla"))?);
-            let models = crate::specs::models_touching(&uses, touched);
-            if models.is_empty() {
-                return skip("no model reaches the specs that changed");
-            }
-            println!("  models: {}", models.join(", "));
-            models
-        }
-    };
-    if !has_tool("java", &["-version"]) {
-        return missing("java (for TLC)", mode);
-    }
-    let mut args = vec!["tools/check-specs.sh"];
-    args.extend(models.iter().map(String::as_str));
-    run(root, "bash", &args)
+    tlc::check(root, mode, &Specs::All)
 }
 
 fn clippy(root: &Path, scope: &Scope) -> Result {
@@ -294,7 +273,7 @@ fn database_for(scope: &Scope, mode: Mode) -> Result<(Option<Throwaway>, Scope)>
     }
 }
 
-fn skip(why: &str) -> Result {
+pub(crate) fn skip(why: &str) -> Result {
     println!("  skipped: {why}");
     Ok(())
 }
@@ -321,12 +300,12 @@ pub(crate) fn missing(tool: &str, mode: Mode) -> Result {
     }
 }
 
-fn step(name: &str, gate: impl FnOnce() -> Result) -> Result {
+fn step<T>(name: &str, gate: impl FnOnce() -> Result<T>) -> Result<T> {
     println!("▶ {name}");
     let started = Instant::now();
-    gate().map_err(|error| format!("gate `{name}` failed: {error}"))?;
+    let done = gate().map_err(|error| format!("gate `{name}` failed: {error}"))?;
     println!("✓ {name} ({:.1}s)", started.elapsed().as_secs_f64());
-    Ok(())
+    Ok(done)
 }
 
 pub(crate) fn run(root: &Path, program: &str, args: &[&str]) -> Result {

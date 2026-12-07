@@ -293,6 +293,15 @@ down gets paid for again.
   and `tools/check-specs.sh` checks its 94 configurations side by side, one per processor (each is a JVM that mostly
   starts up), each with its own temp folder (TLC copies Naturals.tla there; shared, a run read it half written):
   every model in under a minute where it took 113 s. A full run was 470 to 510 s: a gate that grows a minute meets the limit.
+- A run that needed every gate was cancelled at its ten-minute limit again (`5cccea3`, the dashboard's features at 123
+  of 152): a full run had grown to about 11 minutes. The features test took 75 s, 63 of them one scenario waiting out
+  three 20 s holds: a held claim measured its hold on a timer alone, so a scenario's clock jump woke it to nothing new
+  and the server called in only once the hold ran out, and the step that stands in for the autoscaler's timer
+  announced nothing where the timer did. A hold now ends on the control plane's clock too, the autoscaler and the moves
+  loop announce in what their steps share with their timers, and the features test takes about 22 s. The dashboard's
+  control plane builds beside its Node steps, and TLC checks beside its browser features, which mostly wait
+  (`xtask/src/tlc.rs`). A test that sets the features test's length shows with a `before`/`after` hook that prints
+  each scenario's time; more concurrency does not shorten it.
 - The marketing site's gate failed on CI with /pricing at LCP 1653 ms (753 on its first run, nothing changed): Chrome had
   painted the header before the page's content (a page that arrives in two pieces, as over 4G or to a busy machine's
   parser), and Lighthouse's simulation then counts every request that ended before the largest paint, all four fonts,
@@ -497,7 +506,9 @@ maintainer agrees to a schedule.
 
 CI minutes are a cost we keep as low as possible without lowering the bar. CI confirms; it does not discover.
 
-- One job, one runner, `timeout-minutes: 10`. The gates run in order and the first red one stops the run.
+- One job, one runner, `timeout-minutes: 10`. The gates run in order and the first red one stops the run. TLC alone
+  runs beside another gate: the dashboard's browser features, which mostly wait on a browser, on one processor fewer
+  than the runner has; its output is printed once both are done.
 - Only what a change affects runs (`cargo xtask ci --base <commit>`, see "Quality gates"). The base is the
   pull request's base, or the newest commit on `main` whose run passed, so the changes of a run cancelled by the
   next push, or of a red one, are checked by the next run rather than never; CI fetches only that one commit,

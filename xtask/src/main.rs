@@ -3,6 +3,7 @@
 
 mod affected;
 mod architecture;
+mod background;
 mod containers;
 mod dashboard;
 mod gates;
@@ -13,6 +14,7 @@ mod postgres;
 mod scan;
 mod site;
 mod specs;
+mod tlc;
 mod web_rules;
 
 use std::path::{Path, PathBuf};
