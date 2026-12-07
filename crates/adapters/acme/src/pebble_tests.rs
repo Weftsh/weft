@@ -10,10 +10,10 @@
 //!   cargo nextest run -p weft-adapter-acme --features pebble --test-threads 1
 //! ```
 //!
-//! Pebble asks DNS at 127.0.0.1:8053, which each test answers from its board: every name is this machine, and
-//! the TXT values at a name are those the board publishes. It checks each HTTP-01 challenge at
-//! `http://localhost:5002/.well-known/acme-challenge/<token>`, which each test serves from its board too (so the
-//! tests take turns: `--test-threads 1`).
+//! Pebble asks DNS at 127.0.0.1:8053, its own lookups over TCP, which each test answers over UDP and TCP from its
+//! board: every name is this machine, and the TXT values at a name are those the board publishes. It checks each
+//! HTTP-01 challenge at `http://localhost:5002/.well-known/acme-challenge/<token>`, which each test serves from its
+//! board too (so the tests take turns: `--test-threads 1`).
 
 use std::sync::Arc;
 
@@ -44,6 +44,11 @@ async fn make() -> (AcmeAuthority, Arc<ChallengeBoard>) {
     tokio::spawn(async move { axum::serve(listener, app).await });
     let dns = tokio::net::UdpSocket::bind("127.0.0.1:8053").await.expect("port 8053, where Pebble asks DNS");
     tokio::spawn(answer_dns(dns, Arc::clone(&board)));
+    // Pebble's own lookups (the host it checks HTTP-01 at, the TXT values) go over TCP.
+    let tcp =
+        std::net::TcpListener::bind("127.0.0.1:8053").expect("port 8053 over TCP, where Pebble asks DNS");
+    let shared = Arc::clone(&board);
+    std::thread::spawn(move || answer_dns_over_tcp(&tcp, &shared));
     // Each test has an account of its own, as a fresh server would.
     let dir = Box::leak(Box::new(TempDir::new("acme-account")));
     let authority =
@@ -59,6 +64,26 @@ async fn answer_dns(socket: tokio::net::UdpSocket, board: Arc<ChallengeBoard>) {
         let Ok((length, from)) = socket.recv_from(&mut buffer).await else { continue };
         if let Some(answer) = dns_answer(&buffer[..length], &board) {
             let _sent = socket.send_to(&answer, from).await;
+        }
+    }
+}
+
+/// The same answers over TCP, each message after its length in two bytes, as many as a connection asks.
+fn answer_dns_over_tcp(listener: &std::net::TcpListener, board: &ChallengeBoard) {
+    use std::io::{Read, Write};
+    for stream in listener.incoming() {
+        let Ok(mut stream) = stream else { continue };
+        let mut length = [0_u8; 2];
+        while stream.read_exact(&mut length).is_ok() {
+            let mut query = vec![0_u8; usize::from(u16::from_be_bytes(length))];
+            let Some(answer) = stream.read_exact(&mut query).ok().and_then(|()| dns_answer(&query, board))
+            else {
+                break;
+            };
+            let size = u16::try_from(answer.len()).unwrap().to_be_bytes();
+            if stream.write_all(&[&size[..], &answer].concat()).is_err() {
+                break;
+            }
         }
     }
 }
