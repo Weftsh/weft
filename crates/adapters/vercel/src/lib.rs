@@ -9,6 +9,9 @@ use weft_ports::{ImportError, ImportedProject, ImportedVariable, Importer};
 
 const CALL_LIMIT: Duration = Duration::from_secs(20);
 
+/// Where Vercel's API is, unless a client is made [`at`](VercelApi::at) another address.
+pub const API: &str = "https://api.vercel.com";
+
 /// Build settings Vercel's dashboard can set, by `vercel.json`'s names.
 const SETTINGS: [&str; 5] = ["buildCommand", "installCommand", "outputDirectory", "devCommand", "framework"];
 
@@ -27,7 +30,7 @@ impl std::fmt::Debug for VercelApi {
 
 impl Default for VercelApi {
     fn default() -> Self {
-        Self::at("https://api.vercel.com")
+        Self::at(API)
     }
 }
 

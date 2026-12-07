@@ -11,6 +11,9 @@ use crate::{Api, blocking, price, read, vultr_ips};
 /// Ubuntu 24.04 LTS x64, as Vultr numbers its images.
 const OS_ID: u32 = 2284;
 
+/// Where its API is, unless a client is made [`at`](Vultr::at) another address.
+pub const API: &str = "https://api.vultr.com";
+
 #[derive(Debug, Clone)]
 pub struct Vultr {
     api: Api,
@@ -18,7 +21,7 @@ pub struct Vultr {
 
 impl Default for Vultr {
     fn default() -> Self {
-        Self::at("https://api.vultr.com")
+        Self::at(API)
     }
 }
 

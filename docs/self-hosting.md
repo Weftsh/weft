@@ -128,10 +128,30 @@ The e2e stack mails through a stand-in (`tools/e2e/smtp.mjs`) that writes each m
 
 ## What the control plane reaches
 
+A control plane can sit behind a firewall that lets out only what it needs (decision 0111). As it starts it logs every
+host its settings make it reach, with the port and what for, so the list to allow is the one it prints:
+
+| Host | When | What for |
+| --- | --- | --- |
+| The database in `WEFT_DATABASE_URL` | Set | What it keeps |
+| `github.com:443` (or `WEFT_GITHUB_URL`) | Sign-in is on | People signing in with GitHub |
+| `api.github.com:443` (or `WEFT_GITHUB_API_URL`) | Sign-in, Weft's GitHub App or `WEFT_GITHUB_TOKEN` | Who signed in, private repositories, pull request comments |
+| `api.digitalocean.com:443`, `api.hetzner.cloud:443`, `api.vultr.com:443` | Always | Servers in a team's own cloud account |
+| `api.vercel.com:443` | Always | Projects imported from Vercel |
+| `api.cloudflare.com:443` or `route53.amazonaws.com:443` | Names published there | Weft's names in DNS |
+| The relay in `WEFT_SMTP_URL` | Set | Alerts by email |
+| `api.stripe.com:443` | Stripe's keys set | Billing |
+| `webrisk.googleapis.com:443` | `WEFT_WEB_RISK_KEY` set | Apps' addresses checked against Web Risk |
+| `us.i.posthog.com:443` (or `WEFT_POSTHOG_HOST`) | `WEFT_POSTHOG_KEY` set | Product analytics |
+| `WEFT_DOMAIN_RESOLVER`, or the first nameserver in `/etc/resolv.conf`, port 53 | Always | Custom domains looked up |
+
+Each is reached at its own host alone: a redirect to anywhere else is never followed, so a key sent there goes no
+further. Those reached over HTTPS go through the proxy in `HTTPS_PROXY` where one is set.
+
 The addresses teams name (their buckets' endpoints, their servers over SSH, their productions, which it checks from
-outside once a minute, and their custom domains, whose certificates it checks) are reached directly, never through a
-proxy, and only at public addresses, so nothing a team types can point the control plane at the network it runs on
-(decision 0111). On a network of your own, `WEFT_STORAGE_PRIVATE_ENDPOINTS=1` lets buckets be at private addresses (a
+outside once a minute, and their custom domains, whose certificates it checks) are reached only at public addresses,
+and directly, never through a proxy that would be judged in their place, so nothing a team types can point the control
+plane at the network it runs on (decision 0111). On a network of your own, `WEFT_STORAGE_PRIVATE_ENDPOINTS=1` lets buckets be at private addresses (a
 MinIO beside the control plane), `WEFT_SSH_PRIVATE_ADDRESSES=1` servers, and `WEFT_DNS_PRIVATE_ADDRESSES=1` custom
 domains.
 

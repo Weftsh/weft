@@ -11,6 +11,9 @@ use crate::{Api, blocking, hetzner_ips, price, read};
 /// The image every server starts from.
 const IMAGE: &str = "ubuntu-24.04";
 
+/// Where its API is, unless a client is made [`at`](Hetzner::at) another address.
+pub const API: &str = "https://api.hetzner.cloud";
+
 #[derive(Debug, Clone)]
 pub struct Hetzner {
     api: Api,
@@ -18,7 +21,7 @@ pub struct Hetzner {
 
 impl Default for Hetzner {
     fn default() -> Self {
-        Self::at("https://api.hetzner.cloud")
+        Self::at(API)
     }
 }
 
