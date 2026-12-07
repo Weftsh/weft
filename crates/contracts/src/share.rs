@@ -14,7 +14,7 @@ pub const SHARE_COOKIE: &str = "weft_share";
 pub const LONGEST_SHARE_DAYS: u64 = 30;
 
 /// What a share link says: this project's previews, until then.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ShareLink {
     /// Always `share-link`.
     pub kind: String,
@@ -46,7 +46,7 @@ impl ShareLink {
 }
 
 /// A link to one branch's preview, `main`'s unless another is named, lasting `days` (7 unless said).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CreateShareLink {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
@@ -54,7 +54,7 @@ pub struct CreateShareLink {
     pub days: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ShareLinkView {
     pub url: String,
     pub expires_at: u64,

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{DomainView, ProjectView};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ImportVercel {
     /// The Vercel project's name or id.
     pub vercel_project: String,
@@ -18,7 +18,7 @@ pub struct ImportVercel {
     pub name: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ImportReport {
     pub project: ProjectView,
     /// False when the Weft project was there already, and the import added to it.
@@ -28,6 +28,7 @@ pub struct ImportReport {
     pub domains: Vec<String>,
     /// The build settings made on Vercel's dashboard, carried over as the project's own (decision 0098).
     #[serde(default, skip_serializing_if = "weft_domain::ProjectBuild::is_empty")]
+    #[schema(value_type = crate::schemas::ProjectBuildShape)]
     pub build: weft_domain::ProjectBuild,
     /// What was not carried over, with what to do instead.
     pub not_carried_over: Vec<String>,

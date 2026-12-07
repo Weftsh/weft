@@ -40,7 +40,7 @@ pub fn metrics_step(minutes: u64) -> u64 {
 }
 
 /// What a router answers: a period of a project's minutes on its server.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct FullMetrics {
     /// Where the period starts and ends, in milliseconds since the Unix epoch.
     pub from: u64,
@@ -56,23 +56,25 @@ pub struct FullMetrics {
 }
 
 /// One step of a period, all its deployments' requests added up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct MetricsPoint {
     /// Where it starts, in milliseconds since the Unix epoch.
     pub at: u64,
+    #[schema(value_type = crate::schemas::MinuteTotalsShape)]
     pub totals: MinuteTotals,
 }
 
 /// One route's requests over a period: its path, with what looks like an id made `:id` (or `(other)`, every route a
 /// minute did not keep).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RouteTotals {
     pub route: String,
+    #[schema(value_type = crate::schemas::MinuteTotalsShape)]
     pub totals: MinuteTotals,
 }
 
 /// One request, among the slowest of its minute.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SlowRequest {
     /// When its head was ready, in milliseconds since the Unix epoch.
     pub at: u64,

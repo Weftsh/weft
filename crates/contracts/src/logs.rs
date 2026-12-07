@@ -10,7 +10,7 @@ pub const ACCESS_LOG_DIR: &str = "access";
 pub const ACCESS_PROCESS: &str = "access";
 
 /// One line an agent sends.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AgentLogLine {
     pub project: String,
     pub revision: String,
@@ -22,13 +22,13 @@ pub struct AgentLogLine {
 }
 
 /// The body of `POST /v1/agent/logs`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct LogBatch {
     pub server: String,
     pub lines: Vec<AgentLogLine>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct LogLineView {
     /// The line's place in the project's stream: ask for what came `after` it.
     pub seq: u64,
@@ -39,7 +39,7 @@ pub struct LogLineView {
 }
 
 /// What `logs.get` answers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct LogView {
     pub lines: Vec<LogLineView>,
     /// Where to read from next, to follow the stream: the last line's `seq`, or the `after` asked for.

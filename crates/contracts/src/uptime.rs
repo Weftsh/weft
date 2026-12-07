@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// What `uptime.get` answers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct UptimeView {
     /// Where production is checked; none while the project has no production, and nothing checks it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -26,7 +26,7 @@ pub struct UptimeView {
 }
 
 /// One check of production.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CheckView {
     /// When it was made, in milliseconds since the Unix epoch.
     pub at: u64,
@@ -43,7 +43,7 @@ pub struct CheckView {
 }
 
 /// A time production was down.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct OutageView {
     /// The first of the failed checks that made it down, in milliseconds since the Unix epoch.
     pub started: u64,

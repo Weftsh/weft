@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The body of `tokens.create`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CreateToken {
     /// What the agent is called: `claude`, `ci-release`.
     pub name: String,
@@ -18,7 +18,7 @@ pub struct CreateToken {
 }
 
 /// A token as listed: what it is and reaches, never the token.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TokenView {
     pub id: String,
     /// The agent's name; absent for a personal token from `weft login`.
@@ -41,7 +41,7 @@ pub struct TokenView {
 }
 
 /// The answer to `tokens.create`: the token, shown this once, and what it is.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TokenCreated {
     pub token: String,
     #[serde(flatten)]
@@ -49,7 +49,7 @@ pub struct TokenCreated {
 }
 
 /// The answer to `tokens.revoke`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TokenRevoked {
     pub id: String,
     /// False when there was no token with that id.

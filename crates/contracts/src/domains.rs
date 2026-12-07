@@ -3,12 +3,12 @@
 use serde::{Deserialize, Serialize};
 
 /// The body of `domains.add`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AddDomain {
     pub domain: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct DomainView {
     pub domain: String,
     /// Where production answers on it.
@@ -31,7 +31,7 @@ pub struct DomainView {
 }
 
 /// One record to make at the DNS provider that keeps a custom domain's zone.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct DomainRecord {
     /// `CNAME`, `A` or `AAAA`.
     #[serde(rename = "type")]
@@ -44,13 +44,13 @@ pub struct DomainRecord {
     pub value: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct DomainList {
     pub domains: Vec<DomainView>,
 }
 
 /// What `domains.remove` did.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct DomainRemoved {
     pub domain: String,
     /// Whether the project had it.

@@ -3,13 +3,13 @@
 use serde::{Deserialize, Serialize};
 
 /// `edge.enable`'s input: the connected account whose servers hold the address.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct EnableEdge {
     pub cloud: String,
 }
 
 /// A team's edge.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct EdgeView {
     /// The account it is in: `digitalocean`, `hetzner` or `vultr`.
     pub cloud: String,
@@ -32,7 +32,7 @@ pub struct EdgeView {
 }
 
 /// `edge.show`'s answer: the team's edge, absent while edge mode is off.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct EdgeShown {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edge: Option<EdgeView>,

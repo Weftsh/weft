@@ -45,3 +45,5 @@ The first release, 0.1.0, will hold everything below.
 - The web dashboard, the `weft` command line (`--json` on every command) and an MCP server, all generated from one
   contract, and a skill that teaches coding agents to deploy and debug.
 - Self-host the control plane on your own server in one command, or use the hosted service.
+- The HTTP API as an OpenAPI 3.1 document, served by every control plane at `/v1/openapi.json`, to generate a
+  client from.

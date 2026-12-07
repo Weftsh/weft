@@ -36,6 +36,7 @@ mod jobs;
 mod logs;
 mod members;
 mod metrics;
+mod openapi;
 mod pages;
 mod preview_sign_in;
 mod projects;
@@ -170,7 +171,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/webhooks/github", post(github::deliver::<S>))
         .route("/v1/webhooks/stripe", post(billing::deliver::<S>));
     Router::new()
-        .route("/healthz", get(|| async { "ok" }))
+        .merge(open::<S>())
         .merge(api)
         .merge(agents)
         .merge(webhooks)
@@ -178,6 +179,13 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         // Everything else is the dashboard's (decision 0042), or the API's "no such operation".
         .fallback(dashboard::serve::<S>)
         .with_state(state)
+}
+
+/// What anyone may read, with no credential: whether the control plane is up, and its API's OpenAPI document.
+fn open<S: Stores>() -> Router<AppState<S>> {
+    Router::new()
+        .route("/healthz", get(|| async { "ok" }))
+        .route(weft_contracts::openapi::OPENAPI_ROUTE, get(openapi::serve))
 }
 
 /// Pages for a browser: their credential is the session cookie they set.

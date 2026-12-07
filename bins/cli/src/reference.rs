@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use weft_contracts::{Guard, OPERATIONS, Operation};
+use weft_contracts::{OPERATIONS, Operation};
 
 /// The whole reference.
 pub(crate) fn markdown() -> String {
@@ -48,7 +48,7 @@ fn operation(out: &mut String, op: &Operation) {
         op.method.as_str(),
         op.path,
         op.mcp_tool,
-        needs(op.guard)
+        op.guard.needs()
     );
     if op.inputs.is_empty() {
         return;
@@ -61,29 +61,6 @@ fn operation(out: &mut String, op: &Operation) {
             (false, false) => "optional",
         };
         let _ = writeln!(out, "| `{}` | {kind} | {} |", input.name, input.summary.replace('|', "\\|"));
-    }
-}
-
-/// What a token needs, in a reader's words (decision 0030).
-const fn needs(guard: Guard) -> &'static str {
-    match guard {
-        Guard::Anyone => "any",
-        Guard::Team => "a person's or the operator's; never an agent token",
-        Guard::Operator => {
-            "the operator's own, the control plane's `WEFT_TOKEN`; never a person's or an agent's"
-        }
-        Guard::Read | Guard::Upload => {
-            "any that reaches the project, an agent token for its previews included"
-        }
-        Guard::Production => "one that reaches the project's production",
-        Guard::Branch => "one that reaches the project; production's for the production branch",
-        Guard::Environments => "one that reaches the project; production's when it sets production",
-        Guard::Environment => "one that reaches the project; production's for production's values",
-        Guard::BypassScope => "one that reaches the project; production's for a token that opens production",
-        Guard::Run => "one that reaches the project; production's unless the deployment named is a preview",
-        Guard::Jobs | Guard::Blobs => {
-            "one that reaches the project's production, or its production app's own key (`WEFT_TOKEN`)"
-        }
     }
 }
 

@@ -86,7 +86,7 @@ impl RouterGrant {
 }
 
 /// One server's link to what it keeps of a project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RouterLink {
     pub server: String,
     /// `https://<host>/.weft/logs?grant=…` or `https://<host>/.weft/metrics?grant=…`
@@ -96,7 +96,7 @@ pub struct RouterLink {
 }
 
 /// What `logs.whole` and `metrics.full` answer: a link for each of the team's servers an app is routed on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RouterLinks {
     pub links: Vec<RouterLink>,
 }

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use weft_domain::{Firewall, IpAction, IpNet, IpRule, RateLimit};
 
 /// One rule, as shown.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct IpRuleView {
     /// One address (`203.0.113.7`) or a range, written as its network (`198.51.100.0/24`).
     pub range: String,
@@ -13,14 +13,14 @@ pub struct IpRuleView {
 }
 
 /// At most `requests` from each address in `per_seconds`, all at once if they come at once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RateLimitView {
     pub requests: u32,
     pub per_seconds: u64,
 }
 
 /// A project's firewall, as shown and as each change to it answers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct FirewallView {
     pub project: String,
     /// In the order they were added. A block wins over an allow; once any address is allowed, every address no
@@ -46,20 +46,20 @@ impl FirewallView {
 }
 
 /// Cloudflare in front of a project's custom domains, `on` or `off`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SetCloudflare {
     pub state: String,
 }
 
 /// A range to block, allow or take away, as people write it: `203.0.113.7`, `198.51.100.0/24`, `2001:db8::/32`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ChangeIpRule {
     pub range: String,
 }
 
 /// A rate limit to set: how many requests each address may send in a window, or `off`; and the window, in
 /// seconds (60 when left out).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SetRateLimit {
     pub requests: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -68,7 +68,7 @@ pub struct SetRateLimit {
 
 /// A project's firewall as routers get it, by project id; projects whose firewall lets everyone in are left
 /// out of the routing table.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ProjectFirewall {
     pub project: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

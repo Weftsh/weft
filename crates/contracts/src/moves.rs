@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::domains::DomainView;
 
 /// One app's move between two of the team's servers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct MoveView {
     pub id: String,
     /// `shop`, or `shop previews`.
@@ -18,7 +18,7 @@ pub struct MoveView {
 }
 
 /// What `servers.drain` did: the server takes no new apps, and its apps move off it one at a time.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ServerDrained {
     pub id: String,
     /// How many apps run on it now.
@@ -34,7 +34,7 @@ pub struct ServerDrained {
 }
 
 /// What `servers.undrain` did: the server takes apps again.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ServerUndrained {
     pub id: String,
     /// Whether it was draining; if not, nothing changed.

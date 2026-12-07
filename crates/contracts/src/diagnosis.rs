@@ -9,7 +9,7 @@ use crate::{ActivityView, ServerView, TookView};
 pub const DIAGNOSIS_ACTIVITY: usize = 50;
 
 /// `servers.diagnose`'s answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ServerDiagnosis {
     /// When it was made, in milliseconds since the epoch.
     pub made_at: u64,
@@ -31,7 +31,7 @@ pub struct ServerDiagnosis {
 }
 
 /// How a server's agent is, as its calls left it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AgentHealth {
     /// The version it runs, as it last said.
     pub version: String,
@@ -52,7 +52,7 @@ pub struct AgentHealth {
 }
 
 /// An app placed on a server.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct PlacedApp {
     /// `shop`, or `shop previews`.
     pub app: String,
@@ -67,14 +67,14 @@ pub struct PlacedApp {
 
 /// Where a team's builds are kept: its bucket, named but never opened (no key id, no secret), or each server's own
 /// disk when it connected none.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct StorageKept {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bucket: Option<BucketNamed>,
 }
 
 /// A team's bucket, by where it is alone.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct BucketNamed {
     pub endpoint: String,
     pub region: String,

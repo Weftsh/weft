@@ -26,6 +26,23 @@ pub fn operation_at(method: &str, path: &str) -> Option<&'static Operation> {
     crate::OPERATIONS.iter().find(|op| op.method.as_str() == method && op.path == path)
 }
 
+/// The operation a request to `method` and a concrete `path` reaches (`/v1/projects/shop`, a query string and all):
+/// each `{placeholder}` of an operation's path matches one segment, and where two match, the one with more of its
+/// path written out wins.
+pub fn operation_for(method: &str, path: &str) -> Option<&'static Operation> {
+    let path = path.split('?').next().unwrap_or(path);
+    let asked: Vec<&str> = path.split('/').collect();
+    crate::OPERATIONS
+        .iter()
+        .filter(|op| op.method.as_str() == method)
+        .filter(|op| {
+            let theirs: Vec<&str> = op.path.split('/').collect();
+            theirs.len() == asked.len()
+                && theirs.iter().zip(&asked).all(|(t, a)| t == a || (t.starts_with('{') && !a.is_empty()))
+        })
+        .max_by_key(|op| op.path.split('/').filter(|segment| !segment.starts_with('{')).count())
+}
+
 /// One input an operation takes: a `{placeholder}` in its path, or else a field of its JSON body (`POST`,
 /// `PUT`) or a query parameter (`GET`, `DELETE`). A value is text; a flag is on or off (`--dry-run` on the
 /// command line, a boolean in an MCP tool and in a JSON body, `true` in a query string).
@@ -94,6 +111,35 @@ pub enum Guard {
     /// The control plane's own: the operator's token alone, as it spans every team (the agent rollout, decision
     /// 0069).
     Operator,
+}
+
+impl Guard {
+    /// What a token needs, in a reader's words (decision 0030).
+    pub const fn needs(self) -> &'static str {
+        match self {
+            Guard::Anyone => "any",
+            Guard::Team => "a person's or the operator's; never an agent token",
+            Guard::Operator => {
+                "the operator's own, the control plane's `WEFT_TOKEN`; never a person's or an agent's"
+            }
+            Guard::Read | Guard::Upload => {
+                "any that reaches the project, an agent token for its previews included"
+            }
+            Guard::Production => "one that reaches the project's production",
+            Guard::Branch => "one that reaches the project; production's for the production branch",
+            Guard::Environments => "one that reaches the project; production's when it sets production",
+            Guard::Environment => "one that reaches the project; production's for production's values",
+            Guard::BypassScope => {
+                "one that reaches the project; production's for a token that opens production"
+            }
+            Guard::Run => {
+                "one that reaches the project; production's unless the deployment named is a preview"
+            }
+            Guard::Jobs | Guard::Blobs => {
+                "one that reaches the project's production, or its production app's own key (`WEFT_TOKEN`)"
+            }
+        }
+    }
 }
 
 impl Operation {

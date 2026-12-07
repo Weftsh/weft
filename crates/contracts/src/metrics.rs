@@ -22,16 +22,17 @@ pub struct MetricBatch {
 }
 
 /// One minute of a project, summed across its deployments and servers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct MinuteView {
     /// When it began, in milliseconds since the Unix epoch.
     pub at: u64,
     #[serde(flatten)]
+    #[schema(value_type = crate::schemas::MinuteTotalsShape)]
     pub totals: MinuteTotals,
 }
 
 /// What `metrics.get` answers: the minutes something was sent for, oldest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct MetricsView {
     pub minutes: Vec<MinuteView>,
 }

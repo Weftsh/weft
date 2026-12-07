@@ -18,6 +18,8 @@
 )]
 
 #[cfg(test)]
+mod answers;
+#[cfg(test)]
 mod browser;
 #[cfg(test)]
 mod steps;
@@ -49,6 +51,8 @@ mod run {
                         .any(|tag| tag == "pending" || tag == "browser")
             },
         ));
+        let unfit = crate::answers::unfit();
+        assert!(unfit.is_empty(), "answers docs/openapi.json does not describe:\n{}", unfit.join("\n"));
         assert!(
             !summary.execution_has_failed(),
             "{} step(s) failed, {} parsing error(s), {} hook error(s): see the steps marked ✘ above",

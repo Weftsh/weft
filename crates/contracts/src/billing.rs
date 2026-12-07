@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// `billing.show`'s answer: whether this control plane bills, and where the team's plan stands.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct BillingView {
     /// Whether this control plane bills at all: a self-hosted one never does, and then nothing else is set.
     pub bills: bool,
@@ -36,7 +36,7 @@ pub struct BillingView {
 
 /// `billing.checkout`'s answer: a Stripe Checkout link to pay at, or that the plan is on already (a session paid
 /// before Weft heard of it).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CheckoutLink {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -47,7 +47,7 @@ pub struct CheckoutLink {
 
 /// `billing.portal`'s answer: a link to Stripe's customer portal, where a person changes the card, reads invoices
 /// and cancels.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct PortalLink {
     pub url: String,
 }

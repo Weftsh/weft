@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// A command to run against a deployment: production's when `deployment` is left out.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct StartRun {
     pub command: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -11,7 +11,7 @@ pub struct StartRun {
 }
 
 /// A run, as `runs.create` answers it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RunView {
     pub id: String,
     pub project: String,
@@ -42,7 +42,7 @@ impl RunView {
 }
 
 /// One line a run printed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RunLine {
     /// The line's place in the project's log stream: ask for what came `after` it.
     pub seq: u64,
@@ -52,7 +52,7 @@ pub struct RunLine {
 }
 
 /// What `runs.get` answers: the run, and the lines it printed after the one asked for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RunOutput {
     pub run: RunView,
     pub lines: Vec<RunLine>,
