@@ -1,8 +1,9 @@
 "use client";
 
 // A project's variables: their names and where each applies, never their values; set one, or remove one after
-// typing its name (decision 0042). A deploy keeps the variables it was built with, so a change applies from the next
-// deploy, as the CLI says too, and a variable set since production's deploy says production does not have it yet.
+// typing its name (decision 0042). A deploy keeps the variables it was built with, so a change deploys again what each
+// environment runs (decision 0109), and a variable set since production's deploy says production does not have it yet
+// until that deploy is live.
 
 import { call, type EnvVar, type Project } from "@weft/sdk";
 import { Badge, Card, Confirm, Notice, Words } from "@weft/ui";
@@ -36,14 +37,14 @@ function Row({
           <span>{appliesIn(variable.environments)}</span>
           <span aria-hidden="true">·</span>
           <time title={at(variable.updated_at)}>set {ago(variable.updated_at)}</time>
-          {stale ? <Badge tone="busy">Production gets it on its next deploy</Badge> : null}
+          {stale ? <Badge tone="busy">Production does not have it yet</Badge> : null}
         </p>
       </div>
       <Confirm
         verb="Remove"
         subject={variable.name}
         title={`Remove ${variable.name}?`}
-        consequence={`Removes ${variable.name} from every environment of ${project}: deploys from now on run without it. This cannot be undone.`}
+        consequence={`Removes ${variable.name} from every environment of ${project}, and deploys again what runs so it goes without it. This cannot be undone.`}
         action={remove}
       />
     </li>

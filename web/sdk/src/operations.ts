@@ -75,8 +75,8 @@ export interface Inputs {
   "deployments.promote": { name: string; id: string };
   "projects.rollback": { name: string };
   "env.list": { name: string };
-  "env.set": { name: string; key: string; value: string; environments?: string; dry_run?: boolean };
-  "env.unset": { name: string; key: string; dry_run?: boolean };
+  "env.set": { name: string; key: string; value: string; environments?: string; dry_run?: boolean; no_redeploy?: boolean };
+  "env.unset": { name: string; key: string; dry_run?: boolean; no_redeploy?: boolean };
   "env.pull": { name: string; environment: string };
   "domains.add": { name: string; domain: string };
   "domains.list": { name: string };
@@ -172,8 +172,8 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "deployments.promote": ["POST", "/v1/projects/{name}/deployments/{id}/promote"],
   "projects.rollback": ["POST", "/v1/projects/{name}/rollback"],
   "env.list": ["GET", "/v1/projects/{name}/env"],
-  "env.set": ["PUT", "/v1/projects/{name}/env/{key}", "value", "environments?", "dry_run?"],
-  "env.unset": ["DELETE", "/v1/projects/{name}/env/{key}", "dry_run?"],
+  "env.set": ["PUT", "/v1/projects/{name}/env/{key}", "value", "environments?", "dry_run?", "no_redeploy?"],
+  "env.unset": ["DELETE", "/v1/projects/{name}/env/{key}", "dry_run?", "no_redeploy?"],
   "env.pull": ["GET", "/v1/projects/{name}/env/values/{environment}"],
   "domains.add": ["POST", "/v1/projects/{name}/domains", "domain"],
   "domains.list": ["GET", "/v1/projects/{name}/domains"],
@@ -266,8 +266,8 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "deployments.promote": { id: "deployments.promote", method: "POST", path: "/v1/projects/{name}/deployments/{id}/promote", summary: "Point production at a ready deployment, without rebuilding", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "id", summary: "The deployment's id", required: true, flag: false }] },
   "projects.rollback": { id: "projects.rollback", method: "POST", path: "/v1/projects/{name}/rollback", summary: "Move production back to the deployment it served before, without rebuilding; it stays there until a deployment is promoted", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
   "env.list": { id: "env.list", method: "GET", path: "/v1/projects/{name}/env", summary: "List a project's environment variables and the environments each is set for, never their values", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
-  "env.set": { id: "env.set", method: "PUT", path: "/v1/projects/{name}/env/{key}", summary: "Set an environment variable for production, previews or both; it applies from the next deploy", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "key", summary: "The variable's name: letters, digits and `_`, such as DATABASE_URL", required: true, flag: false }, { name: "value", summary: "The value, kept encrypted", required: true, flag: false }, { name: "environments", summary: "production, preview, or both comma-separated (default: both)", required: false, flag: false }, { name: "dry_run", summary: "Say what would happen, and change nothing", required: false, flag: true }] },
-  "env.unset": { id: "env.unset", method: "DELETE", path: "/v1/projects/{name}/env/{key}", summary: "Remove an environment variable from every environment; it applies from the next deploy", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "key", summary: "The variable's name: letters, digits and `_`, such as DATABASE_URL", required: true, flag: false }, { name: "dry_run", summary: "Say what would happen, and change nothing", required: false, flag: true }] },
+  "env.set": { id: "env.set", method: "PUT", path: "/v1/projects/{name}/env/{key}", summary: "Set an environment variable for production, previews or both, and deploy again what each runs", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "key", summary: "The variable's name: letters, digits and `_`, such as DATABASE_URL", required: true, flag: false }, { name: "value", summary: "The value, kept encrypted", required: true, flag: false }, { name: "environments", summary: "production, preview, or both comma-separated (default: both)", required: false, flag: false }, { name: "dry_run", summary: "Say what would happen, and change nothing", required: false, flag: true }, { name: "no_redeploy", summary: "Change the variable only: what runs keeps its values until its next deploy", required: false, flag: true }] },
+  "env.unset": { id: "env.unset", method: "DELETE", path: "/v1/projects/{name}/env/{key}", summary: "Remove an environment variable from every environment, and deploy again what each runs", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "key", summary: "The variable's name: letters, digits and `_`, such as DATABASE_URL", required: true, flag: false }, { name: "dry_run", summary: "Say what would happen, and change nothing", required: false, flag: true }, { name: "no_redeploy", summary: "Change the variable only: what runs keeps its values until its next deploy", required: false, flag: true }] },
   "env.pull": { id: "env.pull", method: "GET", path: "/v1/projects/{name}/env/values/{environment}", summary: "Show every environment variable's value in one environment, as a .env file", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "environment", summary: "production or preview", required: true, flag: false }] },
   "domains.add": { id: "domains.add", method: "POST", path: "/v1/projects/{name}/domains", summary: "Add a custom domain to a project: production answers on it once its DNS points at the server", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "domain", summary: "The domain, such as www.example.com", required: true, flag: false }] },
   "domains.list": { id: "domains.list", method: "GET", path: "/v1/projects/{name}/domains", summary: "List a project's custom domains", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },

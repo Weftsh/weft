@@ -6,6 +6,7 @@
 import type { Access, BypassMade, BypassToken, Firewall, ShareLinkMade } from "./access-types.ts";
 import type { AlertAddressAdded, AlertAddressRemoved, AlertAddressView } from "./alert-types.ts";
 import type { BillingView, CheckoutLink, PortalLink } from "./billing-types.ts";
+import type { EnvChanged, EnvVar } from "./env-types.ts";
 import type { Job, JobList } from "./job-types.ts";
 import type { MetricsView, UptimeView } from "./metrics-types.ts";
 import type { RouterLink } from "./router-link.ts";
@@ -166,22 +167,6 @@ export interface AppView {
   readonly freeze_after_seconds?: number;
   /** For an idle app, how long until it freezes. */
   readonly freezes_in_seconds?: number;
-}
-
-/** `EnvVarView`: a variable's name and where it applies, never its value. */
-export interface EnvVar {
-  readonly name: string;
-  readonly environments: readonly string[];
-  readonly updated_at: number;
-}
-
-/** `EnvChanged` */
-export interface EnvChanged {
-  readonly name: string;
-  readonly environments: readonly string[];
-  readonly replaced?: readonly string[];
-  readonly removed?: boolean;
-  readonly dry_run?: boolean;
 }
 
 /** `DomainRecord`: one record to make at the DNS provider of a custom domain's zone (decision 0064). */

@@ -57,7 +57,7 @@ pub enum EnvCommand {
         /// The project's name [default: the one `weft link` linked this folder to]
         project: Option<String>,
     },
-    /// Set a variable for production, previews or both; it applies from the next deploy
+    /// Set a variable for production, previews or both, and deploy again what each runs so it takes the value
     Set {
         /// The project's name
         project: String,
@@ -71,8 +71,11 @@ pub enum EnvCommand {
         /// Say what would change, and change nothing
         #[arg(long)]
         dry_run: bool,
+        /// Set the variable only: what runs keeps its values until its next deploy
+        #[arg(long)]
+        no_redeploy: bool,
     },
-    /// Remove a variable from every environment; it applies from the next deploy
+    /// Remove a variable from every environment, and deploy again what each runs so it goes without it
     Unset {
         /// The project's name
         project: String,
@@ -81,6 +84,9 @@ pub enum EnvCommand {
         /// Say whether anything would be removed, and remove nothing
         #[arg(long)]
         dry_run: bool,
+        /// Remove the variable only: what runs keeps it until its next deploy
+        #[arg(long)]
+        no_redeploy: bool,
     },
     /// Print every variable's value in one environment, as a .env file
     Pull {

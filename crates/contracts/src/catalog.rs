@@ -26,6 +26,13 @@ const DRY_RUN: Input = Input {
     flag: true,
 };
 
+const NO_REDEPLOY: Input = Input {
+    name: "no_redeploy",
+    summary: "Change the variable only: what runs keeps its values until its next deploy",
+    required: false,
+    flag: true,
+};
+
 pub const OPERATIONS: &[Operation] = &[
     catalog_abuse::LIST,
     catalog_abuse::TAKEDOWN,
@@ -208,7 +215,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}/env/{key}",
         cli: &["env", "set"],
         mcp_tool: "set_env",
-        summary: "Set an environment variable for production, previews or both; it applies from the next deploy",
+        summary: "Set an environment variable for production, previews or both, and deploy again what each runs",
         inputs: &[
             PROJECT,
             ENV_KEY,
@@ -220,6 +227,7 @@ pub const OPERATIONS: &[Operation] = &[
                 flag: false,
             },
             DRY_RUN,
+            NO_REDEPLOY,
         ],
     },
     Operation {
@@ -229,8 +237,8 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}/env/{key}",
         cli: &["env", "unset"],
         mcp_tool: "unset_env",
-        summary: "Remove an environment variable from every environment; it applies from the next deploy",
-        inputs: &[PROJECT, ENV_KEY, DRY_RUN],
+        summary: "Remove an environment variable from every environment, and deploy again what each runs",
+        inputs: &[PROJECT, ENV_KEY, DRY_RUN, NO_REDEPLOY],
     },
     Operation {
         id: "env.pull",

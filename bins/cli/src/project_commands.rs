@@ -78,18 +78,23 @@ pub(crate) fn env(
             let project = named(project)?;
             client.get(&format!("/v1/projects/{}/env", segment(&project))).map(|l| Done::EnvList(project, l))
         }
-        EnvCommand::Set { project, key, value, environment, dry_run } => {
+        EnvCommand::Set { project, key, value, environment, dry_run, no_redeploy } => {
             let value = match value {
                 Some(value) => value,
                 None => read_value(input)?,
             };
             let path = format!("/v1/projects/{}/env/{}", segment(&project), segment(&key));
             client
-                .put(&path, &SetEnv { value, environments: environment, dry_run })
+                .put(&path, &SetEnv { value, environments: environment, dry_run, no_redeploy })
                 .map(|c| Done::EnvChanged(project, c))
         }
-        EnvCommand::Unset { project, key, dry_run } => {
-            let query = if dry_run { "?dry_run=true" } else { "" };
+        EnvCommand::Unset { project, key, dry_run, no_redeploy } => {
+            let query = match (dry_run, no_redeploy) {
+                (false, false) => "",
+                (true, false) => "?dry_run=true",
+                (false, true) => "?no_redeploy=true",
+                (true, true) => "?dry_run=true&no_redeploy=true",
+            };
             client
                 .delete(&format!("/v1/projects/{}/env/{}{query}", segment(&project), segment(&key)))
                 .map(|c| Done::EnvChanged(project, c))

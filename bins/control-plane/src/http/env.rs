@@ -1,11 +1,16 @@
 //! `env.list`, `env.set`, `env.unset`, `env.pull`. Values come in on `set` and go out on `pull` only.
 
+use std::collections::BTreeSet;
+
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use weft_contracts::{EnvChanged, EnvList, EnvValues, EnvVarView, ErrorCode, SetEnv, UnsetEnv};
-use weft_domain::EnvTarget;
+use weft_application::PlanError;
+use weft_contracts::{
+    EnvChanged, EnvList, EnvValues, EnvVarView, ErrorCode, RedeployView, SetEnv, UnsetEnv, url_of,
+};
+use weft_domain::{EnvTarget, Project, TeamId};
 
 use super::Team;
 use super::failure::Failure;
@@ -47,12 +52,19 @@ pub(super) async fn set<S: Stores>(
     } else {
         vars.set(&project.id, &key, &input.value, &targets).await?
     };
+    let again = if input.no_redeploy {
+        Again::default()
+    } else {
+        redeploy(&state, &team, &project, &set.targets, input.dry_run).await?
+    };
     let changed = EnvChanged {
         name: set.name.to_string(),
         environments: set.targets.iter().map(ToString::to_string).collect(),
         replaced: set.replaced.iter().map(ToString::to_string).collect(),
         removed: None,
         dry_run: input.dry_run,
+        redeploys: again.redeploys,
+        kept: again.kept,
     };
     Ok(answer(changed))
 }
@@ -66,10 +78,23 @@ pub(super) async fn unset<S: Stores>(
     let Query(query) = query?;
     let project = state.projects().get(&team, &name).await?;
     let vars = state.env_vars();
+    // The environments it was set for are the ones its removal touches.
+    let targets: BTreeSet<EnvTarget> = vars
+        .list(&project.id)
+        .await?
+        .into_iter()
+        .find(|listing| listing.name.as_str() == key)
+        .map(|listing| listing.targets.into_iter().collect())
+        .unwrap_or_default();
     let removed = if query.dry_run {
         vars.would_unset(&project.id, &key).await?
     } else {
         vars.unset(&project.id, &key).await?
+    };
+    let again = if query.no_redeploy || !removed {
+        Again::default()
+    } else {
+        redeploy(&state, &team, &project, &targets, query.dry_run).await?
     };
     let changed = EnvChanged {
         name: key,
@@ -77,8 +102,72 @@ pub(super) async fn unset<S: Stores>(
         replaced: Vec::new(),
         removed: Some(removed),
         dry_run: query.dry_run,
+        redeploys: again.redeploys,
+        kept: again.kept,
     };
     Ok(answer(changed))
+}
+
+/// What a change deployed again, and what it left on the old values.
+#[derive(Default)]
+struct Again {
+    redeploys: Vec<RedeployView>,
+    kept: Vec<String>,
+}
+
+/// Deploys again what each environment in `targets` runs, so it takes the change (decision 0109); in a dry run, says
+/// what it would deploy. The change itself is made by now, so what stops a deploy is said in `kept`, never an error:
+/// a project taken down, a team that needs the plan for a build, a deploy the queue refused.
+async fn redeploy<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    project: &Project,
+    targets: &BTreeSet<EnvTarget>,
+    dry_run: bool,
+) -> Result<Again, Failure> {
+    let targets: Vec<EnvTarget> = targets.iter().copied().collect();
+    let refused = match weft_application::takedown_refusal(&*state.reports, project).await? {
+        Some(why) => Some(why),
+        None => match state.may_build(team).await {
+            Ok(()) => None,
+            Err(PlanError::NeedsPlan(needs)) => Some(needs.to_string()),
+            Err(other) => Some(other.to_string()),
+        },
+    };
+    let builds = state.builds();
+    let chosen = builds.would_redeploy(project, &targets).await?;
+    let mut kept: Vec<String> = chosen.kept.iter().map(ToString::to_string).collect();
+    if let Some(why) = refused {
+        if !chosen.deploy.is_empty() {
+            kept.push(format!("Nothing was deployed again: {why}"));
+        }
+        return Ok(Again { redeploys: Vec::new(), kept });
+    }
+    let view = |redeploy: &weft_domain::redeploys::Redeploy, deployment: Option<String>| RedeployView {
+        environment: redeploy.environment.to_string(),
+        url: url_of(project, &redeploy.branch, redeploy.environment == EnvTarget::Production, &state.domains),
+        branch: redeploy.branch.clone(),
+        commit: redeploy.commit.clone(),
+        deployment,
+    };
+    if dry_run {
+        let redeploys = chosen.deploy.iter().map(|redeploy| view(redeploy, None)).collect();
+        return Ok(Again { redeploys, kept });
+    }
+    match builds.redeploy(project, &targets).await {
+        Ok(done) => {
+            let redeploys =
+                done.made.iter().map(|(redeploy, revision)| view(redeploy, Some(revision.id.to_string())));
+            Ok(Again {
+                redeploys: redeploys.collect(),
+                kept: done.kept.iter().map(ToString::to_string).collect(),
+            })
+        }
+        Err(error) => {
+            kept.push(format!("Nothing was deployed again: {error}. Deploy to take the new values"));
+            Ok(Again { redeploys: Vec::new(), kept })
+        }
+    }
 }
 
 /// The answer to a set or an unset; a dry run's is marked, so the audit trail writes it down as not done.
