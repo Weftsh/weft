@@ -23,6 +23,9 @@ mod usage;
 #[cfg(test)]
 #[path = "firewall_tests.rs"]
 mod firewall_tests;
+#[cfg(test)]
+#[path = "lockdown_tests.rs"]
+mod lockdown_tests;
 
 pub use builds::BuildContainers;
 pub use runtime::RuncRuntime;

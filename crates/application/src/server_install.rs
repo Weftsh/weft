@@ -106,8 +106,18 @@ impl std::fmt::Debug for Release<'_> {
 }
 
 impl Release<'_> {
-    /// The script that installs this release on `server`, with the server's own key in it.
+    /// The script that installs this release on `server`, a server a person connected, with its own key in it.
     pub fn script_for(&self, server: &ServerId) -> Result<String, UnsafeSetting> {
+        self.script(server, false)
+    }
+
+    /// The script a server Weft creates in the team's cloud runs on its first boot: this release, and the server
+    /// locked down (decision 0108).
+    pub fn cloud_script_for(&self, server: &ServerId) -> Result<String, UnsafeSetting> {
+        self.script(server, true)
+    }
+
+    fn script(&self, server: &ServerId, locked_down: bool) -> Result<String, UnsafeSetting> {
         let key = ServerKeys { auth: self.keys }.issue(self.team, server);
         install_script(&InstallSettings {
             server,
@@ -115,6 +125,7 @@ impl Release<'_> {
             agent_token: &key,
             releases: self.releases,
             version: self.version,
+            locked_down,
         })
     }
 }

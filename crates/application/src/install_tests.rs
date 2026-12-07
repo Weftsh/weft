@@ -15,6 +15,7 @@ fn settings<'a>(server: &'a ServerId, token: &'a str) -> InstallSettings<'a> {
         agent_token: token,
         releases: "https://github.com/weftsh/weft/releases/download",
         version: "0.1.0",
+        locked_down: false,
     }
 }
 

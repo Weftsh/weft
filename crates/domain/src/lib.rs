@@ -96,6 +96,7 @@ pub mod wake;
 
 #[cfg(test)]
 mod lifecycle_conformance;
+mod lockdown;
 #[cfg(test)]
 mod wake_conformance;
 
@@ -187,6 +188,7 @@ pub use ip_net::{IpNet, IpNetError, canonical, rate_key};
 pub use job::{Job, JobKind, JobState, Lease, LeaseError, REBUILD_ROUND, Rebuild, STOPPED_RESPONDING};
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
+pub use lockdown::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY, lockdown_rules};
 pub use metric_route::{OTHER_ROUTES, metric_route, shortened};
 pub use metrics::{Latencies, MinuteTotals};
 pub use moves::{FORWARD_WINDOW, Move, MoveCause, MoveEvent, MovePart, MovePhase, SWITCH_DEADLINE};

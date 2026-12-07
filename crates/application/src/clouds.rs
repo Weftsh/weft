@@ -212,7 +212,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         let (account, token) = self.account(kind).await?;
         let id =
             ServerId::parse(&self.ids.next("srv")).map_err(|e| CloudError::Unavailable(e.to_string()))?;
-        let script = release.script_for(&id)?;
+        let script = release.cloud_script_for(&id)?;
         let name = machine_name(&id);
         let new = NewMachine {
             name: &name,

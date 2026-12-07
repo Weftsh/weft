@@ -7,7 +7,9 @@
 // kept apart, each account's servers and Floating IPs in memory under its token. A token that starts with `bad` is
 // refused, as each provider refuses one it does not know, and a location it does not have is refused in its words.
 // The servers it "makes" never boot, so they never call in: they stay provisioning, unless an agent is started with
-// the id Weft gave one. Floating IPs are 95.217.0.50 up, public, so a control plane publishes them. Never for
+// the id Weft gave one. For a flow that runs a Hetzner server's first boot by hand, it keeps the user data each was
+// made with and hands it back under the account's token (`GET /stand-in/servers/<id>/user-data`), as no provider
+// does: it holds the agent's token, so write it to a file only you can read and never print it. Floating IPs are 95.217.0.50 up, public, so a control plane publishes them. Never for
 // production: point a control plane at it with
 //   WEFT_HETZNER_API_URL=http://127.0.0.1:4702 WEFT_DIGITALOCEAN_API_URL=http://127.0.0.1:4702 \
 //   WEFT_VULTR_API_URL=http://127.0.0.1:4702
@@ -78,8 +80,16 @@ const server = http.createServer(async (req, res) => {
     if (!LOCATIONS.has(body.location)) return refuse(res, 422, "invalid_input", `location '${body.location}' not found`);
     const id = next++;
     const made = { id, name: String(body.name), labels: body.labels ?? {}, location: body.location, ip: `203.0.113.${id % 250}` };
+    made.userData = String(body.user_data ?? "");
     servers.set(id, made);
     return send(res, 201, { server: shown(made), action: { id, command: "create_server", status: "running" } });
+  }
+  const booted = url.pathname.match(/^\/stand-in\/servers\/(\d+)\/user-data$/);
+  if (req.method === "GET" && booted) {
+    const found = servers.get(Number(booted[1]));
+    if (!found) return refuse(res, 404, "not_found", "server not found");
+    res.writeHead(200, { "content-type": "text/plain" });
+    return res.end(found.userData);
   }
   const one = url.pathname.match(/^\/v1\/servers\/(\d+)$/);
   if (req.method === "GET" && one) {

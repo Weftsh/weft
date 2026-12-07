@@ -28,6 +28,9 @@ pub struct InstallSettings<'a> {
     /// release's `SHA256SUMS`.
     pub releases: &'a str,
     pub version: &'a str,
+    /// Weft made the server in the team's cloud, and locks it down (decision 0108); a server a person connected is
+    /// theirs, and is not.
+    pub locked_down: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -163,7 +166,7 @@ WEFT_PORTS
 # the agent starts any app, at every boot, and again now as one change, so the ports are never open meanwhile.
 cat > /etc/weft/firewall.nft <<'WEFT_FIREWALL'
 {firewall}WEFT_FIREWALL
-cat > /etc/systemd/system/weft-firewall.service <<'WEFT_UNIT'
+{lockdown}cat > /etc/systemd/system/weft-firewall.service <<'WEFT_UNIT'
 [Unit]
 Description=Weft firewall: this server's apps are reached through its router alone
 Before=network-pre.target
@@ -292,6 +295,7 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
         .replace("{agent_token}", settings.agent_token)
         .replace("{firewall}", &firewall_rules(FIREWALL_TABLE))
         // Last, so nothing in them is taken for a setting.
+        .replace("{lockdown}", &crate::lockdown::section(settings.locked_down))
         .replace("{agent_trial}", AGENT_TRIAL)
         .replace("{edge_addresses}", EDGE_ADDRESSES)
         .replace("{uninstall}", UNINSTALL))
@@ -304,3 +308,7 @@ mod tests;
 #[cfg(test)]
 #[path = "install_uninstall_tests.rs"]
 mod uninstall_tests;
+
+#[cfg(test)]
+#[path = "install_lockdown_tests.rs"]
+mod lockdown_tests;

@@ -79,7 +79,11 @@ To let Weft create servers in your own cloud account instead (decision 0021):
 `DIGITALOCEAN_TOKEN`, `vultr` with `VULTR_API_KEY`; the token can also be piped in), then
 `weft servers create hetzner`. The server installs Weft on its first boot with cloud-init, no SSH, and shows as
 `provisioning` until its agent calls; `weft servers destroy <id>` removes it. Weft never runs more than the
-account's limit, and lists and removes only servers it made. To reach a provider's API through a proxy, set
+account's limit, and lists and removes only servers it made. A server Weft made is locked down on that first boot
+(decision 0108): nothing reaches it from outside but SSH and the router's two ports, SSH takes keys alone (add yours
+from the provider's console, which still takes the password the provider sent), security updates install themselves
+every day without restarting it, and a few kernel settings are kept to their safer side. A server you connect is
+left as you keep it. To reach a provider's API through a proxy, set
 `WEFT_DIGITALOCEAN_API_URL`, `WEFT_HETZNER_API_URL` or `WEFT_VULTR_API_URL` on the control plane; the e2e stack
 points all three at a stand-in (`tools/e2e/cloud.mjs`).
 
