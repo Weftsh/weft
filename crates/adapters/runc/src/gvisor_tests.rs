@@ -39,14 +39,32 @@ fn fixture_with(make: impl FnOnce(&Path, &str) -> std::io::Result<RuncRuntime>) 
     Fixture { runtime: Some(runtime), cgroups, dir }
 }
 
-fn fixture() -> Fixture {
-    let engine = engine();
-    fixture_with(|dir, cgroups| RuncRuntime::with_engine(dir, cgroups, engine))
+/// A fixture whose test, when it fails, says what runsc said and what each app's output holds by then.
+struct Explained(Fixture);
+
+impl std::ops::Deref for Explained {
+    type Target = Fixture;
+    fn deref(&self) -> &Fixture {
+        &self.0
+    }
 }
 
-fn contract() -> (RuncRuntime, Fixture) {
+impl Drop for Explained {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("{}", explain(&self.0));
+        }
+    }
+}
+
+fn fixture() -> Explained {
+    let engine = engine();
+    Explained(fixture_with(|dir, cgroups| RuncRuntime::with_engine(dir, cgroups, engine)))
+}
+
+fn contract() -> (RuncRuntime, Explained) {
     let mut fixture = fixture();
-    (fixture.runtime.take().unwrap(), fixture)
+    (fixture.0.runtime.take().unwrap(), fixture)
 }
 
 weft_testkit::runtime_contract!(contract());
@@ -75,10 +93,9 @@ fn an_app_cannot_read_the_agents_token_or_another_apps_build() {
     let other = build(&fixture, "rev_2");
     let command = format!("cat {} {}/index.html; ls /etc/weft; echo done", token.display(), other.display());
     let said = output_of(&fixture, &command);
-    let why = || explain(&fixture, "prj_1.rev_1.web");
     assert!(!said.contains("the-agents-own") && !said.contains("<h1>rev_2</h1>"), "{said}");
-    assert!(said.ends_with("done\n"), "{said:?}\n{}", why());
-    assert_eq!(said.matches("No such file").count(), 3, "{said:?}\n{}", why());
+    assert!(said.ends_with("done\n"), "{said:?}");
+    assert_eq!(said.matches("No such file").count(), 3, "{said:?}");
 }
 
 #[test]
@@ -114,8 +131,7 @@ fn holds_the_app_to_its_limits_and_raises_them_in_place() {
     let waited = Instant::now();
     while runtime.read_output("prj_1.rev_1.web", 0).0 != "started\n" {
         let said = runtime.read_output("prj_1.rev_1.web", 0).0;
-        let why = || explain(&fixture, "prj_1.rev_1.web");
-        assert!(waited.elapsed() < Duration::from_secs(10), "it said {said:?} in 10 s\n{}", why());
+        assert!(waited.elapsed() < Duration::from_secs(10), "it said {said:?} in 10 s");
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -167,48 +183,66 @@ fn says_that_an_app_from_a_dockerfile_does_not_run_under_gvisor_yet() {
     assert_eq!(fixture.runtime().processes(), []);
 }
 
-/// What runsc, the container's cgroup and the kernel said of `id`: for a test under gVisor that fails, to say why.
-fn explain(fixture: &Fixture, id: &str) -> String {
-    let runtime = fixture.runtime();
-    let log = runtime.log(id);
-    let mut said = vec![
-        format!("engine: {}", runtime.engine().describe()),
-        format!("its log: {:?} bytes", std::fs::metadata(&log).map(|m| m.len())),
-        format!("runsc list: {:?}", runtime.oci.list()),
-        format!("runsc state: {:?}", runtime.call(["state", id])),
-    ];
-    let group = Path::new(fixture.cgroups.trim_start_matches('/')).join(id);
+/// What runsc, each container's cgroup and the kernel said, and what each app's output holds by now: for a test
+/// under gVisor that fails, to say why.
+fn explain(fixture: &Fixture) -> String {
+    let run = fixture.dir.path().join("run");
+    let mut said = Vec::new();
+    if let Some(runtime) = fixture.runtime.as_ref() {
+        said.push(format!("engine: {}", runtime.engine().describe()));
+        said.push(format!("runsc list now: {:?}", runtime.oci.list()));
+    }
+    let mut outputs: Vec<_> =
+        std::fs::read_dir(&run).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    outputs.retain(|path| path.extension().is_some_and(|e| e == "log"));
+    outputs.sort();
     let root = Path::new("/sys/fs/cgroup");
-    let v2 = ["memory.events", "memory.peak", "pids.events", "pids.peak", "cpu.stat", "cgroup.procs"];
-    let v1 = [("memory", "memory.max_usage_in_bytes"), ("memory", "memory.failcnt"), ("pids", "pids.events")];
-    let files = v2.iter().map(|file| root.join(&group).join(file));
-    for path in files.chain(v1.iter().map(|(controller, file)| root.join(controller).join(&group).join(file)))
-    {
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            said.push(format!("{}: {}", path.display(), text.trim().replace('\n', ", ")));
+    for output in outputs {
+        let id = output.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let text = std::fs::read(&output).unwrap_or_default();
+        said.push(format!("{id}'s output now: {:?}", String::from_utf8_lossy(&text[..text.len().min(400)])));
+        let group = Path::new(fixture.cgroups.trim_start_matches('/')).join(&id);
+        let v2 = ["memory.events", "memory.peak", "pids.events", "pids.peak", "cgroup.procs"];
+        let v1 =
+            [("memory", "memory.max_usage_in_bytes"), ("memory", "memory.failcnt"), ("pids", "pids.events")];
+        let files = v2.iter().map(|file| root.join(&group).join(file));
+        for path in
+            files.chain(v1.iter().map(|(controller, file)| root.join(controller).join(&group).join(file)))
+        {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                said.push(format!("  {}: {}", path.display(), text.trim().replace('\n', ", ")));
+            }
         }
     }
-    let mut logs: Vec<_> = std::fs::read_dir(crate::cli::tests::debug_log(&runtime.oci.state))
+    // One file per runsc command: the last of those that warned or failed, with what they said.
+    let mut logs: Vec<_> = std::fs::read_dir(run.join("runsc-debug"))
         .into_iter()
         .flatten()
         .flatten()
-        .map(|entry| entry.path())
+        .map(|e| e.path())
         .collect();
     logs.sort();
-    for path in logs {
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let telling = |line: &&str| {
-            line.starts_with('W')
-                || line.starts_with('E')
-                || ["exit", "Exit", "signal", "kill"].iter().any(|w| line.contains(w))
-        };
-        let lines: Vec<&str> = text.lines().filter(telling).collect();
-        let last: Vec<&str> = lines.iter().rev().take(12).rev().copied().collect();
-        said.push(format!("{}:\n  {}", path.display(), last.join("\n  ")));
+    let telling = |line: &&str| line.starts_with('W') || line.starts_with('E');
+    let warned: Vec<(std::path::PathBuf, Vec<String>)> = logs
+        .into_iter()
+        .map(|path| {
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let lines = text.lines().filter(telling).map(str::to_owned).collect::<Vec<_>>();
+            (path, lines)
+        })
+        .filter(|(_, lines)| !lines.is_empty())
+        .collect();
+    for (path, lines) in warned.iter().rev().take(25).rev() {
+        let last: Vec<&str> = lines.iter().rev().take(6).rev().map(String::as_str).collect();
+        said.push(format!(
+            "{}:\n  {}",
+            path.file_name().unwrap_or_default().to_string_lossy(),
+            last.join("\n  ")
+        ));
     }
     if let Ok(dmesg) = Command::new("dmesg").output() {
         let text = String::from_utf8_lossy(&dmesg.stdout).into_owned();
-        let last: Vec<&str> = text.lines().rev().take(10).collect();
+        let last: Vec<&str> = text.lines().rev().take(8).collect();
         said.push(format!("dmesg, last first:\n  {}", last.join("\n  ")));
     }
     said.join("\n")

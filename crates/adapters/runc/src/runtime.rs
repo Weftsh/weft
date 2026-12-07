@@ -301,6 +301,14 @@ impl Runtime for RuncRuntime {
                     Ok(_) => ProcessStatus::Exited { code: None, output_tail: log::tail(&self.log(&id)) },
                     Err(reason) => ProcessStatus::Exited { code: None, output_tail: reason.clone() },
                 };
+                // For a test that fails under gVisor (decision 0107): what the listing said when this read as exited.
+                #[cfg(test)]
+                if matches!(status, ProcessStatus::Exited { .. }) {
+                    eprintln!(
+                        "{id} reads as exited: the listing said {:?}",
+                        listed.as_ref().map(|all| all.get(&id))
+                    );
+                }
                 (id, status)
             })
             .collect()
