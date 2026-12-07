@@ -15,7 +15,8 @@ use crate::state::{AppState, Stores};
 pub const EVERY: Duration = Duration::from_secs(30);
 
 /// One turn for every team with a move in flight or a server draining: the teams whose turn changed where an app
-/// runs or is going, or why one could not take its turn. One team's failure never keeps the others from theirs.
+/// runs or is going, or why one could not take its turn. One team's failure never keeps the others from theirs. A
+/// move booked, cancelled or ended changes routing tables: that team's held claims look again at once.
 pub async fn step_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<bool, String>)> {
     let teams = match teams_moving(state).await {
         Ok(teams) => teams,
@@ -25,6 +26,9 @@ pub async fn step_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Res
     let mut done = Vec::with_capacity(teams.len());
     for team in teams {
         let outcome = state.moving(&team).step(names_published).await.map_err(|e| e.to_string());
+        if outcome == Ok(true) {
+            state.changes.announce(Some(&team)).await;
+        }
         done.push((team, outcome));
     }
     done
@@ -45,11 +49,8 @@ pub async fn run<S: Stores>(state: AppState<S>) {
     loop {
         tokio::time::sleep(EVERY).await;
         for (team, outcome) in step_every_team(&state).await {
-            match outcome {
-                // A move booked, cancelled or ended changes routing tables: the team's held claims look again.
-                Ok(true) => state.changes.announce(Some(&team)).await,
-                Ok(false) => {}
-                Err(error) => eprintln!("moves: {team}: {error}"),
+            if let Err(error) = outcome {
+                eprintln!("moves: {team}: {error}");
             }
         }
     }

@@ -39,7 +39,8 @@ pub async fn autoscale_once<S: Stores>(
 }
 
 /// One look at the pool of every team with a cloud account: what each wrote, or why it could not look. One
-/// team's failure never keeps the others from their look.
+/// team's failure never keeps the others from their look. A look that wrote something (a server drained or added,
+/// an app's move booked) moves where apps go: the team's held claims look again at once.
 pub async fn autoscale_every_team<S: Stores>(
     state: &AppState<S>,
 ) -> Vec<(TeamId, Result<Option<Activity>, String>)> {
@@ -50,6 +51,9 @@ pub async fn autoscale_every_team<S: Stores>(
     let mut done = Vec::with_capacity(teams.len());
     for team in teams {
         let outcome = autoscale_once(state, &team).await;
+        if matches!(outcome, Ok(Some(_))) {
+            state.changes.announce(Some(&team)).await;
+        }
         done.push((team, outcome));
     }
     done
@@ -61,11 +65,7 @@ pub async fn run<S: Stores>(state: AppState<S>) {
         tokio::time::sleep(EVERY).await;
         for (team, outcome) in autoscale_every_team(&state).await {
             match outcome {
-                Ok(Some(entry)) => {
-                    eprintln!("autoscaler: {team}: {}: {}", entry.what, entry.why);
-                    // A server drained or added moves where apps go: the team's held claims look again.
-                    state.changes.announce(Some(&team)).await;
-                }
+                Ok(Some(entry)) => eprintln!("autoscaler: {team}: {}: {}", entry.what, entry.why),
                 Ok(None) => {}
                 Err(error) => eprintln!("autoscaler: {team}: {error}"),
             }

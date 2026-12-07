@@ -157,6 +157,24 @@ async fn keeps_waiting_through_changes_that_give_it_no_work_and_leave_its_table_
     assert!(took >= Duration::from_secs(1), "{took:?}");
 }
 
+/// The hold is measured on the control plane's clock as well as by the timer: time passed in one step (a test's clock,
+/// or a machine back from sleep) answers the claim once anything wakes it, and the server calls in again.
+#[tokio::test]
+async fn a_held_claim_is_answered_once_the_clock_passes_its_hold_and_something_wakes_it() {
+    let clock = std::sync::Arc::new(weft_adapter_fakes::ManualClock::at(1_000));
+    let mut state = state();
+    state.clock = clock.clone();
+    let (app, key) = (router(state.clone()), key_for(&state, "team_default"));
+    let (etag, _) = routes(&app, &key).await;
+    let held = claim(&app, &key, 20, &etag);
+    subscribed(&state, "team_default").await;
+    clock.advance(Duration::from_secs(21));
+    state.changes.announce(None).await;
+    let (answer, took) = held.await.unwrap();
+    assert_eq!(answer, json!({}));
+    assert!(took < Duration::from_secs(5), "{took:?}");
+}
+
 #[tokio::test]
 async fn stopping_the_control_plane_answers_every_held_claim() {
     let state = state();

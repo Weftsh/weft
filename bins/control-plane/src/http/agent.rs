@@ -37,12 +37,15 @@ pub(super) async fn claim<S: Stores>(
     let bucket = state.storage(&agent.team).connection().await?.is_some();
     let hold = hello.wait_seconds.map(|seconds| Duration::from_secs(seconds.min(MAX_HOLD_SECONDS)));
     let until = tokio::time::Instant::now() + hold.unwrap_or_default();
+    // And on the control plane's clock, so time that passes in one step (a test's clock) ends the hold as soon as
+    // anything wakes the claim: the server calls in again, and is seen since.
+    let due = hold.map(|hold| state.clock.now().plus(hold));
     let answer = |job, changed| Ok(Json(Claimed { job, changed, update: None }));
     loop {
         if let Some(job) = claim_one(&state, &agent.team, &server, hello.runs, bucket).await? {
             return answer(Some(job), false);
         }
-        if hold.is_none() || state.changes.closing() {
+        if state.changes.closing() || due.is_none_or(|due| state.clock.now() >= due) {
             return answer(None, false);
         }
         let current = routing_table::table_for(&state, &agent.team, Some(&server)).await?;

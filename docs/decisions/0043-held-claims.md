@@ -18,12 +18,16 @@ the control plane to hold the claim open; how should it, with control planes sha
   subscribes to its team's changes first, then claims and compares the table, as it always did. A job, or a table
   that is not the agent's, is answered at once. Otherwise it waits until a change of the team is heard, checks
   again (a change elsewhere in the team that leaves this server's table and queue as they were keeps it waiting),
-  and answers with the job, or with `changed`, or with nothing when the hold runs out. A claim without
-  `wait_seconds`, from an older agent or a test, is answered at once, as before.
+  and answers with the job, or with `changed`, or with nothing when the hold runs out: on a timer, and on the
+  control plane's clock whenever something wakes it, so time a test's clock passes in one step ends the hold at the
+  next change and the server calls in again. A claim without `wait_seconds`, from an older agent or a test, is
+  answered at once, as before.
 - **Every change through the API is announced, after it is made.** A request with a team that changed something
   (any method but GET and HEAD answered with success, the agent's log lines, lease renewals and claims aside)
   announces that team once its handler has returned, so the store has the change before anyone is woken. GitHub's
-  webhook, which has no team, and the autoscaler, which acts on its own, announce for everyone.
+  webhook, which has no team, announces for everyone; the autoscaler and the moves loop, which act on their own,
+  announce each team whose servers or moves a turn changed, in the turn itself, so a step that stands in for their
+  timers in a test announces as they do.
 - **Other control planes hear through the store.** With Postgres, an announcement is also `NOTIFY weft_changes`
   with the team as payload, and each control plane `LISTEN`s. When its listening connection drops and comes back
   (what it missed is unknown), it wakes every held claim. In memory there is one control plane and nothing to tell.
