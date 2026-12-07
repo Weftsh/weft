@@ -15,19 +15,37 @@ pub(crate) fn updated(project: &ProjectView, changed: &Changed, details: &str) -
     format!("Updated {}: {when}\n{details}", project.name)
 }
 
-/// What setting or removing a variable did, or in a dry run would do.
+/// What setting or removing a variable did, or in a dry run would do, and what it deployed again to take effect.
 pub(crate) fn env_changed(project: &str, changed: &EnvChanged) -> String {
     let name = &changed.name;
-    match (changed.removed, changed.dry_run) {
-        (Some(true), false) => format!("Removed {name} from {project}. It applies from the next deploy."),
-        (Some(false), false) => format!("{project} has no variable {name}: nothing changed."),
-        (None, false) => {
-            format!("Set {name} for {} on {project}. It applies from the next deploy.", targets(changed))
+    let what = match (changed.removed, changed.dry_run) {
+        (Some(true), false) => format!("Removed {name} from {project}."),
+        (Some(false), false) => return format!("{project} has no variable {name}: nothing changed."),
+        (None, false) => format!("Set {name} for {} on {project}.", targets(changed)),
+        (Some(true), true) => format!("Would remove {name} from every environment."),
+        (Some(false), true) => return format!("{name} is not set: nothing would change."),
+        (None, true) => format!("Would set {name} for {}.", targets(changed)),
+    };
+    let mut lines = vec![what];
+    if changed.redeploys.is_empty() {
+        if !changed.dry_run && changed.kept.is_empty() {
+            lines.push("It applies from the next deploy.".to_owned());
         }
-        (Some(true), true) => format!("Would remove {name} from every environment.\nNothing was changed."),
-        (Some(false), true) => format!("{name} is not set: nothing would change."),
-        (None, true) => format!("Would set {name} for {}.\nNothing was changed.", targets(changed)),
+    } else {
+        lines.push(
+            if changed.dry_run { "Would deploy again:" } else { "Deploying again so it takes effect:" }
+                .to_owned(),
+        );
+        lines.extend(changed.redeploys.iter().map(|again| {
+            let commit = again.commit.get(..12).unwrap_or(&again.commit);
+            format!("  {}: {} at {commit}, {}", again.environment, again.branch, again.url)
+        }));
     }
+    lines.extend(changed.kept.iter().cloned());
+    if changed.dry_run {
+        lines.push("Nothing was changed.".to_owned());
+    }
+    lines.join("\n")
 }
 
 /// `production (replacing its value) and preview`.

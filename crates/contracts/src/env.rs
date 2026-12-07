@@ -14,6 +14,9 @@ pub struct SetEnv {
     /// Say what would change, with the same checks, and change nothing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dry_run: bool,
+    /// Change the variable only: what runs keeps the values it was built with until its next deploy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_redeploy: bool,
 }
 
 /// The query of `env.unset`.
@@ -22,6 +25,9 @@ pub struct UnsetEnv {
     /// Say whether anything would be removed, and remove nothing.
     #[serde(default)]
     pub dry_run: bool,
+    /// Remove the variable only: what runs keeps it until its next deploy.
+    #[serde(default)]
+    pub no_redeploy: bool,
 }
 
 /// One variable: which environments have a value. Never the value.
@@ -53,6 +59,27 @@ pub struct EnvChanged {
     /// Whether this is what a dry run would have done: nothing was changed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dry_run: bool,
+    /// The deploys the change started (in a dry run, would start) so that what runs takes it: each environment it
+    /// touched, built again at the commit it runs (decision 0109).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub redeploys: Vec<RedeployView>,
+    /// What still runs on the old values, each with why and what to do.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<String>,
+}
+
+/// One deploy a change to a variable started: an environment built again at the commit it runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedeployView {
+    /// `production` or `preview`.
+    pub environment: String,
+    pub branch: String,
+    pub commit: String,
+    /// The deployment made for it; absent in a dry run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployment: Option<String>,
+    /// Where it answers once it is built.
+    pub url: String,
 }
 
 /// Every value of one environment, as `env pull` prints them.

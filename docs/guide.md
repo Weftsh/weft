@@ -275,14 +275,21 @@ Vercel's API elsewhere, set `WEFT_VERCEL_API_URL`; the e2e stack points it at a 
 ## Environment variables
 
 Configuration and secrets are environment variables, set for production, previews or both, kept encrypted,
-and given to builds and apps from the next deploy (decision 0006):
+and given to builds and apps (decision 0006):
 
 ```sh
 weft env set hello DATABASE_URL postgres://...     # or pipe the value in, out of shell history
-weft env set hello DATABASE_URL x --dry-run        # what it would replace; nothing changes
+weft env set hello DATABASE_URL x --dry-run        # what it would replace and deploy again; nothing changes
 weft env list hello                                # names and environments, never values
 weft env pull hello --environment preview > .env
 ```
+
+A deploy keeps the values it was built with, so `env set` and `env unset` deploy again what each environment they
+touch runs, at the same commit (decision 0109): production, and the preview of each branch deployed in the last 14
+days. The change is live once those builds are. While production is rolled back, the deployment it serves is built
+again with the new values, and waits for a promote as every deploy does then. A deployment made from a folder, or
+production on a branch it no longer has, is left as it is, and the answer says so and what to deploy. Add
+`--no-redeploy` to change the variable only and let it wait for the next deploy.
 
 ## Domains and HTTPS
 

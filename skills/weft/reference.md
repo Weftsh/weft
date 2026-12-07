@@ -665,7 +665,7 @@ List a project's environment variables and the environments each is set for, nev
 
 ## `weft env set`
 
-Set an environment variable for production, previews or both; it applies from the next deploy.
+Set an environment variable for production, previews or both, and deploy again what each runs.
 
 - HTTP: `PUT /v1/projects/{name}/env/{key}`
 - MCP tool: `set_env`
@@ -678,10 +678,11 @@ Set an environment variable for production, previews or both; it applies from th
 | `value` | required | The value, kept encrypted |
 | `environments` | optional | production, preview, or both comma-separated (default: both) |
 | `dry_run` | flag | Say what would happen, and change nothing |
+| `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
 
 ## `weft env unset`
 
-Remove an environment variable from every environment; it applies from the next deploy.
+Remove an environment variable from every environment, and deploy again what each runs.
 
 - HTTP: `DELETE /v1/projects/{name}/env/{key}`
 - MCP tool: `unset_env`
@@ -692,6 +693,7 @@ Remove an environment variable from every environment; it applies from the next 
 | `name` | required | The project's name |
 | `key` | required | The variable's name: letters, digits and `_`, such as DATABASE_URL |
 | `dry_run` | flag | Say what would happen, and change nothing |
+| `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
 
 ## `weft env pull`
 

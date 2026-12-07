@@ -1,7 +1,9 @@
 Feature: Environment variables
   A project's configuration and secrets are environment variables, set with one command for production,
   previews or both. They are encrypted where the control plane keeps them, never shown in a listing, and
-  given to the builds and apps of the environment they are for. A change takes effect with the next deploy.
+  given to the builds and apps of the environment they are for. A deploy keeps the values it was built with, so a
+  change deploys again what each environment it touches runs, at the same commit, and takes effect once that is
+  built; `--no-redeploy` leaves it for the next deploy (decision 0109).
 
   Background:
     Given the control plane is running
@@ -29,7 +31,7 @@ Feature: Environment variables
     When I run `weft env set shop STRIPE_KEY sk_live_123`
     Then the stored value of STRIPE_KEY is not "sk_live_123"
 
-  Scenario: An app reads its variables, and a change takes effect with the next deploy
+  Scenario: An app reads its variables, and a change deploys it again so it takes effect
     Given the repository acme/shop is an app that answers with its GREETING variable
     And a server is connected
     And I ran `weft env set shop GREETING hello`
@@ -37,9 +39,71 @@ Feature: Environment variables
     And the server takes its next job
     Then the router on that server answers "shop.weft.test/" with "hello at /"
     When I run `weft env set shop GREETING bonjour`
-    And I run `weft deploy shop`
+    Then it prints "Deploying again so it takes effect:"
+    And it prints "production: main at"
+    When the server takes its next job
+    Then the router on that server answers "shop.weft.test/" with "bonjour at /"
+
+  Scenario: A change made with --no-redeploy waits for the next deploy
+    Given the repository acme/shop is an app that answers with its GREETING variable
+    And a server is connected
+    And I ran `weft env set shop GREETING hello`
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When I run `weft env set shop GREETING bonjour --no-redeploy`
+    Then it prints "It applies from the next deploy."
+    When the server takes its next job
+    Then the server had nothing to do
+    And the router on that server answers "shop.weft.test/" with "hello at /"
+    When I run `weft deploy shop`
     And the server takes its next job
     Then the router on that server answers "shop.weft.test/" with "bonjour at /"
+
+  Scenario: Removing a variable deploys again what it was set for
+    Given the repository acme/shop is an app that answers with its GREETING variable
+    And a server is connected
+    And I ran `weft env set shop GREETING hello`
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When I run `weft env unset shop GREETING`
+    Then it prints "Removed GREETING from shop."
+    And it prints "Deploying again so it takes effect:"
+    When the server takes its next job
+    Then the router on that server answers "shop.weft.test/" with "(unset) at /"
+
+  Scenario: A change for previews deploys each preview again, and leaves production as it is
+    Given the repository acme/shop is an app that answers with its GREETING variable
+    And a server is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft deploy shop --branch feature/login`
+    And the server took its next job
+    When I run `weft env set shop GREETING hi --environment preview`
+    Then it prints "preview: feature/login at"
+    And it does not print "production:"
+
+  Scenario: A deploy from a folder cannot be built again, and the change says so
+    Given a server is connected
+    And a folder holding an app whose message.txt says "hello from my laptop"
+    When I run `weft deploy shop --folder .` in the folder
+    And the server takes its next job
+    And I run `weft env set shop GREETING hi`
+    Then it prints "Production was deployed without a commit (from a folder, say), so it cannot be built again"
+    And it does not print "Deploying again"
+    When the server takes its next job
+    Then the server had nothing to do
+
+  Scenario: A dry run says what a change would deploy again, and deploys nothing
+    Given the repository acme/shop is an app that answers with its GREETING variable
+    And a server is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When I run `weft env set shop GREETING hi --dry-run`
+    Then it prints "Would deploy again:"
+    And it prints "production: main at"
+    And it prints "Nothing was changed."
+    When the server takes its next job
+    Then the server had nothing to do
 
   Scenario: A dry run says what a change would do, and changes nothing
     Given I ran `weft env set shop API_URL https://api.example.com --environment production`

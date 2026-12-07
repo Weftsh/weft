@@ -139,7 +139,7 @@ fn says_a_deploy_without_a_commit_cannot_be_made_again_from_here() {
         because: KeptBecause::NoCommit,
     };
     assert_eq!(found.kept, std::slice::from_ref(&kept));
-    assert!(kept.to_string().starts_with("production was deployed without a commit"), "{kept}");
+    assert!(kept.to_string().starts_with("Production was deployed without a commit"), "{kept}");
 }
 
 #[test]
@@ -150,6 +150,6 @@ fn says_production_waits_for_its_new_branch_and_leaves_that_branchs_preview_to_i
     assert!(found.deploy.is_empty(), "{found:?}");
     assert_eq!(
         found.kept.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        ["production serves main, and its branch is release now: deploy release to take the new values"]
+        ["Production serves main, and its branch is release now: deploy release to take the new values"]
     );
 }

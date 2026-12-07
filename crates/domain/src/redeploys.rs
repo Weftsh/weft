@@ -45,8 +45,8 @@ pub struct Kept {
 impl std::fmt::Display for Kept {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let what = match self.environment {
-            EnvTarget::Production => "production".to_owned(),
-            EnvTarget::Preview => format!("the preview of {}", self.branch),
+            EnvTarget::Production => "Production".to_owned(),
+            EnvTarget::Preview => format!("The preview of {}", self.branch),
         };
         match &self.because {
             KeptBecause::NoCommit => write!(

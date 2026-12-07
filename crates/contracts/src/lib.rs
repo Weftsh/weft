@@ -101,7 +101,7 @@ pub use diagnosis::{AgentHealth, BucketNamed, DIAGNOSIS_ACTIVITY, PlacedApp, Ser
 pub use disk::{AppDiskWrites, DiskReport};
 pub use domains::{AddDomain, DomainList, DomainRecord, DomainRemoved, DomainView};
 pub use edge::{EdgePass, EdgeRole, EdgeShown, EdgeView, EnableEdge};
-pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv, UnsetEnv};
+pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, RedeployView, SetEnv, UnsetEnv};
 pub use errors::{ApiError, ErrorCode};
 pub use firewall::{
     ChangeIpRule, FirewallView, IpRuleView, ProjectFirewall, RateLimitView, SetCloudflare, SetRateLimit,

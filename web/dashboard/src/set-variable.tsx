@@ -1,15 +1,15 @@
 "use client";
 
-// Setting a variable: `env.set`, as `weft env set` calls it. The value field is marked secret for browser agents,
-// and the value is never shown again: the API keeps it sealed, and lists only names.
+// Setting a variable: `env.set`, as `weft env set` calls it, which deploys again what each environment it touches runs
+// (decision 0109). The value field is marked secret for browser agents, and the value is never shown again: the API
+// keeps it sealed, and lists only names.
 
 import { call } from "@weft/sdk";
 import { Button, CheckboxField, Notice, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { asApiError } from "./use-operation.ts";
-
-const PLACES: Record<string, string> = { production: "production", preview: "previews" };
+import { afterSet } from "./variable-words.ts";
 
 export function SetVariable({ name, onSet }: { name: string; onSet: () => void }) {
   const [error, setError] = useState<string>();
@@ -33,7 +33,7 @@ export function SetVariable({ name, onSet }: { name: string; onSet: () => void }
       const value = String(values.get("value") ?? "");
       const changed = await call("env.set", { name, key, value, environments: environments.join(",") });
       form.reset();
-      setDone(`Set ${changed.name} for ${changed.environments.map((e) => PLACES[e] ?? e).join(" and ")}. It applies from the next deploy.`);
+      setDone(afterSet(changed));
       onSet();
     } catch (thrown) {
       setError(asApiError(thrown).message);
