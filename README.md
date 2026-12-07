@@ -156,6 +156,12 @@ temporary key) for a key allowed `route53:ListHostedZonesByName`, `route53:ListR
 `route53:ChangeResourceRecordSets` and nothing more: each name Weft keeps there has a TXT record beside it that
 says so, Weft never changes a name without one, and a name where you have records of your own is left to you
 (the control plane's log says which). Names are published in one of these places, never two.
+Where the control plane publishes names (any of these three) and sign-up is closed, the routing table offers the
+operator's servers the previews wildcard, `*.<previews domain>`, to prove by DNS-01: a server's agent hands each
+challenge's value to the control plane (`PUT /v1/agent/challenges`), which publishes it where the names go,
+answers once it is published, and takes it down when asked (`DELETE`). Only `_acme-challenge.<previews domain>` is
+taken, and only from a server of the operator's own team; set `WEFT_PREVIEW_WILDCARD=0` to offer it to nobody
+(decision 0101).
 
 To let Weft create servers in your own cloud account instead (decision 0021):
 `HCLOUD_TOKEN=... weft clouds connect hetzner --region fsn1 --max-servers 3` (or `digitalocean` with

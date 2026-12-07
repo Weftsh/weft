@@ -122,6 +122,12 @@ pub struct AppState<S: Stores> {
     /// Whether this control plane publishes Weft's names in DNS: set once the loop that keeps them starts, and
     /// what decides the record a custom domain is told to make (decision 0064).
     pub(crate) names_published: Arc<AtomicBool>,
+    /// Whether the operator has left the previews wildcard on (decision 0101): offered only where names are also
+    /// published and sign-up is closed (`weft_application::Wildcard`).
+    pub preview_wildcard: bool,
+    /// The values of DNS-01 challenges this control plane's publisher holds, as its last names pass left them: what
+    /// an agent asking for one to be published waits on.
+    pub(crate) challenges_published: Arc<tokio::sync::watch::Sender<weft_domain::Challenges>>,
 }
 
 impl<S: Stores> AppState<S> {
@@ -193,6 +199,8 @@ impl<S: Stores> AppState<S> {
             changes: crate::changes::Changes::default(),
             refusals: Arc::default(),
             names_published: Arc::default(),
+            preview_wildcard: config.preview_wildcard,
+            challenges_published: Arc::new(tokio::sync::watch::Sender::new(weft_domain::Challenges::new())),
         }
     }
 }
@@ -259,6 +267,8 @@ impl<S: Stores> Clone for AppState<S> {
             changes: self.changes.clone(),
             refusals: Arc::clone(&self.refusals),
             names_published: Arc::clone(&self.names_published),
+            preview_wildcard: self.preview_wildcard,
+            challenges_published: Arc::clone(&self.challenges_published),
         }
     }
 }

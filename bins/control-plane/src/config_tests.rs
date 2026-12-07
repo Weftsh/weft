@@ -88,6 +88,20 @@ fn creates_servers_through_each_providers_own_api_unless_told_of_another() {
 }
 
 #[test]
+fn offers_the_previews_wildcard_unless_the_operator_turns_it_off() {
+    let token = "t".repeat(32);
+    let with =
+        |value: &str| Config::from_env(env(&[("WEFT_TOKEN", &token), ("WEFT_PREVIEW_WILDCARD", value)]));
+    assert!(Config::from_env(env(&[("WEFT_TOKEN", &token)])).unwrap().preview_wildcard);
+    assert!(with("").unwrap().preview_wildcard);
+    assert!(with("1").unwrap().preview_wildcard);
+    assert!(!with("0").unwrap().preview_wildcard);
+    assert!(!with("false").unwrap().preview_wildcard);
+    let bad = Err(ConfigError::BadSwitch("WEFT_PREVIEW_WILDCARD", "maybe".to_owned()));
+    assert_eq!(with("maybe"), bad);
+}
+
+#[test]
 fn lets_in_only_the_people_members_add_unless_open_to_sign_up() {
     let token = "t".repeat(32);
     let with = |value: &str| Config::from_env(env(&[("WEFT_TOKEN", &token), ("WEFT_OPEN_SIGN_UP", value)]));

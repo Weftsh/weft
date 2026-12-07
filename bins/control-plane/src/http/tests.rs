@@ -43,6 +43,7 @@ pub(super) fn state() -> State {
         private_buckets: false,
         stripe: None,
         web_risk: None,
+        preview_wildcard: true,
         abuse: Default::default(),
         github_urls: crate::config::GitHubUrls::github_com(),
     };

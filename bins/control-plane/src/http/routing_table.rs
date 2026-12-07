@@ -135,7 +135,8 @@ pub(super) async fn table_for<S: Stores>(
     let (bypass, sign_in) = openers(state, team, |project| ours.contains(project)).await?;
     let key = Some(state.signer.public_key());
     let (edge, forwarders) = edge.role(&elsewhere, &placements, parts.forwarders);
-    Ok(RoutingTable { routes, bypass, sign_in, access, firewalls, key, forwarders, edge })
+    let wildcard = state.wildcard().offered_to(team, &state.domains.previews);
+    Ok(RoutingTable { routes, bypass, sign_in, access, firewalls, key, forwarders, edge, wildcard })
 }
 
 /// Each project's access policy and firewall, for those that set one.

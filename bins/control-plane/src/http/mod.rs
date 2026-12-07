@@ -14,6 +14,7 @@ mod auth;
 mod billing;
 mod blobs;
 mod bypass;
+mod challenges;
 mod cli_login;
 mod clouds;
 mod cookies;
@@ -84,6 +85,10 @@ fn agent_routes<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
         .route("/v1/agent/smoke-tests", post(smoke::record::<S>))
         .route("/v1/agent/storage", get(storage::for_agent::<S>))
         .route(weft_contracts::uploads::FETCH_ROUTE.1, get(uploads::fetch::<S>))
+        .route(
+            weft_contracts::challenges::KEEP_ROUTE.1,
+            put(challenges::keep::<S>).delete(challenges::take_back::<S>),
+        )
         .route_layer(middleware::from_fn_with_state(state.clone(), agent_caller::require_agent::<S>))
 }
 

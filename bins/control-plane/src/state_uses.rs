@@ -15,6 +15,25 @@ use crate::shell::Shell;
 use crate::state::{AbuseOf, AppState, AutoscalingOf, MovingOf, Stores};
 
 impl<S: Stores> AppState<S> {
+    /// Whether this control plane offers its servers the previews wildcard (decision 0101): only once it publishes
+    /// names, closed to sign-up, and with the operator's leave.
+    pub(crate) fn wildcard(&self) -> weft_application::Wildcard {
+        weft_application::Wildcard {
+            publishes: self.names_published.load(Ordering::Relaxed),
+            open_sign_up: self.open_sign_up,
+            turned_off: !self.preview_wildcard,
+        }
+    }
+
+    /// The DNS-01 values servers ask to have published, as their agents ask.
+    pub(crate) fn challenges(&self) -> weft_application::ChallengeRequests<'_, S::Servers> {
+        weft_application::ChallengeRequests {
+            store: &self.servers,
+            wildcard: self.wildcard(),
+            previews: &self.domains.previews,
+        }
+    }
+
     /// The provider for `kind`.
     pub(crate) fn provider(&self, kind: CloudKind) -> Option<&Cloud> {
         self.providers.iter().find(|(k, _)| *k == kind).map(|(_, p)| p)

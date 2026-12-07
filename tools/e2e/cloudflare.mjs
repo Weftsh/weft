@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A Cloudflare stand-in for the flows in docs/e2e.md: the four calls Weft makes to Cloudflare's API v4 when it
-// publishes app names (decision 0050): find a zone by name, list a zone's records (filtered by comment and name,
-// in pages), make a record, remove one. It answers in Cloudflare's envelope, with its error codes. Every token
+// publishes app names (decision 0050) and the values of DNS-01 challenges (decision 0101, TXT records holding one
+// quoted value each): find a zone by name, list a zone's records (filtered by comment, type and name, in pages), make
+// a record, remove one. It answers in Cloudflare's envelope, with its error codes. Every token
 // sees the zones named in WEFT_E2E_CF_ZONES (comma-separated; `weft.localhost` by default); a token that starts
 // with `bad` is refused with 403, as Cloudflare refuses one it does not know. Each zone starts with a record of
 // its owner's (`www`), which Weft must leave alone. GET /__records shows every record, one per line, for a
@@ -64,6 +65,7 @@ const server = http.createServer(async (req, res) => {
       (r) =>
         r.zone === zone.id &&
         (!q.has("comment.exact") || r.comment === q.get("comment.exact")) &&
+        (!q.has("type") || r.type === q.get("type")) &&
         (!q.has("name.exact") || r.name === q.get("name.exact")),
     );
     const perPage = Math.max(5, Math.min(Number(q.get("per_page")) || 100, 5000));
@@ -74,7 +76,10 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === "POST" && !id) {
     const { type, name = "", content = "", ttl = 1, proxied = false, comment = "" } = await body(req);
-    const fits = (type === "A" && /^\d+\.\d+\.\d+\.\d+$/.test(content)) || (type === "AAAA" && content.includes(":"));
+    const fits =
+      (type === "A" && /^\d+\.\d+\.\d+\.\d+$/.test(content)) ||
+      (type === "AAAA" && content.includes(":")) ||
+      (type === "TXT" && /^"[^"]{1,255}"$/.test(content));
     if (!fits || !(ttl === 1 || (ttl >= 60 && ttl <= 86400)) || !name.endsWith(`.${zone.name}`)) {
       return fail(res, 400, 9000, "DNS record is invalid");
     }

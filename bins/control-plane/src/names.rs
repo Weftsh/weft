@@ -58,6 +58,15 @@ async fn passes<S: Stores, D: Dns>(state: AppState<S>, dns: D, private: bool, se
     loop {
         match publish_once(&state, &dns, private).await {
             Ok(pass) => {
+                // Agents waiting for a value to be published are answered from this (`http::challenges`).
+                state.challenges_published.send_replace(pass.challenges.published.clone());
+                for change in &pass.challenges.changed {
+                    let done = if change.adds { "published" } else { "taken down" };
+                    eprintln!("names: a challenge's value at {} {done}", change.name);
+                }
+                for (change, why) in &pass.challenges.refused {
+                    eprintln!("names: a challenge's value at {} is not published: {why}", change.name);
+                }
                 for change in pass.changed {
                     let at: Vec<String> = change.addresses.iter().map(ToString::to_string).collect();
                     match at.is_empty() {

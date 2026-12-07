@@ -78,6 +78,9 @@ pub struct Config {
     /// The operator's Google Web Risk key (`WEFT_WEB_RISK_KEY`, and `WEFT_WEB_RISK_API`), decision 0089: each new
     /// production's address checked, and taken down when listed; nothing is checked without it.
     pub web_risk: Option<crate::web_risk_settings::WebRiskSettings>,
+    /// Whether the operator's own servers are offered a wildcard certificate for previews, proved by DNS-01
+    /// (decision 0101), where names are published and sign-up is closed: on unless `WEFT_PREVIEW_WILDCARD=0`.
+    pub preview_wildcard: bool,
 }
 
 /// A PostHog project: where, and its key (public by design: it can send events, not read them).
@@ -170,6 +173,11 @@ fn switch(name: &'static str, value: Option<&str>) -> Result<bool, ConfigError> 
         Some("1" | "true") => Ok(true),
         Some(other) => Err(ConfigError::BadSwitch(name, other.to_owned())),
     }
+}
+
+/// A switch that is on unless it says off.
+fn on_unless_off(name: &'static str, value: Option<&str>) -> Result<bool, ConfigError> {
+    switch(name, value.map(str::trim).filter(|v| !v.is_empty()).or(Some("1")))
 }
 
 /// `WEFT_OPEN_SIGN_UP`: off unless it says on.
@@ -332,6 +340,10 @@ impl Config {
             )?,
             stripe: crate::stripe_settings::stripe(&get)?,
             web_risk: crate::web_risk_settings::web_risk(&get)?,
+            preview_wildcard: on_unless_off(
+                "WEFT_PREVIEW_WILDCARD",
+                get("WEFT_PREVIEW_WILDCARD").as_deref(),
+            )?,
             posthog: get("WEFT_POSTHOG_KEY").filter(|key| !key.is_empty()).map(|key| PostHogSettings {
                 host: get("WEFT_POSTHOG_HOST").unwrap_or_else(|| "https://us.i.posthog.com".to_owned()),
                 key,

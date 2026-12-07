@@ -34,6 +34,7 @@ mod catalog_servers;
 mod catalog_storage;
 mod catalog_tokens;
 mod catalog_uploads;
+pub mod challenges;
 pub mod clouds;
 pub mod deployments;
 pub mod diagnosis;

@@ -163,6 +163,7 @@ fn config(address: std::net::SocketAddr, open_sign_up: bool) -> Config {
         private_buckets: false,
         stripe: None,
         web_risk: None,
+        preview_wildcard: true,
         abuse: Default::default(),
         github_urls: weft_control_plane::config::GitHubUrls::github_com(),
     }

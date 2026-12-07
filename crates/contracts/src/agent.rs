@@ -21,6 +21,8 @@ pub const AGENT_ROUTES: &[(Method, &str)] = &[
     (Method::Post, "/v1/agent/smoke-tests"),
     (Method::Get, "/v1/agent/storage"),
     crate::uploads::FETCH_ROUTE,
+    crate::challenges::KEEP_ROUTE,
+    crate::challenges::TAKE_BACK_ROUTE,
 ];
 
 /// Routes others call that are not user operations either: GitHub's webhook and Stripe's (decision 0087), each
@@ -200,6 +202,11 @@ pub struct RoutingTable {
     /// This server's part in its team's edge, while the edge names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edge: Option<crate::EdgeRole>,
+    /// The wildcard this server's router proves by DNS-01 and serves every preview with (`*.<previews domain>`,
+    /// decision 0101), while the control plane offers it to the server's team; absent, each preview gets a
+    /// certificate of its own by HTTP-01.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wildcard: Option<String>,
 }
 
 /// Where each running app listens on this server, from the agent to the router beside it
