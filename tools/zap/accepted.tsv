@@ -1,0 +1,2 @@
+# ZAP's alerts of medium risk or more that tools/zap-scan.sh accepts, one a line: its plugin id, a tab, and why it
+# is not a fault in Weft. Anything else of medium risk or more fails the scan; a fix comes before a line here.

@@ -1,0 +1,98 @@
+# ZAP's automation plan for tools/zap-scan.sh (decision 0119): what it scans, how hard, and what it writes.
+# The script serves the control plane on 127.0.0.1:4780 (the operator's token added to every request to it, by ZAP's
+# own ZAP_AUTH_HEADER_* settings) and a router on :8180 with a static site, an app and a protected preview. ZAP reads
+# this file from /zap/wrk, the folder the script hands it, and writes its reports there.
+env:
+  contexts:
+    - name: control-plane
+      urls:
+        - http://127.0.0.1:4780/
+      includePaths:
+        - "http://127\\.0\\.0\\.1:4780/.*"
+    - name: site
+      urls:
+        - http://site.weft.localhost:8180/
+      includePaths:
+        - "http://site\\.weft\\.localhost:8180/.*"
+    - name: app
+      urls:
+        - http://shop.weft.localhost:8180/
+      includePaths:
+        - "http://shop\\.weft\\.localhost:8180/.*"
+    - name: preview
+      urls:
+        - http://feature--shop.preview.weft.localhost:8180/
+      includePaths:
+        - "http://feature--shop\\.preview\\.weft\\.localhost:8180/.*"
+  parameters:
+    failOnError: true
+    failOnWarning: false
+    progressToStdout: true
+
+jobs:
+  # Every operation, from the document the control plane serves.
+  - type: openapi
+    parameters:
+      apiUrl: http://127.0.0.1:4780/v1/openapi.json
+      targetUrl: http://127.0.0.1:4780
+      context: control-plane
+  # The dashboard, the sign-in pages and what links from them.
+  - type: spider
+    parameters:
+      context: control-plane
+      url: http://127.0.0.1:4780/
+      maxDuration: 2
+  # What a visitor meets at the router: a site with an optimised image, an app, and a preview that asks who you are.
+  - type: requestor
+    requests:
+      - url: http://site.weft.localhost:8180/_vercel/image?url=%2Flogo.png&w=64&q=75
+        method: GET
+      - url: http://feature--shop.preview.weft.localhost:8180/
+        method: GET
+        headers:
+          - "Accept: text/html"
+  - type: spider
+    parameters:
+      context: site
+      url: http://site.weft.localhost:8180/
+      maxDuration: 1
+  - type: spider
+    parameters:
+      context: app
+      url: http://shop.weft.localhost:8180/
+      maxDuration: 1
+  - type: spider
+    parameters:
+      context: preview
+      url: http://feature--shop.preview.weft.localhost:8180/
+      maxDuration: 1
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+  # Then attacks on each: the API's inputs, the router's paths, headers and the image endpoint's url.
+  - type: activeScan
+    parameters:
+      context: control-plane
+      maxScanDurationInMins: 15
+  - type: activeScan
+    parameters:
+      context: site
+      maxScanDurationInMins: 5
+  - type: activeScan
+    parameters:
+      context: app
+      maxScanDurationInMins: 5
+  - type: activeScan
+    parameters:
+      context: preview
+      maxScanDurationInMins: 5
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk
+      reportFile: zap.json
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk
+      reportFile: zap.html

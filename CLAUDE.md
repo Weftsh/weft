@@ -26,6 +26,7 @@ cargo xtask fuzz           # every fuzz target under cargo-fuzz, 5 minutes each 
 cargo xtask semgrep        # Weft's Semgrep rules against their fixtures, then every file (decision 0119; the gates read only what changed)
 tools/upgrade-test.sh <ref>...   # older releases, oldest first, upgraded to this tree with every app serving (decision 0116)
 tools/load-test.sh         # the PRD's targets on release binaries: router overhead, a wake storm, agent memory (decision 0118)
+tools/zap-scan.sh          # ZAP on the API, the dashboard and what the router serves; medium risk or more fails it (decision 0120)
 cargo nextest run -p weft-domain    # one crate's tests
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
 WEFT_FEATURE=replicas cargo nextest run -p weft-features --no-capture   # only the features whose file name holds it
@@ -47,7 +48,7 @@ Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `carg
 the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (decision 0113), `cargo-mutants` for the
 domain's mutation score (decision 0114), `cargo-fuzz` and the nightly toolchain `xtask/src/fuzz.rs` pins for fuzzing
 (decision 0117), Semgrep at the release `.semgrep/requirements.txt` pins (`python3 -m venv ~/.cache/weft-semgrep &&
-~/.cache/weft-semgrep/bin/pip install -r .semgrep/requirements.txt`, then that folder's `bin` on `PATH`; decision 0119), Java 11+ for TLC,
+~/.cache/weft-semgrep/bin/pip install -r .semgrep/requirements.txt`, then that folder's `bin` on `PATH`; decision 0119), docker for ZAP's image in `tools/zap-scan.sh` (decision 0120), Java 11+ for TLC,
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
 for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
 root: under `sudo -n` when the gates are not root (decision 0047), with nftables (`nft`) for the test that closes an
@@ -361,6 +362,10 @@ down gets paid for again.
   at the start: begin a pattern that may match mid-text with `(?s).*`. A `nosemgrep` goes on the line a finding starts on
   or the line before it. Pass `--disable-version-check` to every semgrep command: `semgrep --version` waited 98 s here
   on its check for a newer release.
+- ZAP cannot be fetched in the cloud sandbox (the proxy refuses its release from github.com) and there is no docker
+  here: try `tools/zap-scan.sh` with `ZAP_COMMAND` naming a stand-in that writes `zap.json` as ZAP's
+  `traditional-json` report does, and leave ZAP itself to the heavy suites (`-f suites=zap`). Do not retry the
+  download.
 - `pip install --user semgrep` replaced packages the system's Python tools pin (openapi-spec-validator's `jsonschema`),
   which then failed: never install into the system's Python. Semgrep lives in a virtualenv, `~/.cache/weft-semgrep` as
   CI's does.
@@ -580,7 +585,10 @@ affected run, in `weft-fuzz`'s own test), the upgrade test, which installs the t
 (`tools/upgrade-test.sh`, decision 0116; its scenario is `specs/features/upgrades.feature`, tagged `@upgrade`, which
 the features runner leaves to it), and the load suite, which holds the PRD's targets on release binaries (router
 overhead, a wake storm, the agent's memory; `tools/load-test.sh`, decision 0118, its scenario `@load` in
-`specs/features/targets.feature`). Planned there as the code arrives (PRD, "Quality gates"): the VM matrix and
+`specs/features/targets.feature`), ZAP's scan of the API with the operator's token, the dashboard and what the router
+serves, failing on any alert of medium risk or more that `tools/zap/accepted.tsv` does not accept with a reason
+(`tools/zap-scan.sh`, decision 0120), and the lockfile against RustSec's advisories as they are today. Each runs alone
+with `-f suites=<name>`. Planned there as the code arrives (PRD, "Quality gates"): the VM matrix and
 real-vendor contracts.
 
 ## CI budget

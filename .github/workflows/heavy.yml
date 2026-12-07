@@ -2,7 +2,7 @@
 # ten minutes. Started by hand, as the CI budget asks of a heavy suite until the maintainer agrees to a schedule:
 # Actions, Heavy suites, Run workflow, or
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/heavy.yml/dispatches -f ref=main
-# Never scheduled.
+# which runs every suite; `-f suites="zap advisories"` runs only those named. Never scheduled.
 #
 # - Mutants: cargo-mutants on the domain, in ten parts side by side (each about half an hour), judged together at
 #   the end and held to 70% caught (`cargo xtask mutants`). Each part's missed mutants and logs are kept as an
@@ -17,11 +17,21 @@
 #   and the static site under 10 ms at the 95th percentile, a frozen app's wake under 2 s at the 95th percentile with
 #   fifty visitors at once, and the agent under 50 MB (tools/load-test.sh, decision 0118). Its numbers are kept as an
 #   artifact.
+# - ZAP: this commit run as a server runs it, with the dashboard built, and ZAP's API scan of every operation with the
+#   operator's token, then its spider and active scan of the dashboard and of what the router serves; any alert of
+#   medium risk or more that tools/zap/accepted.tsv does not accept fails it (tools/zap-scan.sh, decision 0120). ZAP's
+#   reports are kept as an artifact.
+# - Advisories: the lockfile against RustSec's database as it is today (cargo-deny, decision 0119), which CI asks only
+#   of a change to a manifest.
 name: Heavy suites
 
 on:
   workflow_dispatch:
     inputs:
+      suites:
+        description: "The suites to run, space-separated (mutants fuzz upgrade load zap advisories), or all"
+        required: false
+        default: all
       from:
         description: "The upgrade test's releases before this commit, oldest first (refs, space-separated)"
         required: false
@@ -38,6 +48,7 @@ env:
 
 jobs:
   mutants:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'mutants')
     runs-on: ubuntu-latest
     timeout-minutes: 75
     strategy:
@@ -75,7 +86,7 @@ jobs:
 
   mutation-score:
     needs: mutants
-    if: always()
+    if: always() && needs.mutants.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -99,6 +110,7 @@ jobs:
         run: cargo xtask mutants --judge $(for part in 0 1 2 3 4 5 6 7 8 9; do echo "$RUNNER_TEMP/parts/mutants-$part"; done)
 
   fuzz:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'fuzz')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -134,6 +146,7 @@ jobs:
           retention-days: 14
 
   upgrade:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'upgrade')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -174,6 +187,7 @@ jobs:
           retention-days: 14
 
   load:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'load')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -200,3 +214,51 @@ jobs:
           name: load-results
           path: target/load-test
           retention-days: 14
+
+  zap:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'zap')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      # The dashboard's files, for the control plane to serve and ZAP to scan.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.node-version
+      - name: The dashboard, built
+        run: corepack enable && pnpm --dir web install --frozen-lockfile && pnpm --dir web/dashboard run build
+      - name: ZAP on the API, the dashboard and what the router serves
+        run: tools/zap-scan.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zap-report
+          path: target/zap-scan
+          retention-days: 14
+
+  advisories:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'advisories')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: The lockfile against RustSec's advisories as they are today
+        run: cargo deny --config .unslop/deny.toml check advisories
