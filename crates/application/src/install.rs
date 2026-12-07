@@ -18,7 +18,7 @@ use crate::edge_addresses::EDGE_ADDRESSES;
 use crate::uninstall::UNINSTALL;
 
 /// What a server's install needs to know.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct InstallSettings<'a> {
     pub server: &'a ServerId,
     /// Where the agent calls: the control plane's public address.
@@ -31,6 +31,19 @@ pub struct InstallSettings<'a> {
     /// Weft made the server in the team's cloud, and locks it down (decision 0108); a server a person connected is
     /// theirs, and is not.
     pub locked_down: bool,
+}
+
+/// Everything but the agent's token, which a `{:?}` in a log or an error must never print.
+impl std::fmt::Debug for InstallSettings<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InstallSettings")
+            .field("server", &self.server)
+            .field("control_plane", &self.control_plane)
+            .field("releases", &self.releases)
+            .field("version", &self.version)
+            .field("locked_down", &self.locked_down)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

@@ -105,6 +105,16 @@ fn a_personal_token_works_for_ninety_days_then_stops() {
 }
 
 #[test]
+fn an_issued_token_never_shows_in_debug_output() {
+    let world = World::new();
+    block_on(world.accounts().add_member(&team(), "octocat")).unwrap();
+    let issued = block_on(world.accounts().issue_token(&team(), &octocat().login)).unwrap();
+    let shown = format!("{issued:?} {:?}", Ok::<_, AccountError>(issued.clone()));
+    assert!(!shown.contains(&issued.token), "{shown}");
+    assert!(shown.contains("expires_at"), "{shown}");
+}
+
+#[test]
 fn refuses_a_token_it_never_issued_and_acts_for_the_team_a_token_was_made_in() {
     let world = World::new();
     let other = TeamId::parse("team_b").unwrap();

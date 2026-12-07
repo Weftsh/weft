@@ -176,3 +176,26 @@ fn reaches_servers_over_ssh_only_at_public_addresses_unless_told_private_ones_ar
     assert!(with("1").unwrap().private_ssh);
     assert_eq!(with("yes"), Err(ConfigError::BadSwitch("WEFT_SSH_PRIVATE_ADDRESSES", "yes".to_owned())));
 }
+
+#[test]
+fn never_shows_a_secret_in_debug_output() {
+    let (token, agent, key) = ("operator-token-".repeat(3), "agent-token-".repeat(3), "cd".repeat(32));
+    let config = Config::from_env(env(&[
+        ("WEFT_TOKEN", &token),
+        ("WEFT_AGENT_TOKEN", &agent),
+        ("WEFT_DATABASE_URL", "postgres://weft:database-password@127.0.0.1/weft"),
+        ("WEFT_SECRET_KEY", &key),
+        ("WEFT_GITHUB_WEBHOOK_SECRET", "webhook-secret"),
+        ("WEFT_GITHUB_TOKEN", "github-token"),
+        ("WEFT_GITHUB_CLIENT_ID", "Iv1.x"),
+        ("WEFT_GITHUB_CLIENT_SECRET", "client-secret"),
+    ]))
+    .unwrap();
+    let shown = format!("{config:?} {config:#?}");
+    for secret in
+        [&token, &agent, &key, "database-password", "webhook-secret", "github-token", "client-secret"]
+    {
+        assert!(!shown.contains(secret), "{secret} in {shown}");
+    }
+    assert!(shown.contains("127.0.0.1:4700"), "{shown}");
+}
