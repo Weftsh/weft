@@ -1,0 +1,55 @@
+# 0100: Alerts are mailed to the addresses a team confirms, from an outbox beside the activity log
+
+Date: 2026-12-07. Status: accepted.
+
+## Question
+
+The PRD: "an offline server raises an alert while its apps keep their last state" ("App lifecycle"), and of the
+servers limit, "Near the limit we alert" ("Autoscaling"). Until now the activity log was the alert (decisions 0073 and
+0074): a team learned of an offline server or a production that stopped answering only by looking. Who is told, by
+what, and how is it never sent twice, or to someone who did not ask?
+
+## Decision
+
+- **Alerts are mailed**, the first channel: every team has email, and a chat tool takes mail too. Six things are
+  alerts, each already told once in the team's activity log by the compare-and-set that decides who tells: a server
+  gone offline and back (0074), the servers limit near (0073), production down and back up (0055), and a takedown
+  (0089). Nothing else is mailed: a build that failed is for the person who pushed, and is shown where they look.
+- **To the addresses the team names, each confirmed first.** `weft alerts add ops@example.com` (the dashboard's team
+  settings, the MCP tool `add_alert_address`) mails the address a link; until someone opens it and presses Confirm,
+  the address gets nothing. So Weft is never a way to mail someone who did not ask, which matters on a hosted control
+  plane anyone may sign up to (0088). The link's token is random, kept only as its digest, and good for a day; the page
+  it opens confirms on a press, not on the GET, which mail scanners make. Up to 10 addresses a team; `weft alerts`
+  lists them, each confirmed or waiting, and `weft alerts remove` stops one at once. An address is 254 characters at
+  most with nothing in it a mail header could be split on.
+- **From an outbox written with the entry.** The entry that tells the team and its alert are written in one
+  transaction, so an alert exists exactly when the team was told in the log, once, whichever control plane told it.
+  Every control plane looks for alerts to send every half minute, each claimed under a lease with a skipped row lock
+  (as background jobs are, 0057): one mail per confirmed address, then the alert is marked sent. A send that fails is
+  tried again after 1, 2, 4 minutes and so on up to an hour, and given up a day after the alert was raised, which
+  the log keeps.
+- **At most 30 alert mails a team in an hour**: past it an alert is marked held, not sent, and stays in the log.
+  A server flapping between offline and back is the case it is for.
+- **Over SMTP**, which every mail provider takes (SES, Postmark, Resend, Mailgun, a company's own): `WEFT_SMTP_URL`
+  (`smtps://user:password@host:465`, or `smtp://…:587`, upgraded with STARTTLS and refused without it) and
+  `WEFT_ALERTS_FROM`. The password is never shown, logged or in Debug output. A control plane without them sends no
+  mail: `weft alerts add` says so and alerts stay in the log, as before.
+- **What a mail says**: the subject is what the log says ("Weft: srv_3 went offline"), and the text what and why,
+  when, a link to where it shows on the dashboard, and how to stop these mails. Plain text only.
+
+## Why
+
+- A confirmed address is how every service that mails on someone's behalf avoids mailing people who did not ask.
+  Members' own addresses would need GitHub's email scope and would mail everyone on a team; most teams want alerts in
+  one shared inbox or a channel's address.
+- An outbox makes "once" hold through crashes and several control planes without a new model: the compare-and-set
+  that writes the entry already decides it is written once (`specs/tla/ServerOffline.tla`), and the lease is the
+  background jobs' own (`specs/tla/BackgroundJobs.tla`), whose claim this reuses. A mail sent but not marked sent
+  before a crash is sent again once its lease runs out: at least once, as any mail relay.
+- SMTP keeps one adapter for every provider, and lettre is the Rust SMTP client most used.
+
+## What this does not do
+
+- No chat webhooks yet: a Slack or Discord channel takes mail at its own address. A webhook channel would need
+  requests to any host, which the fetch adapter refuses for private addresses, and comes when asked for.
+- No per-alert choice: an address gets all six. The hourly cap is the only volume control.

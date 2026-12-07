@@ -9,6 +9,7 @@ pub mod account;
 pub mod activity;
 pub mod address;
 pub mod agent_token;
+pub mod alerts;
 pub mod alias;
 pub mod allowance;
 pub mod analytics;
@@ -109,6 +110,10 @@ pub use address::is_public;
 pub use agent_token::{
     AgentScope, DEFAULT_DAYS, MOST_DAYS, Needs, Reach, Refused, TokenError, allows, check_token_name,
     expires_at,
+};
+pub use alerts::{
+    ALERT_LEASE, ALERTS_PER_HOUR, Alert, AlertAddress, AlertEnd, CONFIRM_WITHIN, EmailAddress,
+    EmailAddressError, GIVE_UP_AFTER, MOST_ALERT_ADDRESSES, Mail, alert_mail, confirmation_mail, retry_in,
 };
 pub use alias::{AliasError, ProductionAlias, RevisionStatus};
 pub use analytics::{ATTRIBUTION, Captured, funnel};
