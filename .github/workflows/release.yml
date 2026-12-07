@@ -8,7 +8,8 @@
 # WEFT_RELEASE_SIGNING_KEY secret (an Ed25519 private key, PEM) and the WEFT_RELEASE_PUBLIC_KEY variable (its raw
 # public key, hex), and refuses to start without them. Once the release is out, it publishes the app SDK, @weft/app,
 # to npm at the same version with npm's provenance (decision 0105), from the NPM_TOKEN secret: without it that job
-# fails, saying so, and the release stands.
+# fails, saying so, and the release stands. A version needs its own section in CHANGELOG.md, which becomes the
+# release's notes (decision 0110): rename `## Unreleased` to `## <version> (<date>)` in a commit before starting.
 name: Release
 
 on:
@@ -40,6 +41,15 @@ jobs:
             echo "::error::$VERSION is not a version such as 0.1.0"
             exit 1
           }
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            CHANGELOG.md
+            tools/release-notes.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: The changelog has the version's section, which becomes its notes (decision 0110)
+        run: sh tools/release-notes.sh "$VERSION" > /dev/null
       - name: Weft's release key is here, both halves, so no release is published unsigned
         env:
           SIGNING_KEY_SET: ${{ secrets.WEFT_RELEASE_SIGNING_KEY != '' }}
@@ -207,9 +217,12 @@ jobs:
         with:
           subject-path: dist/*.tar.gz
           sbom-path: dist/weft-${{ inputs.version }}.spdx.json
+      - name: The release's notes, its section of the changelog
+        run: sh tools/release-notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ inputs.version }}
+          body_path: ${{ runner.temp }}/notes.md
           target_commitish: ${{ github.sha }}
           prerelease: ${{ contains(inputs.version, '-') }}
           files: dist/*

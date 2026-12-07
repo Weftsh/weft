@@ -1,0 +1,30 @@
+# Every pull request's author has signed CLA.md, or is one of the repository's own (decision 0110). A job of its
+# own, with no paths filter, because CI's main job does not start for a pull request that changes only docs, and a
+# docs contribution needs a signature too. It reads one file and runs one script: a few seconds a run.
+name: CLA
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  signed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            .github/cla-signatures.txt
+            tools/cla-check.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: The author has signed CLA.md
+        # From the event, through the environment, never written into the script.
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          ASSOCIATION: ${{ github.event.pull_request.author_association }}
+        run: sh tools/cla-check.sh "$AUTHOR" "$ASSOCIATION"
