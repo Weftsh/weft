@@ -1,5 +1,5 @@
 //! The gates, in the order CI runs them. The first red gate stops the run: a failure costs no more minutes
-//! than it has to. TLC alone runs beside another gate, the dashboard's browser features, when both run (`tlc.rs`).
+//! than it has to. Each gate has the machine to itself (`tlc.rs` says why).
 
 use std::path::Path;
 use std::process::Command;
@@ -49,16 +49,15 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     if plan.deny {
         step("licences, advisories, bans", || deny(root, mode))?;
     }
+    // On a machine of its own: beside the browser features, TLC slowed them 2.3 times on CI's runner.
+    if plan.specs.runs() {
+        step("TLA+ specs", || tlc::check(root, mode, &plan.specs))?;
+    }
     if plan.site {
         step("marketing site", || site::gate(root, mode))?;
     }
     if plan.dashboard {
-        let beside = plan.specs.runs().then_some(&plan.specs);
-        if let Some(tlc) = step("dashboard", || dashboard::gate(root, mode, beside))? {
-            tlc.finish()?;
-        }
-    } else if plan.specs.runs() {
-        step("TLA+ specs", || tlc::check(root, mode, &plan.specs))?;
+        step("dashboard", || dashboard::gate(root, mode))?;
     }
     println!("\nall gates green in {:.1}s", started.elapsed().as_secs_f64());
     Ok(())

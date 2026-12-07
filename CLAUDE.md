@@ -265,7 +265,8 @@ down gets paid for again.
   this cloud sandbox an exited process stays a zombie until it is reaped, and `kill -0` still finds it. Time an exit by
   `/proc/<pid>/stat`'s state reaching `Z` (18 ms for the router).
 - The dashboard gate failed with "EADDRINUSE 127.0.0.1:4711": a control plane started by hand held the port its
-  Playwright features start their own on. Start a hand-run control plane on another port (4790, say).
+  Playwright features start their own on (4710 to 4739, ten for each shard). Start a hand-run control plane on another
+  port (4790, say).
 - The gates failed with "No space left on device" (Postgres first) while `df` showed room: the session's disk
   allowance was spent, 18 GB of it in `target/debug/build/<crate>/<hash>/`, one folder per build ever made. Free
   it with `find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin +240 -exec rm -rf {} +` (cargo rebuilds
@@ -289,7 +290,7 @@ down gets paid for again.
   here, which the session's shell already sets). Never turn verification off or route around the proxy.
 - A CI run was cancelled at its ten-minute limit while the dashboard's features ran (`28ddf29`): the push touched
   `Cargo.lock` and one spec, so every gate ran, TLC on all 25 models (135 s) for one new spec. TLC now checks only
-  the models a changed spec reaches (`xtask/src/specs.rs`), and every model only when how the gates run changes;
+  the models a changed spec reaches (`xtask/src/specs.rs`), and every model only when how TLC checks them changes;
   and `tools/check-specs.sh` checks its 94 configurations side by side, one per processor (each is a JVM that mostly
   starts up), each with its own temp folder (TLC copies Naturals.tla there; shared, a run read it half written):
   every model in under a minute where it took 113 s. A full run was 470 to 510 s: a gate that grows a minute meets the limit.
@@ -299,9 +300,15 @@ down gets paid for again.
   and the server called in only once the hold ran out, and the step that stands in for the autoscaler's timer
   announced nothing where the timer did. A hold now ends on the control plane's clock too, the autoscaler and the moves
   loop announce in what their steps share with their timers, and the features test takes about 22 s. The dashboard's
-  control plane builds beside its Node steps, and TLC checks beside its browser features, which mostly wait
-  (`xtask/src/tlc.rs`). A test that sets the features test's length shows with a `before`/`after` hook that prints
-  each scenario's time; more concurrency does not shorten it.
+  control plane builds beside its Node steps. A test that sets the features test's length shows with a
+  `before`/`after` hook that prints each scenario's time; more concurrency does not shorten it.
+- A full run was cancelled at its limit a third time (`d60c3a6`, 553 s of gates before TLC's 104): TLC beside the
+  dashboard's browser features, there to save its time, slowed each scenario from 1.2 s to 2.4 s on GitHub's runner,
+  where here, with a whole core per processor, it cost a fifth. TLC runs alone now, on the models a changed spec
+  reaches, with one more (`CloudLimit`) when `.github/` or `xtask/` changes and every model only when
+  `tools/check-specs.sh` does; the browser features run in two shards side by side (189 s to 110 s here, on the same
+  processor time); the dashboard's type checks run beside its build. Time a gate on the runner before putting
+  another beside it.
 - The marketing site's gate failed on CI with /pricing at LCP 1653 ms (753 on its first run, nothing changed): Chrome had
   painted the header before the page's content (a page that arrives in two pieces, as over 4G or to a busy machine's
   parser), and Lighthouse's simulation then counts every request that ended before the largest paint, all four fonts,
@@ -492,8 +499,8 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Unit, property, contract (fakes, and Postgres on a throwaway server), conformance tests (nextest) | | Affected crates |
 | Cucumber features in `specs/features` (one nextest test in `weft-features`) | | When a scenario or anything the runner uses changed |
 | cargo-deny: licences, advisories, bans, sources | | When a manifest changed |
-| TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`); every model when `.github/`, `xtask/` or `tools/check-specs.sh` changed |
-| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, `.github/` or `xtask/` changed |
+| TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`), and `CloudLimit` when `.github/` or `xtask/` changed; every model when `tools/check-specs.sh` changed |
+| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in two shards, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, `.github/` or `xtask/` changed |
 | Marketing site (`web/site`): build, Playwright (every call to action sends its event, copy rules, attribution, axe at desktop and phone widths, no sideways scroll), Lighthouse on every page as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) | | When `web/`, `.github/` or `xtask/` changed |
 
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.
@@ -512,9 +519,10 @@ maintainer agrees to a schedule.
 
 CI minutes are a cost we keep as low as possible without lowering the bar. CI confirms; it does not discover.
 
-- One job, one runner, `timeout-minutes: 10`. The gates run in order and the first red one stops the run. TLC alone
-  runs beside another gate: the dashboard's browser features, which mostly wait on a browser, on one processor fewer
-  than the runner has; its output is printed once both are done.
+- One job, one runner, `timeout-minutes: 10`. The gates run in order and the first red one stops the run. Nothing
+  runs beside TLC: beside the dashboard's browser features it slowed them 2.3 times on the runner. The browser
+  features run in two shards side by side, each with its own control planes and stand-ins
+  (`web/dashboard/tests/shards.mjs`).
 - Only what a change affects runs (`cargo xtask ci --base <commit>`, see "Quality gates"). The base is the
   pull request's base, or the newest commit on `main` whose run passed, so the changes of a run cancelled by the
   next push, or of a red one, are checked by the next run rather than never; CI fetches only that one commit,

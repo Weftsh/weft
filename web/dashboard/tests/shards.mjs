@@ -1,0 +1,38 @@
+// The dashboard's features in shards side by side (`WEFT_TEST_SHARDS`, two unless set): each a Playwright run of its
+// own, with its own control planes and stand-ins on ports of its own (playwright.config.ts, `WEFT_TEST_SHARD`), so no
+// scenario sees another shard's team. A scenario mostly waits on the browser: here two took 110 s where one took
+// 189 s, on the same processor time. Each line a shard prints comes with its number; the run fails if any shard does.
+// Arguments are passed to every shard (`-- --grep "..."`), and a shard none of whose scenarios match passes.
+
+import { spawn } from "node:child_process";
+import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const playwright = join(here, "..", "node_modules", ".bin", "playwright");
+const shards = Number(process.env.WEFT_TEST_SHARDS ?? "2");
+const asked = process.argv.slice(2).filter((arg) => arg !== "--");
+const extra = asked.length > 0 ? ["--pass-with-no-tests", ...asked] : [];
+
+function shard(index) {
+  return new Promise((resolve) => {
+    const args = ["test", `--shard=${index}/${shards}`, ...extra];
+    const child = spawn(playwright, args, {
+      cwd: join(here, ".."),
+      env: { ...process.env, WEFT_TEST_SHARD: String(index) },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    for (const stream of [child.stdout, child.stderr]) {
+      createInterface({ input: stream }).on("line", (line) => console.log(`[${index}/${shards}] ${line}`));
+    }
+    child.on("close", (code) => resolve(code === 0 ? 0 : 1));
+  });
+}
+
+const codes = await Promise.all(Array.from({ length: shards }, (_, i) => shard(i + 1)));
+const failed = codes.flatMap((code, i) => (code === 0 ? [] : [i + 1]));
+if (failed.length > 0) {
+  console.error(`shard ${failed.join(" and ")} of ${shards} failed`);
+  process.exit(1);
+}

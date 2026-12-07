@@ -6,7 +6,7 @@
   "scripts": {
     "build": "next build && node scripts/compress.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/*.test.ts && bddgen && playwright test && node tests/budget.mjs"
+    "test": "node --test src/*.test.ts && bddgen && node tests/shards.mjs && node tests/budget.mjs"
   },
   "dependencies": {
     "@weft/sdk": "workspace:*",

@@ -5,7 +5,8 @@
 // to mail alerts through (decision 0100). A second control
 // plane bills through the Stripe stand-in (decision 0087), at another loopback address so its sign-in cookie is its
 // own, with open sign-up: each scenario there signs in as someone new, whose team, and plan, start from nothing.
-// `cargo build -p weft-control-plane` and `pnpm build` first (`cargo xtask gates` does both). `CHROME_PATH`
+// `cargo build -p weft-control-plane` and `pnpm build` first (`cargo xtask gates` does both); `pnpm test` runs the
+// features in two shards side by side (tests/shards.mjs), `npx playwright test` in one. `CHROME_PATH`
 // picks the browser. The operator's token is made here, for this run, and handed to the control plane through
 // its environment: never on a command line.
 
@@ -18,16 +19,20 @@ import { join } from "node:path";
 import { defineConfig } from "@playwright/test";
 import { defineBddConfig } from "playwright-bdd";
 
-const CONTROL_PLANE = 4710;
-const GITHUB = 4711;
-const HETZNER = 4712;
-const VERCEL = 4713;
-const S3 = 4714;
-const BILLED = 4715;
-const STRIPE = 4716;
-const DNS = 4717;
-const DNS_RECORDS = 4718;
-const SMTP = 4719;
+// Which shard of the run this is (tests/shards.mjs): each has its control planes and stand-ins on ports of its own,
+// twenty up from the last, and its own folder for what Playwright writes.
+const SHARD = Number(process.env.WEFT_TEST_SHARD ?? "1");
+const port = (n: number) => 4710 + (SHARD - 1) * 20 + n;
+const CONTROL_PLANE = port(0);
+const GITHUB = port(1);
+const HETZNER = port(2);
+const VERCEL = port(3);
+const S3 = port(4);
+const BILLED = port(5);
+const STRIPE = port(6);
+const DNS = port(7);
+const DNS_RECORDS = port(8);
+const SMTP = port(9);
 process.env.WEFT_TEST_TOKEN ??= randomBytes(32).toString("hex");
 // The key the steps use to play a server's agent, through the agent API.
 process.env.WEFT_TEST_AGENT_TOKEN ??= randomBytes(32).toString("hex");
@@ -90,6 +95,7 @@ const signIn = {
 
 export default defineConfig({
   testDir,
+  outputDir: `test-results/shard-${SHARD}`,
   workers: 1,
   fullyParallel: false,
   forbidOnly: true,

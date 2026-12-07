@@ -33,6 +33,18 @@ impl Specs {
         if touched.is_empty() { Self::Skip } else { Self::Touching(touched) }
     }
 
+    /// These, and `module`'s models too.
+    pub(crate) fn with(self, module: &str) -> Self {
+        match self {
+            Self::Skip => Self::Touching(BTreeSet::from([module.to_owned()])),
+            Self::Touching(mut touched) => {
+                touched.insert(module.to_owned());
+                Self::Touching(touched)
+            }
+            Self::All => Self::All,
+        }
+    }
+
     pub(crate) const fn runs(&self) -> bool {
         !matches!(self, Self::Skip)
     }

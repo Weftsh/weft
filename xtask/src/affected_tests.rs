@@ -89,7 +89,8 @@ fn checks_licences_when_a_crate_manifest_changes() {
 #[test]
 fn runs_everything_when_a_global_input_changes() {
     for global in [".github/workflows/ci.yml", "xtask/src/gates.rs"] {
-        assert_eq!(plan_for(&files(&[global]), &workspace()), Plan::EVERYTHING, "{global}");
+        let every_gate = Plan { specs: smoke(&[]), ..Plan::EVERYTHING };
+        assert_eq!(plan_for(&files(&[global]), &workspace()), every_gate, "{global}");
     }
     // A Rust-wide input runs every Rust gate, but not the web ones, which build with Node, nor TLC, which reads
     // the specs alone.
@@ -100,11 +101,21 @@ fn runs_everything_when_a_global_input_changes() {
     }
 }
 
+/// The smoke model with `modules`: what TLC checks when how the gates run changed but its own script did not.
+fn smoke(modules: &[&str]) -> Specs {
+    Specs::Touching(modules.iter().copied().chain([TLC_SMOKE]).map(str::to_owned).collect())
+}
+
 #[test]
-fn checks_every_model_only_when_how_the_gates_run_changes() {
-    for how in [".github/workflows/ci.yml", "xtask/src/gates.rs", "tools/check-specs.sh"] {
-        assert_eq!(plan_for(&files(&[how]), &workspace()).specs, Specs::All, "{how}");
+fn checks_every_model_only_when_how_tlc_checks_them_changes() {
+    assert_eq!(plan_for(&files(&["tools/check-specs.sh"]), &workspace()).specs, Specs::All);
+    // The rest of how the gates run decides how TLC is started, not what it answers for a model that did not
+    // change: one small model, with its must-fail configs, shows it still starts and judges.
+    for how in [".github/workflows/ci.yml", "xtask/src/gates.rs", "xtask/src/tlc.rs"] {
+        assert_eq!(plan_for(&files(&[how]), &workspace()).specs, smoke(&[]), "{how}");
     }
+    let with_a_spec = plan_for(&files(&["xtask/src/tlc.rs", "specs/tla/Lifecycle.tla"]), &workspace());
+    assert_eq!(with_a_spec.specs, smoke(&["Lifecycle"]));
     let with_a_spec = plan_for(&files(&["Cargo.lock", "specs/tla/CloudLimitMC.cfg"]), &workspace());
     assert_eq!(with_a_spec.specs, Specs::Touching(BTreeSet::from(["CloudLimitMC".to_owned()])));
 }

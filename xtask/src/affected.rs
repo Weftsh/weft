@@ -13,7 +13,13 @@ use crate::specs::Specs;
 const GLOBAL_FILES: [&str; 4] = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml"];
 const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", ".github/", "xtask/"];
 /// What decides how every gate runs, the TLA+ one included; the other global inputs are Rust's alone.
-const HOW_GATES_RUN: [&str; 3] = [".github/", "xtask/", "tools/check-specs.sh"];
+const HOW_GATES_RUN: [&str; 2] = [".github/", "xtask/"];
+/// How TLC checks a model: its release, its JVM's flags, and what counts as a model holding or a must-fail config
+/// breaking. A model's answer depends on this, its own files and nothing else.
+const HOW_TLC_CHECKS: &str = "tools/check-specs.sh";
+/// The model TLC checks, with its must-fail configs, when how the gates run changed but how TLC checks did not:
+/// proof that it still starts and judges on the runner, where every other model would give the answer it gave.
+pub(crate) const TLC_SMOKE: &str = "CloudLimit";
 
 /// What every web package shares, and how the gates run: inputs of both web gates.
 const WEB_SHARED: [&str; 6] = [
@@ -174,9 +180,12 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
         changed.iter().any(|file| inputs.iter().chain(&WEB_SHARED).any(|dir| file.starts_with(dir)))
     };
     let (site, dashboard) = (reaches(&SITE_INPUTS), reaches(&DASHBOARD_INPUTS));
-    // TLC reads the specs and nothing of Rust's: only a change to how the gates run checks every model.
-    let specs = if changed.iter().any(|file| HOW_GATES_RUN.iter().any(|how| file.starts_with(how))) {
+    // TLC reads the specs and nothing of Rust's: only a change to how it checks them checks every model, and a
+    // change to how the gates run checks one more, to show TLC still starts and judges.
+    let specs = if changed.iter().any(|file| file == HOW_TLC_CHECKS) {
         Specs::All
+    } else if changed.iter().any(|file| HOW_GATES_RUN.iter().any(|how| file.starts_with(how))) {
+        Specs::of(changed).with(TLC_SMOKE)
     } else {
         Specs::of(changed)
     };
