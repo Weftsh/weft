@@ -146,6 +146,7 @@ it, as its ACME client would have.
 | 99 | The API answers as its OpenAPI document says (decision 0110): the document served at `/v1/openapi.json` the same bytes as `docs/openapi.json` and valid OpenAPI 3.1, and 31 calls' answers, two refusals among them, each fitting its operation's schema under Python's `jsonschema` | 2026-12-07 | Pass |
 | 100 | What the control plane reaches (decision 0111): with Stripe's and Vercel's API pointed at a stand-in that redirects every request elsewhere, the Stripe check at start and `weft import vercel` each reported the 302 and nothing reached the other host; a server at 127.0.0.1 refused over SSH ("not at a public address") with no connection in the sshd's log, then reached and signed in to with `WEFT_SSH_PRIVATE_ADDRESSES=1`; started on Postgres with passwords in its database and mail URLs and a Cloudflare token, the control plane logged the eleven hosts it reaches and the four kinds of address teams name, and none of its five secrets | 2026-12-07 | Pass |
 | 101 | The router moves to the next release (decision 0115): the e2e stack's router started from a releases folder on :8080 and :8443, `current` moved to the next release under four visitors' requests to shop, site and appsdk; 17,309 answered and none refused, both sockets held by the new process running the new release, the old one gone, and the minute's count 17,315 (the load and six checks, each once); a release that exits left the router serving; going back under load, 11,452 answered and none refused; a frozen preview woken through the router two handovers on | 2026-12-07 | Pass, after a fix |
+| 102 | The upgrade test (decision 0116): 07d2d2e, 2ebeafb and this tree built as signed releases; Weft installed at the first, its agent taking each next release itself from the control plane that names it, each control plane started beside the one before (which still answered, wrote, and started again on the migrated database); 34,367 visitors to each app answered and none not, through two upgrades; from 2ebeafb alone, its router handed over as well, 16,802 and 16,804 answered and none not | 2026-12-07 | Pass, after a fix to the test |
 
 ### 1. A static site
 
@@ -3400,3 +3401,32 @@ The first run of the handover test found a visitor refused in about 20,000: hype
 taken but not yet read a request from when told to stop, so a connection the old router took just before stopping
 was closed under its request. A connection taken but not yet asked anything now has half the drain for its request
 (`bins/router/src/serving.rs`), with a test that fails without it. Last run 7 December 2026.
+
+### 102. Upgrading from the releases before
+
+The e2e stack can stay up: the upgrade test has its own ports and folders (decision 0116).
+
+```sh
+tools/upgrade-test.sh 07d2d2e 2ebeafb   # N-2 (migrations to 0057, no router handover), N-1 (the handover), N: this tree
+tools/upgrade-test.sh 2ebeafb           # N-1 to N, its router handing over
+```
+
+The first run built 0.0.1 from 07d2d2e, 0.0.2 from 2ebeafb and 0.0.3 from this tree, each with the test's release key
+built in, published them (archive, `SHA256SUMS`, its signature) on :4762, and installed 0.0.1: a control plane on a
+throwaway Postgres on :4760, and an agent and a router started from `releases/current`. 0.0.1's CLI deployed a static
+site and a Procfile app, built and run in runc's containers, and four visitors asked for them from then on. For each
+upgrade, the new control plane started on :4761 and migrated the database (to 0060 on 0.0.2); the old one listed
+projects, created one, and started again on the migrated database; then the new one took :4760 and named its own
+release. The releases server logged the agent fetching `SHA256SUMS`, its signature and the archive of 0.0.2, then of
+0.0.3; the agent said "took release 0.0.2: stopping for it to start, the apps keep serving", came back from it ("this
+agent takes the releases Weft signs"), and was online at 0.0.2 by `weft servers list`; the same for 0.0.3. Each
+upgrade took 28 s, the control planes' starts included.
+The router stayed at 0.0.1 throughout, as a router from before decision 0115 does until it next starts, and served
+the routes 0.0.2's and 0.0.3's agents wrote. On 0.0.3, a new commit of the app was deployed and its new answer
+served. 34,367 visitors to each app were answered by it, and none was not.
+
+From 2ebeafb alone, the router handed over too: "weft router serving in place of the router before it", the old one
+"handed over to process 25348", 0.0.2's router holding :8160; 16,802 and 16,804 visitors answered, none not.
+
+The first run did not build 2ebeafb: one target folder for two source folders let cargo take 07d2d2e's `weft-domain`
+for 2ebeafb's (CLAUDE.md, Known fixes); every release is now built from one folder. Last run 7 December 2026.

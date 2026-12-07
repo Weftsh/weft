@@ -22,6 +22,7 @@ WEFT_WRITE=1 cargo nextest run -p weft-contracts openapi   # after changing an o
 cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11+)
 cargo xtask coverage       # each gated crate's own tests measured against its layer's floor; name crates to measure only them
 cargo xtask mutants        # the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part; decision 0114)
+tools/upgrade-test.sh <ref>...   # older releases, oldest first, upgraded to this tree with every app serving (decision 0116)
 cargo nextest run -p weft-domain    # one crate's tests
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
 WEFT_FEATURE=replicas cargo nextest run -p weft-features --no-capture   # only the features whose file name holds it
@@ -340,6 +341,10 @@ down gets paid for again.
   read the file list from the last build's `.next/types` (its tsconfig includes them), and the build removed them
   before `tsc` opened them. The gate checks the dashboard's types once its build has ended (`xtask/src/dashboard.rs`).
   Never run anything that reads `.next` beside `next build`.
+- Two checkouts of this repo built into one target folder mixed their crates (2ebeafb's `weft-contracts` failed against
+  another commit's `weft-domain`): cargo names a workspace crate's artifacts by its place in the workspace, not by the
+  folder, and found the other checkout's sources unchanged. Build them from one folder, refilled with its files dated
+  now (`tar -x -m`), as `tools/upgrade-test.sh` does, or give each its own target folder.
 
 ## Map
 
@@ -539,8 +544,11 @@ crate that reads files outside its own directory at compile time is listed there
 to `specs/tla` reruns the domain's conformance test.
 
 The heavy suites run on demand in `.github/workflows/heavy.yml`, never on a push and never scheduled until the
-maintainer agrees to a schedule (decision 0114): the domain's mutation score (cargo-mutants, at least 70%). Planned
-there as the code arrives (PRD, "Quality gates"): fuzzing, the VM matrix, benchmarks and real-vendor contracts.
+maintainer agrees to a schedule (decision 0114): the domain's mutation score (cargo-mutants, at least 70%), and the
+upgrade test, which installs the two releases before and upgrades to this one with every visitor answered
+(`tools/upgrade-test.sh`, decision 0116; its scenario is `specs/features/upgrades.feature`, tagged `@upgrade`, which
+the features runner leaves to it). Planned there as the code arrives (PRD, "Quality gates"): fuzzing, the VM matrix,
+benchmarks and real-vendor contracts.
 
 ## CI budget
 
