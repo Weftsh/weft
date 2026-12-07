@@ -1,19 +1,23 @@
 //! `Dns` over Cloudflare's API (decision 0050), for an operator whose domains are Cloudflare zones: Weft's
 //! names go into those zones as DNS-only A and AAAA records, each carrying `MARK` as its comment. Weft reads,
 //! changes and removes only records with that mark; everything else in the zone is its owner's and stays as
-//! it is. The token needs Zone → DNS → Edit on each zone, nothing more.
+//! it is. The token needs Zone → DNS → Edit on each zone, nothing more. The values of DNS-01 challenges are TXT
+//! records of their own, marked `CHALLENGE_MARK` (`challenges.rs`).
 
 mod api;
+mod challenges;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
-use weft_domain::{RECORD_TTL_SECONDS, Zone};
+use weft_domain::{Challenges, RECORD_TTL_SECONDS, Zone};
 use weft_ports::{Dns, DnsError};
 
 use api::{Api, Call, IDENTICAL_RECORD, NO_SUCH_RECORD, blocking};
+
+pub use challenges::CHALLENGE_MARK;
 
 /// Cloudflare's own API.
 pub const API: &str = "https://api.cloudflare.com/client/v4";
@@ -72,6 +76,21 @@ impl Dns for Cloudflare {
     async fn publish(&self, name: &str, addresses: &BTreeSet<IpAddr>) -> Result<(), DnsError> {
         let (inner, name, addresses) = (Arc::clone(&self.inner), lowercase(name), addresses.clone());
         blocking(move || inner.forgetting_zones_on_error(|inner| inner.publish(&name, &addresses))).await
+    }
+
+    async fn challenges(&self) -> Result<Challenges, DnsError> {
+        let inner = Arc::clone(&self.inner);
+        blocking(move || inner.forgetting_zones_on_error(|inner| inner.challenges())).await
+    }
+
+    async fn add_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
+        let (inner, name, value) = (Arc::clone(&self.inner), name.to_owned(), value.to_owned());
+        blocking(move || inner.forgetting_zones_on_error(|inner| inner.add_challenge(&name, &value))).await
+    }
+
+    async fn remove_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
+        let (inner, name, value) = (Arc::clone(&self.inner), name.to_owned(), value.to_owned());
+        blocking(move || inner.forgetting_zones_on_error(|inner| inner.remove_challenge(&name, &value))).await
     }
 }
 
@@ -169,17 +188,30 @@ impl Inner {
         )))
     }
 
-    /// Weft's records in `zone`, at `name` alone when given, reading every page.
+    /// Weft's address records in `zone`, at `name` alone when given.
     fn ours(&self, zone: &str, name: Option<&str>) -> Result<Vec<Record>, DnsError> {
+        let listed = self.marked(zone, MARK, None, name)?;
+        let records = listed.iter().filter_map(Record::read);
+        Ok(records.filter(|record| name.is_none_or(|name| record.name == name)).collect())
+    }
+
+    /// The records in `zone` carrying `mark`, of `kind` and at `name` alone when given, reading every page.
+    fn marked(
+        &self,
+        zone: &str,
+        mark: &str,
+        kind: Option<&str>,
+        name: Option<&str>,
+    ) -> Result<Vec<Value>, DnsError> {
         let mut records = Vec::new();
         let mut page = 1_u64;
         loop {
             let at = page.to_string();
-            let mut query = vec![("comment.exact", MARK), ("per_page", PAGE), ("page", at.as_str())];
+            let mut query = vec![("comment.exact", mark), ("per_page", PAGE), ("page", at.as_str())];
+            query.extend(kind.map(|kind| ("type", kind)));
             query.extend(name.map(|name| ("name.exact", name)));
             let answer = self.api.call(Call::Get(&query), &format!("/zones/{zone}/dns_records"), &[])?;
-            let listed = answer.result.as_array().into_iter().flatten().filter_map(Record::read);
-            records.extend(listed.filter(|record| name.is_none_or(|name| record.name == name)));
+            records.extend(answer.result.as_array().into_iter().flatten().cloned());
             if page >= answer.pages {
                 return Ok(records);
             }
@@ -208,6 +240,9 @@ fn lowercase(name: &str) -> String {
     name.trim().trim_end_matches('.').to_ascii_lowercase()
 }
 
+#[cfg(test)]
+#[path = "stand_in.rs"]
+mod stand_in;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

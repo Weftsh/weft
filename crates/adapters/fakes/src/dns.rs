@@ -3,7 +3,7 @@ use std::net::IpAddr;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use weft_domain::Zone;
+use weft_domain::{Challenges, Zone, is_challenge_name, is_challenge_value};
 use weft_ports::{Dns, DnsError};
 
 use crate::lock;
@@ -13,6 +13,7 @@ use crate::lock;
 #[derive(Debug, Default)]
 pub struct MemoryDns {
     zone: Mutex<Zone>,
+    challenges: Mutex<Challenges>,
     failing: AtomicBool,
     refused: Mutex<BTreeSet<String>>,
 }
@@ -31,6 +32,20 @@ impl MemoryDns {
     /// The addresses `name` points at, sorted; none if it is not published.
     pub fn addresses(&self, name: &str) -> Vec<IpAddr> {
         lock(&self.zone).get(name).map(|a| a.iter().copied().collect()).unwrap_or_default()
+    }
+
+    /// The values published at the challenge name `name`, sorted; none if it has none.
+    pub fn challenge_values(&self, name: &str) -> Vec<String> {
+        lock(&self.challenges).get(name).map(|v| v.iter().cloned().collect()).unwrap_or_default()
+    }
+
+    /// The name and value as a challenge, or the refusal a publisher gives what is not one.
+    fn challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
+        self.up()?;
+        match is_challenge_name(name) && is_challenge_value(value) {
+            true => Ok(()),
+            false => Err(DnsError::Refused(format!("{name} {value:?} is not a DNS-01 challenge"))),
+        }
     }
 
     fn up(&self) -> Result<(), DnsError> {
@@ -57,6 +72,29 @@ impl Dns for MemoryDns {
             zone.remove(name);
         } else {
             zone.insert(name.to_owned(), addresses.clone());
+        }
+        Ok(())
+    }
+
+    async fn challenges(&self) -> Result<Challenges, DnsError> {
+        self.up()?;
+        Ok(lock(&self.challenges).clone())
+    }
+
+    async fn add_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
+        self.challenge(name, value)?;
+        lock(&self.challenges).entry(name.to_owned()).or_default().insert(value.to_owned());
+        Ok(())
+    }
+
+    async fn remove_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
+        self.challenge(name, value)?;
+        let mut challenges = lock(&self.challenges);
+        if let Some(values) = challenges.get_mut(name) {
+            values.remove(value);
+            if values.is_empty() {
+                challenges.remove(name);
+            }
         }
         Ok(())
     }

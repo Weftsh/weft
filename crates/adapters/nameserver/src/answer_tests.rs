@@ -32,8 +32,11 @@ fn with_edns(mut query: Message, payload: u16, version: u8) -> Message {
 }
 
 fn ask_over(query: &Message, zone: &Zone, transport: Transport) -> Message {
-    let bytes =
-        answer(&query.to_vec().unwrap(), &authority(), &Snapshot { zone, serial: 7 }, transport).unwrap();
+    ask_of(query, &Snapshot { zone, challenges: &Challenges::new(), serial: 7 }, transport)
+}
+
+fn ask_of(query: &Message, snapshot: &Snapshot<'_>, transport: Transport) -> Message {
+    let bytes = answer(&query.to_vec().unwrap(), &authority(), snapshot, transport).unwrap();
     let reply = Message::from_vec(&bytes).unwrap();
     assert_eq!(reply.metadata.id, query.metadata.id);
     assert_eq!(reply.metadata.message_type, MessageType::Response);
@@ -165,7 +168,7 @@ fn refuses_other_classes_and_does_only_queries() {
 
 #[test]
 fn answers_noise_with_a_format_error_and_a_reply_with_nothing() {
-    let snapshot = Snapshot { zone: &Zone::new(), serial: 1 };
+    let snapshot = Snapshot { zone: &Zone::new(), challenges: &Challenges::new(), serial: 1 };
     let noise = [0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0xff, 0xff];
     let reply = Message::from_vec(&answer(&noise, &authority(), &snapshot, Transport::Udp).unwrap()).unwrap();
     assert_eq!((reply.metadata.id, reply.metadata.response_code), (0x1234, ResponseCode::FormErr));
@@ -206,4 +209,34 @@ fn sends_a_large_answer_truncated_over_udp_and_whole_over_tcp() {
     assert_eq!(large.answers.len(), 50, "under the 1232 bytes EDNS allows");
     let tcp = ask_over(&question("shop.weft.app.", RecordType::A), &zone, Transport::Tcp);
     assert_eq!((tcp.metadata.truncation, tcp.answers.len()), (false, 50));
+}
+
+#[test]
+fn answers_a_challenge_with_each_of_its_values_and_nothing_else() {
+    let (a, b) = ("a".repeat(43), "b".repeat(43));
+    let at = "_acme-challenge.weft.page";
+    let challenges = Challenges::from([(at.to_owned(), BTreeSet::from([a.clone(), b.clone()]))]);
+    let snapshot = Snapshot { zone: &Zone::new(), challenges: &challenges, serial: 7 };
+    let reply = ask_of(&question("_ACME-challenge.weft.page.", RecordType::TXT), &snapshot, Transport::Udp);
+    assert_eq!(reply.metadata.response_code, ResponseCode::NoError);
+    let values: Vec<String> = reply
+        .answers
+        .iter()
+        .map(|record| {
+            assert_eq!(record.name.to_ascii(), "_ACME-challenge.weft.page.", "as it was asked");
+            assert_eq!(record.ttl, RECORD_TTL_SECONDS);
+            match &record.data {
+                RData::TXT(txt) => txt.to_string(),
+                other => format!("{other:?}"),
+            }
+        })
+        .collect();
+    assert_eq!(values, [a, b]);
+    let no_address =
+        ask_of(&question("_acme-challenge.weft.page.", RecordType::A), &snapshot, Transport::Udp);
+    assert_eq!(no_address.metadata.response_code, ResponseCode::NoError);
+    assert!(no_address.answers.is_empty(), "a challenge has no address");
+    let elsewhere =
+        ask_of(&question("_acme-challenge.weft.app.", RecordType::TXT), &snapshot, Transport::Udp);
+    assert_eq!(elsewhere.metadata.response_code, ResponseCode::NXDomain);
 }

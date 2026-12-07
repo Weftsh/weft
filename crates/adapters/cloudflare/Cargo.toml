@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-cloudflare"
-description = "Dns over Cloudflare's API: Weft's names published in the operator's own Cloudflare zones, as DNS-only records marked as Weft's, every other record in the zone left as it is"
+description = "Dns over Cloudflare's API: Weft's names published in the operator's own Cloudflare zones, as DNS-only records marked as Weft's, and the values of ACME's DNS-01 challenges as marked TXT records, one per value, every other record in the zone left as it is"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

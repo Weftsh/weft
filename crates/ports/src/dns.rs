@@ -8,7 +8,7 @@ use std::future::Future;
 // `core::net` holds addresses alone, no sockets.
 use core::net::IpAddr;
 
-use weft_domain::Zone;
+use weft_domain::{Challenges, Zone};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DnsError {
@@ -26,6 +26,15 @@ pub enum DnsError {
 ///   each IPv6 one, each kept by resolvers for `RECORD_TTL_SECONDS`), in place of what Weft had published for
 ///   it. With no addresses it removes Weft's records for the name. Publishing what is published changes
 ///   nothing, and removing a name never published is no error.
+///
+/// And the values of ACME's DNS-01 challenges (decision 0101), apart from the names of apps:
+///
+/// - `challenges` lists the TXT values Weft published at each challenge name, never a TXT record of anyone
+///   else's.
+/// - `add_challenge` publishes `value` at `name` beside the values there already; `remove_challenge` takes that
+///   one value away and leaves the others. Adding a value that is there, or removing one that is not, changes
+///   nothing. Each refuses a name that is not a challenge name (`weft_domain::is_challenge_name`) under the
+///   domains it publishes, and a value that is not a challenge's (`weft_domain::is_challenge_value`).
 pub trait Dns: Send + Sync {
     fn published(&self) -> impl Future<Output = Result<Zone, DnsError>> + Send;
 
@@ -34,4 +43,10 @@ pub trait Dns: Send + Sync {
         name: &str,
         addresses: &BTreeSet<IpAddr>,
     ) -> impl Future<Output = Result<(), DnsError>> + Send;
+
+    fn challenges(&self) -> impl Future<Output = Result<Challenges, DnsError>> + Send;
+
+    fn add_challenge(&self, name: &str, value: &str) -> impl Future<Output = Result<(), DnsError>> + Send;
+
+    fn remove_challenge(&self, name: &str, value: &str) -> impl Future<Output = Result<(), DnsError>> + Send;
 }

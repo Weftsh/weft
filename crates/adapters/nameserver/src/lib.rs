@@ -18,7 +18,7 @@ use std::net::IpAddr;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
-use weft_domain::Zone;
+use weft_domain::{Challenges, Zone, is_challenge_name, is_challenge_value};
 use weft_ports::{Dns, DnsError};
 
 pub use authority::{Authority, AuthorityError};
@@ -38,6 +38,8 @@ pub struct NameServer {
 struct Inner {
     authority: Authority,
     zone: RwLock<Zone>,
+    /// Read after `zone` by every answer, and written alone.
+    challenges: RwLock<Challenges>,
     /// Moves with every change, for the SOA.
     serial: AtomicU32,
 }
@@ -45,14 +47,41 @@ struct Inner {
 impl NameServer {
     /// A name server for `authority`'s domains with nothing in its zone yet.
     pub fn new(authority: Authority) -> Self {
-        let inner = Inner { authority, zone: RwLock::default(), serial: AtomicU32::new(1) };
+        let inner = Inner {
+            authority,
+            zone: RwLock::default(),
+            challenges: RwLock::default(),
+            serial: AtomicU32::new(1),
+        };
         Self { inner: Arc::new(inner) }
     }
 
     fn answer(&self, request: &[u8], transport: Transport) -> Option<Vec<u8>> {
         let zone = self.inner.zone.read().unwrap_or_else(PoisonError::into_inner);
-        let snapshot = Snapshot { zone: &zone, serial: self.inner.serial.load(Ordering::SeqCst) };
+        let challenges = self.inner.challenges.read().unwrap_or_else(PoisonError::into_inner);
+        let serial = self.inner.serial.load(Ordering::SeqCst);
+        let snapshot = Snapshot { zone: &zone, challenges: &challenges, serial };
         answer::answer(request, &self.inner.authority, &snapshot, transport)
+    }
+
+    /// Changes the values at a challenge name with `change`, which says whether it changed anything; refuses a
+    /// name this server would never be asked for, and anything that is not a challenge.
+    fn change_challenge(
+        &self,
+        name: &str,
+        value: &str,
+        change: impl FnOnce(&mut Challenges) -> bool,
+    ) -> Result<(), DnsError> {
+        let ours = self.inner.authority.domain_of(name).is_some();
+        if !(ours && is_challenge_name(name) && is_challenge_value(value)) {
+            return Err(DnsError::Refused(format!(
+                "{name} {value:?} is not a DNS-01 challenge under a domain this server answers for"
+            )));
+        }
+        if change(&mut self.inner.challenges.write().unwrap_or_else(PoisonError::into_inner)) {
+            self.inner.serial.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(())
     }
 }
 
@@ -79,6 +108,27 @@ impl Dns for NameServer {
             self.inner.serial.fetch_add(1, Ordering::SeqCst);
         }
         Ok(())
+    }
+
+    async fn challenges(&self) -> Result<Challenges, DnsError> {
+        Ok(self.inner.challenges.read().unwrap_or_else(PoisonError::into_inner).clone())
+    }
+
+    async fn add_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
+        self.change_challenge(name, value, |challenges| {
+            challenges.entry(name.to_owned()).or_default().insert(value.to_owned())
+        })
+    }
+
+    async fn remove_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
+        self.change_challenge(name, value, |challenges| {
+            let Some(values) = challenges.get_mut(name) else { return false };
+            let removed = values.remove(value);
+            if values.is_empty() {
+                challenges.remove(name);
+            }
+            removed
+        })
     }
 }
 

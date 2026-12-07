@@ -46,20 +46,34 @@ impl Api {
     }
 
     pub(crate) fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<Element, DnsError> {
-        self.call("GET", path, query, "")
+        self.call("GET", path, query, "")?.map_err(|failed| refusal(failed.status, failed.answer.as_ref()))
     }
 
     pub(crate) fn post(&self, path: &str, body: &str) -> Result<Element, DnsError> {
-        self.call("POST", path, &[], body)
+        self.call("POST", path, &[], body)?.map_err(|failed| refusal(failed.status, failed.answer.as_ref()))
     }
 
+    /// A change batch. `Ok(Err(why))` when Route 53 would not take the batch as it stands (`InvalidChangeBatch`):
+    /// a deletion that no longer matches what is there, or a creation of what is there already, as when another
+    /// control plane changed the set meanwhile, which the caller reads again and makes afresh.
+    pub(crate) fn change(&self, path: &str, body: &str) -> Result<Result<(), DnsError>, DnsError> {
+        match self.call("POST", path, &[], body)? {
+            Ok(_) => Ok(Ok(())),
+            Err(failed) if failed.answer.as_ref().is_some_and(|a| a.name == "InvalidChangeBatch") => {
+                Ok(Err(refusal(failed.status, failed.answer.as_ref())))
+            }
+            Err(failed) => Err(refusal(failed.status, failed.answer.as_ref())),
+        }
+    }
+
+    /// The answer Route 53 gave, or what it said when it would not do it; an error only when it gave none.
     fn call(
         &self,
         method: &str,
         path: &str,
         query: &[(&str, &str)],
         body: &str,
-    ) -> Result<Element, DnsError> {
+    ) -> Result<Result<Element, Failed>, DnsError> {
         let query: Vec<(String, String)> = query.iter().map(|(k, v)| (encode(k), encode(v))).collect();
         let request = Request { method, host: &self.host, path, query: &query, body: body.as_bytes() };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default();
@@ -90,13 +104,19 @@ impl Api {
         let text = response.body_mut().read_to_string().unwrap_or_default();
         let answer = xml::parse(&text);
         match (status, answer) {
-            (200..=299, Ok(answer)) => Ok(answer),
+            (200..=299, Ok(answer)) => Ok(Ok(answer)),
             (200..=299, Err(e)) => {
                 Err(DnsError::Unavailable(format!("Route 53 answered something else: {e}")))
             }
-            (status, answer) => Err(refusal(status, answer.ok().as_ref())),
+            (status, answer) => Ok(Err(Failed { status, answer: answer.ok() })),
         }
     }
+}
+
+/// A request Route 53 would not do: its status, and its error answer when it could be read.
+struct Failed {
+    status: u16,
+    answer: Option<Element>,
 }
 
 /// What Route 53's error answer means for the port: a key it refuses, a zone it does not have, or a moment

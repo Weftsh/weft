@@ -4,8 +4,10 @@
 //! each name's records in one change batch, which Route 53 applies whole or not at all; a name where the
 //! owner has records of the same kinds is refused, never taken over. The IAM key needs
 //! `route53:ListHostedZonesByName`, `route53:ListResourceRecordSets` and `route53:ChangeResourceRecordSets`.
+//! The values of DNS-01 challenges are a TXT set of their own at each challenge name (`challenges.rs`).
 
 mod api;
+mod challenges;
 mod sigv4;
 mod xml;
 
@@ -13,12 +15,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use weft_domain::{RECORD_TTL_SECONDS, Zone};
+use weft_domain::{Challenges, RECORD_TTL_SECONDS, Zone};
 use weft_ports::{Dns, DnsError};
 
 use api::{Api, NEEDS, blocking};
 use xml::{Element, escape};
 
+pub use challenges::CHALLENGE_MARK;
 pub use sigv4::Credentials;
 
 /// Route 53's own API.
@@ -79,6 +82,21 @@ impl Dns for Route53 {
     async fn publish(&self, name: &str, addresses: &BTreeSet<IpAddr>) -> Result<(), DnsError> {
         let (inner, name, addresses) = (Arc::clone(&self.inner), lowercase(name), addresses.clone());
         blocking(move || inner.forgetting_zones_on_error(|inner| inner.publish(&name, &addresses))).await
+    }
+
+    async fn challenges(&self) -> Result<Challenges, DnsError> {
+        let inner = Arc::clone(&self.inner);
+        blocking(move || inner.forgetting_zones_on_error(|inner| inner.challenges())).await
+    }
+
+    async fn add_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
+        let (inner, name, value) = (Arc::clone(&self.inner), name.to_owned(), value.to_owned());
+        blocking(move || inner.forgetting_zones_on_error(|inner| inner.add_challenge(&name, &value))).await
+    }
+
+    async fn remove_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
+        let (inner, name, value) = (Arc::clone(&self.inner), name.to_owned(), value.to_owned());
+        blocking(move || inner.forgetting_zones_on_error(|inner| inner.remove_challenge(&name, &value))).await
     }
 }
 

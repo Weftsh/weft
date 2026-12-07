@@ -34,6 +34,8 @@ pub(crate) struct Account {
     pub(crate) page_size: usize,
     pub(crate) batches: usize,
     pub(crate) throttled: bool,
+    /// Another control plane's set, landing just before the next batch arrives, in place of any at its name.
+    pub(crate) elsewhere: Option<Stored>,
 }
 
 pub(crate) type Shared = Arc<Mutex<Account>>;
@@ -167,6 +169,10 @@ async fn change(
             &format!("No hosted zone found with ID: {zone}"),
         );
     };
+    if let Some(landed) = account.elsewhere.take() {
+        account.sets.retain(|s| !(s.zone == landed.zone && s.name == landed.name && s.kind == landed.kind));
+        account.sets.push(landed);
+    }
     let request = xml::parse(std::str::from_utf8(&body).unwrap()).unwrap();
     let mut sets = account.sets.clone();
     for change in request.at(&["ChangeBatch", "Changes"]).unwrap().all("Change") {

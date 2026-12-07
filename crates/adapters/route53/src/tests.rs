@@ -193,3 +193,66 @@ fn is_unavailable_when_route_53_cannot_be_reached() {
         assert!(matches!(dns.published().await, Err(DnsError::Unavailable(_))));
     });
 }
+
+const PROVED: &str = "_acme-challenge.weft.test";
+
+fn digest(c: char) -> String {
+    std::iter::repeat_n(c, 42).chain(std::iter::once('A')).collect()
+}
+
+/// The TXT set at the challenge name, as Route 53 holds it.
+fn challenge_set(account: &Account) -> Option<Stored> {
+    account.sets.iter().find(|s| s.name == format!("{PROVED}.") && s.kind == "TXT").cloned()
+}
+
+#[test]
+fn keeps_a_challenge_values_in_one_marked_set() {
+    run(async {
+        let (dns, account) = make().await;
+        let (a, b) = (digest('a'), digest('b'));
+        dns.add_challenge(PROVED, &b).await.unwrap();
+        dns.add_challenge(PROVED, &a).await.unwrap();
+        let set = challenge_set(&account.lock().unwrap()).unwrap();
+        assert_eq!(set.ttl, "60");
+        assert_eq!(set.values, [CHALLENGE_MARK.to_owned(), format!("\"{a}\""), format!("\"{b}\"")]);
+        dns.remove_challenge(PROVED, &a).await.unwrap();
+        dns.remove_challenge(PROVED, &b).await.unwrap();
+        assert_eq!(challenge_set(&account.lock().unwrap()), None, "a set with no value left is removed");
+        assert_eq!(account.lock().unwrap().batches, 4, "one batch a change");
+    });
+}
+
+#[test]
+fn makes_its_change_again_on_a_set_another_control_plane_changed_meanwhile() {
+    run(async {
+        let (dns, account) = make().await;
+        let (a, b, c) = (digest('a'), digest('b'), digest('c'));
+        dns.add_challenge(PROVED, &a).await.unwrap();
+        let theirs = [CHALLENGE_MARK, &format!("\"{a}\""), &format!("\"{b}\"")];
+        let mut landed = stored("ZWEFT", &format!("{PROVED}."), "TXT", &theirs);
+        landed.ttl = "60".into();
+        account.lock().unwrap().elsewhere = Some(landed);
+        dns.add_challenge(PROVED, &c).await.unwrap();
+        let listed: Vec<_> = dns.challenges().await.unwrap().into_iter().collect();
+        assert_eq!(listed, [(PROVED.to_owned(), BTreeSet::from([a, b, c]))], "the other plane's value stays");
+    });
+}
+
+#[test]
+fn leaves_a_challenge_name_its_owner_keeps() {
+    run(async {
+        let (dns, account) = make().await;
+        let theirs = stored("ZWEFT", &format!("{PROVED}."), "TXT", &["\"the owner's own validation\""]);
+        account.lock().unwrap().sets.push(theirs.clone());
+        let refused = dns.add_challenge(PROVED, &digest('a')).await;
+        assert!(
+            matches!(refused, Err(DnsError::Refused(ref why)) if why.contains("its owner's")),
+            "{refused:?}"
+        );
+        dns.remove_challenge(PROVED, &digest('a')).await.unwrap();
+        assert_eq!(challenge_set(&account.lock().unwrap()), Some(theirs));
+        assert!(dns.challenges().await.unwrap().is_empty());
+        let outside = dns.add_challenge("_acme-challenge.other.test", &digest('a')).await;
+        assert!(matches!(outside, Err(DnsError::Refused(_))), "{outside:?}");
+    });
+}

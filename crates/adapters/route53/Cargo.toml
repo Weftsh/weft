@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-route53"
-description = "Dns over Amazon Route 53's API, its requests signed here with SigV4 (hmac, sha2) and its answers read with xmlparser: Weft's names published in the operator's own hosted zones, each one Weft keeps marked by a TXT record beside it, every other record left as it is"
+description = "Dns over Amazon Route 53's API, its requests signed here with SigV4 (hmac, sha2) and its answers read with xmlparser: Weft's names published in the operator's own hosted zones, each one Weft keeps marked by a TXT record beside it, and the values of ACME's DNS-01 challenges in a marked TXT set, each change a batch that deletes exactly what it read, every other record left as it is"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

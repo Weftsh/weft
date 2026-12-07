@@ -7,9 +7,9 @@
 use std::net::IpAddr;
 
 use hickory_proto::op::{Edns, Message, MessageType, OpCode, ResponseCode};
-use hickory_proto::rr::rdata::{A, AAAA, NS, SOA};
+use hickory_proto::rr::rdata::{A, AAAA, NS, SOA, TXT};
 use hickory_proto::rr::{DNSClass, RData, Record, RecordType};
-use weft_domain::{RECORD_TTL_SECONDS, Zone};
+use weft_domain::{Challenges, RECORD_TTL_SECONDS, Zone};
 
 use crate::authority::{Authority, Domain, lowercase};
 
@@ -30,6 +30,8 @@ pub(crate) enum Transport {
 /// The zone as one answer reads it: what is published, and its serial.
 pub(crate) struct Snapshot<'a> {
     pub(crate) zone: &'a Zone,
+    /// The values of DNS-01 challenges, as TXT records.
+    pub(crate) challenges: &'a Challenges,
     pub(crate) serial: u32,
 }
 
@@ -123,6 +125,15 @@ fn reply(query: &Message, authority: &Authority, snapshot: &Snapshot<'_>) -> Mes
                 _ => continue,
             };
             reply.add_answer(Record::from_rdata(owner.clone(), RECORD_TTL_SECONDS, data));
+        }
+    } else if let Some(values) = snapshot.challenges.get(&name) {
+        if matches!(kind, RecordType::TXT | RecordType::ANY) {
+            // A value is 43 characters (`is_challenge_value`), well inside a character-string's 255.
+            let records =
+                values.iter().filter_map(|value| TXT::try_new(std::iter::once(value.as_bytes())).ok());
+            for txt in records {
+                reply.add_answer(Record::from_rdata(owner.clone(), RECORD_TTL_SECONDS, RData::TXT(txt)));
+            }
         }
     } else {
         reply.metadata.response_code = ResponseCode::NXDomain;

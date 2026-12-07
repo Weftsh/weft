@@ -34,6 +34,7 @@ pub mod custom_domain;
 pub mod deploy_spec;
 pub mod disk_writes;
 pub mod dns;
+pub mod dns_challenge;
 pub mod domain_record;
 pub mod domain_status;
 pub mod edge;
@@ -156,6 +157,10 @@ pub use deploy_spec::{
 };
 pub use disk_writes::{DiskWrites, MOST_PLACES};
 pub use dns::{RECORD_TTL_SECONDS, Zone, ZoneChange, wanted_zone, zone_changes};
+pub use dns_challenge::{
+    CHALLENGE_LABEL, ChallengeChange, Challenges, challenge_changes, challenge_name, is_challenge_name,
+    is_challenge_value,
+};
 pub use domain_record::{DnsRecord, Production, RecordType, points_by_address, records_for};
 pub use domain_status::{DomainStatus, Pointing, Resolved, can_have_public_certificate, pointing, to_ask};
 pub use edge::{EdgeRecord, Unfit};
