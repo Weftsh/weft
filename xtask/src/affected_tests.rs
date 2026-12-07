@@ -212,6 +212,41 @@ fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
 }
 
 #[test]
+fn runs_nothing_for_a_workflow_ci_never_runs() {
+    // The heavy suites, releases, the CLA check and Pebble's run on their own; ci.yml's gates never read them.
+    for elsewhere in [
+        ".github/workflows/heavy.yml",
+        ".github/workflows/release.yml",
+        ".github/workflows/cla.yml",
+        ".github/cla-signatures.txt",
+    ] {
+        let plan = plan_for(&files(&[elsewhere]), &workspace());
+        assert_eq!(plan.rust, crates(&[]), "{elsewhere}");
+        assert!(!plan.site && !plan.dashboard && !plan.app_sdk && !plan.deny, "{elsewhere}");
+        assert_eq!(plan.specs, Specs::Skip, "{elsewhere}");
+    }
+}
+
+#[test]
+fn runs_the_web_gates_for_the_xtask_code_that_runs_them_and_no_other() {
+    for runs_them in
+        ["xtask/src/gates.rs", "xtask/src/dashboard.rs", "xtask/src/site.rs", "xtask/src/app_sdk.rs"]
+    {
+        let plan = plan_for(&files(&[runs_them]), &workspace());
+        assert!(plan.site && plan.dashboard && plan.app_sdk, "{runs_them}");
+    }
+    // The fuzz, mutants and coverage commands are xtask's too, and every Rust gate runs for them, as for any of
+    // xtask's code; none of the web gates does.
+    for elsewhere in
+        ["xtask/src/fuzz.rs", "xtask/src/mutants.rs", "xtask/src/coverage.rs", "xtask/src/main.rs"]
+    {
+        let plan = plan_for(&files(&[elsewhere]), &workspace());
+        assert_eq!(plan.rust, Scope::Everything, "{elsewhere}");
+        assert!(!plan.site && !plan.dashboard && !plan.app_sdk, "{elsewhere}");
+    }
+}
+
+#[test]
 fn runs_both_web_gates_when_what_they_share_changes() {
     let plan = plan_for(&files(&["web/pnpm-lock.yaml"]), &workspace());
     assert!(plan.site && plan.dashboard && plan.app_sdk);

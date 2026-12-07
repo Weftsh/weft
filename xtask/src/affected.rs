@@ -10,11 +10,14 @@ use crate::coverage::Measure;
 use crate::metadata::Package;
 use crate::specs::Specs;
 
+/// The workflow that runs the gates. GitHub's other workflows (the heavy suites, releases, the CLA check) run on
+/// their own, and nothing in this one reads them.
+const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
 /// Files whose change can alter how every crate builds, lints or is checked: these force a full run.
 const GLOBAL_FILES: [&str; 4] = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml"];
-const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", ".github/", "xtask/"];
+const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", CI_WORKFLOW, "xtask/"];
 /// What decides how every gate runs, the TLA+ one included; the other global inputs are Rust's alone.
-const HOW_GATES_RUN: [&str; 2] = [".github/", "xtask/"];
+const HOW_GATES_RUN: [&str; 2] = [CI_WORKFLOW, "xtask/"];
 /// How TLC checks a model: its release, its JVM's flags, and what counts as a model holding or a must-fail config
 /// breaking. A model's answer depends on this, its own files and nothing else.
 const HOW_TLC_CHECKS: &str = "tools/check-specs.sh";
@@ -22,14 +25,20 @@ const HOW_TLC_CHECKS: &str = "tools/check-specs.sh";
 /// proof that it still starts and judges on the runner, where every other model would give the answer it gave.
 pub(crate) const TLC_SMOKE: &str = "CloudLimit";
 
-/// What every web package shares, and how the gates run: inputs of both web gates.
-const WEB_SHARED: [&str; 6] = [
+/// What every web package shares, and how the web gates run (the workflow, and the part of xtask that runs them,
+/// not its fuzz, mutants or coverage commands): inputs of every web gate.
+const WEB_SHARED: [&str; 11] = [
     "web/package.json",
     "web/pnpm-lock.yaml",
     "web/pnpm-workspace.yaml",
     "web/.node-version",
-    ".github/",
-    "xtask/",
+    CI_WORKFLOW,
+    "xtask/src/gates.rs",
+    "xtask/src/background.rs",
+    "xtask/src/web_rules.rs",
+    "xtask/src/site.rs",
+    "xtask/src/dashboard.rs",
+    "xtask/src/app_sdk.rs",
 ];
 /// Inputs of the marketing site's gate beyond what every web package shares: the site, the agent skill it serves,
 /// and the guides it renders at /docs (decision 0104).
