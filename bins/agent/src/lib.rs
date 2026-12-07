@@ -14,6 +14,9 @@ mod app_states;
 mod apps;
 mod archive;
 mod build_cache;
+mod caches;
+mod caches_files;
+mod caches_keep;
 mod client;
 pub mod config;
 mod cron_commands;
@@ -101,6 +104,8 @@ pub struct Agent {
     disk: disk::DiskWatch,
     /// What the control plane last took of the apps this server serves (decision 0097).
     states: app_states::StatesSent,
+    /// What the caches of the apps built here sent to the team's bucket (decision 0106).
+    caches: caches::Caches,
 }
 
 impl std::fmt::Debug for Agent {
@@ -158,6 +163,7 @@ impl Agent {
             images: None,
             disk: disk::DiskWatch::default(),
             states: app_states::StatesSent::default(),
+            caches: caches::Caches::default(),
         }
     }
 
@@ -275,6 +281,7 @@ impl Agent {
         self.ship_metrics();
         self.ship_disk();
         self.ship_states();
+        self.ship_caches();
         Ok(())
     }
 

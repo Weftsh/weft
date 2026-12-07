@@ -4807,6 +4807,7 @@ dependencies = [
  "anyhow",
  "ctrlc",
  "flate2",
+ "libc",
  "serde",
  "serde_json",
  "tar",

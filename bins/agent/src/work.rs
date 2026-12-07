@@ -85,6 +85,8 @@ impl Agent {
                 let warnings =
                     restored.spec.warnings.iter().map(|w| format!("{}: {}: {}", w.file, w.key, w.message));
                 worked.warnings.extend(warnings);
+                // Its caches come with it, into the very build they were made beside (decision 0106).
+                self.put_back_caches(project, revision, &restored.spec);
                 restored.spec
             }
             None => {

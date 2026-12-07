@@ -19,6 +19,7 @@ mod build_output;
 mod build_servers;
 mod builds;
 mod bypass;
+mod caches;
 mod clouds;
 mod command_crons;
 mod config;

@@ -170,7 +170,7 @@ A repository needs no deploy config. Weft reads `package.json` and the lockfile,
 Create React App, or a Node server with a `start` script), then installs, builds and serves it with that
 framework's preset, as Vercel does. A `vercel.json` or Procfile that leaves build settings out gets them from
 the same preset; what it sets always wins (decision 0011). Next.js runs as its own server (`next start`), so ISR,
-`/_next/image` and route handlers work as Next.js defines them, their caches beside the revision (decision 0075). A project in a monorepo names its directory, as
+`/_next/image` and route handlers work as Next.js defines them, their caches beside the revision and in the team's bucket when one is connected (decisions 0075 and 0106). A project in a monorepo names its directory, as
 Vercel's Root Directory does: `weft projects create site --repo acme/monorepo --root-directory web/site`
 (`weft projects update` changes it for the next deploy). Its config is read, its commands run and what it
 serves is found there. Each project's production branch is the one it names, as
@@ -497,7 +497,10 @@ weft storage show                                       # the place and the key'
 ```
 
 Each server then keeps every build it makes in the bucket, and a server that lacks one (a new disk, an app moved
-to it) takes it from there instead of building again; variables stay with the control plane. A control plane checks
+to it) takes it from there instead of building again; variables stay with the control plane. The apps' image and page
+caches go there too, once a minute (the router's optimised images, and Next.js's optimised images, fetch cache and the
+pages it renders again), and come back with the build, so an image is made once and a page rendered again before a
+move is the page served after it (decision 0106). A control plane checks
 only buckets at public addresses unless `WEFT_STORAGE_PRIVATE_ENDPOINTS=1` (a self-hosted one whose MinIO is on its
 own network).
 

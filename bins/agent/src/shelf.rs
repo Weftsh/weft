@@ -21,9 +21,24 @@ use crate::archive::{self, Built};
 pub(crate) trait Shelf: Send + Sync {
     fn put_file(&self, key: &ObjectKey, from: &Path) -> Result<(), String>;
     fn get_file(&self, key: &ObjectKey, to: &Path) -> Result<bool, String>;
+    fn put(&self, key: &ObjectKey, bytes: Vec<u8>) -> Result<(), String>;
+    fn get(&self, key: &ObjectKey) -> Result<Option<Vec<u8>>, String>;
+    fn delete(&self, key: &ObjectKey) -> Result<(), String>;
 }
 
 impl<T: ObjectStore> Shelf for T {
+    fn put(&self, key: &ObjectKey, bytes: Vec<u8>) -> Result<(), String> {
+        block_on(ObjectStore::put(self, key, bytes)).map_err(|e| e.to_string())
+    }
+
+    fn get(&self, key: &ObjectKey) -> Result<Option<Vec<u8>>, String> {
+        block_on(ObjectStore::get(self, key)).map_err(|e| e.to_string())
+    }
+
+    fn delete(&self, key: &ObjectKey) -> Result<(), String> {
+        block_on(ObjectStore::delete(self, key)).map_err(|e| e.to_string())
+    }
+
     fn put_file(&self, key: &ObjectKey, from: &Path) -> Result<(), String> {
         block_on(ObjectStore::put_file(self, key, from)).map_err(|e| e.to_string())
     }

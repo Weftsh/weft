@@ -38,6 +38,7 @@ the feature works as promised. Does Next.js under `next start` do what the PRD p
 
 ## What this leaves for later
 
-- A `cacheHandler` that keeps ISR and the data cache in the team's bucket (`isr/`), for replicas across servers
-  (Phase 4).
+- ISR and the image cache in the team's bucket (`isr/`, `image-cache/`), put back by a server that takes the app: done
+  in decision 0106, by copying Next.js's own folders once a minute. A `cacheHandler` for replicas across servers
+  (Phase 4) is not.
 - Next.js's build cache (`.next/cache`, 48 MB for a small app) kept between builds: the build cache (`cache/`).
