@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-fs"
-description = "Local disk: ObjectStore for servers with no bucket (atomic, fsynced writes), RepoFiles over a checkout, and BuildCache, what a project's builds keep for the next one, following no link"
+description = "Local disk: ObjectStore for servers with no bucket (atomic, fsynced writes), RepoFiles over a checkout, reading nothing a link leads to outside it, and BuildCache, what a project's builds keep for the next one, following no link"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,7 @@ publish = false
 doctest = false
 
 [dependencies]
+libc.workspace = true
 weft-domain.workspace = true
 weft-ports.workspace = true
 

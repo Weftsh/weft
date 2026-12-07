@@ -24,8 +24,8 @@ The first release, 0.1.0, will hold everything below.
 
 - Connect an Ubuntu or Debian server over SSH, or have Weft create one in a connected DigitalOcean, Hetzner or Vultr
   account, locked down from its first boot.
-- Every app and build in a container of its own, held to its memory, CPU and process limits; a build serves its own
-  files and nothing else on the server, whatever links it leaves.
+- Every app and build in a container of its own, held to its memory, CPU and process limits; a build serves, and is
+  configured by, its own files and nothing else on the server, whatever links it leaves.
 - Idle apps freeze and wake on the next request, so one server holds many.
 - Apps keep serving, and previews stay behind sign-in, while the control plane is down; a deploy waits until it is
   back.
