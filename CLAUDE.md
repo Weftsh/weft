@@ -327,7 +327,10 @@ down gets paid for again.
   where a page painted whole counts only what blocks rendering. Base.astro holds the first paint for the footer
   (`<link rel="expect" blocking="render">`; Chrome lifts it once the element is inserted, so it names one after the
   content), and the gate's server sends each page in two pieces (`tests/serve.mjs`), so every run tries it. An LCP of
-  1500 to 1650 ms where it read about 760 points here: compare the run's observed first and largest paints.
+  1500 to 1650 ms where it read about 760 points here: compare the run's observed first and largest paints. Later
+  the gate missed on a page nothing had changed (3 of 14 runs at 1653 ms, painted whole at 140 ms in all 14): in
+  exactly those 3, Chrome had stamped the largest paint 1 µs after the first, and Lighthouse took it for a later
+  paint. The gate judges such a run by its first paint, simulated, and marks its LCP `*` (`tests/lighthouse.mjs`).
 - Two dashboard scenarios failed on CI only, under load: an import timed out at 30 s on a step that checked once
   (`if (await button.isVisible())`) while the form's code was still on its way, and a cloud's "new server" was one its
   autoscaler had added, which it does once the test server has been quiet a minute. A step waits for what it checks
