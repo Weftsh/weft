@@ -48,7 +48,7 @@ fn no_https_check(world: &mut Weft, address: IpAddr) {
 }
 
 #[then(
-    regex = r#"^`(weft domains list [^`]+)` shows "(waiting|elsewhere|certificate|live|http|unchecked)" for "([^"]+)"$"#
+    regex = r#"^`(weft domains list [^`]+)` shows "(waiting|elsewhere|certificate|live|http|unchecked|cloudflare)" for "([^"]+)"$"#
 )]
 async fn the_list_shows_where_it_stands(world: &mut Weft, command: String, status: String, domain: String) {
     let outcome = weft(world, &command, TOKEN).await;
@@ -58,6 +58,7 @@ async fn the_list_shows_where_it_stands(world: &mut Weft, command: String, statu
         (words.next() == Some(domain.as_str())) && (words.next() == Some(status.as_str()))
     };
     assert!(outcome.stdout.lines().any(row), "no row says {domain} is {status}: {}", outcome.stdout);
+    world.last = Some(outcome);
 }
 
 #[then(regex = r#"^the JSON has "([^"]+)" "([^"]+)" and "([^"]+)" "([^"]+)" for "([^"]+)"$"#)]

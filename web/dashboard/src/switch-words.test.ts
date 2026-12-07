@@ -40,3 +40,12 @@ test("says nothing more for a domain already live, and has no steps without doma
   assert.equal(switchClosing({ ...running, project }), undefined);
   assert.deepEqual(switchSteps(report({})), []);
 });
+
+test("a domain behind Cloudflare is made there, with the proxy off until it is live", () => {
+  const proxied = { ...www, status: "cloudflare" as const, status_detail: undefined };
+  const running = report({ switch: [proxied], variables: [] });
+  const project = { ...running.project, production: { id: "rev_1" } as never };
+  assert.deepEqual(switchSteps({ ...running, project }), [
+    "www.storefront.com resolves to Cloudflare, which Weft cannot see past: make `CNAME www storefront.weft.test` at the DNS provider for storefront.com, with Cloudflare's proxy off until it is live.",
+  ]);
+});

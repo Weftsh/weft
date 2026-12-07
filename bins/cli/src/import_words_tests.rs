@@ -64,3 +64,16 @@ fn with_no_domain_to_switch_says_only_to_deploy() {
     assert!(said.ends_with("Deploy it with `weft deploy storefront`."), "{said}");
     assert!(!said.contains("The switch from Vercel"), "{said}");
 }
+
+#[test]
+fn a_domain_behind_cloudflare_is_made_at_cloudflare_with_the_proxy_off() {
+    let said = imported(&report(json!({"switch": [domain(r#""status": "cloudflare""#)]})));
+    assert!(
+        said.contains(
+            "2. www.storefront.com resolves to Cloudflare, which Weft cannot see past: make CNAME www \
+             storefront.weft.test at the DNS provider for storefront.com, with Cloudflare's proxy off until it is \
+             live.\n"
+        ),
+        "{said}"
+    );
+}

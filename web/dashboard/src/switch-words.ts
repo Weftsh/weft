@@ -28,6 +28,8 @@ function step(project: string, domain: Domain): string {
       return `${d} points here already, and is live over HTTP.`;
     case "unchecked":
       return `${d}: DNS did not answer (${why}); make ${record(project, domain)}.`;
+    case "cloudflare":
+      return `${d} resolves to Cloudflare, which Weft cannot see past: make ${record(project, domain)}, with Cloudflare's proxy off until it is live.`;
     default:
       return `${d}: make ${record(project, domain)}.`;
   }

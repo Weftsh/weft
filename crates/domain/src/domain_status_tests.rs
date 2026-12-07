@@ -78,6 +78,28 @@ fn a_domain_somewhere_else_names_what_its_cname_names_or_its_addresses() {
 }
 
 #[test]
+fn a_domain_cloudflare_proxies_points_at_cloudflare_and_production_is_what_is_asked() {
+    let production = reached(&["95.217.0.10"]);
+    let proxied = resolved(&[], &["104.21.48.1", "172.67.150.2", "2606:4700:3030::6815:3001"]);
+    assert_eq!(pointing(&proxied, "shop.weft.sh", &production), Pointing::Cloudflare(at(&["95.217.0.10"])));
+    let flattened = resolved(&["shop.example.com.cdn.cloudflare.net"], &["104.21.48.1"]);
+    assert_eq!(pointing(&flattened, "shop.weft.sh", &production), Pointing::Cloudflare(at(&["95.217.0.10"])));
+    assert_eq!(pointing(&proxied, "shop.weft.sh", &BTreeSet::new()), Pointing::Cloudflare(Vec::new()));
+}
+
+#[test]
+fn a_domain_partly_at_cloudflare_or_naming_production_is_not_taken_as_through_cloudflare() {
+    let production = reached(&["95.217.0.10"]);
+    let mixed = resolved(&[], &["104.21.48.1", "198.51.100.7"]);
+    assert_eq!(
+        pointing(&mixed, "shop.weft.sh", &production),
+        Pointing::Elsewhere("104.21.48.1, 198.51.100.7".to_owned())
+    );
+    let named = resolved(&["shop.weft.sh"], &["104.21.48.1"]);
+    assert_eq!(pointing(&named, "shop.weft.sh", &production), Pointing::Production(at(&["95.217.0.10"])));
+}
+
+#[test]
 fn names_for_tests_and_local_networks_and_addresses_can_have_no_public_certificate() {
     for host in
         ["www.shop.example", "shop.test", "app.localhost", "printer.local", "db.internal", "x.invalid"]
@@ -110,11 +132,25 @@ fn each_status_says_what_it_means_and_reads_back_from_its_word_and_detail() {
         DomainStatus::Live,
         DomainStatus::Http,
         DomainStatus::Unchecked { why: "it took too long".to_owned() },
+        DomainStatus::Cloudflare { why: None },
+        DomainStatus::Cloudflare { why: Some("the certificate is for another name".to_owned()) },
     ];
     for status in &all {
         assert_eq!(DomainStatus::from_word(status.word(), status.detail()).as_ref(), Some(status));
         assert!(status.said().ends_with('.'), "{}", status.said());
     }
     assert_eq!(all[1].said(), "It points at Vercel (cname.vercel-dns.com): change it to the record shown.");
+    assert_eq!(
+        all[6].said(),
+        "Through Cloudflare: it resolves to Cloudflare, which Weft cannot see past, and production serves a valid \
+         certificate for it, as Cloudflare's Full (strict) mode needs."
+    );
+    assert_eq!(
+        all[7].said(),
+        "Through Cloudflare: it resolves to Cloudflare, which Weft cannot see past, and production serves no \
+         certificate for it yet (the certificate is for another name): Cloudflare's Full (strict) mode needs one, \
+         so turn the proxy off until it is live."
+    );
+    assert_eq!(DomainStatus::from_word("cloudflare", Some("")), Some(DomainStatus::Cloudflare { why: None }));
     assert_eq!(DomainStatus::from_word("pending", None), None);
 }

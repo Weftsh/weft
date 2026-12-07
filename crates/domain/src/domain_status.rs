@@ -1,6 +1,8 @@
 //! Where a custom domain stands, as a visitor's browser finds it (decision 0098): whether DNS has a record for it,
 //! whether that points at production or somewhere else (named, Vercel by its own names and address), and, where it
-//! points at production, whether HTTPS answers there with a certificate valid for it.
+//! points at production, whether HTTPS answers there with a certificate valid for it. A domain Cloudflare proxies
+//! (decision 0102) resolves to Cloudflare, which Weft cannot see past: it is said to be through Cloudflare, and
+//! production's own certificate for it, which Cloudflare's Full (strict) mode needs, is what is asked.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -27,11 +29,15 @@ pub enum Pointing {
     /// At production: these addresses of production's are where a browser would reach it, none while production
     /// runs nowhere.
     Production(Vec<IpAddr>),
+    /// At Cloudflare's addresses alone: Cloudflare passes requests on to wherever its record names, which Weft cannot
+    /// see. These are production's addresses, where Cloudflare would reach it, none while it runs nowhere.
+    Cloudflare(Vec<IpAddr>),
 }
 
 /// Where `resolved` points, for a production whose own name is `host` and which is reached at `reached` (its
 /// servers' addresses, or the team's edge address). It points at production when one of the names it is an alias of
-/// is production's own, or one of its addresses is one production is reached at.
+/// is production's own, or one of its addresses is one production is reached at; at Cloudflare when every address it
+/// has is Cloudflare's.
 pub fn pointing(resolved: &Resolved, host: &str, reached: &BTreeSet<IpAddr>) -> Pointing {
     let named = |alias: &String| same_name(alias, host);
     if resolved.aliases.iter().any(named) {
@@ -40,6 +46,11 @@ pub fn pointing(resolved: &Resolved, host: &str, reached: &BTreeSet<IpAddr>) -> 
     let ours: Vec<IpAddr> = resolved.addresses.iter().copied().filter(|a| reached.contains(a)).collect();
     if !ours.is_empty() {
         return Pointing::Production(ours);
+    }
+    if !resolved.addresses.is_empty()
+        && resolved.addresses.iter().all(|a| crate::cloudflare::is_cloudflare(*a))
+    {
+        return Pointing::Cloudflare(reached.iter().copied().collect());
     }
     if resolved.aliases.is_empty() && resolved.addresses.is_empty() {
         return Pointing::Nowhere;
@@ -105,6 +116,9 @@ pub enum DomainStatus {
     Http,
     /// DNS gave no answer either way, for `why`.
     Unchecked { why: String },
+    /// It resolves to Cloudflare, which Weft cannot see past; production serves a certificate valid for it, or does
+    /// not, for `why`.
+    Cloudflare { why: Option<String> },
 }
 
 impl DomainStatus {
@@ -117,6 +131,7 @@ impl DomainStatus {
             Self::Live => "live",
             Self::Http => "http",
             Self::Unchecked { .. } => "unchecked",
+            Self::Cloudflare { .. } => "cloudflare",
         }
     }
 
@@ -134,6 +149,14 @@ impl DomainStatus {
                     .to_owned()
             }
             Self::Unchecked { why } => format!("Not checked: DNS did not answer ({why})."),
+            Self::Cloudflare { why: None } => "Through Cloudflare: it resolves to Cloudflare, which Weft cannot see \
+                 past, and production serves a valid certificate for it, as Cloudflare's Full (strict) mode needs."
+                .to_owned(),
+            Self::Cloudflare { why: Some(why) } => format!(
+                "Through Cloudflare: it resolves to Cloudflare, which Weft cannot see past, and production serves no \
+                 certificate for it yet ({why}): Cloudflare's Full (strict) mode needs one, so turn the proxy off \
+                 until it is live."
+            ),
         }
     }
 
@@ -142,12 +165,14 @@ impl DomainStatus {
         match self {
             Self::Elsewhere { at } => Some(at),
             Self::Certificate { why } | Self::Unchecked { why } => Some(why),
+            Self::Cloudflare { why } => why.as_deref(),
             Self::Waiting | Self::Live | Self::Http => None,
         }
     }
 
     /// The status a word and its detail name, as `word` and `detail` give them; `None` for a word it does not know.
     pub fn from_word(word: &str, detail: Option<&str>) -> Option<Self> {
+        let given = detail.filter(|why| !why.is_empty()).map(str::to_owned);
         let detail = || detail.unwrap_or_default().to_owned();
         Some(match word {
             "waiting" => Self::Waiting,
@@ -156,6 +181,7 @@ impl DomainStatus {
             "live" => Self::Live,
             "http" => Self::Http,
             "unchecked" => Self::Unchecked { why: detail() },
+            "cloudflare" => Self::Cloudflare { why: given },
             _ => return None,
         })
     }

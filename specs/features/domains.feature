@@ -5,8 +5,8 @@ Feature: Custom domains
   own name, which Weft keeps pointed at whichever server runs it, or, at a zone's apex or where Weft publishes
   no names, an A record to the server production runs on. Each domain then says where it stands, checked from
   outside as a visitor's browser finds it (decision 0098): no record yet, pointed somewhere else (named, Vercel
-  by its own names), waiting for its certificate, live, or live over HTTP under a name no authority issues
-  certificates for.
+  by its own names), waiting for its certificate, live, live over HTTP under a name no authority issues
+  certificates for, or through Cloudflare, which Weft cannot see past (decision 0102).
 
   Background:
     Given the control plane is running
@@ -110,6 +110,23 @@ Feature: Custom domains
     And DNS points "www.shop.example" at "shop.weft.test"
     When I run `weft domains add shop www.shop.example`
     Then `weft domains list shop` shows "http" for "www.shop.example"
+
+  Scenario: A domain Cloudflare proxies says it is through Cloudflare, and whether production serves its certificate
+    Given the control plane answers DNS for its domains
+    And the repository acme/shop builds with "mkdir -p dist && echo '<h1>Shop</h1>' > dist/index.html" into "dist"
+    And a server at 95.217.0.10 is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft domains add shop www.shop.com`
+    When DNS points "www.shop.com" at 104.21.48.1
+    And 30 seconds pass
+    Then `weft domains list shop` shows "cloudflare" for "www.shop.com"
+    And it prints "production serves no certificate for it yet (nothing answered HTTPS at 95.217.0.10)"
+    And no HTTPS check was made at 104.21.48.1
+    When HTTPS at 95.217.0.10 answers with a certificate for "www.shop.com"
+    And 30 seconds pass
+    Then `weft domains list shop` shows "cloudflare" for "www.shop.com"
+    And it prints "production serves a valid certificate for it, as Cloudflare's Full (strict) mode needs."
 
   Scenario: A domain DNS gives no answer for says it was not checked, and why
     Given DNS gives no answer for "www.shop.com": "the resolver did not answer within 2 seconds"

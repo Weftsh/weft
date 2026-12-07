@@ -201,13 +201,15 @@ export interface Domain {
   readonly records?: readonly DomainRecord[];
   /** Where it stands as a visitor finds it (decision 0098); left out where the control plane does not check. */
   readonly status?: DomainStatus;
-  /** For `elsewhere`, what it points at; for `certificate` and `unchecked`, why. */
+  /** For `elsewhere`, what it points at; for `certificate` and `unchecked`, why; for `cloudflare`, why production
+   * serves no certificate for it yet, left out once it does. */
   readonly status_detail?: string;
 }
 
 /** Where a custom domain stands: no record yet, pointing somewhere else, pointing at production with no certificate
- * served for it yet, live, live over HTTP (a name no public authority issues for), or DNS gave no answer. */
-export type DomainStatus = "waiting" | "elsewhere" | "certificate" | "live" | "http" | "unchecked";
+ * served for it yet, live, live over HTTP (a name no public authority issues for), DNS gave no answer, or resolving
+ * to Cloudflare, which Weft cannot see past (decision 0102). */
+export type DomainStatus = "waiting" | "elsewhere" | "certificate" | "live" | "http" | "unchecked" | "cloudflare";
 
 /** `LogLineView` */
 export interface LogLine {

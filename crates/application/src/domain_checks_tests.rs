@@ -140,3 +140,33 @@ fn a_domain_pointed_at_production_before_it_runs_anywhere_says_so() {
         DomainStatus::Certificate { why: "production runs on no server yet".to_owned() }
     );
 }
+
+#[test]
+fn a_domain_through_cloudflare_says_so_and_asks_production_for_its_certificate_never_cloudflare() {
+    let world = World::new();
+    world.resolver.answer("www.shop.com", at(&[], &["104.21.48.1", "2606:4700:3030::6815:3001"]));
+    assert_eq!(
+        world.check("www.shop.com", false),
+        DomainStatus::Cloudflare { why: Some("nothing answered HTTPS at 95.217.0.10".to_owned()) }
+    );
+    world.probe.serve(address("95.217.0.10"), &["www.shop.com"]);
+    assert_eq!(world.check("www.shop.com", false), DomainStatus::Cloudflare { why: None });
+    assert!(
+        world.probe.asked().iter().all(|(_, at)| *at == address("95.217.0.10")),
+        "only production's own address is asked: {:?}",
+        world.probe.asked()
+    );
+}
+
+#[test]
+fn a_test_name_through_cloudflare_has_no_certificate_to_ask_for() {
+    let world = World::new();
+    world.resolver.answer("www.shop.example", at(&[], &["104.21.48.1"]));
+    assert_eq!(
+        world.check("www.shop.example", false),
+        DomainStatus::Cloudflare {
+            why: Some("no public authority issues certificates for its name".to_owned())
+        }
+    );
+    assert!(world.probe.asked().is_empty());
+}

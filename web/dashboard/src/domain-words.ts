@@ -49,6 +49,18 @@ export function standing(domain: Domain): Standing | undefined {
       };
     case "unchecked":
       return { badge: "Not checked", tone: "neutral", said: `Not checked: DNS did not answer (${detail}).` };
+    case "cloudflare":
+      return detail
+        ? {
+            badge: "Through Cloudflare",
+            tone: "busy",
+            said: `Through Cloudflare: it resolves to Cloudflare, which Weft cannot see past, and production serves no certificate for it yet (${detail}): Cloudflare's Full (strict) mode needs one, so turn the proxy off until it is live.`,
+          }
+        : {
+            badge: "Through Cloudflare",
+            tone: "good",
+            said: "Through Cloudflare: it resolves to Cloudflare, which Weft cannot see past, and production serves a valid certificate for it, as Cloudflare's Full (strict) mode needs.",
+          };
     default:
       return undefined;
   }

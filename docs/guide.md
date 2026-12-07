@@ -285,7 +285,7 @@ weft env pull hello --environment preview > .env
 Production also answers on custom domains: `weft domains add hello www.example.com` says the
 record to make at the domain's DNS provider (decision 0064), and `weft domains list hello` says where each domain
 stands as a visitor finds it (decision 0098): waiting for its record, pointing somewhere else (Vercel, say), pointing
-here with its certificate not served yet, or live. The control plane asks DNS as a visitor's machine does (the first
+here with its certificate not served yet, live, or through Cloudflare (see [Firewall and rate limits](#firewall-and-rate-limits)). The control plane asks DNS as a visitor's machine does (the first
 nameserver in `/etc/resolv.conf`, or `WEFT_DOMAIN_RESOLVER`, such as `1.1.1.1:53`), then asks HTTPS of production's
 own address with the domain's name (port 443, or `WEFT_DOMAIN_HTTPS_PORT`), never of an address the domain's owner
 chose. A domain belongs to one project, and the platform's own domains are never a project's to claim.
@@ -456,7 +456,11 @@ proxy's `X-Forwarded-For`. The server's own crons pass with a key the agent keep
 Behind Cloudflare's proxy, `weft firewall cloudflare shop on` serves the project's custom domains to Cloudflare's
 addresses alone (anyone else gets 403) and believes Cloudflare's `CF-Connecting-IP` about who each visitor is, so the
 firewall and rate limit judge the visitor rather than Cloudflare; Weft's own names stay open, and `off` undoes it
-(decision 0102).
+(decision 0102). To put a domain behind Cloudflare: make the record Weft shows at Cloudflare with the proxy off, wait
+until `weft domains list` says the domain is live (production then has its certificate), turn the proxy on with
+SSL/TLS set to Full (strict), then turn Cloudflare in front on. Once proxied, the domain's status reads `cloudflare`:
+Weft cannot see past Cloudflare to the record behind it, so it says whether production still serves a valid
+certificate for the domain, which Full (strict) needs.
 
 ## Your own bucket
 

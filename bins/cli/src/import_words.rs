@@ -77,6 +77,11 @@ fn step(project: &str, domain: &DomainView) -> String {
         Some(DomainStatus::Unchecked { why }) => {
             format!("{d}: DNS did not answer ({why}); make {}.", record(project, domain))
         }
+        Some(DomainStatus::Cloudflare { .. }) => format!(
+            "{d} resolves to Cloudflare, which Weft cannot see past: make {}, with Cloudflare's proxy off until it is \
+             live.",
+            record(project, domain)
+        ),
         None => format!("{d}: make {}.", record(project, domain)),
     }
 }

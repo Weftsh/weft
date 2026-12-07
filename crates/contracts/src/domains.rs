@@ -20,10 +20,12 @@ pub struct DomainView {
     /// Where it stands, checked from outside as a visitor's browser finds it (decision 0098): `waiting` (DNS has no
     /// record for it), `elsewhere` (it points somewhere else), `certificate` (it points at production, whose
     /// certificate for it is not served yet), `live`, `http` (live over HTTP, under a name no public authority issues
-    /// certificates for) or `unchecked` (DNS gave no answer either way). Left out where it was not checked.
+    /// certificates for), `unchecked` (DNS gave no answer either way) or `cloudflare` (it resolves to Cloudflare,
+    /// which Weft cannot see past; decision 0102). Left out where it was not checked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
-    /// For `elsewhere`, what it points at (`Vercel (cname.vercel-dns.com)`); for `certificate` and `unchecked`, why.
+    /// For `elsewhere`, what it points at (`Vercel (cname.vercel-dns.com)`); for `certificate` and `unchecked`, why;
+    /// for `cloudflare`, why production serves no certificate for it yet, left out once it does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status_detail: Option<String>,
 }
