@@ -5,9 +5,7 @@
 //! the capabilities CRIU needs to save another user's process: a machine without them leaves those tests out,
 //! loudly (this cloud sandbox, whose root lacks `CAP_SYS_RESOURCE`); CI installs CRIU and fails without it. Its
 //! tests of the cgroup systemd hands an agent that is not root need systemd 254 or later on cgroup v2: a machine
-//! without (this cloud sandbox again) leaves them out, loudly; CI's runners have it, and CI fails without. Its
-//! tests of containers gVisor makes (decision 0107) need runsc: a machine without leaves them out, loudly; CI
-//! installs it and fails without.
+//! without (this cloud sandbox again) leaves them out, loudly; CI's runners have it, and CI fails without.
 
 use std::process::Command;
 
@@ -53,14 +51,6 @@ pub(crate) const SNAPSHOT_TESTS: &str = "snapshot::with_criu::";
 
 /// Its tests of the cgroup systemd hands an agent that is not root (decision 0078), by the module they are in.
 pub(crate) const DELEGATION_TESTS: &str = "delegation::on_systemd::";
-
-/// Its tests of containers gVisor's runsc makes (decision 0107), by the module they are in.
-pub(crate) const GVISOR_TESTS: &str = "with_runsc::";
-
-/// Whether gVisor's runsc is installed here, for its tests.
-pub(crate) fn gvisor() -> Result<(), String> {
-    if has_tool("runsc", &["--version"]) { Ok(()) } else { Err("gVisor's runsc is not installed".to_owned()) }
-}
 
 /// The systemd that hands a unit's processes a subgroup of its cgroup (`DelegateSubgroup=`), as the agent's asks.
 const DELEGATING_SYSTEMD: u32 = 254;

@@ -157,14 +157,8 @@ fn tests(root: &Path, scope: &Scope, mode: Mode) -> Result {
     let scope = images::scope_for(scope, mode)?;
     let (scope, sudo) = containers_for(&scope, mode)?;
     let containers = scope.has(containers::CRATE) || sudo.is_some();
-    let leave_out: Vec<&str> = [
-        left_out(containers, mode, containers::snapshots, containers::SNAPSHOT_TESTS, "snapshot tests")?,
-        left_out(containers, mode, containers::delegation, containers::DELEGATION_TESTS, DELEGATION)?,
-        left_out(containers, mode, containers::gvisor, containers::GVISOR_TESTS, "tests under gVisor")?,
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+    let leave_out: Vec<&str> =
+        [snapshots_for(containers, mode)?, delegation_for(containers, mode)?].into_iter().flatten().collect();
     let selected = selection(&scope);
     if selected.is_none() && sudo.is_none() {
         return skip("no crate changed");
@@ -181,28 +175,40 @@ fn tests(root: &Path, scope: &Scope, mode: Mode) -> Result {
     Ok(())
 }
 
-const DELEGATION: &str = "tests of cgroups systemd hands the agent";
-
-/// Whether to leave out some of the container tests (`tests`, by the module they are in), when the container tests
-/// run: those that snapshot with CRIU, those of a cgroup systemd hands an agent that is not root (systemd 254 or later
-/// on cgroup v2), those under gVisor. A machine that cannot run them (`can`) leaves them out, loudly; CI fails.
-fn left_out(
-    containers: bool,
-    mode: Mode,
-    can: fn() -> std::result::Result<(), String>,
-    tests: &'static str,
-    what: &str,
-) -> Result<Option<&'static str>> {
+/// Whether to leave out the container tests that snapshot with CRIU, when the container tests run: a laptop that
+/// cannot snapshot leaves them out, loudly; CI fails.
+fn snapshots_for(containers: bool, mode: Mode) -> Result<Option<&'static str>> {
     if !containers {
         return Ok(None);
     }
-    match can() {
+    match containers::snapshots() {
         Ok(()) => Ok(None),
         Err(why) if mode == Mode::Local => {
-            eprintln!("  SKIPPED {}'s {what}: {why}. CI runs them.", containers::CRATE);
-            Ok(Some(tests))
+            eprintln!("  SKIPPED {}'s snapshot tests: {why}. CI runs them.", containers::CRATE);
+            Ok(Some(containers::SNAPSHOT_TESTS))
         }
-        Err(why) => Err(format!("{}'s {what}, in CI: {why}", containers::CRATE).into()),
+        Err(why) => Err(format!("{}'s snapshot tests need CRIU in CI: {why}", containers::CRATE).into()),
+    }
+}
+
+/// Whether to leave out the container tests of a cgroup systemd hands an agent that is not root, when the container
+/// tests run: a machine without systemd 254 or later on cgroup v2 leaves them out, loudly; CI fails.
+fn delegation_for(containers: bool, mode: Mode) -> Result<Option<&'static str>> {
+    if !containers {
+        return Ok(None);
+    }
+    match containers::delegation() {
+        Ok(()) => Ok(None),
+        Err(why) if mode == Mode::Local => {
+            eprintln!(
+                "  SKIPPED {}'s tests of cgroups systemd hands the agent: {why}. CI runs them.",
+                containers::CRATE
+            );
+            Ok(Some(containers::DELEGATION_TESTS))
+        }
+        Err(why) => {
+            Err(format!("{}'s tests of cgroups systemd hands the agent: {why}", containers::CRATE).into())
+        }
     }
 }
 

@@ -72,7 +72,6 @@ fn made(root: bool) -> Value {
         certificates: &certificates,
         output: Path::new("/var/lib/weft/run/prj_1.rev_1.web.log"),
         criu: Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/criu.conf"),
-        gvisor: false,
     };
     config(&launch, &image(), HOLDER)
 }

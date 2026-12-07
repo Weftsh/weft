@@ -27,18 +27,16 @@ pub(crate) const OUTPUT: &str = "/run/weft/output";
 
 /// The container's first process: runs the app's command (`$1`) and passes `TERM` on to it, which a first
 /// process in a namespace would otherwise not get (the kernel ignores signals it has no handler for). Errors
-/// join the output in one stream, in order: under runc, written to the output file as the container sees it
-/// (`REOPEN`), so a checkpoint finds every file the app has open inside the container; under gVisor, which takes
-/// no checkpoint of an app on the server's network and gives that file to root as it starts, on the output runsc
-/// hands it.
-const WRAPPER: &str = "trap 'kill -TERM \"$app\" 2>/dev/null' TERM INT
+/// join the output in one stream, in order, written to the output file as the container sees it, so a
+/// checkpoint finds every file the app has open inside the container.
+const WRAPPER: &str = "exec >>/run/weft/output 2>&1
+trap 'kill -TERM \"$app\" 2>/dev/null' TERM INT
 sh -c \"$1\" &
 app=$!
 wait \"$app\"
 status=$?
 while kill -0 \"$app\" 2>/dev/null; do wait \"$app\"; status=$?; done
 exit \"$status\"";
-const REOPEN: &str = "exec >>/run/weft/output 2>&1\n";
 
 const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 /// A CPU limit's accounting period, in microseconds.
@@ -65,8 +63,6 @@ pub(crate) struct Launch<'a> {
     pub(crate) output: &'a Path,
     /// The file CRIU reads its options from when the container is snapshotted or restored (`snapshot`).
     pub(crate) criu: &'a Path,
-    /// Made by gVisor's runsc (decision 0107), which makes the user namespace of a rootless container itself.
-    pub(crate) gvisor: bool,
 }
 
 impl Launch<'_> {
@@ -79,7 +75,6 @@ impl Launch<'_> {
             passed: self.passed,
             certificates: self.certificates,
             toolchain: &self.spec.toolchain,
-            gvisor: self.gvisor,
         }
     }
 }
@@ -95,8 +90,6 @@ pub(crate) struct Common<'a> {
     pub(crate) certificates: &'a [PathBuf],
     /// The runtime Weft provided (decision 0090): its folders read-only, their `bin`s first on its `PATH`.
     pub(crate) toolchain: &'a [PathBuf],
-    /// Made by gVisor's runsc (decision 0107).
-    pub(crate) gvisor: bool,
 }
 
 pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
@@ -104,12 +97,9 @@ pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
     let common = launch.common();
     let mut env = env(&common, &spec.env);
     env.push(format!("{MARK}={}", spec.id));
-    let wrapper = if launch.gvisor { WRAPPER.to_owned() } else { format!("{REOPEN}{WRAPPER}") };
-    let args = json!(["sh", "-c", wrapper, "weft-app", spec.command]);
+    let args = json!(["sh", "-c", WRAPPER, "weft-app", spec.command]);
     let mut mounts = mounts(&common, None);
-    if !launch.gvisor {
-        mounts.push(json!({"destination": OUTPUT, "type": "bind", "source": launch.output, "options": ["bind", "rw", "nosuid", "nodev", "noexec"]}));
-    }
+    mounts.push(json!({"destination": OUTPUT, "type": "bind", "source": launch.output, "options": ["bind", "rw", "nosuid", "nodev", "noexec"]}));
     // Last, so it sits over a `/tmp` it may be in.
     mounts.push(writable(&spec.build));
     let annotations = json!({"org.criu.config": launch.criu});
@@ -161,8 +151,7 @@ fn linux(common: &Common<'_>) -> Map<String, Value> {
         "readonlyPaths".to_owned(),
         json!(["/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger"]),
     );
-    // runsc, rootless, makes a user namespace of its own, and cannot start in one a config names.
-    if !host.root && !common.gvisor {
+    if !host.root {
         let map = |id: u32| json!([{"containerID": 0, "hostID": id, "size": 1}]);
         namespaces.push(json!({"type": "user"}));
         linux.insert("uidMappings".to_owned(), map(host.uid));
@@ -251,7 +240,7 @@ pub(crate) fn update_flags(limits: AppLimits, swap: bool) -> Vec<String> {
     flags
 }
 
-pub(crate) fn quota(limits: AppLimits) -> u64 {
+fn quota(limits: AppLimits) -> u64 {
     u64::from(limits.cpu_millis) * PERIOD / 1000
 }
 

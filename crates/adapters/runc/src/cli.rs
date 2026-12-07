@@ -1,54 +1,14 @@
-//! The OCI runtime's command line, runc's or gVisor's runsc (decision 0107), each call keeping what it knows of its
-//! containers in a `state` folder of its own.
+//! runc's command line, each call keeping what runc knows of its containers in a `state` folder of its own.
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
-/// What a server's containers are made with (decision 0107).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum Engine {
-    /// runc: each container shares the server's kernel, held apart by its namespaces.
-    #[default]
-    Runc,
-    /// gVisor's runsc: each container is given a kernel of its own in user space, on the server's network, so a
-    /// way into the server's kernel has to get through gVisor's first. On `platform` (`systrap`, `ptrace`, `kvm`)
-    /// or runsc's own default.
-    Gvisor { platform: Option<String> },
-}
-
-impl Engine {
-    /// The program that makes its containers.
-    pub fn program(&self) -> &'static str {
-        match self {
-            Self::Runc => "runc",
-            Self::Gvisor { .. } => "runsc",
-        }
-    }
-
-    /// How a person reads it: `runc`, or `gVisor` with its platform.
-    pub fn describe(&self) -> String {
-        match self {
-            Self::Runc => "runc".to_owned(),
-            Self::Gvisor { platform: None } => "gVisor (runsc)".to_owned(),
-            Self::Gvisor { platform: Some(platform) } => {
-                format!("gVisor (runsc, on its {platform} platform)")
-            }
-        }
-    }
-
-    pub fn gvisor(&self) -> bool {
-        matches!(self, Self::Gvisor { .. })
-    }
-}
-
-/// Whether `engine` can be run here, and `cgroups` (`/weft`) is a cgroup path a container's own can be made under.
-pub(crate) fn usable(engine: &Engine, cgroups: &str) -> std::io::Result<()> {
-    let program = engine.program();
-    let version = Command::new(program).arg("--version").stdin(Stdio::null()).output();
+/// Whether runc can be run here, and `cgroups` (`/weft`) is a cgroup path a container's own can be made under.
+pub(crate) fn usable(cgroups: &str) -> std::io::Result<()> {
+    let version = Command::new("runc").arg("--version").stdin(Stdio::null()).output();
     if !version.is_ok_and(|output| output.status.success()) {
-        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("{program} is not installed")));
+        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "runc is not installed"));
     }
     if !cgroups.starts_with('/') || cgroups.contains("..") {
         return Err(std::io::Error::other(format!("`{cgroups}` is not a cgroup path")));
@@ -56,66 +16,29 @@ pub(crate) fn usable(engine: &Engine, cgroups: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-/// One runtime's way of calling its engine: which, and where it keeps what the engine knows of its containers.
-#[derive(Debug, Clone)]
-pub(crate) struct Oci {
-    pub(crate) engine: Engine,
-    pub(crate) state: PathBuf,
-    /// The agent is not root: runsc then makes the user namespace itself (runc is given one in each config).
-    pub(crate) rootless: bool,
+pub(crate) fn runc(state: &Path) -> Command {
+    let mut command = Command::new("runc");
+    command.arg("--root").arg(state).stdin(Stdio::null());
+    command
 }
 
-impl Oci {
-    /// Its program and the flags every call to it takes, before the subcommand.
-    pub(crate) fn words(&self) -> Vec<OsString> {
-        let mut words = vec![self.engine.program().into(), "--root".into(), self.state.clone().into()];
-        if let Engine::Gvisor { platform } = &self.engine {
-            // On the server's network, as runc's containers are: the router reaches each app on the loopback.
-            words.push("--network=host".into());
-            if let Some(platform) = platform {
-                words.push(format!("--platform={platform}").into());
-            }
-            if self.rootless {
-                words.push("--rootless".into());
-            }
-        }
-        words
+/// Runs runc, answering what it printed, or what it said went wrong.
+pub(crate) fn call(state: &Path, args: &[&str]) -> Result<String, String> {
+    let output = runc(state).args(args).output().map_err(|e| format!("cannot run runc: {e}"))?;
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
-
-    /// A call to it, ready for its subcommand.
-    pub(crate) fn command(&self) -> Command {
-        let words = self.words();
-        let (program, flags) =
-            words.split_first().map_or((OsString::new(), &[][..]), |(p, f)| (p.clone(), f));
-        let mut command = Command::new(program);
-        command.args(flags).stdin(Stdio::null());
-        command
-    }
-
-    /// Runs it, answering what it printed, or what it said went wrong.
-    pub(crate) fn call(&self, args: &[&str]) -> Result<String, String> {
-        let program = self.engine.program();
-        let output = self.command().args(args).output().map_err(|e| format!("cannot run {program}: {e}"))?;
-        if output.status.success() {
-            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
-        }
-        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
-    }
-
-    /// Every container it knows in its state, with its status (`running`, `stopped`, `created`, `paused`).
-    pub(crate) fn list(&self) -> Result<BTreeMap<String, String>, String> {
-        let json = self.call(&["list", "--format", "json"])?;
-        let all: Option<Vec<serde_json::Value>> = serde_json::from_str(&json).map_err(|e| e.to_string())?;
-        let status = |c: &serde_json::Value| -> Option<(String, String)> {
-            Some((c.get("id")?.as_str()?.to_owned(), c.get("status")?.as_str()?.to_owned()))
-        };
-        Ok(all.unwrap_or_default().iter().filter_map(status).collect())
-    }
+    Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
 }
 
-/// The state folder `dir`'s runtime keeps.
-pub(crate) fn state(dir: &Path) -> PathBuf {
-    dir.join("state")
+/// Every container runc knows in `state`, with its status (`running`, `stopped`, `created`, `paused`).
+pub(crate) fn list(state: &Path) -> Result<BTreeMap<String, String>, String> {
+    let json = call(state, &["list", "--format", "json"])?;
+    let all: Option<Vec<serde_json::Value>> = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+    let status = |c: &serde_json::Value| -> Option<(String, String)> {
+        Some((c.get("id")?.as_str()?.to_owned(), c.get("status")?.as_str()?.to_owned()))
+    };
+    Ok(all.unwrap_or_default().iter().filter_map(status).collect())
 }
 
 /// A word the shell reads as itself, whatever is in it: `'...'`, with any `'` closed, escaped and reopened.
@@ -137,28 +60,5 @@ mod tests {
             .output()
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&said.stdout), "a 'b' $c; `d`");
-    }
-
-    #[test]
-    fn calls_runsc_on_the_servers_network_rootless_where_the_agent_is_not_root() {
-        let oci = |engine, rootless| Oci { engine, state: PathBuf::from("/data/state"), rootless };
-        let words =
-            |oci: Oci| oci.words().iter().map(|w| w.to_string_lossy().into_owned()).collect::<Vec<_>>();
-        assert_eq!(words(oci(Engine::Runc, true)), ["runc", "--root", "/data/state"]);
-        let gvisor = Engine::Gvisor { platform: Some("ptrace".to_owned()) };
-        assert_eq!(
-            words(oci(gvisor, true)),
-            ["runsc", "--root", "/data/state", "--network=host", "--platform=ptrace", "--rootless"]
-        );
-        let default = Engine::Gvisor { platform: None };
-        assert_eq!(words(oci(default, false)), ["runsc", "--root", "/data/state", "--network=host"]);
-    }
-
-    #[test]
-    fn describes_the_engine_for_a_person() {
-        assert_eq!(Engine::Runc.describe(), "runc");
-        assert_eq!(Engine::Gvisor { platform: None }.describe(), "gVisor (runsc)");
-        let ptrace = Engine::Gvisor { platform: Some("ptrace".to_owned()) };
-        assert_eq!(ptrace.describe(), "gVisor (runsc, on its ptrace platform)");
     }
 }

@@ -40,15 +40,8 @@ pub(crate) fn forget(runtime: &RuncRuntime, id: &str) {
     drop(std::fs::remove_file(file(runtime, id)));
 }
 
-/// Holds the container `id` to `limits` in place (`runc update`, or its cgroup's files under gVisor, whose runsc
-/// has no such command), and keeps them once it is.
+/// Holds the container `id` to `limits` in place (`runc update`), and keeps them once it is.
 pub(crate) fn update(runtime: &RuncRuntime, id: &str, limits: AppLimits) -> Result<(), String> {
-    if runtime.oci.engine.gvisor() {
-        let parent = runtime.cgroups.as_ref().map_err(Clone::clone)?;
-        crate::limits::write(&format!("{parent}/{id}"), limits, runtime.host.swap)?;
-        return remember(runtime, id, limits)
-            .map_err(|e| format!("held to its limits, but they were not kept: {e}"));
-    }
     let mut command = runtime.runc();
     command.arg("update").args(config::update_flags(limits, runtime.host.swap)).arg(id);
     let output = command.output().map_err(|e| e.to_string())?;

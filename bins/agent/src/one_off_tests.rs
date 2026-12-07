@@ -38,7 +38,6 @@ fn built(data: &TempDir, spec: &DeploySpec) -> Agent {
         memory_mb: None,
         cpus: None,
         runtime: RuntimeChoice::Processes,
-        gvisor_platform: None,
         public_address: None,
         screenshot_image: None,
         node_dist: None,

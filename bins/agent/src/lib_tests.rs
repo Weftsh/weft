@@ -36,7 +36,6 @@ fn stranded(data: &TempDir, runtime: Arc<MemoryRuntime>) -> Agent {
         memory_mb: None,
         cpus: None,
         runtime: config::RuntimeChoice::Processes,
-        gvisor_platform: None,
         public_address: None,
         screenshot_image: None,
         node_dist: None,

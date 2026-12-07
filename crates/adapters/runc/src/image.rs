@@ -27,10 +27,6 @@ const PATH: &str = ImageConfig::PATH;
 /// Where an image app's DNS queries go inside: pasta answers there with the server's own resolver.
 pub(crate) const DNS: &str = "169.254.1.1";
 
-/// Why an app from a Dockerfile is not started under gVisor (decision 0107): runsc cannot join the namespaces pasta
-/// makes for its network of its own.
-pub(crate) const UNDER_GVISOR: &str = "an app from a Dockerfile does not run under gVisor yet: WEFT_RUNTIME=containers runs it in runc (decision 0107)";
-
 /// The file in an image app's bundle that names the port it listens on inside: what marks its container as one.
 pub(crate) const INSIDE: &str = "inside-port";
 
@@ -103,9 +99,6 @@ pub(crate) fn ready(runtime: &RuncRuntime, spec: &ProcessSpec) -> std::io::Resul
 /// any other app.
 pub(crate) fn network(runtime: &RuncRuntime, spec: &ProcessSpec) -> Result<Option<u32>, String> {
     let Some(image) = &spec.image else { return Ok(None) };
-    if runtime.oci.engine.gvisor() {
-        return Err(UNDER_GVISOR.to_owned());
-    }
     let user = on_server(&runtime.host, runtime.user_for(spec));
     let ports = (image.port, image.config.port());
     crate::network::connect(&runtime.bundle(&spec.id), user, runtime.host.root, ports).map(Some)
