@@ -90,7 +90,8 @@ Feature: The dashboard: a project's settings
     And the API says "idle" keeps previews "never" and production "default"
     And the line "Freezes" says "Previews and production stay on."
     When I choose "Weft's default: after 15 idle minutes" for previews and save
-    Then the API says "idle" keeps previews "default" and production "default"
+    Then I see "Saved: from now, previews freeze after 15 idle minutes; production stays on."
+    And the API says "idle" keeps previews "default" and production "default"
 
   Scenario: Production freezes after the minutes a member chooses, and previews keep theirs
     Given the team has a project "idle-prod" from "acme/idle"
