@@ -2,8 +2,8 @@
 //! dashboard's static build and types; then its features (specs/features/dashboard) in a real browser against the
 //! real control plane, in two shards side by side (`web/dashboard/tests/shards.mjs`), each with its own control
 //! planes and stand-ins. The control plane builds beside the Node steps, and the type checks (each `tsc` on one
-//! processor) beside the build. Needs pnpm (corepack gives the pinned one) and a Chrome (`CHROME_PATH`, as the
-//! site's gate finds it).
+//! processor) beside the build, the dashboard's once its build has ended. Needs pnpm (corepack gives the pinned one)
+//! and a Chrome (`CHROME_PATH`, as the site's gate finds it).
 
 use std::path::Path;
 
@@ -30,14 +30,17 @@ pub(crate) fn gate(root: &Path, mode: Mode) -> Result {
     pnpm(&web, &["install", "--frozen-lockfile", "--prefer-offline"], &env)?;
     let (sdk, ui, dashboard) = (web.join("sdk"), web.join("ui"), web.join("dashboard"));
     let typecheck = ["run", "typecheck"];
-    let types = [
+    let mut types = vec![
         Background::start(&sdk, "web/sdk's types", "pnpm", &typecheck, &env)?,
         Background::start(&ui, "web/ui's types", "pnpm", &typecheck, &env)?,
-        Background::start(&dashboard, "the dashboard's types", "pnpm", &typecheck, &env)?,
     ];
     pnpm(&sdk, &["run", "test"], &env)?;
     pnpm(&ui, &["run", "test"], &env)?;
     pnpm(&dashboard, &["run", "build"], &env)?;
+    // The dashboard's own types are checked once its build has ended, beside the control plane's build: its tsconfig
+    // reads the types `next build` writes into .next, which the build removes and writes again as it runs, so a check
+    // beside it once read a file the build had just removed (TS6053).
+    types.push(Background::start(&dashboard, "the dashboard's types", "pnpm", &typecheck, &env)?);
     for checked in types {
         checked.finish(false)?;
     }

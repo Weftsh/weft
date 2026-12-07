@@ -331,6 +331,11 @@ down gets paid for again.
   (`await expect(a.or(b).first()).toBeVisible()` before `isVisible()` or `count()`), and a scenario's cloud account has
   its autoscaler off. To find these here, delay every `_next/static/chunks/` request after the first three by 1.5 s
   with `page.route` in the auto fixture of `tests/steps/fixtures.ts`, and run the whole suite.
+- The dashboard's gate failed with "TS6053: File '.../.next/types/cache-life.d.ts' not found" after a run that had
+  passed, nothing in the dashboard changed, and five runs by hand never showed it: its `tsc` ran beside `next build`,
+  read the file list from the last build's `.next/types` (its tsconfig includes them), and the build removed them
+  before `tsc` opened them. The gate checks the dashboard's types once its build has ended (`xtask/src/dashboard.rs`).
+  Never run anything that reads `.next` beside `next build`.
 
 ## Map
 
