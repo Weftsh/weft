@@ -74,4 +74,19 @@ fn says_when_posthog_is_out_of_reach() {
     });
 }
 
+#[test]
+fn gives_up_on_a_posthog_that_takes_the_batch_and_never_answers() {
+    run(async {
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = silent.local_addr().unwrap();
+        let posthog =
+            PostHog::new(&format!("http://{address}"), "phc_test").with_limit(Duration::from_millis(300));
+        let started = std::time::Instant::now();
+        let refused = posthog.capture(vec![weft_testkit::analytics::event("x")]).await;
+        assert!(matches!(refused, Err(AnalyticsError::Unavailable(_))), "{refused:?}");
+        assert!(started.elapsed() < Duration::from_secs(5), "waited {:?}", started.elapsed());
+        drop(silent);
+    });
+}
+
 weft_testkit::analytics_contract!(async here(), run);

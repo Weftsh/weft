@@ -2,20 +2,34 @@
 //! key. The key is public by design (the site's pages carry it too); it lets a caller send events, not read
 //! them.
 
+use std::time::Duration;
+
 use serde_json::{Map, Value, json};
 use weft_domain::Captured;
 use weft_ports::{Analytics, AnalyticsError};
+
+/// How long a batch may take, so a PostHog that does not answer never holds a blocking thread for long: every
+/// operation sends one, and a pool of threads held by a silent PostHog would leave none for S3 or GitHub.
+const CALL_LIMIT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
 pub struct PostHog {
     host: String,
     key: String,
+    limit: Duration,
 }
 
 impl PostHog {
     /// `host` is the PostHog instance, `https://us.i.posthog.com` or `https://eu.i.posthog.com`.
     pub fn new(host: &str, key: &str) -> Self {
-        Self { host: host.trim_end_matches('/').to_owned(), key: key.to_owned() }
+        Self { host: host.trim_end_matches('/').to_owned(), key: key.to_owned(), limit: CALL_LIMIT }
+    }
+
+    /// Gives each batch `limit` to be sent and answered in, in place of ten seconds.
+    #[must_use]
+    pub fn with_limit(mut self, limit: Duration) -> Self {
+        self.limit = limit;
+        self
     }
 
     /// The request's body.
@@ -42,9 +56,13 @@ impl Analytics for PostHog {
         if events.is_empty() {
             return Ok(());
         }
-        let (url, body) = (format!("{}/batch/", self.host), self.body(&events));
+        let (url, body, limit) = (format!("{}/batch/", self.host), self.body(&events), self.limit);
         let sent = tokio::task::spawn_blocking(move || {
-            let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+            let agent: ureq::Agent = ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .timeout_global(Some(limit))
+                .build()
+                .into();
             agent.post(&url).send_json(&body).map(|response| response.status().as_u16())
         })
         .await
