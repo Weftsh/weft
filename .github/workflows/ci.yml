@@ -121,20 +121,22 @@ jobs:
           key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
       # The container tests snapshot apps with CRIU (decision 0052), from Ubuntu's own archive on the runner's 26.04
       # (24.04 has it only from CRIU's PPA, which has answered 503), close an app's port with nftables as every
-      # install does (decision 0076), and join an image app's network to the server's with pasta (decision 0077):
-      # installed only when the plan runs those tests, as xtask decides from the same lists it plans with. The
-      # runner's package lists are read again only if stale.
+      # install does (decision 0076), join an image app's network to the server's with pasta (decision 0077), and
+      # run apps under gVisor's runsc, Ubuntu's own package (decision 0107): installed only when the plan runs those
+      # tests, as xtask decides from the same lists it plans with. The runner's package lists are read again only if
+      # stale.
       - name: Does this change reach the container tests?
         id: containers
         run: echo "runs=$(cargo xtask needs-criu --base "$BASE")" >> "$GITHUB_OUTPUT"
       - if: steps.containers.outputs.runs == 'true'
-        name: CRIU, nftables and pasta
+        name: CRIU, nftables, pasta and runsc
         run: |
-          sudo apt-get install -y -qq --no-install-recommends criu nftables passt ||
-            { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends criu nftables passt; }
+          sudo apt-get install -y -qq --no-install-recommends criu nftables passt runsc ||
+            { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends criu nftables passt runsc; }
           sudo criu check
           sudo nft --version
           command -v pasta
+          runsc --version
       # The image builder's tests build images with buildah (decision 0077), as the runner's own user, rootless as
       # an agent that is not root runs it: installed only when the plan runs them and the runner's image lacks it.
       - name: Does this change reach the image builder's tests?

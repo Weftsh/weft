@@ -84,4 +84,4 @@ memory. What runs an app, what may it see, and what may it use?
 
 - Plain processes (`weft-adapter-process`) stay the runtime for laptops (`weft dev`) and the behaviour tests.
 - No seccomp profile yet: with no capabilities and no new privileges most of what one would refuse is refused
-  already. gVisor stays the PRD's option for stronger isolation.
+  already. gVisor, the PRD's option for stronger isolation, is `WEFT_RUNTIME=gvisor` (decision 0107).
