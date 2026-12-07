@@ -102,8 +102,14 @@ async fn receive<S: Stores>(
     if found.is_none_or(|upload| upload.project != project.id) {
         return Err(UploadsError::from(UploadRefused::NotFound(id.to_string())).into());
     }
-    let digest = weft_adapter_crypto::sha256_hex(&archive);
-    let taken = state.uploads().receive(&team, &id, archive.to_vec(), &digest).await?;
+    // Up to 100 MB to hash: on a thread of its own, never one that answers requests.
+    let (archive, digest) = tokio::task::spawn_blocking(move || {
+        let digest = weft_adapter_crypto::sha256_hex(&archive);
+        (archive.to_vec(), digest)
+    })
+    .await
+    .map_err(|error| Failure::new(ErrorCode::Internal, format!("hashing the upload stopped: {error}")))?;
+    let taken = state.uploads().receive(&team, &id, archive, &digest).await?;
     Ok(Json(UploadReceived { id: taken.id.to_string(), bytes: taken.bytes }))
 }
 

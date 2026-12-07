@@ -8,6 +8,10 @@ use weft_adapter_acme::AcmeAuthority;
 use weft_router::stopping::DRAIN;
 use weft_router::{Certificates, Config, Forwarder, RouterState, Stop, UnixAgent, router};
 
+/// jemalloc in place of the C library's allocator (decision 0103).
+#[global_allocator]
+static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 /// How often the router looks for apps idle past their limit.
 const FREEZE_SWEEP: Duration = Duration::from_secs(15);
 /// How often it looks for hosts that need a certificate, or a new one: often, so an app that has just moved here gets
@@ -50,13 +54,17 @@ async fn main() -> anyhow::Result<()> {
             sweep.freeze_idle_apps().await;
         }
     });
-    // What it saw each second, for the agent, which scales each app's replicas from it (decision 0035).
+    // What it saw each second, for the agent, which scales each app's replicas from it (decision 0035). The report
+    // writes files, so it is written on a thread of its own, never one that answers requests.
     let reporting = Arc::clone(&state);
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(LOAD_REPORT).await;
-            if let Err(error) = reporting.report_load(now_ms()) {
-                eprintln!("cannot write load.json: {error}");
+            let state = Arc::clone(&reporting);
+            match tokio::task::spawn_blocking(move || state.report_load(now_ms())).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => eprintln!("cannot write load.json: {error}"),
+                Err(error) => eprintln!("the load report stopped: {error}"),
             }
         }
     });

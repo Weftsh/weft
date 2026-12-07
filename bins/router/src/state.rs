@@ -46,8 +46,11 @@ pub(crate) struct Compiled {
 
 pub struct RouterState {
     data_dir: PathBuf,
-    routes: Mutex<Watched<Loaded>>,
-    upstreams: Mutex<Watched<Upstreams>>,
+    routes: Watched<Loaded>,
+    upstreams: Watched<Upstreams>,
+    /// Held while a request chooses and counts its replica, and while a load report reads the upstreams' generation
+    /// and the counts, so the report sees the request in flight or upstreams read after it.
+    choosing: Mutex<()>,
     compiled: Mutex<HashMap<String, Arc<Compiled>>>,
     pub(crate) client: AppClient,
     /// `http` or `https`: how visitors reach this router.
@@ -95,8 +98,9 @@ impl RouterState {
         Self {
             meter: Arc::new(crate::meter::Meter::after(crate::load::last_minutes(&data_dir))),
             data_dir,
-            routes: Mutex::default(),
-            upstreams: Mutex::default(),
+            routes: Watched::default(),
+            upstreams: Watched::default(),
+            choosing: Mutex::default(),
             compiled: Mutex::default(),
             client: client(),
             scheme: "http".to_owned(),
@@ -123,10 +127,9 @@ impl RouterState {
         self
     }
 
-    /// Reads the newest routes.json, under its lock.
+    /// Reads the newest routes.json, waiting on nobody (`Watched`).
     pub(crate) fn table<R>(&self, read: impl FnOnce(&Loaded) -> R) -> R {
-        let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
-        read(routes.current(&self.data_dir.join("routes.json")))
+        read(&self.routes.current(&self.data_dir.join("routes.json")))
     }
 
     /// The addresses whose `X-Forwarded-For` names the visitor: the proxies in front of this router, and the team's
@@ -287,31 +290,33 @@ impl RouterState {
     }
 
     /// The healthy replica of the app serving `route` with the fewest requests in flight, from the newest
-    /// upstreams.json, held as busy until the guard is dropped; none while it starts. Chosen and counted under
-    /// the upstreams' lock, so a load report sees the request in flight or upstreams read after it.
+    /// upstreams.json, held as busy until the guard is dropped; none while it starts. Chosen and counted while
+    /// `choosing` is held, from the upstreams as last read (a change is read before, outside it), so a load report
+    /// sees the request in flight or upstreams read after it.
     pub(crate) fn send_to_replica(&self, route: &HostRoute, matched: &Matched) -> Option<(String, InFlight)> {
-        let mut upstreams = self.upstreams.lock().unwrap_or_else(PoisonError::into_inner);
-        let known = upstreams.current(&self.data_dir.join("upstreams.json"));
+        self.upstreams.current(&self.data_dir.join("upstreams.json"));
+        let _choosing = self.choosing.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = self.upstreams.held();
         let addresses = known.upstreams.get(&Upstreams::key(&route.project, &route.revision));
         self.load.send(matched, addresses.map_or(&[][..], Vec::as_slice))
     }
 
     /// Writes what the router saw since the last report, for the agent (`<data>/load.json`): the newest routing
-    /// table's apps and the generation of the newest upstreams, read with the counts under every lock the
-    /// requests take, so the report is one moment. Then each minute of the access log that has ended, beside it
+    /// table's apps and the generation of the newest upstreams, read with the counts while `choosing` is held, so
+    /// the report is one moment for every replica chosen. Then each minute of the access log that has ended, beside it
     /// (`<data>/access/`).
     pub fn report_load(&self, at_ms: u64) -> std::io::Result<()> {
         // Minutes over are kept on the server before the report lets go of them (decision 0099).
         let now = self.clock.now().as_millis();
         crate::kept_metrics::keep(&self.data_dir, self.meter.ended(now), now)?;
         let report = {
-            let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
-            let table = routes.current(&self.data_dir.join("routes.json"));
+            let table = self.routes.current(&self.data_dir.join("routes.json"));
             // An app moving through this server and not served here is sent nothing from here (decision 0071).
             let served = table.routes.iter().filter(|r| crate::moving::served_here(r));
             let routed = served.map(|r| Upstreams::key(&r.project, &r.revision)).collect();
-            let mut upstreams = self.upstreams.lock().unwrap_or_else(PoisonError::into_inner);
-            let generation = upstreams.current(&self.data_dir.join("upstreams.json")).generation;
+            self.upstreams.current(&self.data_dir.join("upstreams.json"));
+            let _choosing = self.choosing.lock().unwrap_or_else(PoisonError::into_inner);
+            let generation = self.upstreams.held().generation;
             let mut report = self.load.report(generation, at_ms, routed);
             // By the clock that put each answer in its minute.
             report.minutes = self.meter.report(self.clock.now().as_millis());

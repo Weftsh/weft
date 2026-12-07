@@ -10,6 +10,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use weft_agent::{Agent, Config};
 
+/// jemalloc in place of the C library's allocator (decision 0103).
+#[global_allocator]
+static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 fn main() -> anyhow::Result<()> {
     let config = Config::from_env(|key| std::env::var(key).ok())?;
     eprintln!("weft agent {} for {} on {}", weft_contracts::VERSION, config.control_plane, config.server);

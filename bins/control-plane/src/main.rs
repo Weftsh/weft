@@ -17,6 +17,10 @@ use weft_control_plane::changes::Changes;
 use weft_control_plane::names::{self, Publisher, Settings};
 use weft_control_plane::{AppState, Config, InMemory, Postgres, Stores, router};
 
+/// jemalloc in place of the C library's allocator (decision 0103).
+#[global_allocator]
+static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 /// What servers' keys are signed for, so their key is derived apart from every other (decision 0041).
 const SERVER_KEYS: &str = "weft server keys v1";
 /// And apps' keys, apart from servers' (decision 0057).

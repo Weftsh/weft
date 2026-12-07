@@ -92,6 +92,9 @@ jobs:
         run: |
           target_flags="CARGO_TARGET_$(echo "$TARGET" | tr 'a-z-' 'A-Z_')_RUSTFLAGS"
           export RUSTFLAGS="${RUSTFLAGS:-} ${!target_flags:-} --remap-path-prefix=$GITHUB_WORKSPACE=/weft --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup"
+          # jemalloc (decision 0103) is built for one page size: on arm64, 64 KiB, which also runs on kernels with 4 or
+          # 16 KiB pages.
+          if [ "$TARGET" = aarch64-unknown-linux-musl ]; then export JEMALLOC_SYS_WITH_LG_PAGE=16; fi
           # shellcheck disable=SC2086 # PACKAGES is several words on purpose
           cargo build --release --locked --target "$TARGET" $PACKAGES
       - name: Keep the binaries
