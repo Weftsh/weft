@@ -52,7 +52,22 @@ impl std::ops::Deref for Explained {
 impl Drop for Explained {
     fn drop(&mut self) {
         if std::thread::panicking() {
-            eprintln!("{}", explain(&self.0));
+            let fixture = &self.0;
+            eprintln!(
+                "{}",
+                explain(&fixture.dir.path().join("run"), &fixture.cgroups, fixture.runtime.as_ref())
+            );
+        }
+    }
+}
+
+/// The same, for a test that makes its own runner in `.0`.
+struct Explains<'a>(&'a Path);
+
+impl Drop for Explains<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("{}", explain(self.0, "", None));
         }
     }
 }
@@ -145,6 +160,7 @@ fn says_why_a_frozen_app_is_stopped_rather_than_snapshotted() {
 #[test]
 fn runs_each_build_command_under_gvisor_and_leaves_nothing_behind() {
     let dir = TempDir::new("gvisor-builds");
+    let _explains = Explains(dir.path());
     let cgroups = format!("/weft-tests/gvisor-builds-{}", std::process::id());
     let runner =
         BuildContainers::with_engine(dir.path(), &cgroups, Box::new(crate::builds::tests::Sh), engine())
@@ -185,15 +201,14 @@ fn says_that_an_app_from_a_dockerfile_does_not_run_under_gvisor_yet() {
 
 /// What runsc, each container's cgroup and the kernel said, and what each app's output holds by now: for a test
 /// under gVisor that fails, to say why.
-fn explain(fixture: &Fixture) -> String {
-    let run = fixture.dir.path().join("run");
+fn explain(run: &Path, cgroups: &str, runtime: Option<&RuncRuntime>) -> String {
     let mut said = Vec::new();
-    if let Some(runtime) = fixture.runtime.as_ref() {
+    if let Some(runtime) = runtime {
         said.push(format!("engine: {}", runtime.engine().describe()));
         said.push(format!("runsc list now: {:?}", runtime.oci.list()));
     }
     let mut outputs: Vec<_> =
-        std::fs::read_dir(&run).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        std::fs::read_dir(run).into_iter().flatten().flatten().map(|e| e.path()).collect();
     outputs.retain(|path| path.extension().is_some_and(|e| e == "log"));
     outputs.sort();
     let root = Path::new("/sys/fs/cgroup");
@@ -201,7 +216,7 @@ fn explain(fixture: &Fixture) -> String {
         let id = output.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let text = std::fs::read(&output).unwrap_or_default();
         said.push(format!("{id}'s output now: {:?}", String::from_utf8_lossy(&text[..text.len().min(400)])));
-        let group = Path::new(fixture.cgroups.trim_start_matches('/')).join(&id);
+        let group = Path::new(cgroups.trim_start_matches('/')).join(&id);
         let v2 = ["memory.events", "memory.peak", "pids.events", "pids.peak", "cgroup.procs"];
         let v1 =
             [("memory", "memory.max_usage_in_bytes"), ("memory", "memory.failcnt"), ("pids", "pids.events")];
