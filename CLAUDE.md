@@ -334,6 +334,11 @@ down gets paid for again.
   `tools/check-specs.sh` does; the browser features run in two shards side by side (189 s to 110 s here, on the same
   processor time); the dashboard's type checks run beside its build. Time a gate on the runner before putting
   another beside it.
+- A run was cancelled at its ten-minute limit a fourth time (`5dccc52`), its gates all green in 548 s and cut in the
+  cache step after them: the commit added a crate (`Cargo.lock`), a heavy-suite job (`.github/workflows/heavy.yml`)
+  and an xtask command (`fuzz`), and any `.github/` or `xtask/` change ran the marketing site's and the dashboard's
+  gates too (310 s). Only `ci.yml` and the xtask files that run the web gates start them now; `heavy.yml` and the
+  rest of `.github/` start nothing. A change that adds a crate lands apart from one to how the gates run.
 - The marketing site's gate failed on CI with /pricing at LCP 1653 ms (753 on its first run, nothing changed): Chrome had
   painted the header before the page's content (a page that arrives in two pieces, as over 4G or to a busy machine's
   parser), and Lighthouse's simulation then counts every request that ended before the largest paint, all four fonts,
@@ -549,15 +554,18 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Coverage (decision 0113): each gated crate's own tests run at least 90% of its lines (domain, application) or 75% (adapters), cargo-llvm-cov, last, in place of those crates' plain test run | | The gated crates a change has files of; every one with no base |
 | Changelog (decision 0110): `CHANGELOG.md`'s shape in `cargo xtask check`; a change to a scenario or the contract's catalog with no change to it fails the run | Its shape | Yes |
 | cargo-deny: licences, advisories, bans, sources | | When a manifest changed |
-| TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`), and `CloudLimit` when `.github/` or `xtask/` changed; every model when `tools/check-specs.sh` changed |
-| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in two shards, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, `.github/` or `xtask/` changed |
-| App SDK (`web/app-sdk`, decision 0105): its tests (its routes held to the contract's), its types and the declarations it ships checked as an app would import them, and what `npm pack` would publish | | When `web/app-sdk/`, `web/sdk/src/operations.ts`, what the web packages share, `.github/` or `xtask/` changed |
-| Marketing site (`web/site`) and the docs it renders at /docs: build, Playwright (every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll), Lighthouse on every page as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) | | When `web/`, `skills/`, `docs/guide.md`, `docs/self-hosting.md`, `.github/` or `xtask/` changed |
+| TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`), and `CloudLimit` when `.github/workflows/ci.yml` or `xtask/` changed; every model when `tools/check-specs.sh` changed |
+| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in two shards, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, or how the web gates run changed |
+| App SDK (`web/app-sdk`, decision 0105): its tests (its routes held to the contract's), its types and the declarations it ships checked as an app would import them, and what `npm pack` would publish | | When `web/app-sdk/`, `web/sdk/src/operations.ts`, what the web packages share, or how the web gates run changed |
+| Marketing site (`web/site`) and the docs it renders at /docs: build, Playwright (every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll), Lighthouse on every page as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) | | When `web/`, `skills/`, `docs/guide.md`, `docs/self-hosting.md`, or how the web gates run changed |
 
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.
 A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`,
-`rustfmt.toml`, `.cargo/`, `.unslop/`, `.github/`, `xtask/`, except the web gates and TLC, which a Rust-wide
-input leaves alone: they build with Node, and TLC reads the specs and nothing else. `xtask/src/affected.rs` holds those lists; a
+`rustfmt.toml`, `.cargo/`, `.unslop/`, `.github/workflows/ci.yml`, `xtask/`, except the web gates and TLC, which a Rust-wide
+input leaves alone: they build with Node, and TLC reads the specs and nothing else. How the web gates run is `ci.yml` and the
+part of xtask that runs them (`gates.rs`, `site.rs`, `dashboard.rs`, `app_sdk.rs`, `web_rules.rs`, `background.rs`), not its
+fuzz, mutants or coverage commands; GitHub's other workflows (`heavy.yml`, `release.yml`, `cla.yml`) are read by no gate
+and run none. `xtask/src/affected.rs` holds those lists; a
 crate that reads files outside its own directory at compile time is listed there too (`READ_BY`), so a change
 to `specs/tla` reruns the domain's conformance test.
 
