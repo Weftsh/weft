@@ -30,6 +30,9 @@ mod abuse;
 #[path = "tests_uploads.rs"]
 mod uploads;
 
+#[path = "tests_contracts.rs"]
+mod contracts;
+
 /// Drives a test on a runtime of its own, as each test runs in its own process under nextest.
 fn run<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(future)
@@ -53,34 +56,6 @@ async fn fresh() -> (PgStores, ()) {
     let base = admin.rsplit_once('/').map_or(admin.as_str(), |(base, _)| base);
     (PgStores::connect(&format!("{base}/{name}")).await.unwrap(), ())
 }
-
-weft_testkit::project_store_contract!(async fresh(), run);
-weft_testkit::account_store_contract!(async fresh(), run);
-weft_testkit::deployment_store_contract!(async fresh(), run);
-weft_testkit::job_queue_contract!(async fresh(), run);
-weft_testkit::server_store_contract!(async fresh(), run);
-weft_testkit::move_store_contract!(async fresh(), run);
-weft_testkit::edge_store_contract!(async fresh(), run);
-weft_testkit::billing_store_contract!(async fresh(), run);
-weft_testkit::allowance_store_contract!(async fresh(), run);
-weft_testkit::abuse_store_contract!(async fresh(), run);
-weft_testkit::env_store_contract!(async fresh(), run);
-weft_testkit::log_store_contract!(async fresh(), run);
-weft_testkit::metric_store_contract!(async fresh(), run);
-weft_testkit::disk_write_store_contract!(async fresh(), run);
-weft_testkit::app_state_store_contract!(async fresh(), run);
-weft_testkit::uptime_store_contract!(async fresh(), run);
-weft_testkit::background_job_store_contract!(async fresh(), run);
-weft_testkit::domain_store_contract!(async fresh(), run);
-weft_testkit::bypass_store_contract!(async fresh(), run);
-weft_testkit::cloud_store_contract!(async fresh(), run);
-weft_testkit::activity_store_contract!(async fresh(), run);
-weft_testkit::alert_store_contract!(async fresh(), run);
-weft_testkit::idempotency_store_contract!(async fresh(), run);
-weft_testkit::installation_store_contract!(async fresh(), run);
-weft_testkit::storage_store_contract!(async fresh(), run);
-weft_testkit::rollout_store_contract!(async fresh(), run);
-weft_testkit::change_feed_contract!(async two_feeds(), run);
 
 /// Two control planes' change feeds on one fresh database.
 async fn two_feeds() -> ((PgChangeFeed, PgChangeFeed), ()) {

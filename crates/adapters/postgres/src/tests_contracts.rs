@@ -1,0 +1,32 @@
+//! Every port contract the Postgres stores pass, each case on a fresh database.
+
+use super::*;
+
+weft_testkit::project_store_contract!(async fresh(), run);
+weft_testkit::account_store_contract!(async fresh(), run);
+weft_testkit::deployment_store_contract!(async fresh(), run);
+weft_testkit::job_queue_contract!(async fresh(), run);
+weft_testkit::server_store_contract!(async fresh(), run);
+weft_testkit::move_store_contract!(async fresh(), run);
+weft_testkit::edge_store_contract!(async fresh(), run);
+weft_testkit::challenge_store_contract!(async fresh(), run);
+weft_testkit::billing_store_contract!(async fresh(), run);
+weft_testkit::allowance_store_contract!(async fresh(), run);
+weft_testkit::abuse_store_contract!(async fresh(), run);
+weft_testkit::env_store_contract!(async fresh(), run);
+weft_testkit::log_store_contract!(async fresh(), run);
+weft_testkit::metric_store_contract!(async fresh(), run);
+weft_testkit::disk_write_store_contract!(async fresh(), run);
+weft_testkit::app_state_store_contract!(async fresh(), run);
+weft_testkit::uptime_store_contract!(async fresh(), run);
+weft_testkit::background_job_store_contract!(async fresh(), run);
+weft_testkit::domain_store_contract!(async fresh(), run);
+weft_testkit::bypass_store_contract!(async fresh(), run);
+weft_testkit::cloud_store_contract!(async fresh(), run);
+weft_testkit::activity_store_contract!(async fresh(), run);
+weft_testkit::alert_store_contract!(async fresh(), run);
+weft_testkit::idempotency_store_contract!(async fresh(), run);
+weft_testkit::installation_store_contract!(async fresh(), run);
+weft_testkit::storage_store_contract!(async fresh(), run);
+weft_testkit::rollout_store_contract!(async fresh(), run);
+weft_testkit::change_feed_contract!(async two_feeds(), run);

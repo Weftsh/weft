@@ -17,6 +17,7 @@ mod build_cache;
 mod build_tools;
 mod bypass;
 mod certificates;
+mod challenges;
 mod changes;
 mod clock;
 mod clouds;

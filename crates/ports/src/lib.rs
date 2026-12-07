@@ -18,6 +18,7 @@ pub mod blobs;
 pub mod build_cache;
 pub mod bypass;
 pub mod certificates;
+pub mod challenge_store;
 pub mod changes;
 pub mod clock;
 pub mod clouds;
@@ -75,6 +76,7 @@ pub use blobs::{BlobInfo, BlobStore, Listed, SignedFor, SignedUrl, signed_until}
 pub use build_cache::{BuildCache, BuildCacheError};
 pub use bypass::{BypassStore, BypassStoreError};
 pub use certificates::{CertError, CertificateAuthority, Http01, IssuedCertificate};
+pub use challenge_store::{ChallengeStore, StoredChallenge};
 pub use changes::{ChangeFeed, ChangeFeedError, Heard};
 pub use clock::Clock;
 pub use clouds::{CloudStore, CloudStoreError, LimitSet};

@@ -9,8 +9,8 @@ use weft_ports::{ServerStore, ServerStoreError};
 
 use crate::lock;
 
-/// Servers, their connections, the placements of apps on them, the moves between them (`crate::moves`) and each
-/// team's edge (`crate::edges`).
+/// Servers, their connections, the placements of apps on them, the moves between them (`crate::moves`), each
+/// team's edge (`crate::edges`) and the DNS-01 challenges servers asked for (`crate::challenges`).
 #[derive(Debug, Default)]
 pub struct MemoryServers(
     pub(crate) Mutex<BTreeMap<ServerId, ServerRecord>>,
@@ -18,6 +18,7 @@ pub struct MemoryServers(
     pub(crate) Mutex<BTreeMap<(ProjectId, &'static str), Placement>>,
     pub(crate) Mutex<BTreeMap<MoveId, Move>>,
     pub(crate) crate::edges::Edges,
+    pub(crate) crate::challenges::Held,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.

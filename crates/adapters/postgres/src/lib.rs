@@ -12,6 +12,7 @@ mod app_states;
 mod background_jobs;
 mod billing;
 mod bypass;
+mod challenges;
 mod changes;
 mod clouds;
 mod deployments;
