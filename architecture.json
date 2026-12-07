@@ -95,7 +95,8 @@
     "containerd-client",
     "xmlparser",
     "hickory-proto",
-    "google-cloud-webrisk"
+    "google-cloud-webrisk",
+    "lettre"
   ],
   "crates": {
     "weft-domain": "domain",
@@ -140,6 +141,7 @@
     "weft-adapter-nameserver": "adapter",
     "weft-adapter-posthog": "adapter",
     "weft-adapter-route53": "adapter",
+    "weft-adapter-smtp": "adapter",
     "weft-adapter-ssh": "adapter",
     "weft-adapter-stripe": "adapter",
     "weft-adapter-system": "adapter",

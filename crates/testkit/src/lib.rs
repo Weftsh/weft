@@ -37,6 +37,7 @@ pub mod importer;
 pub mod installation_store;
 pub mod job_queue;
 pub mod log_store;
+pub mod mailer;
 pub mod message_auth;
 pub mod metric_store;
 pub mod move_store;

@@ -39,6 +39,7 @@ pub mod images;
 pub mod import;
 pub mod jobs;
 pub mod logs;
+pub mod mailer;
 pub mod metrics;
 pub mod moves;
 pub mod object_store;
@@ -97,6 +98,7 @@ pub use logs::{
     BUILD_PROCESS, KEPT_BUILD_LINES, KEPT_BUILDS, KEPT_LOG_LINES, LogLine, LogStore, LogStoreError,
     NewLogLine,
 };
+pub use mailer::{Mailer, MailerError};
 pub use metrics::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError};
 pub use moves::MoveStore;
 pub use object_store::{ObjectStore, StoreError, StoreOperation};

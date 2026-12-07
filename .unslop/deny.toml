@@ -12,6 +12,8 @@ version = 2
 confidence-threshold = 0.9
 # Permissive licences only, so Weft can be offered under FSL and convert to Apache-2.0.
 allow = [
+  # BSD Zero Clause: OSI-approved, with fewer conditions than MIT-0. Today only in lettre's quoted_printable.
+  "0BSD",
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception",
   # Blue Oak Model Licence: OSI-approved and permissive. Today only in cucumber's proc macros (synthez).

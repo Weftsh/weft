@@ -1,0 +1,29 @@
+[package]
+name = "weft-adapter-smtp"
+description = "Mailer over SMTP (lettre): alert mail through any provider's relay, with TLS from the start or upgraded with STARTTLS and never without, the relay's certificate checked against Mozilla's roots and any the operator adds, its password never shown"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+lettre.workspace = true
+thiserror.workspace = true
+url.workspace = true
+weft-domain.workspace = true
+weft-ports.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+rcgen.workspace = true
+rustls.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
+tokio-rustls.workspace = true
+weft-testkit.workspace = true
+
+[lints]
+workspace = true
