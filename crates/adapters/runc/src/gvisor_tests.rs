@@ -264,14 +264,21 @@ fn explain(run: &Path, cgroups: &str, runtime: Option<&RuncRuntime>) -> String {
             let cut: Vec<String> = last.iter().map(|line| line.chars().take(300).collect()).collect();
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             said.push(format!("{name}, its last lines:\n  {}", cut.join("\n  ")));
-            // A sentry that panicked: what it said first, before its goroutines.
-            let lines: Vec<&str> = text.lines().collect();
-            let panicked = ["panic:", "fatal error:", "unexpected fault", "SIGSEGV", "SIGBUS", "Panic"];
-            if let Some(at) = lines.iter().position(|line| panicked.iter().any(|word| line.contains(word))) {
-                let from = at.saturating_sub(5);
+            // A sentry that panicked or dumped its stacks: what it said just before its first goroutine, its settings
+            // (config.go's lines, one of which names "PanicLog") left out.
+            let lines: Vec<&str> = text.lines().filter(|line| !line.contains("config.go")).collect();
+            let panicked = ["panic:", "fatal error:", "unexpected fault", "SIGSEGV", "SIGBUS"];
+            let first =
+                lines.iter().position(|line| panicked.iter().any(|word| line.contains(word))).or_else(|| {
+                    lines.iter().position(|line| {
+                        line.trim_start().starts_with("goroutine ") && line.trim_end().ends_with("]:")
+                    })
+                });
+            if let Some(at) = first {
+                let from = at.saturating_sub(30);
                 let what: Vec<String> =
-                    lines.iter().skip(from).take(30).map(|line| line.chars().take(300).collect()).collect();
-                said.push(format!("{name}, where it panicked:\n  {}", what.join("\n  ")));
+                    lines.iter().skip(from).take(42).map(|line| line.chars().take(300).collect()).collect();
+                said.push(format!("{name}, before its first goroutine:\n  {}", what.join("\n  ")));
             }
         }
     }
