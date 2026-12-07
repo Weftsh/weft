@@ -35,10 +35,16 @@ pub(crate) fn as_root() -> Result<AsRoot, String> {
         return Ok(AsRoot::Already);
     }
     if has_tool("sudo", &["-n", "true"]) {
-        return Ok(AsRoot::Under("sudo -n -E"));
+        return Ok(AsRoot::Under(SUDO));
     }
     Err("they make containers, which takes root or sudo without a password".to_owned())
 }
+
+/// What the container tests run under where the gates are not root. sudo-rs, Ubuntu's sudo from 25.10 and so
+/// GitHub's runners' from 26.04, ignores `-E` from its 0.2.8 and starts the command with a reset environment, so
+/// each variable the tests need as root is named: `LLVM_PROFILE_FILE`, where cargo-llvm-cov has them write their
+/// counts. Without it, root's counts went to a file the report never reads, and `weft-adapter-runc` read 0.00%.
+pub(crate) const SUDO: &str = "sudo -n --preserve-env=LLVM_PROFILE_FILE";
 
 /// The variable cargo reads a test runner from for this machine's own target (`rustc -vV`'s host).
 pub(crate) fn runner_variable() -> Result<String, String> {
@@ -123,6 +129,30 @@ fn missing(status: &str) -> Option<Vec<&'static str>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Run through sudo for real wherever it asks for no password, as on CI's runners, whose sudo is sudo-rs.
+    #[test]
+    fn hands_the_tests_it_runs_as_root_where_to_write_their_counts() {
+        if !has_tool("sudo", &["-n", "true"]) {
+            assert!(std::env::var_os("CI").is_none(), "CI's runners have sudo without a password");
+            eprintln!("  LEFT OUT: sudo asks for a password here");
+            return;
+        }
+        let file = "/tmp/weft-%p-%4m.profraw";
+        let mut words = SUDO.split_whitespace();
+        let said = Command::new(words.next().unwrap())
+            .args(words)
+            .args(["printenv", "LLVM_PROFILE_FILE"])
+            .env("LLVM_PROFILE_FILE", file)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&said.stdout).trim(),
+            file,
+            "{}",
+            String::from_utf8_lossy(&said.stderr)
+        );
+    }
 
     #[test]
     fn reads_systemds_version() {
