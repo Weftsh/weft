@@ -1,0 +1,25 @@
+[package]
+name = "weft-load"
+description = "The load suite's own client: times HTTP requests one after another or many at once on kept-alive connections (latency), or all at once on fresh ones (a storm), and says their quantiles, for tools/load-test.sh to hold the router's overhead and a wake storm to the PRD's targets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+anyhow.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["client"] }
+hyper-util.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util"] }
+
+[lints]
+workspace = true

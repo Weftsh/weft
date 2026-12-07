@@ -5018,6 +5018,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-load"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "weft-ports"
 version = "0.0.0"
 dependencies = [

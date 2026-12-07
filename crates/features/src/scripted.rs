@@ -1,0 +1,39 @@
+//! The scenarios tagged `@upgrade` and `@load` are carried out by scripts in the heavy suites, not by this runner:
+//! tools/upgrade-test.sh builds the releases before this one and runs each as a server does (decision 0116), and
+//! tools/load-test.sh builds this one optimised and times it (decision 0118). So every step of theirs must be one its
+//! script says as it holds, word for word, or the scenario would promise what nothing checks.
+
+use std::path::Path;
+
+const KEYWORDS: [&str; 5] = ["Given ", "When ", "Then ", "And ", "But "];
+
+/// Each tag, and the script that carries out the scenarios it marks.
+pub(crate) const SCRIPTED: [(&str, &str); 2] =
+    [("upgrade", "tools/upgrade-test.sh"), ("load", "tools/load-test.sh")];
+
+#[test]
+fn every_scripted_step_is_one_its_script_says_holds() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for (tag, script) in SCRIPTED {
+        let said = std::fs::read_to_string(root.join(script)).unwrap();
+        let mut steps = Vec::new();
+        for entry in std::fs::read_dir(root.join("specs/features")).unwrap() {
+            let path = entry.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            if path.extension().is_some_and(|e| e == "feature")
+                && text.lines().next() == Some(&format!("@{tag}"))
+            {
+                steps.extend(
+                    text.lines()
+                        .map(str::trim)
+                        .filter(|line| KEYWORDS.iter().any(|keyword| line.starts_with(keyword)))
+                        .map(str::to_owned),
+                );
+            }
+        }
+        assert!(steps.len() >= 5, "the @{tag} scenario's steps were not found: {steps:?}");
+        let unsaid: Vec<&String> =
+            steps.iter().filter(|step| !said.contains(&format!("holds \"{step}\""))).collect();
+        assert!(unsaid.is_empty(), "{script} never says these hold: {unsaid:?}");
+    }
+}
