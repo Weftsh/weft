@@ -264,6 +264,15 @@ fn explain(run: &Path, cgroups: &str, runtime: Option<&RuncRuntime>) -> String {
             let cut: Vec<String> = last.iter().map(|line| line.chars().take(300).collect()).collect();
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             said.push(format!("{name}, its last lines:\n  {}", cut.join("\n  ")));
+            // A sentry that panicked: what it said first, before its goroutines.
+            let lines: Vec<&str> = text.lines().collect();
+            let panicked = ["panic:", "fatal error:", "unexpected fault", "SIGSEGV", "SIGBUS", "Panic"];
+            if let Some(at) = lines.iter().position(|line| panicked.iter().any(|word| line.contains(word))) {
+                let from = at.saturating_sub(5);
+                let what: Vec<String> =
+                    lines.iter().skip(from).take(30).map(|line| line.chars().take(300).collect()).collect();
+                said.push(format!("{name}, where it panicked:\n  {}", what.join("\n  ")));
+            }
         }
     }
     said.extend(the_server_now());
