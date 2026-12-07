@@ -24,10 +24,13 @@ what, and how is it never sent twice, or to someone who did not ask?
   most with nothing in it a mail header could be split on.
 - **From an outbox written with the entry.** The entry that tells the team and its alert are written in one
   transaction, so an alert exists exactly when the team was told in the log, once, whichever control plane told it.
-  Every control plane looks for alerts to send every half minute, each claimed under a lease with a skipped row lock
-  (as background jobs are, 0057): one mail per confirmed address, then the alert is marked sent. A send that fails is
-  tried again after 1, 2, 4 minutes and so on up to an hour, and given up a day after the alert was raised, which
-  the log keeps.
+  Every control plane looks for alerts to send every half minute, each claimed under a ten-minute lease with a
+  skipped row lock (as background jobs are, 0057): one mail per confirmed address, each address marked mailed as soon
+  as its mail is sent, so a later claim mails only those still to be mailed, then the alert is marked sent. A control
+  plane sends only while its own lease has time left, and lets go of a claim whose lease runs out; the store takes a
+  claim's marks only while it still holds that claim. A send that fails is tried again after 1, 2, 4 minutes and so
+  on up to an hour, and given up a day after the alert was raised. An alert that ends (sent, held, given up) leaves
+  the outbox; the log keeps its entry.
 - **At most 30 alert mails a team in an hour**: past it an alert is marked held, not sent, and stays in the log.
   A server flapping between offline and back is the case it is for.
 - **Over SMTP**, which every mail provider takes (SES, Postmark, Resend, Mailgun, a company's own): `WEFT_SMTP_URL`
@@ -42,10 +45,12 @@ what, and how is it never sent twice, or to someone who did not ask?
 - A confirmed address is how every service that mails on someone's behalf avoids mailing people who did not ask.
   Members' own addresses would need GitHub's email scope and would mail everyone on a team; most teams want alerts in
   one shared inbox or a channel's address.
-- An outbox makes "once" hold through crashes and several control planes without a new model: the compare-and-set
-  that writes the entry already decides it is written once (`specs/tla/ServerOffline.tla`), and the lease is the
-  background jobs' own (`specs/tla/BackgroundJobs.tla`), whose claim this reuses. A mail sent but not marked sent
-  before a crash is sent again once its lease runs out: at least once, as any mail relay.
+- An outbox makes "once" hold through crashes and several control planes: the compare-and-set that writes the entry
+  already decides it is written once (`specs/tla/ServerOffline.tla`), and the claim is the background jobs' lease
+  (`specs/tla/BackgroundJobs.tla`). How the claims mail the addresses is `specs/tla/AlertOutbox.tla`: an address is
+  mailed twice only when a control plane crashed, or stalled past its lease, between sending to it and marking it
+  mailed, once more for each time; as any mail relay, at least once. Writing the model found that a control plane
+  holding a claim past its lease must let it go, and must not send once its lease has run out.
 - SMTP keeps one adapter for every provider, and lettre is the Rust SMTP client most used.
 
 ## What this does not do

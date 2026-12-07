@@ -6,6 +6,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 mod abuse;
 mod accounts;
 mod activity;
+mod alerts;
 mod allowances;
 mod analytics;
 mod app_states;

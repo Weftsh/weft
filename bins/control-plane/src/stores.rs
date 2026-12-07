@@ -7,10 +7,10 @@ use weft_adapter_fakes::{
 use weft_adapter_postgres::PgStores;
 use weft_application::Autoscaling;
 use weft_ports::{
-    AbuseStore, AccountStore, ActivityStore, AllowanceStore, AppStateStore, BackgroundJobStore, BillingStore,
-    BypassStore, Clock, CloudStore, DeploymentStore, DiskWriteStore, DomainStore, EdgeStore, EnvStore,
-    IdempotencyStore, Ids, JobQueue, LogStore, MetricStore, MoveStore, ProjectStore, RolloutStore, Sealer,
-    ServerStore, StorageStore, UploadStore, UptimeStore,
+    AbuseStore, AccountStore, ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore,
+    BillingStore, BypassStore, Clock, CloudStore, DeploymentStore, DiskWriteStore, DomainStore, EdgeStore,
+    EnvStore, IdempotencyStore, Ids, JobQueue, LogStore, MetricStore, MoveStore, ProjectStore, RolloutStore,
+    Sealer, ServerStore, StorageStore, UploadStore, UptimeStore,
 };
 
 pub trait Stores: Send + Sync + 'static {
@@ -24,7 +24,7 @@ pub trait Stores: Send + Sync + 'static {
     type Bypass: BypassStore + 'static;
     type Accounts: AccountStore + 'static;
     type Clouds: CloudStore + 'static;
-    type Activity: ActivityStore + 'static;
+    type Activity: ActivityStore + AlertStore + 'static;
     type Idempotency: IdempotencyStore + 'static;
     /// Each team's own bucket (decision 0046).
     type Storage: StorageStore + 'static;

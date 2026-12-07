@@ -1,23 +1,53 @@
-//! The activity log, in memory.
+//! The activity log in memory, with the addresses alerts go to and the outbox beside it (`alerts.rs`), so an alert
+//! is written with its entry.
 
 use std::sync::Mutex;
 
-use weft_domain::{Activity, TeamId};
+use weft_domain::{Activity, AlertAddress, EmailAddress, TeamId, Timestamp};
 use weft_ports::{ActivityStore, ActivityStoreError};
 
 use crate::lock;
 
 #[derive(Debug, Default)]
-pub struct MemoryActivity(Mutex<Vec<Activity>>);
+pub struct MemoryActivity(pub(crate) Mutex<Log>);
+
+#[derive(Debug, Default)]
+pub(crate) struct Log {
+    pub(crate) entries: Vec<Activity>,
+    pub(crate) addresses: Vec<Named>,
+    pub(crate) outbox: Vec<Outboxed>,
+    /// Each alert mail sent: its team and when.
+    pub(crate) mails: Vec<(TeamId, Timestamp)>,
+    pub(crate) next_alert: u64,
+}
+
+/// An address a team named, with its token's digest and how long it works while it waits.
+#[derive(Debug)]
+pub(crate) struct Named {
+    pub(crate) team: TeamId,
+    pub(crate) address: AlertAddress,
+    pub(crate) token: Option<(String, Timestamp)>,
+}
+
+/// An alert in the outbox.
+#[derive(Debug)]
+pub(crate) struct Outboxed {
+    pub(crate) id: String,
+    pub(crate) entry: Activity,
+    pub(crate) tries: u32,
+    /// When it may next be claimed: the time a failed send set, or when the lease it is claimed under runs out.
+    pub(crate) due: Timestamp,
+    pub(crate) sent_to: Vec<EmailAddress>,
+}
 
 impl ActivityStore for MemoryActivity {
     async fn record(&self, entry: Activity) -> Result<(), ActivityStoreError> {
-        lock(&self.0).push(entry);
+        lock(&self.0).entries.push(entry);
         Ok(())
     }
 
     async fn recent(&self, team: &TeamId, limit: usize) -> Result<Vec<Activity>, ActivityStoreError> {
-        Ok(lock(&self.0).iter().rev().filter(|e| &e.team == team).take(limit).cloned().collect())
+        Ok(lock(&self.0).entries.iter().rev().filter(|e| &e.team == team).take(limit).cloned().collect())
     }
 
     async fn recent_by(
@@ -27,7 +57,7 @@ impl ActivityStore for MemoryActivity {
         limit: usize,
     ) -> Result<Vec<Activity>, ActivityStoreError> {
         let log = lock(&self.0);
-        Ok(log.iter().rev().filter(|e| &e.team == team && e.by == by).take(limit).cloned().collect())
+        Ok(log.entries.iter().rev().filter(|e| &e.team == team && e.by == by).take(limit).cloned().collect())
     }
 }
 
@@ -36,4 +66,5 @@ mod tests {
     use super::*;
 
     weft_testkit::activity_store_contract!((MemoryActivity::default(), ()));
+    weft_testkit::alert_store_contract!((MemoryActivity::default(), ()));
 }

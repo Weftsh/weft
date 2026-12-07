@@ -7,6 +7,7 @@
 pub mod abuse;
 pub mod accounts;
 pub mod activity;
+pub mod alerts;
 pub mod allowances;
 pub mod analytics;
 pub mod app_states;
@@ -60,6 +61,7 @@ pub mod uptime;
 pub use abuse::{AbuseStore, AbuseStoreError, ReputationError, UrlReputation};
 pub use accounts::{AccountStore, AccountStoreError};
 pub use activity::{ActivityStore, ActivityStoreError};
+pub use alerts::{AddedAddress, AlertStore, AlertStoreError};
 pub use allowances::{AllowanceStore, AllowanceStoreError, Took};
 pub use analytics::{Analytics, AnalyticsError};
 pub use app_states::{AppStateStore, AppStateStoreError};

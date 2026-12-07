@@ -5,6 +5,7 @@
 pub mod abuse_store;
 pub mod account_store;
 pub mod activity_store;
+pub mod alert_store;
 pub mod allowance_store;
 pub mod analytics;
 pub mod app_state_store;

@@ -25,6 +25,7 @@ Two kinds of specification live here, and both are executable.
 | `Allowance.tla` | How many projects, or servers, a team adds in a day on a hosted control plane (decision 0088; `crates/ports/src/allowance.rs`, both stores): control planes taking a slot in the team's allowance and then adding the thing, giving the slot back when it is refused after all, or stopping between the two; things removed; time passing | **Yes**, every CI run that touches a spec: every state of `AllowanceMC` (32,325 of them: two planes, three things, two a window of two ticks, the clock to four). Two naive versions must break: a count and a write in two steps, and a count of what is there now |
 | `Takedown.tla` | Taking an app down and putting it back (decision 0089; `crates/ports/src/abuse.rs`, both stores, `crates/application/src/names.rs`): the operator taking a project down and restoring it, the reputation check on every control plane taking down what Web Risk lists, control planes' DNS passes reading where apps run and publishing part way through each other's, a deploy let through before the takedown going live after it, and the listing coming and going | **Yes**, every CI run that touches a spec: every state of `TakedownMC` (262 of them: two planes making passes, two running the check), with passes fair. Two naive versions must break: a check that reads and writes in two steps, and a takedown that removes the name once while the zone ignores takedowns |
 | `ServerOffline.tla` | A server going offline and coming back, told to its team once each (decision 0074; `crates/ports/src/servers.rs`, both stores, `crates/application/src/offline.rs`): control planes looking at the server with no lock between them while its agent stops and starts calling | **Yes**, every CI run that touches a spec: every state of `ServerOfflineMC` (506 of them: two planes, the agent starting or stopping four times), deadlock checking on. Two naive versions must break: a plane that writes what it decided from its own read, and a store that takes the plane's read of the last call |
+| `AlertOutbox.tla` | One alert mailed to a team's confirmed addresses (decision 0100; `crates/ports/src/alerts.rs`, both stores, `crates/application/src/alerts.rs`): control planes claiming it under a lease, mailing the addresses not yet mailed one at a time, each only while their own lease has time left, telling the store after each, a relay refusing a mail, control planes crashing, or stalling past their lease with a mail sent and not yet told, letting go of a claim whose lease ran out, and the alert given up after its last claim | **Yes**, every CI run that touches a spec: every state of `AlertOutboxMC` (3,938 of them: two control planes, two addresses, three claims, one crash or stall), with every alert ending. Two naive versions must break: mailing every address on each claim, and sending after its own lease ran out |
 | `AliasSwap.tla` | A project's production alias (`crates/domain/src/alias.rs`): builds finishing ready, failed or skipped, two actors each reading the alias and promoting or rolling back with a compare-and-set, a bounded rollback history, and image garbage collection alongside | **Yes**, every CI run that touches a spec: every state of `AliasSwapMC` (98,191 of them: three revisions, two actors, one revision kept for rollback), deadlock checking on. A collector deleting from what it read earlier must break |
 | `JobLease.tla` | One job handed to agents under leases (`crates/domain/src/job.rs`): agents claiming, renewing, finishing, crashing, and losing the network and coming back after their lease ran out; leases ticking down; the last attempt expiring | **Yes**, every CI run that touches a spec: every state of `JobLeaseMC` (601 of them: two agents, three attempts, two renewals per attempt), with every job settling. Accepting a report from any agent that was working on the job must break |
 | `RunOnceMC` (of `JobLease.tla`) | A one-off command's job (decision 0083): the job lease with one attempt, as `JobKind::Run` is queued | **Yes**, every CI run that touches a spec: every state of `RunOnceMC` (97 of them: two agents, one attempt, two renewals), with every run settling and never two servers at work on it. A run tried as often as a build must break |
@@ -378,6 +379,22 @@ neither down nor restored. `TakedownMC.must-fail-stale.cfg` reads, then writes l
 pass publishes it again, for ever. The race the first finds is a test in the Postgres adapter
 (`the_check_never_undoes_a_restore_made_while_it_runs`), which fails against a check that reads and then writes; the
 contract every store passes holds the same, one step after another.
+
+## What `AlertOutbox` claims
+
+- `MailedOnce`: no address is mailed an alert twice, unless a control plane crashed or stalled past its lease with a
+  mail sent and not yet told to the store: once more for each such crash or stall, never more.
+- `SentMeansMailed`: an alert ends as sent only once every address was mailed it.
+- `ClaimsWithinLimit` and `EveryAlertEnds`: an alert is claimed no more often than it may be, and every alert ends,
+  sent or given up; `EndedStays`: once ended, it stays as it ended.
+
+The store takes a claim's word that it mailed an address, and how it ended, only while it still holds that claim (its
+count of claims, `tries`), and a claim mails only the addresses the store does not already hold as mailed. A control
+plane sends only while its own lease has time left as it reads its clock, and lets go of a claim whose lease has run
+out. `AlertOutboxMC.must-fail-resend.cfg` mails every confirmed address on each claim: an address mailed by a claim
+whose lease ran out is mailed again by the next. `AlertOutboxMC.must-fail-overrun.cfg` sends after its own lease ran
+out: another control plane has claimed the alert meanwhile, and both mail the same address. Writing the model found
+that a control plane must let go of a claim it holds past its lease: two that each sat on one deadlocked the outbox.
 
 ## What `ServerOffline` claims
 

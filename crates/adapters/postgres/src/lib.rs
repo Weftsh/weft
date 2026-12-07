@@ -5,6 +5,7 @@
 mod abuse;
 mod accounts;
 mod activity;
+mod alerts;
 mod allowances;
 mod api_tokens;
 mod app_states;
