@@ -86,7 +86,7 @@ pub(super) async fn call(
     body: Option<Value>,
     token: Option<&str>,
 ) -> (StatusCode, Value) {
-    let mut request = Request::builder().method(method).uri(path);
+    let mut request = Request::builder().method(method.clone()).uri(path);
     if let Some(token) = token {
         request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
     }
@@ -100,7 +100,23 @@ pub(super) async fn call(
     let response = app.clone().oneshot(request.body(body).unwrap()).await.unwrap();
     let status = response.status();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    let answer = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    held_to_the_document(&method, path, status, &answer);
+    (status, answer)
+}
+
+static DOCUMENT: std::sync::LazyLock<Value> = std::sync::LazyLock::new(weft_contracts::openapi::document);
+
+/// Every answer an operation gives a test is what the OpenAPI document says it answers (decision 0110): its schema for
+/// the status, every field named and of its type, or an `ApiError` for a refusal.
+pub(super) fn held_to_the_document(method: &Method, path: &str, status: StatusCode, answer: &Value) {
+    let Some(op) = weft_contracts::operations::operation_for(method.as_str(), path) else { return };
+    if let Err(why) = weft_contracts::openapi::answer_fits(&DOCUMENT, op.id, status.as_u16(), answer) {
+        panic!(
+            "{method} {path} ({}) answered {status} with what docs/openapi.json does not say: {why}\n{answer}",
+            op.id
+        );
+    }
 }
 
 pub(super) async fn authed(
@@ -344,4 +360,14 @@ async fn lists_the_servers_whose_agents_called() {
             "memory_mb": 3936, "reserved_mb": 0, "labels": ["build", "preview", "prod"],
             "room": {"productions": 7, "previews": 15}}])
     );
+}
+
+#[tokio::test]
+async fn serves_the_openapi_document_to_anyone() {
+    let app = app();
+    let (status, document) =
+        call(&app, Method::GET, weft_contracts::openapi::OPENAPI_ROUTE, None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(document, weft_contracts::openapi::document(), "the document docs/openapi.json holds");
+    assert_eq!(document["paths"]["/v1/projects"]["post"]["operationId"], "projects.create");
 }

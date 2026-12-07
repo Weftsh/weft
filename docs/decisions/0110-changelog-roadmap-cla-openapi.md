@@ -32,11 +32,23 @@ December, gap 20). What does each look like, and what holds it?
   collaborators passes, and any other passes only when its author's login is in the file as the pull request has
   it (`tools/cla-check.sh`). The check reads the author and their association from GitHub's event, through the
   environment, never into a script. No outside service is involved, so nothing about a contributor leaves GitHub.
-- **The OpenAPI document** is generated from `weft_contracts::OPERATIONS`, the one contract the API, CLI and MCP
-  are held to: each operation's path, method, inputs (path, query or body), summary, what a token needs, and what
-  it answers, with the answer's schema derived from the contract's own types (utoipa). A test holds the committed
-  document to the contract, as the reference and the SDK's operations are held; the control plane serves it. It
-  lands in commits of its own after the rest.
+- **The OpenAPI document** (3.1) is generated from `weft_contracts::OPERATIONS`, the one contract the API, CLI and
+  MCP are held to: each operation's path, method, inputs (path, query or body, every body closed to fields it does
+  not name), summary, what a token needs, its `weft` command and MCP tool, and what it answers. What it answers is a
+  line per operation in `weft_contracts::answers::ANSWERS` (its statuses and the contract type of its body; a dry
+  run's when that differs), held to `OPERATIONS` by a test. The schemas are derived from the contract's own types
+  with utoipa, used only for that: the document is built as plain JSON, and utoipa's own document types are not
+  used. Answers that carry the domain's types (what a deployment runs, a smoke test, a minute's totals) are
+  described by mirror types in `crates/contracts/src/schemas.rs`, each held to its domain type by a test that
+  sends values both ways, so the domain stays free of utoipa. `docs/openapi.json` is the document, held to it by a
+  test (`WEFT_WRITE=1` rewrites it); the control plane serves it at `/v1/openapi.json` with no token: it says nothing
+  the repository does not.
+- **Held to the API, not only made from it.** A document generated from types can still be wrong about what the
+  API sends: the wrong type named for an operation, a field skipped when empty but marked required. So every answer
+  to an operation in the control plane's own tests (`call`, and the session tests' `send`) and in the Cucumber
+  features (a layer in front of the control plane they run) is checked against the document's schema for its
+  status, with a field the document does not name refused, and a refusal held to `ApiError`. A test fails, naming
+  the operation and the field, when one does not fit.
 
 ## Checked
 
@@ -45,6 +57,12 @@ December, gap 20). What does each look like, and what holds it?
   case aside, as GitHub's are; a login that is not one is refused).
 - `tools/release-notes.sh` against a changelog with two releases: the named release's lines and nothing else, and a
   failure for a version with no section.
+- The OpenAPI document: one answer per operation in the contract's order; every `$ref` resolves; the checker refuses
+  an unknown field, a missing one, a wrong type and a value fitting two shapes of a `oneOf`; a flattened minute fits.
+  Holding answers to it: a whole control plane test run checks 864 answers and a features run 1,638, which between
+  them give a success answer for every one of the 91 operations, and all fit. Naming the wrong type for
+  `tokens.revoke` fails the control plane's tests: "DELETE /v1/tokens/tok_2 (tokens.revoke) answered 200 OK with
+  what docs/openapi.json does not say: $: `taken_off` is missing".
 
 ## Consequences
 

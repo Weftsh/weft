@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use weft_domain::abuse::{Report, Takedown};
 
 /// `abuse.list`: the reports waiting for the operator, the most recently made first, and every project taken down.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AbuseView {
     #[serde(default)]
     pub reports: Vec<ReportView>,
@@ -15,7 +15,7 @@ pub struct AbuseView {
 
 /// An open report: the first one's address and words, counted again each time the same project is reported for
 /// the same reason.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ReportView {
     pub id: String,
     /// The address as it was reported.
@@ -53,7 +53,7 @@ impl ReportView {
 
 /// A project taken down: by whom (`operator`, or `check` for the reputation check), why and when, and all of that in
 /// words, as its team is shown it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TakedownView {
     pub project: String,
     pub team: String,
@@ -78,19 +78,19 @@ impl TakedownView {
 }
 
 /// `abuse.takedown`'s body: why, which the project's team is shown.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TakeDown {
     pub reason: String,
 }
 
 /// `abuse.restore`: the project put back.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Restored {
     pub project: String,
 }
 
 /// `abuse.dismiss`: the report closed with nothing done.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ReportDismissed {
     pub id: String,
 }

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use weft_domain::{EnvTarget, Project, production_host};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CreateProject {
     pub name: String,
     /// `owner/name` on GitHub.
@@ -18,7 +18,7 @@ pub struct CreateProject {
 
 /// A change to a project's settings: each field given is changed, the root directory and production branch from
 /// the next deploy.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct UpdateProject {
     /// Where in the repository the project lives; empty for the repository's root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -62,7 +62,7 @@ impl UpdateProject {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ProjectView {
     pub id: String,
     pub name: String,
@@ -82,6 +82,7 @@ pub struct ProjectView {
     /// Its own build settings, each where it sets one (decision 0098): used where the repository's configuration
     /// leaves the same setting unset. Absent when it sets none.
     #[serde(default, skip_serializing_if = "weft_domain::ProjectBuild::is_empty")]
+    #[schema(value_type = crate::schemas::ProjectBuildShape)]
     pub build: weft_domain::ProjectBuild,
     /// Milliseconds since the Unix epoch.
     pub created_at: u64,
@@ -99,7 +100,7 @@ pub struct ProjectView {
 
 /// When a project's apps freeze, as it stands: each environment's setting (minutes, `never` or `default`), and
 /// what that comes to in idle minutes on this platform, absent when it stays on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct FreezeView {
     pub previews: String,
     pub production: String,
@@ -145,7 +146,7 @@ impl ProjectView {
 }
 
 /// A server, as `weft servers list` shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ServerView {
     pub id: String,
     pub agent_version: String,
@@ -201,13 +202,13 @@ pub struct ServerView {
 }
 
 /// `servers.label`'s input.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct LabelServer {
     /// `prod`, `preview` or `build`, comma separated.
     pub labels: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ConnectServer {
     /// A host name or IP address.
     pub host: String,
@@ -220,7 +221,7 @@ pub struct ConnectServer {
 }
 
 /// A server connected over SSH (decision 0016): the key to add to it, and how to install Weft on it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ServerConnected {
     pub id: String,
     /// `user@host:port`.
@@ -234,14 +235,14 @@ pub struct ServerConnected {
 }
 
 /// The script that installs Weft on one server; it holds the agent's token, so it is shown only to members.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct InstallScript {
     pub id: String,
     pub script: String,
 }
 
 /// Weft installed on a server over SSH: what the server is, and what the install said.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ServerInstalled {
     pub id: String,
     /// As the system names itself: `Ubuntu 24.04 LTS`.
@@ -256,7 +257,7 @@ pub struct ServerInstalled {
 }
 
 /// A server removed from its team (decision 0063): its key reaches nothing now, and Weft holds no way into it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ServerRemoved {
     pub id: String,
     /// Whether Weft took itself off the server over SSH: its agent, router, apps and all they kept.
@@ -275,7 +276,7 @@ pub struct ServerRemoved {
 /// What `servers.install` may be given: a one-time password for the user Weft connects as, which Weft signs in
 /// with once to add its own key and never keeps (decision 0070). The CLI reads it from `WEFT_SSH_PASSWORD` or one
 /// piped line, never from its arguments.
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct InstallServer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
@@ -290,7 +291,7 @@ impl std::fmt::Debug for InstallServer {
 }
 
 /// A server's SSH key rotated (decision 0070): Weft holds a new one, and the server lets it in.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct KeyRotated {
     pub id: String,
     /// Weft's new public key for the server.
@@ -305,7 +306,7 @@ pub struct KeyRotated {
 
 /// A server's SSH key revoked (decision 0070): Weft holds none for it now, and its agent carries on over its own
 /// connection.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct KeyRevoked {
     pub id: String,
     /// Whether the key was taken off the server as well.

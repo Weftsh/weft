@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// One entry of `weft activity`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ActivityView {
     /// When, in milliseconds since the epoch.
     pub at: u64,

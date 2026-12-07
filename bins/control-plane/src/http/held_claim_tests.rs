@@ -215,4 +215,9 @@ async fn a_routing_table_carries_only_its_own_teams_bypass_tokens() {
         table["bypass"].as_array().unwrap().iter().map(|b| b["project"].as_str().unwrap()).collect();
     assert_eq!(projects.len(), 1, "{table}");
     assert!(!table.to_string().contains("blog"), "another team's token reached this team's routers: {table}");
+    let (status, listed) =
+        call(&app, Method::GET, "/v1/projects/shop/bypass-tokens", None, Some(TOKEN)).await;
+    assert_eq!((status, listed["tokens"].as_array().map(Vec::len)), (StatusCode::OK, Some(1)), "{listed}");
+    let (status, _) = call(&app, Method::GET, "/v1/projects/shop/bypass-tokens", None, Some(&theirs)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "another team does not see this team's tokens");
 }

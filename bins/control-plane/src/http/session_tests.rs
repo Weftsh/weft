@@ -52,7 +52,7 @@ pub(super) async fn send(
     headers: &[(header::HeaderName, &str)],
     body: Option<Value>,
 ) -> Sent {
-    let mut request = Request::builder().method(method).uri(path);
+    let mut request = Request::builder().method(method.clone()).uri(path);
     for (name, value) in headers {
         request = request.header(name, *value);
     }
@@ -66,6 +66,12 @@ pub(super) async fn send(
     let response = app.clone().oneshot(request.body(body).unwrap()).await.unwrap();
     let (status, headers) = (response.status(), response.headers().clone());
     let body = response.into_body().collect().await.unwrap().to_bytes().to_vec();
+    super::tests::held_to_the_document(
+        &method,
+        path,
+        status,
+        &serde_json::from_slice(&body).unwrap_or(Value::Null),
+    );
     Sent { status, headers, body }
 }
 

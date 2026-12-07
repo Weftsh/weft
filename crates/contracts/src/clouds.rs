@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// An account to connect: `digitalocean`, `hetzner` or `vultr`, where to create servers, the most Weft may
 /// run there, and the token (read from the provider's own environment variable by the CLI, never a flag).
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ConnectCloud {
     pub provider: String,
     pub region: String,
@@ -19,7 +19,7 @@ impl std::fmt::Debug for ConnectCloud {
 }
 
 /// A connected account, never its token.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CloudView {
     pub provider: String,
     pub region: String,
@@ -57,20 +57,20 @@ fn room() -> String {
 }
 
 /// `clouds.limit`'s input: the most servers Weft may run in the account, as asked.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SetLimit {
     pub max_servers: String,
 }
 
 /// `clouds.scaling`'s input.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SetScaling {
     /// `on`, `dry-run` or `off`.
     pub mode: String,
 }
 
 /// A server created in a connected account; it installs Weft on its first boot.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CloudServerCreated {
     pub id: String,
     pub provider: String,
@@ -81,7 +81,7 @@ pub struct CloudServerCreated {
     pub ipv4: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CloudServerDestroyed {
     pub id: String,
     pub provider: String,
@@ -90,7 +90,7 @@ pub struct CloudServerDestroyed {
     pub repoint: Vec<crate::DomainView>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CloudDisconnected {
     pub provider: String,
 }

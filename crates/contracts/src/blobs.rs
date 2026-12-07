@@ -4,13 +4,13 @@
 use serde::{Deserialize, Serialize};
 
 /// The body of `blobs.upload`: where in the project the file goes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct UploadBlob {
     pub path: String,
 }
 
 /// The query of `blobs.url`: which file, and for how many seconds the URL lasts.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct BlobUrlQuery {
     pub path: String,
     /// Seconds, as text: a query string carries nothing else.
@@ -19,21 +19,21 @@ pub struct BlobUrlQuery {
 }
 
 /// The query of `blobs.list`: the start of the paths to list.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct BlobListQuery {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefix: Option<String>,
 }
 
 /// The query of `blobs.delete`: which file.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct BlobPathQuery {
     pub path: String,
 }
 
 /// A URL signed for one method on one file: anyone holding it may `PUT` (or `GET`) that file, and nothing else,
 /// until `expires_at`. The URL is the credential, so `{:?}` never shows it.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SignedBlob {
     pub project: String,
     pub path: String,
@@ -56,7 +56,7 @@ impl std::fmt::Debug for SignedBlob {
 }
 
 /// A file, as a listing shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct BlobView {
     pub path: String,
     /// Its size in bytes.
@@ -67,7 +67,7 @@ pub struct BlobView {
 }
 
 /// The first files under a prefix, by path, and whether more matched than are shown.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct BlobList {
     pub project: String,
     pub prefix: String,
@@ -76,7 +76,7 @@ pub struct BlobList {
 }
 
 /// What `blobs.delete` did: the file at `path` is gone, whether or not it was there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct BlobRemoved {
     pub project: String,
     pub path: String,

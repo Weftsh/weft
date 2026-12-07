@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// One address of `weft alerts`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AlertAddressView {
     pub address: String,
     /// When it was named, in milliseconds since the epoch.
@@ -14,13 +14,13 @@ pub struct AlertAddressView {
 }
 
 /// The body of `weft alerts add`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AddAlertAddress {
     pub address: String,
 }
 
 /// What `weft alerts add` did.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AlertAddressAdded {
     /// The address as kept: trimmed, in lower case.
     pub address: String,
@@ -29,7 +29,7 @@ pub struct AlertAddressAdded {
 }
 
 /// What `weft alerts remove` did.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AlertAddressRemoved {
     pub address: String,
     /// Whether the team named it.

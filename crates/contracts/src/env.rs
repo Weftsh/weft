@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// The body of `env.set`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SetEnv {
     pub value: String,
     /// `production`, `preview`, both comma-separated, or `all`; absent means both.
@@ -20,7 +20,7 @@ pub struct SetEnv {
 }
 
 /// The query of `env.unset`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct UnsetEnv {
     /// Say whether anything would be removed, and remove nothing.
     #[serde(default)]
@@ -31,7 +31,7 @@ pub struct UnsetEnv {
 }
 
 /// One variable: which environments have a value. Never the value.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct EnvVarView {
     pub name: String,
     pub environments: Vec<String>,
@@ -39,13 +39,13 @@ pub struct EnvVarView {
     pub updated_at: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct EnvList {
     pub variables: Vec<EnvVarView>,
 }
 
 /// What `env.set` and `env.unset` did, or in a dry run would do.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct EnvChanged {
     pub name: String,
     /// The environments set; empty after an unset.
@@ -69,7 +69,7 @@ pub struct EnvChanged {
 }
 
 /// One deploy a change to a variable started: an environment built again at the commit it runs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RedeployView {
     /// `production` or `preview`.
     pub environment: String,
@@ -83,7 +83,7 @@ pub struct RedeployView {
 }
 
 /// Every value of one environment, as `env pull` prints them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct EnvValues {
     pub environment: String,
     pub values: BTreeMap<String, String>,

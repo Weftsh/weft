@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use weft_domain::{BranchLabel, Project, Revision, RevisionStatus, preview_host, production_host};
 
 /// What to deploy. Without a branch, the production branch.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct StartDeploy {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
@@ -19,7 +19,7 @@ pub struct StartDeploy {
 }
 
 /// What a deploy would do, the answer to a dry run. Nothing is queued or built.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct DeployPlan {
     pub branch: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -41,7 +41,7 @@ pub struct DeployPlan {
     pub waits: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DeploymentStatus {
     Building,
@@ -62,7 +62,7 @@ impl From<RevisionStatus> for DeploymentStatus {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct DeploymentView {
     pub id: String,
     pub branch: String,
@@ -80,10 +80,12 @@ pub struct DeploymentView {
     pub warnings: Vec<String>,
     /// What it runs, as its build found it: its site, functions, other processes and crons (decision 0080).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<crate::schemas::RunningShape>)]
     pub running: Option<weft_domain::Running>,
     /// How its preview answered its smoke test, once its server took one (decision 0084): its screenshot is served at
     /// its URL with the screenshot's path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<crate::schemas::SmokeTestShape>)]
     pub smoke: Option<weft_domain::SmokeTest>,
     /// Whether production serves this deployment now.
     pub production: bool,
@@ -100,6 +102,7 @@ pub struct DeploymentView {
     /// What its app wrote to its server's disk lately, which a move or the next deploy loses (decision 0082): absent
     /// when it wrote nothing, or no server has said in the last ten minutes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<crate::schemas::DiskWritesShape>)]
     pub disk_writes: Option<weft_domain::DiskWrites>,
     /// What its app is doing, as the server serving it last said (decision 0097): absent when no server serving it
     /// has said in the last three minutes.

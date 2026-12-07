@@ -74,6 +74,11 @@ async fn takes_a_report_from_the_form_and_thanks_whoever_sent_it() {
         (&report["details"], &report["contact"]),
         (&json!("My bank's page"), &serde_json::Value::Null)
     );
+    let dismiss = format!("/v1/abuse/reports/{}/dismiss", report["id"].as_str().unwrap());
+    let (status, dismissed) = authed(&app, Method::POST, &dismiss, Some(json!({}))).await;
+    assert_eq!((status, &dismissed["id"]), (StatusCode::OK, &report["id"]), "{dismissed}");
+    let (_, listed) = authed(&app, Method::GET, "/v1/abuse", None).await;
+    assert_eq!(listed["reports"], json!([]), "a dismissed report is closed");
 }
 
 #[tokio::test]

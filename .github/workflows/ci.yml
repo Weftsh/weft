@@ -27,6 +27,7 @@ on:
       - "skills/**"
       - "docs/guide.md"
       - "docs/self-hosting.md"
+      - "docs/openapi.json"
   # By hand, when GitHub started no run for a push to main (see CLAUDE.md, "Known fixes"): with no base
   # commit, every gate runs. Never scheduled.
   workflow_dispatch:
@@ -41,6 +42,7 @@ on:
       - "skills/**"
       - "docs/guide.md"
       - "docs/self-hosting.md"
+      - "docs/openapi.json"
 
 concurrency:
   group: ci-${{ github.ref }}

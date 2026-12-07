@@ -149,6 +149,9 @@ Then("the API refuses the token {string}", async ({ request }, name: string) => 
 });
 
 Then("the newest change in the activity log reads {string}", async ({ page }, sentence: string) => {
-  const newest = page.getByRole("list", { name: "Activity" }).getByRole("listitem").first();
+  // The scenarios share a team, and Weft logs its own changes as they happen (a server another scenario made, quiet
+  // for a minute, goes offline): the newest change a person made is the one this means.
+  const byWeft = page.locator("span.font-medium", { hasText: /^weft$/ });
+  const newest = page.getByRole("list", { name: "Activity" }).getByRole("listitem").filter({ hasNot: byWeft }).first();
   await expect(newest).toContainText(sentence);
 });

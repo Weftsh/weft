@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// `storage.connect`'s input. The secret is read from `AWS_SECRET_ACCESS_KEY` by the CLI, never from a flag.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ConnectStorage {
     pub endpoint: String,
     pub region: String,
@@ -22,7 +22,7 @@ impl std::fmt::Debug for ConnectStorage {
 }
 
 /// A connected bucket, never its secret.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct StorageView {
     pub endpoint: String,
     pub region: String,
@@ -34,13 +34,13 @@ pub struct StorageView {
 }
 
 /// `storage.show` and `storage.disconnect`: the team's bucket, or none (every server keeps its objects on disk).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct StorageStatus {
     pub bucket: Option<StorageView>,
 }
 
 /// `storage.policy`: what the key Weft is given needs, and nothing more.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct StoragePolicy {
     pub bucket: String,
     pub prefix: String,
@@ -52,12 +52,12 @@ pub struct StoragePolicy {
 
 /// What an agent is handed for its team's bucket (`GET /v1/agent/storage`): where it is, under which prefix, and
 /// the key that opens it. `None` keeps everything on the server's disk.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AgentStorage {
     pub bucket: Option<AgentBucket>,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AgentBucket {
     pub endpoint: String,
     pub region: String,

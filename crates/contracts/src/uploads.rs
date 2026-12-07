@@ -13,7 +13,7 @@ pub const SEND_ROUTE: (Method, &str) = (Method::Put, "/v1/projects/{name}/upload
 /// Where a server fetches the archive the control plane keeps, with its own key or the agents' token.
 pub const FETCH_ROUTE: (Method, &str) = (Method::Get, "/v1/agent/uploads/{id}");
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CreateUpload {
     /// The archive's size in bytes: a number, or its digits as text, as the CLI and MCP send every input.
     #[serde(deserialize_with = "size")]
@@ -33,7 +33,7 @@ fn size<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
 }
 
 /// An upload, and where to send its archive.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct UploadView {
     /// `upl_…`: what `deploy` names in place of a commit.
     pub id: String,
@@ -51,14 +51,14 @@ pub struct UploadView {
 }
 
 /// An archive the control plane took whole.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct UploadReceived {
     pub id: String,
     pub bytes: u64,
 }
 
 /// The folder a build is of, in place of a clone: where to fetch its archive, and what to check it against.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct FolderArchive {
     /// A URL signed for an hour of the team's bucket, or a path on the control plane fetched with the agent's own
     /// credential. `Debug` never shows it: a signed URL is a credential.

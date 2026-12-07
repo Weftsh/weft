@@ -203,6 +203,14 @@ fn runs_the_app_sdks_gate_when_the_package_or_the_operations_it_is_held_to_chang
 }
 
 #[test]
+fn runs_the_contracts_tests_when_the_openapi_document_changes() {
+    let mut packages = workspace();
+    packages.push(package("weft-contracts", "crates/contracts", &[("weft-domain", DepKind::Normal)]));
+    let plan = plan_for(&files(&["docs/openapi.json"]), &packages);
+    assert_eq!(plan.rust, crates(&["weft-contracts"]), "a test holds the document to the contract");
+}
+
+#[test]
 fn runs_the_features_when_the_app_sdks_sources_change() {
     let mut packages = workspace();
     packages.push(package("weft-features", "crates/features", &[]));

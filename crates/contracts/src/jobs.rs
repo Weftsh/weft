@@ -6,7 +6,7 @@ use weft_domain::{BackgroundJob, DeliveryState, Outcome};
 
 /// A job to queue. The CLI and MCP send every input as text; an app calling the API from its own code may send
 /// `payload` as any JSON value and `delay` and `attempts` as numbers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct EnqueueJob {
     pub path: String,
     /// Text is sent as it is; any other JSON value as its JSON text.
@@ -42,7 +42,7 @@ fn text_or_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<S
 }
 
 /// How a job's last delivery went.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct LastDeliveryView {
     /// When it was reported, or when its lease ran out with no report, in milliseconds since the Unix epoch.
     pub at: u64,
@@ -57,7 +57,7 @@ pub struct LastDeliveryView {
 }
 
 /// A job, as `jobs.enqueue` answers and `jobs.list` lists it: never its payload, which is the app's data.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct JobView {
     pub id: String,
     pub path: String,
@@ -111,7 +111,7 @@ impl JobView {
 }
 
 /// A project's latest jobs, newest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct JobList {
     pub project: String,
     pub jobs: Vec<JobView>,

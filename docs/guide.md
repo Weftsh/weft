@@ -543,6 +543,11 @@ an agent the loop: deploy a branch, wait for it, read why it failed, fix, redepl
 a bypass token. Its tests fail if it shows a command the CLI does not take or a tool `weft mcp` does not
 serve.
 
+Anything else can use the HTTP API itself. Every control plane serves its OpenAPI 3.1 document at
+`/v1/openapi.json`, to anyone, and `docs/openapi.json` in the repository is the same document: each operation's
+path, what it takes, what it answers, what a token needs for it, and its `weft` command and MCP tool. Generate a
+client from it, or read it to see what a call returns. A refusal is always `{"code": ..., "message": ...}`.
+
 Every command takes `--json`, and exit codes say what happened: 0 success, 2 usage, 3 invalid input,
 4 unauthorized, 5 not found, 6 conflict, 7 control plane unreachable, 8 the team's plan is needed,
 9 the team's allowance for the day is spent.

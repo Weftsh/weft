@@ -8,7 +8,7 @@ use weft_domain::{ServerApp, ServerId, StateCounts, Timestamp};
 pub const APPS_ROUTE: (crate::operations::Method, &str) = (crate::operations::Method::Post, "/v1/agent/apps");
 
 /// One app as the router saw it, in its load report (`apps` in `<data>/load.json`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SeenApp {
     /// `open`, `frozen`, `waking`, or `starting` while the router has not heard from the agent since it started.
     pub mode: String,
@@ -18,7 +18,7 @@ pub struct SeenApp {
 }
 
 /// One app a server serves, as its agent says it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ReportedApp {
     pub project: String,
     pub revision: String,
@@ -33,14 +33,14 @@ pub struct ReportedApp {
 }
 
 /// The body of `POST /v1/agent/apps`: everything the server serves now.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AppsReport {
     pub server: String,
     pub apps: Vec<ReportedApp>,
 }
 
 /// What a deployment's app is doing, as the server serving it last said (decision 0097).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AppView {
     /// `running`, `idle` (nobody has opened it for a minute, and it freezes when its time is up), `frozen` (the next
     /// visit wakes it) or `waking`.
@@ -78,7 +78,7 @@ fn zero(count: &u32) -> bool {
 
 /// How many of a server's apps run, idle, sleep or wake, as it last said (decision 0097); a state none is in is left
 /// out.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct StatesView {
     #[serde(default, skip_serializing_if = "zero")]
     pub running: u32,
@@ -110,7 +110,7 @@ impl StatesView {
 
 /// How many more apps a server's free memory holds, by what placement sets aside for each, of the kinds its labels let
 /// it take (decision 0097).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RoomView {
     pub productions: u64,
     /// A project's previews, all its branches together.

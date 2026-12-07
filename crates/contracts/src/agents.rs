@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// What a server is told to do with its agent, in the answer to a claim.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Update {
     /// Take this release: fetch it from `releases`, check it against Weft's key, and move to it.
@@ -13,7 +13,7 @@ pub enum Update {
 }
 
 /// `agents.rollout` and `agents.halt`: the release the control plane names, and its rollout once one started.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RolloutView {
     /// The release servers are moved to (`WEFT_RELEASE_VERSION`).
     pub release: String,
@@ -41,7 +41,7 @@ pub struct RolloutView {
     pub cannot_update: Vec<StuckView>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TookView {
     pub server: String,
     /// The version it ran before, and goes back to.
@@ -55,7 +55,7 @@ pub struct TookView {
     pub detail: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct StuckView {
     pub server: String,
     pub team: String,

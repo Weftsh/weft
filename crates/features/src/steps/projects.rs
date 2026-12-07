@@ -95,7 +95,7 @@ pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
         state = state.with_github(github);
     }
     let state = with_hosted_parts(world, state);
-    let app = router(state.clone());
+    let app = router(state.clone()).layer(axum::middleware::from_fn(crate::answers::held));
     tokio::spawn(async move { axum::serve(listener, app).await });
     world.api = Some(format!("http://{address}"));
     world.control_plane = Some(state);
