@@ -97,16 +97,12 @@ pub(crate) async fn forward<H: Send + 'static>(
     }
     let request = Request::from_parts(parts, body);
     let answered = match via {
-        Via::App(client, _) => client.request(request).await.ok(),
-        Via::Router(mut sender) => sender.send_request(request).await.ok(),
+        Via::App(client, _) => client.request(request).await.map_err(|error| why(&error)),
+        Via::Router(mut sender) => sender.send_request(request).await.map_err(|error| why(&error)),
     };
-    let Some(mut answer) = answered else {
-        let why = if to_app {
-            "This app is not answering. It may be restarting: try again."
-        } else {
-            "The server this app moved to is not answering: try again in a moment."
-        };
-        return plain(StatusCode::BAD_GATEWAY, why);
+    let mut answer = match answered {
+        Ok(answer) => answer,
+        Err(error) => return not_answering(host, to_app, &error),
     };
     if answer.status() == StatusCode::SWITCHING_PROTOCOLS
         && let (Some(visitor_side), Some(protocol)) = (visitor_side, switch)
@@ -141,6 +137,29 @@ fn switch_asked(headers: &HeaderMap) -> Option<HeaderValue> {
         .flat_map(|value| value.split(','))
         .any(|token| token.trim().eq_ignore_ascii_case("upgrade"));
     asks.then(|| headers.get(header::UPGRADE).cloned()).flatten()
+}
+
+/// An error and every error under it, as one line.
+fn why(error: &dyn std::error::Error) -> String {
+    let mut said = error.to_string();
+    let mut under = error.source();
+    while let Some(error) = under {
+        said.push_str(": ");
+        said.push_str(&error.to_string());
+        under = error.source();
+    }
+    said
+}
+
+/// A 502 for a visitor whose request the app, or the router it moved to, did not answer, and why in the router's log.
+fn not_answering(host: &str, to_app: bool, error: &str) -> Response {
+    let (whom, said) = if to_app {
+        ("its app", "This app is not answering. It may be restarting: try again.")
+    } else {
+        ("the router it moved to", "The server this app moved to is not answering: try again in a moment.")
+    };
+    eprintln!("weft router: {host} not answered by {whom}: {error}");
+    plain(StatusCode::BAD_GATEWAY, said)
 }
 
 /// Joins the visitor's connection to the app's once both have switched, copying each way until either closes.
