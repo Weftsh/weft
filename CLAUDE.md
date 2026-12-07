@@ -309,6 +309,12 @@ down gets paid for again.
   (`<link rel="expect" blocking="render">`; Chrome lifts it once the element is inserted, so it names one after the
   content), and the gate's server sends each page in two pieces (`tests/serve.mjs`), so every run tries it. An LCP of
   1500 to 1650 ms where it read about 760 points here: compare the run's observed first and largest paints.
+- Two dashboard scenarios failed on CI only, under load: an import timed out at 30 s on a step that checked once
+  (`if (await button.isVisible())`) while the form's code was still on its way, and a cloud's "new server" was one its
+  autoscaler had added, which it does once the test server has been quiet a minute. A step waits for what it checks
+  (`await expect(a.or(b).first()).toBeVisible()` before `isVisible()` or `count()`), and a scenario's cloud account has
+  its autoscaler off. To find these here, delay every `_next/static/chunks/` request after the first three by 1.5 s
+  with `page.route` in the auto fixture of `tests/steps/fixtures.ts`, and run the whole suite.
 
 ## Map
 

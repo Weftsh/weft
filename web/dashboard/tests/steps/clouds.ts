@@ -30,6 +30,9 @@ const hetzner = async (request: APIRequestContext) => (await clouds(request)).fi
 async function connectAs(request: APIRequestContext, region: string): Promise<void> {
   token = randomBytes(16).toString("hex");
   await asOperator(request, "POST", "/v1/clouds", { provider: "hetzner", region, max_servers: "2", token });
+  // With its autoscaler off, so the account holds what the scenario makes and nothing else: on, it adds a server at
+  // its next pass whenever no server is online with room, as the test server is not once it has been quiet a minute.
+  await asOperator(request, "PUT", "/v1/clouds/hetzner/scaling", { mode: "off" });
 }
 
 Given("the team has no cloud accounts", async ({ request }) => {
@@ -87,9 +90,10 @@ When("I set autoscaling in hetzner to {string}", async ({ page }, mode: string) 
 });
 
 When("I make a server in hetzner", async ({ page, request }) => {
+  const before = new Set((await hetzner(request))?.servers);
   await page.getByRole("button", { name: "Make a server in hetzner" }).click();
   await expect(page.getByText("It installs Weft as it first boots")).toBeVisible();
-  newServer = (await hetzner(request))?.servers[0] ?? "";
+  newServer = (await hetzner(request))?.servers.find((id) => !before.has(id)) ?? "";
 });
 
 When("I start destroying the new server", async ({ page }) => {

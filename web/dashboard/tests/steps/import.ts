@@ -17,8 +17,11 @@ async function importFromVercel(page: Page, project: string, into: string, secre
   token = secret;
   await reveal(page, "New project");
   const instead = page.getByRole("button", { name: "Import from Vercel instead" });
-  if (await instead.isVisible()) await instead.click();
   const form = page.getByRole("form", { name: "Import from Vercel" });
+  // The form opens on a GitHub repository, or on Vercel when a refusal left it there; either waits for its code,
+  // which a busy machine may still be fetching when the button is pressed.
+  await expect(instead.or(form).first()).toBeVisible();
+  if (await instead.isVisible()) await instead.click();
   await form.getByRole("textbox", { name: "Vercel project" }).fill(project);
   await form.getByRole("textbox", { name: "Vercel token" }).fill(secret);
   await advanced(form);
