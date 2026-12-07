@@ -292,9 +292,11 @@ impl RouterState {
     /// The healthy replica of the app serving `route` with the fewest requests in flight, from the newest
     /// upstreams.json, held as busy until the guard is dropped; none while it starts. Chosen and counted while
     /// `choosing` is held, from the upstreams as last read (a change is read before, outside it), so a load report
-    /// sees the request in flight or upstreams read after it.
+    /// sees the request in flight or upstreams read after it. A change another request is reading is waited for
+    /// (a small file's read): the contents before it can name a replica already stopped, as when an app froze, and
+    /// the requests a wake lets go together look at the change at once.
     pub(crate) fn send_to_replica(&self, route: &HostRoute, matched: &Matched) -> Option<(String, InFlight)> {
-        self.upstreams.current(&self.data_dir.join("upstreams.json"));
+        self.upstreams.fresh(&self.data_dir.join("upstreams.json"));
         let _choosing = self.choosing.lock().unwrap_or_else(PoisonError::into_inner);
         let known = self.upstreams.held();
         let addresses = known.upstreams.get(&Upstreams::key(&route.project, &route.revision));
@@ -379,3 +381,7 @@ impl RouterState {
         self.data_dir.join("builds").join(&route.project)
     }
 }
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;
