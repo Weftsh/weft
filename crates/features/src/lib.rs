@@ -1,5 +1,6 @@
 //! Runs every scenario in `specs/features` that is not tagged `@pending` (or `@browser`: the dashboard's, which
-//! Playwright runs, decision 0042), as one test that nextest runs with
+//! Playwright runs, decision 0042; or `@upgrade`, which tools/upgrade-test.sh carries out, decision 0116), as one
+//! test that nextest runs with
 //! the rest (`cargo nextest run -p weft-features`; add `--no-capture` to watch the steps). A step with no
 //! definition fails the run, so a scenario cannot pass by being skipped.
 //!
@@ -23,6 +24,8 @@ mod answers;
 mod browser;
 #[cfg(test)]
 mod steps;
+#[cfg(test)]
+mod upgrades;
 #[cfg(test)]
 mod world;
 
@@ -48,7 +51,7 @@ mod run {
                         .tags
                         .iter()
                         .chain(&scenario.tags)
-                        .any(|tag| tag == "pending" || tag == "browser")
+                        .any(|tag| tag == "pending" || tag == "browser" || tag == "upgrade")
             },
         ));
         let unfit = crate::answers::unfit();
