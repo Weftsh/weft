@@ -54,6 +54,9 @@ const fonts = [
     <link rel="preload" href={serifRegular} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={sansRegular} as="font" type="font/woff2" crossorigin />
     <style is:inline set:html={fonts}></style>
+    {/* The first paint waits for the footer, so it holds the whole page: a page that came in two pieces
+    (4G, a busy machine) painted its header alone, and its content a frame later. */}
+    <link rel="expect" href="#site-footer" blocking="render" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>

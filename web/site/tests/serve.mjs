@@ -1,5 +1,11 @@
 // Serves the built site (`dist/`) as the Weft router would: a path that is a directory serves its
 // `index.html`, anything else is the file or a 404. For the tests and Lighthouse; `node tests/serve.mjs`.
+//
+// `serve(port, { split: true })` sends each page in two pieces, everything before `<main` and then the rest
+// a tenth of a second later, as a phone on 4G gets a page larger than TCP's first window and as a busy machine's
+// parser can take it. Chrome may paint the first piece alone, and Lighthouse then counts every request that
+// ended before the page's content as part of its largest paint (900 ms more on /pricing): the page must paint
+// whole whichever way it arrives.
 
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
@@ -29,7 +35,7 @@ async function resolve(urlPath) {
   }
 }
 
-export function serve(port) {
+export function serve(port, { split = false } = {}) {
   const server = createServer(async (request, response) => {
     const path = await resolve(new URL(request.url ?? "/", "http://site").pathname);
     try {
@@ -40,7 +46,12 @@ export function serve(port) {
         "content-type": TYPES[extname(path)] ?? "application/octet-stream",
         "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
       });
-      response.end(body);
+      const at = split && extname(path) === ".html" ? body.indexOf("<main") : -1;
+      if (at > 0) {
+        response.write(body.subarray(0, at));
+        await new Promise((later) => setTimeout(later, 100));
+      }
+      response.end(at > 0 ? body.subarray(at) : body);
     } catch {
       response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
       response.end("Not found.\n");

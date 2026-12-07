@@ -8,6 +8,8 @@
 // Each line names every run's LCP and Lighthouse's benchmark of this machine's CPU as the run began: the LCP is
 // simulated from the CPU time observed, so a machine busy with something else reads slower (the home page, 840 ms
 // here alone, read 1504 ms just after the Rust tests and the dashboard's features had run), and a miss says which.
+// Each page comes in two pieces, its content a tenth of a second after its head (see serve.mjs): a page that
+// paints its header before its content read 1653 ms on /pricing where it reads 760 ms painted whole.
 
 import { launch } from "chrome-launcher";
 import lighthouse from "lighthouse";
@@ -24,7 +26,7 @@ const meets = (run) => run.performance >= MIN_SCORE && run.accessibility >= MIN_
 
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
-const server = await serve(PORT);
+const server = await serve(PORT, { split: true });
 const chrome = await launch({ chromeFlags: ["--headless=new", "--no-sandbox", "--disable-gpu"] });
 const failures = [];
 try {

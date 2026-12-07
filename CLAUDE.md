@@ -290,6 +290,13 @@ down gets paid for again.
   and `tools/check-specs.sh` checks its 94 configurations side by side, one per processor (each is a JVM that mostly
   starts up), each with its own temp folder (TLC copies Naturals.tla there; shared, a run read it half written):
   every model in under a minute where it took 113 s. A full run was 470 to 510 s: a gate that grows a minute meets the limit.
+- The marketing site's gate failed on CI with /pricing at LCP 1653 ms (753 on its first run, nothing changed): Chrome had
+  painted the header before the page's content (a page that arrives in two pieces, as over 4G or to a busy machine's
+  parser), and Lighthouse's simulation then counts every request that ended before the largest paint, all four fonts,
+  where a page painted whole counts only what blocks rendering. Base.astro holds the first paint for the footer
+  (`<link rel="expect" blocking="render">`; Chrome lifts it once the element is inserted, so it names one after the
+  content), and the gate's server sends each page in two pieces (`tests/serve.mjs`), so every run tries it. An LCP of
+  1500 to 1650 ms where it read about 760 points here: compare the run's observed first and largest paints.
 
 ## Map
 
