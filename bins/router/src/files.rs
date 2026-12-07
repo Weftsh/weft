@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 
 use weft_domain::never_served;
 
+use crate::percent::{self, Malformed};
+
 /// The files one build serves.
 #[derive(Debug, Clone)]
 pub(crate) struct Site {
@@ -94,21 +96,8 @@ fn resolve(root: &Path, url_path: &str, clean_urls: bool, checkout: bool) -> Opt
 }
 
 /// Percent-decodes one path segment; `None` if it is not valid UTF-8 or a `%` is malformed.
-fn decode(segment: &str) -> Option<String> {
-    let bytes = segment.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while let Some(&byte) = bytes.get(i) {
-        if byte == b'%' {
-            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(byte);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
+pub(crate) fn decode(segment: &str) -> Option<String> {
+    percent::decode(segment, false, Malformed::Refuse)
 }
 
 pub(crate) fn content_type(path: &Path) -> &'static str {

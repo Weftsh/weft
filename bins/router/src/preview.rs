@@ -16,6 +16,7 @@ use weft_domain::{AccessPolicy, Decision, Environment, GitHubIdentity, ProjectId
 use weft_ports::{SignatureCheck, Tokens};
 
 use crate::access::{At, Seen};
+use crate::percent::{self, Malformed};
 use crate::proxy::plain as text;
 use crate::state::RouterState;
 
@@ -32,28 +33,9 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .find_map(|pair| pair.trim().strip_prefix(name)?.strip_prefix('='))
 }
 
+/// A parameter of a sign-in request (where to send someone back), a malformed escape kept as written.
 pub(crate) fn query(uri: &Uri, name: &str) -> Option<String> {
-    let raw = uri.query()?.split('&').find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))?;
-    let bytes = raw.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while let Some(&byte) = bytes.get(i) {
-        let hex = bytes
-            .get(i + 1..i + 3)
-            .and_then(|h| std::str::from_utf8(h).ok())
-            .and_then(|h| u8::from_str_radix(h, 16).ok());
-        match (byte, hex) {
-            (b'%', Some(value)) => {
-                out.push(value);
-                i += 3;
-            }
-            _ => {
-                out.push(if byte == b'+' { b' ' } else { byte });
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8(out).ok()
+    percent::parameter(uri, name, Malformed::Keep)
 }
 
 fn encode(text: &str) -> String {
