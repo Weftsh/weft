@@ -142,7 +142,7 @@ async fn pass(
     (visitor, local): (SocketAddr, SocketAddr),
     to: SocketAddr,
 ) {
-    let connected = tokio::time::timeout(CONNECT_WITHIN, TcpStream::connect(to)).await;
+    let connected = tokio::time::timeout(CONNECT_WITHIN, crate::serving::connect(to)).await;
     let mut onward = match connected {
         Ok(Ok(onward)) => onward,
         Ok(Err(error)) => return eprintln!("cannot pass a connection on to {to}: {error}"),

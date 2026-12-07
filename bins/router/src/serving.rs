@@ -12,7 +12,7 @@ use axum::extract::ConnectInfo;
 use hyper::body::Incoming;
 use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 use tower::ServiceExt;
 
@@ -49,10 +49,19 @@ pub async fn serve_until(listener: TcpListener, state: Arc<RouterState>, mut sto
 }
 
 /// A connection accepted, or none: a visitor gone before it was taken is passed over, and anything else (out of file
-/// descriptors, say) is waited out for a moment, as axum's own loop does, rather than tried again at once.
-pub(crate) async fn taken<T>(accepted: std::io::Result<T>) -> Option<T> {
+/// descriptors, say) is waited out for a moment, as axum's own loop does, rather than tried again at once. Each write
+/// on it leaves at once (`TCP_NODELAY`): a proxied answer is its head and then its body, and with Nagle's algorithm
+/// on the body would wait for the visitor's acknowledgement of the head, which a visitor delays by up to 40 ms.
+pub(crate) async fn taken(
+    accepted: std::io::Result<(TcpStream, SocketAddr)>,
+) -> Option<(TcpStream, SocketAddr)> {
     match accepted {
-        Ok(taken) => Some(taken),
+        Ok((stream, peer)) => {
+            if let Err(error) = stream.set_nodelay(true) {
+                eprintln!("weft router cannot turn Nagle's algorithm off for {peer}: {error}");
+            }
+            Some((stream, peer))
+        }
         Err(error)
             if matches!(
                 error.kind(),
@@ -113,6 +122,14 @@ where
     }
     connection.as_mut().graceful_shutdown();
     let _closed = connection.await;
+}
+
+/// A connection to `address` (another router, or the server an edge passes a connection on to), each write on it
+/// leaving at once, as on every connection the router takes.
+pub(crate) async fn connect(address: SocketAddr) -> std::io::Result<TcpStream> {
+    let stream = TcpStream::connect(address).await?;
+    stream.set_nodelay(true)?;
+    Ok(stream)
 }
 
 #[cfg(test)]
