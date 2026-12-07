@@ -10,6 +10,12 @@
 // here alone, read 1504 ms just after the Rust tests and the dashboard's features had run), and a miss says which.
 // Each page comes in two pieces, its content a tenth of a second after its head (see serve.mjs): a page that
 // paints its header before its content read 1653 ms on /pricing where it reads 760 ms painted whole.
+//
+// Chrome now and then stamps a page's largest paint 1 µs after its first when they are the same paint (one frame's
+// presentation time, rounded two ways), and Lighthouse's simulation then takes the largest paint for a later one and
+// counts every request that ended before it: /move-from-vercel read 1653 ms in exactly the 3 runs of 14 whose stamps
+// were 1 µs apart, and 760 to 820 ms in the 11 whose stamps matched. Such a run's largest paint is its first, as
+// simulated; its LCP is marked `*`.
 
 import { launch } from "chrome-launcher";
 import lighthouse from "lighthouse";
@@ -42,10 +48,13 @@ try {
       });
       const { categories, audits } = result.lhr;
       const number = (id) => audits[id]?.numericValue ?? Infinity;
+      const observed = audits.metrics?.details?.items?.[0] ?? {};
+      const samePaint = observed.observedLargestContentfulPaintTs - observed.observedFirstContentfulPaintTs <= 1;
       runs.push({
         performance: categories.performance.score ?? 0,
         accessibility: categories.accessibility.score ?? 0,
-        lcp: number("largest-contentful-paint"),
+        lcp: samePaint ? number("first-contentful-paint") : number("largest-contentful-paint"),
+        samePaint: samePaint && number("largest-contentful-paint") !== number("first-contentful-paint"),
         tbt: number("total-blocking-time"),
         cls: number("cumulative-layout-shift"),
         cpu: result.lhr.environment?.benchmarkIndex ?? 0,
@@ -54,8 +63,9 @@ try {
     const of = (key) => median(runs.map((r) => r[key]));
     const [performance, accessibility, lcp] = [of("performance"), of("accessibility"), of("lcp")];
     const each = (key, scale = 1) => runs.map((r) => Math.round(r[key] * scale)).join("/");
+    const lcps = runs.map((r) => `${Math.round(r.lcp)}${r.samePaint ? "*" : ""}`).join("/");
     console.log(
-      `${path.padEnd(18)} performance ${Math.round(performance * 100)} (${each("performance", 100)})  accessibility ${Math.round(accessibility * 100)}  LCP ${Math.round(lcp)} ms (${each("lcp")})  TBT ${Math.round(of("tbt"))} ms  CLS ${of("cls").toFixed(3)}  CPU benchmark ${each("cpu")}`,
+      `${path.padEnd(18)} performance ${Math.round(performance * 100)} (${each("performance", 100)})  accessibility ${Math.round(accessibility * 100)}  LCP ${Math.round(lcp)} ms (${lcps})  TBT ${Math.round(of("tbt"))} ms  CLS ${of("cls").toFixed(3)}  CPU benchmark ${each("cpu")}`,
     );
     if (performance < MIN_SCORE) failures.push(`${path}: performance ${Math.round(performance * 100)} < 95`);
     if (accessibility < MIN_SCORE) failures.push(`${path}: accessibility ${Math.round(accessibility * 100)} < 95`);
