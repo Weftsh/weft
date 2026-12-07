@@ -1,0 +1,2 @@
+# Contributors who have signed CLA.md, one GitHub login per line, added by each in their first pull request.
+# A pull request from the repository's owners, members or collaborators needs no line here (decision 0110).

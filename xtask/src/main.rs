@@ -5,6 +5,7 @@ mod affected;
 mod app_sdk;
 mod architecture;
 mod background;
+mod changelog;
 mod containers;
 mod dashboard;
 mod gates;

@@ -1,5 +1,5 @@
 // The marketing site's promises (PRD, "Marketing site"), in a real browser against the built pages.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { CTA_EVENT, CTA_LABEL, EXPERIMENTS, NO_CARD, PAGES, SHARE_IMAGE, SITE } from "../src/content";
@@ -83,6 +83,16 @@ for (const path of PATHS) {
       await page.goto(path);
       const report = page.locator("footer").getByRole("link", { name: "Report abuse", exact: true });
       await expect(report).toHaveAttribute("href", "/report");
+    });
+
+    // PRD: "a public changelog and roadmap" (decision 0110), files in the repository the footer leads to.
+    test("every page's footer leads to the changelog and the roadmap", async ({ page }) => {
+      await page.goto(path);
+      for (const [name, file] of [["Changelog", "CHANGELOG.md"], ["Roadmap", "ROADMAP.md"]]) {
+        const link = page.locator("footer").getByRole("link", { name, exact: true });
+        await expect(link).toHaveAttribute("href", `https://github.com/weftsh/weft/blob/main/${file}`);
+        expect(existsSync(new URL(`../../../${file}`, import.meta.url)), file).toBe(true);
+      }
     });
 
     // A link to sign-in by where it goes, not by its words: a guide links its own section on GitHub sign-in.

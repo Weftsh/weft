@@ -473,7 +473,9 @@ in this order, every time. None is optional because a change feels small or urge
    a script on the API), drive the real program once. The core flows are scripted in `docs/e2e.md`: run the
    ones a change touches, and record the run there.
 8. **Commit one change**, with a message that says why. In the same commit, fix any doc the change makes untrue:
-   this file (the map is generated), `README.md`, `specs/README.md`, `docs/`.
+   this file (the map is generated), `README.md`, `specs/README.md`, `docs/`. A change to what a user can do (a
+   scenario in `specs/features`, an operation in the contract's catalog) adds its line under `## Unreleased` in
+   `CHANGELOG.md`, in the user's words; the gates refuse it otherwise (decision 0110).
 9. **Merge.** Run the gates locally, push the work branch, fast-forward `main` to it. CI runs on `main` and
    confirms: `tools/ci-wait.sh` waits for it. A red `main` is fixed or reverted before anything else lands, and the
    pre-push hook holds every other push to `main` until it is. A gate is never bypassed; the only
@@ -518,6 +520,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |
 | Unit, property, contract (fakes, and Postgres on a throwaway server), conformance tests (nextest) | | Affected crates |
 | Cucumber features in `specs/features` (one nextest test in `weft-features`) | | When a scenario or anything the runner uses changed |
+| Changelog (decision 0110): `CHANGELOG.md`'s shape in `cargo xtask check`; a change to a scenario or the contract's catalog with no change to it fails the run | Its shape | Yes |
 | cargo-deny: licences, advisories, bans, sources | | When a manifest changed |
 | TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`), and `CloudLimit` when `.github/` or `xtask/` changed; every model when `tools/check-specs.sh` changed |
 | Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in two shards, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, `.github/` or `xtask/` changed |
@@ -540,7 +543,8 @@ maintainer agrees to a schedule.
 
 CI minutes are a cost we keep as low as possible without lowering the bar. CI confirms; it does not discover.
 
-- One job, one runner, `timeout-minutes: 10`. The gates run in order and the first red one stops the run. Nothing
+- One job, one runner, `timeout-minutes: 10`, and beside it on a pull request only `cla.yml`, a two-minute job that
+  reads no code: whether the author signed `CLA.md` (decision 0110). The gates run in order and the first red one stops the run. Nothing
   runs beside TLC: beside the dashboard's browser features it slowed them 2.3 times on the runner. The browser
   features run in two shards side by side, each with its own control planes and stand-ins
   (`web/dashboard/tests/shards.mjs`).
@@ -553,6 +557,7 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
   `cargo xtask affected` (or `gates`) before pushing.
 - `concurrency` cancels a superseded run on the same branch.
 - Changes that touch only docs (`**/*.md`, `docs/`) do not start CI, except `CLAUDE.md`, whose map is checked,
+  `CHANGELOG.md`, whose shape is checked,
   `skills/`, whose agent skill the CLI's tests hold to the contract, and `docs/guide.md` and `docs/self-hosting.md`,
   which weft.sh renders at /docs (decision 0104).
 - Caches: the pinned toolchain (`rust-toolchain.toml`), Rust dependencies and the TLC jar come from caches;

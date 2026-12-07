@@ -1,0 +1,130 @@
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use super::{missing, problems};
+
+fn changed(paths: &[&str]) -> Vec<String> {
+    paths.iter().map(|p| (*p).to_owned()).collect()
+}
+
+const TWO_RELEASES: &str = "# Changelog\n\nIntro.\n\n## Unreleased\n\n- Next thing.\n\n## 0.2.0 (2027-01-04)\n\n\
+                            - Second.\n- Also second.\n\n### Fixed\n\n- A fix.\n\n## 0.1.0 (2026-12-20)\n\n- First.\n";
+
+#[test]
+fn a_changelog_with_unreleased_first_and_dated_releases_has_the_right_shape() {
+    assert!(problems(TWO_RELEASES).is_empty(), "{:?}", problems(TWO_RELEASES));
+    assert!(problems("## Unreleased\n\n## 0.3.0-rc.1 (2027-02-01)\n").is_empty());
+}
+
+#[test]
+fn a_changelog_without_unreleased_first_or_with_an_undated_release_is_refused() {
+    assert_eq!(problems("## 0.1.0 (2026-12-20)\n").len(), 1);
+    assert_eq!(problems("## Unreleased\n\n## 0.1.0\n").len(), 1);
+    assert_eq!(problems("## Unreleased\n\n## Unreleased\n").len(), 1);
+    assert_eq!(problems("## Unreleased\n\n## 0.1 (2026-12-20)\n").len(), 1);
+    assert_eq!(problems("## Unreleased\n\n## 0.1.0 (20 December 2026)\n").len(), 1);
+}
+
+#[test]
+fn the_repositorys_own_changelog_has_the_right_shape() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    assert!(super::shape(&root).is_empty(), "{:?}", super::shape(&root));
+}
+
+#[test]
+fn a_changed_scenario_or_operation_needs_a_changelog_line() {
+    let why = missing(&changed(&["specs/features/env.feature", "bins/cli/src/main.rs"])).unwrap();
+    assert!(why.starts_with("specs/features/env.feature changed what users are promised"), "{why}");
+    let why =
+        missing(&changed(&["crates/contracts/src/catalog_tokens.rs", "specs/features/dashboard/a.feature"]));
+    assert!(why.unwrap().contains("and 1 more"));
+}
+
+#[test]
+fn a_change_with_its_changelog_line_or_that_promises_nothing_new_passes() {
+    assert_eq!(missing(&changed(&["specs/features/env.feature", "CHANGELOG.md"])), None);
+    assert_eq!(missing(&changed(&["crates/contracts/src/catalog_tests.rs", "bins/cli/src/main.rs"])), None);
+    assert_eq!(missing(&changed(&["specs/tla/Lifecycle.tla", "crates/contracts/src/env.rs"])), None);
+}
+
+/// Runs one of `tools/`'s scripts with `args`, answering its output and whether it succeeded.
+fn tool(script: &str, args: &[&str]) -> (String, String, bool) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let ran = Command::new("sh").arg(root.join("tools").join(script)).args(args).output().unwrap();
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    (text(&ran.stdout), text(&ran.stderr), ran.status.success())
+}
+
+/// A file holding `text` in a folder of its own, which goes when the test does.
+struct Scratch {
+    dir: PathBuf,
+    file: String,
+}
+
+impl Scratch {
+    fn to_str(&self) -> Option<&str> {
+        Some(&self.file)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        drop(std::fs::remove_dir_all(&self.dir));
+    }
+}
+
+fn scratch(name: &str, text: &str) -> Scratch {
+    let dir = std::env::temp_dir().join(format!("xtask-changelog-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("file");
+    std::fs::write(&path, text).unwrap();
+    Scratch { file: path.to_string_lossy().into_owned(), dir }
+}
+
+#[test]
+fn release_notes_are_the_named_releases_lines_and_nothing_else() {
+    let file = scratch("notes", TWO_RELEASES);
+    let (notes, _, ok) = tool("release-notes.sh", &["0.2.0", file.to_str().unwrap()]);
+    assert!(ok);
+    assert_eq!(notes, "\n- Second.\n- Also second.\n\n### Fixed\n\n- A fix.\n\n");
+    let (notes, _, ok) = tool("release-notes.sh", &["0.1.0", file.to_str().unwrap()]);
+    assert!(ok);
+    assert_eq!(notes, "\n- First.\n");
+}
+
+#[test]
+fn release_notes_refuse_a_version_the_changelog_has_no_section_for() {
+    let file = scratch("none", TWO_RELEASES);
+    let (notes, why, ok) = tool("release-notes.sh", &["0.3.0", file.to_str().unwrap()]);
+    assert!(!ok);
+    assert!(notes.is_empty());
+    assert!(why.contains("no section for 0.3.0"), "{why}");
+    let (_, _, ok) = tool("release-notes.sh", &["0.2", file.to_str().unwrap()]);
+    assert!(!ok, "0.2 is not 0.2.0");
+}
+
+#[test]
+fn the_cla_check_lets_the_repositorys_own_in_and_others_once_signed() {
+    let scratch = scratch("cla", "# who signed\noctocat\n  Mona-Lisa \n");
+    let file = scratch.to_str().unwrap();
+    assert!(tool("cla-check.sh", &["someone", "MEMBER", file]).2);
+    assert!(tool("cla-check.sh", &["someone", "OWNER", file]).2);
+    assert!(tool("cla-check.sh", &["octocat", "FIRST_TIME_CONTRIBUTOR", file]).2);
+    assert!(
+        tool("cla-check.sh", &["mona-lisa", "CONTRIBUTOR", file]).2,
+        "logins are the same whatever their case"
+    );
+    let (said, _, ok) = tool("cla-check.sh", &["someone", "NONE", file]);
+    assert!(!ok);
+    assert!(said.contains("someone has not signed CLA.md"), "{said}");
+}
+
+#[test]
+fn the_cla_check_matches_a_login_whole_and_refuses_what_is_not_a_login() {
+    let scratch = scratch("whole", "octocat\n# mallory\n");
+    let file = scratch.to_str().unwrap();
+    assert!(!tool("cla-check.sh", &["octo", "NONE", file]).2, "a part of a signed login is not signed");
+    assert!(!tool("cla-check.sh", &["mallory", "NONE", file]).2, "a comment is not a signature");
+    assert!(!tool("cla-check.sh", &["dependabot[bot]", "NONE", file]).2);
+    assert!(!tool("cla-check.sh", &["", "MEMBER", file]).2);
+}

@@ -1,0 +1,47 @@
+# Changelog
+
+What changed in each release of Weft Deploy, for the people who use it. The newest release is first; what has
+landed since the last one is under Unreleased. How it is kept: [decision 0110](docs/decisions/0110-changelog-roadmap-cla-openapi.md).
+
+## Unreleased
+
+The first release, 0.1.0, will hold everything below.
+
+### Deploys
+
+- Deploy from GitHub: a push builds on your own server. Next.js, Astro, SvelteKit, Nuxt, Remix, React Router, Vite
+  and Node servers need no config; `vercel.json`, `platform.json`, a Procfile or a Dockerfile work too.
+- A preview for every branch, behind GitHub sign-in, linked from its pull request with a smoke test and a
+  screenshot; share links for reviewers without GitHub, and bypass tokens for CI and coding agents.
+- Production on your own domain, with HTTPS certificates each server gets for itself, a check of the DNS record it
+  needs, and rollbacks and promotes in one command.
+- `weft deploy --folder` deploys a folder from your machine; `weft dev` runs an app locally with its preview's
+  variables; `weft run` runs a one-off command beside a deployment.
+- Changing a variable deploys again what each environment runs, so it takes the new value (`--no-redeploy` waits for
+  the next deploy).
+
+### Servers
+
+- Connect an Ubuntu or Debian server over SSH, or have Weft create one in a connected DigitalOcean, Hetzner or Vultr
+  account, locked down from its first boot.
+- Every app and build in a container of its own, held to its memory, CPU and process limits.
+- Idle apps freeze and wake on the next request, so one server holds many.
+- Scaling: replicas on a server first, then servers added and removed in a connected cloud, up to a limit you set,
+  with what it costs a month; apps move between servers without dropping a request.
+- Edge mode: one stable address held by two cloud servers, failing over between them.
+- Agents update themselves to signed releases in stages, with a kill switch.
+
+### The rest of a platform
+
+- Encrypted environment variables per environment, logs, metrics, uptime checks and alerts by email.
+- Crons, as requests or as commands; background jobs; files in your own S3-compatible bucket, and the `@weft/app`
+  SDK for both from your app's code.
+- A firewall and rate limits per project, and a signed header that tells your app who opened it.
+- Builds kept in your bucket, with their dependency, image and page caches.
+- Import a project, its variables and domains from Vercel.
+
+### Ways in
+
+- The web dashboard, the `weft` command line (`--json` on every command) and an MCP server, all generated from one
+  contract, and a skill that teaches coding agents to deploy and debug.
+- Self-host the control plane on your own server in one command, or use the hosted service.

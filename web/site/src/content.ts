@@ -22,6 +22,9 @@ export const LINKS = {
   repo: "https://github.com/weftsh/weft",
   /** PRD: "docs stay at /docs". */
   docs: "/docs",
+  /** PRD: "a public changelog and roadmap" (decision 0110), kept in the repository. */
+  changelog: "https://github.com/weftsh/weft/blob/main/CHANGELOG.md",
+  roadmap: "https://github.com/weftsh/weft/blob/main/ROADMAP.md",
 } as const;
 
 export interface Page {

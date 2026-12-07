@@ -2,7 +2,8 @@ name: CI
 
 # CI confirms what the local gates already proved, as cheaply as it can (CLAUDE.md, "CI budget"):
 # - one job on one runner, stopping at the first red gate;
-# - docs-only changes do not start it at all, but for the two guides weft.sh renders at /docs (decision 0104);
+# - docs-only changes do not start it at all, but for the two guides weft.sh renders at /docs (decision 0104),
+#   CLAUDE.md (its crate map) and CHANGELOG.md (its shape, decision 0110);
 # - it runs only what changed since the last commit CI passed on (a pull request's base): clippy and tests on
 #   the changed crates and everything that depends on them, TLC only when a spec changed, cargo-deny only when a manifest changed. A change to a
 #   global input (toolchain, lockfile, workspace config, this workflow, xtask) or an unknown base runs
@@ -22,6 +23,7 @@ on:
       - "!docs/**"
       - "!LICENSE.md"
       - "CLAUDE.md"
+      - "CHANGELOG.md"
       - "skills/**"
       - "docs/guide.md"
       - "docs/self-hosting.md"
@@ -35,6 +37,7 @@ on:
       - "!docs/**"
       - "!LICENSE.md"
       - "CLAUDE.md"
+      - "CHANGELOG.md"
       - "skills/**"
       - "docs/guide.md"
       - "docs/self-hosting.md"

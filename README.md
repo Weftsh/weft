@@ -100,8 +100,10 @@ weft deploy shop --branch feature/login       # a preview of a branch
 ## Contributing
 
 Weft is a Rust workspace with the dashboard and website in TypeScript. `cargo xtask gates` runs every check CI runs.
-[CLAUDE.md](CLAUDE.md) is the working guide for people and agents: the architecture, how a change goes from idea to
-`main`, the testing standards and the gates.
+[CONTRIBUTING.md](CONTRIBUTING.md) is how to make a change and sign the [contributor licence agreement](CLA.md);
+[CLAUDE.md](CLAUDE.md) is the whole working guide for people and agents: the architecture, how a change goes from
+idea to `main`, the testing standards and the gates. What changed in each release is in [CHANGELOG.md](CHANGELOG.md),
+and what is built and left to do in [ROADMAP.md](ROADMAP.md).
 
 ## License
 
@@ -109,5 +111,5 @@ Weft is available under the [Functional Source License, Version 1.1, ALv2 Future
 (FSL-1.1-ALv2). You can use, modify and self-host it for any purpose other than offering a competing commercial
 service. Each release becomes available under the Apache License 2.0 two years after it is published.
 
-Contributions are welcome; we will ask external contributors to sign a contributor license agreement on their
-first pull request.
+Contributions are welcome. Your first pull request adds your GitHub login to `.github/cla-signatures.txt`, which
+signs the [contributor licence agreement](CLA.md).

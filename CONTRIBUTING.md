@@ -1,0 +1,48 @@
+# Contributing to Weft
+
+Thank you for helping. This page is the short version; [CLAUDE.md](CLAUDE.md) is the whole working guide, for
+people and coding agents alike.
+
+## Before your first pull request
+
+1. **Sign the contributor licence agreement.** Read [CLA.md](CLA.md), then add a line with your GitHub login to
+   [`.github/cla-signatures.txt`](.github/cla-signatures.txt) in your pull request. The CLA check on the pull
+   request passes once that line is there. Members and collaborators of the repository need no line.
+2. **For anything bigger than a fix, open an issue first**, so we can agree on what changes for the user before
+   you write code.
+3. **Install the tools** listed under "Working here" in CLAUDE.md (Rust from `rust-toolchain.toml`,
+   `cargo-nextest`, `cargo-deny`; Node and pnpm for the web packages), then turn on the git hooks once:
+   `git config core.hooksPath .githooks`.
+
+## How a change is made
+
+- **Say what changes for the user first.** A new behaviour starts as a scenario in `specs/features` (Given, When,
+  Then, in the user's words). Anything else starts as a failing test. A bug fix starts with a test that fails for
+  the bug's reason.
+- **Model concurrency before building it.** When two processes can act on the same thing at once, the change
+  starts in TLA+ under `specs/tla`.
+- **Put the code where it belongs.** `architecture.json` says which layer each crate is in and what it may depend
+  on; vendor libraries are used only inside an adapter, behind a port. Files stay under 400 lines.
+- **Run the gates.** `cargo xtask affected` checks what your change touches, as CI does; `cargo xtask gates`
+  checks everything. CI runs the same gates and nothing merges unless every one is green.
+- **Try it for real.** Run the programs the way a user would (the core flows are in [docs/e2e.md](docs/e2e.md))
+  and say in the commit message what you ran and what it showed.
+- **Keep the docs true** in the same commit: the README, the guide, CLAUDE.md, the decisions.
+
+## The changelog
+
+A change to what a user can do adds a line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md), written for the
+people who use Weft. The gates refuse a change to a scenario in `specs/features` or to an operation in the contract
+(`crates/contracts/src/catalog*.rs`) that leaves the changelog alone. A release renames `## Unreleased` to its
+version, and that section becomes the release's notes.
+
+## Decisions
+
+When a choice is not obvious (another technology than the PRD names, a trade-off, a question the PRD leaves open),
+record it in [docs/decisions/](docs/decisions/) as the next numbered file: the question, what was decided, what was
+checked, and what follows from it.
+
+## Security
+
+Please do not describe a security problem in a public issue. Open an issue that says only that you have one to
+report, and a maintainer will reach you to hear it privately.
