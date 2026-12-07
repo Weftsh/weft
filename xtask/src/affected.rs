@@ -8,6 +8,7 @@ use std::process::Command;
 use crate::Result;
 use crate::coverage::Measure;
 use crate::metadata::Package;
+use crate::semgrep::Lint;
 use crate::specs::Specs;
 
 /// The workflow that runs the gates. GitHub's other workflows (the heavy suites, releases, the CLA check) run on
@@ -136,6 +137,8 @@ pub(crate) struct Plan {
     pub(crate) app_sdk: bool,
     /// Which gated crates the coverage gate measures (decision 0113).
     pub(crate) measure: Measure,
+    /// What Semgrep reads (decision 0119).
+    pub(crate) semgrep: Lint,
 }
 
 impl Plan {
@@ -147,6 +150,7 @@ impl Plan {
         dashboard: true,
         app_sdk: true,
         measure: Measure::Every,
+        semgrep: Lint::Everything,
     };
 }
 
@@ -187,6 +191,15 @@ pub(crate) fn needs_node(root: &Path, base: Option<&str>) -> Result<bool> {
         let plan = plan_for(&files, &[]);
         plan.site || plan.dashboard || plan.app_sdk
     }))
+}
+
+/// Whether the plan for what changed since `base` runs Semgrep, so CI installs it only then.
+pub(crate) fn needs_semgrep(root: &Path, base: Option<&str>) -> Result<bool> {
+    let changed = match base {
+        Some(base) => changed_files(root, base)?,
+        None => None,
+    };
+    Ok(changed.is_none_or(|files| Lint::of(&files).runs()))
 }
 
 /// Whether the plan for what changed since `base` runs the container tests, so CI installs CRIU only then.
@@ -234,8 +247,9 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     let own: BTreeSet<String> =
         changed.iter().filter_map(|file| owner(file, packages)).map(str::to_owned).collect();
     let measure = Measure::Touched(own.clone());
+    let semgrep = Lint::of(changed);
     if global {
-        return Plan { site, dashboard, app_sdk, specs, measure, ..Plan::EVERYTHING };
+        return Plan { site, dashboard, app_sdk, specs, measure, semgrep, ..Plan::EVERYTHING };
     }
     let mut touched = own;
     for file in changed {
@@ -253,6 +267,7 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
         dashboard,
         app_sdk,
         measure,
+        semgrep,
     }
 }
 

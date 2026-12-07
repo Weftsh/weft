@@ -23,6 +23,7 @@ cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11
 cargo xtask coverage       # each gated crate's own tests measured against its layer's floor; name crates to measure only them
 cargo xtask mutants        # the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part; decision 0114)
 cargo xtask fuzz           # every fuzz target under cargo-fuzz, 5 minutes each (`--time s`, or name targets; decision 0117)
+cargo xtask semgrep        # Weft's Semgrep rules against their fixtures, then every file (decision 0119; the gates read only what changed)
 tools/upgrade-test.sh <ref>...   # older releases, oldest first, upgraded to this tree with every app serving (decision 0116)
 tools/load-test.sh         # the PRD's targets on release binaries: router overhead, a wake storm, agent memory (decision 0118)
 cargo nextest run -p weft-domain    # one crate's tests
@@ -45,7 +46,8 @@ pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weft/app, t
 Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, `cargo-llvm-cov` and
 the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (decision 0113), `cargo-mutants` for the
 domain's mutation score (decision 0114), `cargo-fuzz` and the nightly toolchain `xtask/src/fuzz.rs` pins for fuzzing
-(decision 0117), Java 11+ for TLC,
+(decision 0117), Semgrep at the release `.semgrep/requirements.txt` pins (`python3 -m venv ~/.cache/weft-semgrep &&
+~/.cache/weft-semgrep/bin/pip install -r .semgrep/requirements.txt`, then that folder's `bin` on `PATH`; decision 0119), Java 11+ for TLC,
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
 for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
 root: under `sudo -n` when the gates are not root (decision 0047), with nftables (`nft`) for the test that closes an
@@ -353,6 +355,15 @@ down gets paid for again.
   another commit's `weft-domain`): cargo names a workspace crate's artifacts by its place in the workspace, not by the
   folder, and found the other checkout's sources unchanged. Build them from one folder, refilled with its files dated
   now (`tar -x -m`), as `tools/upgrade-test.sh` does, or give each its own target folder.
+- Semgrep read a file `.semgrepignore` leaves out when the file was named on its command line, and `semgrep --test
+  .semgrep` found no tests: name a change's files as `--include=/<path>` of a scan of `.` (`xtask/src/semgrep.rs`), and
+  test the rules from inside `.semgrep`. A YAML rule's fixture is `<rule>.test.yml`, and `metavariable-regex` is anchored
+  at the start: begin a pattern that may match mid-text with `(?s).*`. A `nosemgrep` goes on the line a finding starts on
+  or the line before it. Pass `--disable-version-check` to every semgrep command: `semgrep --version` waited 98 s here
+  on its check for a newer release.
+- `pip install --user semgrep` replaced packages the system's Python tools pin (openapi-spec-validator's `jsonschema`),
+  which then failed: never install into the system's Python. Semgrep lives in a virtualenv, `~/.cache/weft-semgrep` as
+  CI's does.
 - CI's coverage gate read `weft-adapter-runc` at 0.00% while all 96 of its tests passed: GitHub's runners are Ubuntu
   26.04, whose `sudo` is sudo-rs, which ignores `-E` from 0.2.8 (it prints a warning, which nextest hides) and runs
   the command with a reset environment, so the tests run as root never saw `LLVM_PROFILE_FILE` and wrote their counts
@@ -545,7 +556,8 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Cucumber features in `specs/features` (one nextest test in `weft-features`) | | When a scenario or anything the runner uses changed |
 | Coverage (decision 0113): each gated crate's own tests run at least 90% of its lines (domain, application) or 75% (adapters), cargo-llvm-cov, last, in place of those crates' plain test run | | The gated crates a change has files of; every one with no base |
 | Changelog (decision 0110): `CHANGELOG.md`'s shape in `cargo xtask check`; a change to a scenario or the contract's catalog with no change to it fails the run | Its shape | Yes |
-| cargo-deny: licences, advisories, bans, sources | | When a manifest changed |
+| Semgrep with Weft's own rules (`.semgrep/`, decision 0119): a secret in a derived `Debug`, a blocking call in async code, TLS checks off, shell or SQL built from values, a world-writable mode, randomness not from the OS, a secret compared with `==`, a workflow running what a pull request wrote, HTML from a string; an exception is a `nosemgrep` that says why | | The files a change touches that it reads, beside clippy and the tests; every file, and each rule against its fixture, when `.semgrep/` or `.semgrepignore` changed |
+| cargo-deny: licences, advisories (cargo-audit's RustSec database, decision 0119), bans, sources | | When a manifest changed |
 | TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`), and `CloudLimit` when `.github/workflows/ci.yml` or `xtask/` changed; every model when `tools/check-specs.sh` changed |
 | Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in two shards, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, or how the web gates run changed |
 | App SDK (`web/app-sdk`, decision 0105): its tests (its routes held to the contract's), its types and the declarations it ships checked as an app would import them, and what `npm pack` would publish | | When `web/app-sdk/`, `web/sdk/src/operations.ts`, what the web packages share, or how the web gates run changed |
@@ -578,7 +590,8 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
 - One job, one runner, `timeout-minutes: 10` (20 for a run started by hand, which has no base and measures every
   gated crate's coverage besides every other gate, decision 0113), and beside it on a pull request only `cla.yml`, a two-minute job that
   reads no code: whether the author signed `CLA.md` (decision 0110). The gates run in order and the first red one stops the run. Nothing
-  runs beside TLC: beside the dashboard's browser features it slowed them 2.3 times on the runner. The browser
+  runs beside TLC: beside the dashboard's browser features it slowed them 2.3 times on the runner. Semgrep runs beside clippy and
+  the tests, where installing it on a cold cache costs no time (decision 0119). The browser
   features run in two shards side by side, each with its own control planes and stand-ins
   (`web/dashboard/tests/shards.mjs`).
 - Coverage measures only the gated crates a change has files of, last, in place of their plain test run; a change
