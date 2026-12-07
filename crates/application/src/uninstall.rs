@@ -22,8 +22,12 @@ if id weft >/dev/null 2>&1; then
   pkill -KILL -u weft 2>/dev/null || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -u weft >/dev/null 2>&1 || break; sleep 0.5; done
 fi
-# The apps' ports were closed for the apps alone (decision 0076): with none left, the rules go too.
-if command -v nft >/dev/null 2>&1; then nft delete table inet weft 2>/dev/null || true; fi
+# The apps' ports were closed for the apps alone (decision 0076): with none left, the rules go too. So does the
+# lockdown of a server Weft made (decision 0108), whose unit goes below; its SSH and update settings stay.
+if command -v nft >/dev/null 2>&1; then
+  nft delete table inet weft 2>/dev/null || true
+  nft delete table inet weft_lockdown 2>/dev/null || true
+fi
 # Only what the install made: a self-hosted control plane keeps its own settings in /etc/weft (decision 0060).
 rm -rf /var/lib/weft /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \
   /etc/systemd/system/weft-agent.service /etc/systemd/system/weft-router.service \

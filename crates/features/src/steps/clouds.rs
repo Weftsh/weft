@@ -40,6 +40,29 @@ fn first_boot_installs(world: &mut Weft) {
     );
 }
 
+/// The script the new server runs on its first boot.
+fn first_boot(world: &Weft) -> String {
+    let name = format!("weft-{}", created(world).replace('_', "-"));
+    world.cloud.as_ref().unwrap().user_data(&name).expect("the cloud has no such server")
+}
+
+#[then("the new server's first boot lets nothing reach it but SSH and its router")]
+fn lets_in_ssh_and_the_router(world: &mut Weft) {
+    let boot = first_boot(world);
+    let rules = weft_domain::lockdown_rules(weft_domain::LOCKDOWN_TABLE, "$http_port", "$https_port");
+    assert!(boot.contains(&format!("cat >> /etc/weft/firewall.nft <<WEFT_LOCKDOWN\n{rules}WEFT_LOCKDOWN\n")));
+    // Written before the unit that loads the firewall at every boot is started.
+    assert!(boot.find("WEFT_LOCKDOWN") < boot.find("systemctl restart weft-firewall"));
+}
+
+#[then("it signs in over SSH by key alone, and takes its security updates by itself")]
+fn by_key_with_updates(world: &mut Weft) {
+    let boot = first_boot(world);
+    assert!(boot.contains(&format!("<<'WEFT_SSH'\n{}WEFT_SSH\n", weft_domain::SSH_BY_KEY)));
+    assert!(boot.contains(&format!("<<'WEFT_APT'\n{}WEFT_APT\n", weft_domain::SECURITY_UPDATES)));
+    assert!(boot.contains("apt-get install -y -qq unattended-upgrades"));
+}
+
 #[then(expr = "`weft servers list` shows the new server as {string}")]
 async fn listed_as(world: &mut Weft, status: String) {
     let id = created(world);

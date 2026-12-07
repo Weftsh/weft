@@ -142,6 +142,7 @@ it, as its ACME client would have.
 | 94 | The app SDK, `@weft/app` (decision 0105): an app installed from the package as `pnpm pack` makes it (its types built, its licence beside it), deployed with a moto bucket; a file kept, read back, listed under a prefix with its size, opened by a link the SDK made and removed, each through the router in 10 to 54 ms, the file in the bucket under the project's id with its content type; another project's blobs refused with the API's reason; a job the app queued, and one delayed 5 s, delivered "by Weft"; a POST with a made-up key and one with none answered 401 by `jobs.isFromWeft`; with the bucket disconnected, a `WeftError` naming `weft storage connect`; no log holding a signed URL or an app key; the same under Bun | 2026-12-07 | Pass (decision 0105) |
 | 95 | Image and page caches in the team's bucket (decision 0106): with a moto bucket, a Next.js 15 app's optimised image and a page it rendered again, and the router's optimised image of a static site, in the bucket a minute later, none of the build's prerendered pages with them; the server's disk wiped and the stack started again: both builds and their caches taken from the bucket before the apps started, the router's image on disk before any request, Next.js serving its image from the restored cache and, first, the page as it was last rendered before the wipe; the images Next.js then replaced gone from the bucket at the next pass, after a fix; no log holding a signed URL or an app key | 2026-12-07 | Pass, after a fix |
 | 96 | Apps and builds under gVisor (decision 0107): the agent restarted with `WEFT_RUNTIME=gvisor` picking `ptrace` where systrap never ran, taking the runc apps over and serving `appsdk` and the Next.js `nxcache` (200); inside one gVisor's kernel (4.4.0, the server's 6.18), uid 65534, no `/etc/weft/agent.env`, its cgroup at 512 MB, a core and 1024 processes; `weft deploy appsdk` built under gVisor and served 200, no build container left; restarted without the setting, the apps back in runc (200), no runsc process left | 2026-12-07 | Pass (decision 0107) |
+| 97 | A server Weft makes is locked down (decision 0108): `weft servers create hetzner` through a stand-in that keeps the user data; its first boot's firewall and lockdown run in a network namespace standing in for the new server: the app ports' table and `weft_lockdown` loaded, 22, 80 and 443 answering from outside and an app port, Postgres's and 9100 not, the app port answering on the server's own loopback; sshd taking the drop-in over the host's real file (no passwords, root by key, three tries), apt reading daily upgrades and no restart, the first updates started; a connected server's script with none of it but `weft-uninstall`'s line | 2026-12-07 | Pass (decision 0108) |
 
 ### 1. A static site
 
@@ -3252,3 +3253,32 @@ cgroup held `memory.limit_in_bytes` 536870912, `cpu.cfs_quota_us` 100000 and `pi
 `npm install` and the build in containers under gVisor; the new revision served 200, and `runsc list` on
 `gvisor-builds` was empty afterwards. Started again with the default runtime, the agent retired the gVisor apps to runc
 (both 200), and `pgrep -c runsc` found none. Last run 7 December 2026.
+
+### 97. A server Weft makes is locked down
+
+With `tools/e2e/cloud.mjs` on :4792 and a control plane in memory on :4790 pointed at it (`WEFT_HETZNER_API_URL`),
+the stand-in keeping the user data each server is made with (`GET /stand-in/servers/<id>/user-data`, which holds the
+agent's token: kept in a file only root reads, never printed):
+
+```sh
+HCLOUD_TOKEN=e2e-hetzner $W clouds connect hetzner --region fsn1 --max-servers 1
+$W servers create hetzner && $W servers list          # srv_… provisioning, hetzner fsn1
+curl -H 'Authorization: Bearer e2e-hetzner' http://127.0.0.1:4792/stand-in/servers/1/user-data > user-data
+$W servers connect 192.0.2.10 && $W servers install-script <id> --json > connected.json   # for comparison
+```
+
+The user data (17,539 bytes) named `table inet weft_lockdown` four times. Its lines from the app ports' rules up to the
+firewall's unit (75 lines, nothing secret in them) ran with the router's ports at 80 and 443, as root, in a network
+namespace joined to the machine by a virtual cable, with tmpfs over `/etc/weft`, `/etc/ssh/sshd_config.d`,
+`/etc/apt/apt.conf.d` and `/etc/sysctl.d` in a mount namespace of its own, and `apt-get`, `systemctl` and `sysctl`
+standing in to record what they were asked; then `nft -f /etc/weft/firewall.nft`, as the firewall's unit runs it. Both
+tables, `weft` and `weft_lockdown`, loaded. With listeners on 22, 80, 443, 25000, 5432 and 9100 in the namespace, from
+outside 22, 80 and 443 answered and the other three did not; 25000 answered on the namespace's own loopback, as the
+router reaches an app. `sshd -T`, reading the machine's own `sshd_config` with the drop-in, said `passwordauthentication
+no`, `kbdinteractiveauthentication no`, `permitrootlogin without-password`, `maxauthtries 3` and `allowtcpforwarding no`;
+`sshd -t` had passed, so `systemctl try-reload-or-restart ssh.service` was asked. `apt-config dump` read
+`Unattended-Upgrade "1"` and `Automatic-Reboot "false"`. Also asked: `apt-get install -y -qq unattended-upgrades`,
+`sysctl -q -p /etc/sysctl.d/60-weft.conf` and `systemctl start --no-block apt-daily.service apt-daily-upgrade.service`.
+The machine's own `sshd_config.d` and `sysctl.d` were as before. The connected server's script named none of the
+lockdown's files or `WEFT_LOCKDOWN`, and `weft_lockdown` only in `weft-uninstall`, which deletes the table. Last run 7
+December 2026.

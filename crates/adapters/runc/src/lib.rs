@@ -26,6 +26,9 @@ mod usage;
 #[path = "firewall_tests.rs"]
 mod firewall_tests;
 #[cfg(test)]
+#[path = "lockdown_tests.rs"]
+mod lockdown_tests;
+#[cfg(test)]
 #[path = "gvisor_tests.rs"]
 mod with_runsc;
 

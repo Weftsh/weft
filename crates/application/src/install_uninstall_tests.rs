@@ -53,6 +53,7 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
             "pkill -KILL -u weft",
             "pgrep -u weft",
             "nft delete table inet weft",
+            &format!("nft delete table inet {}", weft_domain::LOCKDOWN_TABLE),
             "rm -rf /var/lib/weft /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \
              /etc/systemd/system/weft-agent.service /etc/systemd/system/weft-router.service \
              /etc/systemd/system/weft-firewall.service /etc/systemd/system/weft-edge.service \

@@ -36,6 +36,7 @@ mod image_build;
 pub mod import_plan;
 pub mod install;
 pub mod lingering;
+mod lockdown;
 pub mod logs;
 pub mod metrics;
 pub mod moving;

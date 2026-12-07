@@ -128,6 +128,13 @@ fn ran_as_root(world: &mut Weft, host: String, times: String) {
     }
 }
 
+#[then("the install left the server's SSH and firewall as its owner keeps them")]
+fn left_as_kept(world: &mut Weft) {
+    for (_, script) in scripts(world, "203.0.113.10") {
+        assert!(!script.contains("<<WEFT_LOCKDOWN") && !script.contains("sshd_config.d"));
+    }
+}
+
 #[then(regex = r"^the server at (\S+) ran the install script with sudo$")]
 fn ran_with_sudo(world: &mut Weft, host: String) {
     let commands: Vec<String> = scripts(world, &host).into_iter().map(|(command, _)| command).collect();

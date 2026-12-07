@@ -14,6 +14,7 @@ Feature: Installing Weft on a connected server
     Then the command succeeds
     And it prints "Installed Weft on srv_1 (Ubuntu 24.04.1 LTS, x86_64)"
     And the server at 203.0.113.10 ran the install script as root, once
+    And the install left the server's SSH and firewall as its owner keeps them
 
   Scenario: A user who is not root installs through sudo
     Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key, and deploy may use sudo

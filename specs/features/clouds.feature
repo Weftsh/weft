@@ -16,6 +16,12 @@ Feature: Servers in your own cloud account
     And the new server's first boot installs Weft for it
     And `weft servers list` shows the new server as "provisioning"
 
+  Scenario: A server Weft creates is locked down on its first boot
+    Given I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    When I run `weft servers create hetzner`
+    Then the new server's first boot lets nothing reach it but SSH and its router
+    And it signs in over SSH by key alone, and takes its security updates by itself
+
   Scenario: A token the cloud refuses connects nothing
     When I run `weft clouds connect digitalocean --region fra1 --max-servers 2` with the digitalocean token "wrong"
     Then the command fails with exit code 3
