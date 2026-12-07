@@ -353,6 +353,11 @@ down gets paid for again.
   another commit's `weft-domain`): cargo names a workspace crate's artifacts by its place in the workspace, not by the
   folder, and found the other checkout's sources unchanged. Build them from one folder, refilled with its files dated
   now (`tar -x -m`), as `tools/upgrade-test.sh` does, or give each its own target folder.
+- CI's coverage gate read `weft-adapter-runc` at 0.00% while all 96 of its tests passed: GitHub's runners are Ubuntu
+  26.04, whose `sudo` is sudo-rs, which ignores `-E` from 0.2.8 (it prints a warning, which nextest hides) and runs
+  the command with a reset environment, so the tests run as root never saw `LLVM_PROFILE_FILE` and wrote their counts
+  where the report never reads. A variable anything run under sudo needs is named (`--preserve-env=NAME`, which both
+  sudos honour): see `SUDO` in `xtask/src/containers.rs`.
 
 ## Map
 
