@@ -261,6 +261,9 @@ down gets paid for again.
   and read `git status` before `git add -A`. In `cd dir && (exec cmd) & echo $!`, `$!` is that subshell's pid, not
   the program's, so a kill by it leaves the program running (two agents once shared a data directory that way): run
   `cd dir` on its own first, then `(exec cmd) &`, and check `ps -o comm= -p $pid` names the program.
+- A router sent SIGTERM seemed to take 1 to 2 s to go (`while kill -0 $pid`), with or without requests to finish: in
+  this cloud sandbox an exited process stays a zombie until it is reaped, and `kill -0` still finds it. Time an exit by
+  `/proc/<pid>/stat`'s state reaching `Z` (18 ms for the router).
 - The dashboard gate failed with "EADDRINUSE 127.0.0.1:4711": a control plane started by hand held the port its
   Playwright features start their own on. Start a hand-run control plane on another port (4790, say).
 - The gates failed with "No space left on device" (Postgres first) while `df` showed room: the session's disk

@@ -15,6 +15,7 @@ use tower::ServiceExt;
 
 use crate::edge::{Here, Passed};
 use crate::state::RouterState;
+use crate::stopping::Stop;
 use crate::tls::Certificates;
 
 /// Marks a request that came over TLS.
@@ -23,6 +24,17 @@ pub(crate) struct Secure;
 
 /// Accepts HTTPS connections on `listener` until the process stops.
 pub async fn serve(listener: TcpListener, state: Arc<RouterState>, certificates: Arc<Certificates>) {
+    serve_until(listener, state, certificates, Stop::never()).await;
+}
+
+/// Accepts HTTPS connections on `listener` until `stop` is asked for, then lets the listener go and returns once
+/// every connection it took has closed, each as soon as its request is answered.
+pub async fn serve_until(
+    listener: TcpListener,
+    state: Arc<RouterState>,
+    certificates: Arc<Certificates>,
+    mut stop: Stop,
+) {
     // The provider is named, not left to the process: two in the build would make the default panic.
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = rustls::ServerConfig::builder_with_provider(provider).with_safe_default_protocol_versions();
@@ -34,10 +46,17 @@ pub async fn serve(listener: TcpListener, state: Arc<RouterState>, certificates:
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     let acceptor = TlsAcceptor::from(Arc::new(config));
     let app = crate::router(Arc::clone(&state));
+    let mut connections = tokio::task::JoinSet::new();
     loop {
-        let Ok((stream, peer)) = listener.accept().await else { continue };
-        let (acceptor, app, state) = (acceptor.clone(), app.clone(), Arc::clone(&state));
-        tokio::spawn(async move {
+        let accepted = tokio::select! {
+            accepted = listener.accept() => accepted,
+            () = stop.asked() => break,
+        };
+        while connections.try_join_next().is_some() {}
+        let Ok((stream, peer)) = accepted else { continue };
+        let (acceptor, app, state, mut stop) =
+            (acceptor.clone(), app.clone(), Arc::clone(&state), stop.clone());
+        connections.spawn(async move {
             // An edge server passes on a connection for an app on another server, and one an edge server passed here
             // names its visitor first (decision 0086).
             let Some(Here { stream, visitor, passed }) = crate::edge::open(&state, stream, peer).await else {
@@ -57,8 +76,15 @@ pub async fn serve(listener: TcpListener, state: Arc<RouterState>, certificates:
             let connection = hyper::server::conn::http1::Builder::new()
                 .serve_connection(TokioIo::new(stream), service)
                 .with_upgrades();
+            let mut connection = std::pin::pin!(connection);
             // A visitor who goes away mid-request is no error of the router's.
+            tokio::select! {
+                _closed = connection.as_mut() => return,
+                () = stop.asked() => connection.as_mut().graceful_shutdown(),
+            }
             let _closed = connection.await;
         });
     }
+    drop(listener);
+    while connections.join_next().await.is_some() {}
 }

@@ -91,3 +91,11 @@ fn lets_go_of_a_projects_oldest_days_past_its_room_but_never_its_newest() {
     let left: Vec<u64> = read(dir.path(), &project(), 0).iter().map(|m| m.all.totals.requests).collect();
     assert_eq!(left, [1], "the newest stays");
 }
+
+#[test]
+fn counts_the_line_another_router_kept_of_a_minute_beside_this_ones() {
+    let theirs = KeptMinute { by: 7, ..minute(MINUTE, "rev_1", 3) };
+    let ours = KeptMinute { by: 9, ..minute(MINUTE, "rev_1", 2) };
+    let both: Vec<u64> = together(vec![theirs], vec![ours]).iter().map(|m| m.all.totals.requests).collect();
+    assert_eq!(both, [3, 2], "a router that stopped part way through the minute kept its count first");
+}

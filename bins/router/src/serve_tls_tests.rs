@@ -220,3 +220,49 @@ async fn keeps_the_servers_own_requests_on_plain_http_where_they_were_sent() {
     assert_eq!(from(&state, "127.0.0.1", shop, Some("not-our-key")).await, redirect);
     assert_eq!(from(&state, "127.0.0.1", shop, None).await, redirect);
 }
+
+/// Asked to stop (systemd's SIGTERM), the listener takes no new connection, closes one waiting for its next request,
+/// and returns once none is left (`stopping`).
+#[tokio::test]
+async fn stops_taking_connections_and_closes_those_idle_when_asked_to_stop() {
+    let dir = site();
+    let authority = Arc::new(TestCa::new().unwrap());
+    let state = state(&dir, Arc::clone(&authority), &Arc::new(ManualClock::at(0)));
+    state.issue_certificates().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (stopper, stop) = crate::Stop::new();
+    let certificates = Arc::clone(state.certificates.as_ref().unwrap());
+    let serving = tokio::spawn(crate::https::serve_until(listener, Arc::clone(&state), certificates, stop));
+    let mut roots = rustls::RootCertStore::empty();
+    for cert in rustls::pki_types::pem::PemObject::pem_slice_iter(authority.root_pem().as_bytes()) {
+        roots.add(cert.unwrap()).unwrap();
+    }
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
+    let name = rustls::pki_types::ServerName::try_from("shop.example.com").unwrap();
+    let tcp = tokio::net::TcpStream::connect(address).await.unwrap();
+    let mut kept_open = connector.connect(name, tcp).await.unwrap();
+    kept_open.write_all(b"GET / HTTP/1.1\r\nHost: shop.example.com\r\n\r\n").await.unwrap();
+    let mut answer = Vec::new();
+    while !String::from_utf8_lossy(&answer).ends_with("<h1>Shop</h1>") {
+        let mut chunk = [0_u8; 1024];
+        let read = kept_open.read(&mut chunk).await.unwrap();
+        assert!(read > 0, "closed before its answer");
+        answer.extend_from_slice(&chunk[..read]);
+    }
+    stopper.stop();
+    tokio::time::timeout(Duration::from_secs(5), serving)
+        .await
+        .expect("returned once nothing was in flight")
+        .unwrap();
+    let mut rest = Vec::new();
+    let closed = tokio::time::timeout(Duration::from_secs(5), kept_open.read_to_end(&mut rest)).await;
+    assert!(matches!(closed, Ok(Ok(0)) | Ok(Err(_))), "the idle connection is closed: {closed:?}");
+    assert!(tokio::net::TcpStream::connect(address).await.is_err(), "no new connection is taken");
+}

@@ -51,6 +51,15 @@ pub(crate) struct KeptMinute {
     pub(crate) all: Counted,
     pub(crate) routes: Vec<KeptRoute>,
     pub(crate) slowest: Vec<SlowRequest>,
+    /// The router that kept it (its meter's mark), so the one after it, which keeps what it counted of the same
+    /// minute in a line of its own, can tell its own lines from those: 0 where it was not said.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) by: u64,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(by: &u64) -> bool {
+    *by == 0
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +97,7 @@ impl KeptMinute {
             all: all.clone(),
             routes: kept,
             slowest: slowest.to_vec(),
+            by: 0,
         }
     }
 }

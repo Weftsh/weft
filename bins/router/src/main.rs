@@ -1,11 +1,12 @@
-//! `weft-router`: serve the builds on this server until interrupted.
+//! `weft-router`: serve the builds on this server until stopped.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use weft_adapter_acme::AcmeAuthority;
-use weft_router::{Certificates, Config, Forwarder, RouterState, UnixAgent, router};
+use weft_router::stopping::DRAIN;
+use weft_router::{Certificates, Config, Forwarder, RouterState, Stop, UnixAgent, router};
 
 /// How often the router looks for apps idle past their limit.
 const FREEZE_SWEEP: Duration = Duration::from_secs(15);
@@ -52,18 +53,20 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(LOAD_REPORT).await;
-            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-            if let Err(error) = reporting.report_load(u64::try_from(at.as_millis()).unwrap_or(u64::MAX)) {
+            if let Err(error) = reporting.report_load(now_ms()) {
                 eprintln!("cannot write load.json: {error}");
             }
         }
     });
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     eprintln!("weft router on http://{} serving {}", listener.local_addr()?, config.data_dir.display());
+    let (stopper, stop) = Stop::new();
+    let mut https = None;
     if let (Some(address), Some(certificates)) = (config.tls_listen, certificates) {
         let tls = tokio::net::TcpListener::bind(address).await?;
         eprintln!("weft router on https://{}", tls.local_addr()?);
-        tokio::spawn(weft_router::https::serve(tls, Arc::clone(&state), certificates));
+        let serving = weft_router::https::serve_until(tls, Arc::clone(&state), certificates, stop.clone());
+        https = Some(tokio::spawn(serving));
         let issuing = Arc::clone(&state);
         tokio::spawn(async move {
             loop {
@@ -73,9 +76,35 @@ async fn main() -> anyhow::Result<()> {
         });
     }
     // The visitor's address, for the X-Forwarded-For an app is told.
-    let service = router(state).into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, service).with_graceful_shutdown(shutdown()).await?;
+    let service = router(Arc::clone(&state)).into_make_service_with_connect_info::<SocketAddr>();
+    let mut asked = stop.clone();
+    let serving = axum::serve(listener, service).with_graceful_shutdown(async move { asked.asked().await });
+    let mut plain = tokio::spawn(async move { serving.await });
+    tokio::select! {
+        served = &mut plain => return Ok(served??),
+        () = signalled() => {}
+    }
+    // systemd stops the router with SIGTERM on every restart: what is in flight finishes, then what it counted is
+    // left for the next router to carry on from.
+    eprintln!("weft router stopping: answering what is in flight");
+    stopper.stop();
+    let drained = async move {
+        let _plain = plain.await;
+        if let Some(https) = https {
+            let _https = https.await;
+        }
+    };
+    if tokio::time::timeout(DRAIN, drained).await.is_err() {
+        eprintln!("weft router stopping with requests still in flight after {} s", DRAIN.as_secs());
+    }
+    state.stopped(now_ms())?;
     Ok(())
+}
+
+/// Now, in milliseconds since the Unix epoch.
+fn now_ms() -> u64 {
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    u64::try_from(at.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// How this router reaches the one an app moved to (decision 0071): on its own ports, over HTTPS when it serves it,
@@ -115,8 +144,23 @@ fn authority(config: &Config) -> AcmeAuthority {
     authority
 }
 
-async fn shutdown() {
-    if tokio::signal::ctrl_c().await.is_err() {
-        std::future::pending::<()>().await;
+/// Waits for SIGTERM, as systemd stops a service, or SIGINT, as a terminal does.
+async fn signalled() {
+    let interrupted = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    let terminated = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                terminate.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    tokio::select! {
+        () = interrupted => {}
+        () = terminated => {}
     }
 }

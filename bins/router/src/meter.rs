@@ -63,6 +63,8 @@ pub(crate) struct Meter {
     minutes: Mutex<BTreeMap<(u64, String), Minute>>,
     /// What the router before this one counted, as its last load report said.
     before: Vec<RouterMinute>,
+    /// What marks the minutes this meter keeps (`KeptMinute::by`), never 0 once it has a router before it.
+    mark: u64,
 }
 
 impl Meter {
@@ -70,7 +72,7 @@ impl Meter {
     /// a router started again counts from nothing, and the control plane keeps the last count the agent sends
     /// (decision 0054), so without it a minute would lose every request counted before the restart.
     pub(crate) fn after(before: Vec<RouterMinute>) -> Self {
-        Self { minutes: Mutex::default(), before }
+        Self { minutes: Mutex::default(), before, mark: mark() }
     }
 
     fn minutes(&self) -> MutexGuard<'_, BTreeMap<(u64, String), Minute>> {
@@ -128,14 +130,22 @@ impl Meter {
     /// Each minute that has been over for a minute at `now_ms` and is not yet kept, by project, now handed over: a
     /// long answer's bytes have had a minute to be counted.
     pub(crate) fn ended(&self, now_ms: u64) -> Vec<(String, KeptMinute)> {
+        self.hand_over(|minute| minute.saturating_add(2 * MINUTE_MS) <= now_ms)
+    }
+
+    /// Every minute not yet kept, the one in progress too, now handed over: the router is stopping, and the next
+    /// one keeps what it counts of the same minute beside it.
+    pub(crate) fn all_unkept(&self) -> Vec<(String, KeptMinute)> {
+        self.hand_over(|_| true)
+    }
+
+    fn hand_over(&self, over: impl Fn(u64) -> bool) -> Vec<(String, KeptMinute)> {
         let mut minutes = self.minutes();
-        let ended = minutes
-            .iter_mut()
-            .filter(|((minute, _), counted)| !counted.kept && minute.saturating_add(2 * MINUTE_MS) <= now_ms);
+        let ended = minutes.iter_mut().filter(|((minute, _), counted)| !counted.kept && over(*minute));
         ended
             .map(|((minute, app), counted)| {
                 counted.kept = true;
-                kept(*minute, app, counted)
+                self.kept(*minute, app, counted)
             })
             .collect()
     }
@@ -146,14 +156,24 @@ impl Meter {
         let of_project = minutes.iter().filter(|((_, app), counted)| {
             !counted.kept && app.split_once('/').is_some_and(|(owner, _)| owner == project)
         });
-        of_project.map(|((minute, app), counted)| kept(*minute, app, counted).1).collect()
+        of_project.map(|((minute, app), counted)| self.kept(*minute, app, counted).1).collect()
+    }
+
+    fn kept(&self, minute: u64, app: &str, counted: &Minute) -> (String, KeptMinute) {
+        let (project, revision) = app.split_once('/').unwrap_or((app, ""));
+        let mut kept = KeptMinute::of(minute, revision, &counted.all, &counted.routes, &counted.slowest);
+        kept.by = self.mark;
+        (project.to_owned(), kept)
     }
 }
 
-fn kept(minute: u64, app: &str, counted: &Minute) -> (String, KeptMinute) {
-    let (project, revision) = app.split_once('/').unwrap_or((app, ""));
-    let kept = KeptMinute::of(minute, revision, &counted.all, &counted.routes, &counted.slowest);
-    (project.to_owned(), kept)
+/// A mark no other router on this server had: when this one started, in nanoseconds, and how many meters this
+/// process made before.
+fn mark() -> u64 {
+    static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    u64::try_from(started.as_nanos()).unwrap_or(u64::MAX).wrapping_add(made).max(1)
 }
 
 /// Counts every answer that says which app it is for: its status and how long its head took now, and its

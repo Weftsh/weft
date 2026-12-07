@@ -33,7 +33,10 @@ does the control plane keep?
   Since the control plane keeps the last sent, a router started again (an update, a new certificate) would make
   the minutes it had counted read as nothing, and the one in progress start again from nought: a router starting
   reads the last report beside the agent, its predecessor's, at most a second old, and adds what that one counted
-  to what it counts in each minute of its own reports, so a restart loses only the requests of its last second.
+  to what it counts in each minute of its own reports. A router stopped as systemd stops it (SIGTERM, on every
+  restart) takes no new connection, gives what is in flight up to five seconds to be answered (`stopping::DRAIN`),
+  and writes a last report before it goes, so a restart loses no request; one killed outright loses those of its
+  last second.
 - **Read with `metrics.get`** (`weft metrics <project>`, the MCP tool `get_metrics`): the project's minutes, its
   deployments' summed, or one deployment's (`--deployment`), the last hour unless asked for more, oldest first.
   Counts, bytes, CPU and memory add up across deployments and servers; a minute's p50 and p95 are the highest of

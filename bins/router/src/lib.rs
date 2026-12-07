@@ -54,6 +54,7 @@ mod screenshots;
 mod serve;
 mod smoke;
 mod state;
+pub mod stopping;
 pub mod tls;
 mod waking;
 mod watched;
@@ -66,6 +67,7 @@ pub use config::Config;
 pub use forward::Forwarder;
 pub use lifecycle::{AgentLink, Lifecycle, UnixAgent};
 pub use state::RouterState;
+pub use stopping::{Stop, Stopper};
 pub use tls::Certificates;
 
 pub fn router(state: Arc<RouterState>) -> axum::Router {

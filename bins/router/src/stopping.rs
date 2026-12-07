@@ -1,0 +1,64 @@
+//! Stopping well. systemd stops the router with SIGTERM, as every restart does (an update, a new release): it stops
+//! taking connections, gives the requests in flight a few seconds to finish, then writes a last load report and keeps
+//! every minute it counted, the one in progress too, so the router after it carries on from them (decisions 0054 and
+//! 0099).
+
+use std::time::Duration;
+
+use tokio::sync::watch;
+
+use crate::state::RouterState;
+
+/// How long the requests in flight have to finish once the router is asked to stop: no new connection is taken
+/// meanwhile, so it is short, and a stream still open after it is cut.
+pub const DRAIN: Duration = Duration::from_secs(5);
+
+/// What each listener watches for the router being asked to stop.
+#[derive(Debug, Clone)]
+pub struct Stop(watch::Receiver<bool>);
+
+/// Asks every listener watching its `Stop` to stop; dropped without asking, they never do.
+#[derive(Debug)]
+pub struct Stopper(watch::Sender<bool>);
+
+impl Stop {
+    /// A stopper and what it stops.
+    pub fn new() -> (Stopper, Self) {
+        let (asking, watching) = watch::channel(false);
+        (Stopper(asking), Self(watching))
+    }
+
+    /// A stop never asked for.
+    pub fn never() -> Self {
+        Self::new().1
+    }
+
+    /// Waits until the router is asked to stop.
+    pub async fn asked(&mut self) {
+        if self.0.wait_for(|asked| *asked).await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+impl Stopper {
+    /// Asks every listener to stop: each takes no new connection, and closes each of its own once its request
+    /// is answered.
+    pub fn stop(&self) {
+        self.0.send_replace(true);
+    }
+}
+
+impl RouterState {
+    /// Once its listeners have stopped: a last load report for the agent, and every minute it counted kept on the
+    /// server, the one in progress too. The next router reads both, and adds what it counts to them.
+    pub fn stopped(&self, at_ms: u64) -> std::io::Result<()> {
+        self.report_load(at_ms)?;
+        let now = self.clock.now().as_millis();
+        crate::kept_metrics::keep(self.data_dir(), self.meter.all_unkept(), now)
+    }
+}
+
+#[cfg(test)]
+#[path = "stopping_tests.rs"]
+mod tests;

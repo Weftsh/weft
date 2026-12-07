@@ -16,7 +16,10 @@ reaches further back or says which routes were busy or slow. What does a server 
   latencies as the histogram the router counts them in (so a quantile over hours is as good as over a minute), its
   routes, and its slowest requests. A minute is written once it has been over for a minute (a long answer's bytes
   are counted in the minute its head went), and the minutes not yet written are read from memory, so the view is
-  live. Files older than 14 days are removed, and a project's oldest days go first past 64 MB.
+  live. Files older than 14 days are removed, and a project's oldest days go first past 64 MB. A router stopping
+  (SIGTERM, as systemd stops it on every restart) writes every minute it counted, the one in progress too, each line
+  marked with the router that wrote it, so the next router's line for the rest of that minute is counted beside it,
+  not taken for the same count.
 - **A route is a request's path with what looks like an id in it made `:id`**: a segment of digits, a UUID, a hex
   string of 16 or more, or one longer than 40 characters; never its query, which carries tokens. A minute keeps its
   20 busiest routes and adds the rest up as `(other)`; while it is counted, a minute holds 100 routes at most, the

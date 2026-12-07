@@ -87,10 +87,13 @@ pub(crate) fn read(data_dir: &Path, project: &ProjectId, from_ms: u64) -> Vec<Ke
 }
 
 /// The kept minutes of `files` and then those of `memory` that no file holds yet: memory is read first, so a minute
-/// kept between the two reads is counted once.
+/// kept between the two reads is counted once. A line another router kept of the same minute (one that stopped part
+/// way through it) is its count, not this one's, and both are counted.
 pub(crate) fn together(files: Vec<KeptMinute>, memory: Vec<KeptMinute>) -> Vec<KeptMinute> {
-    let kept: BTreeSet<(u64, String)> = files.iter().map(|m| (m.minute, m.revision.clone())).collect();
-    let fresh = memory.into_iter().filter(|m| !kept.contains(&(m.minute, m.revision.clone())));
+    let kept: BTreeSet<(u64, &str, u64)> =
+        files.iter().map(|m| (m.minute, m.revision.as_str(), m.by)).collect();
+    let fresh: Vec<KeptMinute> =
+        memory.into_iter().filter(|m| !kept.contains(&(m.minute, m.revision.as_str(), m.by))).collect();
     files.into_iter().chain(fresh).collect()
 }
 

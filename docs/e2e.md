@@ -128,6 +128,7 @@ it, as its ACME client would have.
 | 85 | Where each custom domain stands: shop's domains checked by the control plane through a DNS stand-in (`tools/e2e/dns.mjs`) and HTTPS on the router's :8443, against a throwaway authority; one with no record `waiting`, one at Vercel `elsewhere` naming Vercel, one pointed at production `certificate` until its certificate was served, then `live` (and a visitor's HTTPS 200), one at 10.0.0.7 and 169.254.169.254 `elsewhere` and never connected to, one DNS failed for `unchecked`, one under `.example` `http`, and one whose A record reaches production with no certificate for it; the same in `weft domains add`, `list`, `--json` and MCP's `list_domains`, and as badges on the dashboard's Domains tab; each check kept 20 s | 2026-12-06 | Pass (decision 0098), after a fix: Weft's own router refuses a name it has no certificate for with the alert `AccessDenied`, which the probe printed raw |
 | 86 | A project's own build settings: `acme/plain`, a repository holding only a README, built by the project's build command into its output directory and served by the router; the build command changed and deployed again, served the new page; `acme/site`, whose vercel.json names `public`, built with the project's build command (which vercel.json leaves unset) and served from `public`, its deployment warning that vercel.json's outputDirectory passes over the project's `nowhere`; `weft dev` refused a README-only folder until the project had a dev command, then ran it; the dashboard's Settings tab changed them and the next deploy served what it set, and its Vercel import named the build command it carried | 2026-12-06 | Pass (decision 0098) |
 | 87 | Full metrics from the router: shop6's requests counted by srv_a's router, ids made `:id` and a token in a query never kept; `weft metrics --full` in text and `--json`, the link through the router (GET, HEAD, POST, CORS) and every grant it must refuse; the minutes written to the server's disk and read back after a restart; MCP's `get_full_metrics`; the dashboard's 7 and 14 days, busiest routes and slowest requests, read from the router by the browser over TLS | 2026-12-07 | Pass |
+| 88 | The router restarted under traffic: SIGTERM with five two-second requests in flight, each answered; a script sending shop6 a request every 0.2 s while only the router restarts three times, the control plane's minutes and the router's own kept minutes both equal to what was answered | 2026-12-07 | Pass, after two fixes: a restarted router's minutes lost in the control plane (flow 87), and SIGTERM cutting every request in flight |
 
 ### 1. A static site
 
@@ -2949,3 +2950,27 @@ and 01:29:13. `weft metrics shop6` then read 240, 258, 251, 249 and 143 requests
 router had answered 241, 258, 252, 250 and 143 (the script's, the uptime check's one a minute, and 01:26's three 502s
 as the app started): a restart lost the one request of the router's last second. Before the fix, the same run with
 restarts at 01:16:34, 01:17:49 and 01:18:54 read 196, 218 and 196 for minutes the router answered 252, 254 and 253 in.
+
+### 88. The router restarted under traffic
+
+The stack of flow 87 on this tree, shop6 with its certificate from `tools/e2e/cert.sh`. systemd stops the router with
+SIGTERM on every restart, and so does `tools/e2e/router.sh` (`pkill`).
+
+```sh
+for i in 1 2 3 4 5; do curl -sk --connect-to shop6.weft.localhost:443:127.0.0.1:8443 https://shop6.weft.localhost/slow & done
+sleep 0.5; kill -TERM $(pgrep -f /target/debug/weft-router$)   # then wait for its /proc/<pid>/stat to read Z
+python3 traffic.py 270 50,125,190    # a request every 0.2 s, counted by the minute; tools/e2e/router.sh at those seconds
+weft metrics shop6 --minutes 6       # and the router's own: the link of `--full --json`, and data-a/metrics/<project>/
+```
+
+`/slow` answers after two seconds. The router before this change, sent SIGTERM half a second in, cut all five (curl's
+`000` after 0.5 s). This one logged "weft router stopping: answering what is in flight", answered all five 200 after
+2.0 s and exited (its state `Z`) as the last went; with nothing in flight it exited 18 ms after the signal, its drain
+and last report taking 1 ms. Nothing answered on :8443 once it had gone, until the next started.
+
+Under traffic, the router restarted at 01:40:09, 01:41:24 and 01:42:29 (each restart refusing two or three requests while
+no router listened): the script had answers for 173, 251, 251, 256 and 210 requests from 01:39 to 01:43, and
+`weft metrics shop6` read 173, 252, 252, 257 and 211, the uptime check's one a minute beside them from 01:40. The router's own
+link answered the same minutes, 173, 252, 252, 257 and 211, read from the server's files: each minute with a restart
+holds two lines, one from each router, marked by it (01:40: 39 and 213). Last run 7 December 2026.
+
