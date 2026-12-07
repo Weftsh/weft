@@ -86,6 +86,7 @@ pub(crate) async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
         sqlx::query_as("SELECT COALESCE(MAX(version), 0) FROM weft_migrations").fetch_one(&mut *tx).await?;
     for (version, name, sql) in MIGRATIONS.iter().filter(|(v, _, _)| *v > applied) {
         // Our own migrations, compiled into the binary: nothing from outside reaches this string.
+        // nosemgrep: sql-built-at-run-time
         sqlx::raw_sql(sqlx::AssertSqlSafe(*sql)).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO weft_migrations (version, name) VALUES ($1, $2)")
             .bind(version)

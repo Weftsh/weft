@@ -1,0 +1,11 @@
+rules:
+  - id: astro-set-html
+    languages: [generic]
+    severity: ERROR
+    paths:
+      include:
+        - "*.astro"
+    message: >-
+      `set:html` puts a string into the page as HTML, unescaped. Only for what this repository wrote itself
+      (its own Markdown, its own styles), and say so beside it with `nosemgrep`; anything else as text.
+    pattern-regex: \bset:html=

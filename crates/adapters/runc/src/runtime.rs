@@ -184,6 +184,7 @@ impl RuncRuntime {
         // build's parents) must be ones the app's user can pass through. An image app inherits its open files'.
         let raise = crate::image::open_files(&self.host, spec).map(|n| format!(" && ulimit -Sn {n}"));
         let program = self.oci.engine.program();
+        // nosemgrep: shell-script-built-from-values -- formats only a number, the open files' limit
         let ran = Command::new("sh")
             .args(["-c", &format!("umask 022{} && exec \"$0\" \"$@\"", raise.unwrap_or_default())])
             .args(self.oci.words())

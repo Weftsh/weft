@@ -1,0 +1,31 @@
+rules:
+  - id: blocking-call-in-async
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      This blocks the Tokio worker thread it runs on, and every task queued behind it waits: a request, a wake, a
+      claim. Run it on `tokio::task::spawn_blocking`, or use Tokio's own (`tokio::fs`, `tokio::process`,
+      `tokio::time::sleep`).
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              async fn $F(...) -> $R { ... }
+          - pattern-inside: |
+              async fn $F(...) { ... }
+          - pattern-inside: |
+              async move { ... }
+          - pattern-inside: |
+              async { ... }
+      - pattern-not-inside: |
+          mod tests { ... }
+      - pattern-not-inside: spawn_blocking(...)
+      - pattern-not-inside: tokio::task::spawn_blocking(...)
+      - pattern-not-inside: std::thread::spawn(...)
+      - pattern-not-inside: thread::spawn(...)
+      - pattern-either:
+          - pattern: std::thread::sleep(...)
+          - pattern: std::fs::$CALL(...)
+          - pattern: std::fs::File::$CALL(...)
+          - pattern: std::process::Command::new(...)
+          - pattern: std::net::TcpStream::connect(...)
+          - pattern: ureq::$CALL(...)

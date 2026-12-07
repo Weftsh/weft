@@ -1,0 +1,16 @@
+rules:
+  - id: sql-built-at-run-time
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      SQL put together at run time is how a value becomes a command. Keep queries literal and bind values; wrap
+      a string in AssertSqlSafe only when nothing from outside can reach it, and say why beside it with
+      `nosemgrep`.
+    patterns:
+      - pattern-not-inside: |
+          mod tests { ... }
+      - pattern-either:
+          - pattern: sqlx::AssertSqlSafe($Q)
+          - pattern: AssertSqlSafe($Q)
+      - pattern-not: sqlx::AssertSqlSafe("...")
+      - pattern-not: AssertSqlSafe("...")

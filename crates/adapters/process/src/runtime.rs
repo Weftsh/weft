@@ -75,6 +75,7 @@ impl ProcessRuntime {
     fn spawn(&self, spec: &ProcessSpec) -> std::io::Result<Child> {
         let log = File::create(self.log(&spec.id))?;
         let mut command = Command::new("sh");
+        // nosemgrep: shell-script-built-from-values -- an app's command is the project's own shell line
         command
             .arg("-c")
             .arg(format!("exec 2>&1\n{}", spec.command))

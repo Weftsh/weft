@@ -298,6 +298,7 @@ impl Config {
         let previews_domain =
             get("WEFT_PREVIEWS_DOMAIN").unwrap_or_else(|| Self::DEFAULT_PREVIEWS_DOMAIN.to_owned());
         let agent_token = get("WEFT_AGENT_TOKEN").filter(|t| !t.is_empty());
+        // nosemgrep: secret-compared-with-eq -- two of the operator's settings, compared once as it starts, nothing a caller sends
         if agent_token.as_ref().is_some_and(|t| t.len() < 32 || *t == token) {
             return Err(ConfigError::WeakAgentToken);
         }

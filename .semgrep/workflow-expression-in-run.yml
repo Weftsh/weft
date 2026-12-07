@@ -1,0 +1,13 @@
+rules:
+  - id: workflow-expression-in-run
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      GitHub writes `${{ ... }}` into the script before the shell reads it, so a pull request's title, a
+      branch's name or a dispatch input can end a command and start another. Hand it to the step in `env:`
+      and read the variable, quoted.
+    patterns:
+      - pattern: "run: $SCRIPT"
+      - metavariable-regex:
+          metavariable: $SCRIPT
+          regex: (?s).*\$\{\{\s*(github\.event\.|github\.head_ref|inputs\.|github\.event_path)

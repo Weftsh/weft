@@ -38,6 +38,7 @@ pub(crate) fn dev(
     let count = values.values.len();
     let _ = writeln!(out, "{project} runs at {url}, with its {count} preview variables: {command}");
     // One pipe for both streams, in the order they were written (as builds run).
+    // nosemgrep: shell-script-built-from-values -- the project's own dev command, on the developer's machine
     let mut child = Command::new("sh")
         .arg("-c")
         .arg(format!("exec 2>&1; {command}"))

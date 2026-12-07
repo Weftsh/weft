@@ -1,0 +1,28 @@
+# What Semgrep does not read (decision 0119), besides what .gitignore leaves out. Weft's rules are about code that
+# runs on a server or in a browser: tests, stand-ins, fakes and tools may compare secrets, build shell lines and
+# write files as they like.
+
+# Built and fetched.
+target/
+node_modules/
+
+# The rules' own fixtures, which break every rule on purpose.
+.semgrep/
+
+# Tests.
+**/*_tests.rs
+**/tests.rs
+**/tests/
+web/*/tests/
+
+# Stand-ins for the outside world, the in-memory fakes, and test helpers.
+**/stand_in*.rs
+crates/adapters/fakes/
+crates/testkit/
+crates/features/
+crates/fuzz/
+fuzz/
+
+# Tools that run on a developer's machine or in CI, never on a server.
+crates/load/
+xtask/
