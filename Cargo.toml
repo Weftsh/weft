@@ -5,6 +5,7 @@ members = [
   "crates/application",
   "crates/contracts",
   "crates/features",
+  "crates/fuzz",
   "crates/ports",
   "crates/adapters/config-dockerfile",
   "crates/adapters/config-procfile",
@@ -42,6 +43,8 @@ members = [
   "bins/router",
   "xtask",
 ]
+# cargo-fuzz's shell around crates/fuzz, built on demand with a nightly toolchain (decision 0117).
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.0.0"

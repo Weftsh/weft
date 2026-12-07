@@ -1,0 +1,1 @@
+{"$schema":"https://weft.sh/platform.schema.json","buildCommand":"npm run build","outputDirectory":"dist","processes":{"web":"node server.js","worker":"node worker.js"},"crons":[{"command":"node cleanup.js","schedule":"*/10 * * * *"}]}

@@ -22,6 +22,7 @@ WEFT_WRITE=1 cargo nextest run -p weft-contracts openapi   # after changing an o
 cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11+)
 cargo xtask coverage       # each gated crate's own tests measured against its layer's floor; name crates to measure only them
 cargo xtask mutants        # the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part; decision 0114)
+cargo xtask fuzz           # every fuzz target under cargo-fuzz, 5 minutes each (`--time s`, or name targets; decision 0117)
 tools/upgrade-test.sh <ref>...   # older releases, oldest first, upgraded to this tree with every app serving (decision 0116)
 cargo nextest run -p weft-domain    # one crate's tests
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
@@ -42,7 +43,8 @@ pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weft/app, t
 
 Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, `cargo-llvm-cov` and
 the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (decision 0113), `cargo-mutants` for the
-domain's mutation score (decision 0114), Java 11+ for TLC,
+domain's mutation score (decision 0114), `cargo-fuzz` and the nightly toolchain `xtask/src/fuzz.rs` pins for fuzzing
+(decision 0117), Java 11+ for TLC,
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
 for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
 root: under `sudo -n` when the gates are not root (decision 0047), with nftables (`nft`) for the test that closes an
@@ -403,6 +405,7 @@ down gets paid for again.
 | `crates/contracts` (`weft-contracts`) | contracts | The one contract: every operation the platform offers and the types on the wire, which the API, CLI and MCP are checked against, and the OpenAPI document made from them | `weft-domain` |
 | `crates/domain` (`weft-domain`) | domain | Entities and rules with no I/O: names and hostnames, the names each app answers on Weft's domains and the DNS zone that points them at its servers (public addresses only), the one record a custom domain needs at its own DNS provider (its zone from the Public Suffix List), ids, the app lifecycle table, when a project's previews and production freeze, whether each app a server serves runs, idles, sleeps or wakes and how many more fit in what its apps leave free, the production alias, what a change to a project's variables deploys again, each project's production branch and whether a deploy was made as production's or a preview, what each deployment runs as its build found it, the Node release and package manager a repository's version ranges ask for, placement, which of a team's servers may hold its edge address and which hold it, the ports apps listen on and the firewall rules that close them to all but their server, what a server Weft made is locked down with (its firewall, SSH, updates and kernel settings), a server's phases from reservation to removal, an app's move between servers and its phases, how many replicas an app runs, when production is down by its uptime checks, preview access, who may link a GitHub App installation, what an agent token reaches, a background job's deliveries and backoff and what an app's own key may do, and routing (vercel.json's and the Build Output API's), image requests and remote image patterns, analytics events, the hosted plan (what a month costs by servers, what Stripe's standing means, and when a team needs a card), how old a GitHub account must be for a team of its own and a team's daily allowance of projects and servers, bucket keys and the least-privilege policy for a bucket's key, a report of abuse read back to the project its address names, a takedown and what it says to the team, a name that reads like a brand's sign-in page and when an app's address is due a reputation check, and HTTP's rules for what a browser takes and already has | nothing |
 | `crates/features` (`weft-features`) | features | Runs the user promises in specs/features (Cucumber, as one test) against the real control plane, CLI and use cases, with fakes for the outside world | nothing |
+| `crates/fuzz` (`weft-fuzz`) | fuzz | Fuzz targets for every parser of what reaches Weft from outside (the router's PROXY header, URL paths and query parameters; route patterns and the values a request or deploy file carries; every deploy file format; the agent's protocol, release sums and uploaded folders), each a promise any input must keep, run over their seeds by every affected run and by cargo-fuzz on demand | `weft-adapter-config-dockerfile`, `weft-adapter-config-procfile`, `weft-adapter-config-vercel`, `weft-adapter-fakes`, `weft-adapter-frameworks`, `weft-agent`, `weft-contracts`, `weft-domain`, `weft-ports`, `weft-router`, `weft-testkit` |
 | `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: AbuseStore, ActivityStore, AlertStore, AllowanceStore, Analytics, AppStateStore, BackgroundJobStore, BillingProvider, BillingStore, BlobStore, BuildCache, CertificateAuthority, ChallengeStore, ChangeFeed, Clock, CloudStore, ComputeProvider, ConfigSource, DeploymentStore, DiskWriteStore, Dns, EdgeStore, FrameworkDetector, GitHubApp, GitHubSignIn, IdempotencyStore, Ids, InstallationStore, ImageFetcher, ImageOptimizer, Importer, JobQueue, Buckets, Mailer, MoveStore, ObjectStore, ProjectStore, RemoteShell, RepoFiles, RolloutStore, Runtime, ServerStore, Source, StorageStore, CommandRunner, Toolchains, UploadStore, UptimeProbe, UptimeStore, UrlReputation, and one per capability as it arrives | `weft-domain` |
 | `crates/testkit` (`weft-testkit`) | testkit | Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on, temporary directories, and a vendor that redirects elsewhere | `weft-domain`, `weft-ports` |
 | `xtask` (`xtask`) | tool | The gate runner: formatting, lints, architecture, file sizes, the crate map, tests, licences and TLA+ specs, the same locally and in CI | nothing |
@@ -559,10 +562,11 @@ crate that reads files outside its own directory at compile time is listed there
 to `specs/tla` reruns the domain's conformance test.
 
 The heavy suites run on demand in `.github/workflows/heavy.yml`, never on a push and never scheduled until the
-maintainer agrees to a schedule (decision 0114): the domain's mutation score (cargo-mutants, at least 70%), and the
-upgrade test, which installs the two releases before and upgrades to this one with every visitor answered
+maintainer agrees to a schedule (decision 0114): the domain's mutation score (cargo-mutants, at least 70%), every
+fuzz target for 20 minutes (cargo-fuzz, decision 0117; each target's seeds and every input a fuzzer found run on every
+affected run, in `weft-fuzz`'s own test), and the upgrade test, which installs the two releases before and upgrades to this one with every visitor answered
 (`tools/upgrade-test.sh`, decision 0116; its scenario is `specs/features/upgrades.feature`, tagged `@upgrade`, which
-the features runner leaves to it). Planned there as the code arrives (PRD, "Quality gates"): fuzzing, the VM matrix,
+the features runner leaves to it). Planned there as the code arrives (PRD, "Quality gates"): the VM matrix,
 benchmarks and real-vendor contracts.
 
 ## CI budget

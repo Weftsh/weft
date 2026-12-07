@@ -1,0 +1,1 @@
+{"version":3,"routes":[{"handle":"filesystem"},{"src":"^/api/(.*)$","dest":"/api/$1"},{"src":"^/(.*)$","dest":"/index.html","check":true}]}

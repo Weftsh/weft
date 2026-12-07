@@ -68,7 +68,7 @@ fn inside(root: &Path, path: &Path) -> bool {
     path.starts_with(root)
 }
 
-fn resolve(root: &Path, url_path: &str, clean_urls: bool, checkout: bool) -> Option<PathBuf> {
+pub fn resolve(root: &Path, url_path: &str, clean_urls: bool, checkout: bool) -> Option<PathBuf> {
     let mut path = root.to_path_buf();
     for segment in url_path.split('/').filter(|s| !s.is_empty()) {
         let segment = decode(segment)?;
@@ -96,7 +96,7 @@ fn resolve(root: &Path, url_path: &str, clean_urls: bool, checkout: bool) -> Opt
 }
 
 /// Percent-decodes one path segment; `None` if it is not valid UTF-8 or a `%` is malformed.
-pub(crate) fn decode(segment: &str) -> Option<String> {
+pub fn decode(segment: &str) -> Option<String> {
     percent::decode(segment, false, Malformed::Refuse)
 }
 

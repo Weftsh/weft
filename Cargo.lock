@@ -4997,6 +4997,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-fuzz"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "flate2",
+ "serde",
+ "serde_json",
+ "weft-adapter-config-dockerfile",
+ "weft-adapter-config-procfile",
+ "weft-adapter-config-vercel",
+ "weft-adapter-fakes",
+ "weft-adapter-frameworks",
+ "weft-agent",
+ "weft-contracts",
+ "weft-domain",
+ "weft-ports",
+ "weft-router",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-ports"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,4 @@
+web: node server.js
+worker: node worker.js
+release: node migrate.js
+cron: */5 * * * * node tick.js

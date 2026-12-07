@@ -7,6 +7,9 @@
 # - Mutants: cargo-mutants on the domain, in ten parts side by side (each about half an hour), judged together at
 #   the end and held to 70% caught (`cargo xtask mutants`). Each part's missed mutants and logs are kept as an
 #   artifact.
+# - Fuzz: every target in crates/fuzz under cargo-fuzz for twenty minutes, side by side, on the nightly pinned in
+#   xtask/src/fuzz.rs (`cargo xtask fuzz`, decision 0117). What a target finds is kept as an artifact: keep it as a seed
+#   and fix it.
 # - Upgrade: Weft installed at the releases before this commit, upgraded to it with visitors on its apps, every one of
 #   them answered (tools/upgrade-test.sh, decision 0116). From the refs given (`-f from="v0.4.0 v0.5.0"`), or the two
 #   newest release tags, or, with neither, what main was a week and a day before the run.
@@ -90,6 +93,41 @@ jobs:
       # Every part must have run: a part that did not leaves no outcomes.json, and the judging fails on it.
       - name: The domain's mutation score, every part together
         run: cargo xtask mutants --judge $(for part in 0 1 2 3 4 5 6 7 8 9; do echo "$RUNNER_TEMP/parts/mutants-$part"; done)
+
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [agent_protocol, config_files, proxy_header, query, request_values, route_pattern, upload_archive, url_path]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchains
+        run: |
+          echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+          echo "NIGHTLY=$(sed -n 's/^pub(crate) const TOOLCHAIN: &str = "\(.*\)";/\1/p' xtask/src/fuzz.rs)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - name: The fuzzers' nightly
+        run: rustup toolchain install "$NIGHTLY" --profile minimal
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz@0.13.2
+      - name: ${{ matrix.target }} for twenty minutes
+        run: cargo xtask fuzz --time 1200 ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: fuzz/artifacts
+          retention-days: 14
 
   upgrade:
     runs-on: ubuntu-latest

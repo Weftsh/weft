@@ -40,7 +40,7 @@ pub(crate) fn fetch_checked(releases: &str, version: &str, key: &str) -> Result<
 }
 
 /// The SHA-256 `sums` (as `sha256sum` writes them) lists for `name`.
-fn listed(sums: &[u8], name: &str) -> Option<String> {
+pub fn listed(sums: &[u8], name: &str) -> Option<String> {
     let text = std::str::from_utf8(sums).ok()?;
     text.lines().find_map(|line| {
         let (hash, file) = line.split_once(char::is_whitespace)?;

@@ -74,7 +74,7 @@ pub(crate) fn unpack_folder(archive: &Path, folder: &Path) -> std::io::Result<()
 
 /// Unpacks a folder someone uploaded to deploy (decision 0096) into `folder`, which it replaces whole: as
 /// `unpack_folder`, but keeping only each file's read, write and execute bits, never a setuid, setgid or sticky one.
-pub(crate) fn unpack_upload(archive: &Path, folder: &Path) -> std::io::Result<()> {
+pub fn unpack_upload(archive: &Path, folder: &Path) -> std::io::Result<()> {
     unpack_with(archive, folder, Modes::Plain, |_| Ok(()))
 }
 

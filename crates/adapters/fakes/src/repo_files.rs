@@ -10,6 +10,11 @@ impl MemoryFiles {
     pub fn new(files: &[(&str, &str)]) -> Self {
         Self(files.iter().map(|(path, text)| ((*path).to_owned(), text.as_bytes().to_vec())).collect())
     }
+
+    /// Files whose contents are any bytes, as a repository may hold them: not UTF-8, say.
+    pub fn from_bytes(files: &[(&str, &[u8])]) -> Self {
+        Self(files.iter().map(|(path, bytes)| ((*path).to_owned(), bytes.to_vec())).collect())
+    }
 }
 
 impl RepoFiles for MemoryFiles {
