@@ -11,9 +11,11 @@ use weft_domain::{
     Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, wanted_zone, zone_changes,
 };
 use weft_ports::{
-    AbuseStore, AbuseStoreError, DeploymentStore, DeploymentStoreError, Dns, DnsError, EdgeStore, MoveStore,
-    ProjectStore, ProjectStoreError, ServerStore, ServerStoreError,
+    AbuseStore, AbuseStoreError, ChallengeStore, DeploymentStore, DeploymentStoreError, Dns, DnsError,
+    EdgeStore, MoveStore, ProjectStore, ProjectStoreError, ServerStore, ServerStoreError,
 };
+
+use crate::challenges::{ChallengesPass, publish_challenges};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NamesError {
@@ -48,11 +50,13 @@ impl From<AbuseStoreError> for NamesError {
 }
 
 /// What one pass did: the names it changed, in name order, and those the publisher refused, each with why
-/// (a name its owner holds at the provider, say), which the next pass tries again.
+/// (a name its owner holds at the provider, say), which the next pass tries again; and what it did to the values of
+/// DNS-01 challenges (decision 0101).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pass {
     pub changed: Vec<ZoneChange>,
     pub refused: Vec<(ZoneChange, DnsError)>,
+    pub challenges: ChallengesPass,
 }
 
 #[derive(Debug)]
@@ -73,7 +77,7 @@ impl<P, D, S, N, A> Names<'_, P, D, S, N, A>
 where
     P: ProjectStore,
     D: DeploymentStore,
-    S: ServerStore + MoveStore + EdgeStore,
+    S: ServerStore + MoveStore + EdgeStore + ChallengeStore,
     N: Dns,
     A: AbuseStore,
 {
@@ -87,8 +91,13 @@ where
     /// names point at its new server from `now`: the leaving router's forwarding window runs from then (decision
     /// 0071). A move that switches during the pass waits for the next. A name the publisher refuses is one its owner
     /// holds, which no pass will move, so it holds back no move's end.
+    ///
+    /// The values of DNS-01 challenges go first, since a router waits on them: what is published is read, then
+    /// what servers keep, and each value brought in or taken out on its own (`crate::challenges`).
     pub async fn reconcile(&self, now: Timestamp) -> Result<Pass, NamesError> {
         let published = self.dns.published().await?;
+        let challenges = self.dns.challenges().await?;
+        let challenges = publish_challenges(self.dns, self.servers, challenges, now).await?;
         let switched: Vec<MoveId> = self
             .servers
             .moving()
@@ -98,7 +107,7 @@ where
             .map(|m| m.id)
             .collect();
         let wanted = self.wanted(now).await?;
-        let mut pass = Pass::default();
+        let mut pass = Pass { challenges, ..Pass::default() };
         for change in zone_changes(&published, &wanted, self.domains) {
             match self.dns.publish(&change.name, &change.addresses).await {
                 Ok(()) => pass.changed.push(change),

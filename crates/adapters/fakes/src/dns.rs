@@ -42,6 +42,9 @@ impl MemoryDns {
     /// The name and value as a challenge, or the refusal a publisher gives what is not one.
     fn challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
         self.up()?;
+        if lock(&self.refused).contains(name) {
+            return Err(DnsError::Refused(format!("{name} is its owner's")));
+        }
         match is_challenge_name(name) && is_challenge_value(value) {
             true => Ok(()),
             false => Err(DnsError::Refused(format!("{name} {value:?} is not a DNS-01 challenge"))),
