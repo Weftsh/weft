@@ -80,11 +80,11 @@ pub(crate) async fn answer(
 
 /// The file at `file` under `static/`, with the content type its override gives it, if any.
 async fn file_at(target: &Target<'_>, routes: &OutputRoutes, file: &str, asked: &HeaderMap) -> Response {
-    let Some(found) = target.site.and_then(|site| site.resolve(file)) else {
+    let Some((site, found)) = target.site.and_then(|site| Some((site, site.resolve(file)?))) else {
         return not_found(target.site).await;
     };
     let kind = routes.content_type(file).unwrap_or_else(|| files::content_type(&found));
-    match target.state.gzipped.file(&found, kind, asked).await {
+    match target.state.gzipped.file(&site.root, &found, kind, asked).await {
         Some(sent) => sent,
         None => not_found(target.site).await,
     }

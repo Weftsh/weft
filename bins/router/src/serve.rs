@@ -214,9 +214,13 @@ impl Target<'_> {
     /// A file if one is there (Vercel's filesystem phase), else the app, else the build's 404.
     async fn respond(&self, path: &str, query: Option<&str>, request: Request) -> Response {
         let readable = matches!(*request.method(), Method::GET | Method::HEAD);
-        if let Some(found) = self.site.filter(|_| readable).and_then(|site| site.resolve(path))
-            && let Some(sent) =
-                self.state.gzipped.file(&found, files::content_type(&found), request.headers()).await
+        if let Some(site) = self.site.filter(|_| readable)
+            && let Some(found) = site.resolve(path)
+            && let Some(sent) = self
+                .state
+                .gzipped
+                .file(&site.root, &found, files::content_type(&found), request.headers())
+                .await
         {
             return sent;
         }
@@ -299,7 +303,7 @@ pub(crate) fn wants_a_page(request: &Request) -> bool {
 /// The build's own `404.html` (with status 404), or a plain 404.
 pub(crate) async fn not_found(site: Option<&Site>) -> Response {
     let page = match site {
-        Some(site) => tokio::fs::read(site.root.join("404.html")).await.ok(),
+        Some(site) => site.read(&site.root.join("404.html")).await,
         None => None,
     };
     match page {
@@ -328,6 +332,10 @@ mod tests;
 #[cfg(test)]
 #[path = "serve_app_tests.rs"]
 mod app_tests;
+
+#[cfg(test)]
+#[path = "serve_links_tests.rs"]
+mod links_tests;
 
 #[cfg(test)]
 #[path = "serve_bypass_tests.rs"]

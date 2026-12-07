@@ -73,11 +73,12 @@ pub(crate) async fn answer(
     };
     let (source, named, local_type) = match &asked.source {
         ImageSource::Local(path) => {
-            let found = site.and_then(|site| site.resolve(path));
+            let found = site.and_then(|site| Some((site, site.resolve(path)?)));
             let read = match &found {
-                Some(found) => tokio::fs::read(found).await.ok(),
+                Some((site, found)) => site.read(found).await,
                 None => None,
             };
+            let found = found.map(|(_, found)| found);
             let (Some(found), Some(bytes)) = (found, read) else {
                 return text(StatusCode::NOT_FOUND, "No such image in this deployment.");
             };

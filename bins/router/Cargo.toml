@@ -17,6 +17,7 @@ flate2.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["client"] }
 hyper-util = { workspace = true, features = ["service"] }
+libc.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
 rustix.workspace = true
