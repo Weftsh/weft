@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use instant_acme::{
-    Account, AccountCredentials, AuthorizationStatus, ChallengeType, Identifier, NewAccount, NewOrder, Order,
-    OrderStatus, RetryPolicy,
+    Account, AccountCredentials, AuthorizationStatus, ChallengeType, HttpClient, Identifier, NewAccount,
+    NewOrder, Order, OrderStatus, RetryPolicy,
 };
 use tokio::sync::Mutex;
 use weft_domain::Timestamp;
@@ -27,6 +27,8 @@ pub struct AcmeAuthority {
     /// A test authority's root (Pebble's), trusted besides the system's.
     root: Option<PathBuf>,
     contact: Option<String>,
+    /// How the authority is reached, when not over HTTPS: a stand-in, in tests.
+    http: Option<Box<dyn Fn() -> Box<dyn HttpClient> + Send + Sync>>,
     account: Mutex<Option<Account>>,
 }
 
@@ -73,8 +75,16 @@ impl AcmeAuthority {
             account_file: account_file.into(),
             root: None,
             contact: None,
+            http: None,
             account: Mutex::new(None),
         }
+    }
+
+    /// Reaches the authority through the clients `http` makes, in place of HTTPS: for a stand-in authority.
+    #[must_use]
+    pub fn through(mut self, http: impl Fn() -> Box<dyn HttpClient> + Send + Sync + 'static) -> Self {
+        self.http = Some(Box::new(http));
+        self
     }
 
     /// Trusts the root in `pem_file` for the authority's own address: for a test authority.
@@ -96,9 +106,10 @@ impl AcmeAuthority {
         if let Some(account) = cached.as_ref() {
             return Ok(account.clone());
         }
-        let builder = match &self.root {
-            Some(root) => Account::builder_with_root(root),
-            None => Account::builder(),
+        let builder = match (&self.http, &self.root) {
+            (Some(http), _) => Ok(Account::builder_with_http(http())),
+            (None, Some(root)) => Account::builder_with_root(root),
+            (None, None) => Account::builder(),
         }
         .map_err(unavailable)?;
         let kept = match std::fs::read(&self.account_file) {
@@ -300,6 +311,10 @@ mod tests {
         assert!(matches!(not_ready("shop.example", problem("serverInternal")), CertError::Unavailable(_)));
     }
 }
+
+#[cfg(test)]
+#[path = "stand_in_tests.rs"]
+mod stand_in_tests;
 
 #[cfg(all(test, feature = "pebble"))]
 #[path = "pebble_tests.rs"]
