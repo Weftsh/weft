@@ -1,0 +1,115 @@
+use std::time::Duration;
+
+use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, MemoryServers, SequentialIds};
+use weft_domain::redeploys::KeptBecause;
+use weft_domain::{BuildEnd, ProjectId, ProjectSlug, RepoRef, RevisionStatus, ServerId, TeamId, Timestamp};
+use weft_ports::DeploymentStore;
+use weft_testkit::block_on;
+
+use super::*;
+use crate::builds::BuildPolicy;
+
+#[derive(Default)]
+struct World {
+    jobs: MemoryJobs,
+    deployments: MemoryDeployments,
+    servers: MemoryServers,
+    ids: SequentialIds,
+    clock: ManualClock,
+}
+
+impl World {
+    fn builds(&self) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock> {
+        Builds {
+            jobs: &self.jobs,
+            deployments: &self.deployments,
+            servers: &self.servers,
+            ids: &self.ids,
+            clock: &self.clock,
+            policy: BuildPolicy::default(),
+        }
+    }
+
+    /// `branch` deployed and built at `commit` on the one server.
+    fn deployed(&self, branch: &str, commit: &str) -> Revision {
+        let (revision, _) = block_on(self.builds().deploy(&project(), branch, None)).unwrap();
+        let server = ServerId::parse("s1").unwrap();
+        let job = block_on(self.builds().claim(&server, &TeamId::first(), |_| true)).unwrap().unwrap();
+        let built = Some(commit.to_owned());
+        block_on(self.builds().report(&job.id, &server, BuildEnd::Ready, Vec::new(), built)).unwrap();
+        self.clock.advance(Duration::from_secs(60));
+        block_on(self.deployments.revision(&project().id, &revision.id)).unwrap().unwrap()
+    }
+}
+
+fn project() -> Project {
+    Project {
+        id: ProjectId::parse("prj_1").unwrap(),
+        team: TeamId::first(),
+        name: ProjectSlug::parse("shop").unwrap(),
+        repo: RepoRef::parse("acme/shop").unwrap(),
+        root: None,
+        access: weft_domain::AccessPolicy::default(),
+        freeze: weft_domain::FreezePolicy::default(),
+        firewall: weft_domain::Firewall::default(),
+        production_branch: "main".to_owned(),
+        build: Default::default(),
+        created_at: Timestamp::from_millis(0),
+    }
+}
+
+const MAIN: &str = "1111111111111111111111111111111111111111";
+const FEATURE: &str = "2222222222222222222222222222222222222222";
+
+#[test]
+fn deploys_again_the_commits_production_and_each_preview_run_each_a_new_revision() {
+    let world = World::default();
+    let live = world.deployed("main", MAIN);
+    world.deployed("feature", FEATURE);
+    let done =
+        block_on(world.builds().redeploy(&project(), &[EnvTarget::Production, EnvTarget::Preview])).unwrap();
+    let made: Vec<_> = done
+        .made
+        .iter()
+        .map(|(_, r)| (r.branch.as_str(), r.commit.as_deref(), r.environment, r.status))
+        .collect();
+    assert_eq!(
+        made,
+        [
+            ("main", Some(MAIN), EnvTarget::Production, RevisionStatus::Building),
+            ("feature", Some(FEATURE), EnvTarget::Preview, RevisionStatus::Building),
+        ]
+    );
+    assert!(done.made.iter().all(|(_, revision)| revision.id != live.id), "each one is a new revision");
+    assert_eq!(block_on(world.deployments.revisions(&project().id)).unwrap().len(), 4);
+}
+
+#[test]
+fn a_dry_run_says_what_it_would_deploy_again_and_deploys_nothing() {
+    let world = World::default();
+    world.deployed("main", MAIN);
+    let plan = block_on(world.builds().would_redeploy(&project(), &[EnvTarget::Production])).unwrap();
+    assert_eq!(plan.deploy.iter().map(|r| r.commit.as_str()).collect::<Vec<_>>(), [MAIN]);
+    assert_eq!(block_on(world.deployments.revisions(&project().id)).unwrap().len(), 1);
+}
+
+#[test]
+fn deploys_nothing_for_an_environment_the_change_was_not_for_nor_one_never_deployed() {
+    let world = World::default();
+    world.deployed("main", MAIN);
+    let done = block_on(world.builds().redeploy(&project(), &[EnvTarget::Preview])).unwrap();
+    assert_eq!(done, Redeployed::default());
+}
+
+#[test]
+fn leaves_production_on_its_old_values_when_its_branch_has_moved_and_says_so() {
+    let world = World::default();
+    world.deployed("main", MAIN);
+    let moved = Project { production_branch: "release".to_owned(), ..project() };
+    let done = block_on(world.builds().redeploy(&moved, &[EnvTarget::Production])).unwrap();
+    assert!(done.made.is_empty());
+    assert_eq!(
+        done.kept.iter().map(|k| &k.because).collect::<Vec<_>>(),
+        [&KeptBecause::BranchChanged { now: "release".to_owned() }]
+    );
+}

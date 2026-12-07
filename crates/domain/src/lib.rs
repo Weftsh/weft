@@ -69,6 +69,7 @@ pub mod price;
 pub mod processes;
 pub mod project;
 pub mod project_build;
+pub mod redeploys;
 pub mod remote_images;
 pub mod replicas;
 pub mod reputation;
