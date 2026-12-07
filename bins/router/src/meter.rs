@@ -62,7 +62,7 @@ pub(crate) struct Meter {
     /// By minute (its start, in milliseconds since the epoch), then app.
     minutes: Mutex<BTreeMap<(u64, String), Minute>>,
     /// What the router before this one counted, as its last load report said.
-    before: Vec<RouterMinute>,
+    before: Mutex<Vec<RouterMinute>>,
     /// What marks the minutes this meter keeps (`KeptMinute::by`), never 0 once it has a router before it.
     mark: u64,
 }
@@ -72,7 +72,13 @@ impl Meter {
     /// a router started again counts from nothing, and the control plane keeps the last count the agent sends
     /// (decision 0054), so without it a minute would lose every request counted before the restart.
     pub(crate) fn after(before: Vec<RouterMinute>) -> Self {
-        Self { minutes: Mutex::default(), before, mark: mark() }
+        Self { minutes: Mutex::default(), before: Mutex::new(before), mark: mark() }
+    }
+
+    /// Carries on from `before` in place of what it carried on from: a router that took over from another while it
+    /// still served reads that one's last report once it is written (decision 0115).
+    pub(crate) fn carry_on(&self, before: Vec<RouterMinute>) {
+        *self.before.lock().unwrap_or_else(PoisonError::into_inner) = before;
     }
 
     fn minutes(&self) -> MutexGuard<'_, BTreeMap<(u64, String), Minute>> {
@@ -117,7 +123,8 @@ impl Meter {
         let mut minutes = self.minutes();
         minutes.retain(|(minute, _), _| *minute >= oldest);
         let mut report: BTreeMap<(u64, String), MinuteTotals> = BTreeMap::new();
-        for before in self.before.iter().filter(|before| before.minute >= oldest) {
+        let carried = self.before.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        for before in carried.iter().filter(|before| before.minute >= oldest) {
             report.insert((before.minute, before.app.clone()), before.totals);
         }
         for ((minute, app), counted) in minutes.iter() {

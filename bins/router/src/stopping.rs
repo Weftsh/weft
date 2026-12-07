@@ -1,7 +1,7 @@
-//! Stopping well. systemd stops the router with SIGTERM, as every restart does (an update, a new release): it stops
-//! taking connections, gives the requests in flight a few seconds to finish, then writes a last load report and keeps
-//! every minute it counted, the one in progress too, so the router after it carries on from them (decisions 0054 and
-//! 0099).
+//! Stopping well. systemd stops the router with SIGTERM, as every restart does (an install, a reboot), and a router
+//! stops the same way once the next release's router serves in its place (decision 0115): it stops taking
+//! connections, gives the requests in flight a few seconds to finish, then writes a last load report and keeps every
+//! minute it counted, the one in progress too, so the router after it carries on from them (decisions 0054 and 0099).
 
 use std::time::Duration;
 
@@ -56,6 +56,12 @@ impl RouterState {
         self.report_load(at_ms)?;
         let now = self.clock.now().as_millis();
         crate::kept_metrics::keep(self.data_dir(), self.meter.all_unkept(), now)
+    }
+
+    /// Carries the counts on from the last load report on the server, in place of the one read as it started: for a
+    /// router that took over from another while it still served, once that one has written its last (decision 0115).
+    pub fn carry_on(&self) {
+        self.meter.carry_on(crate::load::last_minutes(self.data_dir()));
     }
 }
 

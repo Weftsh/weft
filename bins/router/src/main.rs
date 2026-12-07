@@ -1,12 +1,15 @@
-//! `weft-router`: serve the builds on this server until stopped.
+//! `weft-router`: serve the builds on this server until stopped, or until the next release takes over (decision 0115).
 
-use std::net::SocketAddr;
-use std::sync::Arc;
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use tokio::net::TcpListener;
+use tokio::sync::watch;
 use weft_adapter_acme::AcmeAuthority;
+use weft_router::handover::{self, Predecessor, Sockets};
 use weft_router::stopping::DRAIN;
-use weft_router::{Certificates, Config, Forwarder, RouterState, Stop, UnixAgent, router};
+use weft_router::{Certificates, Config, Forwarder, RouterState, Stop, UnixAgent};
 
 /// jemalloc in place of the C library's allocator (decision 0103).
 #[global_allocator]
@@ -24,79 +27,62 @@ const LOAD_REPORT: Duration = Duration::from_secs(1);
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let config = Config::from_env(|key| std::env::var(key).ok())?;
-    let agent = UnixAgent::at(config.data_dir.join(weft_contracts::AGENT_SOCKET));
-    let fetcher = weft_adapter_fetch::HttpImages::new()?;
-    let mut state = RouterState::new(&config.data_dir)
-        .with_scheme(&config.scheme)
-        .with_agent(agent)
-        .with_fetcher(fetcher)
-        .with_trusted_proxies(config.trusted_proxies.clone())
-        .with_forwarder(forwarder(&config));
-    // HTTPS with certificates issued here (decision 0018): the authority's challenges come in on the plain
-    // listener, so it must be reachable on port 80. A test authority's root lets it ask for names a public
-    // authority would not issue for, as the e2e stack's (decision 0101).
-    let certificates = config.tls_listen.map(|_| {
-        let certificates = Certificates::load(config.data_dir.join("certs"), authority(&config));
-        Arc::new(if config.acme_root.is_some() { certificates.asking_for_any_name() } else { certificates })
-    });
-    if let Some(certificates) = &certificates {
-        state = state.with_tls(Arc::clone(certificates));
-    }
-    let state = Arc::new(state);
-    // Idle previews freeze and wake through the agent (decision 0017): first learn what is frozen, then
-    // look for idle apps every few seconds.
-    let hello = Arc::clone(&state);
-    tokio::spawn(async move { hello.say_hello().await });
-    let sweep = Arc::clone(&state);
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(FREEZE_SWEEP).await;
-            sweep.freeze_idle_apps().await;
+    // Started to take over from the router before it (decision 0115): its sockets first, before anything else.
+    let taken = match std::env::var_os(handover::TAKE_OVER) {
+        Some(path) => {
+            let taking = tokio::task::spawn_blocking(move || handover::take_over(Path::new(&path)));
+            Some(taking.await?.map_err(anyhow::Error::msg)?)
         }
-    });
-    // What it saw each second, for the agent, which scales each app's replicas from it (decision 0035). The report
-    // writes files, so it is written on a thread of its own, never one that answers requests.
-    let reporting = Arc::clone(&state);
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(LOAD_REPORT).await;
-            let state = Arc::clone(&reporting);
-            match tokio::task::spawn_blocking(move || state.report_load(now_ms())).await {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => eprintln!("cannot write load.json: {error}"),
-                Err(error) => eprintln!("the load report stopped: {error}"),
-            }
-        }
-    });
-    let listener = tokio::net::TcpListener::bind(config.listen).await?;
+        None => None,
+    };
+    let (state, certificates) = state(&config)?;
+    let (listener, tls, predecessor) = listeners(&config, certificates.is_some(), taken).await?;
+    let sockets = Arc::new(Sockets::of(&listener, tls.as_ref())?);
     eprintln!("weft router on http://{} serving {}", listener.local_addr()?, config.data_dir.display());
+    // Its duties beside answering: on at once, or once the router it took over from is done.
+    let duties = Arc::new(watch::channel(predecessor.is_none()).0);
+    let reports = Arc::new(Mutex::new(()));
+    start_duties(&state, certificates.as_ref(), &duties, &reports);
+    hello(&state, predecessor.is_some()).await?;
     let (stopper, stop) = Stop::new();
     let mut https = None;
-    if let (Some(address), Some(certificates)) = (config.tls_listen, certificates) {
-        let tls = tokio::net::TcpListener::bind(address).await?;
+    if let (Some(tls), Some(certificates)) = (tls, certificates) {
         eprintln!("weft router on https://{}", tls.local_addr()?);
         let serving = weft_router::https::serve_until(tls, Arc::clone(&state), certificates, stop.clone());
         https = Some(tokio::spawn(serving));
-        let issuing = Arc::clone(&state);
+    }
+    let mut plain =
+        tokio::spawn(weft_router::serving::serve_until(listener, Arc::clone(&state), stop.clone()));
+    if let Some(mut predecessor) = predecessor {
+        predecessor.serving().map_err(anyhow::Error::msg)?;
+        eprintln!("weft router serving in place of the router before it");
+        let (state, duties) = (Arc::clone(&state), Arc::clone(&duties));
         tokio::spawn(async move {
-            loop {
-                issuing.issue_certificates().await;
-                tokio::time::sleep(CERTIFICATE_CHECK).await;
-            }
+            predecessor.done().await;
+            state.carry_on();
+            duties.send_replace(true);
         });
     }
-    // The visitor's address, for the X-Forwarded-For an app is told.
-    let service = router(Arc::clone(&state)).into_make_service_with_connect_info::<SocketAddr>();
-    let mut asked = stop.clone();
-    let serving = axum::serve(listener, service).with_graceful_shutdown(async move { asked.asked().await });
-    let mut plain = tokio::spawn(async move { serving.await });
-    tokio::select! {
-        served = &mut plain => return Ok(served??),
-        () = signalled() => {}
+    // The next release is followed once the router before is done: never two last reports at once.
+    let (exe, mut on) = (std::env::current_exe()?, duties.subscribe());
+    let following = async move {
+        let _on = on.wait_for(|on| *on).await;
+        handover::follow(config.data_dir.clone(), exe, sockets).await
+    };
+    let handed = tokio::select! {
+        served = &mut plain => return Ok(served?),
+        () = signalled() => None,
+        handed = following => Some(handed),
+    };
+    // systemd stops the router with SIGTERM on every restart, and a router hands over to the next release: what is
+    // in flight finishes, then what it counted is left for the next router to carry on from.
+    match &handed {
+        Some(handed) => {
+            eprintln!("weft router handed over to process {}: answering what is in flight", handed.pid);
+        }
+        None => eprintln!("weft router stopping: answering what is in flight"),
     }
-    // systemd stops the router with SIGTERM on every restart: what is in flight finishes, then what it counted is
-    // left for the next router to carry on from.
-    eprintln!("weft router stopping: answering what is in flight");
+    duties.send_replace(false);
     stopper.stop();
     let drained = async move {
         let _plain = plain.await;
@@ -107,8 +93,128 @@ async fn main() -> anyhow::Result<()> {
     if tokio::time::timeout(DRAIN, drained).await.is_err() {
         eprintln!("weft router stopping with requests still in flight after {} s", DRAIN.as_secs());
     }
-    state.stopped(now_ms())?;
+    {
+        // A report under way is written first: one writer at a time.
+        let _reporting = reports.lock().unwrap_or_else(PoisonError::into_inner);
+        state.stopped(now_ms())?;
+    }
+    if let Some(handed) = handed {
+        handed.done().await;
+    }
     Ok(())
+}
+
+/// The router's state, and its certificates when it serves HTTPS.
+fn state(config: &Config) -> anyhow::Result<(Arc<RouterState>, Option<Arc<Certificates>>)> {
+    let agent = UnixAgent::at(config.data_dir.join(weft_contracts::AGENT_SOCKET));
+    let fetcher = weft_adapter_fetch::HttpImages::new()?;
+    let mut state = RouterState::new(&config.data_dir)
+        .with_scheme(&config.scheme)
+        .with_agent(agent)
+        .with_fetcher(fetcher)
+        .with_trusted_proxies(config.trusted_proxies.clone())
+        .with_forwarder(forwarder(config));
+    // HTTPS with certificates issued here (decision 0018): the authority's challenges come in on the plain
+    // listener, so it must be reachable on port 80. A test authority's root lets it ask for names a public
+    // authority would not issue for, as the e2e stack's (decision 0101).
+    let certificates = config.tls_listen.map(|_| {
+        let certificates = Certificates::load(config.data_dir.join("certs"), authority(config));
+        Arc::new(if config.acme_root.is_some() { certificates.asking_for_any_name() } else { certificates })
+    });
+    if let Some(certificates) = &certificates {
+        state = state.with_tls(Arc::clone(certificates));
+    }
+    Ok((Arc::new(state), certificates))
+}
+
+/// Says hello to the agent. Idle previews freeze and wake through it (decision 0017), and it says what is frozen in
+/// answer. A router taking over hears it before it serves, or gives the handover up.
+async fn hello(state: &Arc<RouterState>, taking_over: bool) -> anyhow::Result<()> {
+    if taking_over {
+        let hello = tokio::time::timeout(handover::HELLO_WITHIN, state.say_hello()).await;
+        hello.map_err(|_| {
+            anyhow::anyhow!("the agent did not answer this router's hello: the router before it serves on")
+        })
+    } else {
+        let hello = Arc::clone(state);
+        tokio::spawn(async move { hello.say_hello().await });
+        Ok(())
+    }
+}
+
+/// The sockets the router serves on: those it took over, or its own.
+async fn listeners(
+    config: &Config,
+    tls: bool,
+    taken: Option<handover::Taken>,
+) -> anyhow::Result<(TcpListener, Option<TcpListener>, Option<Predecessor>)> {
+    let bind_tls = || async {
+        match config.tls_listen {
+            Some(address) if tls => Ok::<_, std::io::Error>(Some(TcpListener::bind(address).await?)),
+            _ => Ok(None),
+        }
+    };
+    let Some(taken) = taken else {
+        return Ok((TcpListener::bind(config.listen).await?, bind_tls().await?, None));
+    };
+    let https = match taken.https.filter(|_| tls) {
+        Some(https) => Some(TcpListener::from_std(https)?),
+        None => bind_tls().await?,
+    };
+    Ok((TcpListener::from_std(taken.http)?, https, Some(taken.predecessor)))
+}
+
+/// What the router does beside answering, each while `on` says so: freezing idle apps, telling the agent how busy
+/// each app was, and asking for certificates.
+fn start_duties(
+    state: &Arc<RouterState>,
+    certificates: Option<&Arc<Certificates>>,
+    on: &Arc<watch::Sender<bool>>,
+    reports: &Arc<Mutex<()>>,
+) {
+    let (sweep, mut sweeping) = (Arc::clone(state), on.subscribe());
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(FREEZE_SWEEP).await;
+            if sweeping.wait_for(|on| *on).await.is_err() {
+                return;
+            }
+            sweep.freeze_idle_apps().await;
+        }
+    });
+    // What it saw each second, for the agent, which scales each app's replicas from it (decision 0035). The report
+    // writes files, so it is written on a thread of its own, never one that answers requests.
+    let (reporting, mut reporting_on, reports) = (Arc::clone(state), on.subscribe(), Arc::clone(reports));
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(LOAD_REPORT).await;
+            if reporting_on.wait_for(|on| *on).await.is_err() {
+                return;
+            }
+            let (state, reports) = (Arc::clone(&reporting), Arc::clone(&reports));
+            let written = tokio::task::spawn_blocking(move || {
+                let _reporting = reports.lock().unwrap_or_else(PoisonError::into_inner);
+                state.report_load(now_ms())
+            });
+            match written.await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => eprintln!("cannot write load.json: {error}"),
+                Err(error) => eprintln!("the load report stopped: {error}"),
+            }
+        }
+    });
+    if certificates.is_some() {
+        let (issuing, mut issuing_on) = (Arc::clone(state), on.subscribe());
+        tokio::spawn(async move {
+            loop {
+                if issuing_on.wait_for(|on| *on).await.is_err() {
+                    return;
+                }
+                issuing.issue_certificates().await;
+                tokio::time::sleep(CERTIFICATE_CHECK).await;
+            }
+        });
+    }
 }
 
 /// Now, in milliseconds since the Unix epoch.

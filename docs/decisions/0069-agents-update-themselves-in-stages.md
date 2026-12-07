@@ -70,9 +70,8 @@ what halts it all?
 - A server keeps two releases, `current` and `previous`: taking one removes the rest. The script before each start
   (`/usr/local/lib/weft/agent-trial`) never holds a start back, and systemd never stops restarting the agent
   (`StartLimitIntervalSec=0`), so a release that dies at once is gone back from rather than left stopped.
-- The router's binary is moved with the agent's, but the running router keeps the version it started with until it
-  is next restarted (the server's next boot, or an install). Restarting it at once would drop the requests it is
-  serving; handing its sockets to the new router is left for later.
+- The router's binary is moved with the agent's, and the running router follows it within seconds, handing its
+  listening sockets to the new release's router so nobody is refused (decision 0115).
 - A stage moves on as soon as its servers are healthy, with no time to soak. A release that breaks something the
   agent does not notice by calling in (an app that no longer starts, say) gets past the canary; the agent's own
   checks can grow.

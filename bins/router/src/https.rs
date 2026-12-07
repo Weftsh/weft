@@ -8,7 +8,6 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use hyper::body::Incoming;
-use hyper_util::rt::TokioIo;
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt;
@@ -53,9 +52,8 @@ pub async fn serve_until(
             () = stop.asked() => break,
         };
         while connections.try_join_next().is_some() {}
-        let Ok((stream, peer)) = accepted else { continue };
-        let (acceptor, app, state, mut stop) =
-            (acceptor.clone(), app.clone(), Arc::clone(&state), stop.clone());
+        let Some((stream, peer)) = crate::serving::taken(accepted).await else { continue };
+        let (acceptor, app, state, stop) = (acceptor.clone(), app.clone(), Arc::clone(&state), stop.clone());
         connections.spawn(async move {
             // An edge server passes on a connection for an app on another server, and one an edge server passed here
             // names its visitor first (decision 0086).
@@ -72,17 +70,7 @@ pub async fn serve_until(
                 }
                 app.clone().oneshot(request.map(Body::new))
             });
-            // `with_upgrades`: a WebSocket switches protocol on the visitor's connection.
-            let connection = hyper::server::conn::http1::Builder::new()
-                .serve_connection(TokioIo::new(stream), service)
-                .with_upgrades();
-            let mut connection = std::pin::pin!(connection);
-            // A visitor who goes away mid-request is no error of the router's.
-            tokio::select! {
-                _closed = connection.as_mut() => return,
-                () = stop.asked() => connection.as_mut().graceful_shutdown(),
-            }
-            let _closed = connection.await;
+            crate::serving::connection(stream, service, stop).await;
         });
     }
     drop(listener);

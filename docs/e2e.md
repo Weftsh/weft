@@ -145,6 +145,7 @@ it, as its ACME client would have.
 | 98 | A change to a variable deploys again what runs (decision 0109): `env set` on shop with production and the preview of feature/login live deployed both again at their commits, each serving the new value 6.9 s later; a preview-only change rebuilt the preview alone; `--no-redeploy` and a dry run made no deployment, the dry run listing both; `env unset` rebuilt both, which then read the variable as unset; a folder's deploy kept, with why; `--json` naming the new deployment; the dashboard's Variables tab saying what it deployed again at 1280 and 390 px, nothing scrolling sideways, and the badge gone once production's new deploy was live; MCP's `set_env` dry run and `unset_env` with `no_redeploy` | 2026-12-07 | Pass, after a fix |
 | 99 | The API answers as its OpenAPI document says (decision 0110): the document served at `/v1/openapi.json` the same bytes as `docs/openapi.json` and valid OpenAPI 3.1, and 31 calls' answers, two refusals among them, each fitting its operation's schema under Python's `jsonschema` | 2026-12-07 | Pass |
 | 100 | What the control plane reaches (decision 0111): with Stripe's and Vercel's API pointed at a stand-in that redirects every request elsewhere, the Stripe check at start and `weft import vercel` each reported the 302 and nothing reached the other host; a server at 127.0.0.1 refused over SSH ("not at a public address") with no connection in the sshd's log, then reached and signed in to with `WEFT_SSH_PRIVATE_ADDRESSES=1`; started on Postgres with passwords in its database and mail URLs and a Cloudflare token, the control plane logged the eleven hosts it reaches and the four kinds of address teams name, and none of its five secrets | 2026-12-07 | Pass |
+| 101 | The router moves to the next release (decision 0115): the e2e stack's router started from a releases folder on :8080 and :8443, `current` moved to the next release under four visitors' requests to shop, site and appsdk; 17,309 answered and none refused, both sockets held by the new process running the new release, the old one gone, and the minute's count 17,315 (the load and six checks, each once); a release that exits left the router serving; going back under load, 11,452 answered and none refused; a frozen preview woken through the router two handovers on | 2026-12-07 | Pass, after a fix |
 
 ### 1. A static site
 
@@ -3370,3 +3371,32 @@ and the addresses teams name, directly and never through a proxy:
 
 `grep -c` found neither password (the relay's as written or percent-encoded), the Cloudflare token, the operator's
 token nor the secret key anywhere in what it wrote. Last run 7 December 2026.
+
+### 101. The router moves to the next release
+
+The e2e stack up (`WEFT_E2E_HTTPS=1`), its router stopped and started again from a releases folder as systemd starts
+it, with the stack's own settings: `releases/1.0.1` and `releases/1.0.2` each a copy of `target/debug/weft-router`,
+`current` leading to 1.0.1 (decision 0115):
+
+```sh
+WEFT_DATA_DIR=/tmp/weft-e2e/data-a WEFT_ROUTER_LISTEN=127.0.0.1:8080 WEFT_ROUTER_TLS_LISTEN=127.0.0.1:8443 ...   releases/current/weft-router &
+python3 load.py 14 shop.weft.localhost site.weft.localhost appsdk.weft.localhost &   # four visitors, Connection: close
+sleep 4; ln -sfn 1.0.2 releases/current.next && mv -T releases/current.next releases/current
+```
+
+The load answered 17,309 requests with 200 and refused none. The router said "the release changed: handing over to
+releases/1.0.2/weft-router", then, from the new process, "weft router serving in place of the router before it", and
+the old one "handed over to process 31580: answering what is in flight" before it went. `ss` showed :8080 and :8443
+held by 31580, running `releases/1.0.2/weft-router`. `load.json`'s minute counted 17,315 requests: the load and six
+readiness and uptime checks, so the requests on either side of the handover were counted once each.
+
+Then `current` led to 1.0.3, whose router is a script that exits 1: "releases/1.0.3/weft-router did not take over (it
+exited: exit status: 1): this router serves on", and shop still answered 200 from 31580 on 1.0.2. Back to 1.0.1 under
+two visitors' load, as a halted rollout points `current` at `previous`: 11,452 answered and none refused, and 1.0.1's
+router held both sockets. A preview frozen before all this (`feature-login--shop`) woke for a bypass token through
+that router, two handovers on, so the agent took its wakes; the token was revoked after.
+
+The first run of the handover test found a visitor refused in about 20,000: hyper closes at once a connection it has
+taken but not yet read a request from when told to stop, so a connection the old router took just before stopping
+was closed under its request. A connection taken but not yet asked anything now has half the drain for its request
+(`bins/router/src/serving.rs`), with a test that fails without it. Last run 7 December 2026.
