@@ -93,6 +93,7 @@ weft deploy shop --branch feature/login       # a preview of a branch
 - [Self-hosting](docs/self-hosting.md): your own control plane, GitHub sign-in, DNS, email, releases and updates.
 - [Reference](skills/weft/reference.md): every operation, with its command, MCP tool and HTTP route.
 - [For coding agents](skills/weft/SKILL.md): a skill that teaches an agent to deploy, read failures and fix them.
+- [`@weft/app`](web/app-sdk/README.md): files in your bucket and background jobs, from your app's own code.
 - [Decisions](docs/decisions/): why Weft works the way it does, one short record per choice.
 - [End-to-end runs](docs/e2e.md): each core flow, run by hand with the real programs, and what it showed.
 

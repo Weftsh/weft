@@ -435,6 +435,26 @@ remove. Paths are letters, digits, `.`, `_`, `-` and `=`, in parts separated by 
 `WEFT_TOKEN`, production's alone: a preview runs any branch's code, so its key cannot reach production's files. A team
 with no bucket is told to connect one (decision 0058).
 
+### From your app's code
+
+`@weft/app` does the same from the app's own code, in Node 18 or later, Bun or Deno, with the key the app already has
+(decision 0105):
+
+```js
+import { blobs, jobs } from "@weft/app";
+
+await blobs.put("avatars/ada.png", bytes, { contentType: "image/png" });
+const file = await blobs.get("avatars/ada.png"); // the bucket's Response, or null when there is no file
+const link = await blobs.url("avatars/ada.png", { expires: 300 });
+await jobs.enqueue("/api/email", { to: "ada@example.com" }, { delay: 60 });
+```
+
+It reads `WEFT_TOKEN`, `WEFT_API_URL` and `WEFT_PROJECT` when called, has no dependencies, and sends a file's bytes
+to the bucket by its signed URL alone, never with the key. In the route a job is POSTed to, `jobs.isFromWeft(request)`
+says whether the call carries the app's own key; answer anything else 401. A refusal throws a `WeftError` with the
+API's status, code and words. `weft({ token, apiUrl, project })` gives the same for another project, or for a script
+outside Weft with a person's or an agent's token.
+
 ## Images
 
 A `vercel.json` with `images` gets Vercel's image optimisation from the router (decision 0022):

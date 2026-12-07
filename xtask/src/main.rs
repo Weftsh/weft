@@ -2,6 +2,7 @@
 //! laptop means a green CI run.
 
 mod affected;
+mod app_sdk;
 mod architecture;
 mod background;
 mod containers;

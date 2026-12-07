@@ -249,7 +249,7 @@ pub(crate) async fn ask(
     host_and_path: &str,
     headers: &[(&str, &str)],
 ) -> (u16, String) {
-    let (status, _, body) = answer_from(state, None, host_and_path, headers).await;
+    let (status, _, body) = answer_from(state, None, ("GET", ""), host_and_path, headers).await;
     (status, body)
 }
 
@@ -259,8 +259,19 @@ pub(crate) async fn answer(
     host_and_path: &str,
     headers: &[(&str, &str)],
 ) -> (u16, axum::http::HeaderMap, String) {
-    answer_from(world.router_state.clone().expect("no server is connected"), None, host_and_path, headers)
-        .await
+    send(world, "GET", host_and_path, headers, "").await
+}
+
+/// The same, with a method and a body.
+pub(crate) async fn send(
+    world: &Weft,
+    method: &str,
+    host_and_path: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> (u16, axum::http::HeaderMap, String) {
+    let state = world.router_state.clone().expect("no server is connected");
+    answer_from(state, None, (method, body), host_and_path, headers).await
 }
 
 /// The same, from a visitor whose connection comes from `peer`.
@@ -271,12 +282,13 @@ pub(crate) async fn answer_as(
     headers: &[(&str, &str)],
 ) -> (u16, axum::http::HeaderMap, String) {
     let state = world.router_state.clone().expect("no server is connected");
-    answer_from(state, Some(peer), host_and_path, headers).await
+    answer_from(state, Some(peer), ("GET", ""), host_and_path, headers).await
 }
 
 async fn answer_from(
     state: Arc<weft_router::RouterState>,
     peer: Option<std::net::SocketAddr>,
+    (method, body): (&str, &str),
     host_and_path: &str,
     headers: &[(&str, &str)],
 ) -> (u16, axum::http::HeaderMap, String) {
@@ -286,11 +298,11 @@ async fn answer_from(
     let (host, path) =
         host_and_path.split_once('/').map_or((host_and_path, "/".to_owned()), |(h, p)| (h, format!("/{p}")));
     let app = weft_router::router(state);
-    let mut request = axum::http::Request::builder().uri(path).header("host", host);
+    let mut request = axum::http::Request::builder().method(method).uri(path).header("host", host);
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
-    let mut request = request.body(axum::body::Body::empty()).unwrap();
+    let mut request = request.body(axum::body::Body::from(body.to_owned())).unwrap();
     if let Some(peer) = peer {
         request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
     }

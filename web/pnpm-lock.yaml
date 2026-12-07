@@ -8,6 +8,15 @@ importers:
 
   .: {}
 
+  app-sdk:
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.7
+        version: 22.20.7
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   dashboard:
     dependencies:
       '@weft/sdk':

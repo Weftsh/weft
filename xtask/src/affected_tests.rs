@@ -66,7 +66,14 @@ fn runs_nothing_rust_for_a_docs_or_architecture_change() {
         plan_for(&files(&["docs/decisions/0003-x.md", "architecture.json", "CLAUDE.md"]), &workspace());
     assert_eq!(
         plan,
-        Plan { rust: crates(&[]), specs: Specs::Skip, deny: false, site: false, dashboard: false }
+        Plan {
+            rust: crates(&[]),
+            specs: Specs::Skip,
+            deny: false,
+            site: false,
+            dashboard: false,
+            app_sdk: false
+        }
     );
 }
 
@@ -96,7 +103,8 @@ fn runs_everything_when_a_global_input_changes() {
     // the specs alone.
     for rust_wide in ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".unslop/clippy.toml"] {
         let plan = plan_for(&files(&[rust_wide]), &workspace());
-        let rust_only = Plan { site: false, dashboard: false, specs: Specs::Skip, ..Plan::EVERYTHING };
+        let rust_only =
+            Plan { site: false, dashboard: false, app_sdk: false, specs: Specs::Skip, ..Plan::EVERYTHING };
         assert_eq!(plan, rust_only, "{rust_wide}");
     }
 }
@@ -125,7 +133,14 @@ fn runs_only_the_site_gate_when_only_the_site_changes() {
     let plan = plan_for(&files(&["web/site/src/pages/index.astro"]), &workspace());
     assert_eq!(
         plan,
-        Plan { rust: crates(&[]), specs: Specs::Skip, deny: false, site: true, dashboard: false }
+        Plan {
+            rust: crates(&[]),
+            specs: Specs::Skip,
+            deny: false,
+            site: true,
+            dashboard: false,
+            app_sdk: false
+        }
     );
 }
 
@@ -133,8 +148,14 @@ fn runs_only_the_site_gate_when_only_the_site_changes() {
 fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
     for changed in ["web/sdk/src/client.ts", "web/dashboard/app/page.tsx", "web/ui/src/button.tsx"] {
         let plan = plan_for(&files(&[changed]), &workspace());
-        let only_dashboard =
-            Plan { rust: crates(&[]), specs: Specs::Skip, deny: false, site: false, dashboard: true };
+        let only_dashboard = Plan {
+            rust: crates(&[]),
+            specs: Specs::Skip,
+            deny: false,
+            site: false,
+            dashboard: true,
+            app_sdk: false,
+        };
         assert_eq!(plan, only_dashboard, "{changed}");
     }
     // What its browser features run against: the control plane's wire, the contract, the stand-ins.
@@ -160,7 +181,34 @@ fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
 #[test]
 fn runs_both_web_gates_when_what_they_share_changes() {
     let plan = plan_for(&files(&["web/pnpm-lock.yaml"]), &workspace());
-    assert!(plan.site && plan.dashboard);
+    assert!(plan.site && plan.dashboard && plan.app_sdk);
+}
+
+#[test]
+fn runs_the_app_sdks_gate_when_the_package_or_the_operations_it_is_held_to_change() {
+    let plan = plan_for(&files(&["web/app-sdk/README.md"]), &workspace());
+    let only_app_sdk = Plan {
+        rust: crates(&[]),
+        specs: Specs::Skip,
+        deny: false,
+        site: false,
+        dashboard: false,
+        app_sdk: true,
+    };
+    assert_eq!(plan, only_app_sdk);
+    let plan = plan_for(&files(&["web/sdk/src/operations.ts"]), &workspace());
+    assert!(plan.app_sdk && plan.dashboard && !plan.site);
+    let plan = plan_for(&files(&["web/sdk/src/client.ts"]), &workspace());
+    assert!(!plan.app_sdk, "the dashboard's client is not the app SDK's");
+}
+
+#[test]
+fn runs_the_features_when_the_app_sdks_sources_change() {
+    let mut packages = workspace();
+    packages.push(package("weft-features", "crates/features", &[]));
+    let plan = plan_for(&files(&["web/app-sdk/src/blobs.mjs"]), &packages);
+    assert_eq!(plan.rust, crates(&["weft-features"]));
+    assert!(plan.app_sdk);
 }
 
 #[test]

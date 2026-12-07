@@ -1,0 +1,34 @@
+{
+  "name": "@weft/app",
+  "version": "0.1.0",
+  "description": "Weft for the apps it runs: the project's files in the team's own bucket, moved by signed URLs, and background jobs, with the key Weft gives every app",
+  "license": "FSL-1.1-ALv2",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./types/index.d.mts",
+      "default": "./src/index.mjs"
+    }
+  },
+  "files": ["src", "types"],
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Weftsh/weft.git",
+    "directory": "web/app-sdk"
+  },
+  "homepage": "https://weft.sh/docs/guide#from-your-apps-code",
+  "keywords": ["weft", "blobs", "s3", "signed-urls", "background-jobs"],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.types.json && tsc -p test/types/tsconfig.json",
+    "prepack": "tsc -p tsconfig.types.json && cp ../../LICENSE.md LICENSE.md"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3"
+  }
+}

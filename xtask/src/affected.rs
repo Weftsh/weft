@@ -33,6 +33,9 @@ const WEB_SHARED: [&str; 6] = [
 /// Inputs of the marketing site's gate beyond what every web package shares: the site, the agent skill it serves,
 /// and the guides it renders at /docs (decision 0104).
 const SITE_INPUTS: [&str; 4] = ["web/site/", "skills/", "docs/guide.md", "docs/self-hosting.md"];
+/// Inputs of the app SDK's gate (decision 0105) beyond what every web package shares: the package, and the list of
+/// operations its routes are held to.
+const APP_SDK_INPUTS: [&str; 2] = ["web/app-sdk/", "web/sdk/src/operations.ts"];
 /// Inputs of the dashboard's gate (decision 0042) beyond what every web package shares: its packages and
 /// scenarios, and what its browser features run against (the control plane's HTTP layer, where sessions and the
 /// dashboard's files are served; the contract; the GitHub stand-in they sign in through, the Hetzner one they
@@ -54,13 +57,15 @@ const DASHBOARD_INPUTS: [&str; 11] = [
 ];
 
 /// Directories some crate reads (at compile time or when it runs) without them being inside the crate.
-const READ_BY: [(&str, &str); 6] = [
+const READ_BY: [(&str, &str); 7] = [
     ("specs/tla/", "weft-domain"),
     ("specs/features/", "weft-features"),
     ("skills/", "weft-cli"),
     ("skills/weft/platform.schema.json", "weft-adapter-config-vercel"),
     ("install/", "weft-cli"),
     ("web/sdk/src/operations.ts", "weft-contracts"),
+    // The app SDK's scenarios run an app with the package's own files beside it.
+    ("web/app-sdk/src/", "weft-features"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,11 +109,19 @@ pub(crate) struct Plan {
     pub(crate) site: bool,
     /// Whether the dashboard's gate runs (the SDK's tests and types; decision 0042).
     pub(crate) dashboard: bool,
+    /// Whether the app SDK's gate runs (its types, tests and what npm would be given; decision 0105).
+    pub(crate) app_sdk: bool,
 }
 
 impl Plan {
-    pub(crate) const EVERYTHING: Self =
-        Self { rust: Scope::Everything, specs: Specs::All, deny: true, site: true, dashboard: true };
+    pub(crate) const EVERYTHING: Self = Self {
+        rust: Scope::Everything,
+        specs: Specs::All,
+        deny: true,
+        site: true,
+        dashboard: true,
+        app_sdk: true,
+    };
 }
 
 /// The files that differ between `base` and the working tree (committed or not, new files included), or
@@ -146,7 +159,7 @@ pub(crate) fn needs_node(root: &Path, base: Option<&str>) -> Result<bool> {
     };
     Ok(changed.is_none_or(|files| {
         let plan = plan_for(&files, &[]);
-        plan.site || plan.dashboard
+        plan.site || plan.dashboard || plan.app_sdk
     }))
 }
 
@@ -180,7 +193,8 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     let reaches = |inputs: &[&str]| {
         changed.iter().any(|file| inputs.iter().chain(&WEB_SHARED).any(|dir| file.starts_with(dir)))
     };
-    let (site, dashboard) = (reaches(&SITE_INPUTS), reaches(&DASHBOARD_INPUTS));
+    let (site, dashboard, app_sdk) =
+        (reaches(&SITE_INPUTS), reaches(&DASHBOARD_INPUTS), reaches(&APP_SDK_INPUTS));
     // TLC reads the specs and nothing of Rust's: only a change to how it checks them checks every model, and a
     // change to how the gates run checks one more, to show TLC still starts and judges.
     let specs = if changed.iter().any(|file| file == HOW_TLC_CHECKS) {
@@ -191,7 +205,7 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
         Specs::of(changed)
     };
     if global {
-        return Plan { site, dashboard, specs, ..Plan::EVERYTHING };
+        return Plan { site, dashboard, app_sdk, specs, ..Plan::EVERYTHING };
     }
     let mut touched = BTreeSet::new();
     for file in changed {
@@ -210,6 +224,7 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
         deny: changed.iter().any(|f| f.ends_with("Cargo.toml") || f.ends_with("deny.toml")),
         site,
         dashboard,
+        app_sdk,
     }
 }
 

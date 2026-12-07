@@ -11,7 +11,7 @@ use crate::containers::{self, AsRoot};
 use crate::metadata::{self, cargo};
 use crate::postgres::{self, Throwaway};
 use crate::specs::Specs;
-use crate::{Result, dashboard, images, map, scan, site, tlc, web_rules};
+use crate::{Result, app_sdk, dashboard, images, map, scan, site, tlc, web_rules};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -53,6 +53,9 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     if plan.specs.runs() {
         step("TLA+ specs", || tlc::check(root, mode, &plan.specs))?;
     }
+    if plan.app_sdk {
+        step("app SDK", || app_sdk::gate(root, mode))?;
+    }
     if plan.site {
         step("marketing site", || site::gate(root, mode))?;
     }
@@ -74,9 +77,10 @@ fn describe(changed: Option<&[String]>, plan: &Plan) {
             };
             println!("plan: {} changed file(s); clippy and tests on {rust}", files.len());
             println!(
-                "      cargo-deny: {}; TLA+: {}; marketing site: {}; dashboard: {}",
+                "      cargo-deny: {}; TLA+: {}; app SDK: {}; marketing site: {}; dashboard: {}",
                 ran(plan.deny),
                 ran(plan.specs.runs()),
+                ran(plan.app_sdk),
                 ran(plan.site),
                 ran(plan.dashboard)
             );

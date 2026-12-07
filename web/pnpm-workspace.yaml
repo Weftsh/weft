@@ -3,3 +3,4 @@ packages:
   - sdk
   - ui
   - dashboard
+  - app-sdk

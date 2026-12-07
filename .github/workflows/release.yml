@@ -6,7 +6,9 @@
 # signs SHA256SUMS with Weft's release key, which every agent checks before it takes a release (decision 0069); and
 # publishes them with the two install scripts (the CLI's, and self-hosting's) as the release v<version>. It needs the
 # WEFT_RELEASE_SIGNING_KEY secret (an Ed25519 private key, PEM) and the WEFT_RELEASE_PUBLIC_KEY variable (its raw
-# public key, hex), and refuses to start without them.
+# public key, hex), and refuses to start without them. Once the release is out, it publishes the app SDK, @weft/app,
+# to npm at the same version with npm's provenance (decision 0105), from the NPM_TOKEN secret: without it that job
+# fails, saying so, and the release stands.
 name: Release
 
 on:
@@ -212,3 +214,41 @@ jobs:
           prerelease: ${{ contains(inputs.version, '-') }}
           files: dist/*
           fail_on_unmatched_files: true
+
+  npm:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # npm's provenance names this workflow, signed with its identity.
+      id-token: write
+    steps:
+      - name: npm's token is here
+        env:
+          NPM_TOKEN_SET: ${{ secrets.NPM_TOKEN != '' }}
+        run: |
+          [ "$NPM_TOKEN_SET" = true ] || {
+            echo "::error::the NPM_TOKEN secret is not set (an npm automation token that may publish @weft/app)"
+            exit 1
+          }
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.node-version
+          registry-url: https://registry.npmjs.org
+      - name: pnpm, at the pinned version
+        run: corepack enable
+      - run: pnpm --dir web install --frozen-lockfile
+      - name: The release's version, and the package's tests and types once more
+        working-directory: web/app-sdk
+        run: |
+          npm version --no-git-tag-version "$VERSION"
+          pnpm run typecheck
+          pnpm run test
+      - name: Publish @weft/app (its types made and the licence copied as it is packed)
+        working-directory: web/app-sdk
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TAG: ${{ contains(inputs.version, '-') && 'next' || 'latest' }}
+        run: npm publish --provenance --access public --tag "$TAG"
