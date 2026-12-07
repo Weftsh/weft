@@ -71,7 +71,8 @@ pub(super) async fn table_for<S: Stores>(
     // A project taken down has no routes, so no server serves or runs it (decision 0089).
     let down = state.reports.taken_down().await.map_err(unavailable)?;
     projects.retain(|project| !down.iter().any(|t| t.project == project.id));
-    let (access, firewalls) = guards(&projects);
+    let domains = state.custom_domains.all().await.map_err(unavailable)?;
+    let (access, firewalls) = guards(&projects, &domains);
     for project in &projects {
         let list = state.deployments().list(&project.id).await?;
         let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
@@ -115,7 +116,6 @@ pub(super) async fn table_for<S: Stores>(
         }
     }
     let ours: std::collections::BTreeSet<_> = projects.iter().map(|p| &p.id).collect();
-    let domains = state.custom_domains.all().await.map_err(unavailable)?;
     for (domain, project) in domains {
         // A project with nothing in production yet answers nowhere, on its domains as on its own host.
         if edge.passes() && ours.contains(&project) && !live_of.contains_key(&project) {
@@ -139,8 +139,12 @@ pub(super) async fn table_for<S: Stores>(
     Ok(RoutingTable { routes, bypass, sign_in, access, firewalls, key, forwarders, edge, wildcard })
 }
 
-/// Each project's access policy and firewall, for those that set one.
-fn guards(projects: &[weft_domain::Project]) -> (Vec<ProjectAccess>, Vec<ProjectFirewall>) {
+/// Each project's access policy and firewall, for those that set one, with the custom domains Cloudflare is in
+/// front of (decision 0102).
+fn guards(
+    projects: &[weft_domain::Project],
+    domains: &[(weft_domain::CustomDomain, weft_domain::ProjectId)],
+) -> (Vec<ProjectAccess>, Vec<ProjectFirewall>) {
     let access = projects
         .iter()
         .filter(|project| project.access != weft_domain::AccessPolicy::default())
@@ -153,7 +157,14 @@ fn guards(projects: &[weft_domain::Project]) -> (Vec<ProjectAccess>, Vec<Project
     let firewalls = projects
         .iter()
         .filter(|project| !project.firewall.is_open())
-        .map(|project| ProjectFirewall::of(project.id.as_str(), &project.firewall))
+        .map(|project| {
+            let its: Vec<String> = domains
+                .iter()
+                .filter(|(_, of)| of == &project.id)
+                .map(|(domain, _)| domain.to_string())
+                .collect();
+            ProjectFirewall::of(project.id.as_str(), &project.firewall, &its)
+        })
         .collect();
     (access, firewalls)
 }

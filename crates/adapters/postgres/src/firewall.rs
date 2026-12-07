@@ -6,10 +6,16 @@ use weft_ports::{FirewallChanged, ProjectStoreError};
 
 use crate::{PgStores, corrupt};
 
-/// The firewall as kept: its rules, `block=<range>` or `allow=<range>` separated by spaces, and its limit.
+/// The word kept among the rules while Cloudflare is in front of the project's custom domains (decision 0102).
+const CLOUDFLARE: &str = "cloudflare";
+
+/// The firewall as kept: its rules, `block=<range>` or `allow=<range>` separated by spaces, with `cloudflare`
+/// after them while Cloudflare is in front; and its limit.
 pub(crate) fn read(rules: &str, requests: Option<i32>, seconds: Option<i32>) -> Result<Firewall, String> {
+    let cloudflare = rules.split_whitespace().any(|word| word == CLOUDFLARE);
     let rules = rules
         .split_whitespace()
+        .filter(|word| *word != CLOUDFLARE)
         .map(|rule| {
             let (action, net) = rule.split_once('=').ok_or_else(|| format!("`{rule}` is not a rule"))?;
             let action =
@@ -25,13 +31,16 @@ pub(crate) fn read(rules: &str, requests: Option<i32>, seconds: Option<i32>) -> 
         }
         _ => None,
     };
-    Ok(Firewall { rules, rate_limit })
+    Ok(Firewall { rules, rate_limit, cloudflare })
 }
 
 /// The firewall's rules as kept.
 pub(crate) fn rules(firewall: &Firewall) -> String {
-    let rules: Vec<String> =
+    let mut rules: Vec<String> =
         firewall.rules.iter().map(|r| format!("{}={}", r.action.as_str(), r.net)).collect();
+    if firewall.cloudflare {
+        rules.push(CLOUDFLARE.to_owned());
+    }
     rules.join(" ")
 }
 
@@ -102,5 +111,15 @@ mod tests {
         assert!(read("deny=1.2.3.4", None, None).is_err());
         assert!(read("block=shop", None, None).is_err());
         assert!(read("", Some(0), Some(60)).is_err());
+    }
+
+    #[test]
+    fn keeps_cloudflare_in_front_beside_the_rules() {
+        let mut firewall = Firewall { cloudflare: true, ..Firewall::default() };
+        assert_eq!(rules(&firewall), "cloudflare");
+        assert_eq!(read("cloudflare", None, None), Ok(firewall.clone()));
+        firewall.set(IpNet::parse("203.0.113.7").unwrap(), IpAction::Block).unwrap();
+        assert_eq!(rules(&firewall), "block=203.0.113.7 cloudflare");
+        assert_eq!(read(&rules(&firewall), None, None), Ok(firewall));
     }
 }

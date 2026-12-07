@@ -59,6 +59,8 @@ pub enum FirewallError {
     TooManyRules,
     #[error("a rate limit is 1 to {MAX_LIMIT_REQUESTS} requests in 1 to {MAX_LIMIT_SECONDS} seconds")]
     Limit,
+    #[error("`{0}` is not on or off")]
+    OnOrOff(String),
 }
 
 impl RateLimit {
@@ -103,6 +105,8 @@ pub enum FirewallChange {
     Remove(IpNet),
     /// Hold each address to a limit, or to none.
     Limit(Option<RateLimit>),
+    /// Put Cloudflare in front of the project's custom domains, or take it away (decision 0102).
+    Cloudflare(bool),
 }
 
 /// A project's firewall. `Default` lets everyone in, as fast as they like.
@@ -110,6 +114,9 @@ pub enum FirewallChange {
 pub struct Firewall {
     pub rules: Vec<IpRule>,
     pub rate_limit: Option<RateLimit>,
+    /// Cloudflare is in front of the project's custom domains (decision 0102): they are served to Cloudflare's
+    /// addresses alone, and Cloudflare is believed about who the visitor is.
+    pub cloudflare: bool,
 }
 
 impl Firewall {
@@ -154,12 +161,13 @@ impl Firewall {
                 self.rate_limit = limit;
                 Ok(changed)
             }
+            FirewallChange::Cloudflare(on) => Ok(core::mem::replace(&mut self.cloudflare, on) != on),
         }
     }
 
     /// Whether it does anything: a router skips one that does not.
     pub fn is_open(&self) -> bool {
-        self.rules.is_empty() && self.rate_limit.is_none()
+        self.rules.is_empty() && self.rate_limit.is_none() && !self.cloudflare
     }
 }
 

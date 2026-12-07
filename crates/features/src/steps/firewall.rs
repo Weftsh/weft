@@ -78,3 +78,17 @@ async fn through_proxy_body(world: &mut Weft, ip: String, proxy: String, text: S
     let (status, _, body) = answer_as(world, from(&proxy), &url, &[("x-forwarded-for", &ip)]).await;
     assert_eq!((status, body), (200, text));
 }
+
+/// A visitor at `ip` whose request Cloudflare, or someone claiming to be it, passes on from `edge`, naming them in
+/// `CF-Connecting-IP` as Cloudflare does (decision 0102).
+#[then(regex = r#"^a visitor from (\S+) through Cloudflare at (\S+) gets status (\d+) from "([^"]+)"$"#)]
+async fn through_cloudflare_status(world: &mut Weft, ip: String, edge: String, status: u16, url: String) {
+    let (got, _, body) = answer_as(world, from(&edge), &url, &[("cf-connecting-ip", &ip)]).await;
+    assert_eq!(got, status, "{body}");
+}
+
+#[then(regex = r#"^a visitor from (\S+) through Cloudflare at (\S+) gets "([^"]+)" from "([^"]+)"$"#)]
+async fn through_cloudflare_body(world: &mut Weft, ip: String, edge: String, text: String, url: String) {
+    let (status, _, body) = answer_as(world, from(&edge), &url, &[("cf-connecting-ip", &ip)]).await;
+    assert_eq!((status, body), (200, text));
+}

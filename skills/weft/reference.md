@@ -418,6 +418,19 @@ Hold each address to a number of requests in a window, all at once if they come 
 | `requests` | required | How many requests each address may send in the window (1 to 1000000), or off |
 | `per` | optional | The window, in seconds, 1 to 86400 [default: 60] |
 
+## `weft firewall cloudflare`
+
+Put Cloudflare in front of a project's custom domains (served to Cloudflare alone, which is believed about who each visitor is), or take it away.
+
+- HTTP: `PUT /v1/projects/{name}/firewall/cloudflare`
+- MCP tool: `set_cloudflare_in_front`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `state` | required | on or off |
+
 ## `weft github repos`
 
 The repositories Weft's GitHub App reads for the team, private ones included, and the link to install it on more.

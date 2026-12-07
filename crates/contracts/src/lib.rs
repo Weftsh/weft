@@ -103,7 +103,9 @@ pub use domains::{AddDomain, DomainList, DomainRecord, DomainRemoved, DomainView
 pub use edge::{EdgePass, EdgeRole, EdgeShown, EdgeView, EnableEdge};
 pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, SetEnv, UnsetEnv};
 pub use errors::{ApiError, ErrorCode};
-pub use firewall::{ChangeIpRule, FirewallView, IpRuleView, ProjectFirewall, RateLimitView, SetRateLimit};
+pub use firewall::{
+    ChangeIpRule, FirewallView, IpRuleView, ProjectFirewall, RateLimitView, SetCloudflare, SetRateLimit,
+};
 pub use full_metrics::{
     BUSIEST_ROUTES, DEFAULT_METRICS_MINUTES, FullMetrics, KEPT_METRICS_DAYS, LONGEST_METRICS_MINUTES,
     METRICS_DIR, METRICS_PATH, MetricsPoint, RouteTotals, SLOWEST_REQUESTS, SlowRequest, busiest,

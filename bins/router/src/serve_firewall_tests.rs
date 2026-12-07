@@ -1,5 +1,6 @@
 //! Each project's firewall at the router (decision 0056): by the connection's address, or a trusted proxy's
 //! forwarded one, never by what a visitor writes; with the server's own key let past, and never shown to an app.
+//! And for a domain Cloudflare is in front of, Cloudflare alone, believed about the visitor (decision 0102).
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -200,4 +201,20 @@ async fn the_servers_own_requests_reach_a_protected_production_and_no_one_elses_
         StatusCode::UNAUTHORIZED,
         "the key from elsewhere"
     );
+}
+
+#[tokio::test]
+async fn behind_cloudflare_only_cloudflare_reaches_the_domain_and_the_app_is_told_whom_it_names() {
+    let dir = data(json!({"project": "prj_1", "cloudflare": ["api.weft.test"]})).await;
+    let state = Arc::new(RouterState::new(dir.path()));
+    let around = send(&state, Some("198.51.100.4"), &[("cf-connecting-ip", "198.51.100.4")]).await;
+    assert_eq!(
+        (around.0, around.1.trim()),
+        (StatusCode::FORBIDDEN, "api.weft.test is served through Cloudflare."),
+        "straight to the server, around Cloudflare"
+    );
+    let through = send(&state, Some("104.16.0.1"), &[("cf-connecting-ip", "198.51.100.4")]).await;
+    assert_eq!(through, (StatusCode::OK, "for 198.51.100.4 key -".to_owned()));
+    let unnamed = send(&state, Some("2606:4700::1"), &[]).await;
+    assert_eq!(unnamed, (StatusCode::OK, "for 2606:4700::1 key -".to_owned()), "Cloudflare itself, then");
 }

@@ -18,6 +18,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "firewall.allow": (p) => `let addresses into ${p.name}`,
   "firewall.remove": (p) => `took a firewall rule away from ${p.name}`,
   "firewall.limit": (p) => `changed ${p.name}'s rate limit`,
+  "firewall.cloudflare": (p) => `changed whether Cloudflare is in front of ${p.name}`,
   "jobs.enqueue": (p) => `queued a background job for ${p.name}`,
   "runs.create": (p) => `ran a command against ${p.name}`,
   "blobs.upload": (p) => `signed an upload to ${p.name}'s blobs`,

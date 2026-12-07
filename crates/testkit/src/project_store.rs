@@ -204,6 +204,9 @@ pub async fn keeps_a_projects_firewall_change_by_change(store: &impl ProjectStor
     let (firewall, _) =
         made(store.change_firewall(&shop.id, FirewallChange::Limit(Some(limit))).await.unwrap());
     assert_eq!(firewall.rules.len(), 2);
+    let (firewall, changed) =
+        made(store.change_firewall(&shop.id, FirewallChange::Cloudflare(true)).await.unwrap());
+    assert!(changed && firewall.cloudflare, "Cloudflare in front, beside the rules (decision 0102)");
     let found = store.by_id(&shop.id).await.unwrap().unwrap();
     assert_eq!(found.firewall, firewall, "kept as it answered, rules in the order they came");
     assert_eq!(found.firewall.rules[1], office);

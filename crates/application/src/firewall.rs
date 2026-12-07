@@ -31,6 +31,15 @@ pub fn limit(requests: &str, per: Option<&str>) -> Result<FirewallChange, Projec
     Ok(FirewallChange::Limit(Some(RateLimit::new(requests, per)?)))
 }
 
+/// Cloudflare in front of the project's custom domains (decision 0102), `on` or `off` as people write it.
+pub fn cloudflare(state: &str) -> Result<FirewallChange, ProjectError> {
+    match state.trim().to_ascii_lowercase().as_str() {
+        "on" | "true" | "yes" => Ok(FirewallChange::Cloudflare(true)),
+        "off" | "false" | "no" => Ok(FirewallChange::Cloudflare(false)),
+        other => Err(FirewallError::OnOrOff(other.to_owned()).into()),
+    }
+}
+
 impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> {
     /// Makes `change` to the team's project's firewall: the project as it is now, and whether it changed.
     pub async fn change_firewall(
@@ -71,6 +80,12 @@ mod tests {
         assert!(matches!(rule("203.0.113.7/33", IpAction::Block), Err(ProjectError::InvalidRange(_))));
         assert!(matches!(removal("shop"), Err(ProjectError::InvalidRange(_))));
         assert_eq!(limit("OFF", None), Ok(FirewallChange::Limit(None)));
+        assert_eq!(cloudflare(" On "), Ok(FirewallChange::Cloudflare(true)));
+        assert_eq!(cloudflare("off"), Ok(FirewallChange::Cloudflare(false)));
+        assert_eq!(
+            cloudflare("orange"),
+            Err(ProjectError::Firewall(FirewallError::OnOrOff("orange".into())))
+        );
         assert_eq!(limit("3", None), Ok(FirewallChange::Limit(RateLimit::new(3, 60).ok())));
         assert_eq!(limit(" 100 ", Some("3600")), Ok(FirewallChange::Limit(RateLimit::new(100, 3600).ok())));
         for (requests, per) in

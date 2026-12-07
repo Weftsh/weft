@@ -136,6 +136,7 @@ it, as its ACME client would have.
 | 88 | The router restarted under traffic: SIGTERM with five two-second requests in flight, each answered; a script sending shop6 a request every 0.2 s while only the router restarts three times, the control plane's minutes and the router's own kept minutes both equal to what was answered | 2026-12-07 | Pass, after two fixes: a restarted router's minutes lost in the control plane (flow 87), and SIGTERM cutting every request in flight |
 | 89 | Alerts by email: an address named on the Team page's Alerts tab and with `weft alerts add`, mailed a link through the SMTP stand-in, confirmed only by pressing Confirm; the agent stopped and started again, each alert mailed to the confirmed address once, a refused mail tried again; MCP lists it; removed twice | 2026-12-07 | Pass |
 | 90 | Certificates over ACME: the router, pointed at the ACME stand-in, proves the previews wildcard by DNS-01 through its agent and every other host by HTTP-01; previews served with the wildcard, nothing asked again after a restart; an account kept at another authority replaced | 2026-12-07 | Pass, after two fixes |
+| 91 | Cloudflare in front: `weft firewall cloudflare shop on` (and MCP's `set_cloudflare_in_front`); www.shop.example then answers only requests reaching Weft from Cloudflare's addresses (403 "served through Cloudflare" to anyone else), Cloudflare's `CF-Connecting-IP` believed for the project's blocks, ignored on shop.weft.localhost; `firewall show` and `--json` say so; off answers everyone again; `orange` refused | 2026-12-07 | Pass (decision 0102) |
 
 ### 1. A static site
 
@@ -3055,3 +3056,29 @@ directory and `plain.weft.localhost`'s certificate removed, the restarted router
 place (before this change it went on asking the directory the file named, which is where instant-acme takes a kept
 account to), was issued the certificate, and the file, still 0600, now
 names the stand-in's directory. Last run 7 December 2026.
+
+### 91. Cloudflare in front
+
+A project behind Cloudflare's proxy should answer on its custom domains to Cloudflare alone, and believe Cloudflare
+about who each visitor is (decision 0102). The router trusts 127.0.0.1 as a proxy here, as it trusts an edge server,
+so a request's `X-Forwarded-For` sets the address it reached Weft from.
+
+```sh
+WEFT_TRUSTED_PROXIES=127.0.0.1/32 tools/e2e/router.sh
+weft firewall cloudflare shop on; weft firewall show shop
+curl --noproxy '*' -H 'Host: www.shop.example' http://127.0.0.1:8080/                         # reached directly
+curl --noproxy '*' -H 'Host: www.shop.example' -H 'X-Forwarded-For: 104.16.0.1' \
+  -H 'CF-Connecting-IP: 198.51.100.4' http://127.0.0.1:8080/                                 # through Cloudflare
+weft firewall block shop 198.51.100.0/24; weft firewall cloudflare shop off; weft firewall cloudflare shop orange
+```
+
+With it on, `firewall show` said "Cloudflare is in front of its custom domains: they answer Cloudflare alone" and
+`--json` carried `"cloudflare": true`. www.shop.example answered 403 "www.shop.example is served through Cloudflare."
+to a request reached directly and to one forwarded from 203.0.113.9 naming 203.0.113.5 in `CF-Connecting-IP`; from
+104.16.0.1 and from 2606:4700::1, both Cloudflare's, it answered the app (200). With 198.51.100.0/24 blocked, a request
+from 104.16.0.1 naming 198.51.100.4 got the firewall's 403 "This site does not take requests from your address." and one
+naming 203.0.113.5 got 200; on shop.weft.localhost, Weft's own name, the header was not believed (200 from 104.16.0.1
+naming 198.51.100.4) and 198.51.100.4 reaching it directly was refused. Off, www.shop.example answered a direct request
+200 again; `orange` exited 3 with "`orange` is not on or off". MCP's `set_cloudflare_in_front` turned it on and off,
+and `get_firewall` showed it; the activity log has each change as `firewall.cloudflare`.
+Last run 7 December 2026.

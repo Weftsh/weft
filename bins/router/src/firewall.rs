@@ -1,5 +1,6 @@
 //! Each project's firewall at the edge (decision 0056): whose request it is, and whether the project lets them
-//! in, decided before anything but the authority's challenges looks at the request.
+//! in, decided before anything but the authority's challenges looks at the request; and, for a custom domain
+//! Cloudflare is in front of, that only Cloudflare reaches it, believed about who the visitor is (decision 0102).
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -12,6 +13,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use serde::Deserialize;
 use weft_contracts::{LOCAL_KEY_FILE, LOCAL_KEY_HEADER, RoutingTable};
+use weft_domain::cloudflare::{CONNECTING_IP, is_cloudflare, visitor_named_by_cloudflare};
 use weft_domain::{Firewall, IpNet, canonical, client_address};
 
 use crate::proxy::plain as text;
@@ -37,7 +39,8 @@ pub(crate) fn note_visitor(request: &mut Request, trusted: &[IpNet]) {
 /// A project's firewall as this router read it.
 #[derive(Debug)]
 pub(crate) enum Guard {
-    Enforced(Firewall),
+    /// The firewall, and the custom domains Cloudflare is in front of.
+    Enforced(Firewall, Vec<String>),
     /// A rule this router cannot read (a newer control plane's): it refuses everyone rather than guess.
     Unreadable,
 }
@@ -56,7 +59,8 @@ impl From<RoutingTable> for Loaded {
             .firewalls
             .iter()
             .map(|wall| {
-                let guard = wall.firewall().map_or(Guard::Unreadable, Guard::Enforced);
+                let enforced = |firewall| Guard::Enforced(firewall, wall.cloudflare.clone());
+                let guard = wall.firewall().map_or(Guard::Unreadable, enforced);
                 (wall.project.clone(), Arc::new(guard))
             })
             .collect();
@@ -105,11 +109,23 @@ pub(crate) fn screen(
         return Some(redirect);
     }
     let guard = guard?;
-    let Guard::Enforced(firewall) = guard else { return Some(refused()) };
+    let Guard::Enforced(firewall, cloudflare) = guard else { return Some(refused()) };
     // A request whose address is unknown is nobody's this firewall could let in.
-    let Some(Visitor(visitor)) = request.extensions().get::<Visitor>().copied() else {
+    let Some(Visitor(reached)) = request.extensions().get::<Visitor>().copied() else {
         return Some(refused());
     };
+    let mut visitor = reached;
+    if cloudflare.iter().any(|domain| domain.eq_ignore_ascii_case(host)) {
+        if !is_cloudflare(reached) {
+            return Some(through_cloudflare(host));
+        }
+        let named = request.headers().get(CONNECTING_IP).and_then(|value| value.to_str().ok());
+        if let Some(named) = visitor_named_by_cloudflare(reached, named) {
+            // The visitor from here on: the firewall, the rate limit, the access log and the app all see them.
+            visitor = named;
+            request.extensions_mut().insert(Visitor(named));
+        }
+    }
     if !firewall.admits(visitor) {
         return Some(refused());
     }
@@ -148,6 +164,10 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 
 fn refused() -> Response {
     text(StatusCode::FORBIDDEN, "This site does not take requests from your address.")
+}
+
+fn through_cloudflare(host: &str) -> Response {
+    text(StatusCode::FORBIDDEN, &format!("{host} is served through Cloudflare."))
 }
 
 fn too_many(wait: Duration) -> Response {

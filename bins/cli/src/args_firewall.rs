@@ -1,4 +1,5 @@
-//! `weft firewall`: the addresses a project refuses or lets in alone, and how many requests each may send.
+//! `weft firewall`: the addresses a project refuses or lets in alone, how many requests each may send, and
+//! Cloudflare in front of its custom domains.
 
 use clap::Subcommand;
 
@@ -39,5 +40,13 @@ pub enum FirewallCommand {
         /// The window, in seconds, 1 to 86400 [default: 60]
         #[arg(long)]
         per: Option<String>,
+    },
+    /// Put Cloudflare in front of the project's custom domains: they answer Cloudflare alone, which is believed
+    /// about who each visitor is
+    Cloudflare {
+        /// The project's name
+        project: String,
+        /// on or off
+        state: String,
     },
 }

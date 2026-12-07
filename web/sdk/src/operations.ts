@@ -56,6 +56,7 @@ export interface Inputs {
   "firewall.allow": { name: string; range: string };
   "firewall.remove": { name: string; range: string };
   "firewall.limit": { name: string; requests: string; per?: string };
+  "firewall.cloudflare": { name: string; state: string };
   "github.repositories": Record<string, never>;
   "jobs.enqueue": { name: string; path: string; payload?: string; delay?: string; attempts?: string };
   "jobs.list": { name: string };
@@ -152,6 +153,7 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "firewall.allow": ["POST", "/v1/projects/{name}/firewall/allow", "range"],
   "firewall.remove": ["POST", "/v1/projects/{name}/firewall/remove", "range"],
   "firewall.limit": ["PUT", "/v1/projects/{name}/firewall/limit", "requests", "per?"],
+  "firewall.cloudflare": ["PUT", "/v1/projects/{name}/firewall/cloudflare", "state"],
   "github.repositories": ["GET", "/v1/github/repositories"],
   "jobs.enqueue": ["POST", "/v1/projects/{name}/jobs", "path", "payload?", "delay?", "attempts?"],
   "jobs.list": ["GET", "/v1/projects/{name}/jobs"],
@@ -245,6 +247,7 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "firewall.allow": { id: "firewall.allow", method: "POST", path: "/v1/projects/{name}/firewall/allow", summary: "Let an address or a range in; once any is let in, every address no allow rule covers is refused", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "range", summary: "An address (203.0.113.7) or a range (198.51.100.0/24, 2001:db8::/32)", required: true, flag: false }] },
   "firewall.remove": { id: "firewall.remove", method: "POST", path: "/v1/projects/{name}/firewall/remove", summary: "Take away the rule for an address or a range, block or allow", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "range", summary: "An address (203.0.113.7) or a range (198.51.100.0/24, 2001:db8::/32)", required: true, flag: false }] },
   "firewall.limit": { id: "firewall.limit", method: "PUT", path: "/v1/projects/{name}/firewall/limit", summary: "Hold each address to a number of requests in a window, all at once if they come at once, or off", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "requests", summary: "How many requests each address may send in the window (1 to 1000000), or off", required: true, flag: false }, { name: "per", summary: "The window, in seconds, 1 to 86400 [default: 60]", required: false, flag: false }] },
+  "firewall.cloudflare": { id: "firewall.cloudflare", method: "PUT", path: "/v1/projects/{name}/firewall/cloudflare", summary: "Put Cloudflare in front of a project's custom domains (served to Cloudflare alone, which is believed about who each visitor is), or take it away", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "state", summary: "on or off", required: true, flag: false }] },
   "github.repositories": { id: "github.repositories", method: "GET", path: "/v1/github/repositories", summary: "The repositories Weft's GitHub App reads for the team, private ones included, and the link to install it on more", inputs: [] },
   "jobs.enqueue": { id: "jobs.enqueue", method: "POST", path: "/v1/projects/{name}/jobs", summary: "Queue a background job: a payload POSTed to a path of the project's production once it is due, and again after a backoff until the app answers 2xx", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "path", summary: "Where in the app it is POSTed, from `/`: /api/email", required: true, flag: false }, { name: "payload", summary: "The body it is sent with, at most 64 KiB: JSON is sent as application/json [default: none]", required: false, flag: false }, { name: "delay", summary: "Seconds before its first delivery, at most 2592000 (30 days) [default: 0]", required: false, flag: false }, { name: "attempts", summary: "How many times at most it is delivered, 1 to 10 [default: 5]", required: false, flag: false }] },
   "jobs.list": { id: "jobs.list", method: "GET", path: "/v1/projects/{name}/jobs", summary: "A project's latest background jobs: where each stands, its attempts, when it is next due and how its last delivery went (never its payload)", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },

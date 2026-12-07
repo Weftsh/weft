@@ -1,7 +1,7 @@
 //! `weft firewall` (decision 0056): the addresses a project refuses or lets in alone, and how many requests
-//! each address may send.
+//! each address may send; and Cloudflare in front of its custom domains (decision 0102).
 
-use weft_contracts::{ApiError, ChangeIpRule, FirewallView, SetRateLimit};
+use weft_contracts::{ApiError, ChangeIpRule, FirewallView, SetCloudflare, SetRateLimit};
 use weft_domain::IpNet;
 
 use crate::Done;
@@ -43,6 +43,19 @@ pub(crate) fn execute(client: &Client, command: FirewallCommand) -> Result<Done,
             );
             Ok(Done::Firewall(view, Some(said)))
         }
+        FirewallCommand::Cloudflare { project, state } => {
+            let view: FirewallView = client.put(&path(&project, "/cloudflare"), &SetCloudflare { state })?;
+            let said = if view.cloudflare {
+                format!(
+                    "Cloudflare is in front of {}'s custom domains: they answer Cloudflare alone, and Cloudflare is \
+                     believed about who each visitor is.",
+                    view.project
+                )
+            } else {
+                format!("{}'s custom domains answer every address again.", view.project)
+            };
+            Ok(Done::Firewall(view, Some(said)))
+        }
     }
 }
 
@@ -71,6 +84,10 @@ pub(crate) fn shown(view: &FirewallView, said: Option<&str>) -> String {
         Some(limit) => format!("  Each address may send {}.", per_window(limit)),
         None => "  No rate limit.".to_owned(),
     });
+    if view.cloudflare {
+        lines
+            .push("  Cloudflare is in front of its custom domains: they answer Cloudflare alone.".to_owned());
+    }
     lines.join("\n")
 }
 
@@ -84,7 +101,12 @@ mod tests {
     fn says_what_the_firewall_leaves_for_every_other_address() {
         let rule =
             |action: &str, range: &str| IpRuleView { action: action.to_owned(), range: range.to_owned() };
-        let mut view = FirewallView { project: "shop".to_owned(), rules: Vec::new(), rate_limit: None };
+        let mut view = FirewallView {
+            project: "shop".to_owned(),
+            rules: Vec::new(),
+            rate_limit: None,
+            cloudflare: false,
+        };
         assert_eq!(
             shown(&view, None),
             "shop's firewall:\n  No rules: every address is let in.\n  No rate limit."
@@ -95,6 +117,11 @@ mod tests {
             shown(&view, None),
             "shop's firewall:\n  block  203.0.113.7\n  allow  198.51.100.0/24\n  \
              Every other address is refused.\n  Each address may send 1 request in 1 second."
+        );
+        view.cloudflare = true;
+        assert!(
+            shown(&view, None)
+                .ends_with("\n  Cloudflare is in front of its custom domains: they answer Cloudflare alone.")
         );
     }
 }

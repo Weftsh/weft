@@ -28,6 +28,7 @@ pub mod bucket_policy;
 pub mod build_cache;
 pub mod build_output;
 pub mod cloud;
+pub mod cloudflare;
 pub mod connect;
 pub mod cron;
 pub mod custom_domain;

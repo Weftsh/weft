@@ -75,6 +75,17 @@ fn applies_each_change_and_says_whether_it_changed_anything() {
 }
 
 #[test]
+fn cloudflare_in_front_is_a_change_of_its_own_that_a_router_cannot_skip() {
+    let mut firewall = Firewall::default();
+    assert_eq!(firewall.apply(FirewallChange::Cloudflare(true)), Ok(true));
+    assert_eq!(firewall.apply(FirewallChange::Cloudflare(true)), Ok(false));
+    assert!(!firewall.is_open(), "it changes who reaches the project's custom domains");
+    assert!(firewall.admits(ip("198.51.100.4")), "and refuses no address of itself");
+    assert_eq!(firewall.apply(FirewallChange::Cloudflare(false)), Ok(true));
+    assert!(firewall.is_open());
+}
+
+#[test]
 fn holds_a_project_to_its_most_rules() {
     let mut firewall = Firewall::default();
     for n in 0..MAX_IP_RULES {

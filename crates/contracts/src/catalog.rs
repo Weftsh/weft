@@ -63,6 +63,7 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_firewall::ALLOW,
     catalog_firewall::REMOVE,
     catalog_firewall::LIMIT,
+    catalog_firewall::CLOUDFLARE,
     catalog_github::REPOSITORIES,
     catalog_jobs::ENQUEUE,
     catalog_jobs::LIST,

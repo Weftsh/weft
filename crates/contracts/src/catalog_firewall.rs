@@ -79,3 +79,15 @@ pub(crate) const LIMIT: Operation = Operation {
         },
     ],
 };
+
+pub(crate) const CLOUDFLARE: Operation = Operation {
+    id: "firewall.cloudflare",
+    guard: Guard::Production,
+    method: Method::Put,
+    path: "/v1/projects/{name}/firewall/cloudflare",
+    cli: &["firewall", "cloudflare"],
+    mcp_tool: "set_cloudflare_in_front",
+    summary: "Put Cloudflare in front of a project's custom domains (served to Cloudflare alone, which is believed \
+              about who each visitor is), or take it away",
+    inputs: &[PROJECT, Input { name: "state", summary: "on or off", required: true, flag: false }],
+};

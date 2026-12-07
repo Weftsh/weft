@@ -27,6 +27,8 @@ export interface Firewall {
   readonly project: string;
   readonly rules: readonly IpRule[];
   readonly rate_limit?: RateLimit;
+  /** Cloudflare is in front of the project's custom domains: they answer Cloudflare alone (decision 0102). */
+  readonly cloudflare?: boolean;
 }
 
 /** `ShareLinkView` */
