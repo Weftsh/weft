@@ -19,6 +19,7 @@ mod mutants;
 mod postgres;
 mod rust_tests;
 mod scan;
+mod semgrep;
 mod site;
 mod specs;
 mod tlc;
@@ -39,10 +40,12 @@ cargo xtask <command>
   specs        model-check every TLA+ spec in specs/tla (needs Java)
   coverage     each gated crate's own tests measured and held to its layer's floor; name crates to measure only them
   mutants      the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part, `--judge dir...` judges parts)
+  semgrep      Weft's Semgrep rules against their fixtures, then every file (needs .semgrep/requirements.txt's release)
   fuzz         every fuzz target under cargo-fuzz, five minutes each (`--time s`, or name targets; needs the pinned nightly)
   needs-node   prints whether `ci --base` would run a web gate (true or false): CI sets up Node only then
   needs-criu   prints whether `ci --base` would run the container tests: CI installs CRIU only then
   needs-buildah  prints whether `ci --base` would run the image builder's tests: CI sees to buildah only then
+  needs-semgrep  prints whether `ci --base` would run Semgrep: CI installs it only then
 ";
 
 pub(crate) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -66,12 +69,17 @@ fn main() -> ExitCode {
         Some("coverage") => coverage::standalone(&root, args.get(1..).unwrap_or_default()),
         Some("mutants") => mutants::run(&root, args.get(1..).unwrap_or_default()),
         Some("fuzz") => fuzz::run(&root, args.get(1..).unwrap_or_default()),
+        Some("semgrep") => semgrep::standalone(&root),
         Some("needs-node") => affected::needs_node(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
             .map(|yes| println!("{yes}")),
         Some("needs-criu") => affected::needs_criu(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
             .map(|yes| println!("{yes}")),
         Some("needs-buildah") => {
             affected::needs_buildah(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
+                .map(|yes| println!("{yes}"))
+        }
+        Some("needs-semgrep") => {
+            affected::needs_semgrep(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
                 .map(|yes| println!("{yes}"))
         }
         _ => {

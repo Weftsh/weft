@@ -74,8 +74,18 @@ fn runs_nothing_rust_for_a_docs_or_architecture_change() {
             dashboard: false,
             app_sdk: false,
             measure: nothing(),
+            semgrep: Lint::Files(Vec::new()),
         }
     );
+}
+
+#[test]
+fn reads_every_file_with_semgrep_when_its_rules_change_and_builds_nothing() {
+    let plan = plan_for(&files(&[".semgrep/blocking-call-in-async.yml"]), &workspace());
+    assert_eq!(plan.semgrep, Lint::Everything);
+    assert_eq!(plan.rust, crates(&[]));
+    let plan = plan_for(&files(&["bins/router/src/serve.rs", "docs/e2e.md"]), &workspace());
+    assert_eq!(plan.semgrep, Lint::Files(files(&["bins/router/src/serve.rs"])));
 }
 
 #[test]
@@ -99,7 +109,8 @@ fn runs_everything_when_a_global_input_changes() {
     for (global, own) in
         [(".github/workflows/ci.yml", nothing()), ("xtask/src/gates.rs", measure(&["xtask"]))]
     {
-        let every_gate = Plan { specs: smoke(&[]), measure: own, ..Plan::EVERYTHING };
+        let read = Lint::Files(files(&[global]));
+        let every_gate = Plan { specs: smoke(&[]), measure: own, semgrep: read, ..Plan::EVERYTHING };
         assert_eq!(plan_for(&files(&[global]), &workspace()), every_gate, "{global}");
     }
     // A Rust-wide input runs every Rust gate, but not the web ones, which build with Node, nor TLC, which reads
@@ -112,6 +123,7 @@ fn runs_everything_when_a_global_input_changes() {
             app_sdk: false,
             specs: Specs::Skip,
             measure: nothing(),
+            semgrep: Lint::Files(Vec::new()),
             ..Plan::EVERYTHING
         };
         assert_eq!(plan, rust_only, "{rust_wide}");
@@ -172,6 +184,7 @@ fn runs_only_the_site_gate_when_only_the_site_changes() {
             dashboard: false,
             app_sdk: false,
             measure: nothing(),
+            semgrep: Lint::Files(files(&["web/site/src/pages/index.astro"])),
         }
     );
 }
@@ -188,6 +201,7 @@ fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
             dashboard: true,
             app_sdk: false,
             measure: nothing(),
+            semgrep: Lint::Files(files(&[changed])),
         };
         assert_eq!(plan, only_dashboard, "{changed}");
     }
@@ -263,6 +277,7 @@ fn runs_the_app_sdks_gate_when_the_package_or_the_operations_it_is_held_to_chang
         dashboard: false,
         app_sdk: true,
         measure: nothing(),
+        semgrep: Lint::Files(Vec::new()),
     };
     assert_eq!(plan, only_app_sdk);
     let plan = plan_for(&files(&["web/sdk/src/operations.ts"]), &workspace());

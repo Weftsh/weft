@@ -12,7 +12,7 @@ name: CI
 # - the Postgres adapter's tests get a throwaway Postgres from the runner's own binaries (decision 0004);
 # - the web gates (the marketing site, the dashboard) set up Node and pnpm only when a change can reach them,
 #   and use the runner's Google Chrome for their browser tests and Lighthouse;
-# - CRIU is installed only when the container tests run.
+# - CRIU is installed only when the container tests run, and Semgrep only when a change has code it reads.
 
 on:
   push:
@@ -159,6 +159,21 @@ jobs:
           command -v buildah || sudo apt-get install -y -qq buildah ||
             { sudo apt-get update -qq && sudo apt-get install -y -qq buildah; }
           buildah --version
+      # Semgrep with Weft's own rules (decision 0119), on the files a change touches. The gates install it, every package
+      # at the version .semgrep/requirements.txt pins, in ~/.cache/weft-semgrep beside clippy and the tests, where it
+      # costs no time; that virtualenv is cached by the file and the runner's Python, restored only when the plan runs
+      # Semgrep, as xtask decides from the same lists it plans with.
+      - name: Does this change reach Semgrep?
+        id: semgrep
+        run: |
+          echo "runs=$(cargo xtask needs-semgrep --base "$BASE")" >> "$GITHUB_OUTPUT"
+          echo "PYTHON=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')" >> "$GITHUB_ENV"
+      - if: steps.semgrep.outputs.runs == 'true'
+        id: semgrep-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/weft-semgrep
+          key: semgrep-py${{ env.PYTHON }}-${{ hashFiles('.semgrep/requirements.txt') }}
       - name: The gates, on what changed
         run: cargo xtask ci --base "$BASE"
       # Like the Rust cache: only main writes it.
@@ -167,3 +182,8 @@ jobs:
         with:
           path: ${{ env.PNPM_STORE }}
           key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - if: steps.semgrep.outputs.runs == 'true' && github.ref == 'refs/heads/main' && steps.semgrep-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/weft-semgrep
+          key: semgrep-py${{ env.PYTHON }}-${{ hashFiles('.semgrep/requirements.txt') }}

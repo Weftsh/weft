@@ -1,5 +1,6 @@
 //! The gates, in the order CI runs them. The first red gate stops the run: a failure costs no more minutes
-//! than it has to. Each gate has the machine to itself (`tlc.rs` says why).
+//! than it has to. Each gate has the machine to itself (`tlc.rs` says why), but for Semgrep, a few seconds of one
+//! processor, which runs beside clippy and the tests.
 
 use std::path::Path;
 use std::process::Command;
@@ -10,7 +11,8 @@ use crate::architecture::Architecture;
 use crate::metadata::{self, cargo};
 use crate::specs::Specs;
 use crate::{
-    Result, app_sdk, changelog, coverage, dashboard, map, migrations, rust_tests, scan, site, tlc, web_rules,
+    Result, app_sdk, changelog, coverage, dashboard, map, migrations, rust_tests, scan, semgrep, site, tlc,
+    web_rules,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,11 +55,21 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     let started = Instant::now();
     step("format", || run(root, &cargo(), &["fmt", "--all", "--check"]))?;
     step("static checks", || static_checks(root))?;
+    // Beside clippy and the tests, and waited for after them: seconds of one processor, and in CI the time it takes
+    // to install itself, which on its own would cost a run that much (decision 0119).
+    let semgrep = if plan.semgrep.runs() {
+        step("Semgrep, started", || semgrep::start(root, mode, &plan.semgrep))?
+    } else {
+        None
+    };
     step("clippy", || clippy(root, &plan.rust))?;
     // The crates held to a coverage floor run their tests once, measured, in the last gate (decision 0113).
     let measured = coverage::chosen(root, mode, &plan.measure)?;
     let names = measured.iter().map(|c| c.name.clone()).collect();
     step("tests", || rust_tests::tests(root, &plan.rust.without_all(&names), mode))?;
+    if semgrep.is_some() {
+        step("Semgrep", || semgrep::finish(semgrep))?;
+    }
     if plan.deny {
         step("licences, advisories, bans", || deny(root, mode))?;
     }
@@ -93,7 +105,8 @@ fn describe(changed: Option<&[String]>, plan: &Plan) {
             };
             println!("plan: {} changed file(s); clippy and tests on {rust}", files.len());
             println!(
-                "      cargo-deny: {}; TLA+: {}; app SDK: {}; marketing site: {}; dashboard: {}",
+                "      Semgrep: {}; cargo-deny: {}; TLA+: {}; app SDK: {}; marketing site: {}; dashboard: {}",
+                ran(plan.semgrep.runs()),
                 ran(plan.deny),
                 ran(plan.specs.runs()),
                 ran(plan.app_sdk),
