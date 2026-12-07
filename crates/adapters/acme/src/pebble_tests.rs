@@ -3,17 +3,17 @@
 //! (`.github/workflows/pebble.yml` runs it):
 //!
 //! ```sh
-//! go install github.com/letsencrypt/pebble/v2/cmd/pebble@latest
-//! cd "$(go env GOMODCACHE)"/github.com/letsencrypt/pebble/v2@*/ && PEBBLE_VA_NOSLEEP=1 PEBBLE_WFE_NONCEREJECT=0 \
+//! go install github.com/letsencrypt/pebble/v2/cmd/pebble@v2.10.3
+//! cd "$(go env GOMODCACHE)"/github.com/letsencrypt/pebble/v2@v2.10.3/ && PEBBLE_VA_NOSLEEP=1 PEBBLE_WFE_NONCEREJECT=0 \
 //!   ~/go/bin/pebble -config test/config/pebble-config.json -dnsserver 127.0.0.1:8053 &
-//! WEFT_PEBBLE_ROOT="$(go env GOMODCACHE)"/github.com/letsencrypt/pebble/v2@<version>/test/certs/pebble.minica.pem \
-//!   cargo nextest run -p weft-adapter-acme --features pebble -j 1
+//! WEFT_PEBBLE_ROOT="$(go env GOMODCACHE)"/github.com/letsencrypt/pebble/v2@v2.10.3/test/certs/pebble.minica.pem \
+//!   cargo nextest run -p weft-adapter-acme --features pebble --test-threads 1
 //! ```
 //!
 //! Pebble asks DNS at 127.0.0.1:8053, which each test answers from its board: every name is this machine, and
 //! the TXT values at a name are those the board publishes. It checks each HTTP-01 challenge at
 //! `http://localhost:5002/.well-known/acme-challenge/<token>`, which each test serves from its board too (so the
-//! tests take turns: `-j 1`).
+//! tests take turns: `--test-threads 1`).
 
 use std::sync::Arc;
 

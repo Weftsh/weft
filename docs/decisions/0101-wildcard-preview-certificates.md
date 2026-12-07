@@ -40,13 +40,20 @@ when several servers prove the same name at once?
 - **A router that cannot get the wildcard carries on as before.** Until it has one, and if the authority refuses it
   (Let's Encrypt issues at most five certificates a week for the same names, so a sixth server proving the wildcard in
   one week waits), it asks for each preview's certificate by HTTP-01 and asks for the wildcard again an hour later. It
-  renews the wildcard 30 days before it runs out, as any certificate.
+  renews the wildcard 30 days before it runs out, as any certificate, and a wildcard with less than 15 days left
+  covers nothing, so a preview gets a certificate of its own rather than one about to run out. A router asks for no
+  certificate until its agent has answered its hello: the e2e stack's first run found a router started beside an agent
+  not yet listening, whose wildcard then waited an hour while every preview spent a certificate of its own.
 - **A test authority issues for names a public one would not.** `WEFT_ACME_ROOT` (a test authority's root) also lets
   the router ask for names under `.localhost` and the other names decision 0018 leaves out, so the e2e stack, whose
   domains are `weft.localhost` and `preview.weft.localhost`, proves its wildcard against a stand-in authority
   (`tools/e2e/acme.mjs`) that checks the value in the control plane's own name server. Let's Encrypt's test
   authority, Pebble, runs the `CertificateAuthority` contract, DNS-01 included, on demand in GitHub Actions
-  (`.github/workflows/pebble.yml`), with the control plane's name server as the DNS it asks.
+  (`.github/workflows/pebble.yml`), asking DNS of the test, which answers from what it published.
+- **An account belongs to its authority.** The router keeps its ACME account in `acme-account.json`; one made at
+  another directory (Let's Encrypt's staging, before its production) is no account at this one, so a router whose
+  `WEFT_ACME_DIRECTORY` changed makes a new account and keeps it in its place, where it once kept asking the old
+  authority.
 
 ## What this leaves out
 

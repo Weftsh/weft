@@ -31,6 +31,11 @@ GitHub goes to a stand-in (`tools/e2e/github.mjs`) whose page takes any login ty
 dashboard can be signed in to as anyone; a member is added with `$W members add <login>`. When the dashboard
 has been built (`pnpm --dir web/dashboard build`), the control plane serves it at `http://127.0.0.1:4700/`.
 
+`WEFT_E2E_ACME=1` (with `WEFT_E2E_HTTPS=1`) points srv_a's router at an ACME stand-in on :14000
+(`tools/e2e/acme.mjs`, decision 0101), which proves each name as Let's Encrypt does, an HTTP-01 answer asked of the
+router on :8080 or a DNS-01 value asked of the control plane's name server on :5353, and signs with the stack's
+throwaway authority; without it the router's directory leads nowhere.
+
 Custom domains are checked (decision 0098) through a DNS stand-in on :5354 (`tools/e2e/dns.mjs`), whose records a
 flow makes with `POST :4708/_stand-in/records`, and HTTPS on :8443, where srv_a's router listens with
 `WEFT_E2E_HTTPS=1`. `tools/e2e/cert.sh <host>` signs a certificate for a host with the stack's throwaway authority
@@ -130,6 +135,7 @@ it, as its ACME client would have.
 | 87 | Full metrics from the router: shop6's requests counted by srv_a's router, ids made `:id` and a token in a query never kept; `weft metrics --full` in text and `--json`, the link through the router (GET, HEAD, POST, CORS) and every grant it must refuse; the minutes written to the server's disk and read back after a restart; MCP's `get_full_metrics`; the dashboard's 7 and 14 days, busiest routes and slowest requests, read from the router by the browser over TLS | 2026-12-07 | Pass |
 | 88 | The router restarted under traffic: SIGTERM with five two-second requests in flight, each answered; a script sending shop6 a request every 0.2 s while only the router restarts three times, the control plane's minutes and the router's own kept minutes both equal to what was answered | 2026-12-07 | Pass, after two fixes: a restarted router's minutes lost in the control plane (flow 87), and SIGTERM cutting every request in flight |
 | 89 | Alerts by email: an address named on the Team page's Alerts tab and with `weft alerts add`, mailed a link through the SMTP stand-in, confirmed only by pressing Confirm; the agent stopped and started again, each alert mailed to the confirmed address once, a refused mail tried again; MCP lists it; removed twice | 2026-12-07 | Pass |
+| 90 | Certificates over ACME: the router, pointed at the ACME stand-in, proves the previews wildcard by DNS-01 through its agent and every other host by HTTP-01; previews served with the wildcard, nothing asked again after a restart; an account kept at another authority replaced | 2026-12-07 | Pass, after two fixes |
 
 ### 1. A static site
 
@@ -3014,3 +3020,38 @@ mailing ops@example.test?" with the address to type. Nothing scrolled sideways a
 03:24:29 was gone at 03:24:36: "Weft: srv_a went offline" reached ops@example.test at 03:26:04, saying how to stop on the
 Alerts tab's link too, and, with the agent started again at 03:26:11, "srv_a is back online after 2 minutes" at
 03:26:34. A control plane with no relay (the dashboard's billed one) shows no Alerts tab. Last run 7 December 2026.
+
+### 90. Certificates over ACME
+
+`WEFT_E2E_MEMORY_MB=4096 WEFT_E2E_HTTPS=1 WEFT_E2E_ACME=1 tools/e2e/up.sh` starts the ACME stand-in
+(`tools/e2e/acme.mjs`) on :14000, over HTTPS with localhost's certificate from the stack's throwaway authority, and
+starts srv_a's router with `WEFT_ACME_DIRECTORY=https://localhost:14000/directory` and `WEFT_ACME_ROOT` set to that
+authority's root, which also lets it ask for names under `.localhost`. The control plane answers DNS on :5353 and is
+closed to sign-up, so the routing table offers the first team's servers `*.preview.weft.localhost` (decision 0101).
+The stand-in writes each order, each check and each certificate to `acme.log`; certificate files hold keys: never print
+them.
+
+```sh
+rm -f $WEFT_E2E/data-a/acme-account.json; mv $WEFT_E2E/data-a/certs/* elsewhere/   # a server's first start
+WEFT_E2E_MEMORY_MB=4096 WEFT_E2E_HTTPS=1 WEFT_E2E_ACME=1 tools/e2e/up.sh; cat $WEFT_E2E/acme.log
+curl --noproxy '*' --cacert $WEFT_E2E/ca/ca.pem --resolve main--shop.preview.weft.localhost:8443:127.0.0.1 \
+  https://main--shop.preview.weft.localhost:8443/      # and a production host, and another preview
+openssl s_client -connect 127.0.0.1:8443 -servername main--shop.preview.weft.localhost </dev/null | openssl x509 -noout -ext subjectAltName
+WEFT_E2E_HTTPS=1 WEFT_E2E_ACME=1 tools/e2e/router.sh   # a restart: nothing asked again
+```
+
+The first run found the router started while srv_a's agent was not listening yet ("the agent did not answer:
+Connection refused"): its wildcard was refused for an hour ("the certificate authority is unavailable: the agent did not
+answer") and every preview was issued a certificate of its own by HTTP-01. A router now asks for nothing until its agent
+has answered its hello. Run again on a first start: the stand-in made one account, took order 2 for
+`*.preview.weft.localhost`, found the value at `_acme-challenge.preview.weft.localhost` (one value there) and issued it,
+then one order per production and custom-domain host, each "http-01 ... answered by the router", 12 certificates in
+all and none for a preview. `main--shop`, `feature-login--shop` and `feature-x--counter` previews answered 401 (preview
+sign-in) over HTTPS and `shop.weft.localhost` 200, each chain checked against the authority (`ssl_verify_result` 0);
+the certificate a preview was served named `DNS:*.preview.weft.localhost`, issued by "Weft e2e authority", for 90 days.
+The control plane logged the value "published" and "taken down", and TXT at the name was NXDOMAIN afterwards. A
+router restart made no order (12 before, 12 after). With the account file changed to say it was made at another
+directory and `plain.weft.localhost`'s certificate removed, the restarted router made account 49 at the stand-in in its
+place (before this change it went on asking the directory the file named, which is where instant-acme takes a kept
+account to), was issued the certificate, and the file, still 0600, now
+names the stand-in's directory. Last run 7 December 2026.

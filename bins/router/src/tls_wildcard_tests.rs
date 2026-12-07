@@ -56,8 +56,10 @@ struct Published {
 }
 
 impl Agent {
+    /// What it was asked to publish or take back.
     fn said(&self) -> Vec<AgentCommand> {
-        self.0.said.lock().unwrap().clone()
+        let said = self.0.said.lock().unwrap();
+        said.iter().filter(|said| !matches!(said, AgentCommand::Hello { .. })).cloned().collect()
     }
 
     fn txt(&self, name: &str) -> Vec<String> {
@@ -100,7 +102,8 @@ fn authority(agent: &Agent) -> Arc<TestCa> {
     Arc::new(TestCa::new().unwrap().resolving(move |name: String| std::future::ready(dns.txt(&name))))
 }
 
-fn state(
+/// A router beside `agent`, which has not answered its hello yet.
+fn unheard(
     dir: &TempDir,
     authority: &Arc<TestCa>,
     agent: &Agent,
@@ -110,6 +113,18 @@ fn state(
         Certificates::load(dir.path().join("certs"), Arc::clone(authority)).asking_for_any_name();
     let state = RouterState::new(dir.path()).with_clock(Arc::clone(clock)).with_agent(agent.clone());
     Arc::new(state.with_tls(Arc::new(certificates)))
+}
+
+/// A router beside `agent`, which has answered its hello.
+async fn state(
+    dir: &TempDir,
+    authority: &Arc<TestCa>,
+    agent: &Agent,
+    clock: &Arc<ManualClock>,
+) -> Arc<RouterState> {
+    let state = unheard(dir, authority, agent, clock);
+    state.say_hello().await;
+    state
 }
 
 async fn serve(state: &Arc<RouterState>) -> std::net::SocketAddr {
@@ -124,7 +139,7 @@ async fn serve(state: &Arc<RouterState>) -> std::net::SocketAddr {
 async fn proves_the_wildcard_through_its_agent_and_serves_every_preview_with_it() {
     let (dir, agent, clock) = (site(true), Agent::default(), Arc::new(ManualClock::at(0)));
     let authority = authority(&agent);
-    let state = state(&dir, &authority, &agent, &clock);
+    let state = state(&dir, &authority, &agent, &clock).await;
     state.issue_certificates().await;
     assert_eq!(authority.issued(), ["*.preview.test"], "the preview needs no certificate of its own");
     let found = authority.found();
@@ -156,7 +171,7 @@ async fn gives_each_preview_its_own_certificate_until_it_has_the_wildcard() {
     let (dir, agent, clock) = (site(true), Agent::default(), Arc::new(ManualClock::at(0)));
     agent.0.refusing.store(true, Ordering::SeqCst);
     let authority = authority(&agent);
-    let state = state(&dir, &authority, &agent, &clock);
+    let state = state(&dir, &authority, &agent, &clock).await;
     state.issue_certificates().await;
     assert_eq!(authority.issued(), [PREVIEW], "by HTTP-01, as any host");
     let address = serve(&state).await;
@@ -176,7 +191,7 @@ async fn takes_its_value_back_when_the_authority_does_not_find_it() {
     let (dir, agent, clock) = (site(true), Agent::default(), Arc::new(ManualClock::at(0)));
     // An authority that asks a DNS where nothing is published.
     let authority = Arc::new(TestCa::new().unwrap().resolving(|_| std::future::ready(Vec::new())));
-    let state = state(&dir, &authority, &agent, &clock);
+    let state = state(&dir, &authority, &agent, &clock).await;
     state.issue_certificates().await;
     assert!(matches!(agent.said().as_slice(), [AgentCommand::Publish { .. }, AgentCommand::TakeBack { .. }]));
     assert!(agent.txt("_acme-challenge.preview.test").is_empty(), "the value was left up");
@@ -187,7 +202,7 @@ async fn takes_its_value_back_when_the_authority_does_not_find_it() {
 async fn asks_for_no_wildcard_the_routing_table_does_not_offer() {
     let (dir, agent, clock) = (site(false), Agent::default(), Arc::new(ManualClock::at(0)));
     let authority = authority(&agent);
-    let state = state(&dir, &authority, &agent, &clock);
+    let state = state(&dir, &authority, &agent, &clock).await;
     state.issue_certificates().await;
     assert_eq!(authority.issued(), [PREVIEW]);
     assert!(agent.said().is_empty());
@@ -196,11 +211,24 @@ async fn asks_for_no_wildcard_the_routing_table_does_not_offer() {
 #[tokio::test]
 async fn keeps_the_wildcard_for_its_next_start() {
     let (dir, agent, clock) = (site(true), Agent::default(), Arc::new(ManualClock::at(0)));
-    let state = state(&dir, &authority(&agent), &agent, &clock);
+    let state = state(&dir, &authority(&agent), &agent, &clock).await;
     state.issue_certificates().await;
     let restarted = authority(&agent);
-    let again = self::state(&dir, &restarted, &agent, &clock);
+    let again = self::state(&dir, &restarted, &agent, &clock).await;
     again.issue_certificates().await;
     assert!(restarted.issued().is_empty(), "{:?}", restarted.issued());
     assert!(again.certificates.as_ref().unwrap().has(PREVIEW));
+}
+
+#[tokio::test]
+async fn asks_for_nothing_until_its_agent_has_answered() {
+    let (dir, agent, clock) = (site(true), Agent::default(), Arc::new(ManualClock::at(0)));
+    let authority = authority(&agent);
+    let state = unheard(&dir, &authority, &agent, &clock);
+    state.issue_certificates().await;
+    // Not the preview's own certificate either: the wildcard proved through the agent covers it.
+    assert!(authority.issued().is_empty(), "{:?}", authority.issued());
+    state.say_hello().await;
+    state.issue_certificates().await;
+    assert_eq!(authority.issued(), ["*.preview.test"], "not held for an hour by an agent not there yet");
 }

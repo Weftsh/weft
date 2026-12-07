@@ -209,6 +209,11 @@ impl Lifecycle {
         }
     }
 
+    /// Whether the agent has answered this router's hello.
+    pub(crate) fn has_heard(&self) -> bool {
+        self.lock().frozen_at_hello.is_some()
+    }
+
     /// The agent answered this router's hello with the apps frozen now: apps still starting open, or stay
     /// frozen. An app the router already serves keeps its mode (the table has no hello from it).
     fn heard(&self, frozen: Vec<String>) {

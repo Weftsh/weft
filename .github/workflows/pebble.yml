@@ -1,0 +1,71 @@
+# The ACME adapter's contract against Pebble, Let's Encrypt's test authority (crates/adapters/acme/src/pebble_tests.rs):
+# real ACME over the network, each HTTP-01 answer and DNS-01 value checked as Let's Encrypt checks them (decisions 0018
+# and 0101), nothing issued that a browser would trust. Started by hand, as the CI budget asks of a real vendor's
+# contract: Actions, Pebble, Run workflow, or
+#   gh api -X POST repos/Weftsh/weft/actions/workflows/pebble.yml/dispatches -f ref=main
+# Never scheduled. Pebble asks DNS of each test (-dnsserver 127.0.0.1:8053) and checks HTTP-01 on :5002, where the
+# tests answer one at a time.
+name: Pebble
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  PEBBLE: v2.10.3
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      # The toolchain pinned in rust-toolchain.toml and the dependencies, from the caches main's CI saves; this
+      # workflow saves nothing.
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Pebble, at the pinned version
+        run: |
+          go install "github.com/letsencrypt/pebble/v2/cmd/pebble@$PEBBLE"
+          echo "PEBBLE_DIR=$(go env GOMODCACHE)/github.com/letsencrypt/pebble/v2@$PEBBLE" >> "$GITHUB_ENV"
+          echo "PEBBLE_BIN=$(go env GOPATH)/bin/pebble" >> "$GITHUB_ENV"
+      # No random waits before a check, no nonces refused at random: the contract is about Weft's side.
+      - name: Start Pebble, asking DNS of the tests
+        run: |
+          cd "$PEBBLE_DIR"
+          PEBBLE_VA_NOSLEEP=1 PEBBLE_WFE_NONCEREJECT=0 nohup "$PEBBLE_BIN" -config test/config/pebble-config.json \
+            -dnsserver 127.0.0.1:8053 > "$RUNNER_TEMP/pebble.log" 2>&1 &
+          for i in $(seq 1 50); do
+            curl -s --cacert test/certs/pebble.minica.pem -o /dev/null https://localhost:14000/dir && exit 0
+            sleep 0.2
+          done
+          echo "Pebble did not start"; cat "$RUNNER_TEMP/pebble.log"; exit 1
+      - name: The contract
+        run: |
+          WEFT_PEBBLE_ROOT="$PEBBLE_DIR/test/certs/pebble.minica.pem" \
+            cargo nextest run -p weft-adapter-acme --features pebble --test-threads 1
+      - name: What Pebble said
+        if: always()
+        run: cat "$RUNNER_TEMP/pebble.log"

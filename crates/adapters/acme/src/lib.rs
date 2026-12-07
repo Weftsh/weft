@@ -76,13 +76,14 @@ impl AcmeAuthority {
             None => Account::builder(),
         }
         .map_err(unavailable)?;
-        let account = match std::fs::read(&self.account_file) {
-            Ok(bytes) => {
-                let credentials: AccountCredentials = serde_json::from_slice(&bytes)
-                    .map_err(|e| unavailable(format!("{}: {e}", self.account_file.display())))?;
-                builder.from_credentials(credentials).await.map_err(unavailable)?
-            }
-            Err(_) => {
+        let kept = match std::fs::read(&self.account_file) {
+            Ok(bytes) => kept_for(&bytes, &self.directory)
+                .map_err(|e| unavailable(format!("{}: {e}", self.account_file.display())))?,
+            Err(_) => None,
+        };
+        let account = match kept {
+            Some(credentials) => builder.from_credentials(credentials).await.map_err(unavailable)?,
+            None => {
                 let contact: Vec<&str> = self.contact.iter().map(String::as_str).collect();
                 let new = NewAccount {
                     contact: &contact,
@@ -98,6 +99,16 @@ impl AcmeAuthority {
         *cached = Some(account.clone());
         Ok(account)
     }
+}
+
+/// The account kept in `bytes`, if it was made at `directory`: one made at another authority (Let's Encrypt's staging,
+/// before its production) is no account at this one, so a new account is made and kept in its place.
+fn kept_for(bytes: &[u8], directory: &str) -> Result<Option<AccountCredentials>, serde_json::Error> {
+    let kept: serde_json::Value = serde_json::from_slice(bytes)?;
+    if kept.get("directory").and_then(serde_json::Value::as_str) != Some(directory) {
+        return Ok(None);
+    }
+    serde_json::from_value(kept).map(Some)
 }
 
 /// Writes the account's credentials, readable by this user alone, atomically.
@@ -229,6 +240,25 @@ impl CertificateAuthority for AcmeAuthority {
             weft_domain::challenge_name(&wildcard)
         );
         certificate(&mut order, ready?, &wildcard, &why).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kept_for;
+
+    const KEPT: &str =
+        r#"{"id":"https://acme.test/acct/1","key_pkcs8":"AAAA","directory":"https://acme.test/directory"}"#;
+
+    #[test]
+    fn uses_the_account_it_kept_at_the_same_authority() {
+        assert!(kept_for(KEPT.as_bytes(), "https://acme.test/directory").unwrap().is_some());
+    }
+
+    #[test]
+    fn makes_a_new_account_when_the_authority_has_changed() {
+        // Let's Encrypt's staging, say, then its production: an account at one is no account at the other.
+        assert!(kept_for(KEPT.as_bytes(), "https://other.test/directory").unwrap().is_none());
     }
 }
 
