@@ -28,7 +28,7 @@ const DEFAULT_TTL_SECONDS: u64 = 60;
 
 /// A parameter of an image request, refused when an escape in it is malformed: the router must not guess at a URL
 /// to fetch or a width to make.
-pub(crate) fn parameter(uri: &Uri, name: &str) -> Option<String> {
+pub fn parameter(uri: &Uri, name: &str) -> Option<String> {
     percent::parameter(uri, name, Malformed::Refuse)
 }
 

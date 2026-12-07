@@ -34,7 +34,7 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 /// A parameter of a sign-in request (where to send someone back), a malformed escape kept as written.
-pub(crate) fn query(uri: &Uri, name: &str) -> Option<String> {
+pub fn query(uri: &Uri, name: &str) -> Option<String> {
     percent::parameter(uri, name, Malformed::Keep)
 }
 

@@ -1,0 +1,1 @@
+{"name":"shop","packageManager":"pnpm@9.12.0","engines":{"node":">=20"},"dependencies":{"next":"15.5.0","react":"19.0.0"},"scripts":{"build":"next build","start":"next start"}}

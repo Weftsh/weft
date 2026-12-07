@@ -1,0 +1,1 @@
+{"routes":[{"host":"shop.weft.app","project":"prj_1","revision":"rev_1","environment":"production"},{"host":"main--shop.preview.weft.app","project":"prj_1","revision":"rev_2","environment":"preview","freeze_after_seconds":900}],"key":"ed25519:00","forwarders":["203.0.113.7","2001:db8::1"],"wildcard":"*.preview.weft.app"}

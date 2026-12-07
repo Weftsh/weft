@@ -68,6 +68,11 @@
       "mayUse": ["domain", "ports", "application", "contracts", "adapter", "fake", "testkit", "bin"],
       "external": "*"
     },
+    "fuzz": {
+      "description": "Fuzz targets: what every parser of what reaches Weft from outside must hold for any input, run over their seeds by every affected run and by cargo-fuzz on demand (decision 0117)",
+      "mayUse": ["domain", "ports", "contracts", "adapter", "fake", "testkit", "bin"],
+      "external": "*"
+    },
     "tool": {
       "description": "Repository tooling that ships nowhere",
       "mayUse": [],
@@ -105,23 +110,23 @@
     "weft-contracts": "contracts",
     "weft-adapter-config-dockerfile": {
       "layer": "adapter",
-      "importableBy": ["weft-application", "weft-agent", "weft-cli", "weft-control-plane", "weft-features"],
-      "reason": "host config formats stay behind ConfigSource: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility). The CLI composes them for `weft dev`, which must run what a deploy would (decision 0033)"
+      "importableBy": ["weft-application", "weft-agent", "weft-cli", "weft-control-plane", "weft-features", "weft-fuzz"],
+      "reason": "host config formats stay behind ConfigSource: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility). The CLI composes them for `weft dev`, which must run what a deploy would (decision 0033); the fuzz targets read each format as a repository gives it (decision 0117)"
     },
     "weft-adapter-config-procfile": {
       "layer": "adapter",
-      "importableBy": ["weft-application", "weft-agent", "weft-cli", "weft-control-plane", "weft-features"],
-      "reason": "host config formats stay behind ConfigSource: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility). The CLI composes them for `weft dev`, which must run what a deploy would (decision 0033)"
+      "importableBy": ["weft-application", "weft-agent", "weft-cli", "weft-control-plane", "weft-features", "weft-fuzz"],
+      "reason": "host config formats stay behind ConfigSource: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility). The CLI composes them for `weft dev`, which must run what a deploy would (decision 0033); the fuzz targets read each format as a repository gives it (decision 0117)"
     },
     "weft-adapter-config-vercel": {
       "layer": "adapter",
-      "importableBy": ["weft-application", "weft-agent", "weft-cli", "weft-control-plane", "weft-features"],
-      "reason": "host config formats stay behind ConfigSource: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility). The CLI composes them for `weft dev`, which must run what a deploy would (decision 0033)"
+      "importableBy": ["weft-application", "weft-agent", "weft-cli", "weft-control-plane", "weft-features", "weft-fuzz"],
+      "reason": "host config formats stay behind ConfigSource: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility). The CLI composes them for `weft dev`, which must run what a deploy would (decision 0033); the fuzz targets read each format as a repository gives it (decision 0117)"
     },
     "weft-adapter-frameworks": {
       "layer": "adapter",
-      "importableBy": ["weft-application", "weft-agent", "weft-cli", "weft-control-plane", "weft-features"],
-      "reason": "framework presets stay behind FrameworkDetector: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility). The CLI composes it for `weft dev`, which must run what a deploy would (decision 0033)"
+      "importableBy": ["weft-application", "weft-agent", "weft-cli", "weft-control-plane", "weft-features", "weft-fuzz"],
+      "reason": "framework presets stay behind FrameworkDetector: the router, orchestrator and UI see only DeploySpec (PRD, Vercel config compatibility). The CLI composes it for `weft dev`, which must run what a deploy would (decision 0033); the fuzz targets read each format as a repository gives it (decision 0117)"
     },
     "weft-adapter-crypto": "adapter",
     "weft-adapter-github": "adapter",
@@ -154,6 +159,7 @@
     "weft-control-plane": "bin",
     "weft-router": "bin",
     "weft-features": "features",
+    "weft-fuzz": "fuzz",
     "xtask": "tool"
   }
 }

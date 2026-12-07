@@ -1,0 +1,77 @@
+# cargo-fuzz's shell around crates/fuzz (decision 0117): one libFuzzer binary per target, built with a nightly
+# toolchain on demand (`cargo xtask fuzz`). Outside the workspace: libfuzzer-sys's entry point is `#[no_mangle]`,
+# which the workspace's `unsafe_code = "forbid"` refuses, and nothing else builds with nightly.
+[package]
+name = "weft-fuzz-shell"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+weft-fuzz = { path = "../crates/fuzz" }
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "proxy_header"
+path = "fuzz_targets/proxy_header.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "url_path"
+path = "fuzz_targets/url_path.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "query"
+path = "fuzz_targets/query.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "route_pattern"
+path = "fuzz_targets/route_pattern.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "request_values"
+path = "fuzz_targets/request_values.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "config_files"
+path = "fuzz_targets/config_files.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "agent_protocol"
+path = "fuzz_targets/agent_protocol.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "upload_archive"
+path = "fuzz_targets/upload_archive.rs"
+test = false
+doc = false
+bench = false

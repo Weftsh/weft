@@ -1,0 +1,31 @@
+[package]
+name = "weft-fuzz"
+description = "Fuzz targets for every parser of what reaches Weft from outside (the router's PROXY header, URL paths and query parameters; route patterns and the values a request or deploy file carries; every deploy file format; the agent's protocol, release sums and uploaded folders), each a promise any input must keep, run over their seeds by every affected run and by cargo-fuzz on demand"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+axum.workspace = true
+flate2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+weft-adapter-config-dockerfile.workspace = true
+weft-adapter-config-procfile.workspace = true
+weft-adapter-config-vercel.workspace = true
+weft-adapter-fakes.workspace = true
+weft-adapter-frameworks.workspace = true
+weft-agent.workspace = true
+weft-contracts.workspace = true
+weft-domain.workspace = true
+weft-ports.workspace = true
+weft-router.workspace = true
+weft-testkit.workspace = true
+
+[lints]
+workspace = true

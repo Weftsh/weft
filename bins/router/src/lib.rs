@@ -67,6 +67,16 @@ mod whole_log;
 
 use std::sync::Arc;
 
+/// The router's own readers of what a visitor sends, which the fuzz targets reach (decision 0117): the PROXY header an
+/// edge server writes, a URL path to the file it names, and a query's parameters as the preview and image routes read
+/// them. Everything else a visitor sends is read by hyper, rustls or the domain.
+pub mod parsers {
+    pub use crate::files::{decode as decode_segment, resolve as file_for};
+    pub use crate::images::parameter as image_parameter;
+    pub use crate::preview::query as preview_query;
+    pub use crate::proxy_v2::{NotAHeader, header as write_proxy_header, read as read_proxy_header};
+}
+
 pub use config::Config;
 pub use forward::Forwarder;
 pub use lifecycle::{AgentLink, Lifecycle, UnixAgent};

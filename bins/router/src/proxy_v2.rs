@@ -27,11 +27,11 @@ const TCP6: u8 = 0x21;
 
 /// Bytes that start like a header but are not one this router takes.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct NotAHeader;
+pub struct NotAHeader;
 
 /// The header naming `visitor` as the connection's source and `local`, the address the visitor reached, as where it
 /// was going. Both are written as IPv6 when either is.
-pub(crate) fn header(visitor: SocketAddr, local: SocketAddr) -> Vec<u8> {
+pub fn header(visitor: SocketAddr, local: SocketAddr) -> Vec<u8> {
     let mut header = SIGNATURE.to_vec();
     header.push(PROXY);
     match (visitor.ip().to_canonical(), local.ip().to_canonical()) {
@@ -55,7 +55,7 @@ pub(crate) fn header(visitor: SocketAddr, local: SocketAddr) -> Vec<u8> {
 
 /// The header at the start of `bytes`: `None` while more bytes are needed to read it, else how many bytes it took and
 /// the visitor it names, which is `None` for a connection its sender made for itself.
-pub(crate) fn read(bytes: &[u8]) -> Result<Option<(usize, Option<SocketAddr>)>, NotAHeader> {
+pub fn read(bytes: &[u8]) -> Result<Option<(usize, Option<SocketAddr>)>, NotAHeader> {
     let start = bytes.get(..bytes.len().min(SIGNATURE.len())).unwrap_or_default();
     if SIGNATURE.get(..start.len()) != Some(start) {
         return Err(NotAHeader);

@@ -56,6 +56,13 @@ pub use crate::config::Config;
 use crate::crons::Crons;
 pub use crate::releases::{Moved, Releases};
 
+/// The agent's own readers of what reaches it from outside, which the fuzz targets reach (decision 0117): a folder
+/// someone uploaded to deploy, unpacked, and the sums a release is checked against.
+pub mod parsers {
+    pub use crate::archive::unpack_upload;
+    pub use crate::release_check::listed as listed_sum;
+}
+
 /// What one turn of the loop did with a job.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Done {

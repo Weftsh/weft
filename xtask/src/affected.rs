@@ -58,7 +58,7 @@ const DASHBOARD_INPUTS: [&str; 11] = [
 ];
 
 /// Directories some crate reads (at compile time or when it runs) without them being inside the crate.
-const READ_BY: [(&str, &str); 9] = [
+const READ_BY: [(&str, &str); 10] = [
     ("specs/tla/", "weft-domain"),
     ("specs/features/", "weft-features"),
     ("skills/", "weft-cli"),
@@ -70,6 +70,8 @@ const READ_BY: [(&str, &str); 9] = [
     ("web/app-sdk/src/", "weft-features"),
     // The upgrade scenario's steps are the ones the upgrade test says hold (decision 0116).
     ("tools/upgrade-test.sh", "weft-features"),
+    // Its seeds test holds cargo-fuzz's shell to the same targets (decision 0117).
+    ("fuzz/", "weft-fuzz"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
