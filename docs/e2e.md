@@ -52,7 +52,7 @@ it, as its ACME client would have.
 | 4 | A second production deploy, rollback and promote, no rebuild; a rollback holds while a build finishes | 2026-12-03 | Pass (decision 0040); rollback and promote again in containers |
 | 5 | A custom domain serves production | 2026-12-02 | Pass |
 | 6 | A push GitHub signs deploys once; a redelivery deploys nothing; a forged one is refused | 2026-12-02 | Pass |
-| 7 | With the control plane down, apps serve and previews stay protected | 2026-12-02 | Pass |
+| 7 | With the control plane down, apps serve and previews stay protected (and `control-plane-down.feature`) | 2026-12-07 | Pass |
 | 8 | Restart on Postgres keeps everything; an idle preview freezes and wakes | 2026-12-02 | Pass |
 | 9 | A second server: a new app placed by free memory, routed only where it runs | 2026-12-02 | Pass |
 | 10 | An agent over MCP with a previews-only token: deploy, retry with the same key, read, refused production | 2026-12-02 | Pass |
@@ -216,6 +216,14 @@ Stop `weft-control-plane`: both apps still answer through the router, the previe
 CLI says it cannot reach the control plane. Start it again with `WEFT_FREEZE_PREVIEWS_AFTER=1`: projects and
 deployments are all there. After a minute idle the preview's process stops; a request without sign-in does not
 wake it; one with a bypass token wakes it (222 ms on the last run).
+
+Last run 7 December 2026, on the stack as it had run all day: the control plane stopped with SIGTERM, then for the
+next few seconds, the agent failing each call in, `site.weft.localhost` answered 200 `<h1>site v1</h1>` three times
+and `shop.weft.localhost` 200, `feature-login--shop.preview.weft.localhost` 401 without sign-in, and `weft deployments
+list shop` exited 7, "cannot reach the control plane at http://127.0.0.1:4700: io: Connection refused". Started again
+(`tools/e2e/down.sh`, then `up.sh` on the same Postgres): five projects and `shop`'s deployments were all there, both
+productions answered 200 and the preview 401. `specs/features/control-plane-down.feature` holds the same promise on
+every run, the control plane really stopped (its connections closed, its port refusing) and started again.
 
 ### 9. A second server
 

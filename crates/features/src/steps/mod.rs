@@ -30,6 +30,7 @@ mod disk_writes;
 mod dockerfile;
 mod domain_checks;
 mod domains;
+pub(crate) mod down;
 mod edge;
 mod env;
 mod equipped;

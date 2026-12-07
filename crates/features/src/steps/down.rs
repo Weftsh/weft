@@ -1,0 +1,83 @@
+//! `control-plane-down.feature`: the control plane stopped for real, its address refusing every connection, while
+//! the server's agent and router carry on with what it last sent them; then started again on the same address with
+//! the same state.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use cucumber::when;
+use weft_contracts::ErrorCode;
+use weft_control_plane::{AppState, InMemory, router};
+
+use crate::world::Weft;
+
+/// The control plane's HTTP server, as a scenario may stop it.
+#[derive(Debug)]
+pub(crate) struct Serving {
+    stop: tokio::sync::oneshot::Sender<()>,
+    served: tokio::task::JoinHandle<()>,
+}
+
+/// The control plane while it is down: its port held by a socket that is bound but not listening, so a connection
+/// to it is refused at once and nothing else is given the port before it comes back.
+#[derive(Debug)]
+pub(crate) struct Down(tokio::net::TcpSocket);
+
+/// Serves `state` on `listener` until a scenario stops it. A scenario that never does leaves it serving, as a
+/// control plane that never goes down does.
+pub(crate) fn serve(listener: tokio::net::TcpListener, state: AppState<InMemory>) -> Serving {
+    let app = router(state).layer(axum::middleware::from_fn(crate::answers::held));
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let stopped = async move {
+        if stopped.await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    // Shut down gracefully: it stops taking connections and closes the idle ones it keeps for its callers, so
+    // nothing reaches it through a connection made before.
+    let served = tokio::spawn(async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(stopped)
+            .await
+            .expect("the control plane stopped serving");
+    });
+    Serving { stop, served }
+}
+
+fn address(world: &Weft) -> std::net::SocketAddr {
+    let api = world.api.as_deref().expect("the control plane never ran");
+    api.trim_start_matches("http://").parse().expect("the control plane's address")
+}
+
+#[when("the control plane goes down")]
+async fn goes_down(world: &mut Weft) {
+    let serving = world.serving.take().expect("the control plane is not running");
+    let _ = serving.stop.send(());
+    tokio::time::timeout(Duration::from_secs(15), serving.served)
+        .await
+        .expect("the control plane still had a connection open after 15 s")
+        .expect("the control plane's task failed");
+    let address = address(world);
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_reuseaddr(true).unwrap();
+    socket.bind(address).expect("the control plane's port was taken as it went down");
+    world.down = Some(Down(socket));
+    let refused = tokio::net::TcpStream::connect(address).await;
+    assert!(refused.is_err(), "something still answers at {address}");
+}
+
+#[when("the server cannot reach the control plane")]
+async fn cannot_reach(world: &mut Weft) {
+    let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
+    let turn = tokio::task::spawn_blocking(move || agent.run_once()).await.unwrap();
+    let error = turn.expect_err("the server reached a control plane that is down");
+    assert_eq!(error.code, ErrorCode::Unavailable, "{error:?}");
+}
+
+#[when("the control plane comes back")]
+async fn comes_back(world: &mut Weft) {
+    let Down(socket) = world.down.take().expect("the control plane is not down");
+    let listener = socket.listen(1024).unwrap();
+    let state = world.control_plane.clone().expect("the control plane never ran");
+    world.serving = Some(serve(listener, state));
+}

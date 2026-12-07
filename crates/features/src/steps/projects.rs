@@ -7,7 +7,7 @@ use weft_adapter_fakes::{
     MemoryLogs, MemoryProjects, MemoryServers, SequentialIds, TestSealer,
 };
 use weft_contracts::OPERATIONS;
-use weft_control_plane::{AppState, Config, InMemory, router};
+use weft_control_plane::{AppState, Config, InMemory};
 
 use crate::world::{AGENT_TOKEN, Outcome, TOKEN, WEBHOOK_SECRET, Weft};
 
@@ -95,8 +95,7 @@ pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
         state = state.with_github(github);
     }
     let state = with_hosted_parts(world, state);
-    let app = router(state.clone()).layer(axum::middleware::from_fn(crate::answers::held));
-    tokio::spawn(async move { axum::serve(listener, app).await });
+    world.serving = Some(super::down::serve(listener, state.clone()));
     world.api = Some(format!("http://{address}"));
     world.control_plane = Some(state);
 }
