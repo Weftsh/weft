@@ -26,6 +26,8 @@ The first release, 0.1.0, will hold everything below.
   account, locked down from its first boot.
 - Every app and build in a container of its own, held to its memory, CPU and process limits.
 - Idle apps freeze and wake on the next request, so one server holds many.
+- Apps keep serving, and previews stay behind sign-in, while the control plane is down; a deploy waits until it is
+  back.
 - Scaling: replicas on a server first, then servers added and removed in a connected cloud, up to a limit you set,
   with what it costs a month; apps move between servers without dropping a request.
 - Edge mode: one stable address held by two cloud servers, failing over between them.
