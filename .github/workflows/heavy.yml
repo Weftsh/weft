@@ -13,6 +13,10 @@
 # - Upgrade: Weft installed at the releases before this commit, upgraded to it with visitors on its apps, every one of
 #   them answered (tools/upgrade-test.sh, decision 0116). From the refs given (`-f from="v0.4.0 v0.5.0"`), or the two
 #   newest release tags, or, with neither, what main was a week and a day before the run.
+# - Load: this commit built as a release and run as a server runs it, held to the PRD's targets: the router's overhead
+#   and the static site under 10 ms at the 95th percentile, a frozen app's wake under 2 s at the 95th percentile with
+#   fifty visitors at once, and the agent under 50 MB (tools/load-test.sh, decision 0118). Its numbers are kept as an
+#   artifact.
 name: Heavy suites
 
 on:
@@ -167,4 +171,32 @@ jobs:
         with:
           name: upgrade-logs
           path: target/upgrade-test/log
+          retention-days: 14
+
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      # The crates.io downloads from main's cache; the release build itself is made here.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: The PRD's targets, under load
+        run: tools/load-test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-results
+          path: target/load-test
           retention-days: 14

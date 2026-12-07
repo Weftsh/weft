@@ -160,6 +160,7 @@
     "weft-router": "bin",
     "weft-features": "features",
     "weft-fuzz": "fuzz",
+    "weft-load": "tool",
     "xtask": "tool"
   }
 }

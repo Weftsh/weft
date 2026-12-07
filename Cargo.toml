@@ -6,6 +6,7 @@ members = [
   "crates/contracts",
   "crates/features",
   "crates/fuzz",
+  "crates/load",
   "crates/ports",
   "crates/adapters/config-dockerfile",
   "crates/adapters/config-procfile",
