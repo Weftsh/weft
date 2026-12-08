@@ -7,7 +7,10 @@ use std::time::Duration;
 
 use weft_application::{AppKeys, MoveStep};
 use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, MAX_HOLD_SECONDS, MoveReached, Report};
-use weft_domain::{AppKey, BuildEnd, EnvTarget, JobId, JobKind, RevisionStatus, ServerId, TeamId};
+use weft_domain::{
+    AppKey, BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, OurDomains, Project, RevisionId, RevisionStatus,
+    ServerId, TeamId, previous_commit,
+};
 use weft_ports::{JobQueue, ServerStore};
 
 use super::agent_caller::AgentCaller;
@@ -84,7 +87,7 @@ async fn claim_one<S: Stores>(
     };
     let lease_seconds = state.build_policy.lease.as_secs();
     // Production's or a preview's variables, as the deploy was made (decision 0065).
-    let JobKind::Build { project, revision, repo, environment, again, .. } = &job.kind else {
+    let JobKind::Build { project, revision, repo, branch, environment, again, .. } = &job.kind else {
         return Ok(Some(AssignedJob::of(&job, lease_seconds, std::collections::BTreeMap::new())));
     };
     let target = *environment;
@@ -113,8 +116,28 @@ async fn claim_one<S: Stores>(
     let folder = super::uploads::archive_for(state, team, project, revision).await?;
     // The project's own build settings as they are now, as its variables are (decision 0098).
     let settings = projects.get(project).map(|found| found.build.clone()).unwrap_or_default();
+    // Where it is reached and what its branch last went live with, as Vercel tells a deploy (decision 0139).
+    let (urls, previous) = match projects.get(project) {
+        Some(found) => reached(state, found, branch, revision).await?,
+        None => (None, None),
+    };
     let assigned = AssignedJob::of(&job, lease_seconds, env).with_token(token).on_toolchain(ran);
-    Ok(Some(assigned.of_folder(folder).with_build(settings)))
+    Ok(Some(assigned.of_folder(folder).with_build(settings).reached_at(urls, previous)))
+}
+
+/// Where a deploy of `branch` of `project` is reached, and the commit that branch last went live with before
+/// `revision`.
+async fn reached<S: Stores>(
+    state: &AppState<S>,
+    project: &Project,
+    branch: &str,
+    revision: &RevisionId,
+) -> Result<(Option<DeployUrls>, Option<String>), Failure> {
+    let domains = state.custom_domains().list(project).await?;
+    let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
+    let urls = DeployUrls::of(&project.name, branch, &domains, ours);
+    let revisions = state.deployments().list(&project.id).await?;
+    Ok((Some(urls), previous_commit(&revisions.revisions, branch, revision)))
 }
 
 /// Queues a build, for this server alone, of each routed revision it says it has no build for (decision 0036):

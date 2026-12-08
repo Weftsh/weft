@@ -44,6 +44,7 @@ fn build_image(
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,
+        deployment: crate::Deployment::default(),
     };
     let tools = BuildTools {
         source: &source,

@@ -44,6 +44,12 @@ The first release, 0.1.0, will hold everything below.
   Vercel, so they still build the Node server Weft runs, and `@nuxt/image` serves its own images, unless their config
   names a preset. With `CI=1`, a lockfile out of step with `package.json` fails pnpm's and Yarn's install, as
   on Vercel.
+- Builds also see where the deploy is reached and which deploy it is, as Vercel names them (`VERCEL_URL`,
+  `VERCEL_BRANCH_URL`, `VERCEL_PROJECT_PRODUCTION_URL`, `VERCEL_PROJECT_ID`, `VERCEL_DEPLOYMENT_ID`), and the
+  `ignoreCommand` gets `VERCEL_GIT_PREVIOUS_SHA`, so `turbo-ignore` compares with the commit the branch last went live
+  with. The running app, its crons' commands and `weft run` now see Vercel's variables too (all but `CI`), so Next.js
+  names the deploy's own address in its Open Graph images where it named `localhost`, and Auth.js and NextAuth trust
+  the address they are reached at with no `AUTH_URL` or `NEXTAUTH_URL`. A variable the project sets still wins; an app from a Dockerfile sees none of them.
 - A preview for every branch, behind GitHub sign-in, linked from its pull request with a smoke test and a
   screenshot; share links for reviewers without GitHub, and bypass tokens for CI and coding agents.
 - Production on your own domain, with HTTPS certificates each server gets for itself, a check of the DNS record it

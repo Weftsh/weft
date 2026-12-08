@@ -8,6 +8,10 @@ fn deploy(source: &FixtureSource, runner: &ScriptedRunner, branch: &str, pushed:
     let repo = RepoRef::parse("acme/shop").unwrap();
     let env =
         BTreeMap::from([("VERCEL_ENV".to_owned(), "mine".to_owned()), ("API".to_owned(), "x".to_owned())]);
+    let urls = weft_domain::DeployUrls {
+        branch: "feature-login--shop.preview.weft.app".to_owned(),
+        production: "shop.example".to_owned(),
+    };
     let request = BuildRequest {
         repo: &repo,
         branch,
@@ -23,6 +27,12 @@ fn deploy(source: &FixtureSource, runner: &ScriptedRunner, branch: &str, pushed:
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,
+        deployment: crate::Deployment {
+            project: "prj_shop",
+            revision: "rev_1",
+            urls: Some(&urls),
+            previous: Some("0ld"),
+        },
     };
     run_build(
         &request,
@@ -90,10 +100,18 @@ fn gives_the_ignore_command_what_vercel_gives_it_and_the_projects_variables() {
     );
     assert_eq!((value("GIT_CONFIG_KEY_0"), value("GIT_CONFIG_VALUE_0")), (vec!["safe.directory"], vec!["*"]));
     assert_eq!(value("API"), ["x"], "the project's own variables too");
+    assert_eq!(value("VERCEL_GIT_PREVIOUS_SHA"), ["0ld"], "the commit its branch last went live with");
+    assert_eq!(value("VERCEL_URL"), ["feature-login--shop.preview.weft.app"]);
+    assert_eq!(
+        (value("VERCEL_PROJECT_ID"), value("VERCEL_DEPLOYMENT_ID")),
+        (vec!["prj_shop"], vec!["rev_1"])
+    );
     let build_env = runner.env().remove(1);
     let built =
         |key: &str| build_env.iter().filter(|(k, _)| k == key).map(|(_, v)| v.as_str()).collect::<Vec<_>>();
     assert_eq!(built("VERCEL_GIT_COMMIT_REF"), ["feature/login"], "the build sees Vercel's variables too");
+    assert_eq!(built("VERCEL_PROJECT_PRODUCTION_URL"), ["shop.example"]);
+    assert!(built("VERCEL_GIT_PREVIOUS_SHA").is_empty(), "Vercel tells the Ignored Build Step alone");
     assert_eq!(built("VERCEL_ENV"), ["mine"], "with the project's own winning (decision 0138)");
     assert!(built("GIT_CONFIG_KEY_0").is_empty(), "git trusts the checkout for the ignoreCommand alone");
 }

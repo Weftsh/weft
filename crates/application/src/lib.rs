@@ -120,7 +120,7 @@ pub use processes::{
 };
 pub use projects::{NewProject, ProjectError, Projects};
 pub use runs::{Run, RunError, Runs};
-pub use server_build::{BuildOutcome, BuildRequest, BuildTools, run_build};
+pub use server_build::{BuildOutcome, BuildRequest, BuildTools, Deployment, run_build};
 pub use server_install::{FACTS_COMMAND, Install, InstallError, Installed, Release, read_facts};
 pub use server_keys::ServerKeys;
 pub use server_removal::{Removal, RemoveError, TakenOff, UNINSTALL_BY_HAND};

@@ -95,6 +95,7 @@ pub mod toolchain;
 pub mod upload;
 pub mod uptime;
 pub mod url_style;
+pub mod vercel_env;
 pub mod version_range;
 pub mod wake;
 
@@ -250,5 +251,6 @@ pub use uptime::{
     in_minutes,
 };
 pub use url_style::canonical_path;
+pub use vercel_env::{DeployUrls, VercelEnv, previous_commit};
 pub use version_range::{Range, RangeError, Version};
 pub use wake::{AppMode, IllegalModeChange, ModeEvent, next_mode, should_freeze};

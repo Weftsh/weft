@@ -3,7 +3,8 @@ Feature: Environment variables
   previews or both. They are encrypted where the control plane keeps them, never shown in a listing, and
   given to the builds and apps of the environment they are for. A deploy keeps the values it was built with, so a
   change deploys again what each environment it touches runs, at the same commit, and takes effect once that is
-  built; `--no-redeploy` leaves it for the next deploy (decision 0109).
+  built; `--no-redeploy` leaves it for the next deploy (decision 0109). Builds and apps also see the variables Vercel
+  gives a deployment, where it is reached among them, and the project's own win (decisions 0138, 0139).
 
   Background:
     Given the control plane is running
@@ -37,6 +38,25 @@ Feature: Environment variables
     And the server takes its next job
     Then the server built it and reported back
     And the router on that server answers "shop.weft.test/env.txt" with "1 1 production production github acme/shop main"
+
+  Scenario: A build sees where its deploy is reached and which deploy it is, as Vercel names them
+    Given the repository acme/shop has this vercel.json:
+      """
+      { "buildCommand": "mkdir -p public && echo \"$VERCEL_URL $VERCEL_BRANCH_URL $VERCEL_PROJECT_PRODUCTION_URL ${VERCEL_PROJECT_ID%%_*} ${VERCEL_DEPLOYMENT_ID%%_*}\" > public/env.txt", "outputDirectory": "public" }
+      """
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/env.txt" with "main--shop.preview.test main--shop.preview.test shop.weft.test prj rev"
+
+  Scenario: A running app sees the variables Vercel gives it, with production at the project's own domain
+    Given the repository acme/shop is an app that answers with its VERCEL_PROJECT_PRODUCTION_URL variable
+    And a server is connected
+    And I ran `weft domains add shop www.shop.example`
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the router on that server answers "shop.weft.test/" with "www.shop.example at /"
 
   Scenario: The control plane keeps only sealed values
     When I run `weft env set shop STRIPE_KEY sk_live_123`

@@ -120,7 +120,9 @@ export WEFT_UPTIME_VIA=http://127.0.0.1:8080
 [ -d $ROOT/web/dashboard/out ] && export WEFT_DASHBOARD_DIR=$ROOT/web/dashboard/out
 SSL_CERT_FILE=$E/ca/ca.pem nohup $BIN/weft-control-plane > cp.log 2>&1 &
 for i in $(seq 1 50); do curl -s --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz && break; sleep 0.2; done
-mkdir -p data-a
+# An app built from a Dockerfile starts as another user from its image's files in here, so it must pass through the
+# folder (search only, no listing); the agent, as root, checks that it can (decision 0077).
+mkdir -p data-a && chmod 0711 data-a
 # The agent runs with systemd's umask, 022: its builds are for apps in containers to read, which run as another
 # user (decision 0047). What it keeps that is secret, it writes for itself alone whatever the umask. It says it has
 # 2048 MB, room for four productions; WEFT_E2E_MEMORY_MB gives a long session's flows more.

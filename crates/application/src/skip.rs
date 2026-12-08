@@ -52,10 +52,14 @@ pub(crate) fn skipped_by(
     skips.then(|| format!("`{command}` exited 0: {file}'s ignoreCommand skips this deploy"))
 }
 
-/// The variables Vercel gives its Ignored Build Step, which the scripts people write read; and git, told to trust
-/// the checkout whoever owns it, so `git diff HEAD^ HEAD` works in a container.
+/// The variables Vercel gives its Ignored Build Step, which the scripts people write read, the commit the branch last
+/// went live with among them (`turbo-ignore` compares with it); and git, told to trust the checkout whoever owns it,
+/// so `git diff HEAD^ HEAD` works in a container.
 fn vercel_env(request: &BuildRequest<'_>, commit: Option<&str>) -> Vec<(String, String)> {
     let mut vars = crate::build_env::vercel(request, commit);
+    if let Some(previous) = request.deployment.previous {
+        vars.push(("VERCEL_GIT_PREVIOUS_SHA".to_owned(), previous.to_owned()));
+    }
     let git =
         [("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "safe.directory"), ("GIT_CONFIG_VALUE_0", "*")];
     vars.extend(git.into_iter().map(|(key, value)| (key.to_owned(), value.to_owned())));

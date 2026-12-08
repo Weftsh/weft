@@ -46,6 +46,7 @@ mod smoke;
 mod socket;
 mod split_runtime;
 mod toolchains;
+mod vercel_vars;
 mod work;
 
 use std::sync::atomic::{AtomicBool, Ordering};

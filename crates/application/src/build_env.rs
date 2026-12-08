@@ -3,26 +3,23 @@
 //! also lets `@sveltejs/adapter-vercel` build on any Node), but for the two that tell a Nitro or Nuxt build it is on
 //! Vercel's platform, where Weft runs their Node server instead.
 
+use weft_domain::VercelEnv;
+
 use crate::server_build::BuildRequest;
 
-/// The variables Vercel gives a build and its Ignored Build Step, as decision 0068 lists them: production's or a
-/// preview's, and the repository, branch and commit it built.
+/// The variables Vercel gives a build and its Ignored Build Step (decisions 0068, 0139): production's or a preview's,
+/// which deploy of which project it is, where it is reached, and the repository, branch and commit it built.
 pub(crate) fn vercel(request: &BuildRequest<'_>, commit: Option<&str>) -> Vec<(String, String)> {
-    let environment = if request.production { "production" } else { "preview" };
-    let mut vars = vec![
-        ("VERCEL", "1".to_owned()),
-        ("CI", "1".to_owned()),
-        ("VERCEL_ENV", environment.to_owned()),
-        ("VERCEL_TARGET_ENV", environment.to_owned()),
-        ("VERCEL_GIT_PROVIDER", "github".to_owned()),
-        ("VERCEL_GIT_REPO_OWNER", request.repo.owner().to_owned()),
-        ("VERCEL_GIT_REPO_SLUG", request.repo.name().to_owned()),
-        ("VERCEL_GIT_COMMIT_REF", request.branch.to_owned()),
-    ];
-    if let Some(commit) = commit {
-        vars.push(("VERCEL_GIT_COMMIT_SHA", commit.to_owned()));
+    VercelEnv {
+        production: request.production,
+        project: request.deployment.project,
+        deployment: request.deployment.revision,
+        repo: request.repo,
+        branch: request.branch,
+        commit,
+        urls: request.deployment.urls,
     }
-    vars.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()
+    .build()
 }
 
 /// What tells a build it is on Vercel's platform: std-env, which Nitro and Nuxt's modules ask, reads either as Vercel

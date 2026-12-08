@@ -63,7 +63,7 @@ project sets the same name, and what of a framework that builds something else o
 - A Nitro or Nuxt app whose own code asks `VERCEL` or `VERCEL_ENV` at build time sees neither; `VERCEL_TARGET_ENV` and
   the `VERCEL_GIT_*` variables say the same. A deploy recorded before the mark has none, and builds as any other.
 - Vercel gives builds more than these: `VERCEL_URL`, `VERCEL_BRANCH_URL`, `VERCEL_PROJECT_PRODUCTION_URL`,
-  `VERCEL_GIT_PREVIOUS_SHA` and the commit's message and author. Weft gives none of them yet, and gives apps none of
-  Vercel's variables at run time; that is the next gap to build.
+  `VERCEL_GIT_PREVIOUS_SHA` and the commit's message and author, and gives apps its variables at run time. Decision
+  0139 gives the URLs, the ids, the previous commit and the variables at run time.
 - An agent from before this release builds as it did. The mark is the agent's own: it detects the framework in the
   checkout it fetched, so no control plane has to know it.

@@ -102,6 +102,8 @@ impl Agent {
         saved.map_err(|e| format!("built, but could not save its deploy spec: {e}"))?;
         worked.running = Some(weft_domain::Running::of(&spec));
         self.apps.save_env(project, revision, env)?;
+        let vercel = crate::vercel_vars::of_build(&job.work, &spec, worked.built.as_deref());
+        crate::vercel_vars::keep(&self.config.data_dir, project, revision, &vercel)?;
         let table = self.last_routes();
         // An app moving here is built, not run, until it has arrived (decision 0071).
         let key = weft_contracts::Upstreams::key(project, revision);
@@ -191,6 +193,7 @@ impl Agent {
             image: &image,
             toolchain: toolchain.as_deref(),
             settings: Some(&**build),
+            deployment: crate::vercel_vars::deployment(&job.work),
         };
         let outcome = run_build(&request, &tools);
         worked.built.clone_from(&outcome.commit);

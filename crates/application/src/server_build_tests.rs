@@ -63,6 +63,7 @@ fn build_full(
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,
+        deployment: crate::Deployment::default(),
     };
     run_build(
         &request,
@@ -333,6 +334,7 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,
+        deployment: crate::Deployment::default(),
     };
     let runner = ScriptedRunner::default();
     let tools = BuildTools {

@@ -64,6 +64,7 @@ pub(super) fn build(
         image: "localhost/weft-prj_shop",
         toolchain: ran,
         settings: None,
+        deployment: crate::Deployment::default(),
     };
     let said = RefCell::new(Vec::new());
     let say = |line: &str| said.borrow_mut().push(line.to_owned());

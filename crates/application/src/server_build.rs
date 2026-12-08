@@ -11,7 +11,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use weft_domain::{ConfigKind, DeploySpec, ProjectBuild, RepoRef, RepoToken, RootDirectory, Toolchain};
+use weft_domain::{
+    ConfigKind, DeploySpec, DeployUrls, ProjectBuild, RepoRef, RepoToken, RootDirectory, Toolchain,
+};
 use weft_ports::{
     BuildCache, CommandRunner, CommandSpec, ConfigSource, FrameworkDetector, ImageBuilder, Provided,
     RepoFiles, Source, Toolchains,
@@ -54,6 +56,22 @@ pub struct BuildRequest<'a> {
     /// The project's own build settings (decision 0098), which fill what its configuration leaves unset; none:
     /// the configuration and the framework's preset alone.
     pub settings: Option<&'a ProjectBuild>,
+    /// Which deploy it is and where it is reached, as Vercel's variables tell its commands (decision 0139).
+    pub deployment: Deployment<'a>,
+}
+
+/// A deploy as Vercel's variables name it to its build (decision 0139). The default names nothing, as for a claim
+/// from a control plane from before that decision, which gives no URLs.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Deployment<'a> {
+    /// The project's id (`VERCEL_PROJECT_ID`).
+    pub project: &'a str,
+    /// The revision's id (`VERCEL_DEPLOYMENT_ID`).
+    pub revision: &'a str,
+    /// Where it is reached.
+    pub urls: Option<&'a DeployUrls>,
+    /// The commit its branch last went live with, which the `ignoreCommand` alone is told (`VERCEL_GIT_PREVIOUS_SHA`).
+    pub previous: Option<&'a str>,
 }
 
 /// How a build went: the outcome to report, the configuration it followed (with its warnings), and the commit
