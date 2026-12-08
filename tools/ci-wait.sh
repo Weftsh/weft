@@ -9,7 +9,8 @@
 # of its own (its push cancelled, or pushed with a later one) is answered by the run that took its changes. On a
 # failure it prints the failed steps and the lines of the job's log that say what failed. Exits 0 when CI passed
 # on the commit's changes, or the push changed only files that start no run; 1 when it failed; 2 when no run came
-# (GitHub has been 25 minutes late: CLAUDE.md, "Known fixes") or the last one was cancelled with nothing after it.
+# (GitHub has been 25 minutes late: CLAUDE.md, "Known fixes") or the last one was cancelled with nothing after it;
+# 3 when GitHub could not be asked, five times over two minutes: that says nothing of the run, so ask again.
 #
 # Needs `gh`, signed in. WEFT_CI_REPO names another repository; WEFT_CI_APPEAR the minutes to wait for a run to
 # appear (30); WEFT_CI_FINISH the minutes to wait for it to finish (60).
@@ -20,13 +21,31 @@ sha=$(git rev-parse --verify "${1:-HEAD}^{commit}")
 short=${sha:0:7}
 now() { date +%s; }
 
+# `gh api`, asked again when GitHub's answer does not come whole (once, "unexpected end of JSON input" ended a wait
+# on a run that passed, with the 1 of a failed one): five tries over two minutes, then 3, which no run's answer is.
+api() {
+  local out wait err
+  err=$(mktemp)
+  for wait in 5 10 30 60 0; do
+    if out=$(gh api "$@" 2>"$err"); then
+      rm -f "$err"
+      printf '%s\n' "$out"
+      return 0
+    fi
+    sleep "$wait"
+  done
+  echo "Could not ask GitHub about CI ($(head -c 300 "$err")); this says nothing of the run: ask again." >&2
+  rm -f "$err"
+  exit 3
+}
+
 # A run as "id status conclusion head_sha url".
 fields='"\(.id) \(.status) \(.conclusion) \(.head_sha) \(.html_url)"'
-run_for() { gh api "$runs?branch=main&head_sha=$1&per_page=5" --jq ".workflow_runs | first | select(.) | $fields"; }
-run_by_id() { gh api "repos/$repo/actions/runs/$1" --jq "$fields"; }
-newest() { gh api "$runs?branch=main&per_page=1${1:-}" --jq ".workflow_runs | first | select(.) | $fields"; }
+run_for() { api "$runs?branch=main&head_sha=$1&per_page=5" --jq ".workflow_runs | first | select(.) | $fields"; }
+run_by_id() { api "repos/$repo/actions/runs/$1" --jq "$fields"; }
+newest() { api "$runs?branch=main&per_page=1${1:-}" --jq ".workflow_runs | first | select(.) | $fields"; }
 # The run that came next after run $1: the push that cancelled it.
-next_after() { gh api "$runs?branch=main&per_page=30" --jq "[.workflow_runs[] | select(.id > $1)] | last | select(.) | $fields"; }
+next_after() { api "$runs?branch=main&per_page=30" --jq "[.workflow_runs[] | select(.id > $1)] | last | select(.) | $fields"; }
 # Whether run $1 ("id status conclusion head_sha url") was for a commit that holds $sha.
 holds() { [ -n "$1" ] && git merge-base --is-ancestor "$sha" "$(cut -d' ' -f4 <<<"$1")" 2>/dev/null; }
 
@@ -47,7 +66,7 @@ starts_run() {
 # one. With no such commit in reach, a run is expected.
 expects_run() {
   local ran commit
-  ran=$(gh api "$runs?branch=main&per_page=100" --jq '.workflow_runs[].head_sha')
+  ran=$(api "$runs?branch=main&per_page=100" --jq '.workflow_runs[].head_sha')
   for commit in $(git rev-list --max-count=300 "$sha^" 2>/dev/null); do
     if grep -qx "$commit" <<<"$ran"; then
       git diff --name-only "$commit" "$sha" | starts_run
@@ -60,13 +79,13 @@ expects_run() {
 # The failed jobs and steps of run $1, and the lines of their logs that say what failed.
 say_what_failed() {
   local job name steps log
-  gh api "repos/$repo/actions/runs/$1/jobs" \
+  api "repos/$repo/actions/runs/$1/jobs" \
     --jq '.jobs[] | select(.conclusion == "failure") | "\(.id)\t\(.name)\t\([.steps[] | select(.conclusion == "failure") | .name] | join(", "))"' |
     while IFS=$'\t' read -r job name steps; do
       echo "  job \"$name\" failed at: ${steps:-(no step named)}"
       # The failed step's output alone (from its `##[group]Run` to the error), without timestamps, colours, or the
       # lines that only say a failure is above (the test run's, and the features runner's own panic).
-      log=$(gh api "repos/$repo/actions/jobs/$job/logs" |
+      log=$(api "repos/$repo/actions/jobs/$job/logs" |
         sed -E 's/^[0-9-]+T[0-9:.]+Z //; s/\x1b\[[0-9;]*m//g' |
         awk '/^##\[group\]Run /{n=0} {line[n++]=$0} /^##\[error\]/{for(i=0;i<n;i++) print line[i]; exit}' |
         grep -v -E '^error: test run failed|every_user_promise_in_specs_features_holds.* panicked|step\(s\) failed, ' || true)
