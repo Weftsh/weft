@@ -27,6 +27,7 @@ pub mod bucket;
 pub mod bucket_policy;
 pub mod build_cache;
 pub mod build_output;
+pub mod bun;
 pub mod cloud;
 pub mod cloudflare;
 pub mod connect;
@@ -144,6 +145,7 @@ pub use build_output::{
     BuildOutput, FileOverride, OutputOutcome, OutputResolution, OutputRoute, OutputRoutes, OutputStep,
     RouteEntry, Walk,
 };
+pub use bun::{BUN_MAJOR, bun_major};
 pub use cloud::{
     CloudAccount, CloudKind, CloudKindError, CloudServer, Headroom, LARGEST_LIMIT, ScalingMode, raised,
 };
@@ -200,7 +202,7 @@ pub use placement::{
     ServerLabel, capacities, place,
 };
 pub use prebuild::{build_server_online, builds_for_others, built_on, hands_builds_over, prebuild_failed};
-pub use preset::Preset;
+pub use preset::{Preset, SERVER_HOST};
 pub use price::MonthlyPrice;
 pub use processes::{ProcessError, is_process_name};
 pub use project::{

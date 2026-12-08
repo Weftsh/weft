@@ -212,6 +212,19 @@ fn warns_of_a_node_version_nobody_can_read_and_asks_for_none() {
 }
 
 #[test]
+fn reads_the_bun_engines_names_and_warns_of_one_weft_cannot_run() {
+    let bun = detect(&[("package.json", r#"{"engines":{"bun":"1.x"}}"#)]);
+    assert_eq!(bun.build.bun, Some(1));
+    assert!(bun.warnings.is_empty(), "{:?}", bun.warnings);
+    let two = detect(&[("package.json", r#"{"engines":{"bun":">=2"}}"#)]);
+    assert_eq!(two.build.bun, None);
+    let warning = two.warnings.iter().find(|w| w.key == "engines.bun").expect("a warning");
+    assert_eq!(warning.file, "package.json");
+    assert!(warning.message.contains("so the app runs on Node"), "{}", warning.message);
+    assert_eq!(detect(&[("package.json", "{}")]).build.bun, None);
+}
+
+#[test]
 fn asks_for_the_package_manager_detection_chose_at_the_version_corepack_names() {
     let pinned = r#"{"packageManager":"pnpm@9.15.0+sha512.abc"}"#;
     let ask = asks(&[("package.json", pinned)]).manager.expect("pnpm");

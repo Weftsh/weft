@@ -146,6 +146,38 @@ fn version() -> impl Strategy<Value = Version> {
     (0u64..40, 0u64..40, 0u64..40).prop_map(|(a, b, c)| Version::new(a, b, c))
 }
 
+#[test]
+fn says_whether_a_range_allows_any_release_of_a_major_as_npms_intersects_does() {
+    let allows = |text: &str, major: u64| Range::parse(text).unwrap().allows_major(major);
+    for text in
+        ["1.x", "1", "1.4.x", "^1.2", "~1.1.0", ">=1", ">=0.9 <1.0.1", "*", "", "0.5 || 1.3.4", "1.0.0 - 2"]
+    {
+        assert!(allows(text, 1), "{text} allows a Bun 1");
+    }
+    for text in ["2.x", "<1", ">=1.2.3 <1.2.3", "^0.8", ">=2 || <0.5", ">1.2 <1.2.1"] {
+        assert!(!allows(text, 1), "{text} allows no Bun 1");
+    }
+    assert!(!allows(">1.2 <1.3", 1), "past every 1.2 and below 1.3: nothing");
+    assert!(allows(">1.2.0 <1.2.2", 1), "1.2.1, just past a bound");
+}
+
+proptest! {
+    #[test]
+    fn allowing_a_major_agrees_with_trying_its_releases(
+        low in version(), high in version(), op in 0usize..4, major in 0u64..6,
+    ) {
+        let ops = [">=", ">", "<", "<="];
+        let ops2 = ["<", "<=", ">=", ">"];
+        let text = format!("{}{low} {}{high}", ops.get(op).unwrap(), ops2.get(op).unwrap());
+        let range = Range::parse(&text).unwrap();
+        let tried = (0..8).flat_map(|minor| (0..8).map(move |patch| Version::new(major, minor, patch)));
+        let found = tried.into_iter().any(|version| range.matches(&version));
+        if found {
+            prop_assert!(range.allows_major(major), "{}", text);
+        }
+    }
+}
+
 proptest! {
     #[test]
     fn a_version_reads_back_from_how_it_is_written(version in version()) {

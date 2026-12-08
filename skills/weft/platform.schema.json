@@ -110,6 +110,10 @@
       "description": "Runs before a build; exit 0 skips it.",
       "type": ["string", "null"]
     },
+    "bunVersion": {
+      "description": "Runs a server made for Vercel on Bun, as `1.x`; `engines.node` in package.json keeps it on Node.",
+      "type": ["string", "null"]
+    },
     "env": {
       "description": "Variables for the build, below the project's own. Committed in plain text: never a secret.",
       "$ref": "#/$defs/variables"

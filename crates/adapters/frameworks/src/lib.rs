@@ -50,8 +50,11 @@ impl FrameworkDetector for PackageJson {
         let build_command = if package.has_script("build") { Some(manager.run("build")) } else { plan.build };
         let (toolchain_ask, unread) = runtime::ask(&package, &found, files);
         warnings.extend(unread);
+        let (bun, unread) = runtime::bun(&package);
+        warnings.extend(unread);
         let mut build = BuildSettings {
             toolchain_ask: Some(toolchain_ask),
+            bun,
             install_command: Some(manager.install()),
             build_command,
             dev_command: package.has_script("dev").then(|| manager.run("dev")),

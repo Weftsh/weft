@@ -13,7 +13,7 @@ mod schema;
 mod settings;
 
 use serde_json::Value;
-use weft_domain::{ConfigKind, DeploySpec};
+use weft_domain::{ConfigKind, DeploySpec, bun_major};
 use weft_ports::{ConfigError, ConfigSource, RepoFiles};
 
 pub use crate::build_output::{BuildOutputApi, FUNCTION_HOST, FUNCTION_LIMITS};
@@ -63,6 +63,7 @@ fn apply(spec: &mut DeploySpec, key: &str, value: &Value) -> Result<(), ConfigEr
         "images" => settings::images(spec, value)?,
         "git" => settings::git(spec, value)?,
         "ignoreCommand" => spec.branches.ignore_command = string(key, value)?,
+        "bunVersion" => build.bun = bun_version(key, value)?,
         "build" => settings::build(spec, value)?,
         "env" => settings::env(spec, value)?,
         "regions" | "functionFailoverRegions" => {
@@ -73,6 +74,14 @@ fn apply(spec: &mut DeploySpec, key: &str, value: &Value) -> Result<(), ConfigEr
         _ => spec.warn(FILE, key, "not supported by Weft; ignored"),
     }
     Ok(())
+}
+
+/// `bunVersion`: the Bun the app runs on (decision 0134), a range that allows Bun 1 (`1.x`), as Vercel reads it.
+fn bun_version(key: &str, value: &Value) -> Result<Option<u64>, ConfigError> {
+    let Some(text) = string(key, value)? else { return Ok(None) };
+    bun_major(&text)
+        .map(Some)
+        .map_err(|error| invalid(key, &format!("must name a Bun Weft runs, as `1.x` does: {error}")))
 }
 
 #[cfg(test)]

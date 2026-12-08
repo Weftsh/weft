@@ -3,7 +3,7 @@
 //! from names (the app's own, or its workspace's).
 
 use weft_domain::{
-    ConfigKind, ConfigWarning, ManagerAsk, ManagerTool, NodeAsk, ToolchainAsk, pnpm_for_lockfile,
+    ConfigKind, ConfigWarning, ManagerAsk, ManagerTool, NodeAsk, ToolchainAsk, bun_major, pnpm_for_lockfile,
 };
 use weft_ports::RepoFiles;
 
@@ -35,6 +35,20 @@ pub(crate) fn ask(
         }
     });
     (ToolchainAsk { node, manager: manager_ask(manager), bun: None }, warning)
+}
+
+/// The Bun `engines.bun` asks to run on (decision 0134), and a warning for a version Weft cannot run, which runs the
+/// app on Node, as Vercel refuses to build it.
+pub(crate) fn bun(package: &Package) -> (Option<u64>, Option<ConfigWarning>) {
+    match package.bun.as_deref().map(bun_major) {
+        None => (None, None),
+        Some(Ok(major)) => (Some(major), None),
+        Some(Err(error)) => {
+            let message = format!("{error}, so the app runs on Node");
+            let file = crate::package::FILE.to_owned();
+            (None, Some(ConfigWarning { file, key: "engines.bun".to_owned(), message }))
+        }
+    }
 }
 
 /// The package manager to fetch: none for npm, which comes with Node. At the version `packageManager` names, else, for

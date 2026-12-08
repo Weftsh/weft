@@ -26,7 +26,7 @@ fn refused(json: &str) -> String {
 const EVERY_APPLIED_KEY: &str = r#"{
     "$schema": "https://weft.sh/schema/platform.json",
     "installCommand": "pnpm i", "buildCommand": "pnpm build", "outputDirectory": "dist", "devCommand": "pnpm dev",
-    "framework": "astro", "ignoreCommand": "git diff --quiet HEAD^ HEAD .",
+    "framework": "astro", "ignoreCommand": "git diff --quiet HEAD^ HEAD .", "bunVersion": "1.x",
     "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html",
                    "has": [{ "type": "header", "key": "x-beta" }] }],
     "redirects": [{ "source": "/old", "destination": "/new", "permanent": false },

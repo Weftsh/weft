@@ -29,6 +29,21 @@ fn sveltekit() -> MemoryFiles {
 }
 
 #[test]
+fn says_a_bun_function_runs_on_node() {
+    let files = MemoryFiles::new(&[
+        (".vercel/output/config.json", r#"{"version": 3}"#),
+        (
+            ".vercel/output/functions/api.func/.vc-config.json",
+            r#"{"runtime": "bun1.x", "handler": "index.js"}"#,
+        ),
+        (".vercel/output/functions/api.func/index.js", "export default () => new Response('hi')"),
+    ]);
+    let spec = BuildOutputApi.load(&files).unwrap().unwrap();
+    let warning = spec.warnings.iter().find(|w| w.key == "functions/api.func").expect("a warning");
+    assert!(warning.message.contains("a Bun function: run by Node"), "{}", warning.message);
+}
+
+#[test]
 fn reads_the_routes_the_static_files_and_the_node_functions() {
     let spec = BuildOutputApi.load(&sveltekit()).unwrap().unwrap();
     assert_eq!(spec.source, ConfigKind::BuildOutput);

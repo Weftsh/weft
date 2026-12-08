@@ -8,7 +8,7 @@ use weft_ports::RepoFiles;
 use crate::package::Package;
 
 /// Where the agent writes the host beside the build, which starts each such server.
-pub const SERVER_HOST: &str = ".weft/server-host.mjs";
+pub use weft_domain::SERVER_HOST;
 /// The host itself.
 pub const SERVER_HOST_SCRIPT: &str = include_str!("server-host.mjs");
 

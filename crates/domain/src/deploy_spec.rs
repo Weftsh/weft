@@ -63,6 +63,10 @@ pub struct BuildSettings {
     /// The runtime the build ran on (decision 0090), which its app, its one-off commands and its rebuilds run on too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub toolchain: Option<crate::toolchain::Toolchain>,
+    /// The major line of Bun the app runs on (decision 0134): `vercel.json`'s `bunVersion`, or, in a preset,
+    /// `package.json`'s `engines.bun`, as Vercel chooses between them and `engines.node`. None: Node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bun: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
