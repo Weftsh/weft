@@ -153,6 +153,20 @@ fn lists_every_key_it_does_not_apply_and_carries_on() {
 }
 
 #[test]
+fn stops_a_project_of_several_services_and_says_to_deploy_each_as_a_project_of_its_own() {
+    let services = r#"{"services": {"frontend": {"root": "frontend/", "framework": "nextjs"},
+        "backend": {"root": "backend/", "entrypoint": "main:app"}},
+        "rewrites": [{"source": "/api/(.*)", "destination": {"service": "backend"}}]}"#;
+    let Err(ConfigError::Invalid { file, message }) = load(services) else { panic!("{services} deployed") };
+    assert_eq!(file, "vercel.json");
+    assert_eq!(
+        message,
+        "`services` names several services (backend, frontend), which Weft does not deploy from one repository yet. \
+         Deploy each service as a project of its own, with its `root` as the project's root directory"
+    );
+}
+
+#[test]
 fn stops_with_the_key_path_when_a_supported_key_is_malformed() {
     let message = |json: &str| match load(json) {
         Err(ConfigError::Invalid { message, .. }) => message,

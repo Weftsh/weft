@@ -156,7 +156,12 @@ impl Framework {
         let (build, serve) = match self {
             Self::NextJs => {
                 let exported = config_says(files, "next.config", &["output: 'export'", "output: \"export\""]);
-                ("next build", if exported { files_in("out") } else { start("next start") })
+                // `next start`, never the app's own start script, which Vercel never runs: one that names its own
+                // port (`next start -p 3001`, as a microfrontend's does) would not listen on the one Weft gives it.
+                (
+                    "next build",
+                    if exported { files_in("out") } else { Serve::App(manager.exec("next start")) },
+                )
             }
             Self::Nuxt => ("nuxt build", Serve::App(format!("node {NITRO_SERVER}"))),
             Self::Nitro => ("nitro build", Serve::App(format!("node {NITRO_SERVER}"))),
