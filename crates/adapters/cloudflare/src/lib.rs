@@ -246,3 +246,7 @@ mod stand_in;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+#[cfg(feature = "cloudflare")]
+#[path = "zone_tests.rs"]
+mod zone_tests;

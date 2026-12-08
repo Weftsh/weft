@@ -16,13 +16,19 @@
 #   WEFT_<CLOUD>_REGION (one with floating addresses) and WEFT_<CLOUD>_SIZE (its smallest size there), where <CLOUD> is
 #   DIGITALOCEAN, HETZNER or VULTR. Every server and address a case makes is named `weft-contract-<random>`, and the
 #   case removes it when it ends, however it ended; what it could not remove it names in the log.
+# - cloudflare, route53: the Dns contract in a real zone, with what an operator gives the control plane. Cloudflare:
+#   secret WEFT_CLOUDFLARE_TOKEN (Zone -> DNS -> Edit on the zone); Route 53: secrets WEFT_ROUTE53_ACCESS_KEY_ID and
+#   WEFT_ROUTE53_SECRET_ACCESS_KEY (route53:ListHostedZonesByName, ListResourceRecordSets and ChangeResourceRecordSets);
+#   each a variable, WEFT_CLOUDFLARE_DOMAIN or WEFT_ROUTE53_DOMAIN, naming a domain in the zone the run may publish
+#   under (`weft-contract.example.com`). Each case publishes under `c<random>.<domain>` alone and removes what it
+#   published when it ends, however it ended; what it could not remove it names in the log. Costs nothing.
 name: Vendors
 
 on:
   workflow_dispatch:
     inputs:
       vendors:
-        description: "The vendors to run, space-separated (openssh bucket digitalocean hetzner vultr), or all"
+        description: "The vendors to run, space-separated (openssh bucket digitalocean hetzner vultr cloudflare route53), or all"
         required: false
         default: all
 
@@ -256,3 +262,77 @@ jobs:
       # One case at a time: a new account may hold only a few servers at once, and a case makes two at most.
       - name: The contract
         run: cargo nextest run -p weft-adapter-cloud --features clouds --test-threads 1 on_real_vultr
+
+  cloudflare:
+    if: inputs.vendors == 'all' || contains(inputs.vendors, 'cloudflare')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WEFT_CLOUDFLARE_TOKEN: ${{ secrets.WEFT_CLOUDFLARE_TOKEN }}
+      WEFT_CLOUDFLARE_DOMAIN: ${{ vars.WEFT_CLOUDFLARE_DOMAIN }}
+    steps:
+      - name: The zone's settings
+        run: |
+          missing=""
+          for name in WEFT_CLOUDFLARE_TOKEN WEFT_CLOUDFLARE_DOMAIN; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          [ -z "$missing" ] || { echo "::error::set these to run the contract in a Cloudflare zone (the token a secret, the domain a variable):$missing"; exit 1; }
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # One case at a time, as one control plane changes a zone: within the API's limits, whatever the zone holds.
+      - name: The contract
+        run: cargo nextest run -p weft-adapter-cloudflare --features cloudflare --test-threads 1 zone_tests
+
+  route53:
+    if: inputs.vendors == 'all' || contains(inputs.vendors, 'route53')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WEFT_ROUTE53_ACCESS_KEY_ID: ${{ secrets.WEFT_ROUTE53_ACCESS_KEY_ID }}
+      WEFT_ROUTE53_SECRET_ACCESS_KEY: ${{ secrets.WEFT_ROUTE53_SECRET_ACCESS_KEY }}
+      WEFT_ROUTE53_DOMAIN: ${{ vars.WEFT_ROUTE53_DOMAIN }}
+    steps:
+      - name: The zone's settings
+        run: |
+          missing=""
+          for name in WEFT_ROUTE53_ACCESS_KEY_ID WEFT_ROUTE53_SECRET_ACCESS_KEY WEFT_ROUTE53_DOMAIN; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          [ -z "$missing" ] || { echo "::error::set these to run the contract in a Route 53 zone (the key secrets, the domain a variable):$missing"; exit 1; }
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # One case at a time: Route 53 takes five changes a second from an account, and says a zone is busy while
+      # another change to it is on its way.
+      - name: The contract
+        run: cargo nextest run -p weft-adapter-route53 --features route53 --test-threads 1 zone_tests

@@ -10,6 +10,10 @@ publish = false
 [lib]
 doctest = false
 
+[features]
+# Runs the Dns contract against a real Route 53 hosted zone named by the run's settings: see `src/zone_tests.rs`.
+route53 = []
+
 [dependencies]
 hmac.workspace = true
 sha2.workspace = true

@@ -46,6 +46,7 @@ pub mod move_store;
 pub mod object_store;
 pub mod project_store;
 pub mod pull_requests;
+pub mod real;
 pub mod redirect;
 pub mod remote_shell;
 pub mod rollout_store;

@@ -13,23 +13,14 @@
 //! prefix of its own, made from the system's randomness, under `WEFT_BUCKET_PREFIX`, so cases run side by side and
 //! a run starts from nothing whatever the last one left; the job removes the run's prefix when it ends.
 
-use std::io::Read;
-
 use weft_testkit::blob_store::{Answer, Asked};
+use weft_testkit::real::{random_hex, setting};
 
 use super::{S3Location, S3Store};
 
-/// A setting the run needs, which the job names.
-fn setting(name: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| panic!("{name}: see this module's doc comment"))
-}
-
 /// A prefix no other case and no other run has.
 fn own_prefix() -> String {
-    let mut bytes = [0u8; 8];
-    std::fs::File::open("/dev/urandom").and_then(|mut random| random.read_exact(&mut bytes)).unwrap();
-    let case: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    format!("{}/{case}", setting("WEFT_BUCKET_PREFIX").trim_end_matches('/'))
+    format!("{}/{}", setting("WEFT_BUCKET_PREFIX").trim_end_matches('/'), random_hex(8))
 }
 
 fn store() -> S3Store {
