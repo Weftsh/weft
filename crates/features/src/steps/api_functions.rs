@@ -1,5 +1,6 @@
 //! `api-functions.feature`: repositories made for Vercel with their functions in `api/`, found as Vercel finds them,
-//! built and run by the real agent, each function called by the real function host under the real Node.
+//! built and run by the real agent, each function called by the real function host under the real Node, or by the
+//! server host beside a server made for Vercel (decision 0136).
 
 use cucumber::{given, then};
 
@@ -58,6 +59,22 @@ fn a_site_with_functions(world: &mut Weft, repo: String) {
         ),
     ];
     world.repository = Some((repo, files));
+}
+
+#[given(regex = r"^it has Node functions in api/ beside it$")]
+fn functions_beside_a_server(world: &mut Weft) {
+    let Some((_, files)) = world.repository.as_mut() else { panic!("no repository to add functions to") };
+    files.extend([
+        file(
+            "api/hello.js",
+            "const greet = require('./_greet.js');\nmodule.exports = (req, res) => res.send(greet(req.query.name));\n",
+        ),
+        file("api/_greet.js", "module.exports = (name) => `Hello, ${name ?? 'stranger'}`;\n"),
+        file(
+            "api/users/[id].mjs",
+            "export default function handler(req, res) {\n  res.json({ id: req.query.id });\n}\n",
+        ),
+    ]);
 }
 
 #[given(regex = r#"^the repository (\S+) has the functions "([^"]+)" and "([^"]+)"$"#)]

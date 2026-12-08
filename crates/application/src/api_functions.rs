@@ -1,7 +1,8 @@
 //! A project's functions in `api/`, found in its checkout before it builds, as Vercel finds them with no configuration
 //! (decision 0135): the Node ones run in Weft's function host, the app's web process, beside the files the project
-//! serves; a function in another language is named in a warning and answers 404, as the PRD leaves those languages
-//! out of the first version; and once a project has any, `api/` is never served as files.
+//! serves, or, beside a server made for Vercel, in that server's own process, which answers every other path
+//! (decision 0136); a function in another language is named in a warning and answers 404, as the PRD leaves those
+//! languages out of the first version; and once a project has any, `api/` is never served as files.
 
 use weft_domain::api_functions::find;
 use weft_domain::{API_HOST_COMMAND, ConfigKind, DeploySpec, Service, ServiceKind, ToolchainAsk};
@@ -19,16 +20,23 @@ pub(crate) const MOST_FILES: usize = 10_000;
 pub(crate) fn find_api(files: &dyn RepoFiles, spec: &mut DeploySpec) -> Result<(), String> {
     let own = matches!(spec.source, ConfigKind::Procfile | ConfigKind::Dockerfile | ConfigKind::BuildOutput);
     let framework = spec.build.framework.as_deref().unwrap_or_default();
-    if own || spec.api.is_some() || spec.build.dockerfile.is_some() || OWN_API.contains(&framework) {
+    if own
+        || spec.api_functions().is_some()
+        || spec.build.dockerfile.is_some()
+        || OWN_API.contains(&framework)
+    {
         return Ok(());
     }
     let paths = walk(files)?;
     let Some(found) = find(&paths).map_err(|conflict| conflict.to_string())? else { return Ok(()) };
     let file = spec.source.file();
-    if spec.web().is_some() {
+    // A server made for Vercel runs them in its own process (decision 0136); any other server answers everything.
+    let beside = spec.hosted_server();
+    if spec.web().is_some() && !beside {
         if !found.api.functions.is_empty() {
-            let note = "not run: Weft runs the functions in api/ only for an app with no server of its own yet, and \
-                        this one's server answers every request";
+            let note = "not run: Weft runs the functions in api/ with no server, or beside a server made for Vercel \
+                        (an Express, Hono, Fastify, Koa, H3, Elysia or NestJS app it hosts), and this app's own \
+                        server answers every request";
             spec.warn("api/", "(whole folder)", note);
         }
         return Ok(());
@@ -43,7 +51,16 @@ pub(crate) fn find_api(files: &dyn RepoFiles, spec: &mut DeploySpec) -> Result<(
     }
     let mut api = found.api;
     for pattern in api.apply_function_rules(&spec.functions) {
-        spec.warn(file, &format!("functions.{pattern}"), "names none of the functions in api/");
+        let note = if beside {
+            "names none of the functions in api/; the server runs as a process, with no time limit per request"
+        } else {
+            "names none of the functions in api/"
+        };
+        spec.warn(file, &format!("functions.{pattern}"), note);
+    }
+    if beside {
+        spec.api_in_server = Some(api);
+        return Ok(());
     }
     if !api.functions.is_empty() {
         spec.services.push(Service {

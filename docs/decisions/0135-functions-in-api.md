@@ -58,6 +58,6 @@ run?
   e2e flow 112). Whether Vercel's own examples of them now deploy is for the conformance corpus's next run to say.
 - A deploy that served a function's source before this release stops serving it at once, since the router refuses it
   for every deploy, without a new build.
-- Functions in `api/` beside an app's own server, which Vercel runs side by side, are not run yet: that app has one web
-  process, and running a second for `api/` is work of its own.
+- Functions in `api/` beside an app's own server, which Vercel runs side by side, were not run: that app has one web
+  process. Beside a server made for Vercel they now run in its process (decision 0136).
 - Functions in `api/` asking for Bun run on Node, as a build output's do (decision 0134).

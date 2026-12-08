@@ -86,6 +86,36 @@ fn leaves_api_to_an_app_that_runs_its_own_server_and_says_its_functions_are_not_
 }
 
 #[test]
+fn runs_the_functions_beside_a_server_made_for_vercel_in_its_own_process_on_node_or_bun() {
+    for (command, bun) in
+        [("node .weft/server-host.mjs index.js", None), ("bun .weft/server-host.mjs src/index.ts", Some(1))]
+    {
+        let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+        let server = Service { name: "web".to_owned(), command: command.to_owned(), kind: ServiceKind::Web };
+        spec.services.push(server.clone());
+        spec.build.framework = Some("express".to_owned());
+        spec.build.bun = bun;
+        spec.functions = vec![
+            FunctionRule { pattern: "api/slow.ts".to_owned(), timeout: Some(Duration::from_secs(60)) },
+            FunctionRule { pattern: "index.js".to_owned(), timeout: Some(Duration::from_secs(30)) },
+        ];
+        let (result, spec) = found(&[("index.js", ""), ("api/slow.ts", ""), ("api/hello.js", "")], spec);
+        assert_eq!(result, Ok(()));
+        assert_eq!((spec.api.as_ref(), spec.services.as_slice()), (None, [server].as_slice()), "{command}");
+        let beside = spec.api_in_server.as_ref().expect("the functions run beside the server");
+        let names: Vec<&str> = beside.functions.iter().map(|function| function.name.as_str()).collect();
+        assert_eq!(names, ["api/hello", "api/slow"]);
+        assert_eq!(beside.time_limits.get("api/slow"), Some(&60));
+        assert_eq!(
+            warned(&spec),
+            [("vercel.json", "functions.index.js")],
+            "no word on Bun: they run in its process"
+        );
+        assert!(spec.warnings[0].message.contains("the server runs as a process"));
+    }
+}
+
+#[test]
 fn leaves_api_alone_where_the_framework_serves_it_or_the_app_says_how_it_runs() {
     let mut remix = DeploySpec::empty(ConfigKind::Detected);
     remix.build.framework = Some("remix".to_owned());

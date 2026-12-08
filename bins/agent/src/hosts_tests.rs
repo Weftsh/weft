@@ -17,18 +17,23 @@ fn with_functions(root: Option<&str>) -> DeploySpec {
     spec
 }
 
-/// A deploy whose functions are in `api/`, one of them with a time limit.
-fn with_api() -> DeploySpec {
-    let mut spec = DeploySpec::empty(ConfigKind::Detected);
+/// Two functions in `api/`, one of them with a time limit.
+fn functions_in_api() -> ApiFunctions {
     let function = |name: &str, file: &str| ApiFunction { name: name.to_owned(), file: file.to_owned() };
-    spec.api = Some(ApiFunctions {
+    ApiFunctions {
         functions: vec![
             function("api/users/[id]", "api/users/[id].ts"),
             function("api/hello", "api/hello.js"),
         ],
         extensions: vec!["js".to_owned(), "ts".to_owned()],
         time_limits: [("api/hello".to_owned(), 5)].into_iter().collect(),
-    });
+    }
+}
+
+/// A deploy whose functions are in `api/`, run by the function host.
+fn with_api() -> DeploySpec {
+    let mut spec = DeploySpec::empty(ConfigKind::Detected);
+    spec.api = Some(functions_in_api());
     spec.services.push(Service {
         name: "web".to_owned(),
         command: API_HOST_COMMAND.to_owned(),
@@ -53,6 +58,7 @@ fn writes_each_host_a_build_needs_in_its_root_directory() {
     write(&with_functions(Some("apps/web")), work.path()).unwrap();
     let dir = work.path().join("apps/web/.weft");
     assert_eq!(std::fs::read_to_string(dir.join("function-host.mjs")).unwrap(), FUNCTION_HOST_SCRIPT);
+    assert_eq!(std::fs::read_to_string(dir.join("functions.mjs")).unwrap(), FUNCTIONS_SCRIPT);
     assert_eq!(std::fs::read_to_string(dir.join("function-limits.json")).unwrap(), r#"{"api/hello":30}"#);
     assert_eq!(std::fs::read_to_string(dir.join("node-helpers.mjs")).unwrap(), NODE_HELPERS_SCRIPT);
     assert_eq!(std::fs::read_to_string(dir.join("typescript-hooks.mjs")).unwrap(), TYPESCRIPT_HOOKS_SCRIPT);
@@ -75,6 +81,26 @@ fn writes_the_function_host_with_the_file_and_time_limit_of_each_function_in_api
     assert_eq!(read(TYPESCRIPT_HOOKS), TYPESCRIPT_HOOKS_SCRIPT);
     // The command the deploy runs names the manifest and the host where they are.
     assert!(API_HOST_COMMAND.contains(API_MANIFEST) && API_HOST_COMMAND.contains(FUNCTION_HOST));
+}
+
+#[test]
+fn writes_the_functions_beside_a_server_where_its_host_loads_them_and_no_host_of_their_own() {
+    let work = TempDir::new("weft-hosts");
+    let mut spec = with_a_server(None);
+    spec.api_in_server = Some(functions_in_api());
+    write(&spec, work.path()).unwrap();
+    let read = |path: &str| std::fs::read_to_string(work.path().join(path)).unwrap();
+    assert_eq!(read(SERVER_HOST), SERVER_HOST_SCRIPT);
+    assert_eq!(read(FUNCTIONS), FUNCTIONS_SCRIPT);
+    assert_eq!(read(API_MANIFEST), r#"{"api/hello":"api/hello.js","api/users/[id]":"api/users/[id].ts"}"#);
+    assert_eq!(read(FUNCTION_LIMITS), r#"{"api/hello":5}"#);
+    assert_eq!(read(NODE_HELPERS), NODE_HELPERS_SCRIPT);
+    assert!(!work.path().join(FUNCTION_HOST).exists());
+    // The server host finds them beside itself, by these names, as the function host does.
+    let name = |path: &str| path.rsplit('/').next().unwrap_or_default().to_owned();
+    assert!(SERVER_HOST_SCRIPT.contains(&format!("'./{}'", name(FUNCTIONS))));
+    assert!(SERVER_HOST_SCRIPT.contains(&format!("'{}'", name(API_MANIFEST))));
+    assert!(FUNCTION_HOST_SCRIPT.contains(&format!("'./{}'", name(FUNCTIONS))));
 }
 
 #[test]

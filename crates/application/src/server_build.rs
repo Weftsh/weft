@@ -177,7 +177,7 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: Opt
     match built_output(tools, &*(tools.open)(&dir), &spec) {
         Ok(Some(output)) => BuildOutcome::built(output),
         Ok(None) => {
-            if spec.output.is_none() && spec.api.is_none() && !spec.functions.is_empty() {
+            if spec.output.is_none() && spec.api_functions().is_none() && !spec.functions.is_empty() {
                 let note = "applies to the functions a build leaves in .vercel/output; this app runs as a \
                             process, with no time limit per request";
                 spec.warn(spec.source.file(), "functions", note);

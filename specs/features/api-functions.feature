@@ -2,8 +2,9 @@ Feature: Functions in api/
   A project made for Vercel keeps its server code as functions in `api/`, one file each, and deploys with no
   configuration: each Node file there answers at its own path, `api/users/[id].js` at `/api/users/42`, called as
   Vercel calls it, with Vercel's helpers on the request and response, and the site's own files beside them. The
-  functions' source is never served (decision 0135). Two functions that would answer the same path fail the deploy, in
-  Vercel's words; a function in a language Weft does not run is named on the deploy.
+  functions' source is never served (decision 0135). Beside a server made for Vercel (an Express or Hono app), they
+  answer their paths and the server every other (decision 0136). Two functions that would answer the same path fail the
+  deploy, in Vercel's words; a function in a language Weft does not run is named on the deploy.
 
   Background:
     Given the control plane is running
@@ -51,3 +52,25 @@ Feature: Functions in api/
     And `weft deployments list shop` says "api/report.py: (whole file): a Python function, which Weft does not run"
     And the router on that server answers "shop.weft.test/api/hello" with "Hello, stranger"
     And the router on that server answers "shop.weft.test/api/report" with status 404
+
+  Scenario Outline: Beside a server made for Vercel, each function answers its path and the server every other
+    Given the repository acme/shop, made for Vercel, runs <framework> from <entry>, which <shape>
+    And it has Node functions in api/ beside it
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And `weft deployments list shop` says "the function api/users/[id]"
+    And the router on that server answers "shop.weft.test/hi" with "Hello from <framework> at /hi"
+    And the router on that server answers "shop.weft.test/logo.txt" with "a file from public"
+    And the router on that server answers "shop.weft.test/api/hello?name=Ada" with "Hello, Ada"
+    And the router on that server answers "shop.weft.test/api/hello.js" with "Hello, stranger"
+    And the router on that server answers "shop.weft.test/api/users/42" with '{"id":"42"}'
+    And the router on that server answers "shop.weft.test/api/nothing" with status 404
+    And the router on that server answers "shop.weft.test/package.json" with status 404 and "no route"
+
+    Examples:
+      | framework | entry         | shape                           |
+      | Express   | index.js      | exports its app                 |
+      | Hono      | src/index.mjs | exports an app with a fetch     |
+      | Express   | server.js     | listens on port 3000 of its own |

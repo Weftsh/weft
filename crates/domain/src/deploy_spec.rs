@@ -237,9 +237,15 @@ pub struct DeploySpec {
     /// How the image built from `build.dockerfile` runs, once it is built (decision 0077).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<crate::image_config::ImageConfig>,
-    /// The functions in the project's `api/` folder, when it has any (decision 0135).
+    /// The functions in the project's `api/` folder, when it has any and Weft's function host is its web process
+    /// (decision 0135): the router serves its files beside them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api: Option<crate::api_functions::ApiFunctions>,
+    /// Its functions in `api/` when they run beside a server made for Vercel, in that server's own process, which
+    /// answers every other path (decision 0136). Apart from `api`, so a router from before reads the deploy as the
+    /// server alone, which answers everything, and never serves its checkout as files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_in_server: Option<crate::api_functions::ApiFunctions>,
 }
 
 impl DeploySpec {
@@ -261,6 +267,7 @@ impl DeploySpec {
             output: None,
             image: None,
             api: None,
+            api_in_server: None,
         }
     }
 
@@ -273,6 +280,19 @@ impl DeploySpec {
     /// The service that receives HTTP traffic, if the deploy is an app rather than files.
     pub fn web(&self) -> Option<&Service> {
         self.services.iter().find(|s| s.kind == ServiceKind::Web)
+    }
+
+    /// The functions in `api/` the deploy runs, in Weft's function host or beside its own server (decisions 0135, 0136).
+    pub fn api_functions(&self) -> Option<&crate::api_functions::ApiFunctions> {
+        self.api.as_ref().or(self.api_in_server.as_ref())
+    }
+
+    /// Whether its web process is Weft's host for a server made for Vercel, on Node or on Bun (decision 0133).
+    pub fn hosted_server(&self) -> bool {
+        self.web().is_some_and(|web| {
+            let command = web.command.strip_prefix("node ").or_else(|| web.command.strip_prefix("bun "));
+            command.is_some_and(|rest| rest.starts_with(crate::preset::SERVER_HOST))
+        })
     }
 
     pub fn warn(&mut self, file: &str, key: &str, message: &str) {
@@ -310,52 +330,5 @@ pub fn glob_matches(pattern: &str, text: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_cron_reads_as_written_before_commands_and_says_a_command_beside_its_schedule() {
-        let old: Cron =
-            serde_json::from_str(r#"{ "path": "/api/nightly", "schedule": "0 3 * * *" }"#).unwrap();
-        assert_eq!(old, Cron::path("/api/nightly", "0 3 * * *"));
-        let command = Cron::command("node nightly.js", "0 3 * * *");
-        let said = serde_json::to_value(&command).unwrap();
-        assert_eq!(said, serde_json::json!({ "command": "node nightly.js", "schedule": "0 3 * * *" }));
-        assert_eq!(serde_json::from_value::<Cron>(said).unwrap(), command);
-    }
-
-    #[test]
-    fn matches_branch_globs_the_way_people_write_them() {
-        assert!(glob_matches("main", "main"));
-        assert!(glob_matches("feature/*", "feature/login"));
-        assert!(!glob_matches("feature/*", "feature/a/b"));
-        assert!(glob_matches("feature/**", "feature/a/b"));
-        assert!(glob_matches("*-preview", "docs-preview"));
-        assert!(!glob_matches("release-*", "main"));
-    }
-
-    #[test]
-    fn survives_a_round_trip_through_json_for_the_router() {
-        let mut spec = DeploySpec::empty(ConfigKind::Vercel);
-        spec.redirects.push(Redirect {
-            source: "/a/:b".into(),
-            destination: "/c/:b".into(),
-            status: 308,
-            when: Conditions::default(),
-        });
-        spec.functions.push(FunctionRule { pattern: "api/*".into(), timeout: Some(Duration::from_secs(30)) });
-        spec.warn("vercel.json", "regions", "ignored");
-        let json = serde_json::to_string(&spec).unwrap();
-        assert_eq!(serde_json::from_str::<DeploySpec>(&json).unwrap(), spec);
-    }
-
-    #[test]
-    fn deploys_every_branch_unless_told_otherwise() {
-        let mut spec = DeploySpec::empty(ConfigKind::Vercel);
-        assert!(spec.deploys_branch("anything"));
-        spec.branches.deployments_enabled = false;
-        spec.branches.per_branch.insert("main".to_owned(), true);
-        assert!(spec.deploys_branch("main"));
-        assert!(!spec.deploys_branch("feature/x"));
-    }
-}
+#[path = "deploy_spec_tests.rs"]
+mod tests;
