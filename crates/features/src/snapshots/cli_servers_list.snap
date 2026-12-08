@@ -5,7 +5,7 @@ $ weft servers list
 exit 0
 --- stdout
 ID      AGENT  STATUS         LAST SEEN  HOST
-srv_10  -      not installed  5m ago     root@203.0.113.10
+srv_10  -      not installed  never      root@203.0.113.10
     add its key: ssh root@203.0.113.10 "mkdir -p ~/.ssh && echo 'ssh-ed25519 <public key> weft@srv_10' >> ~/.ssh/authorized_keys"
 --- stderr
 (nothing)

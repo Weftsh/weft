@@ -287,6 +287,8 @@ mod router_links_tests;
 #[cfg(test)]
 mod runs_tests;
 #[cfg(test)]
+mod server_list_tests;
+#[cfg(test)]
 mod smoke_tests;
 #[cfg(test)]
 mod uploads_tests;

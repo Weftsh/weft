@@ -157,7 +157,8 @@ pub struct ServerView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
     pub first_seen: u64,
-    /// When its agent last called; 0 when it never did (a server removed before it was installed).
+    /// When its agent last called; 0 when it never has (a server not installed yet, still being made, or removed
+    /// before either).
     pub last_seen: u64,
     /// Its memory, as its agent last said.
     #[serde(default, skip_serializing_if = "Option::is_none")]

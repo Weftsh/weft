@@ -175,7 +175,8 @@ fn not_installed(c: &ServerConnection) -> ServerView {
         status: "not installed".to_owned(),
         host: Some(format!("{}@{}", c.target.user, c.target.host)),
         first_seen: c.created_at.as_millis(),
-        last_seen: c.created_at.as_millis(),
+        // Its agent has not called (the contract's 0).
+        last_seen: 0,
         memory_mb: None,
         address: None,
         reserved_mb: 0,
@@ -197,7 +198,8 @@ fn provisioning(c: &CloudServer) -> ServerView {
         status: "provisioning".to_owned(),
         host: Some(format!("{} {}", c.kind.as_str(), c.region)),
         first_seen: c.created_at.as_millis(),
-        last_seen: c.created_at.as_millis(),
+        // Its agent has not called (the contract's 0).
+        last_seen: 0,
         memory_mb: None,
         address: None,
         reserved_mb: 0,
