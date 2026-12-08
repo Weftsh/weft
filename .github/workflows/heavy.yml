@@ -28,6 +28,10 @@
 # - Timed: this commit published as a release and installed on a fresh runner of its own for each part, as a person's
 #   server has it: connected over SSH with its agent calling in under 2 minutes, and self-hosted with a first deploy
 #   answering under 10 (tools/timed-test.sh, decision 0123). Each part's logs and times are kept as an artifact.
+# - VMs: this commit built as a release and installed over SSH on a fresh virtual machine of each supported system
+#   (Ubuntu 24.04 and 26.04, Debian 13), made with QEMU and KVM from the system's own cloud image; an app deployed to
+#   it served through its router from a container held to its limits, frozen once nobody opens it, and woken by the
+#   next visitor (tools/vm-test.sh, decision 0124). Each machine's logs are kept as an artifact.
 # - Advisories: the lockfile against RustSec's database as it is today (cargo-deny, decision 0119), which CI asks only
 #   of a change to a manifest.
 name: Heavy suites
@@ -36,7 +40,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "The suites to run, space-separated (mutants fuzz upgrade load chaos timed zap advisories), or all"
+        description: "The suites to run, space-separated (mutants fuzz upgrade load chaos timed vms zap advisories), or all"
         required: false
         default: all
       from:
@@ -294,6 +298,54 @@ jobs:
         with:
           name: timed-${{ matrix.part }}
           path: target/timed-test/log
+          retention-days: 14
+
+  vms:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'vms')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-24.04, ubuntu-26.04, debian-13]
+    env:
+      TARGET: x86_64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      # Static binaries, as the Release workflow builds them, so they run on each system whatever its C library.
+      - name: The toolchain for the release's target
+        run: rustup target add "$TARGET"
+      - uses: taiki-e/setup-cross-toolchain-action@v1
+        with:
+          target: ${{ env.TARGET }}
+      - name: QEMU, and KVM for this user
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm-for-the-runner.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: This commit, built as a release
+        run: tools/vm-test.sh build
+      - name: A fresh ${{ matrix.system }}, from install to wake
+        run: tools/vm-test.sh ${{ matrix.system }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vm-${{ matrix.system }}
+          path: target/vm-test/log
           retention-days: 14
 
   zap:

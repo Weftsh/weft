@@ -1,0 +1,67 @@
+# 0124: The VM matrix boots each supported system's own cloud image with QEMU, on a GitHub runner
+
+Date: 2026-12-08. Status: accepted.
+
+## Question
+
+The PRD's testing strategy has an integration level above the features: "SSH install → agent → build → route →
+freeze → wake on real VMs", a VM matrix run on demand and before each release. The features prove the promises
+against the real control plane with fakes behind it, and the upgrade, load, chaos and timed suites (decisions 0116,
+0118, 0121, 0123) run the real binaries, but all of them on the machine they run on: a GitHub runner, Ubuntu's newest.
+Weft supports Ubuntu 24.04 or later and Debian 13 or later (decision 0091), and nothing tried an install on any system
+but the runner's, nor on a machine as a customer's new server is: booted from its provider's image, its first boot
+still settling. Where do the machines come from, and what is tried on each?
+
+## Decision
+
+- **Each system's own cloud image, booted with QEMU.** Ubuntu publishes cloud images of 24.04 and 26.04
+  (cloud-images.ubuntu.com) and Debian of 13 (cloud.debian.org): the images DigitalOcean, Hetzner and Vultr build
+  theirs from, set up at first boot by cloud-init as theirs are. The script downloads the current one, checks it
+  against the sums its site publishes beside it, and boots it under a disk of its own, so the image stays as published.
+  GitHub's runners have KVM, so a machine boots in seconds and runs at the runner's speed; the same script runs
+  without KVM, emulated, which is how it was tried in this cloud sandbox. No cloud account and no money: a matrix that
+  needs nothing but a runner can be run before every release.
+- **Set up as a provider sets up a server.** cloud-init reads its settings from a server of the test's own (NoCloud,
+  named on the machine's SMBIOS serial): Weft's key for root, as a server's owner adds it or a cloud's user data puts
+  it, and a key of the test's own, used only to read the machine's logs when a step fails and to look at the app's
+  process. The server is connected first (`weft servers connect`), so Weft's key exists before the machine does.
+  Nothing waits for the first boot to settle: the install starts as soon as the machine takes Weft's key, as a person
+  connecting a new server would start it, apt's own first-boot runs and all.
+- **The whole way a server meets Weft**, `specs/features/vms.feature` (`@vms`), carried out by `tools/vm-test.sh`
+  as the other heavy suites carry out theirs, every step held to the script word for word: installed over SSH by a
+  control plane on the runner, which the machine reaches through QEMU's user network as 10.0.2.2; its agent calling
+  in; an app deployed from a folder and answering through the machine's router; its process in a mount namespace of
+  its own and a cgroup with a memory limit; frozen a minute after nobody opens it, its process gone; and woken by the
+  next visitor, who is answered by it.
+- **The release as customers get it.** This tree built for the musl target, static as the Release workflow builds
+  it, packed and signed with a key made for the test, and served to the machine as GitHub serves a release's files,
+  so one build runs on every system whatever its C library.
+- **One job per system** in `.github/workflows/heavy.yml` (`-f suites=vms`), side by side, each on a runner of its
+  own. A cloud's vendor data may be handed to the machine (`WEFT_VM_VENDOR_DATA`) for a network that needs settings
+  of its own; on GitHub's runners there are none.
+
+## The first runs that passed
+
+In this cloud sandbox, with no KVM, so emulated, each system's current image (its apt sent through the sandbox's HTTPS
+proxy by vendor data, as the sandbox reaches the internet only through it):
+
+| | Ubuntu 24.04.5 LTS | Ubuntu 26.04.1 LTS |
+| --- | --- | --- |
+| SSH, after the machine booted | 174.5 s | 193.8 s |
+| Installed, its agent calling in, after the install began | 427.5 s | 497.6 s |
+| The app answering through the router, after the deploy began | 6.7 s | 6.1 s |
+| Frozen, after it was allowed to freeze after a minute | 74 s | 77 s |
+| Woken and answering its visitor, after they asked | 3.3 s | 3.1 s |
+
+On both, the app's process was in a mount namespace of its own, in
+`/system.slice/weft-agent.service/<project>.<revision>.web` with `memory.max` 536870912, and gone once it froze.
+
+## Consequences
+
+- arm64 is not in the matrix yet: GitHub's arm64 runners do not offer KVM, and an emulated arm64 machine on an x86-64
+  runner would take an hour a system. The install script and the release are built for arm64 as for x86-64.
+- Debian's images could not be fetched from this sandbox (cloud.debian.org is out of its reach), so Debian 13 is
+  tried on GitHub's runners alone.
+- The control plane and the machine are on one runner, so SSH and the agent's calls cross QEMU's network, not the
+  internet; a server across the world from its control plane is not tried. The timed suite holds the install to two
+  minutes (decision 0123); this one records how long each step took on each system and holds none of them to a limit.
