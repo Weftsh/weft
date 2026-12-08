@@ -42,6 +42,7 @@ fn stranded(data: &TempDir, runtime: Arc<MemoryRuntime>) -> Agent {
         node_dist: None,
         npm_registry: String::new(),
         cert_file: None,
+        runtime_socket: None,
     };
     Agent::new(
         config,

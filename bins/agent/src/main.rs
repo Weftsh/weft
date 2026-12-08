@@ -1,5 +1,5 @@
 //! `weft-agent`: claim and run jobs until stopped, or until it has taken a release (decision 0069), for systemd to
-//! start it.
+//! start it; or, as `weft-agent runtime`, the runtime service beside an agent that is not root (decision 0132).
 //!
 //! Ctrl-C or SIGTERM finishes the job under way and exits, leaving the apps running for the next agent to take
 //! over (an upgrade or a restart keeps them serving, decision 0034); a second signal exits at once, and the next
@@ -15,6 +15,11 @@ use weft_agent::{Agent, Config};
 static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 fn main() -> anyhow::Result<()> {
+    // `weft-agent runtime`: the runtime service, run as root beside an agent that is not (decision 0132).
+    if std::env::args().nth(1).as_deref() == Some("runtime") {
+        eprintln!("weft runtime service {}", weft_contracts::VERSION);
+        return weft_agent::serve_runtime(|key| std::env::var(key).ok()).map_err(anyhow::Error::msg);
+    }
     let config = Config::from_env(|key| std::env::var(key).ok())?;
     eprintln!("weft agent {} for {} on {}", weft_contracts::VERSION, config.control_plane, config.server);
     let stop = Arc::new(AtomicBool::new(false));

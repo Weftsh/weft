@@ -215,7 +215,8 @@ impl Apps {
         }
         let frozen =
             |id: &str| split_id(id).is_some_and(|(project, revision, _)| self.is_frozen(project, revision));
-        problems.extend(self.snapshots.clean_up(frozen));
+        let forget = |id: &str| self.runtime.forget_snapshot(id).map_err(|e| e.to_string());
+        problems.extend(self.snapshots.clean_up(frozen, forget));
         // An app moving here runs once it has arrived, and one leaving stops once the router lets go of it.
         let held_back = crate::moves::held_back(table);
         // A revision built on another server has no deploy spec here, and nothing to run here.

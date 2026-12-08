@@ -44,6 +44,7 @@ fn built(data: &TempDir, spec: &DeploySpec) -> Agent {
         node_dist: None,
         npm_registry: String::new(),
         cert_file: None,
+        runtime_socket: None,
     };
     Agent::new(
         config,

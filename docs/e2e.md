@@ -3496,3 +3496,33 @@ r monoapp.weft.localhost /                      # built with pnpm/12.26.0 npm/? 
 ```
 
 Last run 8 December 2026, with pnpm 12.26.0 already kept on srv_a by flow 104.
+
+### 106. An agent that is not root, through the runtime service
+
+What a server Weft installs will run (decision 0132): the agent as a user of its own, and apps in containers that
+the root runtime service makes for it, so they are held to their limits and can be snapshotted. Here, by hand: the
+service as root (`weft-agent runtime`, with `WEFT_DATA_DIR`, `WEFT_RUNTIME_HOME` and `WEFT_RUNTIME_SOCKET` naming
+folders under `/tmp/weft-rs`), an in-memory control plane on :4790, and the agent and the router as `ubuntu`, the
+agent with the same `WEFT_RUNTIME_SOCKET`. acme/hello is a Procfile app (`web: node server.js`) whose answer counts
+the requests it has had.
+
+```sh
+# the service: "apps run in containers, each held to its limits"; "frozen apps are stopped, and started afresh when
+#   woken: runc runs here without CAP_SYS_RESOURCE, which CRIU needs" (this sandbox's root); "answering the agent of
+#   /tmp/weft-rs/data on /tmp/weft-rs/run/socket", a socket only ubuntu may open (srw------- ubuntu)
+# the agent: "apps run in the runtime service at /tmp/weft-rs/run/socket, and apps from an image in the agent's own"
+$W projects create hello --repo acme/hello && $W deploy hello && ready hello
+r hello.weft.localhost /    # hello from the runtime service, hit 1
+runc --root /tmp/weft-rs/home/containers/state list   # prj_….rev_….web running, owner root
+runc --root /tmp/weft-rs/data/containers/state list   # nothing: the agent's own runtime runs no app
+# the app's process is ubuntu's, in /weft/<id> of every hierarchy: memory.limit_in_bytes 536870912, pids.max 1024
+$W projects update hello --freeze-production 1   # 50 s later the service's container is gone
+r hello.weft.localhost /    # hello from the runtime service, hit 1: woken in 139 ms, started afresh in the service
+# the agent stopped (SIGTERM) and started again: the app's pid unchanged, and the next answer "hit 3"
+```
+
+The agent had nothing of its own to stop: its runtime found the app in the service as it started and left it there.
+A pin of a build the service mounted was left behind when the container was deleted with runc directly; the service,
+started again, took it away (no mount under `/tmp/weft-rs` afterwards). The first deploy failed with git's "dubious
+ownership" because the test repository was root's, which `ubuntu` may not read as its own: chowned, it built. Last run
+8 December 2026, without snapshots, which this sandbox's root cannot take.
