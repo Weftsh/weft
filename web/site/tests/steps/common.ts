@@ -1,0 +1,65 @@
+// What the site's steps share (specs/features/site): opening a page as a visitor or a reader, reading a file as an
+// agent does, and what a scenario's When gathered for its Thens to judge. Playwright runs one scenario at a time in
+// each worker, so a worker's module state is one scenario's, cleared before each.
+
+import { expect } from "@playwright/test";
+import { createBdd } from "playwright-bdd";
+
+import { PAGES } from "../../src/content";
+
+export const { Given, When, Then, Before } = createBdd();
+
+/** Every page the site serves, as its own list says. */
+export const PATHS = Object.values(PAGES).map((page) => page.path);
+export const DESKTOP = { width: 1280, height: 900 };
+export const PHONE = { width: 390, height: 844 };
+/** The repository, as the site links its files, and where they are in this checkout. */
+export const REPO = "https://github.com/weftsh/weft/blob/main/";
+export const ROOT = new URL("../../../../", import.meta.url);
+
+export type Recorded = { event: string; properties: Record<string, string> };
+
+/** What a visitor met on one page: gathered by a When, judged by the Thens after it. */
+export interface Seen {
+  readonly path: string;
+  title?: string;
+  meta?: { description: string | null; image: string | null; card: string | null };
+  footer?: Record<string, string | null>;
+  signIn?: { cta: boolean; signup: boolean; href: string }[];
+  deploys?: { text: string; header: boolean; around: string }[];
+  clicks?: { cta: string | null; sent: Recorded | undefined }[];
+  axe?: string[];
+  overflow?: number;
+  elsewhere?: string[];
+}
+
+export const state: { seen: Seen[]; read: string; arrivedFrom: string } = { seen: [], read: "", arrivedFrom: "" };
+
+Before(() => {
+  state.seen = [];
+  state.read = "";
+  state.arrivedFrom = "";
+});
+
+/** What the When before gathered from every page, for a Then: a Then with nothing gathered fails, never passes. */
+export function gathered<K extends keyof Seen>(what: K): { path: string; value: NonNullable<Seen[K]> }[] {
+  expect(
+    state.seen.map((s) => s.path),
+    "the scenario's When visits every page",
+  ).toEqual(PATHS);
+  return state.seen.map((s) => {
+    const value = s[what];
+    expect(value, `${s.path}: nothing gathered for ${what}`).toBeDefined();
+    return { path: s.path, value: value as NonNullable<Seen[K]> };
+  });
+}
+
+When("a {word} opens {string}", async ({ page }, _who: string, path: string) => {
+  await page.goto(path);
+});
+
+When("an agent reads {string}", async ({ request }, path: string) => {
+  const answer = await request.get(path);
+  expect(answer.ok(), `${path}: ${answer.status()}`).toBe(true);
+  state.read = await answer.text();
+});

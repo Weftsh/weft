@@ -190,6 +190,9 @@ fn runs_only_the_site_gate_when_only_the_site_changes() {
             semgrep: Lint::Files(files(&["web/site/src/pages/index.astro"])),
         }
     );
+    // Its scenarios are read by the Rust runner too, which leaves them to Playwright.
+    let plan = plan_for(&files(&["specs/features/site/pages.feature"]), &workspace());
+    assert!(plan.site && !plan.dashboard);
 }
 
 #[test]

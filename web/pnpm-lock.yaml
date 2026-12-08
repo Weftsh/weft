@@ -127,6 +127,9 @@ importers:
       lighthouse:
         specifier: 13.6.0
         version: 13.6.0
+      playwright-bdd:
+        specifier: 9.2.1
+        version: 9.2.1(@playwright/test@1.63.0)
 
   ui:
     dependencies:

@@ -20,6 +20,7 @@ export default defineConfig(
       "dashboard/out/",
       "dashboard/.next/",
       "dashboard/.features-gen/",
+      "site/.features-gen/",
       "dashboard/next-env.d.ts",
       "app-sdk/types/",
     ],
@@ -38,6 +39,8 @@ export default defineConfig(
       // A step's or a callback's argument it has no use for is named with a leading `_`: Cucumber's expressions and
       // the callers' signatures fix where it stands.
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
+      // A Playwright step that takes arguments takes its fixtures first, as `{}` when it needs none.
+      "no-empty-pattern": ["error", { allowObjectPatternsAsParameters: true }],
     },
   },
 );
