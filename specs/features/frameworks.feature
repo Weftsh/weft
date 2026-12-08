@@ -300,3 +300,16 @@ Feature: Framework detection
     And the server takes its next job
     Then the server built it and reported back
     And the router on that server answers "shop.weft.test/" with "<h1>Storybook</h1>"
+
+  Scenario: A single-page app answers every path with its page, as on Vercel, and a missing script stays not found
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop is a Create React App whose build leaves its page and one script
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/settings/profile" with "<h1>React app</h1>"
+    And the router's answer to "shop.weft.test/settings/profile" has "cache-control" set to "s-maxage=0"
+    And the router's answer to "shop.weft.test/static/js/main.js" has "cache-control" set to "s-maxage=31536000, immutable"
+    And the router on that server answers "shop.weft.test/static/js/gone.js" with status 404

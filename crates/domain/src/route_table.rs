@@ -1,7 +1,8 @@
 //! A `DeploySpec`'s routes, compiled once and applied to each request in Vercel's order: headers, then the
 //! `cleanUrls` and `trailingSlash` redirects, then the deploy's redirects (first match wins), then the
 //! filesystem (a file that exists is served as it is, and a function in `api/` at its own path is called), then
-//! rewrites (first match wins), then the routes of the functions in `api/` (decision 0135).
+//! rewrites (first match wins), then the routes of the functions in `api/` (decision 0135), then what the preset
+//! of a static site routes a path nothing else took to (decision 0146).
 //!
 //! `has` and `missing` conditions match a header, cookie or query parameter by key (and, when given, a
 //! value that is a regular expression over the whole value), or the host.
@@ -9,6 +10,7 @@
 use fancy_regex::Regex;
 
 use crate::api_routes::{ApiRoutes, merge_query};
+use crate::default_routes::Compiled as Defaults;
 use crate::deploy_spec::{Conditions, DeploySpec, RouteCondition, UrlStyle};
 use crate::route_pattern::{PathPattern, PatternError, fill};
 use crate::url_style::canonical_path;
@@ -72,6 +74,7 @@ pub struct RouteTable {
     redirects: Vec<(Matcher, String, u16)>,
     rewrites: Vec<(Matcher, String)>,
     api: Option<ApiRoutes>,
+    defaults: Option<Defaults>,
 }
 
 impl RouteTable {
@@ -94,17 +97,24 @@ impl RouteTable {
                 .map(|r| Ok((matcher(&r.source, &r.when)?, r.destination.clone())))
                 .collect::<Result<_, PatternError>>()?,
             api: spec.api_functions().map(|api| ApiRoutes::compile(api, spec.url_style.clean_urls)),
+            defaults: spec.build.default_routes.as_ref().map(|routes| routes.compile()).transpose()?,
         })
     }
 
     pub fn resolve(&self, request: &RouteRequest<'_>, file_exists: impl Fn(&str) -> bool) -> Resolution {
-        let headers = self
-            .headers
-            .iter()
-            .filter(|(m, _)| m.applies(request).is_some())
-            .flat_map(|(_, pairs)| pairs.iter().cloned())
-            .collect();
-        let outcome = self.outcome(request, file_exists);
+        let mut outcome = self.outcome(request, &file_exists);
+        // The preset's headers first, so the deploy's own replace any of the same name.
+        let mut headers: Vec<(String, String)> =
+            self.defaults.iter().flat_map(|defaults| defaults.headers(request.path)).collect();
+        let missed = outcome == RouteOutcome::Serve && !file_exists(request.path);
+        if let Some(fallback) =
+            self.defaults.as_ref().and_then(|d| d.fallback(request.path)).filter(|_| missed)
+        {
+            outcome = RouteOutcome::Rewrite { destination: fallback.page.clone() };
+            headers.extend(fallback.headers.iter().cloned());
+        }
+        let own = self.headers.iter().filter(|(m, _)| m.applies(request).is_some());
+        headers.extend(own.flat_map(|(_, pairs)| pairs.iter().cloned()));
         Resolution { headers, outcome }
     }
 

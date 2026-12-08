@@ -7,6 +7,7 @@ use weft_domain::OutputWithin;
 use weft_ports::RepoFiles;
 
 use crate::package::Package;
+use crate::routes::{self, Routes};
 
 /// What says a repository uses a preset.
 #[derive(Debug, PartialEq, Eq)]
@@ -37,6 +38,8 @@ pub(crate) struct StaticSite {
     pub(crate) output: &'static str,
     /// Where in that folder they are, when only the build can say (decision 0145).
     pub(crate) within: Option<OutputWithin>,
+    /// What Vercel routes for it (decision 0146).
+    pub(crate) routes: Option<&'static Routes>,
 }
 
 use Detector::{Major, Package as Pkg, Path};
@@ -47,7 +50,17 @@ const fn site(
     build: &'static str,
     output: &'static str,
 ) -> StaticSite {
-    StaticSite { id, every, some: &[], superseded_by: &[], build, build_always: false, output, within: None }
+    StaticSite {
+        id,
+        every,
+        some: &[],
+        superseded_by: &[],
+        build,
+        build_always: false,
+        output,
+        within: None,
+        routes: None,
+    }
 }
 
 const fn any(
@@ -56,52 +69,72 @@ const fn any(
     build: &'static str,
     output: &'static str,
 ) -> StaticSite {
-    StaticSite { id, every: &[], some, superseded_by: &[], build, build_always: false, output, within: None }
+    StaticSite {
+        id,
+        every: &[],
+        some,
+        superseded_by: &[],
+        build,
+        build_always: false,
+        output,
+        within: None,
+        routes: None,
+    }
+}
+
+impl StaticSite {
+    const fn routed(self, routes: &'static Routes) -> Self {
+        Self { routes: Some(routes), ..self }
+    }
 }
 
 /// Tried before Create React App, which Ionic React builds with too.
 pub(crate) const BEFORE_CRA: &[StaticSite] = &[
-    site("gatsby", &[Pkg("gatsby")], "gatsby build", "public"),
+    site("gatsby", &[Pkg("gatsby")], "gatsby build", "public").routed(&routes::GATSBY),
     site("hexo", &[Pkg("hexo")], "hexo generate", "public"),
     site("eleventy", &[Pkg("@11ty/eleventy")], "npx @11ty/eleventy", "_site"),
     StaticSite {
         within: Some(OutputWithin::OnlyFolder),
         ..any("docusaurus-2", &[Pkg("@docusaurus/core")], "docusaurus build", "build")
+            .routed(&routes::DOCUSAURUS_2)
     },
     StaticSite {
         within: Some(OutputWithin::OnlyFolder),
         ..any("docusaurus", &[Pkg("docusaurus")], "docusaurus-build", "build")
     },
     // Not `preact`, which other frameworks are built on: its command line.
-    site("preact", &[Pkg("preact-cli")], "preact build", "build"),
-    any("dojo", &[Pkg("@dojo/framework"), Path(".dojorc")], "dojo build", "output/dist"),
-    any("ember", &[Pkg("ember-source"), Pkg("ember-cli")], "ember build", "dist"),
-    site("vue", &[Pkg("@vue/cli-service")], "vue-cli-service build", "dist"),
+    site("preact", &[Pkg("preact-cli")], "preact build", "build").routed(&routes::SPA),
+    any("dojo", &[Pkg("@dojo/framework"), Path(".dojorc")], "dojo build", "output/dist")
+        .routed(&routes::DOJO),
+    any("ember", &[Pkg("ember-source"), Pkg("ember-cli")], "ember build", "dist").routed(&routes::SPA),
+    site("vue", &[Pkg("@vue/cli-service")], "vue-cli-service build", "dist").routed(&routes::VUE),
     site("scully", &[Pkg("@scullyio/init")], "ng build && scully", "dist/static"),
-    site("ionic-angular", &[Pkg("@ionic/angular")], "ng build", "www"),
+    site("ionic-angular", &[Pkg("@ionic/angular")], "ng build", "www").routed(&routes::SPA),
     StaticSite {
         within: Some(OutputWithin::OnlyFolderOrBrowser),
-        ..site("angular", &[Pkg("@angular/cli")], "ng build", "dist")
+        ..site("angular", &[Pkg("@angular/cli")], "ng build", "dist").routed(&routes::SPA)
     },
     StaticSite {
         within: Some(OutputWithin::FirstUndotted),
-        ..site("polymer", &[Pkg("polymer-cli")], "polymer build", "build")
+        ..site("polymer", &[Pkg("polymer-cli")], "polymer build", "build").routed(&routes::SPA)
     },
-    site("svelte", &[Pkg("svelte"), Pkg("sirv-cli")], "rollup -c", "public"),
+    site("svelte", &[Pkg("svelte"), Pkg("sirv-cli")], "rollup -c", "public").routed(&routes::SPA),
     StaticSite {
         superseded_by: &["vite"],
         ..site("ionic-react", &[Pkg("@ionic/react")], "react-scripts build", "build")
+            .routed(&routes::REACT_SCRIPTS)
     },
-    any("create-react-app", &[Pkg("react-scripts"), Pkg("react-dev-utils")], "react-scripts build", "build"),
+    any("create-react-app", &[Pkg("react-scripts"), Pkg("react-dev-utils")], "react-scripts build", "build")
+        .routed(&routes::REACT_SCRIPTS),
 ];
 
 /// Tried after Create React App and before Vite.
 pub(crate) const BEFORE_VITE: &[StaticSite] = &[
     site("gridsome", &[Pkg("gridsome")], "gridsome build", "dist"),
-    site("umijs", &[Pkg("umi")], "umi build", "dist"),
+    site("umijs", &[Pkg("umi")], "umi build", "dist").routed(&routes::SPA),
     site("sapper", &[Pkg("sapper")], "sapper export", "__sapper__/export"),
-    site("saber", &[Pkg("saber")], "saber build", "public"),
-    site("stencil", &[Pkg("@stencil/core")], "stencil build", "www"),
+    site("saber", &[Pkg("saber")], "saber build", "public").routed(&routes::SABER),
+    site("stencil", &[Pkg("@stencil/core")], "stencil build", "www").routed(&routes::STENCIL),
     any("brunch", &[Pkg("brunch"), Path("brunch-config.js")], "brunch build --production", "public"),
 ];
 
@@ -109,7 +142,7 @@ pub(crate) const BEFORE_VITE: &[StaticSite] = &[
 pub(crate) const AFTER_VITE: &[StaticSite] = &[
     site("vitepress", &[Pkg("vitepress")], "vitepress build docs", "docs/.vitepress/dist"),
     site("vuepress", &[Pkg("vuepress")], "vuepress build src", "src/.vuepress/dist"),
-    site("parcel", &[Pkg("parcel")], "parcel build", "dist"),
+    site("parcel", &[Pkg("parcel")], "parcel build", "dist").routed(&routes::PARCEL),
     StaticSite {
         every: &[Pkg("sanity")],
         ..any(
@@ -123,10 +156,11 @@ pub(crate) const AFTER_VITE: &[StaticSite] = &[
             "sanity build",
             "dist",
         )
+        .routed(&routes::SPA)
     },
     StaticSite {
         every: &[Major("@sanity/cli", "2")],
-        ..any("sanity-v2", &[Path("sanity.json")], "sanity build", "dist")
+        ..any("sanity-v2", &[Path("sanity.json")], "sanity build", "dist").routed(&routes::SPA)
     },
     // Many apps keep Storybook beside what they deploy, so it comes last, when nothing else is there.
     StaticSite {

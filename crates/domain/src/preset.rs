@@ -46,7 +46,8 @@ impl DeploySpec {
     /// `outputDirectory` stay as written. The preset's `bun` is `engines.bun`'s, which decides with the config's
     /// `bunVersion` whether the app runs on Bun.
     pub fn fill_from(&mut self, preset: Preset) {
-        let Preset { build, services, warnings } = preset;
+        let Preset { mut build, services, warnings } = preset;
+        let default_routes = build.default_routes.take();
         let engines_bun = build.bun;
         let chose_how_to_serve = self.build.output_directory.is_some() || self.web().is_some();
         let own = &mut self.build;
@@ -68,6 +69,10 @@ impl DeploySpec {
             own.output_directory = build.output_directory;
             own.output_within = build.output_within;
             self.services.extend(services.into_iter().filter(|s| s.kind == ServiceKind::Web));
+        }
+        // Vercel routes by the preset whatever folder it serves, and Weft only where it serves files (decision 0146).
+        if self.web().is_none() {
+            self.build.default_routes = default_routes;
         }
         // A command that runs pnpm, Yarn or Bun in a repository that names no manager (a monorepo's app folder,
         // deployed on its own) gets it at its latest, as on Vercel's build image, which has every one (decision 0090).
@@ -155,6 +160,31 @@ mod tests {
         assert_eq!(spec.build.build_command.as_deref(), Some("npm run build"));
         assert_eq!(spec.build.output_directory, None);
         assert_eq!(spec.services, [web("node server.js")]);
+    }
+
+    #[test]
+    fn routes_by_the_preset_only_where_files_are_served() {
+        let spa = crate::default_routes::DefaultRoutes {
+            fallback: Some(crate::default_routes::Fallback {
+                page: "/index.html".to_owned(),
+                headers: Vec::new(),
+            }),
+            ..Default::default()
+        };
+        let mut build = settings("npm install", "npm run build", Some("build"));
+        build.default_routes = Some(spa.clone());
+        let mut chosen = DeploySpec::empty(ConfigKind::Vercel);
+        chosen.build.output_directory = Some("out".to_owned());
+        chosen.fill_from(Preset { build: build.clone(), services: Vec::new(), warnings: Vec::new() });
+        assert_eq!(
+            chosen.build.default_routes,
+            Some(spa),
+            "whatever folder the deploy file names, as on Vercel"
+        );
+        let mut procfile = DeploySpec::empty(ConfigKind::Procfile);
+        procfile.services.push(web("node server.js"));
+        procfile.fill_from(Preset { build, services: Vec::new(), warnings: Vec::new() });
+        assert_eq!(procfile.build.default_routes, None, "an app answers every path");
     }
 
     #[test]

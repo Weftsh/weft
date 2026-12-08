@@ -247,3 +247,26 @@ fn a_storybook(world: &mut Weft, repo: String) {
     ];
     world.repository = Some((repo, files));
 }
+
+#[given(regex = r"^the repository (\S+) is a Create React App whose build leaves its page and one script$")]
+fn a_create_react_app(world: &mut Weft, repo: String) {
+    // As for Astro: the build script stands in for `react-scripts build`.
+    let build = "mkdir -p build/static/js && echo '<h1>React app</h1>' > build/index.html && \
+                 echo 'console.log(1)' > build/static/js/main.js";
+    let package = serde_json::json!({
+        "name": "shop", "private": true,
+        "scripts": { "build": build },
+        "devDependencies": { "react-scripts": "5.0.1" }
+    });
+    let files = vec![
+        ("vercel.json".to_owned(), r#"{ "installCommand": "true" }"#.to_owned()),
+        ("package.json".to_owned(), package.to_string()),
+    ];
+    world.repository = Some((repo, files));
+}
+
+#[then(expr = "the router's answer to {string} has {string} set to {string}")]
+async fn the_answer_has_header(world: &mut Weft, url: String, name: String, value: String) {
+    let (_, headers, _) = crate::steps::builds::answer(world, &url, &[]).await;
+    assert_eq!(headers.get(name.as_str()).and_then(|v| v.to_str().ok()), Some(value.as_str()), "{url}");
+}
