@@ -58,6 +58,8 @@ pub(crate) struct Plan {
     pub(crate) build: Option<String>,
     pub(crate) serve: Serve,
     pub(crate) problems: Vec<Problem>,
+    /// Variables its build needs, below the deploy file's and the project's own.
+    pub(crate) env: Vec<(&'static str, &'static str)>,
 }
 
 impl Framework {
@@ -150,13 +152,14 @@ impl Framework {
         };
         let files_in = |dir: &str| Serve::Files(dir.to_owned());
         let mut problems = Vec::new();
+        let mut env = Vec::new();
         let (build, serve) = match self {
             Self::NextJs => {
                 let exported = config_says(files, "next.config", &["output: 'export'", "output: \"export\""]);
                 ("next build", if exported { files_in("out") } else { start("next start") })
             }
-            Self::Nuxt => ("nuxt build", Serve::App(format!("node {NITRO_SERVER}"))),
-            Self::Nitro => ("nitro build", Serve::App(format!("node {NITRO_SERVER}"))),
+            Self::Nuxt => ("nuxt build", nitro_server(files, "nuxt.config", &mut env)),
+            Self::Nitro => ("nitro build", nitro_server(files, "nitro.config", &mut env)),
             Self::Remix => ("remix vite:build", start("remix-serve ./build/server/index.js")),
             Self::ReactRouter => {
                 let spa = config_says(files, "react-router.config", &["ssr: false"]);
@@ -184,7 +187,7 @@ impl Framework {
             Self::Node => {
                 let entry = backend::server_entry(files).filter(|_| !package.has_script("start"));
                 let serve = entry.map_or_else(|| Serve::App(manager.run("start")), Serve::Server);
-                return Plan { build: None, serve, problems };
+                return Plan { build: None, serve, problems, env };
             }
             Self::Backend(framework) => {
                 let serve = match framework.entry(files) {
@@ -200,15 +203,25 @@ impl Framework {
                         Serve::Checkout
                     }
                 };
-                return Plan { build: None, serve, problems };
+                return Plan { build: None, serve, problems, env };
             }
             Self::Other => {
                 let serve = if files.exists("public") { files_in("public") } else { Serve::Checkout };
-                return Plan { build: None, serve, problems };
+                return Plan { build: None, serve, problems, env };
             }
         };
-        Plan { build: Some(manager.exec(build)), serve, problems }
+        Plan { build: Some(manager.exec(build)), serve, problems, env }
     }
+}
+
+/// The server Nitro builds (Nitro's own apps and Nuxt's), which Weft runs. Nitro builds for Vercel wherever it sees
+/// `VERCEL`, as every build does (decision 0138), so the build is asked for the `node-server` preset, unless the app's
+/// config names a preset, which it keeps as it always has: `vercel`'s output is served in place of the server.
+fn nitro_server(files: &dyn RepoFiles, config: &str, env: &mut Vec<(&'static str, &'static str)>) -> Serve {
+    if !config_says(files, config, &["preset:", "preset :", "\"preset\""]) {
+        env.push(("NITRO_PRESET", "node-server"));
+    }
+    Serve::App(format!("node {NITRO_SERVER}"))
 }
 
 /// What a Vercel adapter builds: `.vercel/output`, which the build reads once it has run (decision 0023)
@@ -218,8 +231,9 @@ fn build_output() -> Serve {
 }
 
 /// SvelteKit is served the way its adapter builds it: `adapter-node` as an app (`node build`),
-/// `adapter-static` as files in `build`, `adapter-vercel` from `.vercel/output`. `adapter-auto` is named,
-/// with what to use instead.
+/// `adapter-static` as files in `build`, `adapter-vercel` from `.vercel/output`, and `adapter-auto` from there too:
+/// it builds with `adapter-vercel` where `VERCEL` is set, as it is in every build (decision 0138). Any other
+/// adapter is named, with what to use instead.
 fn sveltekit(package: &Package, files: &dyn RepoFiles, problems: &mut Vec<Problem>) -> Serve {
     let uses = |adapter: &str| {
         config_says(files, "svelte.config", &[adapter])
@@ -228,16 +242,16 @@ fn sveltekit(package: &Package, files: &dyn RepoFiles, problems: &mut Vec<Proble
     if uses("@sveltejs/adapter-static") {
         return Serve::Files("build".to_owned());
     }
-    if uses("@sveltejs/adapter-vercel") {
+    if uses("@sveltejs/adapter-vercel") || uses("@sveltejs/adapter-auto") {
         return build_output();
     }
     if !uses("@sveltejs/adapter-node") {
         problems.push(Problem {
             file: "svelte.config.js",
-            key: "@sveltejs/adapter-auto",
-            message: "picks an adapter only on hosts it knows, and Weft is not one yet: use \
-                      @sveltejs/adapter-node for an app, @sveltejs/adapter-vercel to deploy its build output, \
-                      or @sveltejs/adapter-static for files",
+            key: "kit.adapter",
+            message: "names an adapter Weft does not serve: use @sveltejs/adapter-node for an app, \
+                      @sveltejs/adapter-vercel or @sveltejs/adapter-auto to deploy its build output, or \
+                      @sveltejs/adapter-static for files",
         });
     }
     Serve::App("node build".to_owned())

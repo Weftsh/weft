@@ -91,7 +91,11 @@ fn gives_the_ignore_command_what_vercel_gives_it_and_the_projects_variables() {
     assert_eq!((value("GIT_CONFIG_KEY_0"), value("GIT_CONFIG_VALUE_0")), (vec!["safe.directory"], vec!["*"]));
     assert_eq!(value("API"), ["x"], "the project's own variables too");
     let build_env = runner.env().remove(1);
-    assert!(!build_env.iter().any(|(k, _)| k.starts_with("VERCEL_GIT")), "the build itself is as it was");
+    let built =
+        |key: &str| build_env.iter().filter(|(k, _)| k == key).map(|(_, v)| v.as_str()).collect::<Vec<_>>();
+    assert_eq!(built("VERCEL_GIT_COMMIT_REF"), ["feature/login"], "the build sees Vercel's variables too");
+    assert_eq!(built("VERCEL_ENV"), ["mine"], "with the project's own winning (decision 0138)");
+    assert!(built("GIT_CONFIG_KEY_0").is_empty(), "git trusts the checkout for the ignoreCommand alone");
 }
 
 #[test]

@@ -38,6 +38,11 @@ The first release, 0.1.0, will hold everything below.
   the app on Node, with a warning that says so. An Elysia server that only calls `listen` now runs.
 - A Nitro server deploys with no deploy config: Weft builds it with `nitro build` (or its `build` script) and runs the
   server Nitro builds, on Bun where it asks to, as a Nuxt app's does too.
+- Builds see the variables Vercel gives its builds (`VERCEL=1`, `CI=1`, `VERCEL_ENV` and the `VERCEL_GIT_*` ones),
+  and a variable the project sets wins. So SvelteKit's default `adapter-auto` builds and is served as on Vercel, a
+  page it renders on request at `/` included, and Nitro and Nuxt still build the Node server Weft runs unless their
+  config names a preset. With `CI=1`, a lockfile out of step with `package.json` fails pnpm's and Yarn's install, as
+  on Vercel.
 - A preview for every branch, behind GitHub sign-in, linked from its pull request with a smoke test and a
   screenshot; share links for reviewers without GitHub, and bypass tokens for CI and coding agents.
 - Production on your own domain, with HTTPS certificates each server gets for itself, a check of the DNS record it

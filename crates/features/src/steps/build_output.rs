@@ -18,12 +18,15 @@ enum Extra<'a> {
     Middleware,
     /// A Node function at this path that never answers.
     Stuck(&'a str),
+    /// The root rendered on request, not prerendered: `/` routed to `dest: "/"`, which is `functions/index.func`.
+    RenderedRoot,
 }
 
 /// `config.json`, with a route to the edge function or the middleware when there is one.
 fn config(extra: Extra<'_>) -> String {
     let (to_edge, middleware) = match extra {
         Extra::Nothing => (String::new(), ""),
+        Extra::RenderedRoot => (r#"{"src": "^/?(?:/__data.json)?$", "dest": "/"},"#.to_owned(), ""),
         Extra::Edge(path) | Extra::Stuck(path) => {
             (format!(r#"{{"src": "^/{path}$", "dest": "/{path}"}},"#), "")
         }
@@ -91,6 +94,12 @@ fn build_script(extra: Extra<'_>) -> String {
     );
     let (name, code, runtime) = match extra {
         Extra::Nothing => return script,
+        Extra::RenderedRoot => {
+            script.push_str(&format!(
+                "rm {out}/static/index.html\ncp -r {out}/functions/fn.func {out}/functions/index.func\n"
+            ));
+            return script;
+        }
         Extra::Edge(edge) => (edge, EDGE, "edge"),
         Extra::Middleware => ("_middleware", MIDDLEWARE, "edge"),
         Extra::Stuck(path) => (path, STUCK, "nodejs22.x"),
@@ -123,6 +132,28 @@ fn adapter_vercel(world: &mut Weft, repo: String, extra: Extra<'_>) {
     }
     let config = config.to_string();
     let files = vec![("vercel.json".to_owned(), config), ("build.sh".to_owned(), build_script(extra))];
+    world.repository = Some((repo, files));
+}
+
+#[given(regex = r"^the repository (\S+) is a SvelteKit app on adapter-auto$")]
+fn a_sveltekit_app_on_adapter_auto(world: &mut Weft, repo: String) {
+    // adapter-auto builds with its Vercel adapter only where `VERCEL` is set, and otherwise says so and builds
+    // nothing; the install is a no-op, as installing SvelteKit would need the network.
+    node_is_there();
+    let auto = "if [ -z \"$VERCEL\" ]; then echo 'Could not detect a supported production environment'; exit 0; fi\n\
+                sh build.sh\n";
+    let package = serde_json::json!({
+        "name": "shop",
+        "private": true,
+        "scripts": { "build": "sh auto.sh" },
+        "devDependencies": { "@sveltejs/kit": "2.0.0", "@sveltejs/adapter-auto": "3.0.0" }
+    });
+    let files = vec![
+        ("vercel.json".to_owned(), r#"{ "installCommand": "true" }"#.to_owned()),
+        ("package.json".to_owned(), package.to_string()),
+        ("auto.sh".to_owned(), auto.to_owned()),
+        ("build.sh".to_owned(), build_script(Extra::RenderedRoot)),
+    ];
     world.repository = Some((repo, files));
 }
 

@@ -96,12 +96,20 @@ fn builds_the_vercel_adapters_into_their_build_output() {
 }
 
 #[test]
-fn names_sveltekits_adapter_auto_with_what_to_use_instead() {
-    let package = r#"{"devDependencies":{"@sveltejs/kit":"2","@sveltejs/adapter-auto":"3"}}"#;
-    let preset = detect(&[("package.json", package)]);
+fn serves_sveltekits_adapter_auto_from_the_vercel_output_it_builds_and_names_an_adapter_weft_does_not_serve()
+{
+    let auto = r#"{"devDependencies":{"@sveltejs/kit":"2","@sveltejs/adapter-auto":"3"}}"#;
+    let preset = detect(&[("package.json", auto)]);
+    assert_eq!(output(&preset), Some(".vercel/output/static"));
+    assert!(preset.warnings.is_empty(), "{:?}", preset.warnings);
+    let netlify = r#"{"devDependencies":{"@sveltejs/kit":"2","@sveltejs/adapter-netlify":"4"}}"#;
+    let config =
+        "import adapter from '@sveltejs/adapter-netlify';\nexport default { kit: { adapter: adapter() } };";
+    let preset = detect(&[("package.json", netlify), ("svelte.config.js", config)]);
     let keys: Vec<&str> = preset.warnings.iter().map(|w| w.key.as_str()).collect();
-    assert_eq!(keys, ["@sveltejs/adapter-auto"]);
-    assert!(preset.warnings[0].message.contains("@sveltejs/adapter-vercel"));
+    assert_eq!(keys, ["kit.adapter"]);
+    assert!(preset.warnings[0].message.contains("@sveltejs/adapter-node"));
+    assert_eq!(web(&preset), Some("node build"));
 }
 
 #[test]
@@ -112,6 +120,23 @@ fn serves_a_react_router_spa_as_files_and_its_server_build_as_an_app() {
     assert_eq!(output(&spa), Some("build/client"));
     let server = detect(&[("package.json", package)]);
     assert_eq!(web(&server), Some("npx react-router-serve ./build/server/index.js"));
+}
+
+#[test]
+fn asks_nitro_for_the_node_server_weft_runs_unless_the_apps_config_names_a_preset() {
+    let env = |preset: &Preset| preset.build.env.get("NITRO_PRESET").cloned();
+    let nuxt = r#"{"dependencies":{"nuxt":"3"}}"#;
+    let nitro = r#"{"dependencies":{"nitropack":"2"}}"#;
+    for (package, config) in [(nuxt, "nuxt.config.ts"), (nitro, "nitro.config.ts")] {
+        assert_eq!(env(&detect(&[("package.json", package)])).as_deref(), Some("node-server"), "{config}");
+        let plain = detect(&[("package.json", package), (config, "export default { srcDir: 'server' }")]);
+        assert_eq!(env(&plain).as_deref(), Some("node-server"), "{config} names no preset");
+        let named = "export default defineNuxtConfig({ nitro: { preset: 'vercel' } })";
+        let vercel = detect(&[("package.json", package), (config, named)]);
+        assert_eq!((env(&vercel), web(&vercel)), (None, Some("node .output/server/index.mjs")), "{config}");
+    }
+    let next = detect(&[("package.json", r#"{"dependencies":{"next":"15"}}"#)]);
+    assert!(next.build.env.is_empty(), "{:?}", next.build.env);
 }
 
 #[test]

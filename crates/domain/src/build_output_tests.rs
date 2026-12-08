@@ -209,6 +209,30 @@ fn routes_a_real_sveltekit_build_as_vercel_does() {
     assert_eq!(at("/no/such/page"), OutputOutcome::Function("![-]/catchall".to_owned()));
 }
 
+#[test]
+fn renders_the_root_with_its_index_function_where_it_is_not_prerendered() {
+    // What SvelteKit's Vercel adapter writes for a root it renders on request: `/` and `/__data.json` to `dest: "/"`,
+    // which is `functions/index.func`, and everything else to its catch-all (e2e flow 115).
+    let output = BuildOutput {
+        routes: vec![
+            OutputRoute::Phase("filesystem".to_owned()),
+            route("^/?(?:/__data.json)?$", Some("/")),
+            route("/.*", Some("/![-]/catchall")),
+        ],
+        functions: ["![-]/catchall", "index", "index/__data.json"].map(str::to_owned).to_vec(),
+        overrides: Vec::new(),
+        time_limits: std::collections::BTreeMap::new(),
+    };
+    let (routes, skipped) = output.compile();
+    assert!(skipped.is_empty(), "{skipped:?}");
+    let files = |p: &str| p == "/_app/immutable/start.js";
+    let at = |path: &str| routes.resolve("GET", path, files).outcome;
+    assert_eq!(at("/"), OutputOutcome::Function("index".to_owned()));
+    assert_eq!(at("/__data.json"), OutputOutcome::Function("index".to_owned()));
+    assert_eq!(at("/no/such/page"), OutputOutcome::Function("![-]/catchall".to_owned()));
+    assert_eq!(at("/_app/immutable/start.js"), OutputOutcome::Static("/_app/immutable/start.js".to_owned()));
+}
+
 /// What Next.js writes for its middleware: a route that calls it for the pages its matcher names, then goes on.
 fn with_middleware() -> OutputRoutes {
     let output = BuildOutput {

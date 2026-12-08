@@ -4,7 +4,8 @@
 //! deploy a push started is skipped first if the project's own rules say so (decision 0068). Every command has
 //! the project's build cache's home, and the framework's cache is put back first and kept once all succeed
 //! (decision 0079). A repository with a `package.json` builds on the runtime it asks for, which the server provides
-//! (decision 0090). Its functions in `api/` are found before it builds, as Vercel finds them (decision 0135).
+//! (decision 0090). Its functions in `api/` are found before it builds, as Vercel finds them (decision 0135). Its
+//! commands see the variables Vercel gives its builds, the project's own winning over them (decision 0138).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -169,6 +170,7 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: Opt
     .filter_map(|(command, programs)| Some((command.clone()?, programs)))
     .collect();
     let caches = crate::build_cache::restore(request, tools, &spec);
+    let env = crate::build_env::for_commands(request, commit, &env);
     if let Err(reason) = run_commands(request, tools, &commands, &dir, &env, &folders) {
         return failed(reason, Some(spec));
     }

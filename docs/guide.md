@@ -180,7 +180,9 @@ it, through a small host that serves whatever the file exports, an app or a `fet
 to the port Weft gives it, and the files in `public` are served before it. A `server.js` or `src/server.js` with no
 framework runs the same way (decision 0133). With `"bunVersion": "1.x"` in `vercel.json`, or `engines.bun` in
 `package.json`, such a server runs on Bun, and so does the server a Nitro or Nuxt app builds, with Bun fetched beside
-the package manager that installs it; `engines.node` keeps it on Node, as on Vercel (decision 0134). A `vercel.json` or Procfile that leaves build settings out gets them from
+the package manager that installs it; `engines.node` keeps it on Node, as on Vercel (decision 0134). A Nitro or
+Nuxt app builds that Node server even though its build sees `VERCEL=1`: Weft names `NITRO_PRESET=node-server` for it,
+unless its config names a preset of its own or the project sets the variable (decision 0138). A `vercel.json` or Procfile that leaves build settings out gets them from
 the same preset; what it sets always wins (decision 0011). Next.js runs as its own server (`next start`), so ISR,
 `/_next/image` and route handlers work as Next.js defines them, their caches beside the revision and in the team's bucket when one is connected (decisions 0075 and 0106). A project in a monorepo names its directory, as
 Vercel's Root Directory does: `weft projects create site --repo acme/monorepo --root-directory web/site`
@@ -235,8 +237,9 @@ Procfile beside it is named on the deploy as not used. Every key is checked agai
 Weft does not know stops the deploy and names where it is, where in `vercel.json` it would be a warning. It is
 committed in plain text: a variable whose name says it is a secret gets a warning to set it with `weft env set`.
 
-A build that leaves `.vercel/output` (Vercel's Build Output API v3, which SvelteKit's `adapter-vercel`, Astro's
-`@astrojs/vercel` and Nuxt's Vercel preset write) is served from it, as Vercel would (decision 0023): its
+A build that leaves `.vercel/output` (Vercel's Build Output API v3, which SvelteKit's `adapter-vercel` and
+`adapter-auto` write, Astro's `@astrojs/vercel`, and Nitro and Nuxt when their config names Vercel's preset) is
+served from it, as Vercel would (decision 0023): its
 `config.json` routes decide between its static files, a redirect, and its Node functions, which run in one
 host process per deployment that the agent writes beside the build and freezes and wakes like any app. Edge
 functions run in that host too, under Node, until workerd does (decision 0027), and the deploy says so.
@@ -327,6 +330,13 @@ days. The change is live once those builds are. While production is rolled back,
 again with the new values, and waits for a promote as every deploy does then. A deployment made from a folder, or
 production on a branch it no longer has, is left as it is, and the answer says so and what to deploy. Add
 `--no-redeploy` to change the variable only and let it wait for the next deploy.
+
+Every build also sees the variables Vercel gives its builds, which frameworks made for Vercel read: `VERCEL=1`,
+`CI=1`, `VERCEL_ENV` (`production` or `preview`), `VERCEL_GIT_PROVIDER`, `VERCEL_GIT_REPO_OWNER`,
+`VERCEL_GIT_REPO_SLUG`, `VERCEL_GIT_COMMIT_REF` (the branch) and `VERCEL_GIT_COMMIT_SHA` (none for a deploy from a
+folder). A variable the project or its deploy file sets wins, so `weft env set shop CI 0` builds with `CI=0`
+(decision 0138). With `CI=1` a lockfile out of step with `package.json` fails pnpm's and Yarn's install, as it does on
+Vercel. `VERCEL_URL` and the rest of Vercel's list, and Vercel's variables in the running app, are not given yet.
 
 ## Domains and HTTPS
 
