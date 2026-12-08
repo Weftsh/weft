@@ -238,8 +238,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: web/.node-version
+      # pnpm run from web/, whose package.json pins its version, so corepack takes that one (as CI does).
       - name: The dashboard, built
-        run: corepack enable && pnpm --dir web install --frozen-lockfile && pnpm --dir web/dashboard run build
+        run: corepack enable && cd web && pnpm install --frozen-lockfile && pnpm --dir dashboard run build
       - name: ZAP on the API, the dashboard and what the router serves
         run: tools/zap-scan.sh
       - uses: actions/upload-artifact@v4
