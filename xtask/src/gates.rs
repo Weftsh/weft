@@ -63,6 +63,8 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
         None
     };
     step("clippy", || clippy(root, &plan.rust))?;
+    // On every run: a dependency goes unused when code stops using it as often as when a manifest changes.
+    step("unused dependencies", || machete(root, mode))?;
     // The crates held to a coverage floor run their tests once, measured, in the last gate (decision 0113).
     let measured = coverage::chosen(root, mode, &plan.measure)?;
     let names = measured.iter().map(|c| c.name.clone()).collect();
@@ -181,6 +183,27 @@ fn deny(root: &Path, mode: Mode) -> Result {
         // cargo-deny 0.22 takes `--config` before the subcommand.
         &["deny", "--config", ".unslop/deny.toml", "--log-level", "error", "check"],
     )
+}
+
+/// A crate that declares a dependency it never uses (decision 0126): read from the sources, in under a second.
+fn machete(root: &Path, mode: Mode) -> Result {
+    // cargo-machete takes itself for a cargo subcommand only where `CARGO_PKG_NAME` is unset, and `cargo xtask` (a
+    // `cargo run`) sets it for everything xtask starts: with it, `machete` and every flag read as folders to search.
+    let machete = |args: &[&str]| {
+        let mut command = Command::new(cargo());
+        command.arg("machete").args(args).env_remove("CARGO_PKG_NAME").current_dir(root);
+        command
+    };
+    if !machete(&["--version"]).output().is_ok_and(|output| output.status.success()) {
+        return missing("cargo-machete", mode);
+    }
+    if machete(&[]).status()?.success() {
+        Ok(())
+    } else {
+        Err("a crate declares a dependency it never uses: remove it, or say why under \
+             [package.metadata.cargo-machete] in its Cargo.toml (decision 0126)"
+            .into())
+    }
 }
 
 pub(crate) fn missing(tool: &str, mode: Mode) -> Result {

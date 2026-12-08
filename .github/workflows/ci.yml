@@ -108,7 +108,7 @@ jobs:
       # Prebuilt binaries: seconds, where `cargo install` would take minutes.
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-nextest,cargo-deny,cargo-llvm-cov
+          tool: cargo-nextest,cargo-deny,cargo-llvm-cov,cargo-machete
       # The web gates (the marketing site, the dashboard) need Node (web/.node-version) and pnpm (the version
       # web/package.json pins, from corepack): set up only when the plan runs one of them, as xtask decides
       # from the same lists it plans with, or the base is unknown.
