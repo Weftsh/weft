@@ -1,15 +1,16 @@
-//! The scenarios tagged `@upgrade` and `@load` are carried out by scripts in the heavy suites, not by this runner:
-//! tools/upgrade-test.sh builds the releases before this one and runs each as a server does (decision 0116), and
-//! tools/load-test.sh builds this one optimised and times it (decision 0118). So every step of theirs must be one its
-//! script says as it holds, word for word, or the scenario would promise what nothing checks.
+//! The scenarios tagged `@upgrade`, `@load` and `@chaos` are carried out by scripts in the heavy suites, not by this
+//! runner: tools/upgrade-test.sh builds the releases before this one and runs each as a server does (decision 0116),
+//! tools/load-test.sh builds this one optimised and times it (decision 0118), and tools/chaos-test.sh cuts the
+//! connections between its binaries and kills them (decision 0121). So every step of theirs must be one its script
+//! says as it holds, word for word, or the scenario would promise what nothing checks.
 
 use std::path::Path;
 
 const KEYWORDS: [&str; 5] = ["Given ", "When ", "Then ", "And ", "But "];
 
 /// Each tag, and the script that carries out the scenarios it marks.
-pub(crate) const SCRIPTED: [(&str, &str); 2] =
-    [("upgrade", "tools/upgrade-test.sh"), ("load", "tools/load-test.sh")];
+pub(crate) const SCRIPTED: [(&str, &str); 3] =
+    [("upgrade", "tools/upgrade-test.sh"), ("load", "tools/load-test.sh"), ("chaos", "tools/chaos-test.sh")];
 
 #[test]
 fn every_scripted_step_is_one_its_script_says_holds() {

@@ -21,6 +21,10 @@
 #   operator's token, then its spider and active scan of the dashboard and of what the router serves; any alert of
 #   medium risk or more that tools/zap/accepted.tsv does not accept fails it (tools/zap-scan.sh, decision 0120). ZAP's
 #   reports are kept as an artifact.
+# - Chaos: this commit run as a server runs it, with moto as the team's bucket, through the control plane stopped, the
+#   bucket out of reach, the server cut off from the control plane and the server restarting with everything on it
+#   killed; every visitor answered until the restart, and the apps back after it (tools/chaos-test.sh, decision 0121).
+#   Its logs are kept as an artifact.
 # - Advisories: the lockfile against RustSec's database as it is today (cargo-deny, decision 0119), which CI asks only
 #   of a change to a manifest.
 name: Heavy suites
@@ -29,7 +33,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "The suites to run, space-separated (mutants fuzz upgrade load zap advisories), or all"
+        description: "The suites to run, space-separated (mutants fuzz upgrade load chaos zap advisories), or all"
         required: false
         default: all
       from:
@@ -213,6 +217,36 @@ jobs:
         with:
           name: load-results
           path: target/load-test
+          retention-days: 14
+
+  chaos:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'chaos')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: moto, standing in for the team's bucket
+        run: python3 -m venv "$HOME/moto" && "$HOME/moto/bin/pip" install --quiet 'moto[server]==5.2.6'
+      - name: The control plane down, the bucket out of reach, a partition and a reboot
+        run: MOTO_SERVER="$HOME/moto/bin/moto_server" tools/chaos-test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chaos-logs
+          path: target/chaos-test/log
           retention-days: 14
 
   zap:
