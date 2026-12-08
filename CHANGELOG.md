@@ -28,6 +28,8 @@ The first release, 0.1.0, will hold everything below.
 - `bunVersion` in `vercel.json` or `platform.json`, and `engines.bun` in `package.json`, run such a server on Bun, as
   on Vercel: Weft fetches the newest Bun beside the package manager that installs the app, and `engines.node` keeps
   the app on Node, with a warning that says so. An Elysia server that only calls `listen` now runs.
+- A Nitro server deploys with no deploy config: Weft builds it with `nitro build` (or its `build` script) and runs the
+  server Nitro builds, on Bun where it asks to, as a Nuxt app's does too.
 - A preview for every branch, behind GitHub sign-in, linked from its pull request with a smoke test and a
   screenshot; share links for reviewers without GitHub, and bypass tokens for CI and coding agents.
 - Production on your own domain, with HTTPS certificates each server gets for itself, a check of the DNS record it

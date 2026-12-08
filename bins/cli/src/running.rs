@@ -46,6 +46,7 @@ fn framework_name(id: &str) -> Option<&'static str> {
     Some(match id {
         "nextjs" => "Next.js",
         "nuxtjs" => "Nuxt",
+        "nitro" => "Nitro",
         "remix" => "Remix",
         "react-router" => "React Router",
         "sveltekit" | "sveltekit-1" => "SvelteKit",

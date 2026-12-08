@@ -13,6 +13,9 @@ use crate::toolchain::{ManagerAsk, called_manager};
 /// the file that imports its framework: `node .weft/server-host.mjs src/index.ts`.
 pub const SERVER_HOST: &str = ".weft/server-host.mjs";
 
+/// The server Nitro builds for Node (Nitro's own apps and Nuxt's), started as `node .output/server/index.mjs`.
+pub const NITRO_SERVER: &str = ".output/server/index.mjs";
+
 /// The settings a framework's preset gives a repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preset {

@@ -153,6 +153,9 @@ it, as its ACME client would have.
 | 106 | An agent that is not root, through the runtime service (decision 0132): the service as root, the agent and the router as `ubuntu`; a Procfile app in a container of the service's, root's, held to its limits; frozen and woken (started afresh, as this sandbox's root cannot snapshot); the agent restarted with the app untouched. Then the service moving to each release the agent moves to: built as 0.0.1 from its own copy, the agent's link moved to 0.0.2 and then 0.0.3, each fetched and checked by the service itself, the copy before removed, the app's process the same throughout and the agent saying nothing of the restart (after a fix); the agent's link back to 0.0.2 left the service on 0.0.3, and a 0.0.4 signed with another key was refused | 2026-12-08 | Pass, after a fix |
 | 107 | An app in a folder of a workspace (decision 0090): acme/workspace, a pnpm workspace whose root `package.json` names pnpm 12.26.0 and whose `apps/web` depends on `@acme/greeting` through `workspace:*`, deployed with `--root-directory apps/web`. Before the fix it failed on `npm install` ("Unsupported URL Type workspace:"); after, it built with `pnpm install` on pnpm 12.26.0 and serves the workspace package's greeting | 2026-12-08 | Pass, after a fix |
 | 108 | Which pnpm, by its lockfile (decision 0090): acme/pnpmlock, a `pnpm-lock.yaml` at '9.0' and no `packageManager`, depending on esbuild, whose install script nobody approved. Before the fix it took pnpm 12.26.0, the registry's latest, which stopped with `ERR_PNPM_IGNORED_BUILDS`; after, it fetched pnpm 10.34.9 by pnpm's `latest-10` dist-tag, which skipped the script with a warning, and the page it built says pnpm/10.34.9 ran it. acme/workspace, which names pnpm 12.26.0, still built on 12.26.0 | 2026-12-08 | Pass, after a fix |
+| 109 | A server made for Vercel, with no start script (decision 0133): acme/vexpress (Express 5, `src/index.ts` exporting its app, `public/logo.txt`), acme/vhono, acme/vlisten (an `index.js` that only calls `listen(3000)`) and acme/vplain (a `server.js` with no dependencies), none with a `start` script, a lockfile or a config file, each run as `node .weft/server-host.mjs <entry>` and answering through the router, on the port Weft gave it; acme/vlink, whose `.weft` is a link out of the build, failed with what was refused and nothing written where it led | 2026-12-08 | Pass, after a fix |
+| 110 | A server made for Vercel that asks for Bun (decision 0134): acme/vbun, Elysia that only calls `listen`, with `bunVersion` `1.x` and npm, run as `bun .weft/server-host.mjs src/index.ts` on Bun 1.4.5 fetched from the npm registry beside npm, answering on Weft's port as `nobody`; acme/vbunnode, Express with `engines.node` `22.x`, kept on Node 22 with the warning on `bunVersion` | 2026-12-08 | Pass |
+| 111 | A Nitro server (decision 0134): acme/vnitro, `nitropack` 2.14.0 and its own `nitro.config.ts`, no deploy config, built by its `nitro build` script and run as Nitro's server on Node; acme/vnitrobun, the same with `bunVersion` `1.x`, run as `bun .output/server/index.mjs` on Bun 1.4.5; each answering its routes, its `public` file and Weft's port through the router, its preview 401 | 2026-12-08 | Pass |
 
 ### 1. A static site
 
@@ -3619,3 +3622,26 @@ r vbunnode.weft.localhost /      # Hello from Express on Node v22.23.5
 
 Last run 8 December 2026, on the stack restarted on this build, with Bun from the npm registry (`@oven/bun-linux-x64`,
 checked against its integrity); the four apps of flow 109 still answered as before.
+
+### 111. A Nitro server
+
+Vercel's `nitro-bun` example answered 404 at the root in the conformance corpus: Weft had no Nitro preset, read a plain
+project and served nothing. acme/vnitro has `nitropack` 2.14.0, a `build` script of `nitro build`, a `nitro.config.ts`,
+`routes/index.ts` and `routes/api/who.ts`, and `public/hello.txt`; no lockfile, so npm installs it. acme/vnitrobun is the
+same with a `vercel.json` of `{ "bunVersion": "1.x" }`.
+
+```sh
+for n in vnitro vnitrobun; do $W projects create $n --repo acme/$n && $W deploy $n; done
+for n in vnitro vnitrobun; do ready $n; done
+$W deployments list vnitro      # runs: Nitro's server, `node .output/server/index.mjs`; runs on Node 26.14.0 with npm
+$W deployments list vnitrobun   # runs: Nitro's server, `bun .output/server/index.mjs`; runs on Node 26.14.0 with npm and Bun 1.4.5
+$W logs vnitrobun | grep nitro  # > nitro build; Building Nitro Server (preset: node-server ...); Nitro Server built
+r vnitro.weft.localhost /             # Hello from Nitro on Node v26.14.0
+r vnitrobun.weft.localhost /          # Hello from Nitro on Bun 1.4.5
+r vnitrobun.weft.localhost /api/who   # {"path":"/api/who","bun":"1.4.5","port":"23626"}
+r vnitrobun.weft.localhost /hello.txt # from Nitro's public folder
+ps -eo user,args | grep '.output/server'   # nobody node .output/server/index.mjs; nobody bun .output/server/index.mjs
+```
+
+Last run 8 December 2026, on the stack restarted on this build, with nitropack from the npm registry: each built in about
+12 s, the preview of each answered 401, and flows 109 and 110's apps still answered.

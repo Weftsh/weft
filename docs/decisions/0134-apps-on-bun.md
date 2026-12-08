@@ -30,6 +30,11 @@ is `Bun.serve`. When does an app run on Bun on Weft, which Bun, and where does i
   repository's package manager, as on Vercel, so an npm project asking for Bun installs with npm and runs on Bun,
   which is fetched beside npm; a project whose package manager is Bun already has Bun's program and fetches nothing
   more.
+- **And the server Nitro builds.** Nitro's own Vercel preset (`nitropack` 2, `nitro` 3, read from the npm packages,
+  never run) runs its function on Bun when `bunVersion` or `engines.bun` asks, and Nuxt builds through it. Weft builds
+  a Nitro app (Nitro's preset, or Nuxt's) for Node, `.output/server/index.mjs`, which is Nitro's own server; it starts
+  with `bun` in place of `node` the same way (`bun .output/server/index.mjs`), and only when the web process is
+  exactly that command.
 - **Anything else keeps its own command, and says so.** A Next.js app, a `start` script, or files served from an
   output directory run as they did, on Node, with a warning on the key that asked for Bun naming what still runs as it
   is written. On Vercel those run their functions on Bun; on Weft a framework's own server (`next start`) is the
@@ -37,7 +42,7 @@ is `Bun.serve`. When does an app run on Bun on Weft, which Bun, and where does i
 
 ## Consequences
 
-- A server made for Vercel that asks for Bun runs on Bun with no edits, and an Elysia server that only calls `listen`
+- A server made for Vercel, a Nitro app or a Nuxt app that asks for Bun runs on Bun with no edits, and an Elysia server that only calls `listen`
   serves on the port Weft gives it (e2e flow 110). Whether Vercel's own Bun examples now serve is for the conformance
   corpus's next run to say.
 - A toolchain carries Bun beside its package manager: the agent's claim, the wire's `ToolchainShape` (`bun`) and the
