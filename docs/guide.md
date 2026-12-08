@@ -245,6 +245,22 @@ request on with headers and cookies of its own (decision 0048). Each function is
 vercel.json's `functions` (`api/*.js`, `app/api/**/*`) or its own `.vc-config.json`: a request it runs past is
 answered 504 (decision 0067). Prerender caching and route conditions are named on the deploy as not run yet.
 
+### Functions in api/
+
+A project made for Vercel can keep its server code as functions in `api/`, one file each, and deploy with no
+configuration (decision 0135): `api/hello.js` answers `/api/hello`, and `api/users/[id].ts` answers `/api/users/42`
+with `id=42` in its query, beside the site's own files. Each runs in the same host as a build output's functions, on
+the Node the repository asks for, called as Vercel calls it: a default export with Node's `req` and `res` and Vercel's
+helpers (`req.query`, `req.cookies`, `req.body`, `res.status`, `res.send`, `res.json`, `res.redirect`; turn them off
+with `NODEJS_HELPERS=0`), or web-standard handlers (`export function GET(request)`, or `fetch`), or an edge function
+(`export const config = { runtime: 'edge' }`). vercel.json's `functions` gives each its `maxDuration`. Files in a
+folder, or with a name, that starts with `_` or `.` are not functions, so `api/_lib/db.js` is for them to import.
+Nothing in `api/`, nor `package.json`, the lockfiles or `README.md`, is ever served as a file. Two functions that would
+answer the same path (`api/user.js` and `api/user.ts`) stop the deploy, in Vercel's words. Weft runs the Node ones:
+a Go, Python, Ruby or Rust function is named on the deploy and answers 404 (run such an app from its Dockerfile), and
+an app with a server of its own (Next.js, a Procfile, a server made for Vercel) keeps it, with `api/` named on the
+deploy as not run.
+
 ### Procfiles and Dockerfiles
 
 A repository whose Procfile has a `web:` line is an app: the agent starts it with a `PORT` once it is built,

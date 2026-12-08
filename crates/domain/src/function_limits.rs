@@ -67,6 +67,24 @@ impl BuildOutput {
     }
 }
 
+impl crate::api_functions::ApiFunctions {
+    /// Gives each function in `api/` the time limit of the first rule that names it and sets one. Returns the
+    /// patterns that name none of them, for the deploy to warn about.
+    pub fn apply_function_rules(&mut self, rules: &[FunctionRule]) -> Vec<String> {
+        for function in &self.functions {
+            let limit = rules.iter().filter(|rule| rule.names(&function.name)).find_map(|rule| rule.timeout);
+            if let Some(limit) = limit {
+                self.time_limits.insert(function.name.clone(), limit.as_secs());
+            }
+        }
+        rules
+            .iter()
+            .filter(|rule| !self.functions.iter().any(|function| rule.names(&function.name)))
+            .map(|rule| rule.pattern.clone())
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -109,6 +127,16 @@ mod tests {
     fn says_which_patterns_name_none_of_the_functions() {
         let mut output = BuildOutput { functions: vec!["api/hello".to_owned()], ..BuildOutput::default() };
         let left = output.apply_function_rules(&[rule("api/*.js", Some(30)), rule("lib/*.go", Some(30))]);
+        assert_eq!(left, ["lib/*.go"]);
+    }
+
+    #[test]
+    fn gives_a_function_in_api_the_limit_of_the_rule_that_names_its_file() {
+        let files = ["api/slow.ts".to_owned(), "api/fast.js".to_owned()];
+        let found = crate::api_functions::find(&files).ok().flatten();
+        let mut api = found.map(|found| found.api).unwrap_or_default();
+        let left = api.apply_function_rules(&[rule("api/slow.ts", Some(60)), rule("lib/*.go", Some(5))]);
+        assert_eq!(api.time_limits.into_iter().collect::<Vec<_>>(), [("api/slow".to_owned(), 60)]);
         assert_eq!(left, ["lib/*.go"]);
     }
 }

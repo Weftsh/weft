@@ -371,3 +371,6 @@ mod cache;
 
 #[path = "server_build_runtime_tests.rs"]
 mod runtime;
+
+#[path = "server_build_api_tests.rs"]
+mod api;

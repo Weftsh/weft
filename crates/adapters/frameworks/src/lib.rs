@@ -15,7 +15,7 @@ mod runtime;
 use weft_domain::{BuildSettings, ConfigKind, ConfigWarning, Preset, Service, ServiceKind};
 use weft_ports::{ConfigError, FrameworkDetector, RepoFiles};
 
-pub use crate::backend::{SERVER_HOST, SERVER_HOST_SCRIPT};
+pub use crate::backend::{SERVER_HOST, SERVER_HOST_SCRIPT, TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT};
 use crate::framework::{Framework, Serve};
 use crate::manager::Manager;
 use crate::package::Package;

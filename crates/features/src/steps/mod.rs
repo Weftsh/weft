@@ -7,6 +7,7 @@ mod agent_tokens;
 pub(crate) mod agent_updates;
 mod agents;
 pub(crate) mod alerts;
+mod api_functions;
 mod app_sdk;
 mod app_states;
 pub(crate) mod apps;

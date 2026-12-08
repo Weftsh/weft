@@ -157,3 +157,89 @@ fn refuses_to_compile_a_pattern_it_cannot_match_faithfully() {
         vec![Rewrite { source: "/a{b}".into(), destination: "/".into(), when: Conditions::default() }];
     assert!(RouteTable::compile(&spec).is_err());
 }
+
+/// A static site with functions in `api/`, and the rewrites single-page apps write.
+fn with_functions(rewrites: &[(&str, &str)], clean_urls: bool) -> RouteTable {
+    let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+    let files: Vec<String> = ["api/hello.ts", "api/index.js", "api/users/[id].js", "api/post.js"]
+        .iter()
+        .map(|file| (*file).to_owned())
+        .collect();
+    spec.api = crate::api_functions::find(&files).ok().flatten().map(|found| found.api);
+    spec.rewrites = rewrites
+        .iter()
+        .map(|(source, destination)| Rewrite {
+            source: (*source).into(),
+            destination: (*destination).into(),
+            when: Conditions::default(),
+        })
+        .collect();
+    spec.url_style.clean_urls = clean_urls;
+    RouteTable::compile(&spec).expect("compiles")
+}
+
+fn at(table: &RouteTable, path: &str, files: &[&str]) -> RouteOutcome {
+    let request = RouteRequest { path, host: "x", headers: &[], cookies: &[], query: &[] };
+    table.resolve(&request, |p| files.contains(&p)).outcome
+}
+
+fn function(name: &str, query: Option<&str>) -> RouteOutcome {
+    RouteOutcome::Function { name: name.into(), query: query.map(str::to_owned) }
+}
+
+#[test]
+fn calls_a_function_in_api_at_its_path_and_never_serves_its_source() {
+    let table = with_functions(&[], false);
+    assert_eq!(at(&table, "/api/hello", &[]), function("api/hello", None));
+    assert_eq!(at(&table, "/api", &[]), function("api/index", None));
+    assert_eq!(at(&table, "/api/hello.ts", &[]), function("api/hello", None));
+    assert_eq!(at(&table, "/api/users/42", &[]), function("api/users/[id]", Some("id=42")));
+    assert_eq!(at(&table, "/api/nothing", &[]), RouteOutcome::NotFound);
+    assert_eq!(at(&table, "/api/data.json", &[]), RouteOutcome::NotFound, "nothing under /api is a file");
+    assert_eq!(at(&table, "/", &["/"]), RouteOutcome::Serve);
+    assert_eq!(at(&table, "/about", &[]), RouteOutcome::Serve);
+}
+
+#[test]
+fn keeps_vercels_order_a_file_then_a_function_then_the_rewrites_then_the_dynamic_routes() {
+    let spa = with_functions(&[("/(.*)", "/index.html")], false);
+    assert_eq!(at(&spa, "/api/hello", &["/index.html"]), function("api/hello", None), "in the filesystem");
+    assert_eq!(
+        at(&spa, "/api/users/42", &["/index.html"]),
+        RouteOutcome::Rewrite { destination: "/index.html".into() },
+        "a catch-all rewrite comes before a dynamic function's route, as on Vercel"
+    );
+    let careful = with_functions(&[("/((?!api/).*)", "/index.html")], false);
+    assert_eq!(at(&careful, "/api/users/42", &["/index.html"]), function("api/users/[id]", Some("id=42")));
+    assert_eq!(
+        at(&careful, "/dashboard", &["/index.html"]),
+        RouteOutcome::Rewrite { destination: "/index.html".into() }
+    );
+}
+
+#[test]
+fn a_rewrite_to_a_function_calls_it_with_what_the_rewrite_adds_to_the_query() {
+    let table = with_functions(
+        &[("/u/:id", "/api/users/:id?from=u"), ("/blog/:slug", "/api/post?slug=:slug"), ("/(.*)", "/api")],
+        false,
+    );
+    assert_eq!(at(&table, "/u/7", &[]), function("api/users/[id]", Some("from=u&id=7")));
+    assert_eq!(at(&table, "/blog/hi", &[]), function("api/post", Some("slug=hi")));
+    assert_eq!(at(&table, "/anything/else", &[]), function("api/index", None));
+    let to_a_file = with_functions(&[("/(.*)", "/api/hello")], false);
+    assert_eq!(
+        at(&to_a_file, "/x", &["/api/hello"]),
+        RouteOutcome::Rewrite { destination: "/api/hello".into() },
+        "a file comes first"
+    );
+}
+
+#[test]
+fn with_clean_urls_redirects_a_functions_source_name_to_its_path() {
+    let table = with_functions(&[], true);
+    assert_eq!(
+        at(&table, "/api/hello.ts", &[]),
+        RouteOutcome::Redirect { location: "/api/hello".into(), status: 308 }
+    );
+    assert_eq!(at(&table, "/api/hello", &[]), function("api/hello", None));
+}

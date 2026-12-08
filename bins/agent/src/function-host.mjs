@@ -1,20 +1,38 @@
 // Weft's host for a build's functions (decision 0023): what Vercel's Node launcher does, on this server. Edge
 // functions run here too, as web-standard handlers, until workerd runs them (decision 0027).
-// The router sends each request with its original path and names the function in `x-weft-function`; the
-// function's module is loaded once from `<WEFT_FUNCTIONS>/<name>.func` and its default export called with
-// Node's request and response, as Vercel calls it. A function given a time limit (its `maxDuration`, from
-// vercel.json or its own `.vc-config.json`, which the agent writes to `function-limits.json` beside this file) is
-// answered 504 once it runs past it, as Vercel's are (decision 0067).
+// The router sends each request with its original path and names the function in `x-weft-function`. A build output's
+// function is loaded once from `<WEFT_FUNCTIONS>/<name>.func`; a function in `api/` (decision 0135) from the file
+// `WEFT_API`, the manifest the agent writes, names for it, and only from inside the project. Each is called as Vercel
+// calls it: a default export with Node's request and response (Vercel's helpers added, as `node-helpers.mjs` says), or
+// web-standard handlers, one per method or `fetch`, or an edge function, with a `Request`. A function given a time
+// limit (its `maxDuration`, from vercel.json or its own `.vc-config.json`, which the agent writes to
+// `function-limits.json` beside this file) is answered 504 once it runs past it, as Vercel's are (decision 0067).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { addHelpers, ApiError } from './node-helpers.mjs';
+import { typescriptHooks } from './typescript-hooks.mjs';
 
 const root = path.resolve(process.env.WEFT_FUNCTIONS ?? '.vercel/output/functions');
+const project = fs.realpathSync('.');
+/** The file of each function in `api/`, by name, when this host runs them. */
+const api = process.env.WEFT_API ? JSON.parse(fs.readFileSync(process.env.WEFT_API, 'utf8')) : null;
+const helpers = process.env.NODEJS_HELPERS !== '0';
+const METHODS = ['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'DELETE', 'PATCH'];
 const loaded = new Map();
+/** Loads one function at a time, so a `listen` caught while one loads is that one's. */
+let loading = Promise.resolve();
 const limitsFile = path.join(path.dirname(fileURLToPath(import.meta.url)), 'function-limits.json');
 /** Seconds by function name; a build from before decision 0067 has no file, and no limits. */
 const limits = fs.existsSync(limitsFile) ? JSON.parse(fs.readFileSync(limitsFile, 'utf8')) : {};
+const waitUntil = (promise) => Promise.resolve(promise).catch((error) => console.error(error));
+// `waitUntil` from `@vercel/functions`, which reads it from here.
+Object.defineProperty(globalThis, Symbol.for('@vercel/request-context'), {
+  configurable: true,
+  value: { get: () => ({ waitUntil }) },
+});
+if (api) typescriptHooks(path.join(project, 'package.json'));
 
 /** Answers 504 once the function `name` runs past its time limit, if it has one; a response already begun is
  * cut off, as Vercel cuts it. What the function writes afterwards goes nowhere. */
@@ -33,9 +51,19 @@ function holdToLimit(name, res) {
   res.on('close', () => clearTimeout(timer));
 }
 
-/** The function named `name`, if it is one of this build's: its handler, and whether it is an edge function. */
-async function load(name) {
-  if (loaded.has(name)) return loaded.get(name);
+/** The function named `name`, if it is one of this build's: how to call it. */
+function load(name) {
+  let found = loaded.get(name);
+  if (!found) {
+    found = loading = loading.catch(() => undefined).then(() => (api ? fromApi(name) : fromOutput(name)));
+    loaded.set(name, found);
+    found.then((it) => it || loaded.delete(name), () => undefined);
+  }
+  return found;
+}
+
+/** A function a build output holds, by its `.vc-config.json`. */
+async function fromOutput(name) {
   if (typeof name !== 'string' || name.split('/').some((part) => part === '' || part === '.' || part === '..')) {
     return null;
   }
@@ -44,9 +72,43 @@ async function load(name) {
   const config = JSON.parse(fs.readFileSync(path.join(dir, '.vc-config.json'), 'utf8'));
   const module = await import(pathToFileURL(path.join(dir, config.handler ?? config.entrypoint ?? 'index.js')).href);
   const handler = module.default ?? module.handler ?? module;
-  const found = { handler, edge: String(config.runtime ?? '').startsWith('edge') };
-  loaded.set(name, found);
-  return found;
+  if (String(config.runtime ?? '').startsWith('edge')) return { web: handler };
+  // Vercel's Node launcher: `(req, res)`, with its helpers when the function was built for them.
+  if (typeof handler === 'function' && handler.length >= 2) return { node: handler, helpers: config.shouldAddHelpers };
+  return { web: handler };
+}
+
+/** A function in `api/`, by the file the manifest names for it, never one outside the project; as Vercel takes what
+ * it exports, through the `.default`s TypeScript and CommonJS leave, and a server it starts in place of a handler. */
+async function fromApi(name) {
+  const file = typeof name === 'string' && Object.hasOwn(api, name) ? api[name] : undefined;
+  if (typeof file !== 'string') return null;
+  let real;
+  try {
+    real = fs.realpathSync(path.resolve(project, file));
+  } catch {
+    return null;
+  }
+  if (!real.startsWith(project + path.sep)) return null;
+  let server = null;
+  const listen = http.Server.prototype.listen;
+  http.Server.prototype.listen = function () {
+    server = this;
+    return this;
+  };
+  let module;
+  try {
+    module = await import(pathToFileURL(real).href);
+  } finally {
+    http.Server.prototype.listen = listen;
+  }
+  let handler = module;
+  for (let i = 0; i < 5 && handler?.default; i++) handler = handler.default;
+  const web = METHODS.some((method) => typeof handler?.[method] === 'function') || typeof handler?.fetch === 'function';
+  if (String(module.config?.runtime ?? '').startsWith('edge') || web) return { web: handler };
+  if (typeof handler === 'function') return { node: handler, helpers: typeof handler.listen !== 'function' };
+  if (server) return { node: (req, res) => server.emit('request', req, res), helpers: false };
+  throw new Error(`${file} exports no handler: export default a function of (req, res), or GET, POST, ... or fetch`);
 }
 
 /** A web-standard handler (a function, `fetch`, or one export per method, each taking a `Request` and
@@ -64,8 +126,7 @@ async function web(handler, req, res) {
     return;
   }
   // Edge functions take a context beside the request; `waitUntil` lets work outlive the answer.
-  const context = { waitUntil: (promise) => Promise.resolve(promise).catch((e) => console.error(e)) };
-  const response = await call(request, context);
+  const response = await call(request, { waitUntil });
   const headers = {};
   for (const [name, value] of response.headers) if (name !== 'set-cookie') headers[name] = value;
   const cookies = response.headers.getSetCookie();
@@ -88,13 +149,19 @@ http
       if (!found) {
         res.statusCode = 404;
         res.end(`No function ${name} in this build.\n`);
-      } else if (!found.edge && typeof found.handler === 'function' && found.handler.length >= 2) {
-        // Vercel's Node launcher: `(req, res)`. An edge function's two arguments are a request and a context.
-        await found.handler(req, res);
+      } else if (found.node) {
+        if (found.helpers && helpers) await addHelpers(req, res);
+        await found.node(req, res);
       } else {
-        await web(found.handler, req, res);
+        await web(found.web, req, res);
       }
     } catch (error) {
+      if (error instanceof ApiError) {
+        // As Vercel answers a body its helpers could not read: the status and its reason, nothing else.
+        if (!res.headersSent) [res.statusCode, res.statusMessage] = [error.statusCode, error.message];
+        res.end();
+        return;
+      }
       console.error(`function ${name} failed:`, error);
       if (!res.headersSent) res.statusCode = 500;
       res.end('The function failed: its project\'s logs say why.\n');

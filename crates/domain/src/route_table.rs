@@ -1,12 +1,14 @@
 //! A `DeploySpec`'s routes, compiled once and applied to each request in Vercel's order: headers, then the
 //! `cleanUrls` and `trailingSlash` redirects, then the deploy's redirects (first match wins), then the
-//! filesystem (a file that exists is served as it is), then rewrites (first match wins).
+//! filesystem (a file that exists is served as it is, and a function in `api/` at its own path is called), then
+//! rewrites (first match wins), then the routes of the functions in `api/` (decision 0135).
 //!
 //! `has` and `missing` conditions match a header, cookie or query parameter by key (and, when given, a
 //! value that is a regular expression over the whole value), or the host.
 
 use fancy_regex::Regex;
 
+use crate::api_routes::{ApiRoutes, merge_query};
 use crate::deploy_spec::{Conditions, DeploySpec, RouteCondition, UrlStyle};
 use crate::route_pattern::{PathPattern, PatternError, fill};
 use crate::url_style::canonical_path;
@@ -33,6 +35,13 @@ pub enum RouteOutcome {
     },
     /// Serve the requested path as it is.
     Serve,
+    /// Call this function in `api/` with the request's own path, and its query with `query` added over it.
+    Function {
+        name: String,
+        query: Option<String>,
+    },
+    /// Nothing answers: a path under `/api` that no function takes.
+    NotFound,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +71,7 @@ pub struct RouteTable {
     headers: Vec<(Matcher, Vec<(String, String)>)>,
     redirects: Vec<(Matcher, String, u16)>,
     rewrites: Vec<(Matcher, String)>,
+    api: Option<ApiRoutes>,
 }
 
 impl RouteTable {
@@ -83,6 +93,7 @@ impl RouteTable {
                 .iter()
                 .map(|r| Ok((matcher(&r.source, &r.when)?, r.destination.clone())))
                 .collect::<Result<_, PatternError>>()?,
+            api: spec.api.as_ref().map(|api| ApiRoutes::compile(api, spec.url_style.clean_urls)),
         })
     }
 
@@ -101,6 +112,10 @@ impl RouteTable {
         if let Some(location) = canonical_path(request.path, &self.url_style) {
             return RouteOutcome::Redirect { location, status: 308 };
         }
+        let slash = self.url_style.trailing_slash == Some(true);
+        if let Some(location) = self.api.as_ref().and_then(|api| api.clean_redirect(request.path, slash)) {
+            return RouteOutcome::Redirect { location, status: 308 };
+        }
         for (matcher, destination, status) in &self.redirects {
             if let Some(captures) = matcher.applies(request) {
                 return RouteOutcome::Redirect { location: fill(destination, &captures), status: *status };
@@ -109,12 +124,36 @@ impl RouteTable {
         if file_exists(request.path) {
             return RouteOutcome::Serve;
         }
-        for (matcher, destination) in &self.rewrites {
-            if let Some(captures) = matcher.applies(request) {
-                return RouteOutcome::Rewrite { destination: fill(destination, &captures) };
-            }
+        let Some(api) = &self.api else { return self.rewritten(request).unwrap_or(RouteOutcome::Serve) };
+        if let Some(hit) = api.at(request.path) {
+            return RouteOutcome::Function { name: hit.name, query: None };
         }
-        RouteOutcome::Serve
+        if let Some(rewritten) = self.rewritten(request) {
+            let RouteOutcome::Rewrite { destination } = &rewritten else { return rewritten };
+            let (path, query) =
+                destination.split_once('?').map_or((destination.as_str(), None), |(p, q)| (p, Some(q)));
+            // A rewrite to a function calls it, unless a file is there: the filesystem comes first.
+            let called = (!file_exists(path)).then(|| api.at(path).or_else(|| api.routed(path))).flatten();
+            return match called {
+                Some(hit) => {
+                    RouteOutcome::Function { name: hit.name, query: merge_query(query, hit.query.as_deref()) }
+                }
+                None => rewritten,
+            };
+        }
+        match api.routed(request.path) {
+            Some(hit) => RouteOutcome::Function { name: hit.name, query: hit.query },
+            None if ApiRoutes::reserved(request.path) => RouteOutcome::NotFound,
+            None => RouteOutcome::Serve,
+        }
+    }
+
+    /// The first rewrite that applies.
+    fn rewritten(&self, request: &RouteRequest<'_>) -> Option<RouteOutcome> {
+        self.rewrites.iter().find_map(|(matcher, destination)| {
+            let captures = matcher.applies(request)?;
+            Some(RouteOutcome::Rewrite { destination: fill(destination, &captures) })
+        })
     }
 }
 

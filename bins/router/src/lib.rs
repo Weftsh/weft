@@ -53,6 +53,7 @@ mod preview;
 mod proxy;
 mod proxy_v2;
 mod remote_images;
+mod routed;
 mod screenshots;
 mod serve;
 pub mod serving;
@@ -71,7 +72,7 @@ use std::sync::Arc;
 /// edge server writes, a URL path to the file it names, and a query's parameters as the preview and image routes read
 /// them. Everything else a visitor sends is read by hyper, rustls or the domain.
 pub mod parsers {
-    pub use crate::files::{decode as decode_segment, resolve as file_for};
+    pub use crate::files::{Served, decode as decode_segment, resolve as file_for};
     pub use crate::images::parameter as image_parameter;
     pub use crate::preview::query as preview_query;
     pub use crate::proxy_v2::{NotAHeader, header as write_proxy_header, read as read_proxy_header};

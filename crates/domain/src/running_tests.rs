@@ -48,6 +48,18 @@ fn says_a_build_output_serves_with_its_functions() {
 }
 
 #[test]
+fn says_the_router_serves_the_files_of_a_site_whose_functions_are_in_api() {
+    let mut spec = DeploySpec::empty(ConfigKind::Detected);
+    spec.build.output_directory = Some("dist".to_owned());
+    spec.services.push(service("web", crate::API_HOST_COMMAND, ServiceKind::Web));
+    let files = ["api/hello.ts".to_owned(), "api/users/[id].js".to_owned()];
+    spec.api = crate::api_functions::find(&files).ok().flatten().map(|found| found.api);
+    let running = Running::of(&spec);
+    assert_eq!(running.site, Site::Files { directory: Some("dist".to_owned()) });
+    assert_eq!(running.functions, ["api/users/[id]", "api/hello"]);
+}
+
+#[test]
 fn says_a_dockerfile_s_image_runs_whatever_else_the_spec_holds() {
     let mut spec = DeploySpec::empty(ConfigKind::Dockerfile);
     spec.build.dockerfile = Some("Dockerfile".to_owned());

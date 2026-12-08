@@ -1,6 +1,6 @@
-//! One request: which build, then the build's own routes (redirects, the filesystem, rewrites, headers),
-//! then a file, or the app that serves the build. A build that left `.vercel/output` is routed by its own
-//! `config.json` instead (`output`).
+//! One request: which build, then the build's own routes (redirects, the filesystem, rewrites, its functions in
+//! `api/`, headers: `routed`), then a file, or the app that serves the build. A build that left `.vercel/output` is
+//! routed by its own `config.json` instead (`output`).
 
 use std::sync::Arc;
 
@@ -9,7 +9,6 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use weft_contracts::{HostRoute, RouteMove, Upstreams};
-use weft_domain::{RouteOutcome, RouteRequest};
 
 use crate::challenges::First;
 use crate::files::{self, Site};
@@ -24,7 +23,8 @@ use crate::moving;
 use crate::output;
 use crate::preview;
 use crate::proxy::{self, Via, plain as text};
-use crate::state::{Compiled, RouterState};
+use crate::routed;
+use crate::state::RouterState;
 use crate::waking;
 
 pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Request) -> Response {
@@ -118,61 +118,18 @@ pub(crate) async fn for_route(
         return images::answer(state, &route, settings, site.as_ref(), &uri, request.headers()).await;
     }
     let secure = request.extensions().get::<Secure>().is_some();
-    let target = Target { state, route: &route, matched: &matched, site: site.as_ref(), app, host, secure };
+    let api = compiled.spec.api.is_some();
+    let target =
+        Target { state, route: &route, matched: &matched, site: site.as_ref(), app, api, host, secure };
     let (mut response, headers) = match &compiled.output {
         Some(routes) => output::answer(&target, routes, request).await,
-        None => routed(&target, &compiled, request).await,
+        None => routed::answer(&target, &compiled, request).await,
     };
     finish(&mut response, headers, passed.cookies);
     if method == Method::HEAD {
         *response.body_mut() = Body::empty();
     }
     response
-}
-
-/// A build routed by its `vercel.json`: the response, and the headers its rules add.
-async fn routed(
-    target: &Target<'_>,
-    compiled: &Compiled,
-    request: Request,
-) -> (Response, Vec<(String, String)>) {
-    let (uri, headers) = (request.uri().clone(), request.headers().clone());
-    let request_headers: Vec<(String, String)> = headers
-        .iter()
-        .filter_map(|(k, v)| v.to_str().ok().map(|v| (k.as_str().to_owned(), v.to_owned())))
-        .collect();
-    let cookies = parse_pairs(headers.get(header::COOKIE).and_then(|c| c.to_str().ok()).unwrap_or(""), ';');
-    let query = parse_pairs(uri.query().unwrap_or(""), '&');
-    let route_request = RouteRequest {
-        path: uri.path(),
-        host: target.host,
-        headers: &request_headers,
-        cookies: &cookies,
-        query: &query,
-    };
-    let site = target.site;
-    let resolution =
-        compiled.table.resolve(&route_request, |path| site.is_some_and(|site| site.resolve(path).is_some()));
-    let response = match resolution.outcome {
-        RouteOutcome::Redirect { location, status } => {
-            let status = StatusCode::from_u16(status).unwrap_or(StatusCode::PERMANENT_REDIRECT);
-            (status, [(header::LOCATION, location)]).into_response()
-        }
-        RouteOutcome::Rewrite { destination }
-            if destination.starts_with("http://") || destination.starts_with("https://") =>
-        {
-            text(StatusCode::BAD_GATEWAY, "Rewrites to other hosts are not supported on Weft yet.")
-        }
-        RouteOutcome::Rewrite { destination } => {
-            let (path, rewritten_query) = match destination.split_once('?') {
-                Some((path, query)) => (path, Some(query)),
-                None => (destination.as_str(), None),
-            };
-            target.respond(path, rewritten_query.or(uri.query()), request).await
-        }
-        RouteOutcome::Serve => target.respond(uri.path(), uri.query(), request).await,
-    };
-    (response, resolution.headers)
 }
 
 /// The deploy's headers for this path, and the cookies the router sets, on whatever answered.
@@ -205,6 +162,8 @@ pub(crate) struct Target<'a> {
     /// The build's files; none for an app without an output directory, whose checkout is its source.
     pub(crate) site: Option<&'a Site>,
     pub(crate) app: bool,
+    /// Its functions are in `api/` (decision 0135): the app answers only the functions the routes name.
+    pub(crate) api: bool,
     pub(crate) host: &'a str,
     /// Whether the visitor came over HTTPS.
     secure: bool,
@@ -212,7 +171,7 @@ pub(crate) struct Target<'a> {
 
 impl Target<'_> {
     /// A file if one is there (Vercel's filesystem phase), else the app, else the build's 404.
-    async fn respond(&self, path: &str, query: Option<&str>, request: Request) -> Response {
+    pub(crate) async fn respond(&self, path: &str, query: Option<&str>, request: Request) -> Response {
         let readable = matches!(*request.method(), Method::GET | Method::HEAD);
         if let Some(site) = self.site.filter(|_| readable)
             && let Some(found) = site.resolve(path)
@@ -224,10 +183,33 @@ impl Target<'_> {
         {
             return sent;
         }
-        if !self.app {
+        if self.api && !readable && self.site.is_some_and(|site| site.resolve(path).is_some()) {
+            return text(StatusCode::METHOD_NOT_ALLOWED, "static files answer GET and HEAD only");
+        }
+        if !self.app || self.api {
             return not_found(self.site).await;
         }
         self.to_app(path, query, request).await
+    }
+
+    /// The function `name`, run by the host the agent writes beside the build, given `path` and `query`.
+    pub(crate) async fn function(
+        &self,
+        name: &str,
+        path: &str,
+        query: Option<&str>,
+        mut request: Request,
+    ) -> Response {
+        if !self.app {
+            return text(StatusCode::BAD_GATEWAY, "This build's functions are not running.");
+        }
+        match HeaderValue::try_from(name) {
+            Ok(name) => {
+                request.headers_mut().insert(output::FUNCTION_HEADER, name);
+                self.to_app(path, query, request).await
+            }
+            Err(_) => text(StatusCode::BAD_GATEWAY, "This build names a function the router cannot call."),
+        }
     }
 
     /// The app, with `path` and `query`.
@@ -313,18 +295,6 @@ pub(crate) async fn not_found(site: Option<&Site>) -> Response {
     }
 }
 
-fn parse_pairs(text: &str, separator: char) -> Vec<(String, String)> {
-    text.split(separator)
-        .filter_map(|pair| {
-            let pair = pair.trim();
-            (!pair.is_empty()).then(|| match pair.split_once('=') {
-                Some((k, v)) => (k.to_owned(), v.to_owned()),
-                None => (pair.to_owned(), String::new()),
-            })
-        })
-        .collect()
-}
-
 #[cfg(test)]
 #[path = "serve_tests.rs"]
 mod tests;
@@ -364,6 +334,10 @@ mod output_tests;
 #[cfg(test)]
 #[path = "serve_middleware_tests.rs"]
 mod middleware_tests;
+
+#[cfg(test)]
+#[path = "serve_api_tests.rs"]
+mod api_tests;
 
 #[cfg(test)]
 #[path = "serve_gzip_tests.rs"]

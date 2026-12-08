@@ -237,6 +237,9 @@ pub struct DeploySpec {
     /// How the image built from `build.dockerfile` runs, once it is built (decision 0077).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<crate::image_config::ImageConfig>,
+    /// The functions in the project's `api/` folder, when it has any (decision 0135).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api: Option<crate::api_functions::ApiFunctions>,
 }
 
 impl DeploySpec {
@@ -257,6 +260,7 @@ impl DeploySpec {
             warnings: Vec::new(),
             output: None,
             image: None,
+            api: None,
         }
     }
 

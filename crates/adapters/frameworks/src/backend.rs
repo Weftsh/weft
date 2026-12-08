@@ -11,6 +11,10 @@ use crate::package::Package;
 pub use weft_domain::SERVER_HOST;
 /// The host itself.
 pub const SERVER_HOST_SCRIPT: &str = include_str!("server-host.mjs");
+/// Where the agent writes, beside each host that loads a project's own TypeScript, how it is loaded.
+pub const TYPESCRIPT_HOOKS: &str = ".weft/typescript-hooks.mjs";
+/// The hooks themselves, which the server host and the function host import.
+pub const TYPESCRIPT_HOOKS_SCRIPT: &str = include_str!("typescript-hooks.mjs");
 
 /// The frameworks Vercel runs from an entry, most specific first: NestJS runs on Express or Fastify, and supersedes
 /// both, as it does on Vercel; the rest in the order of Vercel's own list.
