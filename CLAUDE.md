@@ -111,7 +111,11 @@ down gets paid for again.
 - Asked whether CI is red, answer from the Actions list itself, every workflow, since the maintainer last looked:
   each red run with its cause and the green run after it, and what is still running; a red run a person meets
   unexplained reads as one nobody watched. Tell them of a red run as soon as it is found, not only once it is
-  green again. (Asked three times, 4 to 8 December 2026.)
+  green again. (Asked three times, 4 to 8 December 2026.) A heavy suite started by hand is watched to its end as a
+  push's run is (a background wait on its run id), and a red attempt is told to the maintainer in the turn it is
+  found, before it is re-run; a re-run that goes green does not make the red attempt something to mention later,
+  and a fix to a heavy suite is run on the runner before it is called done. (A red conformance attempt was re-run
+  and fixed but not told, 8 December 2026.)
 - Build in small, complete commits: each one passes the gates and leaves the docs true.
 - Push early and often: every green commit goes to the work branch and `main` straight away. Cut a step into
   commits small enough that no work sits uncommitted for long; a step that touches every layer lands layer
