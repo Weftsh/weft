@@ -45,12 +45,18 @@ fn builds_with_the_build_script_or_the_frameworks_own_command() {
 fn runs_nextjs_as_a_server_unless_it_exports_files() {
     let next = r#"{"dependencies":{"next":"15"},"scripts":{"start":"next start"}}"#;
     let server = detect(&[("package.json", next)]);
-    assert_eq!((web(&server), output(&server)), (Some("npm run start"), None));
+    assert_eq!((web(&server), output(&server)), (Some("npx next start"), None));
     let config = "export default { output: 'export' };";
     let exported = detect(&[("package.json", next), ("next.config.mjs", config)]);
     assert_eq!((web(&exported), output(&exported)), (None, Some("out")));
     let unscripted = detect(&[("package.json", r#"{"dependencies":{"next":"15"}}"#)]);
     assert_eq!(web(&unscripted), Some("npx next start"));
+}
+
+#[test]
+fn runs_nextjs_on_the_port_weft_gives_it_whatever_port_its_start_script_names() {
+    let docs = r#"{"dependencies":{"next":"16"},"scripts":{"start":"next start --port 3001"}}"#;
+    assert_eq!(web(&detect(&[("package.json", docs), ("pnpm-lock.yaml", "")])), Some("pnpm exec next start"));
 }
 
 #[test]

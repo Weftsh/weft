@@ -12,9 +12,11 @@ the feature works as promised. Does Next.js under `next start` do what the PRD p
 
 ## Decision
 
-- **Next.js runs as its own server.** A repository that depends on `next` builds with `next build` and runs with its
-  `start` script (or `next start`), in a container like any other app (decision 0047), unless its `next.config`
-  exports static files (`output: 'export'`), which are served from `out` (decision 0011). An app that targets
+- **Next.js runs as its own server.** A repository that depends on `next` builds with `next build` and runs with
+  `next start`, in a container like any other app (decision 0047), unless its `next.config` exports static files
+  (`output: 'export'`), which are served from `out` (decision 0011). Never its own `start` script, which Vercel never
+  runs: until 8 December 2026 Weft ran it, and the conformance corpus's microfrontend docs app (`next start --port
+  3001`) listened on a port of its own, not the one Weft gave it. An app that targets
   Vercel's Build Output API is served from `.vercel/output` (decisions 0023 and 0048).
 - **ISR and image optimisation are Next.js's own**, kept where Next.js keeps them: under the revision's `.next` on
   the server's disk, which the app's container may write (its build folder is the one folder it may change). A page

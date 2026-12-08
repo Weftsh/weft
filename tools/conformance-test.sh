@@ -254,8 +254,42 @@ if config is not None:
     print("    vercel.json: " + json.dumps(config, separators=(",", ":"))[:600])
 PY
 }
+look() { # <project> <deployment> <source> <folder>: for an entry that failed or answered 4xx, what it holds and was told
+  # A status under 500 counts as deployed (an app may answer 404 at its root, as one with a basePath does), so the job's
+  # log says what each such entry is, to tell an app's own 404 from one with nothing to serve.
+  weft --json deployments list "$1" > "$R/listed.json" 2> /dev/null || : > "$R/listed.json"
+  git -C "$3" ls-tree --name-only FETCH_HEAD "$4/" > "$R/files.txt" 2> /dev/null || : > "$R/files.txt"
+  git -C "$3" show "FETCH_HEAD:$4/package.json" > "$R/package.json" 2> /dev/null || : > "$R/package.json"
+  python3 - "$2" "$R/listed.json" "$R/files.txt" "$R/package.json" "$R/answer" "$4" << 'PY'
+import json, re, sys
+def load(path):
+    try:
+        with open(path) as file:
+            return json.load(file)
+    except (OSError, ValueError):
+        return None
+deployment, listed, files, package, answer, folder = sys.argv[1:]
+found = next((d for d in load(listed) or [] if d.get("id") == deployment), {})
+for warning in found.get("warnings", []):
+    print("    warned: " + warning[:200])
+names = [line.strip()[len(folder) + 1:] for line in open(files) if line.strip()]
+print("    files: " + " ".join(names)[:400])
+package = load(package) or {}
+if package:
+    print("    scripts: " + json.dumps(package.get("scripts", {}), separators=(",", ":"))[:400])
+    wanted = {**package.get("dependencies", {}), **package.get("devDependencies", {})}
+    print("    engines: " + json.dumps(package.get("engines", {})) + "; uses: " + " ".join(sorted(wanted))[:300])
+try:
+    text = open(answer, errors="replace").read()
+except OSError:
+    text = ""
+if text:
+    print("    answered: " + re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", text)).strip()[:200])
+PY
+}
 deploy_entry() { # <project>: deployed, and its outcome in outcome, code, why, status and id
   weft deploy "$1" > /dev/null
+  : > "$R/answer"
   outcome="not deployed" code=- why="" status=none id=-
   for _ in $(seq 1 $((MINUTES * 12))); do
     read -r id status <<< "$(status_of "$1")"
@@ -297,6 +331,7 @@ while IFS=$'\t' read -r entry src top folder; do
   fi
   printf '%s\t%s\t%s\t%s\t%s\n' "$entry" "$outcome" "$code" "$why" "$first" | tee -a "$U/results.tsv" | cut -c1-240
   [ "$status" != failed ] || explain "$src" "$folder"
+  case "$status:$code" in failed:* | ready:4??) look "$name" "$id" "$src" "$folder" ;; esac
 done < "$R/mine.tsv"
 holds "When each entry of the corpus is deployed with no edits, as production"
 if [ "$PARTS" = 1 ]; then

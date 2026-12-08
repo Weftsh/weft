@@ -184,7 +184,7 @@ the package manager that installs it; `engines.node` keeps it on Node, as on Ver
 Nuxt app builds that Node server: its build is not told it is on Vercel (no `VERCEL` or `VERCEL_ENV`, which Nitro and
 `@nuxt/image` read as a reason to build for Vercel's platform), unless the project sets them, and a preset its config
 names still wins (decision 0138). A `vercel.json` or Procfile that leaves build settings out gets them from
-the same preset; what it sets always wins (decision 0011). Next.js runs as its own server (`next start`), so ISR,
+the same preset; what it sets always wins (decision 0011). Next.js runs as its own server (`next start`, on the port Weft gives it, never the app's own start script, which Vercel never runs), so ISR,
 `/_next/image` and route handlers work as Next.js defines them, their caches beside the revision and in the team's bucket when one is connected (decisions 0075 and 0106). A project in a monorepo names its directory, as
 Vercel's Root Directory does: `weft projects create site --repo acme/monorepo --root-directory web/site`
 (`weft projects update` changes it for the next deploy). Its config is read, its commands run and what it

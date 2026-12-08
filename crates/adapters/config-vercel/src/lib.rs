@@ -36,6 +36,9 @@ impl ConfigSource for VercelJson {
             message: format!("is not valid JSON: {error}"),
         })?;
         let keys = document.as_object().ok_or_else(|| invalid("(top level)", "must be an object"))?;
+        if let Some(services) = keys.get("services") {
+            return Err(services_later(services));
+        }
         let mut spec = DeploySpec::empty(ConfigKind::Vercel);
         for (key, value) in keys {
             apply(&mut spec, key, value)?;
@@ -74,6 +77,23 @@ fn apply(spec: &mut DeploySpec, key: &str, value: &Value) -> Result<(), ConfigEr
         _ => spec.warn(FILE, key, "not supported by Weft; ignored"),
     }
     Ok(())
+}
+
+/// `services`: several services from one repository, each with its own folder, framework or entrypoint, and rewrites
+/// that send paths to them (`"destination": {"service": "backend"}`). The PRD leaves several services from one
+/// repository until after Weft's first version; such a project has no app at its top, so its deploy stops and says
+/// what does deploy now: each service as a project of its own.
+fn services_later(value: &Value) -> ConfigError {
+    let names = value.as_object().map(|services| services.keys().cloned().collect::<Vec<_>>().join(", "));
+    let named =
+        names.filter(|names| !names.is_empty()).map(|names| format!(" ({names})")).unwrap_or_default();
+    invalid(
+        "services",
+        &format!(
+            "names several services{named}, which Weft does not deploy from one repository yet. Deploy each service \
+             as a project of its own, with its `root` as the project's root directory"
+        ),
+    )
 }
 
 /// `bunVersion`: the Bun the app runs on (decision 0134), a range that allows Bun 1 (`1.x`), as Vercel reads it.

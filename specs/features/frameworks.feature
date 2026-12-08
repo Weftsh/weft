@@ -19,7 +19,7 @@ Feature: Framework detection
 
     Examples:
       | dependency             | lockfile          | framework  | install      | build          | served                                    |
-      | next                   | pnpm-lock.yaml    | nextjs     | pnpm install | pnpm run build | the app starts with "pnpm run start"      |
+      | next                   | pnpm-lock.yaml    | nextjs     | pnpm install | pnpm run build | the app starts with "pnpm exec next start" |
       | astro                  | package-lock.json | astro      | npm install  | npm run build  | the files are served from "dist"          |
       | @sveltejs/adapter-node | yarn.lock         | sveltekit  | yarn install | yarn run build | the app starts with "node build"          |
       | vite                   | bun.lock          | vite       | bun install  | bun run build  | the files are served from "dist"          |

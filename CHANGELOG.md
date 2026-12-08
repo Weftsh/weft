@@ -60,6 +60,9 @@ The first release, 0.1.0, will hold everything below.
 - A deploy GitHub pushed is told the repository's id, the login of the commit's author and the pull request open from
   its branch (`VERCEL_GIT_REPO_ID`, `VERCEL_GIT_COMMIT_AUTHOR_LOGIN`, `VERCEL_GIT_PULL_REQUEST_ID`), at build and run
   time and in the `ignoreCommand`, so one can build only the pushes that have a pull request.
+- Next.js runs with `next start` on the port Weft gives it, never the app's own start script, which Vercel never
+  runs: a microfrontend's app whose script names its own port deploys. A `vercel.json` naming several `services`
+  says to deploy each as a project of its own, where it failed on its first rewrite.
 - A preview for every branch, behind GitHub sign-in, linked from its pull request with a smoke test and a
   screenshot; share links for reviewers without GitHub, and bypass tokens for CI and coding agents.
 - Production on your own domain, with HTTPS certificates each server gets for itself, a check of the DNS record it
