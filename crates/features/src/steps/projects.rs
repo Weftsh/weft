@@ -27,7 +27,7 @@ async fn the_control_plane_is_open_to_sign_up(world: &mut Weft) {
 }
 
 pub(crate) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_sign_up: bool) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = super::down::listener();
     let address = listener.local_addr().unwrap();
     let mut config = config(address, open_sign_up);
     config.abuse = world.abuse;
