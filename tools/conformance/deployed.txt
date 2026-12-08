@@ -35,6 +35,7 @@ github.com/vercel/examples#edge-middleware/user-agent-based-rendering
 github.com/vercel/examples#framework-boilerplates/bun
 github.com/vercel/examples#framework-boilerplates/express-bun
 github.com/vercel/examples#framework-boilerplates/hono-bun
+github.com/vercel/examples#framework-boilerplates/hydrogen-2
 github.com/vercel/examples#framework-boilerplates/nitro-bun
 github.com/vercel/examples#framework-boilerplates/sveltekit
 github.com/vercel/examples#framework-boilerplates/zola
@@ -55,6 +56,7 @@ github.com/vercel/examples#solutions/cron
 github.com/vercel/examples#solutions/image-fallback
 github.com/vercel/examples#solutions/image-offset
 github.com/vercel/examples#solutions/loading-web-fonts
+github.com/vercel/examples#solutions/microfrontends/apps/docs
 github.com/vercel/examples#solutions/microfrontends/apps/main
 github.com/vercel/examples#solutions/nx-monorepo/apps/app
 github.com/vercel/examples#solutions/on-demand-isr
@@ -68,8 +70,10 @@ github.com/vercel/examples#solutions/testing/apps/main-site
 github.com/vercel/examples#starter/fastify
 github.com/vercel/examples#starter/mcp-api-wrapper
 github.com/vercel/examples#storage/blob-starter
+github.com/vercel/examples#storage/blob-sveltekit
 github.com/vercel/examples#storage/kv-redis-nuxt
 github.com/vercel/examples#storage/kv-redis-starter
 github.com/vercel/examples#websockets/bun
 github.com/vercel/vercel#examples/elysia
+github.com/vercel/vercel#examples/hydrogen-2
 github.com/vercel/vercel#examples/zola
