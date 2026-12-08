@@ -84,6 +84,12 @@ When("I deploy the branch {string}", async ({ page }, branch: string) => {
   await reveal(page, "Deploy a branch");
   await page.getByLabel("Branch").fill(branch);
   await page.getByRole("button", { name: "Deploy", exact: true }).click();
+  // As a person, it waits for the page's answer: the form closes once the API has the deploy, or says why it does
+  // not. A click returns before its request is sent, so a step after it that plays a server found nothing waiting.
+  const taken = page.getByRole("button", { name: "Deploy a branch", exact: true, expanded: false });
+  await expect(
+    taken.or(page.getByRole("form", { name: "Deploy", exact: true }).getByRole("alert")).first(),
+  ).toBeVisible();
 });
 
 Given("no server of the team takes production apps", async ({ narrowServer }) => {
