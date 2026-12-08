@@ -200,7 +200,7 @@ pub fn decoded(text: &str) -> String {
 }
 
 /// `text` as one query parameter's name or value: everything but letters, digits and `-._~` escaped.
-fn encoded(text: &str) -> String {
+pub(crate) fn encoded(text: &str) -> String {
     text.bytes()
         .map(|byte| match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {

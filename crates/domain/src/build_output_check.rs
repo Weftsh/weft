@@ -5,7 +5,7 @@
 //! never makes a route match, and makes a middleware route run.
 
 use super::{Phase, RouteEntry, query::Changes};
-use crate::condition_check::{Check, Judged, why};
+use crate::condition_check::{Check, Judged, bind, why};
 use crate::{ConditionValue, OutputCondition};
 
 pub(super) struct Compiled {
@@ -19,7 +19,8 @@ pub(super) struct Compiled {
     pub(super) entry: RouteEntry,
 }
 
-/// What a matching route captured: its source's groups, and the named groups of the conditions' values that held.
+/// What a matching route captured: its source's groups, and what its conditions bound (decision 0152), a later
+/// condition's in place of an earlier's of the same name.
 pub(super) struct Captured<'t> {
     pub(super) source: fancy_regex::Captures<'t, str>,
     pub(super) named: Vec<(String, String)>,
@@ -107,7 +108,11 @@ impl Compiled {
         let (mut named, mut unsure) = (Vec::new(), false);
         for check in &self.has {
             match judge(check, changes) {
-                Judged::Holds(found) => named.extend(found),
+                Judged::Holds(found) => {
+                    for (name, value) in found {
+                        bind(&mut named, name, value);
+                    }
+                }
                 Judged::Not => return Matched::No,
                 Judged::Unsure => unsure = true,
             }

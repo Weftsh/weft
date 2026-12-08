@@ -70,6 +70,33 @@ Feature: Vercel config compatibility
       | role=admin | rewritten to "/admin.html" |
       | role=guest | served as it is            |
 
+  Scenario Outline: A condition's key given no value fills the destination with its value, as Vercel fills it
+    Given a repository whose vercel.json is
+      """
+      {
+        "rewrites": [{ "source": "/team/:name", "destination": "/teams/:team/:name.html",
+                       "has": [{ "type": "cookie", "key": "team" }] }]
+      }
+      """
+    When a request for "/team/alice" arrives with the cookie "<cookie>"
+    Then it is <outcome>
+
+    Examples:
+      | cookie    | outcome                               |
+      | team=acme | rewritten to "/teams/acme/alice.html" |
+      | other=1   | served as it is                       |
+
+  Scenario: A group a condition's value names fills the destination
+    Given a repository whose vercel.json is
+      """
+      {
+        "redirects": [{ "source": "/docs", "destination": "/docs/v:major", "permanent": false,
+                        "has": [{ "type": "cookie", "key": "version", "value": "v(?<major>[0-9]+)" }] }]
+      }
+      """
+    When a request for "/docs" arrives with the cookie "version=v3"
+    Then it is redirected to "/docs/v3" with status 307
+
   Scenario Outline: Clean URLs drop .html and index, and trailingSlash false drops the slash
     Given a repository whose vercel.json is
       """

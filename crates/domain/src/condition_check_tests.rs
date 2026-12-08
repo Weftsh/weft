@@ -53,3 +53,51 @@ fn says_why_a_pattern_cannot_be_read_without_the_position_the_anchoring_moves() 
     assert_eq!(pattern, "(unclosed");
     assert!(!why.contains("position"), "{why}");
 }
+
+fn bound(pairs: &[(&str, &str)]) -> Judged {
+    Judged::Holds(pairs.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned())).collect())
+}
+
+#[test]
+fn a_key_given_no_value_binds_the_value_it_holds_under_its_name() {
+    let session =
+        Check::compile(ConditionField::Cookie, Some("session".to_owned()), Vec::new(), None).unwrap();
+    assert_eq!(session.judge(values(&["abc"])), bound(&[("session", "abc")]));
+    // A name a destination could not say binds nothing, nor does a key whose value is given as tests.
+    let dashed = check(ConditionField::Header, Vec::new(), None);
+    assert_eq!(dashed.judge(values(&["admin"])), bound(&[]));
+    let tested = Check::compile(
+        ConditionField::Cookie,
+        Some("session".to_owned()),
+        vec![KeyTest::Prefix("a".to_owned())],
+        None,
+    )
+    .unwrap();
+    assert_eq!(tested.judge(values(&["abc"])), bound(&[]));
+}
+
+#[test]
+fn a_host_matched_by_a_pattern_binds_the_host_and_a_named_group_of_its_name_wins() {
+    let host = |pattern: &str| Check::compile(ConditionField::Host, None, Vec::new(), Some(pattern)).unwrap();
+    assert_eq!(
+        host(r"[a-z]+\.example\.com").judge(values(&["shop.example.com"])),
+        bound(&[("host", "shop.example.com")])
+    );
+    assert_eq!(
+        host(r"(?<host>[a-z]+)\.example\.com").judge(values(&["shop.example.com"])),
+        bound(&[("host", "shop")])
+    );
+    // A host given only tests binds nothing.
+    let tested =
+        Check::compile(ConditionField::Host, None, vec![KeyTest::Suffix(".com".to_owned())], None).unwrap();
+    assert_eq!(tested.judge(values(&["shop.example.com"])), bound(&[]));
+}
+
+#[test]
+fn a_query_parameters_value_is_bound_escaped_so_it_cannot_end_the_part_it_is_filled_into() {
+    let next = Check::compile(ConditionField::Query, Some("next".to_owned()), Vec::new(), None).unwrap();
+    assert_eq!(next.judge(values(&["/a?b=1&c\r\n"])), bound(&[("next", "%2Fa%3Fb%3D1%26c%0D%0A")]));
+    let group =
+        Check::compile(ConditionField::Query, Some("q".to_owned()), Vec::new(), Some("(?<term>.+)")).unwrap();
+    assert_eq!(group.judge(values(&["a b"])), bound(&[("term", "a%20b")]));
+}

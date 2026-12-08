@@ -7,6 +7,8 @@
 //! `has` and `missing` conditions match a header (by its name in any case), a cookie or a query parameter (by its
 //! decoded name), or the host, and, when given, its value: a regular expression over the whole value, or tests it
 //! passes, as a build output's do (decision 0151). A value a pattern cannot judge in time never makes a route apply.
+//! What the `has` conditions bind fills `:name` in the route's destination, over a segment of the same name, and in
+//! its headers' names and values once anything is captured by name (decision 0152).
 
 use crate::ConditionField;
 use crate::api_routes::{ApiRoutes, merge_query};
@@ -107,8 +109,13 @@ impl RouteTable {
             outcome = RouteOutcome::Rewrite { destination: fallback.page.clone() };
             headers.extend(fallback.headers.iter().cloned());
         }
-        let own = self.headers.iter().filter(|(m, _)| m.applies(request).is_some());
-        headers.extend(own.flat_map(|(_, pairs)| pairs.iter().cloned()));
+        for (matcher, pairs) in &self.headers {
+            let Some(captures) = matcher.applies(request) else { continue };
+            // As Vercel compiles a header rule: only one with a name to fill has anything filled.
+            let filled =
+                |text: &str| if captures.named.is_empty() { text.to_owned() } else { fill(text, &captures) };
+            headers.extend(pairs.iter().map(|(name, value)| (filled(name), filled(value))));
+        }
         Resolution { headers, outcome }
     }
 
@@ -182,14 +189,17 @@ fn condition(source: &str, c: &RouteCondition) -> Result<Check, PatternError> {
 }
 
 impl Matcher {
-    /// What the source captured, when the path matches and every condition says the route applies: each `has`
-    /// holds and no `missing` does, and none could not judge the request.
+    /// What the source captured and the `has` conditions bound, a later one's over an earlier one's and either's
+    /// over a segment's, when the path matches and every condition says the route applies: each `has` holds and no
+    /// `missing` does, and none could not judge the request.
     fn applies(&self, request: &RouteRequest<'_>) -> Option<crate::route_pattern::Captures> {
-        let captures = self.pattern.captures(request.path)?;
+        let mut captures = self.pattern.captures(request.path)?;
         let holds = |check: &Check| check.judge(values(check, request));
-        let all_present = self.has.iter().all(|c| matches!(holds(c), Judged::Holds(_)));
-        let none_present = self.missing.iter().all(|c| holds(c) == Judged::Not);
-        (all_present && none_present).then_some(captures)
+        for check in &self.has {
+            let Judged::Holds(bound) = holds(check) else { return None };
+            captures.named.extend(bound);
+        }
+        self.missing.iter().all(|c| holds(c) == Judged::Not).then_some(captures)
     }
 }
 
@@ -216,3 +226,7 @@ fn values(check: &Check, request: &RouteRequest<'_>) -> Vec<String> {
 #[cfg(test)]
 #[path = "route_table_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "route_table_bound_tests.rs"]
+mod bound_tests;
