@@ -1,22 +1,24 @@
-//! The scenarios tagged `@upgrade`, `@load`, `@chaos`, `@timed` and `@vms` are carried out by scripts in the heavy
-//! suites, not by this runner: tools/upgrade-test.sh builds the releases before this one and runs each as a server does
-//! (decision 0116), tools/load-test.sh builds this one optimised and times it (decision 0118), tools/chaos-test.sh cuts
-//! the connections between its binaries and kills them (decision 0121), tools/timed-test.sh installs this one on a
-//! fresh server and times it (decision 0123), and tools/vm-test.sh installs it on a fresh virtual machine of each
-//! supported system (decision 0124). So every step of theirs must be one its script says as it holds, word for word, or
-//! the scenario would promise what nothing checks.
+//! The scenarios tagged `@upgrade`, `@load`, `@chaos`, `@timed`, `@vms` and `@conformance` are carried out by scripts in
+//! the heavy suites, not by this runner: tools/upgrade-test.sh builds the releases before this one and runs each as a
+//! server does (decision 0116), tools/load-test.sh builds this one optimised and times it (decision 0118),
+//! tools/chaos-test.sh cuts the connections between its binaries and kills them (decision 0121), tools/timed-test.sh
+//! installs this one on a fresh server and times it (decision 0123), tools/vm-test.sh installs it on a fresh virtual
+//! machine of each supported system (decision 0124), and tools/conformance-test.sh deploys the vercel.json corpus with
+//! it (decision 0131). So every step of theirs must be one its script says as it holds, word for word, or the scenario
+//! would promise what nothing checks.
 
 use std::path::Path;
 
 const KEYWORDS: [&str; 5] = ["Given ", "When ", "Then ", "And ", "But "];
 
 /// Each tag, and the script that carries out the scenarios it marks.
-pub(crate) const SCRIPTED: [(&str, &str); 5] = [
+pub(crate) const SCRIPTED: [(&str, &str); 6] = [
     ("upgrade", "tools/upgrade-test.sh"),
     ("load", "tools/load-test.sh"),
     ("chaos", "tools/chaos-test.sh"),
     ("timed", "tools/timed-test.sh"),
     ("vms", "tools/vm-test.sh"),
+    ("conformance", "tools/conformance-test.sh"),
 ];
 
 #[test]

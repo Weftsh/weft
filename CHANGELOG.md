@@ -19,6 +19,8 @@ The first release, 0.1.0, will hold everything below.
   variables; `weft run` runs a one-off command beside a deployment.
 - Changing a variable deploys again what each environment runs, so it takes the new value (`--no-redeploy` waits for
   the next deploy).
+- Every release is first tried on a corpus of public projects made for Vercel, each deployed with no edits: one that
+  deployed on the release before and does not now holds the release back.
 
 ### Servers
 
