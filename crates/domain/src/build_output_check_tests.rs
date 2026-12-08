@@ -92,6 +92,22 @@ fn what_a_visitors_value_brings_in_is_never_filled_again() {
 }
 
 #[test]
+fn a_key_given_no_value_and_a_hosts_pattern_bind_what_the_request_holds() {
+    let bound = RouteEntry {
+        has: vec![
+            condition(ConditionField::Host, None, pattern(r"[a-z]+\.example\.com")),
+            condition(ConditionField::Cookie, Some("session"), None),
+            condition(ConditionField::Query, Some("next"), None),
+        ],
+        headers: vec![("x-bound".to_owned(), "$host $session $next".to_owned())],
+        ..entry("^/(.*)$", "/page")
+    };
+    let (routes, _) = compiled(vec![bound], &["page"]);
+    let headers = walk(&routes, "/a?next=/b%26c", &[("cookie", "session=s1")]).headers;
+    assert_eq!(headers, [("x-bound".to_owned(), "acme.example.com s1 %2Fb%26c".to_owned())]);
+}
+
+#[test]
 fn every_test_of_a_value_must_pass() {
     let tests = vec![KeyTest::Prefix("v".to_owned()), KeyTest::NotIn(vec!["v0".to_owned()])];
     let value = Some(ConditionValue::Where { tests, pattern: Some("v(?<major>[0-9]+)".to_owned()) });

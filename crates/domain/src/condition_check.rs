@@ -2,6 +2,10 @@
 //! output's routes and vercel.json's alike: every test passed, and the pattern, if any, matched by the whole value. A
 //! condition's pattern is compiled once. A value a pattern cannot judge in time (one a visitor chose to backtrack past
 //! its limit) is neither a match nor a miss: the caller never lets it make a route apply, under `has` or `missing`.
+//!
+//! A condition that holds binds what its route may fill in (decision 0152): a key given no value, its value under its
+//! name; a host matched by a pattern, the host as `host`; and the pattern's named groups, which win over either. A
+//! query parameter's value is bound escaped as one, so what a visitor sends cannot end the part it is filled into.
 
 use crate::{ConditionField, KeyTest};
 
@@ -17,7 +21,7 @@ pub(crate) struct Check {
 /// What a condition says of a request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Judged {
-    /// It holds, with the named groups its pattern captured.
+    /// It holds, with what it binds, each name once.
     Holds(Vec<(String, String)>),
     Not,
     /// A pattern backtracked past its limit on a value of the request.
@@ -56,20 +60,51 @@ impl Check {
             if !self.tests.iter().all(|test| test.passes(&value, any_case)) {
                 continue;
             }
-            let Some(pattern) = &self.pattern else { return Judged::Holds(Vec::new()) };
+            let Some(pattern) = &self.pattern else { return Judged::Holds(self.bound_key(&value)) };
             match pattern.captures(&value) {
                 Ok(Some(captures)) => {
-                    let named = pattern
-                        .capture_names()
-                        .flatten()
-                        .filter_map(|name| Some((name.to_owned(), captures.name(name)?.as_str().to_owned())));
-                    return Judged::Holds(named.collect());
+                    let mut bound = Vec::new();
+                    if self.field == ConditionField::Host {
+                        bind(&mut bound, "host".to_owned(), value.clone());
+                    }
+                    for name in pattern.capture_names().flatten() {
+                        if let Some(group) = captures.name(name) {
+                            bind(&mut bound, name.to_owned(), self.escaped(group.as_str()));
+                        }
+                    }
+                    return Judged::Holds(bound);
                 }
                 Ok(None) => {}
                 Err(_) => unsure = true,
             }
         }
         if unsure { Judged::Unsure } else { Judged::Not }
+    }
+
+    /// What a key given no value binds: its value, under its name when a destination can say it.
+    fn bound_key(&self, value: &str) -> Vec<(String, String)> {
+        let speakable =
+            |key: &&String| !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        match self.key.as_ref().filter(speakable) {
+            Some(key) if self.tests.is_empty() => vec![(key.clone(), self.escaped(value))],
+            _ => Vec::new(),
+        }
+    }
+
+    /// `value` as it is bound: a query parameter's escaped as one, any other's as the request holds it.
+    fn escaped(&self, value: &str) -> String {
+        match self.field {
+            ConditionField::Query => crate::transforms::encoded(value),
+            _ => value.to_owned(),
+        }
+    }
+}
+
+/// `value` bound to `name` in `bound`, in place of what was bound to it before.
+pub(crate) fn bind(bound: &mut Vec<(String, String)>, name: String, value: String) {
+    match bound.iter_mut().find(|(known, _)| *known == name) {
+        Some((_, old)) => *old = value,
+        None => bound.push((name, value)),
     }
 }
 

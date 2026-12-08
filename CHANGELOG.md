@@ -34,6 +34,10 @@ The first release, 0.1.0, will hold everything below.
 - vercel.json's rewrites, redirects and headers whose conditions test a value (`{"eq": "admin"}`, `pre`, `gte` and the
   rest) apply only to the requests that pass the test, as on Vercel, where they applied to any request that had the
   key; and a condition a visitor's value keeps a pattern from judging never lets a route apply.
+- What a rule's conditions capture fills it, as on Vercel: in vercel.json, a cookie, header or query parameter given no
+  value fills `:name` in the destination and in header rules, as do a value's named groups and a host matched by a
+  pattern (`:host`); a build output's routes fill `$name` and `$host` the same way. A query parameter's value arrives
+  escaped, so a visitor cannot change the shape of the URL it lands in.
 - Each repository builds on the Node and package manager it asks for, which the server fetches and checks against
   what nodejs.org and the npm registry publish: npm, pnpm (from pnpm 12, its own program for the server, which pnpm's
   install script would put in place), Yarn and Bun. A command that runs pnpm, Yarn or Bun in a repository that

@@ -49,8 +49,8 @@ header's key lowercased), so Vercel judges them as it judges any route.
   Vercel.
 - A vercel.json whose condition Weft cannot read no longer deploys with the condition left out; it fails, as it does on
   Vercel.
-- What a condition's named groups, keys and host fill in a vercel.json destination, and a rewrite's parameters added to
-  its destination's query, are steps of their own.
+- What a condition's named groups, keys and host fill in a vercel.json destination is decision 0152; a rewrite's
+  parameters added to its destination's query are a step of their own.
 
 ## Why
 
