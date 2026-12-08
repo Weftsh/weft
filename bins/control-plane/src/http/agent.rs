@@ -116,28 +116,39 @@ async fn claim_one<S: Stores>(
     let folder = super::uploads::archive_for(state, team, project, revision).await?;
     // The project's own build settings as they are now, as its variables are (decision 0098).
     let settings = projects.get(project).map(|found| found.build.clone()).unwrap_or_default();
-    // Where it is reached and what its branch last went live with, as Vercel tells a deploy (decision 0139).
-    let (urls, previous) = match projects.get(project) {
-        Some(found) => reached(state, found, branch, revision).await?,
-        None => (None, None),
+    // Where it is reached, what its branch last went live with and what GitHub said of it, as Vercel tells a deploy
+    // (decisions 0139 and 0142).
+    let told = match projects.get(project) {
+        Some(found) => told(state, found, branch, revision).await?,
+        None => Told::default(),
     };
     let assigned = AssignedJob::of(&job, lease_seconds, env).with_token(token).on_toolchain(ran);
-    Ok(Some(assigned.of_folder(folder).with_build(settings).reached_at(urls, previous)))
+    let assigned = assigned.of_folder(folder).with_build(settings);
+    Ok(Some(assigned.reached_at(told.urls, told.previous).with_github(told.github)))
 }
 
-/// Where a deploy of `branch` of `project` is reached, and the commit that branch last went live with before
-/// `revision`.
-async fn reached<S: Stores>(
+/// What a deploy is told of itself beside its variables.
+#[derive(Default)]
+struct Told {
+    urls: Option<DeployUrls>,
+    previous: Option<String>,
+    github: Option<weft_domain::GitHubIds>,
+}
+
+/// Where a deploy of `branch` of `project` is reached, the commit that branch last went live with before `revision`,
+/// and what GitHub said of `revision`.
+async fn told<S: Stores>(
     state: &AppState<S>,
     project: &Project,
     branch: &str,
     revision: &RevisionId,
-) -> Result<(Option<DeployUrls>, Option<String>), Failure> {
+) -> Result<Told, Failure> {
     let domains = state.custom_domains().list(project).await?;
     let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
     let urls = DeployUrls::of(&project.name, branch, &domains, ours);
     let revisions = state.deployments().list(&project.id).await?;
-    Ok((Some(urls), previous_commit(&revisions.revisions, branch, revision)))
+    let github = revisions.revisions.iter().find(|r| &r.id == revision).and_then(|r| r.github.clone());
+    Ok(Told { urls: Some(urls), previous: previous_commit(&revisions.revisions, branch, revision), github })
 }
 
 /// Queues a build, for this server alone, of each routed revision it says it has no build for (decision 0036):

@@ -154,6 +154,7 @@ mod tests {
             warnings: Vec::new(),
             running: None,
             smoke: None,
+            github: None,
             created_at: crate::time::Timestamp::from_millis(0),
         }
     }

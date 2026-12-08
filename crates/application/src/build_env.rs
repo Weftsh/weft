@@ -9,9 +9,9 @@ use weft_ports::Fetched;
 
 use crate::server_build::BuildRequest;
 
-/// The variables Vercel gives a build and its Ignored Build Step (decisions 0068, 0139, 0141): production's or a
-/// preview's, which deploy of which project it is, where it is reached, and the repository, branch and commit it
-/// built, with what the commit says of itself.
+/// The variables Vercel gives a build and its Ignored Build Step (decisions 0068, 0139, 0141, 0142): production's or
+/// a preview's, which deploy of which project it is, where it is reached, and the repository, branch and commit it
+/// built, with what the commit says of itself and what GitHub said of the deploy.
 pub(crate) fn vercel(request: &BuildRequest<'_>, fetched: Option<&Fetched>) -> Vec<(String, String)> {
     VercelEnv {
         production: request.production,
@@ -21,6 +21,7 @@ pub(crate) fn vercel(request: &BuildRequest<'_>, fetched: Option<&Fetched>) -> V
         branch: request.branch,
         commit: fetched.map(|fetched| fetched.commit.as_str()),
         note: fetched.and_then(|fetched| fetched.note.as_ref()),
+        github: request.deployment.github,
         urls: request.deployment.urls,
     }
     .build()

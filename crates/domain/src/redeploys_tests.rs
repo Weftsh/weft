@@ -16,6 +16,7 @@ fn revision(id: &str, branch: &str, environment: EnvTarget, commit: Option<&str>
         warnings: Vec::new(),
         running: None,
         smoke: None,
+        github: None,
         created_at: Timestamp::from_millis(day * DAY),
     }
 }

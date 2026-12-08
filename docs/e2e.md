@@ -165,6 +165,7 @@ it, as its ACME client would have.
 | 117 | A deploy's URLs and ids at build and run time (decision 0139): acme/venv's build writing `VERCEL_URL` and `VERCEL_BRANCH_URL` as `main--venv.preview.weft.localhost`, `VERCEL_PROJECT_PRODUCTION_URL` as its platform name and then `venv.example`, the shorter of two custom domains, and its project and revision ids, with no previous commit; a signed push's `ignoreCommand` told `VERCEL_GIT_PREVIOUS_SHA`, the commit main last went live with; acme/vnextapi (Next.js 15.5.4) naming `https://vnextapi.weft.localhost/og.png` in a prerendered page and a page rendered on request, which shows `VERCEL=1`, no `CI`, `VERCEL_ENV=production` and its URLs, ids and commit, and the project's own `VERCEL_PROJECT_PRODUCTION_URL` winning at both; `weft run` seeing them, its log hiding only the value the project set; Nuxt with `@nuxt/image` given `VERCEL` at run time, its image still served; acme/vbox, from a Dockerfile, told none of them | 2026-12-08 | Pass (decision 0139) |
 | 118 | A framework's build sees Vercel's variables under its prefix (decision 0140): acme/vnextapi (Next.js 15.5.4) given a client component that shows `NEXT_PUBLIC_VERCEL_URL`, `_ENV`, `_PROJECT_PRODUCTION_URL` and `_GIT_COMMIT_REF`, the page naming the branch's address, the project's own `NEXT_PUBLIC_VERCEL_ENV` kept over the copy and the production URL copied from the project's own value, the address inlined in the page's browser chunk, and the running server holding no copies; Nuxt with `@nuxt/image` built again beside its `NUXT_ENV_` copies, its image still served by ipx | 2026-12-08 | Pass (decision 0140) |
 | 119 | A deploy is told what its commit says and who made it (decision 0141): acme/venv's `ignoreCommand` reading `VERCEL_GIT_COMMIT_MESSAGE`, a push saying "Fix a typo [skip deploy]" skipped and the next one, with a body line and an author named "Zoë Ångström", built with its whole message and author written by its build; acme/vnextapi (Next.js 15.5.4) showing the author and first line on a page rendered on request, its client component the author under `NEXT_PUBLIC_`, inlined in the browser chunk; `weft run` seeing both | 2026-12-08 | Pass (decision 0141) |
+| 120 | A deploy is told GitHub's ids (decision 0142): acme/ghids, a Node server whose build writes and whose app answers `VERCEL_GIT_REPO_ID`, `VERCEL_GIT_COMMIT_AUTHOR_LOGIN` and `VERCEL_GIT_PULL_REQUEST_ID`, with an `ignoreCommand` that builds a branch only when a pull request is open from it; pushes carrying the repository's id and the author's login, pull request #12 open on the GitHub stand-in, found once the team's installation of Weft's GitHub App covered the repository; `weft run`, a variable change, a deploy by hand and a login not in GitHub's shape | 2026-12-08 | Pass (decision 0142) |
 
 ### 1. A static site
 
@@ -3951,3 +3952,47 @@ $W run vnextapi 'echo "by=$VERCEL_GIT_COMMIT_AUTHOR_NAME says=$(echo "$VERCEL_GI
 Last run 8 December 2026: every answer above as written. The skipped push's `ignoreCommand` was the only step that ran
 for it; the next push's own `ignoreCommand` logged `asks=Show the commit's note` and let it build. The message kept its
 blank line and body, and the author's accents came through whole, at build time, in the running app and in `weft run`.
+
+### 120. A deploy is told GitHub's ids for its repository, its author and its pull request
+
+Decision 0142, on flow 119's stack with the control plane and agent stopped and started again on this build (`down.sh`,
+`up.sh`; migration 0061 adds the column). acme/ghids is a Node server with this `vercel.json`, its `server.js`
+answering `run repo=… login=… pr=… has_pr=…` from the same three variables:
+
+```json
+{ "buildCommand": "mkdir -p public && echo \"repo=$VERCEL_GIT_REPO_ID login=$VERCEL_GIT_COMMIT_AUTHOR_LOGIN pr=$VERCEL_GIT_PULL_REQUEST_ID.\" > public/build.txt",
+  "ignoreCommand": "[ \"$VERCEL_GIT_COMMIT_REF\" != main ] && [ -z \"$VERCEL_GIT_PULL_REQUEST_ID\" ]" }
+```
+
+`push_ids.py` is flow 117's `push.py` with GitHub's `repository.id` and `head_commit.author.username` in its payload.
+
+```sh
+$W projects create ghids --repo acme/ghids
+python3 push_ids.py acme/ghids main <sha> 117716146 Ada-L
+ready ghids && r ghids.weft.localhost /         # run repo=117716146 login=Ada-L pr= has_pr=true
+cat $BUILDS/<prj>/<rev>/public/build.txt          # repo=117716146 login=Ada-L pr=.
+curl -X POST 'http://127.0.0.1:4701/_pulls?repo=acme/ghids&branch=feature/a&number=12'
+python3 push_ids.py acme/ghids feature/a <sha> 117716146 'dependabot[bot]'     # and feature/b, with no pull request
+$W deployments list ghids                       # both skipped: the team had no installation of the App to ask
+$W members add octocat && python3 install.py octocat acme ghids                 # flow 23's install, as octocat
+$W github repos                                 # acme/ghids  private
+# a new commit on each branch, pushed and delivered again:
+$W deployments list ghids                       # feature/a running; feature/b skipped by its ignoreCommand
+cat .../<feature/a's rev>/public/build.txt        # repo=117716146 login=dependabot[bot] pr=12.
+$W run ghids --deployment <feature/a's rev> 'echo "repo=$VERCEL_GIT_REPO_ID login=$VERCEL_GIT_COMMIT_AUTHOR_LOGIN pr=$VERCEL_GIT_PULL_REQUEST_ID"'
+    # repo=117716146 login=dependabot[bot] pr=12
+$W env set ghids GREETING hello                 # deploys main and feature/a again
+    # main's build: repo=117716146 login=Ada-L pr=.   feature/a's: repo=117716146 login=dependabot[bot] pr=12.
+$W deploy ghids && ready ghids && r ghids.weft.localhost /      # run repo=117716146 login=undefined pr= has_pr=true
+python3 push_ids.py acme/ghids main <v2 sha> 117716146 'ada; touch /tmp/pwned-ghids'
+ready ghids && r ghids.weft.localhost /         # login=undefined; /tmp/pwned-ghids does not exist
+psql ... -c "select id, branch, github from revisions where project = '<prj>' order by created_at"
+```
+
+Last run 8 December 2026: every answer above as written. The first pushes of `feature/a` and `feature/b` were both
+skipped because the e2e control plane comments only through the GitHub App, and no installation of it covered
+acme/ghids: nobody could be asked, so no pull request was known, as the decision says. Once octocat installed it, the
+push of `feature/a` was told pull request 12 and built, and `feature/b` was skipped. The stored column read
+`{"repo":117716146,"author":"Ada-L"}` for main's push and the variable change's redeploy of it,
+`{"repo":117716146,"author":"dependabot[bot]","pull_request":12}` for `feature/a`'s and its redeploy, and
+`{"repo":117716146}` for the deploy by hand and for the push whose login was not in GitHub's shape.

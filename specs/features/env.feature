@@ -5,7 +5,7 @@ Feature: Environment variables
   change deploys again what each environment it touches runs, at the same commit, and takes effect once that is
   built; `--no-redeploy` leaves it for the next deploy (decision 0109). Builds and apps also see the variables Vercel
   gives a deployment, where it is reached and what its commit says among them, and the project's own win (decisions
-  0138, 0139, 0141); a framework's build sees them under the prefix its client code reads too (decision 0140).
+  0138, 0139, 0141, and 0142 for what GitHub says of a push); a framework's build sees them under the prefix its client code reads too (decision 0140).
 
   Background:
     Given the control plane is running

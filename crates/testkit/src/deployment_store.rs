@@ -26,6 +26,7 @@ pub fn revision(id: &str, project_id: &str, status: RevisionStatus, at: u64) -> 
         warnings: Vec::new(),
         running: None,
         smoke: None,
+        github: None,
         created_at: Timestamp::from_millis(at),
     }
 }
@@ -218,6 +219,20 @@ pub async fn keeps_how_a_previews_smoke_test_went(store: &impl DeploymentStore) 
     assert_eq!(missing, Err(DeploymentStoreError::UnknownRevision(rev("rev_9"))));
 }
 
+pub async fn keeps_what_github_said_of_a_revision(store: &impl DeploymentStore) {
+    let said = weft_domain::GitHubIds::new(Some(117_716_146), Some("Ada-L"), Some(7));
+    let pushed =
+        Revision { github: Some(said.clone()), ..revision("rev_1", "prj_a", RevisionStatus::Ready, 1) };
+    store.add_revision(pushed).await.unwrap();
+    store.add_revision(revision("rev_2", "prj_a", RevisionStatus::Ready, 2)).await.unwrap();
+    let read = store.revision(&project("prj_a"), &rev("rev_1")).await.unwrap().unwrap();
+    assert_eq!(read.github, Some(said), "read back as GitHub said it, the login's case kept");
+    let unsaid = store.revision(&project("prj_a"), &rev("rev_2")).await.unwrap().unwrap();
+    assert_eq!(unsaid.github, None, "a revision GitHub said nothing of reads back as nothing");
+    let listed = store.revisions(&project("prj_a")).await.unwrap();
+    assert_eq!(listed.iter().map(|r| r.github.is_some()).collect::<Vec<_>>(), [false, true]);
+}
+
 #[macro_export]
 macro_rules! deployment_store_contract {
     (async $make:expr, $run:path) => {
@@ -228,6 +243,7 @@ macro_rules! deployment_store_contract {
                 records_how_a_build_finished,
                 keeps_what_a_revision_runs,
                 keeps_how_a_previews_smoke_test_went,
+                keeps_what_github_said_of_a_revision,
                 starts_every_project_with_an_empty_alias,
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
                 keeps_a_rollback_holding_until_something_is_promoted,
@@ -243,6 +259,7 @@ macro_rules! deployment_store_contract {
                 records_how_a_build_finished,
                 keeps_what_a_revision_runs,
                 keeps_how_a_previews_smoke_test_went,
+                keeps_what_github_said_of_a_revision,
                 starts_every_project_with_an_empty_alias,
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
                 keeps_a_rollback_holding_until_something_is_promoted,

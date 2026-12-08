@@ -26,6 +26,8 @@ pub struct Revision {
     pub running: Option<crate::running::Running>,
     /// How its preview answered its smoke test, once its server took one (decision 0084).
     pub smoke: Option<crate::smoke::SmokeTest>,
+    /// What GitHub said of it, when a push made it or it deploys again a commit a push did (decision 0142).
+    pub github: Option<crate::github_ids::GitHubIds>,
     pub created_at: Timestamp,
 }
 

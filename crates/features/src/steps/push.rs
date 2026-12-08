@@ -69,6 +69,25 @@ async fn github_pushes_a_commit_that_says(
     deliver(world, push(&format!("refs/heads/{branch}"), &commit, &repo), WEBHOOK_SECRET).await;
 }
 
+#[when(
+    regex = r#"^GitHub delivers a push of "([^"]+)" at commit "([^"]+)" by GitHub user "([^"]+)" to (\S+), repository (\d+)$"#
+)]
+async fn github_pushes_with_its_ids(
+    world: &mut Weft,
+    branch: String,
+    commit: String,
+    login: String,
+    repo: String,
+    id: u64,
+) {
+    super::builds::repository(world).commit_as(&commit);
+    let mut payload = push(&format!("refs/heads/{branch}"), &commit, &repo);
+    // What GitHub says of the push and git does not (decision 0142).
+    payload["repository"]["id"] = id.into();
+    payload["head_commit"] = serde_json::json!({ "id": commit, "author": { "username": login } });
+    deliver(world, payload, WEBHOOK_SECRET).await;
+}
+
 #[when(regex = r#"^GitHub delivers a push of tag "([^"]+)" at commit "([^"]+)" to (\S+)$"#)]
 async fn github_pushes_a_tag(world: &mut Weft, tag: String, commit: String, repo: String) {
     if let Some(source) = &world.source {

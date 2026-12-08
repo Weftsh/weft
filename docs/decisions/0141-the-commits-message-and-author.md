@@ -46,5 +46,5 @@ app the same.
 - An archive made by an agent from before this decision has no note, and its app is told neither variable; an older
   agent that takes a newer archive ignores the note.
 - What Vercel also gives from GitHub alone (`VERCEL_GIT_COMMIT_AUTHOR_LOGIN`, `VERCEL_GIT_PULL_REQUEST_ID`,
-  `VERCEL_GIT_REPO_ID`) is the next gap: git does not know them, and the control plane would have to keep them per
-  deploy.
+  `VERCEL_GIT_REPO_ID`) git does not know: the control plane keeps them per deploy, as a push says them (decision
+  0142).

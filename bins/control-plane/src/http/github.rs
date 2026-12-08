@@ -27,11 +27,30 @@ struct Push {
     repository: Repository,
     #[serde(default)]
     installation: Option<InstallationRef>,
+    /// The pushed branch's newest commit; absent or null for a deleted branch.
+    #[serde(default)]
+    head_commit: Option<HeadCommit>,
 }
 
 #[derive(Debug, Deserialize)]
 struct Repository {
     full_name: String,
+    /// GitHub's id of the repository, which a deploy is told as `VERCEL_GIT_REPO_ID` (decision 0142).
+    #[serde(default)]
+    id: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct HeadCommit {
+    #[serde(default)]
+    author: Option<Author>,
+}
+
+/// A commit's author as a push says it: `username` only where GitHub knows the commit's email as an account's.
+#[derive(Debug, Deserialize)]
+struct Author {
+    #[serde(default)]
+    username: Option<String>,
 }
 
 /// The installation of Weft's GitHub App a delivery came from.
@@ -99,7 +118,12 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
         return Ok((StatusCode::ACCEPTED, Json(json!({ "deployments": [], "ignored": push.reference }))));
     };
     let (mut started, mut held) = (Vec::new(), Vec::new());
-    for project in reached(state, &push.repository.full_name, push.installation.as_ref()).await? {
+    let projects = reached(state, &push.repository.full_name, push.installation.as_ref()).await?;
+    // What GitHub says of the push and git does not, for the deploy to be told (decision 0142).
+    let login = push.head_commit.as_ref().and_then(|c| c.author.as_ref()).and_then(|a| a.username.as_deref());
+    let pull = if projects.is_empty() { None } else { state.open_pull_request(&projects, branch).await };
+    let said = weft_domain::GitHubIds::new(push.repository.id, login, pull);
+    for project in projects {
         // A project taken down builds nothing (decision 0089).
         if let Some(why) = weft_application::takedown_refusal(&*state.reports, &project).await? {
             held.push(json!({ "project": project.name.to_string(), "waits": why }));
@@ -110,7 +134,9 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
             held.push(json!({ "project": project.name.to_string(), "waits": why.to_string() }));
             continue;
         }
-        if let Some((revision, _)) = state.builds().deploy_push(&project, branch, &push.after).await? {
+        if let Some((revision, _)) =
+            state.builds().deploy_push(&project, branch, &push.after, said.clone()).await?
+        {
             // Its build is queued: the team's held claims look again (decision 0043).
             state.changes.announce(Some(&project.team)).await;
             state.tell_pull_requests(&project.id, branch);

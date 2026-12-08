@@ -354,7 +354,11 @@ of them (decision 0139). A framework's build sees them under the prefix its clie
 the project sets (decision 0140). Builds, the `ignoreCommand` and the running app are also told what the commit says
 and who made it: `VERCEL_GIT_COMMIT_MESSAGE` (its whole message, cut at 2048 bytes as Vercel cuts it) and
 `VERCEL_GIT_COMMIT_AUTHOR_NAME`, so `echo "$VERCEL_GIT_COMMIT_MESSAGE" | grep -qF '[skip deploy]'` as the
-`ignoreCommand` skips the push whose commit asks (decision 0141).
+`ignoreCommand` skips the push whose commit asks (decision 0141). A deploy GitHub pushed is told what GitHub says of it:
+`VERCEL_GIT_REPO_ID`, the repository's id on GitHub, `VERCEL_GIT_COMMIT_AUTHOR_LOGIN`, the login of the commit's
+author where GitHub knows the commit's email as an account's, and `VERCEL_GIT_PULL_REQUEST_ID`, the pull request open
+from the branch when it was pushed, or empty where none was. A deploy of the same commit made otherwise, as a change to
+a variable makes one, keeps them; any other deploy keeps only the repository's id (decision 0142).
 
 ## Domains and HTTPS
 

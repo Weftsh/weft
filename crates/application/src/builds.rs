@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use weft_domain::{
-    BuildEnd, EnvTarget, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project, Revision,
-    RevisionId, RevisionStatus, ServerId, TeamId, built_on,
+    BuildEnd, EnvTarget, GitHubIds, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project,
+    Revision, RevisionId, RevisionStatus, ServerId, TeamId, built_on,
 };
 use weft_ports::{
     Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, ServerStoreError,
@@ -77,26 +77,29 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
     }
 
     /// A deploy someone asked for: a building revision, and the job that builds it on a server, whatever the
-    /// project's own rules say of pushes (decision 0068).
+    /// project's own rules say of pushes (decision 0068). It keeps what GitHub said of its commit (decision 0142).
     pub async fn deploy(
         &self,
         project: &Project,
         branch: &str,
         commit: Option<String>,
     ) -> Result<(Revision, Job), BuildError> {
-        self.start(project, branch, commit, false).await
+        let revisions = self.deployments().list(&project.id).await?.revisions;
+        let github = GitHubIds::kept(&revisions, branch, commit.as_deref());
+        self.start(project, branch, commit, false, github).await
     }
 
-    /// A deploy, `pushed` when a push started it, which the project's own rules may skip.
+    /// A deploy, `pushed` when a push started it, which the project's own rules may skip, with what GitHub said of it.
     async fn start(
         &self,
         project: &Project,
         branch: &str,
         commit: Option<String>,
         pushed: bool,
+        github: Option<GitHubIds>,
     ) -> Result<(Revision, Job), BuildError> {
         let id = self.deployments().next_id()?;
-        self.start_as(project, branch, commit, pushed, id).await
+        self.start_as(project, branch, commit, pushed, id, github).await
     }
 
     /// A deploy as the revision `id`, made beforehand.
@@ -107,8 +110,9 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
         commit: Option<String>,
         pushed: bool,
         id: RevisionId,
+        github: Option<GitHubIds>,
     ) -> Result<(Revision, Job), BuildError> {
-        let revision = self.deployments().start_as(project, branch, commit.clone(), id).await?;
+        let revision = self.deployments().start_as(project, branch, commit.clone(), id, github).await?;
         let id =
             JobId::parse(&self.ids.next("job")).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
         let kind = JobKind::Build {
@@ -154,13 +158,14 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
         project: &Project,
         branch: &str,
         commit: &str,
+        said: GitHubIds,
     ) -> Result<Option<(Revision, Job)>, BuildError> {
         let list = self.deployments().list(&project.id).await?;
         let newest = list.revisions.iter().find(|r| r.branch == branch);
         if newest.is_some_and(|r| r.commit.as_deref() == Some(commit) && r.status != RevisionStatus::Failed) {
             return Ok(None);
         }
-        Ok(Some(self.start(project, branch, Some(commit.to_owned()), true).await?))
+        Ok(Some(self.start(project, branch, Some(commit.to_owned()), true, Some(said)).await?))
     }
 
     /// The next job for `server`, one of `team`'s, among the jobs `ours` takes, for a team with no bucket of its own.

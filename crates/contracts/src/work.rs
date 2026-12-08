@@ -62,6 +62,11 @@ pub enum Work {
         /// `VERCEL_GIT_PREVIOUS_SHA` (decision 0139).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         previous: Option<String>,
+        /// What GitHub said of the deploy's commit (decision 0142), which its build, its `ignoreCommand` and its app
+        /// are told as Vercel tells them. Absent for a deploy GitHub said nothing of, and from a control plane from
+        /// before it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        github: Option<Box<weft_domain::GitHubIds>>,
     },
     /// A command to run once against a deployment this server has the build of (decision 0083), in a copy of the
     /// build, with the variables the server kept for it when it was built. Handed only to an agent that says it
@@ -109,6 +114,7 @@ impl AssignedJob {
                 build: Box::default(),
                 urls: None,
                 previous: None,
+                github: None,
             },
             JobKind::Run { project, revision, command, .. } => Work::Run {
                 project: project.to_string(),
@@ -152,6 +158,15 @@ impl AssignedJob {
         if let Work::Build { urls, previous, .. } = &mut self.work {
             *urls = reached.map(Box::new);
             *previous = last;
+        }
+        self
+    }
+
+    /// The job, with what GitHub said of its commit, when it is a build.
+    #[must_use]
+    pub fn with_github(mut self, said: Option<weft_domain::GitHubIds>) -> Self {
+        if let Work::Build { github, .. } = &mut self.work {
+            *github = said.map(Box::new);
         }
         self
     }
@@ -230,6 +245,21 @@ mod tests {
             unreachable!()
         };
         assert_eq!((urls, previous), (None, None));
+    }
+
+    #[test]
+    fn a_build_says_what_github_said_of_it_and_an_older_claim_reads_as_none() {
+        let said = weft_domain::GitHubIds::new(Some(117_716_146), Some("ada"), None);
+        let assigned = AssignedJob::of(&job(), 60, BTreeMap::new()).with_github(Some(said));
+        let wire = serde_json::to_value(&assigned).unwrap();
+        assert_eq!(wire["work"]["github"], serde_json::json!({ "repo": 117_716_146_u64, "author": "ada" }));
+        assert_eq!(serde_json::from_value::<AssignedJob>(wire).unwrap(), assigned);
+        let older = serde_json::to_value(AssignedJob::of(&job(), 60, BTreeMap::new())).unwrap();
+        assert!(older["work"].get("github").is_none(), "{older}");
+        let Work::Build { github, .. } = serde_json::from_value::<AssignedJob>(older).unwrap().work else {
+            unreachable!()
+        };
+        assert_eq!(github, None);
     }
 
     #[test]

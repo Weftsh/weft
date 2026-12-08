@@ -4,8 +4,8 @@
 //! `specs/tla/AliasSwap.tla` models.
 
 use weft_domain::{
-    AliasError, BuildEnd, EnvTarget, Project, ProjectId, RefError, Revision, RevisionId, RevisionStatus,
-    Running, SmokeTest, StatusChangeRefused, check_branch, check_commit,
+    AliasError, BuildEnd, EnvTarget, GitHubIds, Project, ProjectId, RefError, Revision, RevisionId,
+    RevisionStatus, Running, SmokeTest, StatusChangeRefused, check_branch, check_commit,
 };
 use weft_ports::{Clock, DeploymentStore, DeploymentStoreError, Ids, Standing};
 
@@ -70,7 +70,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         branch: &str,
         commit: Option<String>,
     ) -> Result<Revision, DeployError> {
-        self.start_as(project, branch, commit, self.next_id()?).await
+        self.start_as(project, branch, commit, self.next_id()?, None).await
     }
 
     /// A new revision's id.
@@ -78,13 +78,15 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         RevisionId::parse(&self.ids.next("rev")).map_err(|e| DeployError::Unavailable(e.to_string()))
     }
 
-    /// Starts a deploy of `branch` as the revision `id`, made beforehand (a folder's upload is marked with it first).
+    /// Starts a deploy of `branch` as the revision `id`, made beforehand (a folder's upload is marked with it first),
+    /// with what GitHub said of it (decision 0142).
     pub(crate) async fn start_as(
         &self,
         project: &Project,
         branch: &str,
         commit: Option<String>,
         id: RevisionId,
+        github: Option<GitHubIds>,
     ) -> Result<Revision, DeployError> {
         check(branch, commit.as_deref())?;
         let revision = Revision {
@@ -98,6 +100,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             warnings: Vec::new(),
             running: None,
             smoke: None,
+            github,
             created_at: self.clock.now(),
         };
         self.store.add_revision(revision.clone()).await?;
