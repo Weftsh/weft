@@ -195,7 +195,8 @@ it reads the project's variables, and `weft dev` runs the project's dev command 
 The server needs no Node of its own: the agent fetches the one each repository asks for (decision 0090). It reads
 `engines.node`, else `.nvmrc`, else `.node-version` (`20.x`, `^20.11`, `lts/*`), and chooses the newest LTS release
 that satisfies it, or the newest LTS release when nothing asks. The package manager is the one `packageManager`
-names (`pnpm@9.15.0`), else the lockfile's at its latest. Node comes from nodejs.org, checked against the release's
+names (`pnpm@9.15.0`), else the lockfile's: for pnpm, the newest release of the major its `lockfileVersion` was
+written by, as Vercel chooses it (`'9.0'` builds on pnpm 10, `'6.0'` on pnpm 8), else its latest. Node comes from nodejs.org, checked against the release's
 `SHASUMS256.txt`, and package managers from the npm registry, checked against its integrity and any hash
 `packageManager` pins. Each is kept under `<data>/toolchains` until nothing has used it for 30 days. The build's log
 says "Node 20.20.2, fetched from nodejs.org", or "kept on this server". The build, the app, `weft run` and a rebuild

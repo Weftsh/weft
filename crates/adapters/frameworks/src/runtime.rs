@@ -2,17 +2,19 @@
 //! `.node-version`, and its package manager as detection chose it, at the version the `packageManager` it was read
 //! from names (the app's own, or its workspace's).
 
-use weft_domain::{ConfigKind, ConfigWarning, ManagerAsk, ManagerTool, NodeAsk, ToolchainAsk};
+use weft_domain::{
+    ConfigKind, ConfigWarning, ManagerAsk, ManagerTool, NodeAsk, ToolchainAsk, pnpm_for_lockfile,
+};
 use weft_ports::RepoFiles;
 
-use crate::manager::Manager;
+use crate::manager::{Found, Manager};
 use crate::package::Package;
 
-/// The ask, and a warning for a version nobody could read (the newest LTS release is used then). `manager` is the
-/// one detection chose, with the `packageManager` it was read from, if any.
+/// The ask, and a warning for a version nobody could read (the newest LTS release is used then). `manager` is what
+/// detection found.
 pub(crate) fn ask(
     package: &Package,
-    manager: (Manager, Option<&str>),
+    manager: &Found,
     files: &dyn RepoFiles,
 ) -> (ToolchainAsk, Option<ConfigWarning>) {
     let written = package.node.clone().map(|text| (text, "engines.node")).or_else(|| {
@@ -35,19 +37,21 @@ pub(crate) fn ask(
     (ToolchainAsk { node, manager: manager_ask(manager) }, warning)
 }
 
-/// The package manager to fetch: none for npm, which comes with Node.
-fn manager_ask((manager, named): (Manager, Option<&str>)) -> Option<ManagerAsk> {
-    let tool = match manager {
+/// The package manager to fetch: none for npm, which comes with Node. At the version `packageManager` names, else, for
+/// pnpm, the newest release of the major its lockfile's version asks for (as Vercel chooses it), else its latest.
+fn manager_ask(found: &Found) -> Option<ManagerAsk> {
+    let tool = match found.manager {
         Manager::Npm => return None,
         Manager::Pnpm => ManagerTool::Pnpm,
         Manager::Yarn => ManagerTool::Yarn,
         Manager::Bun => ManagerTool::Bun,
     };
-    let named = named.and_then(ManagerAsk::from_package_manager);
+    let named = found.named.as_deref().and_then(ManagerAsk::from_package_manager);
+    let locked = found.lockfile.as_deref().and_then(pnpm_for_lockfile).filter(|_| tool == ManagerTool::Pnpm);
     // Yarn 2 and later only when `packageManager` says so; a version of another tool is not this one's.
     named
         .filter(|ask| ask.tool == tool || (tool == ManagerTool::Yarn && ask.tool == ManagerTool::YarnBerry))
-        .or(Some(ManagerAsk { tool, version: None, hash: None }))
+        .or_else(|| Some(locked.map_or(ManagerAsk::latest(tool), |major| ManagerAsk::newest_of(tool, major))))
 }
 
 /// The first line of a `.nvmrc` that says something: not blank, not a comment.

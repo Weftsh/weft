@@ -48,6 +48,19 @@ Feature: Runtimes come from Weft
     Then it prints "runs on Node 22.11.0 with pnpm 9.15.0"
     And the router on that server answers "shop.weft.test" with "9.15.0"
 
+  Scenario: A pnpm lockfile with no packageManager builds on the pnpm its lockfile's version asks for, as on Vercel
+    Given pnpm 10.34.9 is published
+    And pnpm 12.26.0 is published as a program for each kind of server, and is pnpm's latest
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop has a package.json that builds with "mkdir -p out && pnpm --version > out/index.html" into "out"
+    And its pnpm-lock.yaml says lockfileVersion '9.0'
+    And a server that fetches each repository's runtime is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When I run `weft deployments list shop`
+    Then it prints "runs on Node 22.11.0 with pnpm 10.34.9"
+    And the router on that server answers "shop.weft.test" with "10.34.9"
+
   Scenario: pnpm from 12 builds with its own program for the server, which its install script would put in place
     Given pnpm 12.26.0 is published as a program for each kind of server, and is pnpm's latest
     And I ran `weft projects create shop --repo acme/shop`

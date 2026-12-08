@@ -100,6 +100,24 @@ fn pnpm_12_is_published(world: &mut Weft) {
     mirror.pnpm_from_12(Version::new(12, 26, 0), "#!/bin/sh\necho 12.26.0\n", true).unwrap();
 }
 
+#[given(regex = r"^pnpm (\S+) is published$")]
+fn pnpm_version_is_published(world: &mut Weft, version: String) {
+    let published = published(world);
+    let mirror = published.mirror.lock().unwrap();
+    let pnpm = format!("#!/bin/sh\necho {version}\n");
+    let files = [File { path: "bin/pnpm.cjs", contents: pnpm.as_bytes(), mode: 0o644 }];
+    let version = Version::parse(&version).unwrap();
+    mirror.package("pnpm", version, &[("pnpm", "bin/pnpm.cjs")], &files, false).unwrap();
+}
+
+/// A `pnpm-lock.yaml` beside the repository's package.json, at the top as pnpm writes it.
+#[given(regex = r"^its pnpm-lock\.yaml says lockfileVersion (\S+)$")]
+fn its_pnpm_lockfile(world: &mut Weft, version: String) {
+    let (_, files) = world.repository.as_mut().expect("a repository is described first");
+    let lockfile = format!("lockfileVersion: {version}\n\nsettings:\n  autoInstallPeers: true\n");
+    files.push(("pnpm-lock.yaml".to_owned(), lockfile));
+}
+
 #[given("Node 22.11.0's archive was changed after its sums were published")]
 fn node_was_tampered_with(world: &mut Weft) {
     let published = published(world);

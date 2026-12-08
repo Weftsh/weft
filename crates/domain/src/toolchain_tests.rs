@@ -80,6 +80,27 @@ fn reads_package_manager_as_corepack_writes_it() {
 }
 
 #[test]
+fn asks_for_the_pnpm_a_lockfile_s_version_was_written_by_as_vercel_does() {
+    assert_eq!(pnpm_for_lockfile("5.3"), Some(6));
+    assert_eq!(pnpm_for_lockfile("5.4"), Some(7));
+    assert_eq!(pnpm_for_lockfile("'6.0'"), Some(8));
+    assert_eq!(pnpm_for_lockfile("6.1"), Some(8));
+    assert_eq!(pnpm_for_lockfile("'7.0'"), Some(9));
+    // pnpm 9 to 12 all write 9.0; Vercel builds a project made since February 2025 with pnpm 10.
+    assert_eq!(pnpm_for_lockfile(" '9.0' "), Some(10));
+    assert_eq!(pnpm_for_lockfile("\"9.0\""), Some(10));
+    assert_eq!(pnpm_for_lockfile("10.0"), None);
+    assert_eq!(pnpm_for_lockfile("five"), None);
+}
+
+#[test]
+fn says_what_it_fetches_in_words() {
+    assert_eq!(ManagerAsk::from_package_manager("pnpm@9.15.0").unwrap().wanted(), "pnpm 9.15.0");
+    assert_eq!(ManagerAsk::newest_of(ManagerTool::Pnpm, 10).wanted(), "pnpm 10");
+    assert_eq!(ManagerAsk::latest(ManagerTool::Bun).wanted(), "Bun");
+}
+
+#[test]
 fn names_each_package_managers_package_on_the_registry() {
     assert_eq!(ManagerTool::Pnpm.package(Arch::X86_64, false), "pnpm");
     assert_eq!(ManagerTool::YarnBerry.package(Arch::X86_64, false), "@yarnpkg/cli-dist");

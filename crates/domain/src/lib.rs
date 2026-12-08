@@ -232,7 +232,7 @@ pub use storage::{BucketArea, KeyError, ObjectKey};
 pub use time::Timestamp;
 pub use toolchain::{
     ManagerAsk, ManagerTool, ManagerVersion, NodeAsk, NodeRelease, NodeWanted, Toolchain, ToolchainAsk,
-    choose_node, node_platform,
+    choose_node, node_platform, pnpm_for_lockfile,
 };
 pub use upload::{Upload, UploadPlace, UploadRefused};
 pub use uptime::{

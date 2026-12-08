@@ -72,12 +72,14 @@ impl MemoryToolchains {
 
     fn manager(&self, ask: &ManagerAsk) -> Result<ManagerVersion, ToolchainError> {
         let published = self.managers.iter().filter(|m| m.tool == ask.tool);
-        let found = match ask.version {
-            Some(version) => published.clone().find(|m| m.version == version),
-            None => published.clone().next_back(),
+        let found = match (ask.version, ask.major) {
+            (Some(version), _) => published.clone().find(|m| m.version == version),
+            (None, Some(major)) => {
+                published.clone().filter(|m| m.version.major == major).max_by_key(|m| m.version)
+            }
+            (None, None) => published.clone().next_back(),
         };
-        let wanted =
-            ask.version.map_or_else(|| ask.tool.name().to_owned(), |v| format!("{} {v}", ask.tool.name()));
+        let wanted = ask.wanted();
         let found =
             found.copied().ok_or_else(|| ToolchainError::NoMatch(format!("{wanted} is not published")))?;
         match &ask.hash {

@@ -42,6 +42,15 @@ runtime come from, and which version?
   LTS release. A range no release satisfies fails the build, saying so: "No Node release matches 15.99 (engines.node)".
 - **Which package manager.** Detection's choice (decision 0011): `packageManager`, else the lockfile, else npm. Its
   version is the one `packageManager` names (Corepack's `pnpm@9.15.0`), else the registry's `latest`.
+- **Which pnpm, by its lockfile.** A repository with a `pnpm-lock.yaml` and no `packageManager` builds on the newest
+  release of the pnpm major its `lockfileVersion` asks for, as Vercel chooses it (`@vercel/build-utils`'
+  `detectPnpmVersion`): 5.3 pnpm 6, 5.4 pnpm 7, 6.0 and 6.1 pnpm 8, 7.0 pnpm 9, and 9.0, which pnpm 9 to 12 all write,
+  pnpm 10, Vercel's choice for every project made since 27 February 2025. The agent asks the registry for pnpm's
+  dist-tag for that major (`latest-10`), which pnpm publishes for each; a mirror holds the same file
+  (`registry/pnpm/latest-10`). A lockfile version Vercel does not read gets the latest. (Added 8 December 2026, after
+  the conformance corpus, decision 0131, found 61 of its 96 folders failing on pnpm 12, which stops at build scripts
+  nobody approved ("Run pnpm approve-builds") where pnpm 10 skips them with a warning, and two more on pnpm 12's
+  lockfile policy.)
 - **Checked before it is kept.** Node's archive against `SHASUMS256.txt` in the same release folder; a package against
   the `sha512` integrity the registry gives for that version, and against the hash a `packageManager` value carries
   (`pnpm@9.15.0+sha512.…`) when it has one. Each comes over HTTPS. A download that does not match fails the build and

@@ -115,21 +115,26 @@ impl ServerToolchains {
             return self.kept_manager(tool, version, ask.hash.as_deref());
         }
         let package = tool.package(self.arch, self.baseline);
-        let wanted = ask.version.map_or_else(|| tool.name().to_owned(), |v| format!("{} {v}", tool.name()));
-        let url = format!(
-            "{}/{}/{}",
-            self.registry,
-            package.replace('/', "%2f"),
-            ask.version.map_or("latest".to_owned(), |v| v.to_string())
-        );
+        let wanted = ask.wanted();
+        // A major line is pnpm's dist-tag for it (`latest-10`), which pnpm publishes for every major.
+        let tag = match (ask.version, ask.major) {
+            (Some(version), _) => version.to_string(),
+            (None, Some(major)) => format!("latest-{major}"),
+            (None, None) => "latest".to_owned(),
+        };
+        let url = format!("{}/{}/{tag}", self.registry, package.replace('/', "%2f"));
         let doc = match self.fetcher.get(&url, &format!("{wanted} from the npm registry")) {
             Ok(Got::Found(doc)) => doc,
             Ok(Got::Missing) => {
                 let missing = ToolchainError::NoMatch(format!("{wanted} is not published"));
-                let kept = ask.version.is_none().then(|| self.newest_kept(tool)).flatten();
+                let kept = ask.version.is_none().then(|| self.newest_kept(tool, ask.major)).flatten();
                 return kept.map_or(Err(missing), |v| self.kept_manager(tool, v, None));
             }
-            Err(e) => return self.newest_kept(tool).map_or(Err(e), |v| self.kept_manager(tool, v, None)),
+            Err(e) => {
+                return self
+                    .newest_kept(tool, ask.major)
+                    .map_or(Err(e), |v| self.kept_manager(tool, v, None));
+            }
         };
         let published = read(&doc, &package)
             .map_err(|why| ToolchainError::Fetch { what: format!("{wanted} from the npm registry"), why })?;
@@ -139,9 +144,12 @@ impl ServerToolchains {
         self.fetch_manager(tool, &published, ask.hash.as_deref())
     }
 
-    fn newest_kept(&self, tool: ManagerTool) -> Option<Version> {
+    /// The newest release of `tool` the server keeps whole, of `major` when one is asked.
+    fn newest_kept(&self, tool: ManagerTool, major: Option<u64>) -> Option<Version> {
         let kept = self.kept.versions(tool.folder()).into_iter().map(|(version, _)| version);
-        kept.filter(|version| self.keeps(tool, *version)).max()
+        kept.filter(|version| major.is_none_or(|major| version.major == major))
+            .filter(|version| self.keeps(tool, *version))
+            .max()
     }
 
     /// Whether the server keeps `tool` at `version` whole; a pnpm kept without the program its package names (kept

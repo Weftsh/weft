@@ -85,7 +85,7 @@ fn links_a_package_managers_programs_into_its_bin() {
     let (toolchains, _held) = make(&Published::usual());
     let ask = ToolchainAsk {
         node: None,
-        manager: Some(ManagerAsk { tool: ManagerTool::Pnpm, version: None, hash: None }),
+        manager: Some(ManagerAsk { tool: ManagerTool::Pnpm, version: None, major: None, hash: None }),
     };
     let provided = toolchains.provide(&ask).unwrap();
     let pnpm = &provided.parts[1];
@@ -107,7 +107,7 @@ fn chooses_among_what_it_keeps_when_what_is_published_cannot_be_read() {
     assert_eq!(toolchains.provide(&ran.ask()).unwrap().toolchain, ran);
     let lts = toolchains.provide(&nothing()).unwrap();
     assert_eq!((lts.toolchain.node, lts.parts[0].fetched_from.clone()), (Version::new(22, 11, 0), None));
-    let latest = ManagerAsk { tool: ManagerTool::Pnpm, version: None, hash: None };
+    let latest = ManagerAsk { tool: ManagerTool::Pnpm, version: None, major: None, hash: None };
     let kept = toolchains.provide(&ToolchainAsk { node: None, manager: Some(latest) }).unwrap();
     assert_eq!(kept.toolchain.manager.map(|m| m.version), Some(Version::new(9, 15, 0)));
     let newer = ToolchainAsk { node: Some(NodeAsk::parse("23", ".nvmrc").unwrap()), manager: None };
@@ -154,7 +154,7 @@ fn refuses_a_package_whose_tarball_is_not_what_the_registry_says() {
     let mut bytes = std::fs::read(&tarball).unwrap();
     bytes.push(0);
     std::fs::write(&tarball, bytes).unwrap();
-    let ask = ManagerAsk { tool: ManagerTool::Yarn, version: None, hash: None };
+    let ask = ManagerAsk { tool: ManagerTool::Yarn, version: None, major: None, hash: None };
     let refused = toolchains.provide(&ToolchainAsk { node: None, manager: Some(ask) }).unwrap_err();
     assert_eq!(refused.to_string(), "yarn-1.22.22.tgz does not match the npm registry's integrity");
     assert!(!held.kept.path().join("toolchains/yarn/1.22.22").exists());
@@ -181,6 +181,7 @@ fn takes_a_pin_to_the_tarball_or_for_yarn_berry_to_its_one_file() {
         let ask = ManagerAsk {
             tool: ManagerTool::YarnBerry,
             version: Some(Version::new(4, 5, 3)),
+            major: None,
             hash: Some(pin.clone()),
         };
         let provided = fresh.provide(&ToolchainAsk { node: None, manager: Some(ask.clone()) }).unwrap();
@@ -195,7 +196,7 @@ fn takes_a_pin_to_the_tarball_or_for_yarn_berry_to_its_one_file() {
 fn latest_pnpm() -> ToolchainAsk {
     ToolchainAsk {
         node: None,
-        manager: Some(ManagerAsk { tool: ManagerTool::Pnpm, version: None, hash: None }),
+        manager: Some(ManagerAsk { tool: ManagerTool::Pnpm, version: None, major: None, hash: None }),
     }
 }
 
@@ -240,6 +241,7 @@ fn fetches_again_a_pnpm_kept_without_its_program() {
         manager: Some(ManagerAsk {
             tool: ManagerTool::Pnpm,
             version: Some(Version::new(12, 26, 0)),
+            major: None,
             hash: None,
         }),
     };

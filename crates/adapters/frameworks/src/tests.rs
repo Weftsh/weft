@@ -1,5 +1,5 @@
 use weft_adapter_fakes::MemoryFiles;
-use weft_domain::Preset;
+use weft_domain::{ManagerAsk, ManagerTool, Preset};
 
 use super::*;
 
@@ -264,4 +264,37 @@ fn an_app_in_a_workspace_takes_the_package_manager_of_the_nearest_folder_above_t
         "a broken file above is not the app's"
     );
     assert_eq!(in_web(&[app]).build.install_command.as_deref(), Some("npm install"), "nothing anywhere: npm");
+}
+
+#[test]
+fn asks_for_the_pnpm_its_lockfile_s_version_was_written_by_when_nothing_names_one() {
+    let asked = |files: &[(&str, &str)]| detect(files).build.toolchain_ask.and_then(|ask| ask.manager);
+    let app = ("package.json", r#"{"scripts":{"build":"vite build"}}"#);
+    let lock = |version: &str| format!("lockfileVersion: {version}\n\nsettings:\n  autoInstallPeers: true\n");
+    let nine = lock("'9.0'");
+    assert_eq!(asked(&[app, ("pnpm-lock.yaml", &nine)]), Some(ManagerAsk::newest_of(ManagerTool::Pnpm, 10)));
+    let six = lock("'6.0'");
+    assert_eq!(asked(&[app, ("pnpm-lock.yaml", &six)]), Some(ManagerAsk::newest_of(ManagerTool::Pnpm, 8)));
+    let old = lock("5.4");
+    assert_eq!(asked(&[app, ("pnpm-lock.yaml", &old)]), Some(ManagerAsk::newest_of(ManagerTool::Pnpm, 7)));
+    assert_eq!(
+        asked(&[app, ("pnpm-lock.yaml", "")]),
+        Some(ManagerAsk::latest(ManagerTool::Pnpm)),
+        "unread: latest"
+    );
+    let pinned = ("package.json", r#"{"packageManager":"pnpm@9.15.0"}"#);
+    let pin = asked(&[pinned, ("pnpm-lock.yaml", &nine)]).and_then(|ask| ask.version).map(|v| v.to_string());
+    assert_eq!(pin.as_deref(), Some("9.15.0"), "packageManager wins over the lockfile");
+    let workspace = PackageJson
+        .detect(
+            &MemoryFiles::in_folder(
+                &[("pnpm-lock.yaml", &six), ("apps/web/package.json", app.1)],
+                "apps/web",
+            ),
+            None,
+        )
+        .unwrap()
+        .and_then(|preset| preset.build.toolchain_ask)
+        .and_then(|ask| ask.manager);
+    assert_eq!(workspace, Some(ManagerAsk::newest_of(ManagerTool::Pnpm, 8)), "the workspace's lockfile says");
 }
