@@ -73,11 +73,13 @@ pub(crate) struct Plan {
     pub(crate) build_always: bool,
     /// Where in its output directory its files are, when only its build can say (decision 0145).
     pub(crate) within: Option<OutputWithin>,
+    /// What Vercel routes for it where it serves files (decision 0146).
+    pub(crate) routes: Option<&'static crate::routes::Routes>,
 }
 
 impl Plan {
     const fn new(build: Option<String>, serve: Serve, problems: Vec<Problem>) -> Self {
-        Self { build, serve, problems, off_vercel: false, build_always: false, within: None }
+        Self { build, serve, problems, off_vercel: false, build_always: false, within: None, routes: None }
     }
 }
 
@@ -222,8 +224,8 @@ impl Framework {
             // (`ng build && scully`) or run through `npx` already.
             Self::Static(site) => {
                 let (build, serve) = (Some(site.build.to_owned()), files_in(site.output));
-                let (build_always, within) = (site.build_always, site.within);
-                return Plan { build_always, within, ..Plan::new(build, serve, problems) };
+                let (build_always, within, routes) = (site.build_always, site.within, site.routes);
+                return Plan { build_always, within, routes, ..Plan::new(build, serve, problems) };
             }
             Self::Vite => ("vite build", files_in("dist")),
             Self::Node => {
@@ -253,7 +255,9 @@ impl Framework {
             }
         };
         let off_vercel = matches!(self, Self::Nuxt | Self::Nitro);
-        Plan { off_vercel, ..Plan::new(Some(manager.exec(build)), serve, problems) }
+        // Astro's routes count only where it builds files: a server or `.vercel/output` routes for itself.
+        let routes = matches!(self, Self::Astro).then_some(&crate::routes::ASTRO);
+        Plan { off_vercel, routes, ..Plan::new(Some(manager.exec(build)), serve, problems) }
     }
 }
 

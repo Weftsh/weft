@@ -10,6 +10,7 @@ mod backend;
 mod framework;
 mod manager;
 mod package;
+mod routes;
 mod runtime;
 mod statics;
 
@@ -75,6 +76,7 @@ impl FrameworkDetector for PackageJson {
             Serve::Files(dir) => {
                 build.output_directory = Some(dir);
                 build.output_within = plan.within;
+                build.default_routes = plan.routes.map(routes::Routes::to_domain);
             }
             Serve::App(command) => {
                 services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
@@ -107,3 +109,7 @@ mod tests;
 #[cfg(test)]
 #[path = "statics_tests.rs"]
 mod statics_tests;
+
+#[cfg(test)]
+#[path = "routes_tests.rs"]
+mod routes_tests;

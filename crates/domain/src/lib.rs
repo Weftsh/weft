@@ -36,6 +36,7 @@ pub mod commit_note;
 pub mod connect;
 pub mod cron;
 pub mod custom_domain;
+pub mod default_routes;
 pub mod deploy_spec;
 pub mod disk_writes;
 pub mod dns;
@@ -167,6 +168,7 @@ pub use connect::{
 };
 pub use cron::{CronError, CronSchedule};
 pub use custom_domain::{CustomDomain, DomainError};
+pub use default_routes::{DefaultRoutes, Fallback, PathHeaders};
 pub use deploy_spec::{
     BranchRules, BuildSettings, Conditions, ConfigKind, ConfigWarning, Cron, CronTask, DeploySpec,
     FunctionRule, HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind,

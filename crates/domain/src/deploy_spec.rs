@@ -50,6 +50,10 @@ pub struct BuildSettings {
     /// (Docusaurus, Angular, Polymer). The build settles it into `output_directory`, so it is never kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_within: Option<crate::output_within::OutputWithin>,
+    /// What the preset that serves `output_directory` routes a path to as Vercel's does (`defaultRoutes`): a single-page
+    /// app's fallback to its `index.html`, and headers for its hashed files (decision 0146). Only where files are served.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_routes: Option<crate::default_routes::DefaultRoutes>,
     pub dev_command: Option<String>,
     pub framework: Option<String>,
     /// Runs before a revision takes traffic (migrations); a failure aborts the release.
