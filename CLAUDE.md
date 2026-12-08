@@ -30,6 +30,7 @@ tools/zap-scan.sh          # ZAP on the API, the dashboard and what the router s
 tools/chaos-test.sh        # the control plane down, the bucket out of reach, a partition and a reboot, every app serving (decision 0121)
 tools/timed-test.sh build && sudo tools/timed-test.sh ssh-install   # on a fresh server: installed over SSH in under 2 minutes, `self-host` a first deploy in under 10 (decision 0123)
 tools/vm-test.sh build && tools/vm-test.sh ubuntu-24.04   # a fresh VM of a supported system (ubuntu-26.04, debian-13): SSH install to wake (decision 0124)
+tools/conformance-test.sh   # every folder with a vercel.json in tools/conformance/sources.tsv deployed with no edits, held to deployed.txt (`--part k/n`; decision 0131)
 WEFT_OPENSSH_USER=root WEFT_OPENSSH_PASSWORD="$(cat password-file)" cargo nextest run -p weft-adapter-ssh --features openssh --test-threads 1 openssh   # a port's contract against its real vendor (decision 0125; .github/workflows/vendors.yml)
 cargo nextest run -p weft-domain    # one crate's tests
 INSTA_UPDATE=always cargo nextest run -p weft-features snapshots   # after changing what the CLI prints or the API answers: rewrite their snapshots, then read the diff (decision 0122)
@@ -648,7 +649,11 @@ in `specs/features/chaos.feature`), the timed setup scenarios, each on a fresh r
 SSH running its agent in under 2 minutes, and self-hosting reaching a first deploy in under 10 (`tools/timed-test.sh`,
 decision 0123, its scenarios `@timed` in `specs/features/timed.feature`), the VM matrix, a fresh machine of each
 supported system booted from its own cloud image and taken from an install over SSH to a frozen app woken
-(`tools/vm-test.sh`, decision 0124, its scenario `@vms` in `specs/features/vms.feature`), and the lockfile against
+(`tools/vm-test.sh`, decision 0124, its scenario `@vms` in `specs/features/vms.feature`), the vercel.json conformance
+corpus, every folder holding a vercel.json in the public repositories `tools/conformance/sources.tsv` pins, each deployed
+with no edits in ten parts and judged together, failing on any entry `tools/conformance/deployed.txt` lists that did not
+deploy, which the Release workflow waits on for its own commit (`tools/conformance-test.sh`, decision 0131, its scenario
+`@conformance` in `specs/features/conformance.feature`), and the lockfile against
 RustSec's advisories as they are today. Each runs alone with `-f suites=<name>`. Real-vendor contracts run on demand in
 `.github/workflows/vendors.yml` (decision 0125): each port's contract, unchanged, behind a cargo feature of its adapter,
 against the real vendor the maintainer's secrets name (`-f vendors="openssh bucket"`), each case in a place of its own

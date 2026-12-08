@@ -1,0 +1,3 @@
+# The entries of the vercel.json conformance corpus that deployed with no edits on the last judged run (decision 0131),
+# one per line as tools/conformance-test.sh names them: <repository>#<folder>. One of these that does not deploy fails
+# the run, which blocks a release. A run prints each entry that deployed and is not listed here: add it.

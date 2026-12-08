@@ -34,13 +34,19 @@
 #   next visitor (tools/vm-test.sh, decision 0124). Each machine's logs are kept as an artifact.
 # - Advisories: the lockfile against RustSec's database as it is today (cargo-deny, decision 0119), which CI asks only
 #   of a change to a manifest.
+# - Conformance: the vercel.json corpus, every folder holding a vercel.json in the public repositories
+#   tools/conformance/sources.tsv names at the commits it pins, each deployed with no edits as production on this commit
+#   built as a release, in ten parts side by side, then judged together: an entry tools/conformance/deployed.txt lists
+#   that does not deploy fails it, and the pass rate is reported against the target of 90 in 100
+#   (tools/conformance-test.sh, decision 0131). A release refuses a commit this has not passed on. Each part's outcomes
+#   and logs are kept as an artifact.
 name: Heavy suites
 
 on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "The suites to run, space-separated (mutants fuzz upgrade load chaos timed vms zap advisories), or all"
+        description: "The suites to run, space-separated (mutants fuzz upgrade load chaos timed vms zap advisories conformance), or all"
         required: false
         default: all
       from:
@@ -382,6 +388,59 @@ jobs:
           name: zap-report
           path: target/zap-scan
           retention-days: 14
+
+  conformance:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'conformance')
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: Part ${{ matrix.part }} of ten of the corpus, each entry deployed with no edits
+        run: tools/conformance-test.sh --part ${{ matrix.part }}/10
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: conformance-${{ matrix.part }}
+          path: target/conformance
+          retention-days: 14
+
+  conformance-judge:
+    needs: conformance
+    if: always() && needs.conformance.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            tools/conformance-test.sh
+            tools/conformance
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: conformance-*
+          path: ${{ runner.temp }}/parts
+      # Every part must have run: a part that did not leaves no results.tsv, and the judging fails on it.
+      - name: The corpus, every part together, against what deployed last time
+        run: tools/conformance-test.sh --judge $(for part in 0 1 2 3 4 5 6 7 8 9; do echo "$RUNNER_TEMP/parts/conformance-$part/results.tsv"; done)
 
   advisories:
     if: inputs.suites == 'all' || contains(inputs.suites, 'advisories')
