@@ -1,0 +1,17 @@
+# What pnpm, a build or a test run writes, as each package's .gitignore leaves it out of git.
+pnpm-lock.yaml
+**/node_modules/
+**/test-results/
+**/playwright-report/
+site/dist/
+site/.astro/
+dashboard/out/
+dashboard/.next/
+dashboard/.features-gen/
+dashboard/next-env.d.ts
+app-sdk/types/
+app-sdk/LICENSE.md
+# Written by the contract, word for word, and held to it by weft-contracts' tests: `WEFT_WRITE=1 cargo nextest run
+# -p weft-contracts typescript` writes them again.
+sdk/src/operations.ts
+sdk/src/operator-routes.ts
