@@ -339,6 +339,11 @@ again with the new values, and waits for a promote as every deploy does then. A 
 production on a branch it no longer has, is left as it is, and the answer says so and what to deploy. Add
 `--no-redeploy` to change the variable only and let it wait for the next deploy.
 
+A `vercel.json` or `platform.json` may also name variables in plain text, as Vercel's legacy keys do, and they are
+split as Vercel splits them: `build.env` is the build's, and the top-level `env` the running app's, with its crons'
+commands, `weft run` and `weft dev`, never the other way round. The project's own variables win over both
+(decision 0144).
+
 Every build also sees the variables Vercel gives its builds, which frameworks made for Vercel read: `VERCEL=1`,
 `CI=1`, `VERCEL_ENV` and `VERCEL_TARGET_ENV` (`production` or `preview`), `VERCEL_GIT_PROVIDER`, `VERCEL_GIT_REPO_OWNER`,
 `VERCEL_GIT_REPO_SLUG`, `VERCEL_GIT_COMMIT_REF` (the branch) and `VERCEL_GIT_COMMIT_SHA` (none for a deploy from a

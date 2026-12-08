@@ -166,6 +166,8 @@ it, as its ACME client would have.
 | 118 | A framework's build sees Vercel's variables under its prefix (decision 0140): acme/vnextapi (Next.js 15.5.4) given a client component that shows `NEXT_PUBLIC_VERCEL_URL`, `_ENV`, `_PROJECT_PRODUCTION_URL` and `_GIT_COMMIT_REF`, the page naming the branch's address, the project's own `NEXT_PUBLIC_VERCEL_ENV` kept over the copy and the production URL copied from the project's own value, the address inlined in the page's browser chunk, and the running server holding no copies; Nuxt with `@nuxt/image` built again beside its `NUXT_ENV_` copies, its image still served by ipx | 2026-12-08 | Pass (decision 0140) |
 | 119 | A deploy is told what its commit says and who made it (decision 0141): acme/venv's `ignoreCommand` reading `VERCEL_GIT_COMMIT_MESSAGE`, a push saying "Fix a typo [skip deploy]" skipped and the next one, with a body line and an author named "Zoë Ångström", built with its whole message and author written by its build; acme/vnextapi (Next.js 15.5.4) showing the author and first line on a page rendered on request, its client component the author under `NEXT_PUBLIC_`, inlined in the browser chunk; `weft run` seeing both | 2026-12-08 | Pass (decision 0141) |
 | 120 | A deploy is told GitHub's ids (decision 0142): acme/ghids, a Node server whose build writes and whose app answers `VERCEL_GIT_REPO_ID`, `VERCEL_GIT_COMMIT_AUTHOR_LOGIN` and `VERCEL_GIT_PULL_REQUEST_ID`, with an `ignoreCommand` that builds a branch only when a pull request is open from it; pushes carrying the repository's id and the author's login, pull request #12 open on the GitHub stand-in, found once the team's installation of Weft's GitHub App covered the repository; `weft run`, a variable change, a deploy by hand and a login not in GitHub's shape | 2026-12-08 | Pass (decision 0142) |
+| 121 | A Hydrogen 2 storefront runs its Oxygen worker as on Vercel (decision 0143): acme/hydro, `@shopify/remix-oxygen` among its dependencies, served by its worker with no cache and Shopify's demo store, warning of both defaults; `PUBLIC_STORE_DOMAIN` set, it answers with that store and warns of `SESSION_SECRET` alone | 2026-12-08 | Pass |
+| 122 | A deploy file's `env` is the running app's and its `build.env` the build's (decision 0144): acme/envsplit, a Node server whose `vercel.json` names `GREETING` and `STAGE` in `env` and `BUILD_ONLY` in `build.env`, its build writing what it saw; the app saw `env` and not `build.env`, the build `build.env` and not `env`; `weft env set` of `GREETING` deployed again and the project's value won, `STAGE` kept; `weft run` and `weft dev` in a linked checkout saw the same | 2026-12-08 | Pass |
 
 ### 1. A static site
 
@@ -4019,3 +4021,26 @@ $W logs hydro | grep Warning              # the new revision warns of SESSION_SE
 Last run 8 December 2026: every answer above as written, the worker under the agent's runc, on the Node the agent
 chose. Before the host gave `env` Vercel's defaults, the first run answered "Storefront of undefined", where Vercel's
 builder gives `mock.shop`, and Hydrogen's template throws with no `SESSION_SECRET`.
+
+### 122. A deploy file's `env` is the running app's, and its `build.env` the build's
+
+A Node server (`npm run start`) whose `vercel.json` is
+`{ "env": { "GREETING": "hello from vercel.json", "STAGE": "from-config" }, "build": { "env": { "BUILD_ONLY": "seen-at-build" } } }`,
+its build writing `public/build.txt` with what it saw of `GREETING` and `BUILD_ONLY`, and its server answering with
+`GREETING`, `STAGE`, `BUILD_ONLY` and `VERCEL_ENV`.
+
+```sh
+$W projects create envsplit --repo acme/envsplit && $W deploy envsplit && ready envsplit
+r envsplit.weft.localhost /hi     # GREETING=hello from vercel.json STAGE=from-config BUILD_ONLY=(unset) VERCEL_ENV=production
+cat /tmp/weft-e2e/data-a/builds/<project>/<revision>/public/build.txt   # build saw GREETING=(unset) BUILD_ONLY=seen-at-build
+$W env set envsplit GREETING hello-from-the-project   # deploys it again
+r envsplit.weft.localhost /hi     # GREETING=hello-from-the-project STAGE=from-config BUILD_ONLY=(unset) VERCEL_ENV=production
+$W run envsplit 'echo "GREETING=$GREETING STAGE=$STAGE BUILD_ONLY=${BUILD_ONLY:-(unset)}"'
+                                  # GREETING=[redacted] STAGE=from-config BUILD_ONLY=(unset): the project's value, redacted
+# in a checkout of it whose vercel.json adds "devCommand": "node server.js", with origin git@github.com:acme/envsplit.git:
+$W link && $W dev                 # envsplit runs at http://envsplit.localhost, with its 1 preview variables: node server.js
+curl -H 'Host: envsplit.localhost' http://127.0.0.1/dev
+                                  # GREETING=hello-from-the-project STAGE=from-config BUILD_ONLY=(unset) VERCEL_ENV=(unset)
+```
+
+Last run 8 December 2026: every answer above as written, the app and the one-off command under the agent's runc.

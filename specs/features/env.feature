@@ -89,6 +89,28 @@ Feature: Environment variables
     And the server takes its next job
     Then the router on that server answers "shop.weft.test/" with "www.shop.example at /"
 
+  Scenario: A running app sees the env its vercel.json names, and its build sees build.env alone, as on Vercel
+    Given the repository acme/shop is a Node server that answers with its GREETING and BUILT_WITH variables, with this vercel.json:
+      """
+      { "env": { "GREETING": "hello from vercel.json" }, "build": { "env": { "BUILT_WITH": "build.env" } } }
+      """
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the router on that server answers "shop.weft.test/hi" with "hello from vercel.json (unset) at /hi"
+    And the router on that server answers "shop.weft.test/build.txt" with "(unset) build.env"
+
+  Scenario: The project's own variable wins over the env its vercel.json names
+    Given the repository acme/shop is a Node server that answers with its GREETING and VERCEL_ENV variables, with this vercel.json:
+      """
+      { "env": { "GREETING": "hello from vercel.json", "VERCEL_ENV": "staging" } }
+      """
+    And a server is connected
+    And I ran `weft env set shop GREETING hello-from-the-project`
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the router on that server answers "shop.weft.test/hi" with "hello-from-the-project staging at /hi"
+
   Scenario: The control plane keeps only sealed values
     When I run `weft env set shop STRIPE_KEY sk_live_123`
     Then the stored value of STRIPE_KEY is not "sk_live_123"

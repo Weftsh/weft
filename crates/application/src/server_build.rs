@@ -305,6 +305,7 @@ fn built_output(
     let read = std::mem::take(&mut output.warnings);
     output.build.root_directory.clone_from(&spec.build.root_directory);
     output.build.env.clone_from(&spec.build.env);
+    output.env.clone_from(&spec.env);
     output.build.install_command.clone_from(&spec.build.install_command);
     output.build.build_command.clone_from(&spec.build.build_command);
     output.build.toolchain = spec.build.toolchain;
