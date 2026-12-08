@@ -206,6 +206,11 @@ build, saying so. `WEFT_NODE_DIST` and `WEFT_NPM_REGISTRY` name a mirror. `WEFT_
 for a server that cannot reach either: builds then use the server's own runtimes. An app built from its Dockerfile runs
 on what its image has.
 
+The build command, a release command and `weft run` find the programs the project's dependencies installed by their
+names alone, as Vercel's builds do: every `node_modules/.bin` from the app's folder up to the top of the repository is
+first on their `PATH`, nearest first, so `"buildCommand": "storybook build"` runs the workspace's Storybook. The install
+command runs without them, on the package manager the build was given.
+
 Each build starts from what the project's last one kept, as on Vercel (decision 0079): its package managers'
 downloads, in the home every command is given, and its framework's cache (`.next/cache` for Next.js), production's and
 previews' kept apart (a preview with nothing of its own starts from production's). Servers keep it under

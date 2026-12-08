@@ -123,6 +123,8 @@ impl OneOff {
                 env.clone().into_iter().collect(),
             ),
         };
+        // As the build's commands found them: `weft run -- prisma migrate deploy` runs the dependency's program.
+        let programs = if image.is_some() { Vec::new() } else { weft_ports::dependency_programs(&dir, copy) };
         let spec = CommandSpec {
             command,
             dir: &dir,
@@ -134,6 +136,7 @@ impl OneOff {
             home: None,
             image_root: image_root.as_deref(),
             toolchain: &toolchain,
+            programs: &programs,
         };
         self.runner.run(&spec).map_err(|e| e.to_string())
     }

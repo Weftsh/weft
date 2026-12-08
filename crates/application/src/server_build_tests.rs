@@ -257,6 +257,32 @@ fn reads_the_config_and_runs_the_commands_in_the_projects_root_directory() {
     assert_eq!(outcome.spec.unwrap().build.root_directory.as_deref(), Some("web/site"));
 }
 
+/// As Vercel's builds: the build and release commands find the programs the dependencies installed, in the app's
+/// folder and up to the top of the workspace it is in, nearest first; the install, which puts them there, runs with the
+/// toolchain's alone, so a `pnpm` a dependency installed never stands in for the build's own.
+#[test]
+fn the_build_and_release_commands_find_the_dependencies_programs_and_the_install_does_not() {
+    let config = r#"{"installCommand": "pnpm install", "buildCommand": "storybook build"}"#;
+    let source = FixtureSource::new("acme/monorepo", &[("web/site/vercel.json", config)]);
+    let runner = ScriptedRunner::default();
+    let root = RootDirectory::parse("web/site").unwrap();
+    assert_eq!(build_in(&source, &runner, root.as_ref()).result, Ok(()));
+    assert_eq!(runner.ran(), ["pnpm install", "storybook build"]);
+    let site = &runner.dirs()[1];
+    let top = site.parent().and_then(Path::parent).unwrap();
+    let expected =
+        [site.as_path(), site.parent().unwrap(), top].map(|folder| folder.join("node_modules/.bin"));
+    assert_eq!(runner.programs(), [Vec::new(), expected.to_vec()], "none for the install, then the build's");
+
+    let procfile = "web: node server.js\nrelease: prisma migrate deploy\n";
+    let source = FixtureSource::new("acme/shop", &[("Procfile", procfile), ("package.json", "{}")]);
+    let runner = ScriptedRunner::default();
+    assert_eq!(build(&source, &runner).result, Ok(()));
+    let ran = runner.ran();
+    let release = ran.iter().position(|command| command == "prisma migrate deploy").unwrap();
+    assert_eq!(runner.programs()[release], [runner.dirs()[release].join("node_modules/.bin")]);
+}
+
 #[test]
 fn fails_when_the_root_directory_is_not_in_the_repository() {
     let source = FixtureSource::new("acme/monorepo", &[("README.md", "hi")]);

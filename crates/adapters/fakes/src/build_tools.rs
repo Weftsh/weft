@@ -112,6 +112,7 @@ pub struct ScriptedRunner {
     homes: Mutex<Vec<Option<std::path::PathBuf>>>,
     writes: Mutex<Vec<(String, String, String)>>,
     toolchains: Mutex<Vec<Vec<std::path::PathBuf>>>,
+    programs: Mutex<Vec<Vec<std::path::PathBuf>>>,
 }
 
 impl ScriptedRunner {
@@ -150,6 +151,11 @@ impl ScriptedRunner {
         lock(&self.toolchains).clone()
     }
 
+    /// The folders of programs each command was to find first on its `PATH`, in order.
+    pub fn programs(&self) -> Vec<Vec<std::path::PathBuf>> {
+        lock(&self.programs).clone()
+    }
+
     /// The log each command was to print to, in order.
     pub fn outputs(&self) -> Vec<Option<std::path::PathBuf>> {
         lock(&self.outputs).clone()
@@ -164,6 +170,7 @@ impl CommandRunner for ScriptedRunner {
         lock(&self.outputs).push(spec.output.map(std::path::Path::to_path_buf));
         lock(&self.homes).push(spec.home.map(std::path::Path::to_path_buf));
         lock(&self.toolchains).push(spec.toolchain.to_vec());
+        lock(&self.programs).push(spec.programs.to_vec());
         let writes = lock(&self.writes).clone();
         for (_, path, text) in writes.iter().filter(|(needle, _, _)| spec.command.contains(needle.as_str())) {
             let file = spec.dir.join(path);
