@@ -26,8 +26,8 @@ corpus, how is one entry judged, where does it run, and how does a drop block a 
   examples. (Until 8 December 2026 every entry was its folder alone, and the four apps of microfrontends' monorepos
   failed with pnpm's "--workspace-root may only be used inside a workspace".) An entry **deployed** when its build is ready within ten minutes and the
   router then answers its address with the app's own answer: any status under 500 that is not the router's "No app is
-  deployed". Each outcome goes to `results.tsv` with why not (the build's last line), which is the list of what to build
-  next.
+  deployed". Each outcome goes to `results.tsv` with why not (the reason its deployment failed, or else the build's last
+  line), which is the list of what to build next.
 - **A drop is an entry `tools/conformance/deployed.txt` lists that does not deploy**, and it fails the run; so does an
   entry listed there that has left the corpus, which a person takes out. Entries that deploy and are not listed are
   printed, to add in a commit with the run that showed them. The pass rate is reported against 90 in 100. Holding the

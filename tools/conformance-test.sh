@@ -18,8 +18,9 @@
 # deployed". Each project freezes a minute after it is last asked, so the corpus never holds the server's memory at once.
 #
 # Each entry's outcome goes to target/conformance/results.tsv: the entry, deployed or not, the status the router gave,
-# and why not (the build's last line). Judged, the run fails if an entry tools/conformance/deployed.txt lists did not
-# deploy: a drop in the pass rate, which blocks a release. Entries that deploy and are not listed are printed, to add.
+# and why not (the reason its deployment failed, or else the build's last line). Judged, the run fails if an entry
+# tools/conformance/deployed.txt lists did not deploy: a drop in the pass rate, which blocks a release. Entries that
+# deploy and are not listed are printed, to add.
 #
 # Its ports (control plane :4780, router :8180) and folders are its own, so the e2e stack can stay up beside it.
 # Builds go to target/release (or CARGO_TARGET_DIR); logs to target/conformance/log. Needs git, python3, openssl, curl
@@ -206,7 +207,7 @@ holds "And the corpus: every folder holding a vercel.json in the repositories it
 status_of() { # <project>: the newest deployment's id and status
   weft --json deployments list "$1" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(*((d[0]["id"], d[0]["status"]) if d else ("-", "none")))'
 }
-last_line() { # <project> <deployment>: the build's last line, on one line and short, or else why its deployment failed
+last_line() { # <project> <deployment>: why its deployment failed, or else the build's last line, on one line and short
   weft --json deployments logs "$1" "$2" --lines 40 > "$R/said.json" 2> /dev/null || : > "$R/said.json"
   weft --json deployments list "$1" > "$R/listed.json" 2> /dev/null || : > "$R/listed.json"
   python3 - "$2" "$R/said.json" "$R/listed.json" << 'PY'
@@ -222,7 +223,9 @@ lines = [line.get("text", "").strip() for line in (said or {}).get("lines", [])]
 lines = [line for line in lines if line]
 why = next((d.get("error") for d in listed if d.get("id") == deployment), None)
 fallback = "the build printed nothing" if said is not None else "its log could not be read"
-print((lines[-1] if lines else why or fallback).replace("\t", " ").replace("\n", " ")[:200])
+# The reason the deployment carries says what ended it, which a build that passed does not print (an app that never
+# answered); the build's last line stands in for a deployment that carries none.
+print((why or (lines[-1] if lines else fallback)).replace("\t", " ").replace("\n", " ")[:200])
 PY
 }
 explain() { # <source> <folder>: after last_line, the build's last lines and the entry's vercel.json, for the job's log alone
