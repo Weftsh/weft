@@ -34,6 +34,7 @@ mod missing;
 mod moves;
 mod moving;
 mod one_off;
+mod preload;
 mod release_check;
 pub mod releases;
 mod runtime_service;

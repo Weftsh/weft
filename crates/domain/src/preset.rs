@@ -13,6 +13,10 @@ use crate::toolchain::{ManagerAsk, called_manager};
 /// the file that imports its framework: `node .weft/server-host.mjs src/index.ts`.
 pub const SERVER_HOST: &str = ".weft/server-host.mjs";
 
+/// Where a build keeps what loads its functions in `api/` into a framework's own server before it starts (Next.js,
+/// Nuxt, Nitro, SvelteKit, Astro; decision 0137).
+pub const FUNCTIONS_PRELOAD: &str = ".weft/preload.mjs";
+
 /// The server Nitro builds for Node (Nitro's own apps and Nuxt's), started as `node .output/server/index.mjs`.
 pub const NITRO_SERVER: &str = ".output/server/index.mjs";
 

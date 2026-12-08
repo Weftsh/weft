@@ -31,7 +31,8 @@ The first release, 0.1.0, will hold everything below.
   served, and no deploy serves a function's source any more, whenever it was built. Two functions that would answer
   the same path stop the deploy; a function in a language Weft does not run is named on it. Beside an Express or Hono
   server made for Vercel, they run in the server's own process, on Node or Bun, and the server answers every other
-  path.
+  path. Beside Next.js, Nuxt, Nitro, SvelteKit or Astro running their own Node server, they now run too, loaded into
+  that server before it starts; Next.js keeps its own API routes under `/api`.
 - `bunVersion` in `vercel.json` or `platform.json`, and `engines.bun` in `package.json`, run such a server on Bun, as
   on Vercel: Weft fetches the newest Bun beside the package manager that installs the app, and `engines.node` keeps
   the app on Node, with a warning that says so. An Elysia server that only calls `listen` now runs.

@@ -104,6 +104,11 @@ impl Apps {
         let mut dir = root.map_or_else(|| checkout.clone(), |root| checkout.join(root.as_str()));
         let toolchain = crate::toolchains::folders(self.toolchains(), spec.as_ref())
             .map_err(|why| format!("not starting {}: {why}", process.id))?;
+        if let Some(spec) = spec.as_ref().filter(|_| process.is_web())
+            && let Err(why) = crate::preload::add(spec, &dir, &mut env)
+        {
+            eprintln!("{}: {why}", process.id);
+        }
         // An image app's web process (decision 0077); a runtime with no containers runs its command in the image's
         // working directory, in its filesystem.
         let image = spec.and_then(|spec| spec.image).zip(port).map(|(config, port)| {

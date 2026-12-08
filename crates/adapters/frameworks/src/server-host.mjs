@@ -11,15 +11,13 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import * as modules from 'node:module';
-import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { beside } from './beside.mjs';
 import { typescriptHooks } from './typescript-hooks.mjs';
 
 const entry = path.resolve(process.argv[2] ?? '');
 const port = Number(process.env.PORT);
 const host = '127.0.0.1';
-const FUNCTION = 'x-weft-function';
-const notFound = () => new Response('Not Found', { status: 404 });
 
 // The first server the entry starts listens on PORT, whatever port it names: Weft chooses the port, as Vercel does
 // (where a server's own `listen(3000)` is never what serves). Any later one keeps what it asked for.
@@ -28,7 +26,7 @@ const listen = http.Server.prototype.listen;
 http.Server.prototype.listen = function (...args) {
   if (listened) return listen.apply(this, args);
   listened = true;
-  if (functions) beside(this);
+  around.node(this);
   return listen.call(this, port, host, args.find((arg) => typeof arg === 'function'));
 };
 const bunServe = globalThis.Bun?.serve;
@@ -37,7 +35,7 @@ if (bunServe) {
     Bun.serve = (options) => {
       if (listened) return bunServe(options);
       listened = true;
-      return besideServer(bunServe(besideOptions({ ...options, port, hostname: host })));
+      return around.served(bunServe(around.options({ ...options, port, hostname: host })));
     };
   } catch {
     // A Bun that keeps `Bun.serve` as it is: a server it starts is found by its port instead.
@@ -47,6 +45,7 @@ if (bunServe) {
 typescriptHooks(entry);
 const manifest = path.join(path.dirname(fileURLToPath(import.meta.url)), 'api-functions.json');
 const functions = fs.existsSync(manifest) ? (await import('./functions.mjs')).functions({ manifest }) : null;
+const around = beside(functions);
 
 const loaded = await import(pathToFileURL(entry).href);
 // What a module that listens does at once has been done by now; a server that waits on something first is not
@@ -85,7 +84,7 @@ function serve(app) {
     // Bun's own `node:http` listens through `Bun.serve`, so the functions' server must not be taken for the first.
     listened = true;
     const fetch = (request, server) => app.fetch(request, server);
-    besideServer(bunServe(besideOptions({ port, hostname: host, fetch }))); // On Bun
+    around.served(bunServe(around.options({ port, hostname: host, fetch }))); // On Bun
   } else if (app && typeof app.fetch === 'function') {
     http.createServer((req, res) => web(app, req, res)).listen(port, host); // Hono, Elysia, H3 2
   } else if (app && typeof app.handler === 'function' && Array.isArray(app.stack)) {
@@ -123,94 +122,4 @@ async function web(app, req, res) {
     if (!res.headersSent) res.writeHead(500);
     res.end();
   }
-}
-
-/** Sends each request the router names a function for to the functions, and every other to `server`'s own handlers. */
-function beside(server) {
-  const emit = server.emit;
-  server.emit = function (event, req, res) {
-    if (event === 'request' && req.headers[FUNCTION] !== undefined) {
-      functions(req, res);
-      return true;
-    }
-    return emit.apply(this, arguments);
-  };
-}
-
-/** `Bun.serve`'s options, with each request the router names a function for handed to the functions: through `fetch`,
- * and through any route of the server's own a function's path could reach, which Bun answers before `fetch`. */
-function besideOptions(options) {
-  if (!functions || !options || typeof options !== 'object') return options;
-  const own = options.routes;
-  const beside = ([key, route]) => [key, reaches(key) ? besideRoute(route) : route];
-  const routes = own && Object.fromEntries(Object.entries(own).map(beside));
-  return { ...options, ...(routes && { routes }), fetch: besideFetch(options.fetch ?? notFound) };
-}
-
-/** The server `Bun.serve` made, whose `reload` is given options as `Bun.serve` is: Elysia reloads with its own `fetch`.
- * A reload with no `fetch` keeps the one before, already handing functions on. */
-function besideServer(server) {
-  if (!functions || typeof server?.reload !== 'function') return server;
-  const reload = server.reload;
-  server.reload = function (options) {
-    if (!options || typeof options !== 'object') return reload.call(this, options);
-    const { fetch, ...rest } = besideOptions(options);
-    return reload.call(this, options.fetch ? { ...rest, fetch } : rest);
-  };
-  return server;
-}
-
-/** Whether a route of `Bun.serve`'s may answer a path under `/api`: one that starts there, or with a parameter or a
- * `*`. */
-function reaches(key) {
-  return /^\/(?:api(?:\/|$)|:|\*)/.test(key);
-}
-
-/** A route of `Bun.serve`'s (a `Response`, a handler, or either by method) that hands a function's request on. */
-function besideRoute(route) {
-  if (typeof route === 'function') return besideFetch(route);
-  if (route instanceof Response) return besideFetch(() => route.clone());
-  if (route && Object.getPrototypeOf(route) === Object.prototype) {
-    return Object.fromEntries(Object.entries(route).map(([method, each]) => [method, besideRoute(each)]));
-  }
-  return route;
-}
-
-/** A `fetch`, or a route's handler, that hands each request the router names a function for to the functions. */
-function besideFetch(fetch) {
-  if (!functions || typeof fetch !== 'function') return fetch;
-  return function (request, server) {
-    return request.headers.has(FUNCTION) ? toFunctions(request) : fetch.call(this, request, server);
-  };
-}
-
-/** `request`, answered by the functions through a `node:http` server of theirs on a loopback port of this process:
- * they take Node's request and response. One such server, however often the app reloads. */
-let inside;
-function toFunctions(request) {
-  inside ??= new Promise((resolve) => {
-    const theirs = http.createServer(functions);
-    listen.call(theirs, 0, host, () => resolve(theirs.address().port));
-  });
-  return inside.then((at) => through(at, request));
-}
-
-/** `request`, sent to the functions' server at `at` with nothing changed, and its answer. */
-function through(at, request) {
-  return new Promise((resolve, reject) => {
-    const url = new URL(request.url);
-    const headers = Object.fromEntries(request.headers);
-    const sent = http.request({ host, port: at, method: request.method, path: url.pathname + url.search, headers });
-    sent.on('error', reject);
-    sent.on('response', (res) => {
-      const answer = new Headers();
-      for (const [name, value] of Object.entries(res.headers)) {
-        for (const one of [value].flat()) answer.append(name, one);
-      }
-      const empty = request.method === 'HEAD' || [204, 304].includes(res.statusCode);
-      resolve(new Response(empty ? null : Readable.toWeb(res), { status: res.statusCode, headers: answer }));
-    });
-    if (request.body) Readable.fromWeb(request.body).pipe(sent);
-    else sent.end();
-  });
 }

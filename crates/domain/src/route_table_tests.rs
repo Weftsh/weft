@@ -259,3 +259,18 @@ fn calls_the_functions_beside_a_server_and_leaves_every_other_path_to_it() {
     );
     assert_eq!(at(&table, "/hi", &[]), RouteOutcome::Serve, "the server answers the rest");
 }
+
+#[test]
+fn leaves_the_rest_of_api_to_nextjs_whose_own_api_routes_answer_there() {
+    let mut spec = DeploySpec::empty(ConfigKind::Detected);
+    let files = ["api/hello.ts".to_owned(), "api/users/[id].js".to_owned()];
+    spec.api_in_server = crate::api_functions::find(&files).ok().flatten().map(|found| found.api);
+    if let Some(api) = spec.api_in_server.as_mut() {
+        api.rest_to_app = true;
+    }
+    let table = RouteTable::compile(&spec).expect("compiles");
+    assert_eq!(at(&table, "/api/hello", &[]), function("api/hello", None), "a function in api/ comes first");
+    assert_eq!(at(&table, "/api/users/42", &[]), function("api/users/[id]", Some("id=42")));
+    assert_eq!(at(&table, "/api/auth/session", &[]), RouteOutcome::Serve, "Next.js's own route");
+    assert_eq!(at(&table, "/api", &[]), RouteOutcome::Serve);
+}

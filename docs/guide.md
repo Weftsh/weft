@@ -258,10 +258,14 @@ folder, or with a name, that starts with `_` or `.` are not functions, so `api/_
 Nothing in `api/`, nor `package.json`, the lockfiles or `README.md`, is ever served as a file. Two functions that would
 answer the same path (`api/user.js` and `api/user.ts`) stop the deploy, in Vercel's words. Weft runs the Node ones:
 a Go, Python, Ruby or Rust function is named on the deploy and answers 404 (run such an app from its Dockerfile).
-Beside a server made for Vercel (an Express or Hono app, or any server above), the functions run in the server's own
-process, on Node or Bun as the server does, and answer their paths, with the rest of `/api` answered 404 and every
-other path left to the server, as on Vercel (decision 0136). An app with another server of its own (Next.js, a
-Procfile) keeps it, with `api/` named on the deploy as not run.
+Beside a server made for Vercel (an Express, Hono, Fastify, Koa, H3, Elysia or NestJS app), and beside the Node server
+of Next.js, Nuxt, Nitro, SvelteKit (`adapter-node`) or Astro (`@astrojs/node`), the functions run in the server's own
+process, on Node or Bun as the server does, and answer their paths, with every other path left to the server, as on
+Vercel (decisions 0136, 0137). The rest of `/api` is answered 404, as Vercel answers it, so a Nuxt or SvelteKit app's
+own routes under `/api` are not reached while `api/` holds functions; Next.js alone keeps its own API routes there. A
+framework's server has them loaded before it starts, through `NODE_OPTIONS` (`--import`, from Node 18.18 and 20.6) and
+`BUN_OPTIONS`, after any options the app sets itself. A server Vercel leaves `api/` to (a plain `server.js`, Remix,
+React Router) keeps it, and so does an app with a Procfile, with `api/` named on the deploy as not run.
 
 ### Procfiles and Dockerfiles
 

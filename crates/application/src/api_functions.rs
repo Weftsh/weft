@@ -1,7 +1,7 @@
 //! A project's functions in `api/`, found in its checkout before it builds, as Vercel finds them with no configuration
 //! (decision 0135): the Node ones run in Weft's function host, the app's web process, beside the files the project
-//! serves, or, beside a server made for Vercel, in that server's own process, which answers every other path
-//! (decision 0136); a function in another language is named in a warning and answers 404, as the PRD leaves those
+//! serves, or, beside a server made for Vercel or the Node server of Next.js, Nuxt, Nitro, SvelteKit or Astro, in that
+//! server's own process, which answers every other path (decisions 0136, 0137); a function in another language is named in a warning and answers 404, as the PRD leaves those
 //! languages out of the first version; and once a project has any, `api/` is never served as files.
 
 use weft_domain::api_functions::find;
@@ -10,6 +10,9 @@ use weft_ports::RepoFiles;
 
 /// The frameworks whose own server answers `api/`, which Vercel's presets keep its functions from (`ignoreRuntimes`).
 const OWN_API: [&str; 6] = ["node", "bun", "remix", "react-router", "redwoodjs", "storybook"];
+/// The frameworks whose own Node server, started with its own command, has the functions loaded into it before it
+/// starts (decision 0137), as Vercel runs them beside it.
+const PRELOADED: [&str; 5] = ["nextjs", "nuxtjs", "nitro", "sveltekit", "astro"];
 /// The most files under `api/` a build reads, so a folder of data cannot hold the agent up.
 pub(crate) const MOST_FILES: usize = 10_000;
 
@@ -30,13 +33,16 @@ pub(crate) fn find_api(files: &dyn RepoFiles, spec: &mut DeploySpec) -> Result<(
     let paths = walk(files)?;
     let Some(found) = find(&paths).map_err(|conflict| conflict.to_string())? else { return Ok(()) };
     let file = spec.source.file();
-    // A server made for Vercel runs them in its own process (decision 0136); any other server answers everything.
-    let beside = spec.hosted_server();
+    // A server made for Vercel runs them in its own process (decision 0136), and so does a framework's own Node server,
+    // which has them loaded before it starts (decision 0137); any other server answers everything.
+    let preloaded = PRELOADED.contains(&framework);
+    let nextjs = framework == "nextjs";
+    let beside = spec.hosted_server() || (spec.web().is_some() && preloaded);
     if spec.web().is_some() && !beside {
         if !found.api.functions.is_empty() {
-            let note = "not run: Weft runs the functions in api/ with no server, or beside a server made for Vercel \
-                        (an Express, Hono, Fastify, Koa, H3, Elysia or NestJS app it hosts), and this app's own \
-                        server answers every request";
+            let note = "not run: Weft runs the functions in api/ with no server, beside a server made for Vercel \
+                        (an Express, Hono, Fastify, Koa, H3, Elysia or NestJS app it hosts), or beside the server of \
+                        Next.js, Nuxt, Nitro, SvelteKit or Astro, and this app's own server answers every request";
             spec.warn("api/", "(whole folder)", note);
         }
         return Ok(());
@@ -59,6 +65,9 @@ pub(crate) fn find_api(files: &dyn RepoFiles, spec: &mut DeploySpec) -> Result<(
         spec.warn(file, &format!("functions.{pattern}"), note);
     }
     if beside {
+        // Next.js answers the rest of `/api` with its own API routes, where Vercel leaves them to it; every other
+        // framework's are answered 404 there, as on Vercel.
+        api.rest_to_app = nextjs;
         spec.api_in_server = Some(api);
         return Ok(());
     }

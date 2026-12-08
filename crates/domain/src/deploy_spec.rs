@@ -287,6 +287,12 @@ impl DeploySpec {
         self.api.as_ref().or(self.api_in_server.as_ref())
     }
 
+    /// Whether its functions in `api/` run in the process of a framework's own server, loaded before it starts
+    /// (Next.js, Nuxt, Nitro, SvelteKit, Astro; decision 0137), not in Weft's host for a server made for Vercel.
+    pub fn preloads_functions(&self) -> bool {
+        self.api_in_server.is_some() && !self.hosted_server()
+    }
+
     /// Whether its web process is Weft's host for a server made for Vercel, on Node or on Bun (decision 0133).
     pub fn hosted_server(&self) -> bool {
         self.web().is_some_and(|web| {

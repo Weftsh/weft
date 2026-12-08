@@ -30,6 +30,7 @@ pub struct ApiRoutes {
     dynamic: Vec<Dynamic>,
     extension: Option<Regex>,
     clean_urls: bool,
+    rest_to_app: bool,
 }
 
 impl ApiRoutes {
@@ -42,7 +43,12 @@ impl ApiRoutes {
         let extension = (!extensions.is_empty())
             .then(|| Regex::new(&format!(r"^/api/(.+)\.(?:{})$", extensions.join("|"))).ok())
             .flatten();
-        Self { names, dynamic: dynamic.collect(), extension, clean_urls }
+        Self { names, dynamic: dynamic.collect(), extension, clean_urls, rest_to_app: api.rest_to_app }
+    }
+
+    /// Whether a path under `/api` no function takes goes to the app (Next.js's own API routes), not 404.
+    pub const fn rest_to_app(&self) -> bool {
+        self.rest_to_app
     }
 
     /// The function with no dynamic segment at `path`, as the filesystem has it: `/api/hello` (or `/api/hello/`), and

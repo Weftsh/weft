@@ -2,8 +2,9 @@ Feature: Functions in api/
   A project made for Vercel keeps its server code as functions in `api/`, one file each, and deploys with no
   configuration: each Node file there answers at its own path, `api/users/[id].js` at `/api/users/42`, called as
   Vercel calls it, with Vercel's helpers on the request and response, and the site's own files beside them. The
-  functions' source is never served (decision 0135). Beside a server made for Vercel (an Express or Hono app), they
-  answer their paths and the server every other (decision 0136). Two functions that would answer the same path fail the
+  functions' source is never served (decision 0135). Beside a server made for Vercel (an Express or Hono app), or the
+  Node server of Next.js, Nuxt, Nitro, SvelteKit or Astro, they answer their paths in the server's own process and the
+  server every other, Next.js the rest of `/api` too (decisions 0136, 0137). Two functions that would answer the same path fail the
   deploy, in Vercel's words; a function in a language Weft does not run is named on the deploy.
 
   Background:
@@ -74,3 +75,27 @@ Feature: Functions in api/
       | Express   | index.js      | exports its app                 |
       | Hono      | src/index.mjs | exports an app with a fetch     |
       | Express   | server.js     | listens on port 3000 of its own |
+
+  Scenario: Beside Next.js, each function answers its path, and Next.js every other, its own API routes too
+    Given the repository acme/shop is a Next.js app with no deploy config
+    And it has Node functions in api/ beside it
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/api/hello?name=Ada" with "Hello, Ada"
+    And the router on that server answers "shop.weft.test/api/users/42" with '{"id":"42"}'
+    And the router on that server answers "shop.weft.test/api/auth/session" with "Next.js build b1 at /api/auth/session"
+    And the router on that server answers "shop.weft.test/pricing" with "Next.js build b1 at /pricing"
+
+  Scenario: Beside a Nitro server, each function answers its path and the server every other but the rest of /api
+    Given the repository acme/shop is a Nitro app with no deploy config
+    And it has Node functions in api/ beside it
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/api/hello?name=Ada" with "Hello, Ada"
+    And the router on that server answers "shop.weft.test/api/users/42" with '{"id":"42"}'
+    And the router on that server answers "shop.weft.test/api/nothing" with status 404
+    And the router on that server answers "shop.weft.test/pricing" with "Nitro at /pricing"
