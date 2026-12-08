@@ -4,6 +4,8 @@
 //! no app here gets. Any page may read it (the grant in its address is what opens it), and since the grant is in the
 //! address, the answer is never stored and sends no referrer.
 
+use std::sync::Arc;
+
 use axum::body::Body;
 use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
@@ -32,12 +34,9 @@ pub(crate) async fn answer(
         .clamp(1, LONGEST_METRICS_MINUTES);
     let to = state.clock.now().as_millis();
     let from = to.saturating_sub(minutes * 60_000);
-    // Memory first: a minute kept between the two reads is then found in its file.
-    let memory = state.meter.unkept(project.as_str());
-    let data_dir = state.data_dir().to_path_buf();
+    let (meter, data_dir) = (Arc::clone(&state.meter), state.data_dir().to_path_buf());
     let read = tokio::task::spawn_blocking(move || {
-        let files = crate::kept_metrics::read(&data_dir, &project, from);
-        let kept = crate::kept_metrics::together(files, memory);
+        let kept = meter.read_kept(&data_dir, &project, from);
         serde_json::to_vec(&crate::kept_minute::full(kept, from, to, metrics_step(minutes)))
     });
     let Ok(Ok(json)) = read.await else {

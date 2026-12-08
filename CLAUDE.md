@@ -413,6 +413,12 @@ down gets paid for again.
   the command with a reset environment, so the tests run as root never saw `LLVM_PROFILE_FILE` and wrote their counts
   where the report never reads. A variable anything run under sudo needs is named (`--preserve-env=NAME`, which both
   sudos honour): see `SUDO` in `xtask/src/containers.rs`.
+- A full features run failed once with "Nothing counted for shop in the last 7 days on its servers (1 server read)",
+  and passed five times alone: the router marked a minute kept, out of memory's unkept ones, before its line reached its
+  day file, and a full-metrics read between the two found it in neither place. `Meter` holds one lock from the hand-over
+  to the write and across a read of memory and files (`keep_ended`, `keep_all`, `read_kept`); its test reads in a loop
+  beside a keeper and fails without the lock. A count that is right alone and zero under load points at two halves of
+  one move read apart.
 - On Debian 13 the VM test's agent ran apps and builds as plain processes: "runc cannot make a container here ... error
   mounting "/etc/resolv.conf" ... flags: 0x5027: operation not permitted". In a user namespace the kernel refuses a
   remount that would drop a flag the source's own mount has; Debian 13's `resolv.conf` is on `/run`, mounted `noexec`; and

@@ -137,6 +137,8 @@ async fn is_not_counted_as_a_request_of_the_apps() {
     let state = state(&dir);
     let token = grant(&signer, Kept::Metrics, "prj_shop", "shop.weft.test", NOW);
     ask(&state, Method::GET, "shop.weft.test", &format!("grant={token}")).await;
-    let now: u64 = state.meter.unkept("prj_shop").iter().map(|m| m.all.totals.requests).sum();
+    let shop = weft_domain::ProjectId::parse("prj_shop").unwrap();
+    let this_minute = state.meter.read_kept(state.data_dir(), &shop, NOW - MINUTE);
+    let now: u64 = this_minute.iter().map(|m| m.all.totals.requests).sum();
     assert_eq!(now, 2);
 }

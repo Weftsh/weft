@@ -55,7 +55,7 @@ impl RouterState {
     pub fn stopped(&self, at_ms: u64) -> std::io::Result<()> {
         self.report_load(at_ms)?;
         let now = self.clock.now().as_millis();
-        crate::kept_metrics::keep(self.data_dir(), self.meter.all_unkept(), now)
+        self.meter.keep_all(self.data_dir(), now)
     }
 
     /// Carries the counts on from the last load report on the server, in place of the one read as it started: for a
