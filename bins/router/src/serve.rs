@@ -354,6 +354,10 @@ mod output_tests;
 mod middleware_tests;
 
 #[cfg(test)]
+#[path = "serve_conditions_tests.rs"]
+mod conditions_tests;
+
+#[cfg(test)]
 #[path = "serve_api_tests.rs"]
 mod api_tests;
 

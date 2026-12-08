@@ -70,7 +70,8 @@ The router applies them, as follows.
 - A SvelteKit site's ISR pages are kept by the page their own route names, whatever a visitor adds to the query.
   Decision 0148's last consequence no longer holds.
 - A route's conditions (`has`, `missing`) are still followed as if they held, and named on the deploy. A route with a
-  condition has its transforms applied as its headers are, until conditions are applied (the next step).
+  condition has its transforms applied as its headers are, until conditions are applied (the next step). Decision 0150
+  applies them: a route's transforms now run only when its conditions hold.
 - `env` in a transform waits for the same step as a route's `env`.
 
 ## Why

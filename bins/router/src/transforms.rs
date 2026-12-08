@@ -21,10 +21,13 @@ const FRAMING: [&str; 8] = [
     "proxy-connection",
 ];
 
+/// Whether the router itself puts header `name` on a request.
+pub(crate) fn owned(name: &str) -> bool {
+    [IDENTITY_HEADER, FUNCTION_HEADER].iter().any(|own| own.eq_ignore_ascii_case(name))
+}
+
 /// Applies the request's transforms among `transforms`, in order.
 pub(crate) fn request(headers: &mut HeaderMap, transforms: &[Transform]) {
-    let owned =
-        |name: &str| [IDENTITY_HEADER, FUNCTION_HEADER].iter().any(|own| own.eq_ignore_ascii_case(name));
     apply(headers, transforms, TransformScope::RequestHeaders, owned);
 }
 

@@ -170,6 +170,7 @@ it, as its ACME client would have.
 | 123 | A server made for Vercel has the `public` its build writes served before it (decision 0133): acme/vpubbuilt, Express 5 from the registry, `index.js` exporting its app and no `public` in the checkout, its build writing `public/logo.txt`; the router served the file and the app answered `/hi`; acme/vhono, with no `public` at all, deployed again and answered `/` and `/api/world` through its app; acme/vexpress's committed `public/logo.txt` still served | 2026-12-08 | Pass |
 | 127 | A page an ISR function renders is kept as on Vercel (decision 0148): acme/visr, SvelteKit's adapter's shape, `/blog/[slug]` one function kept by the `__pathname` its route adds; MISS, HIT, each page apart, an unlisted parameter a HIT, STALE then rendered behind, the bypass cookie and the revalidate header; kept across a router restart, sent to a moto bucket and taken back by an agent that lost them; and Gatsby's deferred page MISS then HIT (flow 126) | 2026-12-08 | Pass |
 | 128 | A build output's route transforms apply as on Vercel (decision 0149): acme/visr's first route takes a visitor's own `__pathname` away (by its name, and percent-encoded), sets a request header the function reads over a visitor's own, sets a response header on functions and files alike and deletes those that start `x-powered`; a route sets the path its function is given; the deploy warns of nothing | 2026-12-08 | Pass |
+| 129 | A build output route's conditions apply as on Vercel (decision 0150): acme/visr's routes match only a request with an `rsc` header, a host whose name a group takes into the destination, a request with no valid `session` cookie (403), and a query parameter by its decoded name; a condition on the router's own header is never met by a visitor; a route whose condition cannot be read is left out and named on the deploy | 2026-12-08 | Pass |
 
 ### 1. A static site
 
@@ -4176,3 +4177,32 @@ r visr.weft.localhost / -i                                 # index.html, x-serve
 Last run 8 December 2026: every answer as written beside it. Without the transforms, the router's test of the same
 shape (`a_visitors_own_pathname_never_picks_the_page_kept_or_rendered`) answered the forged `?__pathname=` with another
 page's kept render (a HIT): a visitor could pick which page of the route was kept and answered.
+
+### 129. A build output route's conditions say which requests it matches
+
+acme/visr's build (flows 127 and 128) adds, after the filesystem, routes with `has` and `missing`: one guarded by the
+router's own `x-weft-function` header (to `/fn?forged=1`), one for a request with an `rsc` header (to `/fn?flight=1`), one
+whose host must match `(?<app>[a-z]+)\.weft\.localhost` (to `/fn?site=$app`), `^/members$` answered 403 unless a `session`
+cookie matches `[a-z0-9]+`, `^/beta$` for a query parameter `flag` equal to `on` (to `/fn?beta=1`), and `^/odd$` whose
+condition's pattern, `(unclosed`, no regular expression engine reads. The function says the path and query it was given.
+
+```sh
+git -C /tmp/weft-e2e/work/visr push -q /tmp/weft-e2e/git/acme/visr.git main   # 7e96f93
+ready visr     # one warning: routes: left out, as the router cannot read the pattern `(unclosed` of a condition of `^/odd$` (Opening parenthesis without closing parenthesis)
+r visr.weft.localhost /blog-x                               # "Rendered by the function at /blog-x"
+r visr.weft.localhost /blog-x -H 'rsc: 1'                   # "/blog-x?flight=1"
+r visr.weft.localhost /whose                                # "/whose?site=visr": the host's group fills the destination
+r visr.weft.localhost /members                              # 403
+r visr.weft.localhost /members -H 'Cookie: session=Not-One' # 403: the value must match whole
+r visr.weft.localhost /members -H 'Cookie: theme=dark;session=abc123'   # "/members"
+r visr.weft.localhost '/beta?flag=on'                       # "/beta?beta=1&flag=on"
+r visr.weft.localhost '/beta?%66lag=on'                     # "/beta?beta=1&%66lag=on": the name read decoded
+r visr.weft.localhost '/beta?flag=off'                      # "/beta?flag=off"
+r visr.weft.localhost /odd -H 'x-odd: (unclosed'            # "/odd": the route left out
+r visr.weft.localhost /anything -H 'x-weft-function: fn'    # "/anything": never the forged route
+r visr.weft.localhost /blog/hello                           # "Render 1 of /blog/hello (route isr)": flow 128's routes as they were
+```
+
+Last run 8 December 2026: every answer as written beside it, and the router's log named the route it left out. Four of
+the domain's tests of the same shape fail with its condition loops taken out
+(`a_route_matches_only_a_request_that_holds_what_it_must_have_and_lacks_what_it_must_not` among them).

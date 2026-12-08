@@ -1,12 +1,13 @@
 //! A build that left `.vercel/output` (decision 0023): its `config.json` routes decide between a file under
 //! `static/`, one of its functions (run by the host the agent writes beside them, reached through the app's
 //! port), a redirect, or a status, or the page an `error` route names, after its middleware, if it has any, has had
-//! its say (`middleware`). The routes' transforms of headers are applied on the way (`transforms`, decision 0149).
+//! its say (`middleware`). The routes' transforms of headers are applied on the way (`transforms`, decision 0149), and
+//! their conditions read the request's host and headers (decision 0150).
 
 use axum::extract::Request;
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use weft_domain::{OutputOutcome, OutputResolution, OutputRoutes, OutputStep, Transform};
+use weft_domain::{OutputOutcome, OutputResolution, OutputRoutes, OutputStep, Seen, Transform};
 
 use crate::files;
 use crate::middleware::{self, Said};
@@ -31,7 +32,8 @@ pub(crate) async fn answer(
     let method = request.method().as_str().to_owned();
     let asked =
         request.uri().path_and_query().map_or_else(|| request.uri().path().to_owned(), ToString::to_string);
-    let (mut step, mut added) = (routes.begin(&method, &asked, exists), Vec::new());
+    let seen = Seen { host: target.host.to_ascii_lowercase(), headers: seen_headers(request.headers()) };
+    let (mut step, mut added) = (routes.begin_seen(&method, &asked, seen, exists), Vec::new());
     let resolution = loop {
         let (function, mut walk) = match step {
             OutputStep::Done(resolution) => break resolution,
@@ -45,6 +47,7 @@ pub(crate) async fn answer(
             Said::Answered(response) => return finished(response, added, &walk.response_transforms()),
             Said::GoOn { rewrite, headers } => {
                 added.extend(headers);
+                walk.seen_again(seen_headers(request.headers()));
                 step = routes.resume(walk, &method, rewrite.as_deref(), exists);
             }
         }
@@ -83,6 +86,15 @@ pub(crate) async fn answer(
         }
     };
     finished(response, added, &transforms)
+}
+
+/// What the routes' conditions read of the request's headers (decision 0150): all but those the router puts there.
+fn seen_headers(headers: &HeaderMap) -> Vec<(String, String)> {
+    let header = |(name, value): (&HeaderName, &HeaderValue)| {
+        Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
+            .filter(|(name, _)| !transforms::owned(name))
+    };
+    headers.iter().filter_map(header).collect()
 }
 
 /// `response` with the routes' headers on it, then their transforms of it.

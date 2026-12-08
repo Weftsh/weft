@@ -268,8 +268,11 @@ once (each page of a route by the query its route adds, as SvelteKit's `?__pathn
 `PRERENDER`, `BYPASS`, `REVALIDATED`). The kept pages go to the team's bucket with its other caches. A route's
 `transforms` change the request's headers, its query and the path its function is given, and the response's headers,
 as the route matches (decision 0149): SvelteKit's first route takes a visitor's own `__pathname` away, so a page is
-kept by the page its route names. The headers that say who signed in and that frame a message are never changed. Route
-conditions, and a transform that names environment variables, are named on the deploy as not run yet.
+kept by the page its route names. The headers that say who signed in and that frame a message are never changed. A
+route's `has` and `missing` match it only to the requests that hold a header, cookie, query parameter or host it asks
+for, or lack one it must not see, each value matched whole, its named groups filling the destination (decision 0150);
+a route whose condition cannot be read is left out and named on the deploy, but middleware runs without it. A route's
+`env`, and a transform that names environment variables, are named on the deploy as not run yet.
 
 ### Functions in api/
 

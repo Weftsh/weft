@@ -4,7 +4,8 @@ Feature: Apps built for Vercel's Build Output API
   built it, and runs the functions there; edge functions run under Node until workerd does, and the deploy
   says so (decision 0027). Middleware, as Next.js writes it, runs before the routes go on. A function's time
   limit, vercel.json's `maxDuration` or its own, holds it as Vercel's does (decision 0067). What it holds that
-  Weft does not run yet is named on the deploy.
+  Weft does not run yet is named on the deploy. A route that asks for a header, a host or a cookie (`has`,
+  `missing`) matches only the requests that hold it, as on Vercel (decision 0150).
 
   Background:
     Given the control plane is running
@@ -74,3 +75,18 @@ Feature: Apps built for Vercel's Build Output API
     And the router on that server answers "shop.weft.test/_app/version.json" with status 403
     And the router on that server answers "shop.weft.test/_app/immutable/start.js" with "start()"
     And the router on that server answers "shop.weft.test/" with "Home, prerendered"
+
+  Scenario: A route matches only the requests that hold what it asks for: a header, a host, a cookie
+    Given the repository acme/shop is a SvelteKit app built with its Vercel adapter, with routes that ask for a header, a host and a cookie
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And `weft deployments list shop` says "left out, as the router cannot read the pattern `(unclosed` of a condition of `^/odd$`"
+    And the router on that server answers "shop.weft.test/blog" with "Rendered by the function at /blog"
+    And the router on that server answers "shop.weft.test/blog" sent with "rsc: 1" with "Rendered by the function at /blog?flight=1"
+    And the router on that server answers "shop.weft.test/whose" with "Rendered by the function at /whose?site=shop"
+    And the router on that server answers "shop.weft.test/members" with status 403
+    And the router on that server answers "shop.weft.test/members" sent with "cookie: session=Not-One" with status 403
+    And the router on that server answers "shop.weft.test/members" sent with "cookie: theme=dark; session=abc123" with "Rendered by the function at /members"
+    And the router on that server answers "shop.weft.test/odd" sent with "x-odd: (unclosed" with "Rendered by the function at /odd"

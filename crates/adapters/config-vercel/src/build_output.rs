@@ -4,8 +4,8 @@
 //! them; edge functions run there too, as web-standard handlers, until workerd runs them (decision 0027).
 //! A route's `middlewarePath` has the router call that function before it goes on (the build's middleware).
 //! A function with a `.prerender-config.json` has its answers kept by the router (`prerender`, decision 0148).
-//! A route's `transforms` change the request and the response as it matches (`transforms`, decision 0149). What Weft does
-//! not run yet (route conditions) is named in a warning.
+//! A route's `transforms` change the request and the response as it matches (`transforms`, decision 0149), and its
+//! `has` and `missing` say what a request must hold, or must not, for it to match (`conditions`, decision 0150).
 
 use std::collections::BTreeMap;
 
@@ -37,10 +37,11 @@ fn text(entry: &Map<String, Value>, key: &str) -> Option<String> {
     entry.get(key).and_then(Value::as_str).map(str::to_owned)
 }
 
-fn route(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<OutputRoute, ConfigError> {
+/// The route at `at`, or `None` when it is left out (a condition Weft cannot read, decision 0150).
+fn route(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<Option<OutputRoute>, ConfigError> {
     let entry = value.as_object().ok_or_else(|| invalid(format!("{at} is not an object")))?;
     if let Some(handle) = text(entry, "handle") {
-        return Ok(OutputRoute::Phase(handle));
+        return Ok(Some(OutputRoute::Phase(handle)));
     }
     let src = text(entry, "src").ok_or_else(|| invalid(format!("{at} has no src")))?;
     let headers = match entry.get("headers") {
@@ -59,7 +60,9 @@ fn route(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<OutputRoute, 
     // `check` is how every later phase runs here: the filesystem is looked at after each destination.
     // `middlewareRawSrc` (the matchers as written) and `override` (a hint for merging route lists) change
     // nothing the router does.
-    const READ: [&str; 11] = [
+    const READ: [&str; 13] = [
+        "has",
+        "missing",
         "src",
         "dest",
         "headers",
@@ -77,19 +80,33 @@ fn route(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<OutputRoute, 
             spec.warn(FILE, &format!("{at}.{key}"), "not applied yet: the route is followed without it");
         }
     }
-    Ok(OutputRoute::Route(RouteEntry {
+    let middleware = text(entry, "middlewarePath").map(|path| path.trim_start_matches('/').to_owned());
+    let mut conditions = |key: &str| {
+        let Some(value) = entry.get(key) else { return Some(Vec::new()) };
+        let (read, unread) = crate::conditions::conditions(value);
+        let then =
+            if middleware.is_some() { "the middleware runs without it" } else { "the route is left out" };
+        for (which, why) in &unread {
+            spec.warn(FILE, &format!("{at}.{key}{which}"), &format!("{why}: {then}"));
+        }
+        (unread.is_empty() || middleware.is_some()).then_some(read)
+    };
+    let (Some(has), Some(missing)) = (conditions("has"), conditions("missing")) else { return Ok(None) };
+    Ok(Some(OutputRoute::Route(RouteEntry {
         src,
         dest: text(entry, "dest"),
         headers,
         status: entry.get("status").and_then(Value::as_u64).and_then(|s| u16::try_from(s).ok()),
         methods,
         continue_after: entry.get("continue").and_then(Value::as_bool).unwrap_or(false),
-        middleware: text(entry, "middlewarePath").map(|path| path.trim_start_matches('/').to_owned()),
+        middleware,
         transforms: entry
             .get("transforms")
             .map(|t| crate::transforms::transforms(spec, at, t))
             .unwrap_or_default(),
-    }))
+        has,
+        missing,
+    })))
 }
 
 /// `overrides`: files served at another path, or with another content type.
@@ -167,7 +184,7 @@ impl ConfigSource for BuildOutputApi {
                 "routes" => {
                     let list = value.as_array().ok_or_else(|| invalid("routes is not a list"))?;
                     for (i, entry) in list.iter().enumerate() {
-                        routes.push(route(&mut spec, &format!("routes[{i}]"), entry)?);
+                        routes.extend(route(&mut spec, &format!("routes[{i}]"), entry)?);
                     }
                 }
                 "overrides" => moved = overrides(value)?,

@@ -84,7 +84,12 @@ fn key(value: Option<&Value>, header: bool) -> Result<TransformKey, String> {
         }
         Some(Value::String(name)) if name.is_empty() => Err("its key is empty".into()),
         Some(Value::String(name)) => Ok(TransformKey::Named(name.clone())),
-        Some(Value::Object(tests)) if !tests.is_empty() => Ok(TransformKey::Where(key_tests(tests)?)),
+        Some(Value::Object(tests)) if !tests.is_empty() => match key_tests(tests, "key")? {
+            (_, Some(_)) => {
+                Err("a key matched by a regular expression, which Vercel does not take for transforms".into())
+            }
+            (tests, None) => Ok(TransformKey::Where(tests)),
+        },
         _ => Err("its target has no key".into()),
     }
 }
@@ -93,7 +98,11 @@ fn header_name(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-fn key_tests(tests: &Map<String, Value>) -> Result<Vec<KeyTest>, String> {
+/// Vercel's tests of a key (or of a condition's value, `what`): each one Weft reads, and the pattern `re` names.
+pub(crate) fn key_tests(
+    tests: &Map<String, Value>,
+    what: &str,
+) -> Result<(Vec<KeyTest>, Option<String>), String> {
     let text = |value: &Value| match value {
         Value::String(text) => Some(text.clone()),
         Value::Number(number) => Some(number.to_string()),
@@ -103,30 +112,32 @@ fn key_tests(tests: &Map<String, Value>) -> Result<Vec<KeyTest>, String> {
         value.as_array().and_then(|items| items.iter().map(|item| item.as_str().map(str::to_owned)).collect())
     };
     let number = |value: &Value| value.as_number().map(ToString::to_string);
-    tests
+    let pattern = match tests.get("re") {
+        None => None,
+        Some(Value::String(pattern)) => Some(pattern.clone()),
+        Some(_) => return Err(format!("its {what}'s `re` is not of the kind that test takes")),
+    };
+    let tests = tests
         .iter()
+        .filter(|(name, _)| *name != "re")
         .map(|(name, value)| {
-            let test =
-                match name.as_str() {
-                    "eq" => text(value).map(KeyTest::Eq),
-                    "neq" => text(value).map(KeyTest::Neq),
-                    "inc" => list(value).map(KeyTest::In),
-                    "ninc" => list(value).map(KeyTest::NotIn),
-                    "pre" => value.as_str().map(|v| KeyTest::Prefix(v.to_owned())),
-                    "suf" => value.as_str().map(|v| KeyTest::Suffix(v.to_owned())),
-                    "gt" => number(value).map(KeyTest::Above),
-                    "gte" => number(value).map(KeyTest::AtLeast),
-                    "lt" => number(value).map(KeyTest::Below),
-                    "lte" => number(value).map(KeyTest::AtMost),
-                    "re" => return Err(
-                        "a key matched by a regular expression, which Vercel does not take for transforms"
-                            .into(),
-                    ),
-                    other => return Err(format!("its key has a test Vercel does not name, `{other}`")),
-                };
-            test.ok_or_else(|| format!("its key's `{name}` is not of the kind that test takes"))
+            let test = match name.as_str() {
+                "eq" => text(value).map(KeyTest::Eq),
+                "neq" => text(value).map(KeyTest::Neq),
+                "inc" => list(value).map(KeyTest::In),
+                "ninc" => list(value).map(KeyTest::NotIn),
+                "pre" => value.as_str().map(|v| KeyTest::Prefix(v.to_owned())),
+                "suf" => value.as_str().map(|v| KeyTest::Suffix(v.to_owned())),
+                "gt" => number(value).map(KeyTest::Above),
+                "gte" => number(value).map(KeyTest::AtLeast),
+                "lt" => number(value).map(KeyTest::Below),
+                "lte" => number(value).map(KeyTest::AtMost),
+                other => return Err(format!("its {what} has a test Vercel does not name, `{other}`")),
+            };
+            test.ok_or_else(|| format!("its {what}'s `{name}` is not of the kind that test takes"))
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    Ok((tests, pattern))
 }
 
 #[cfg(test)]
