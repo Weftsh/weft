@@ -12,7 +12,7 @@ use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
 use weft_application::{BuildRequest, BuildTools, redact, run_build, secrets};
 use weft_contracts::{AssignedJob, Work};
-use weft_domain::{ConfigKind, DeploySpec, RepoRef, RootDirectory};
+use weft_domain::{BuildHook, ConfigKind, DeploySpec, RepoRef, RootDirectory};
 use weft_ports::{ConfigSource, RepoFiles, Source};
 
 use crate::Agent;
@@ -166,6 +166,7 @@ impl Agent {
         // package manager.
         let open = |dir: &Path| -> Box<dyn RepoFiles> { Box::new(FsRepo::within(workdir, dir)) };
         let cache = self.project_cache(project, *production, env, log);
+        let hooks = |hook: BuildHook, dir: &Path| crate::build_hooks::put(hook, workdir, dir);
         let tools = BuildTools {
             source,
             runner: &*self.runner,
@@ -175,6 +176,7 @@ impl Agent {
             images: self.images.as_deref(),
             cache: Some(&cache),
             toolchains: self.apps.toolchains(),
+            hooks: Some(&hooks),
             say: &said,
         };
         let image = format!("localhost/weft-{}", project.to_ascii_lowercase());

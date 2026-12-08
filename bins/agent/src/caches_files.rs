@@ -76,6 +76,33 @@ pub(crate) fn read_exactly(path: &Path, largest: u64) -> Option<Vec<u8>> {
 /// on the way: `base` is a folder with no link in it, and `path` is relative, each part a name (never `.` or `..`).
 /// Refused when a part on the way is a link or not a folder; what was there is replaced only once the new file is whole.
 pub(crate) fn write_within(base: &Path, path: &str, bytes: &[u8], modified: u64) -> std::io::Result<()> {
+    let (at, name) = folder_within(base, path)?;
+    let target = at.join(name);
+    let staging = at.join(format!(".{name}.weft-restoring"));
+    let _ = std::fs::remove_file(&staging);
+    let written = write_new(&staging, bytes, modified).and_then(|()| std::fs::rename(&staging, &target));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&staging);
+    }
+    written
+}
+
+/// Moves what is at `base/from` (a file, or a link as itself, never what it leads to) to `base/to`, in the same folder,
+/// reached as `write_within` reaches it: `to` is replaced.
+pub(crate) fn rename_within(base: &Path, from: &str, to: &str) -> std::io::Result<()> {
+    let ((at, name), (to_at, to_name)) = (folder_within(base, from)?, folder_within(base, to)?);
+    if at != to_at {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{from}: not beside {to}"),
+        ));
+    }
+    std::fs::rename(at.join(name), at.join(to_name))
+}
+
+/// The folder `path` is in, within `base`, made where it is missing, and its name: refused when `path` is not relative,
+/// each part a name (never `.` or `..`), or a part on the way is a link or not a folder.
+fn folder_within<'a>(base: &Path, path: &'a str) -> std::io::Result<(std::path::PathBuf, &'a str)> {
     let refused = |why: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{path}: {why}"));
     let parts: Vec<&str> = path.split('/').collect();
     let Some((name, folders)) = parts.split_last() else { return Err(refused("empty")) };
@@ -96,14 +123,7 @@ pub(crate) fn write_within(base: &Path, path: &str, bytes: &[u8], modified: u64)
             Err(error) => return Err(error),
         }
     }
-    let target = at.join(name);
-    let staging = at.join(format!(".{name}.weft-restoring"));
-    let _ = std::fs::remove_file(&staging);
-    let written = write_new(&staging, bytes, modified).and_then(|()| std::fs::rename(&staging, &target));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&staging);
-    }
-    written
+    Ok((at, name))
 }
 
 fn write_new(staging: &Path, bytes: &[u8], modified: u64) -> std::io::Result<()> {

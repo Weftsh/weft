@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use weft_contracts::MAX_HOLD_SECONDS;
 
-use crate::{Agent, Turn, describe, pause};
+use crate::{Agent, Done, Turn};
 
 /// How often crons are checked, the apps reconciled and log lines sent.
 const EVERY: Duration = Duration::from_secs(1);
@@ -136,6 +136,22 @@ impl Agent {
         }
         self.ship_logs();
     }
+}
+
+/// Waits `length`, or less if `stop` is set meanwhile.
+fn pause(length: Duration, stop: &AtomicBool) {
+    let started = std::time::Instant::now();
+    while started.elapsed() < length && !stop.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(50).min(length));
+    }
+}
+
+fn describe(done: &Done) -> String {
+    let what = match &done.outcome {
+        Ok(()) => "succeeded".to_owned(),
+        Err(reason) => format!("failed: {reason}"),
+    };
+    if done.reported { what } else { format!("{what} (not reported: the lease was lost)") }
 }
 
 #[cfg(test)]

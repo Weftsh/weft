@@ -313,3 +313,22 @@ Feature: Framework detection
     And the router's answer to "shop.weft.test/settings/profile" has "cache-control" set to "s-maxage=0"
     And the router's answer to "shop.weft.test/static/js/main.js" has "cache-control" set to "s-maxage=31536000, immutable"
     And the router on that server answers "shop.weft.test/static/js/gone.js" with status 404
+
+  Scenario: A Gatsby site is built as Vercel builds it: its redirects, its 404, its pages rendered on request and its Functions
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop is a Gatsby site with its own onPostBuild, a page rendered on request, a Function and a redirect
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/" with "<h1>Gatsby home</h1>"
+    And the router on that server redirects "shop.weft.test/about" to "/about/" with status 308
+    And the router on that server answers "shop.weft.test/about/" with "<h1>About</h1>"
+    And the router on that server redirects "shop.weft.test/old/" to "/new/" with status 308
+    And the router on that server answers "shop.weft.test/own.txt" with "the site's own onPostBuild"
+    And the router on that server answers "shop.weft.test/ssr/" with "Rendered ssr from the datastore's copy"
+    And the router's answer to "shop.weft.test/ssr/" has "x-rendered-by" set to "gatsby"
+    And the router on that server answers "shop.weft.test/page-data/ssr/page-data.json" with the page data of "ssr" and its ETag
+    And the router on that server answers "shop.weft.test/api/hello/" with "Hello from a Gatsby Function"
+    And the router on that server answers "shop.weft.test/missing/" with status 404 and "<h1>Gatsby's 404</h1>"

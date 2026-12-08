@@ -65,6 +65,7 @@ impl DeploySpec {
             own.toolchain_ask = build.toolchain_ask;
         }
         own.off_vercel |= build.off_vercel;
+        own.hook = own.hook.or(build.hook);
         if !chose_how_to_serve {
             own.output_directory = build.output_directory;
             own.output_within = build.output_within;

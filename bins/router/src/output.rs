@@ -1,6 +1,7 @@
 //! A build that left `.vercel/output` (decision 0023): its `config.json` routes decide between a file under
 //! `static/`, one of its functions (run by the host the agent writes beside them, reached through the app's
-//! port), a redirect, or a status, after its middleware, if it has any, has had its say (`middleware`).
+//! port), a redirect, or a status, or the page an `error` route names, after its middleware, if it has any, has had
+//! its say (`middleware`).
 
 use axum::extract::Request;
 use axum::http::{HeaderMap, Method, StatusCode, header};
@@ -60,6 +61,13 @@ pub(crate) async fn answer(
         }
         OutputOutcome::Static(file) => file_at(target, routes, &file, request.headers()).await,
         OutputOutcome::Function(name) => target.function(&name, &path, query.as_deref(), request).await,
+        OutputOutcome::ErrorPage { file, status } => {
+            let mut response = file_at(target, routes, &file, request.headers()).await;
+            if response.status() == StatusCode::OK {
+                *response.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::NOT_FOUND);
+            }
+            response
+        }
         OutputOutcome::Status(404) | OutputOutcome::NotFound => not_found(site).await,
         OutputOutcome::Status(status) => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);

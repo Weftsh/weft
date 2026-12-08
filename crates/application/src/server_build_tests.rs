@@ -77,6 +77,7 @@ fn build_full(
             cache: None,
             toolchains: None,
             say: &|_| {},
+            hooks: None,
         },
     )
 }
@@ -348,6 +349,7 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
         cache: None,
         toolchains: None,
         say: &|_| {},
+        hooks: None,
     };
     let outcome = run_build(&request, &tools);
     assert_eq!(outcome.result, Ok(()));
@@ -380,3 +382,6 @@ mod api;
 
 #[path = "server_build_within_tests.rs"]
 mod within;
+
+#[path = "server_build_hook_tests.rs"]
+mod hook;

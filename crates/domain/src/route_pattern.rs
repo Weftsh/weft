@@ -87,6 +87,19 @@ impl PathPattern {
         &self.source
     }
 
+    /// The regular expression it compiled to, anchored at both ends, one capturing group per parameter.
+    pub(crate) fn regex(&self) -> &str {
+        self.regex.as_str()
+    }
+
+    /// Each parameter's name, in order; `None` for an unnamed one.
+    pub(crate) fn names(&self) -> impl Iterator<Item = Option<&str>> {
+        self.keys.iter().map(|key| match key {
+            Key::Named(name) => Some(name.as_str()),
+            Key::Unnamed => None,
+        })
+    }
+
     /// What `path` captured, or `None` if the pattern does not match it, or gives up on it (a pattern that
     /// backtracks without end on a path a visitor chose stops after a million steps).
     pub fn captures(&self, path: &str) -> Option<Captures> {

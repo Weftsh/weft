@@ -14,6 +14,7 @@ mod app_states;
 mod apps;
 mod archive;
 mod build_cache;
+mod build_hooks;
 mod caches;
 mod caches_files;
 mod caches_keep;
@@ -382,19 +383,3 @@ impl Agent {
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod tests;
-
-/// Waits `length`, or less if `stop` is set meanwhile.
-fn pause(length: Duration, stop: &AtomicBool) {
-    let started = std::time::Instant::now();
-    while started.elapsed() < length && !stop.load(Ordering::SeqCst) {
-        std::thread::sleep(Duration::from_millis(50).min(length));
-    }
-}
-
-fn describe(done: &Done) -> String {
-    let what = match &done.outcome {
-        Ok(()) => "succeeded".to_owned(),
-        Err(reason) => format!("failed: {reason}"),
-    };
-    if done.reported { what } else { format!("{what} (not reported: the lease was lost)") }
-}

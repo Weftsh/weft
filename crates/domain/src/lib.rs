@@ -48,6 +48,7 @@ pub mod env;
 pub mod firewall;
 pub mod freeze;
 pub mod function_limits;
+pub mod gatsby;
 pub mod git_ref;
 pub mod github;
 pub mod github_app;
@@ -100,6 +101,7 @@ pub mod upload;
 pub mod uptime;
 pub mod url_style;
 pub mod vercel_env;
+pub mod vercel_routes;
 pub mod version_range;
 pub mod wake;
 
@@ -170,7 +172,7 @@ pub use cron::{CronError, CronSchedule};
 pub use custom_domain::{CustomDomain, DomainError};
 pub use default_routes::{DefaultRoutes, Fallback, PathHeaders};
 pub use deploy_spec::{
-    BranchRules, BuildSettings, Conditions, ConfigKind, ConfigWarning, Cron, CronTask, DeploySpec,
+    BranchRules, BuildHook, BuildSettings, Conditions, ConfigKind, ConfigWarning, Cron, CronTask, DeploySpec,
     FunctionRule, HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind,
     UrlStyle,
 };
@@ -189,6 +191,7 @@ pub use firewall::{
     MAX_LIMIT_SECONDS, RateLimit, client_address,
 };
 pub use freeze::{FreezeAfter, FreezeAfterError, FreezePolicy, MAX_IDLE_MINUTES};
+pub use gatsby::{GATSBY_ROUTING, GatsbyRedirect, GatsbyRouting};
 pub use git_ref::{RefError, check_branch, check_commit};
 pub use github::{GitHubLogin, GitHubUser, LoginError};
 pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused, RepoToken, may_link};
@@ -260,5 +263,6 @@ pub use uptime::{
 };
 pub use url_style::canonical_path;
 pub use vercel_env::{DeployUrls, VercelEnv, env_prefix, prefixed, previous_commit};
+pub use vercel_routes::{HighRedirect, HighRewrite, RefusedSource, Transformed, transformed};
 pub use version_range::{Range, RangeError, Version};
 pub use wake::{AppMode, IllegalModeChange, ModeEvent, next_mode, should_freeze};
