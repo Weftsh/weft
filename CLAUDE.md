@@ -403,6 +403,12 @@ down gets paid for again.
   the command with a reset environment, so the tests run as root never saw `LLVM_PROFILE_FILE` and wrote their counts
   where the report never reads. A variable anything run under sudo needs is named (`--preserve-env=NAME`, which both
   sudos honour): see `SUDO` in `xtask/src/containers.rs`.
+- On Debian 13 the VM test's agent ran apps and builds as plain processes: "runc cannot make a container here ... error
+  mounting "/etc/resolv.conf" ... flags: 0x5027: operation not permitted". In a user namespace the kernel refuses a
+  remount that would drop a flag the source's own mount has; Debian 13's `resolv.conf` is on `/run`, mounted `noexec`; and
+  runc before 1.2 remounts a read-only bind with only the flags it is given (1.2 and later add the rest, so Ubuntu never
+  showed it). What a container only reads is mounted `noexec` (`config::read_only` in the runc adapter). To try an old
+  runc here, unpack Ubuntu's (`apt-get download runc=1.1.12-0ubuntu3`, then `dpkg-deb -x`) and never install it.
 
 ## Map
 

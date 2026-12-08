@@ -286,20 +286,31 @@ pub(crate) fn writable(path: &Path) -> Value {
     json!({"destination": path, "type": "bind", "source": path, "options": ["rbind", "rw", "nosuid", "nodev"]})
 }
 
+/// A folder of programs the container runs, at the path it has on the server, read-only.
+fn programs(path: &Path) -> Value {
+    json!({"destination": path, "type": "bind", "source": path, "options": ["rbind", "ro", "nosuid", "nodev"]})
+}
+
+/// What the container only reads (`/etc`'s files, certificates), at the path it has on the server: read-only and
+/// `noexec` too. Where it is made in a user namespace, the kernel refuses a remount that would drop a flag the
+/// file's own mount has, and runc before 1.2 asks for only these: Debian 13's `resolv.conf` is on a `noexec` `/run`.
+pub(crate) fn read_only(path: &Path) -> Value {
+    json!({"destination": path, "type": "bind", "source": path, "options": ["rbind", "ro", "nosuid", "nodev", "noexec"]})
+}
+
 /// What every container sees: its own (`own_mounts`), then the system's folders, files of `/etc`, runtimes and
 /// certificates read-only.
 pub(crate) fn mounts(common: &Common<'_>, tmp: Option<&Path>) -> Vec<Value> {
     let host = common.host;
-    let read_only = |path: &Path| json!({"destination": path, "type": "bind", "source": path, "options": ["rbind", "ro", "nosuid", "nodev"]});
     let mut all = own_mounts(common, tmp);
     for layout in &host.layout {
         if let Layout::Folder(path) = layout {
-            all.push(read_only(path));
+            all.push(programs(path));
         }
     }
     all.extend(host.etc.iter().map(|path| read_only(path)));
-    all.extend(host.tools.iter().map(|path| read_only(path)));
-    all.extend(common.toolchain.iter().map(|path| read_only(path)));
+    all.extend(host.tools.iter().map(|path| programs(path)));
+    all.extend(common.toolchain.iter().map(|path| programs(path)));
     all.extend(common.certificates.iter().map(|path| read_only(path)));
     all
 }
