@@ -60,6 +60,7 @@ The router applies them, as follows.
 - Next.js's flight routes, middleware that runs only for some requests, and every route that asks for a header,
   cookie, query parameter or host match as on Vercel. The deploy no longer names `has` and `missing` as not applied.
 - Decision 0149's consequence that conditions are followed as if they held no longer holds.
+- vercel.json's conditions are read and judged by the same code since decision 0151.
 - A route's `env`, and `env` in a transform, are still named on the deploy as not run yet: the router does not hold a
   project's variables, and giving it only the ones a route names is a step of its own.
 

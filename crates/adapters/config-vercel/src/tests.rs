@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use weft_adapter_fakes::MemoryFiles;
-use weft_domain::{Conditions, Cron, Rewrite, RouteCondition};
+use weft_domain::{Conditions, Cron, KeyTest, Rewrite, RouteCondition};
 
 use super::*;
 
@@ -68,10 +68,40 @@ fn keeps_has_and_missing_conditions_on_routes() {
         [RouteCondition {
             field: "header".to_owned(),
             key: Some("x-mobile".to_owned()),
-            value: Some("1".to_owned())
+            value: Some("1".to_owned()),
+            tests: Vec::new(),
         }]
     );
     assert_eq!(when.missing[0].field, "cookie");
+}
+
+#[test]
+fn reads_a_condition_value_written_as_tests_rather_than_dropping_it() {
+    let s = spec(
+        r#"{"redirects": [{"source": "/admin", "destination": "/login",
+            "missing": [{"type": "cookie", "key": "role", "value": {"eq": "admin"}}],
+            "has": [{"type": "header", "key": "x-version", "value": {"gte": 2, "re": "\\d+"}}]}]}"#,
+    );
+    let when = &s.redirects[0].when;
+    assert_eq!(
+        when.missing,
+        [RouteCondition {
+            field: "cookie".to_owned(),
+            key: Some("role".to_owned()),
+            value: None,
+            tests: vec![KeyTest::Eq("admin".to_owned())],
+        }]
+    );
+    assert_eq!(when.has[0].tests, [KeyTest::AtLeast("2".to_owned())]);
+    assert_eq!(when.has[0].value.as_deref(), Some("\\d+"));
+    let refused = |has: &str| {
+        let text = format!(r#"{{"rewrites": [{{"source": "/a", "destination": "/b", "has": [{has}]}}]}}"#);
+        load(&text).err().map(|e| e.to_string())
+    };
+    let unknown = refused(r#"{"type": "cookie", "key": "role", "value": {"is": "admin"}}"#).unwrap();
+    assert!(unknown.contains("`rewrites[0].has[0]` cannot be read") && unknown.contains("`is`"), "{unknown}");
+    assert!(refused(r#"{"type": "host"}"#).is_some());
+    assert!(refused(r#"{"type": "path", "key": "a"}"#).is_some());
 }
 
 #[test]

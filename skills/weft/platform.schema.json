@@ -143,7 +143,24 @@
         "properties": {
           "type": { "enum": ["header", "cookie", "host", "query"] },
           "key": { "type": "string" },
-          "value": { "type": "string" }
+          "value": {
+            "type": ["string", "object"],
+            "description": "A regular expression the whole value matches, or tests every one of which it passes (decision 0151)",
+            "additionalProperties": false,
+            "properties": {
+              "eq": { "type": ["string", "number"] },
+              "neq": { "type": ["string", "number"] },
+              "inc": { "type": "array", "items": { "type": "string" } },
+              "ninc": { "type": "array", "items": { "type": "string" } },
+              "pre": { "type": "string" },
+              "suf": { "type": "string" },
+              "re": { "type": "string" },
+              "gt": { "type": "number" },
+              "gte": { "type": "number" },
+              "lt": { "type": "number" },
+              "lte": { "type": "number" }
+            }
+          }
         }
       }
     },

@@ -54,6 +54,22 @@ Feature: Vercel config compatibility
       | /apis         | rewritten to "/index.html" |
       | /api/v1/users | served as it is            |
 
+  Scenario Outline: A condition's value can be tests the request's value must pass, as Vercel writes them
+    Given a repository whose vercel.json is
+      """
+      {
+        "rewrites": [{ "source": "/dashboard", "destination": "/admin.html",
+                       "has": [{ "type": "cookie", "key": "role", "value": { "eq": "admin" } }] }]
+      }
+      """
+    When a request for "/dashboard" arrives with the cookie "<cookie>"
+    Then it is <outcome>
+
+    Examples:
+      | cookie     | outcome                    |
+      | role=admin | rewritten to "/admin.html" |
+      | role=guest | served as it is            |
+
   Scenario Outline: Clean URLs drop .html and index, and trailingSlash false drops the slash
     Given a repository whose vercel.json is
       """

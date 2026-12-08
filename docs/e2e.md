@@ -171,6 +171,7 @@ it, as its ACME client would have.
 | 127 | A page an ISR function renders is kept as on Vercel (decision 0148): acme/visr, SvelteKit's adapter's shape, `/blog/[slug]` one function kept by the `__pathname` its route adds; MISS, HIT, each page apart, an unlisted parameter a HIT, STALE then rendered behind, the bypass cookie and the revalidate header; kept across a router restart, sent to a moto bucket and taken back by an agent that lost them; and Gatsby's deferred page MISS then HIT (flow 126) | 2026-12-08 | Pass |
 | 128 | A build output's route transforms apply as on Vercel (decision 0149): acme/visr's first route takes a visitor's own `__pathname` away (by its name, and percent-encoded), sets a request header the function reads over a visitor's own, sets a response header on functions and files alike and deletes those that start `x-powered`; a route sets the path its function is given; the deploy warns of nothing | 2026-12-08 | Pass |
 | 129 | A build output route's conditions apply as on Vercel (decision 0150): acme/visr's routes match only a request with an `rsc` header, a host whose name a group takes into the destination, a request with no valid `session` cookie (403), and a query parameter by its decoded name; a condition on the router's own header is never met by a visitor; a route whose condition cannot be read is left out and named on the deploy | 2026-12-08 | Pass |
+| 130 | vercel.json's conditions are judged as a build output's (decision 0151): acme/vcond's rewrite guarded by a `role` cookie `{"eq": "admin"}` answers only `role=admin` (a `guest` gets the fallback), a `missing` whose pattern a visitor's header makes give up never lets its route apply, a query condition finds `q s` by its decoded name, and a test Vercel does not name fails the deploy with where it is while production keeps serving | 2026-12-08 | Pass |
 
 ### 1. A static site
 
@@ -4206,3 +4207,30 @@ r visr.weft.localhost /blog/hello                           # "Render 1 of /blog
 Last run 8 December 2026: every answer as written beside it, and the router's log named the route it left out. Four of
 the domain's tests of the same shape fail with its condition loops taken out
 (`a_route_matches_only_a_request_that_holds_what_it_must_have_and_lacks_what_it_must_not` among them).
+
+### 130. vercel.json's conditions are judged as a build output's
+
+acme/vcond is a static site (`public/`) whose vercel.json rewrites `/dashboard` to `/admin.html` for a `role` cookie
+`{"eq": "admin"}` and to `/guest.html` otherwise, `/beta` to `/beta-on.html` unless an `x-opt-out` header matches
+`(?:a|a)*(?!q)b`, and `/search` to `/found.html` for a query parameter `q s` with `{"pre": "we"}`. Before decision 0151 the
+`eq` was dropped, so a `guest` cookie reached the admin page, and a header that made the `missing` pattern give up let
+`/beta` through.
+
+```sh
+$W projects create vcond --repo acme/vcond && $W deploy vcond && ready vcond
+r vcond.weft.localhost /dashboard -b role=admin             # "admin area"
+r vcond.weft.localhost /dashboard -b role=guest             # "guest": the test is applied, not dropped
+r vcond.weft.localhost /dashboard                           # "guest"
+r vcond.weft.localhost /beta -H "x-opt-out: $(python3 -c 'print("a"*25+"c")')"   # 404: a value the pattern gives up on keeps the route away
+r vcond.weft.localhost /beta -H 'x-opt-out: aab'            # 404
+r vcond.weft.localhost /beta -H 'x-opt-out: zzz'            # "beta on"
+r vcond.weft.localhost '/search?q%20s=weft'                 # "found": the name read decoded
+r vcond.weft.localhost '/search?q+s=other'                  # 404
+# a commit whose test is {"is": "admin"}:
+$W deploy vcond && $W deployments list vcond   # failed: "vercel.json: `rewrites[0].has[0]` cannot be read: its value has a test Vercel does not name, `is`"; production still rev_2j34bv00vny80jvd
+```
+
+Last run 8 December 2026: every answer as written beside it. The route table's tests of the same cases
+(`a_value_written_as_tests_applies_the_route_only_to_a_value_that_passes_them`,
+`a_value_its_pattern_cannot_judge_in_time_never_lets_the_route_apply`, `reads_a_query_parameter_by_its_decoded_name_and_value`)
+fail with the old reading put back: tests ignored, a pattern that gives up counted as a miss, names compared as sent.

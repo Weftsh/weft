@@ -23,7 +23,7 @@ pub(crate) fn conditions(value: &Value) -> (Vec<OutputCondition>, Vec<(String, S
     (read, unread)
 }
 
-fn condition(item: &Value) -> Result<OutputCondition, String> {
+pub(crate) fn condition(item: &Value) -> Result<OutputCondition, String> {
     let item = item.as_object().ok_or("not an object")?;
     let field = match item.get("type").and_then(Value::as_str) {
         Some("host") => ConditionField::Host,
