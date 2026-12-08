@@ -1,0 +1,14 @@
+id: lock-taken-twice
+valid:
+  - 'fn f(&self) { let found = self.apps.lock().remove(key); if let Some(app) = found { self.apps.lock().insert(key, app); } }'
+  - 'fn f(&self) { if let Some(app) = self.apps.lock().remove(key) { self.moves.lock().push(app); } }'
+  - 'fn f(&self) { if self.apps.lock().is_empty() { self.apps.lock().clear(); } }'
+  - 'fn f(&self) { match self.apps.lock().get(key) { Some(app) => app.stop(), None => {} } }'
+  - 'fn f(&self) { while let Some(job) = self.queue.lock().pop() { self.done.lock().push(job); } }'
+invalid:
+  - 'fn f(&self) { if let Some(app) = self.apps.lock().remove(key) { self.apps.lock().insert(key, app); } }'
+  - 'fn f(&self) { if let Some(app) = self.lock().apps.get_mut(key) { self.lock().moves.push(1); } else { } }'
+  - 'fn f(&self) { match self.apps.write().get(key) { Some(_) => { self.apps.write().clear(); } None => {} } }'
+  - 'fn f(&self) { match state.read().unwrap().get(key) { Some(_) => drop(state.write()), None => {} } }'
+  - 'fn f(&self) { while let Some(job) = self.queue.lock().pop() { self.queue.lock().push(job); } }'
+  - 'async fn f(&self) { if let Some(app) = self.apps.lock().await.remove(key) { self.apps.lock().await.insert(key, app); } }'

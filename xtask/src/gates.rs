@@ -11,8 +11,8 @@ use crate::architecture::Architecture;
 use crate::metadata::{self, cargo};
 use crate::specs::Specs;
 use crate::{
-    Result, app_sdk, changelog, coverage, dashboard, map, migrations, rust_tests, scan, semgrep, site, tlc,
-    web_graph, web_lint, web_rules,
+    Result, app_sdk, changelog, coverage, dashboard, map, migrations, rule_pack, rust_tests, scan, semgrep,
+    site, tlc, web_graph, web_lint, web_rules,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +55,7 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     let started = Instant::now();
     step("format", || run(root, &cargo(), &["fmt", "--all", "--check"]))?;
     step("static checks", || static_checks(root))?;
+    step("Rust rule pack", || rule_pack::check(root, mode))?;
     // Beside clippy and the tests, and waited for after them: seconds of one processor, and in CI the time it takes
     // to install itself, which on its own would cost a run that much (decision 0119).
     let semgrep = if plan.semgrep.runs() {
@@ -134,7 +135,27 @@ const fn ran(yes: bool) -> &'static str {
 pub(crate) fn pre_commit(root: &Path) -> Result {
     step("format", || run(root, &cargo(), &["fmt", "--all", "--check"]))?;
     step("static checks", || static_checks(root))?;
-    step("clippy", || clippy(root, &Scope::Everything))
+    step("Rust rule pack", || rule_pack::check(root, Mode::Local))?;
+    // ESLint, Prettier and Unslop's TypeScript packs when the commit holds a web file, beside clippy, which takes longer.
+    let web_lint = if staged(root)?.iter().any(|file| file.starts_with("web/")) {
+        step("web lint, started", || web_lint::start(root, Mode::Local))?
+    } else {
+        None
+    };
+    step("clippy", || clippy(root, &Scope::Everything))?;
+    if web_lint.is_some() {
+        step("web lint", || web_lint::finish(web_lint))?;
+    }
+    Ok(())
+}
+
+/// The files the commit being made holds.
+fn staged(root: &Path) -> Result<Vec<String>> {
+    let output = Command::new("git").args(["diff", "--cached", "--name-only"]).current_dir(root).output()?;
+    if !output.status.success() {
+        return Err(format!("`git diff --cached` exited with {}", output.status).into());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).lines().map(str::to_owned).collect())
 }
 
 pub(crate) fn static_checks(root: &Path) -> Result {

@@ -1,0 +1,49 @@
+# 0130: Weft's Rust rule pack: ast-grep's rules beside clippy's settings, with the log-redaction lint
+
+Date: 2026-12-08. Status: accepted.
+
+## Question
+
+The PRD: "Unslop rule packs run locally and in CI: the TS packs from the unsloplabs npm org, plus a Rust pack (clippy
+config + ast-grep rules) published alongside", with `.unslop/` holding "clippy.toml, deny.toml, ast-grep rules, TS rule
+packs", and two rows of its gate table, "Unslop rule packs (Rust + TS), ast-grep rules" and "Secret scan, log redaction
+lint", run before each commit and on every pull request. The TypeScript packs run since decision 0129, and the secret
+scan in `cargo xtask check` from the first commit; `.unslop/` held clippy's and cargo-deny's settings, and no ast-grep
+rule. Which rules does the Rust pack hold, how do they run, and where does a rule that is wrong for a line go?
+
+## Decision
+
+- **ast-grep 0.51.3, its project in `.unslop/sgconfig.yml`, its rules in `.unslop/ast-grep/rules`**, each with its cases
+  (the code it must find and the code it must pass) in `.unslop/ast-grep/tests`. Two rules to start, each for something
+  clippy cannot see and this repo has paid for:
+  - `secret-in-log`, the **log-redaction lint**: a value named as a secret (`token`, `secret`, `password`, `private_key`,
+    `api_key`, `secret_key`, `cookie`, `authorization`, `credential`, alone or at the end of a snake-case name) in what
+    prints, logs or raises (`println!`, `eprintln!`, tracing's and log's macros and spans, `anyhow!`, `bail!`,
+    `ensure!`, `panic!`), as an argument or inline in the format string. `format!` and `write!` are left alone: they
+    build an `Authorization` header or an agent's settings file, which is where a token belongs. Test code (`*_tests.rs`,
+    `tests/`, `#[cfg(test)]` modules, `#[test]` functions, the testkit and the features) is left out. What a derived
+    `Debug` would print is Semgrep's rule (decision 0119), and what reaches a build's or an app's log the agent's
+    redaction at run time.
+  - `lock-taken-twice`: a lock taken in the condition of an `if let`, a `while let` or a `match` and taken again on the
+    same value inside its block, where the first guard still lives: the hang written down under "Known fixes".
+- **It runs with the static checks**, the whole tree each time (a third of a second for every Rust file), the rules
+  tested against their cases first: `cargo xtask check`, the pre-commit hook and every CI run. CI installs the release
+  `.unslop/requirements.txt` pins (the PyPI wheel `ast-grep-cli`, prebuilt) in a virtualenv it caches by that file, as
+  it does Semgrep: 2 s on a cold cache. A developer's machine uses the `ast-grep` on its `PATH`, says when it is another
+  release, and skips the pack loudly when there is none, as every gate whose tool is missing does.
+- **A line a rule is wrong for takes `// ast-grep-ignore: <rule>` on the line before, with why.** None does yet: the
+  whole tree passes both rules as it is.
+- **The pre-commit hook also runs the web lint (ESLint, Prettier, Unslop's TypeScript packs) when the commit holds a
+  file in `web/`**, beside clippy, so both rows of the PRD's table run before each commit.
+- **The pack is published where the repo is**: `.unslop/` in this public repository, under its licence. Publishing it to
+  the unsloplabs npm organisation beside the TypeScript packs is the maintainer's to do there; nothing here depends on
+  where else it is published.
+
+## Consequences
+
+- Each rule was seen to fail with its pattern broken (its cases then report what they miss), and a planted
+  `eprintln!("... {agent_token}")` fails `cargo xtask check`, naming the file, the line and this decision.
+- A new rule is a YAML file and its cases. `cargo xtask check` fails until every case holds, and until the tree passes
+  it or says, line by line, why not.
+- `.unslop/` is a global input (`xtask/src/affected.rs`): a change to a rule runs every Rust gate, as a change to
+  clippy's settings does.
