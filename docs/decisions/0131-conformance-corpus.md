@@ -18,9 +18,13 @@ corpus, how is one entry judged, where does it run, and how does a drop block a 
   they are, across frameworks, features and `vercel.json`'s keys. How many entries they hold is the first run's to say. Adding a
   repository is a line in that file. An entry is named by its repository and folder (`github.com/vercel/examples#<folder>`).
 - **Each entry deploys with no edits, as production, on this tree built as a release and run as a server runs it**: a
-  control plane with its data in memory, an agent and a router (`tools/conformance-test.sh`). The agent is handed a
-  repository holding that folder at its place and nothing else, so a build reads what a deploy of that folder reads, and
-  the project's root directory is the folder. An entry **deployed** when its build is ready within ten minutes and the
+  control plane with its data in memory, an agent and a router (`tools/conformance-test.sh`). The agent is handed the
+  repository a Deploy button would clone for the entry: the nearest workspace around its folder (a folder holding
+  `pnpm-workspace.yaml`, `nx.json`, `lerna.json` or a `package.json` with `workspaces`, never the source's top), at the
+  repository's top, with the entry's folder as the project's root directory; or else the entry's folder alone, at the
+  top. So an app in a monorepo builds beside the packages it uses, as on Vercel, and a build reads nothing of the other
+  examples. (Until 8 December 2026 every entry was its folder alone, and the four apps of microfrontends' monorepos
+  failed with pnpm's "--workspace-root may only be used inside a workspace".) An entry **deployed** when its build is ready within ten minutes and the
   router then answers its address with the app's own answer: any status under 500 that is not the router's "No app is
   deployed". Each outcome goes to `results.tsv` with why not (the build's last line), which is the list of what to build
   next.
