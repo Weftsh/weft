@@ -46,7 +46,8 @@ The first release, 0.1.0, will hold everything below.
 - Crons, as requests or as commands; background jobs; files in your own S3-compatible bucket, and the `@weft/app`
   SDK for both from your app's code.
 - A firewall and rate limits per project, and a signed header that tells your app who opened it.
-- Builds kept in your bucket, with their dependency, image and page caches.
+- Builds kept in your bucket, with their dependency, image and page caches; a build made while the bucket is away
+  reaches it once it is back.
 - Import a project, its variables and domains from Vercel.
 
 ### Security

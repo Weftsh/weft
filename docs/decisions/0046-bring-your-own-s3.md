@@ -94,6 +94,11 @@ without being pointed at its own network?
   its folder in the seconds before that builds the revision again from its commit. Snapshots of frozen apps do not
   go to the bucket yet. Kept builds are never removed: a lifecycle rule on the bucket's `images/` prefix is the
   owner's way to age them out until Weft does.
+- A build the bucket does not take when it is made (the bucket down, out of reach or refusing, or the control plane
+  unable to say which bucket) is noted on the server, in `<data>/keeping/`, which outlives a restart, and sent again
+  each minute while its build is still there, until the bucket takes it or the team has no bucket; a build the bucket
+  already holds is not sent again, and nothing is packed while the bucket cannot say what it holds
+  (`bins/agent/src/keeping.rs`). Until it arrives, a server that needs it builds the revision from its commit.
 - Large objects (a build, a snapshot) move with `put_file` and `get_file`, which stream between a local file and
   the bucket and never hold the object in memory: 50 MB each way through the adapter against moto peaked at 9.6 MB
   of memory. A download is written beside its file and renamed into place once whole. One PUT carries up to 5 GB,

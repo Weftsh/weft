@@ -27,6 +27,7 @@ mod edge;
 mod equip;
 mod folder;
 mod held;
+mod keeping;
 mod listener;
 mod missing;
 mod moves;
@@ -101,8 +102,8 @@ pub struct Agent {
     shipping: Mutex<()>,
     /// Opens the team's bucket from what the control plane hands over (`shelf`).
     buckets: shelf::Opener,
-    /// Held while a build is packed and sent to the team's bucket, one at a time.
-    keeping: Arc<Mutex<()>>,
+    /// Builds sent to the team's bucket, one at a time, and those it has not taken yet (`keeping`).
+    keeping: keeping::Keeping,
     /// The releases this agent takes and goes back between (decision 0069).
     releases: Releases,
     /// What builds an app from its Dockerfile (decision 0077): none where nothing here can.
@@ -152,7 +153,7 @@ impl Agent {
         let crons = Arc::new(Crons::new(config.data_dir.clone(), &config.router));
         let deliverer = Arc::new(deliveries::Deliverer::new(config.data_dir.clone(), &config.router));
         let (etag, working, shipping) = (Mutex::default(), Mutex::default(), Mutex::default());
-        let (buckets, keeping) = (Box::new(shelf::s3) as shelf::Opener, Arc::default());
+        let (buckets, keeping) = (Box::new(shelf::s3) as shelf::Opener, keeping::Keeping::default());
         Self {
             config,
             client,
@@ -289,6 +290,7 @@ impl Agent {
         self.ship_disk();
         self.ship_states();
         self.ship_caches();
+        self.keep_waiting();
         Ok(())
     }
 
