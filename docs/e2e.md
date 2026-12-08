@@ -151,6 +151,7 @@ it, as its ACME client would have.
 | 103 | The PRD's targets under load (decision 0118): `tools/load-test.sh`, this tree built as a release, a control plane, an agent and a router on :4770 and :8170, a static site and nine apps deployed through the CLI; an app asked directly and through the router, 2000 requests one at a time and 2000 sixteen at a time, overhead at the 95th percentile 0.16 ms and 0.71 ms, the static site 0.29 ms; the shop set to freeze after a minute and fifty visitors at once each time it froze, three times, all 150 answered by the app, 817 ms at the 95th percentile (a cold start); the agent's peak 11 MB, the router's 16 MB | 2026-12-07 | Pass, after two fixes in the router: Nagle's algorithm held a proxied body behind the visitor's delayed acknowledgement (41 ms at the 95th percentile), and requests a wake let go together could be handed upstreams from before it, no replica (503) or the one stopped as it froze (502) |
 | 104 | pnpm from 12 (decision 0090): acme/pnpm12, `packageManager: pnpm@12.26.0`, built in runc on pnpm 12.26.0 fetched from the npm registry with its program for the server, `@pnpm/exe.linux-x64`, put in place of the package's four placeholders; `pnpm install`, the build, the app's own `pnpm --version` and `pn --version`, and `weft run`'s `pnpx --version` all on 12.26.0; a pnpm kept without its program, as a server kept one before, fetched again on the next deploy, and kept after | 2026-12-08 | Pass |
 | 105 | A package manager a command runs (decision 0090): acme/monoapp, with no lockfile and no `packageManager`, its `vercel.json` running `pnpm install` and `pnpm run build`, built in runc on pnpm 12.26.0, the registry's latest; the page it built says pnpm/12.26.0 ran it | 2026-12-08 | Pass |
+| 106 | An agent that is not root, through the runtime service (decision 0132): the service as root, the agent and the router as `ubuntu`; a Procfile app in a container of the service's, root's, held to its limits; frozen and woken (started afresh, as this sandbox's root cannot snapshot); the agent restarted with the app untouched. Then the service moving to each release the agent moves to: built as 0.0.1 from its own copy, the agent's link moved to 0.0.2 and then 0.0.3, each fetched and checked by the service itself, the copy before removed, the app's process the same throughout and the agent saying nothing of the restart (after a fix); the agent's link back to 0.0.2 left the service on 0.0.3, and a 0.0.4 signed with another key was refused | 2026-12-08 | Pass, after a fix |
 
 ### 1. A static site
 
@@ -3526,3 +3527,26 @@ A pin of a build the service mounted was left behind when the container was dele
 started again, took it away (no mount under `/tmp/weft-rs` afterwards). The first deploy failed with git's "dubious
 ownership" because the test repository was root's, which `ubuntu` may not read as its own: chowned, it built. Last run
 8 December 2026, without snapshots, which this sandbox's root cannot take.
+
+Then the service following the agent's releases, as `weft-runtime.service` runs it: `0.0.1`, `0.0.2` and `0.0.3` of
+this tree built with a throwaway release key, published as the Release workflow publishes them and served on :8097;
+the service started from its own copy, `/tmp/weft-rs/programs/0.0.1/weft-agent` (root's), by a loop that starts it
+again two seconds after it exits, as `Restart=always` does, with `WEFT_RUNTIME_PROGRAMS` and `WEFT_RELEASES` naming
+them.
+
+```sh
+runuser -u ubuntu -- ln -sfn 0.0.2 /tmp/weft-rs/data/releases/current   # what the agent's move leaves, and all the service reads
+# 45 s later: "moving to 0.0.2, the release the agent runs", "service exited 0", "weft runtime service 0.0.2"
+ls /tmp/weft-rs/programs   # 0.0.2 current: root's, 0755, the agent's program alone, 0.0.1's copy gone
+r hello.weft.localhost /   # hello from the runtime service, hit 2: the same container, pid 29676
+# the link back to 0.0.2 once the service ran 0.0.3: a minute later it still ran 0.0.3
+# 0.0.4 signed with another key: "cannot move to 0.0.4, the release the agent runs: .../SHA256SUMS is not signed with
+#   Weft's release key", and the service stayed on 0.0.3
+```
+
+The first move showed a fault: in the two seconds the service was gone, the agent read "no processes" from it and
+tried twice to start the app again ("the runtime service ... did not answer: Connection refused"). Nothing came of it,
+since the service was not there to take the start, and a start of a running app with the same spec does nothing; but an
+agent that takes a restart for its apps stopping is wrong. The agent's calls now wait for the service to answer again,
+15 s at most, and the service, about to exit, waits for the calls under way. Moved to 0.0.3 the same way, the agent
+said nothing at all, and the app answered "hit 4".

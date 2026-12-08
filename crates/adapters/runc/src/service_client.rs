@@ -8,7 +8,8 @@ use std::net::Shutdown;
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use weft_domain::AppLimits;
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
@@ -18,20 +19,31 @@ use crate::service_wire::{self, Answer, Limits, Request, Spec};
 /// How long a call may take: a snapshot of an app that holds a lot of memory takes a while.
 const WAIT: Duration = Duration::from_secs(600);
 
+/// How long a call waits for a service that is starting again (systemd starts it two seconds after it exits, as it
+/// does when it moves to a new release) before it says the service does not answer.
+const RESTARTING: Duration = Duration::from_secs(15);
+
 #[derive(Debug)]
 pub struct ServiceRuntime {
     socket: PathBuf,
+    restarting: Duration,
+    /// The last call waited out `restarting` and the service never came back: calls fail at once until it answers.
+    down: AtomicBool,
 }
 
 impl ServiceRuntime {
     /// The service answering on `socket`. Fails when it does not answer.
     pub fn connect(socket: impl Into<PathBuf>) -> std::io::Result<Self> {
-        let runtime = Self { socket: socket.into() };
+        let runtime = Self::on(socket.into(), RESTARTING);
         match runtime.call(&Request::Processes)? {
             Answer::Processes(_) => Ok(runtime),
             Answer::Failed(why) => Err(std::io::Error::other(why)),
             other => Err(std::io::Error::other(unexpected(&other))),
         }
+    }
+
+    fn on(socket: PathBuf, restarting: Duration) -> Self {
+        Self { socket, restarting, down: AtomicBool::new(false) }
     }
 
     fn call(&self, request: &Request) -> std::io::Result<Answer> {
@@ -43,9 +55,27 @@ impl ServiceRuntime {
         service_wire::receive(BufReader::new(stream))
     }
 
-    /// The service's answer to `request`, or why there is none.
+    /// The service's answer to `request`, or why there is none. While nothing listens on its socket (the service is
+    /// starting again, and nothing was sent), the call is made again until it answers or `restarting` has passed: an
+    /// agent that took a restart for every app gone would start them all again.
     fn ask(&self, request: &Request) -> Result<Answer, String> {
-        match self.call(request) {
+        let started = Instant::now();
+        let called = loop {
+            match self.call(request) {
+                Err(e) if not_listening(&e) && !self.down.load(Ordering::Relaxed) => {
+                    if started.elapsed() >= self.restarting {
+                        self.down.store(true, Ordering::Relaxed);
+                        break Err(e);
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                called => break called,
+            }
+        };
+        if called.is_ok() {
+            self.down.store(false, Ordering::Relaxed);
+        }
+        match called {
             Ok(Answer::Failed(why)) => Err(why),
             Ok(answer) => Ok(answer),
             Err(e) => Err(format!("the runtime service at {} did not answer: {e}", self.socket.display())),
@@ -58,6 +88,11 @@ impl ServiceRuntime {
             other => Err(unexpected(&other)),
         }
     }
+}
+
+/// Whether nothing listens on the socket: the service has gone, and nothing of the request reached it.
+fn not_listening(error: &std::io::Error) -> bool {
+    matches!(error.kind(), std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound)
 }
 
 fn unexpected(answer: &Answer) -> String {
@@ -151,3 +186,7 @@ impl Runtime for ServiceRuntime {
         forgotten.map_err(|reason| RuntimeError::Snapshot { id: id.to_owned(), reason })
     }
 }
+
+#[cfg(test)]
+#[path = "service_client_tests.rs"]
+mod tests;

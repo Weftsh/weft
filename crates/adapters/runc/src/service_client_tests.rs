@@ -1,0 +1,65 @@
+//! A call waits out the runtime service starting again, as it does when it moves to a new release, and an agent
+//! whose service has gone for good is told so at once after the first wait.
+
+use std::io::BufReader;
+use std::os::unix::net::UnixListener;
+
+use weft_testkit::TempDir;
+
+use super::*;
+
+/// Answers every request on `socket` with `Done`, from `after` on, for as long as the test runs.
+fn service_from(socket: &Path, after: Duration) {
+    let socket = socket.to_path_buf();
+    std::thread::spawn(move || {
+        std::thread::sleep(after);
+        // As the service does when it starts: the socket it left, which nothing listened on, goes first.
+        drop(std::fs::remove_file(&socket));
+        let listener = UnixListener::bind(&socket).unwrap();
+        for stream in listener.incoming() {
+            let stream = stream.unwrap();
+            let _: Request = service_wire::receive(BufReader::new(&stream)).unwrap();
+            service_wire::send(&mut &stream, &Answer::Done).unwrap();
+        }
+    });
+}
+
+#[test]
+fn a_call_waits_for_the_service_to_answer_again_while_it_restarts() {
+    let dir = TempDir::new("runtime-client");
+    let socket = dir.path().join("socket");
+    // A socket nothing listens on, as the service leaves it when it exits.
+    drop(UnixListener::bind(&socket).unwrap());
+    let runtime = ServiceRuntime::on(socket.clone(), Duration::from_secs(10));
+    service_from(&socket, Duration::from_millis(600));
+    let started = Instant::now();
+    assert_eq!(runtime.stop("prj_a.rev_1.web").map_err(|e| e.to_string()), Ok(()));
+    assert!(
+        started.elapsed() >= Duration::from_millis(500),
+        "it waited for the service: {:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn a_call_to_a_service_that_never_comes_back_fails_and_the_next_fails_at_once() {
+    let dir = TempDir::new("runtime-client");
+    let socket = dir.path().join("socket");
+    drop(UnixListener::bind(&socket).unwrap());
+    let runtime = ServiceRuntime::on(socket.clone(), Duration::from_millis(500));
+    let started = Instant::now();
+    let refused = runtime.stop("prj_a.rev_1.web").unwrap_err().to_string();
+    assert!(refused.contains("did not answer"), "{refused}");
+    assert!(started.elapsed() >= Duration::from_millis(500), "{:?}", started.elapsed());
+    let again = Instant::now();
+    assert!(runtime.stop("prj_a.rev_1.web").is_err());
+    assert!(again.elapsed() < Duration::from_millis(400), "failed at once: {:?}", again.elapsed());
+    // Back, it is waited for again.
+    service_from(&socket, Duration::ZERO);
+    let back = Instant::now();
+    while runtime.stop("prj_a.rev_1.web").is_err() {
+        assert!(back.elapsed() < Duration::from_secs(5), "never answered once back");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!runtime.down.load(Ordering::Relaxed));
+}

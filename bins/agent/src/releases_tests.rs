@@ -66,7 +66,7 @@ impl Server {
 }
 
 /// A gzipped tar of `files`, each named exactly as given, `..` and all.
-fn archive(files: &[(&str, &str)]) -> Vec<u8> {
+pub(crate) fn archive(files: &[(&str, &str)]) -> Vec<u8> {
     let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
     for (name, body) in files {
         let mut header = tar::Header::new_old();

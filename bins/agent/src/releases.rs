@@ -40,7 +40,7 @@ impl Releases {
     /// The releases under `data_dir`, checked against the key the agent was built with, for the agent running now.
     pub fn standard(data_dir: &Path) -> Self {
         let exe = std::env::current_exe().ok();
-        Self::new(data_dir, RELEASE_KEY.and_then(key_named), exe.as_deref())
+        Self::new(data_dir, release_key(), exe.as_deref())
     }
 
     /// The releases under `data_dir`, checked against `key` (`ed25519:<hex>`), for an agent started from `exe`.
@@ -187,6 +187,11 @@ impl Releases {
     }
 }
 
+/// Weft's public key, as the agent was built with it, which every release's sums are signed with.
+pub(crate) fn release_key() -> Option<String> {
+    RELEASE_KEY.and_then(key_named)
+}
+
 /// `key`, Weft's public key in hexadecimal, as the signature check names it; a key that is not 32 bytes is none.
 fn key_named(key: &str) -> Option<String> {
     let key = key.trim();
@@ -196,7 +201,7 @@ fn key_named(key: &str) -> Option<String> {
 
 /// A release version is a folder name and part of an address: letters, digits, `.`, `-` and `_`, never starting
 /// with a dot.
-fn plain(version: &str) -> bool {
+pub(crate) fn plain(version: &str) -> bool {
     !version.is_empty()
         && version.len() <= 64
         && !version.starts_with('.')
@@ -214,4 +219,4 @@ fn remove(path: &Path) {
 
 #[cfg(test)]
 #[path = "releases_tests.rs"]
-mod tests;
+pub(crate) mod tests;
