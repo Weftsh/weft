@@ -14,19 +14,22 @@ use crate::ServerToolchains;
 use crate::fetch::{Got, host};
 use crate::kept::discard;
 use crate::mirror::hex;
+use crate::native::lacks_its_program;
 use crate::unpack::{file_in, unpack};
 
 const HASHES: &str = ".hashes";
 
 /// What the registry says of one version.
-struct Published {
-    version: Version,
-    tarball: String,
-    integrity: Option<String>,
+pub(crate) struct Published {
+    pub(crate) version: Version,
+    pub(crate) tarball: String,
+    pub(crate) integrity: Option<String>,
     bin: Vec<(String, String)>,
+    /// Its optional dependencies, by name, with the version each asks for.
+    optional: Vec<(String, String)>,
 }
 
-fn read(doc: &[u8], package: &str) -> Result<Published, String> {
+pub(crate) fn read(doc: &[u8], package: &str) -> Result<Published, String> {
     let doc: serde_json::Value =
         serde_json::from_slice(doc).map_err(|e| format!("its document is not JSON: {e}"))?;
     let text =
@@ -45,7 +48,15 @@ fn read(doc: &[u8], package: &str) -> Result<Published, String> {
         }
         _ => Vec::new(),
     };
-    Ok(Published { version, tarball, integrity, bin })
+    let optional = doc.get("optionalDependencies").and_then(serde_json::Value::as_object).map_or_else(
+        Vec::new,
+        |deps| {
+            deps.iter()
+                .filter_map(|(name, version)| Some((name.clone(), version.as_str()?.to_owned())))
+                .collect()
+        },
+    );
+    Ok(Published { version, tarball, integrity, bin, optional })
 }
 
 /// `bytes` hashed as `packageManager` can pin it: `sha512.<hex>`, and the same with SHA-224, -256 and -384.
@@ -67,7 +78,7 @@ fn pin_holds(pinned: &str, hashes: &[String]) -> bool {
 }
 
 /// Whether `integrity` (`sha512-<base64>`, one or more) holds `tarball`.
-fn integrity_holds(integrity: Option<&str>, tarball: &[u8]) -> bool {
+pub(crate) fn integrity_holds(integrity: Option<&str>, tarball: &[u8]) -> bool {
     let sha512 =
         format!("sha512-{}", base64::engine::general_purpose::STANDARD.encode(Sha512::digest(tarball)));
     integrity.is_some_and(|integrity| integrity.split_whitespace().any(|hash| hash == sha512))
@@ -100,7 +111,7 @@ impl ServerToolchains {
         ask: &ManagerAsk,
     ) -> Result<(ManagerVersion, ToolchainPart), ToolchainError> {
         let tool = ask.tool;
-        if let Some(version) = ask.version.filter(|v| self.kept.has(tool.folder(), *v)) {
+        if let Some(version) = ask.version.filter(|v| self.keeps(tool, *v)) {
             return self.kept_manager(tool, version, ask.hash.as_deref());
         }
         let package = tool.package(self.arch, self.baseline);
@@ -122,14 +133,29 @@ impl ServerToolchains {
         };
         let published = read(&doc, &package)
             .map_err(|why| ToolchainError::Fetch { what: format!("{wanted} from the npm registry"), why })?;
-        if self.kept.has(tool.folder(), published.version) {
+        if self.keeps(tool, published.version) {
             return self.kept_manager(tool, published.version, ask.hash.as_deref());
         }
         self.fetch_manager(tool, &published, ask.hash.as_deref())
     }
 
     fn newest_kept(&self, tool: ManagerTool) -> Option<Version> {
-        self.kept.versions(tool.folder()).into_iter().map(|(version, _)| version).max()
+        let kept = self.kept.versions(tool.folder()).into_iter().map(|(version, _)| version);
+        kept.filter(|version| self.keeps(tool, *version)).max()
+    }
+
+    /// Whether the server keeps `tool` at `version` whole; a pnpm kept without the program its package names (kept
+    /// before Weft fetched it, and so one that can only fail) is removed, to be fetched again.
+    fn keeps(&self, tool: ManagerTool, version: Version) -> bool {
+        let folder = self.kept.folder(tool.folder(), version);
+        if !folder.is_dir() {
+            return false;
+        }
+        let broken = tool.native(self.arch).is_some_and(|native| lacks_its_program(&folder, native));
+        if broken {
+            discard(&folder);
+        }
+        !broken
     }
 
     fn kept_manager(
@@ -185,7 +211,11 @@ impl ServerToolchains {
         } else {
             published.bin.clone()
         };
+        let native = self.native(tool, &published.optional);
         let made = unpack(&tarball, &staged.join("package"), &file).and_then(|()| {
+            if let Some((native, version)) = native {
+                self.place_program(&staged, native, version)?;
+            }
             let io = |e: std::io::Error| ToolchainError::Io(format!("could not keep {file}: {e}"));
             link(&staged, &bin).map_err(io)?;
             std::fs::write(staged.join(HASHES), kept.join("\n")).map_err(io)?;

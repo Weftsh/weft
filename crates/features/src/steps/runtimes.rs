@@ -93,6 +93,13 @@ fn pnpm_is_published(world: &mut Weft) {
     mirror.package("pnpm", Version::new(9, 15, 0), &[("pnpm", "bin/pnpm.cjs")], &files, true).unwrap();
 }
 
+#[given("pnpm 12.26.0 is published as a program for each kind of server, and is pnpm's latest")]
+fn pnpm_12_is_published(world: &mut Weft) {
+    let published = published(world);
+    let mirror = published.mirror.lock().unwrap();
+    mirror.pnpm_from_12(Version::new(12, 26, 0), "#!/bin/sh\necho 12.26.0\n", true).unwrap();
+}
+
 #[given("Node 22.11.0's archive was changed after its sums were published")]
 fn node_was_tampered_with(world: &mut Weft) {
     let published = published(world);

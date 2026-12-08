@@ -92,6 +92,43 @@ impl Mirror {
         files: &[File<'_>],
         latest: bool,
     ) -> std::io::Result<String> {
+        self.publish(package, version, bin, files, latest, &[])
+    }
+
+    /// Publishes pnpm `version` as the registry has it from pnpm 12: its own package holds only placeholders, which fail
+    /// as they do in a read-only folder, and a `package.json` naming its programs as optional dependencies; and for each
+    /// kind of server a package (`@pnpm/exe.linux-x64`) holds `pnpm`, the program, which `program` is. Its own
+    /// tarball's hash as `packageManager` carries it.
+    pub fn pnpm_from_12(&self, version: Version, program: &str, latest: bool) -> std::io::Result<String> {
+        let natives = ["@pnpm/exe.linux-x64", "@pnpm/exe.linux-arm64"];
+        for native in natives {
+            let files = [File { path: "pnpm", contents: program.as_bytes(), mode: 0o755 }];
+            self.publish(native, version, &[], &files, false, &[])?;
+        }
+        let optional: Vec<(&str, Version)> = natives.iter().map(|native| (*native, version)).collect();
+        let deps: serde_json::Map<String, serde_json::Value> =
+            optional.iter().map(|(name, v)| ((*name).to_owned(), v.to_string().into())).collect();
+        let manifest = serde_json::json!({ "name": "pnpm", "version": version.to_string(), "optionalDependencies": deps });
+        let manifest = serde_json::to_vec(&manifest).map_err(std::io::Error::other)?;
+        let placeholder =
+            b"#!/bin/sh\necho \"Could not download the pnpm binary: EROFS: read-only file system\" >&2\nexit 1\n";
+        let programs = ["pnpm", "pn", "pnpx", "pnx"];
+        let mut files: Vec<File<'_>> =
+            programs.iter().map(|path| File { path, contents: placeholder, mode: 0o755 }).collect();
+        files.push(File { path: "package.json", contents: &manifest, mode: 0o644 });
+        let bin: Vec<(&str, &str)> = programs.iter().map(|name| (*name, *name)).collect();
+        self.publish("pnpm", version, &bin, &files, latest, &optional)
+    }
+
+    fn publish(
+        &self,
+        package: &str,
+        version: Version,
+        bin: &[(&str, &str)],
+        files: &[File<'_>],
+        latest: bool,
+        optional: &[(&str, Version)],
+    ) -> std::io::Result<String> {
         let tarball = tar_gz("package", files)?;
         let escaped = package.replace('/', "%2f");
         let folder = self.dir.join("registry").join(&escaped);
@@ -102,10 +139,13 @@ impl Mirror {
         let sha512 = Sha512::digest(&tarball);
         let bin: serde_json::Map<String, serde_json::Value> =
             bin.iter().map(|(name, path)| ((*name).to_owned(), (*path).into())).collect();
+        let optional: serde_json::Map<String, serde_json::Value> =
+            optional.iter().map(|(name, v)| ((*name).to_owned(), v.to_string().into())).collect();
         let doc = serde_json::json!({
             "name": package,
             "version": version.to_string(),
             "bin": bin,
+            "optionalDependencies": optional,
             "dist": {
                 "tarball": format!("file://{}", file.display()),
                 "integrity": format!("sha512-{}", base64::engine::general_purpose::STANDARD.encode(sha512)),

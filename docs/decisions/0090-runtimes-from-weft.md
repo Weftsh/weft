@@ -21,6 +21,14 @@ runtime come from, and which version?
   2 and later's `@yarnpkg/cli-dist` when `packageManager` names one, and Bun's own `@oven/bun-linux-<x64|aarch64>`
   packages, which hold its binary (`-baseline` on an x64 server whose processor lacks AVX2, which Bun's other build
   needs). Bun's projects get Node as well, since their packages' commands start with `#!/usr/bin/env node`.
+  pnpm from 12 is a program built for each kind of server, in a package of its own (`@pnpm/exe.linux-<x64|arm64>`,
+  glibc's) that the `pnpm` package lists among its optional dependencies. The `pnpm` package holds only placeholders:
+  its install script, which Weft never runs, puts the program in their place, and without it they download the
+  program into the package's own folder, which a build's container mounts read-only, so every such build failed. The
+  agent fetches the program's package at the version the `pnpm` package names, checks it against the registry's
+  integrity, unpacks it where the install script finds it (`node_modules/@pnpm/exe.linux-x64` in the `pnpm` package)
+  and puts its program in place of each placeholder. A pnpm a server kept without its program is fetched again.
+  (Added 8 December 2026, after the conformance corpus, decision 0131, found every build on pnpm 12 failing.)
 - **Which Node.** `engines.node` in `package.json` (what Vercel reads), else `.nvmrc`, else `.node-version`: an npm
   version range (`20`, `20.x`, `^20.11`, `>=18 <23`, `18 || 20`), `lts/*`, `lts/<codename>`, or `node` for the newest.
   The newest LTS release that satisfies it is chosen, else the newest release that does; with nothing asked, the newest
