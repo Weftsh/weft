@@ -26,6 +26,7 @@ fn runs_the_runtime_service_as_root_from_a_copy_the_weft_user_cannot_change() {
         "Environment=WEFT_DATA_DIR=/var/lib/weft\n",
         "Environment=WEFT_RUNTIME_HOME=/var/lib/weft-runtime\n",
         "Environment=WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket\n",
+        "Environment=WEFT_RELEASES=https://github.com/weftsh/weft/releases/download\n",
         "StateDirectoryMode=0700\n",
         "RuntimeDirectoryMode=0755\n",
         "KillMode=process\n",

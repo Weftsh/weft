@@ -36,6 +36,7 @@ mod one_off;
 mod release_check;
 pub mod releases;
 mod runtime_service;
+mod runtime_update;
 mod runtimes;
 mod screenshot;
 mod shelf;

@@ -3,7 +3,8 @@
 //! CRIU. It runs a copy of the release's agent program that is root's, never the weft user's releases, which that
 //! user could change; and it answers on a socket only the agent's user may open, in a folder systemd makes for it.
 
-/// Written after the agent's unit, with the release unpacked in `$tmp`; `{version}` is the release's.
+/// Written after the agent's unit, with the release unpacked in `$tmp`; `{version}` is the release's, and `{releases}`
+/// where Weft's releases are.
 pub(crate) const RUNTIME: &str = r#"runtime_programs=/usr/local/lib/weft/runtime
 # runtime copy: begin
 # The runtime service's own copy of the agent's program, root's: it only ever moves forward, so the copies of the
@@ -28,6 +29,8 @@ StartLimitIntervalSec=0
 Environment=WEFT_DATA_DIR=/var/lib/weft
 Environment=WEFT_RUNTIME_HOME=/var/lib/weft-runtime
 Environment=WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
+# Where the service fetches each release the agent moves to, itself, checked against Weft's key.
+Environment=WEFT_RELEASES={releases}
 ExecStart=/usr/local/lib/weft/runtime/current/weft-agent runtime
 # The socket's folder, which the agent's user must reach; the socket itself is that user's alone.
 RuntimeDirectory=weft-runtime

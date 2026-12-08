@@ -39,6 +39,9 @@ CRIU for its unprivileged mode ("the setup of rootless containers might make thi
   (`/usr/local/lib/weft/runtime/<version>/weft-agent`). When the release the agent runs is newer than its own, it
   fetches that release itself, checks Weft's signature on its sums and the archive against them (decision 0069), and
   starts again from it; containers outlive it, as they outlive the agent. It never goes back to an older release.
+  Where releases come from is its unit's (`WEFT_RELEASES`), never the agent's. About to exit, it waits for the calls
+  under way to be answered, and the agent's calls wait for it to answer again (15 s at most), so a restart is never
+  taken for its apps stopping.
 - **CRIU is installed** where the system's own archive has it (Ubuntu from 26.04); where it does not, the
   service says so as it starts, and freeze stays a cold stop there.
 

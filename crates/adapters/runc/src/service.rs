@@ -11,7 +11,7 @@ use std::io::BufReader;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockWriteGuard};
 use std::time::Duration;
 
 use weft_ports::{Runtime, RuntimeError};
@@ -32,6 +32,8 @@ pub struct RuntimeService {
     snapshots: PathBuf,
     /// One call at a time for each process: what a start pins, a stop must not take away halfway.
     busy: Mutex<BTreeMap<String, Arc<Mutex<()>>>>,
+    /// Held to read by every call from its request to its answer, and to write by [`RuntimeService::quiet`].
+    calls: RwLock<()>,
 }
 
 impl RuntimeService {
@@ -66,6 +68,7 @@ impl RuntimeService {
             pins: Pins { dir: home.join("pins") },
             snapshots: home.join("snapshots"),
             busy: Mutex::default(),
+            calls: RwLock::default(),
         };
         // A service stopped halfway through a start leaves pins no container uses.
         let known: BTreeSet<String> = service.runtime.processes().into_iter().map(|(id, _)| id).collect();
@@ -104,13 +107,25 @@ impl RuntimeService {
                 .set_read_timeout(Some(READ_WAIT))
                 .and_then(|()| service_wire::receive(BufReader::new(stream)));
             match request {
-                Ok(request) => self.handle(request),
+                Ok(request) => {
+                    let call = self.calls.read().unwrap_or_else(PoisonError::into_inner);
+                    let answer = self.handle(request);
+                    drop(service_wire::send(&mut &*stream, &answer));
+                    drop(call);
+                    return;
+                }
                 Err(e) => Answer::Failed(format!("cannot read the request: {e}")),
             }
         } else {
             Answer::Failed("the runtime service answers only the agent's user".to_owned())
         };
         drop(service_wire::send(&mut &*stream, &answer));
+    }
+
+    /// Waits for every call under way to be answered, and holds back any new one for as long as what it returns is
+    /// held: for a service about to exit, so that no container is left half started or a snapshot half taken.
+    pub fn quiet(&self) -> RwLockWriteGuard<'_, ()> {
+        self.calls.write().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// One call of the `Runtime` port, every process id checked before anything is done with it.

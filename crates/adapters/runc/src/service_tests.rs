@@ -288,6 +288,26 @@ fn answers_only_the_agents_user() {
     assert!(said.contains("answers only the agent's user"), "{said}");
 }
 
+#[test]
+fn holds_back_every_call_while_it_is_quieted_to_exit() {
+    // A service for root, which this test runs as: it answers once it is no longer held quiet.
+    let fixture = Fixture::new(0);
+    let service = Arc::clone(fixture.service.as_ref().unwrap());
+    let quiet = fixture.service().quiet();
+    let (mut ours, theirs) = UnixStream::pair().unwrap();
+    let answering = std::thread::spawn(move || service.answer(&theirs));
+    service_wire::send(&mut ours, &Request::Processes).unwrap();
+    ours.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+    let mut first = [0_u8; 1];
+    let held = std::io::Read::read(&mut ours, &mut first).unwrap_err();
+    assert!(matches!(held.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut), "{held}");
+    drop(quiet);
+    ours.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let answer: Answer = service_wire::receive(BufReader::new(&ours)).unwrap();
+    assert!(matches!(answer, Answer::Processes(_)), "{answer:?}");
+    answering.join().unwrap();
+}
+
 /// The runtime contract, unchanged, over the agent's side of the service, asked as the agent's user: the test's
 /// own thread takes that user's identity once the service runs, so each build the contract makes is that user's.
 fn contract() -> (ServiceRuntime, Contracted) {

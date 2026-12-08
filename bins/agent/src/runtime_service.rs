@@ -3,8 +3,16 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use weft_adapter_runc::RuntimeService;
+
+use crate::runtime_update::{PROGRAMS, RuntimeUpdate};
+
+/// How often the service looks at which release the agent runs, and how long it waits after a release it could not
+/// take.
+const LOOK_EVERY: Duration = Duration::from_secs(60);
+const AFTER_FAILING: Duration = Duration::from_secs(600);
 
 /// Where the service answers unless told (`WEFT_RUNTIME_SOCKET`): in the folder systemd makes for it.
 pub(crate) const SOCKET: &str = "/run/weft-runtime/socket";
@@ -30,5 +38,44 @@ pub fn serve_runtime(get: impl Fn(&str) -> Option<String>) -> Result<(), String>
         Err(why) => eprintln!("frozen apps are stopped, and started afresh when woken: {why}"),
     }
     eprintln!("answering the agent of {} on {}", data.display(), socket.display());
-    Arc::new(service).serve(&socket)
+    let service = Arc::new(service);
+    let exe = std::env::current_exe().ok();
+    let update = RuntimeUpdate::new(
+        &data,
+        &path("WEFT_RUNTIME_PROGRAMS", PROGRAMS),
+        get("WEFT_RELEASES"),
+        crate::releases::release_key(),
+        exe.as_deref(),
+        weft_contracts::VERSION,
+    );
+    match update {
+        Ok(update) => {
+            let service = Arc::clone(&service);
+            std::thread::spawn(move || follow(&update, &service));
+        }
+        Err(why) => eprintln!("this runtime service does not update itself: {why}"),
+    }
+    service.serve(&socket)
+}
+
+/// Moves the service to each release the agent moves to: once it has its own copy, it waits for the calls under way
+/// to be answered and exits, for systemd to start it again from that copy. The apps it started keep serving.
+fn follow(update: &RuntimeUpdate, service: &RuntimeService) {
+    loop {
+        let wait = match update.wanted() {
+            None => LOOK_EVERY,
+            Some(version) => match update.take(&version) {
+                Ok(()) => {
+                    eprintln!("moving to {version}, the release the agent runs");
+                    let _quiet = service.quiet();
+                    std::process::exit(0);
+                }
+                Err(why) => {
+                    eprintln!("cannot move to {version}, the release the agent runs: {why}");
+                    AFTER_FAILING
+                }
+            },
+        };
+        std::thread::sleep(wait);
+    }
 }
