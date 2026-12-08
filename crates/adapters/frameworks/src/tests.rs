@@ -225,3 +225,43 @@ fn asks_for_the_package_manager_detection_chose_at_the_version_corepack_names() 
     assert_eq!(berry.tool, weft_domain::ManagerTool::YarnBerry);
     assert_eq!(asks(&[("package.json", r#"{"name":"x"}"#), ("package-lock.json", "{}")]).manager, None);
 }
+
+#[test]
+fn an_app_in_a_workspace_takes_the_package_manager_of_the_nearest_folder_above_that_names_one() {
+    let in_web = |files: &[(&str, &str)]| {
+        PackageJson
+            .detect(&MemoryFiles::in_folder(files, "apps/web"), None)
+            .unwrap()
+            .expect("apps/web/package.json")
+    };
+    let app = ("apps/web/package.json", r#"{"scripts":{"build":"vite build"}}"#);
+    let pinned =
+        in_web(&[("package.json", r#"{"packageManager":"pnpm@9.15.0"}"#), ("pnpm-lock.yaml", ""), app]);
+    assert_eq!(pinned.build.install_command.as_deref(), Some("pnpm install"));
+    let ask = pinned.build.toolchain_ask.and_then(|ask| ask.manager).expect("pnpm is asked for");
+    assert_eq!(ask.version.map(|v| v.to_string()).as_deref(), Some("9.15.0"));
+    let locked = in_web(&[("package.json", r#"{"private":true}"#), ("yarn.lock", ""), app]);
+    assert_eq!(locked.build.install_command.as_deref(), Some("yarn install"));
+    let nearest = in_web(&[("bun.lock", ""), ("apps/pnpm-lock.yaml", ""), app]);
+    assert_eq!(
+        nearest.build.install_command.as_deref(),
+        Some("pnpm install"),
+        "the folder nearest the app says"
+    );
+    let own_lock = in_web(&[("pnpm-lock.yaml", ""), ("apps/web/package-lock.json", "{}"), app]);
+    assert_eq!(own_lock.build.install_command.as_deref(), Some("npm install"), "the app's own lockfile wins");
+    let own_field = ("apps/web/package.json", r#"{"packageManager":"bun@1.2.0"}"#);
+    let own = in_web(&[("package.json", r#"{"packageManager":"pnpm@9.15.0"}"#), own_field]);
+    assert_eq!(
+        own.build.install_command.as_deref(),
+        Some("bun install"),
+        "the app's own packageManager wins"
+    );
+    let broken = in_web(&[("package.json", "{ not json"), ("pnpm-lock.yaml", ""), app]);
+    assert_eq!(
+        broken.build.install_command.as_deref(),
+        Some("pnpm install"),
+        "a broken file above is not the app's"
+    );
+    assert_eq!(in_web(&[app]).build.install_command.as_deref(), Some("npm install"), "nothing anywhere: npm");
+}

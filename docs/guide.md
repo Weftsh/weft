@@ -178,7 +178,8 @@ the same preset; what it sets always wins (decision 0011). Next.js runs as its o
 `/_next/image` and route handlers work as Next.js defines them, their caches beside the revision and in the team's bucket when one is connected (decisions 0075 and 0106). A project in a monorepo names its directory, as
 Vercel's Root Directory does: `weft projects create site --repo acme/monorepo --root-directory web/site`
 (`weft projects update` changes it for the next deploy). Its config is read, its commands run and what it
-serves is found there. Each project's production branch is the one it names, as
+serves is found there; its package manager is the workspace's when the folder names none (the lockfile or
+`packageManager` in the nearest folder above). Each project's production branch is the one it names, as
 `weft projects create shop --repo acme/shop --production-branch trunk` does; else its repository's default branch,
 when Weft's GitHub App reads the repository; else `main`. Every other branch deploys a preview. `weft projects
 update --production-branch`, or the dashboard's Settings tab, moves it from the next deploy: a deploy is

@@ -25,6 +25,23 @@ Feature: Framework detection
       | vite                   | bun.lock          | vite       | bun install  | bun run build  | the files are served from "dist"          |
       | express                | package-lock.json | node       | npm install  | npm run build  | the app starts with "npm run start"       |
 
+  Scenario: An app in a folder of a workspace builds with the workspace's package manager
+    Given a repository whose package.json is
+      """
+      { "private": true, "packageManager": "pnpm@9.15.0" }
+      """
+    And it has the file "pnpm-lock.yaml"
+    And its folder "apps/web" holds the package.json
+      """
+      { "scripts": { "build": "next build", "start": "next start" }, "dependencies": { "next": "15.0.0" } }
+      """
+    When Weft reads the deploy configuration of its folder "apps/web"
+    Then the configuration comes from framework detection
+    And the framework is "nextjs"
+    And the install command is "pnpm install"
+    And the build command is "pnpm run build"
+    And it asks for pnpm 9.15.0
+
   Scenario: What vercel.json sets wins, and the framework fills in the rest
     Given a repository whose vercel.json is
       """

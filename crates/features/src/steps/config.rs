@@ -39,6 +39,14 @@ fn weft_reads_its_configuration(world: &mut Weft) {
         Some(resolve_deploy(&SOURCES, &PackageJson, &MemoryFiles::new(&files), &Default::default()));
 }
 
+/// As the agent reads an app in a folder of its repository (a monorepo's): from that folder, seeing the folders above.
+#[when(expr = "Weft reads the deploy configuration of its folder {string}")]
+fn weft_reads_the_configuration_of_a_folder(world: &mut Weft, folder: String) {
+    let files: Vec<(&str, &str)> = world.files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+    let checkout = MemoryFiles::in_folder(&files, &folder);
+    world.config = Some(resolve_deploy(&SOURCES, &PackageJson, &checkout, &Default::default()));
+}
+
 #[then(expr = "there is a permanent redirect from {string} to {string}")]
 fn a_permanent_redirect(world: &mut Weft, source: String, destination: String) {
     let found = world

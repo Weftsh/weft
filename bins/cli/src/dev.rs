@@ -5,7 +5,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use weft_adapter_config_procfile::Procfile;
@@ -72,7 +72,10 @@ fn host(project: &str, branch: Option<&str>, production_branch: &str) -> String 
 /// 0098), or its framework's.
 fn dev_command(folder: &Path, settings: &ProjectBuild) -> Result<String, ApiError> {
     let sources: [&dyn ConfigSource; 3] = [&PlatformJson, &VercelJson, &Procfile];
-    let spec = resolve_deploy(&sources, &PackageJson, &FsRepo::new(folder), settings)
+    // The folder as part of its git checkout, as a build sees it: a monorepo's app takes its workspace's manager.
+    let here = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
+    let top = git(&here, &["rev-parse", "--show-toplevel"]).map_or_else(|| here.clone(), PathBuf::from);
+    let spec = resolve_deploy(&sources, &PackageJson, &FsRepo::within(&top, &here), settings)
         .map_err(|e| ApiError::new(ErrorCode::InvalidInput, e.to_string()))?;
     spec.and_then(|spec| spec.build.dev_command).ok_or_else(|| {
         ApiError::new(
@@ -119,6 +122,23 @@ mod tests {
         assert_eq!(host("shop", Some("feature/login"), "main"), "feature-login--shop.localhost");
         assert_eq!(host("shop", Some("main"), "main"), "shop.localhost");
         assert_eq!(host("shop", None, "main"), "local--shop.localhost");
+    }
+
+    #[test]
+    fn runs_a_workspace_app_with_the_workspace_s_package_manager() {
+        let checkout = weft_testkit::TempDir::new("dev-workspace");
+        let web = checkout.path().join("apps/web");
+        std::fs::create_dir_all(&web).unwrap();
+        std::fs::write(checkout.path().join("pnpm-lock.yaml"), "").unwrap();
+        std::fs::write(web.join("package.json"), r#"{"scripts":{"dev":"vite"}}"#).unwrap();
+        assert_eq!(
+            dev_command(&web, &ProjectBuild::default()).unwrap(),
+            "npm run dev",
+            "not a git checkout yet"
+        );
+        let init = Command::new("git").arg("init").arg("-q").arg(checkout.path()).status().unwrap();
+        assert!(init.success());
+        assert_eq!(dev_command(&web, &ProjectBuild::default()).unwrap(), "pnpm run dev");
     }
 
     #[test]

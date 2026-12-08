@@ -151,6 +151,7 @@ it, as its ACME client would have.
 | 104 | pnpm from 12 (decision 0090): acme/pnpm12, `packageManager: pnpm@12.26.0`, built in runc on pnpm 12.26.0 fetched from the npm registry with its program for the server, `@pnpm/exe.linux-x64`, put in place of the package's four placeholders; `pnpm install`, the build, the app's own `pnpm --version` and `pn --version`, and `weft run`'s `pnpx --version` all on 12.26.0; a pnpm kept without its program, as a server kept one before, fetched again on the next deploy, and kept after | 2026-12-08 | Pass |
 | 105 | A package manager a command runs (decision 0090): acme/monoapp, with no lockfile and no `packageManager`, its `vercel.json` running `pnpm install` and `pnpm run build`, built in runc on pnpm 12.26.0, the registry's latest; the page it built says pnpm/12.26.0 ran it | 2026-12-08 | Pass |
 | 106 | An agent that is not root, through the runtime service (decision 0132): the service as root, the agent and the router as `ubuntu`; a Procfile app in a container of the service's, root's, held to its limits; frozen and woken (started afresh, as this sandbox's root cannot snapshot); the agent restarted with the app untouched. Then the service moving to each release the agent moves to: built as 0.0.1 from its own copy, the agent's link moved to 0.0.2 and then 0.0.3, each fetched and checked by the service itself, the copy before removed, the app's process the same throughout and the agent saying nothing of the restart (after a fix); the agent's link back to 0.0.2 left the service on 0.0.3, and a 0.0.4 signed with another key was refused | 2026-12-08 | Pass, after a fix |
+| 107 | An app in a folder of a workspace (decision 0090): acme/workspace, a pnpm workspace whose root `package.json` names pnpm 12.26.0 and whose `apps/web` depends on `@acme/greeting` through `workspace:*`, deployed with `--root-directory apps/web`. Before the fix it failed on `npm install` ("Unsupported URL Type workspace:"); after, it built with `pnpm install` on pnpm 12.26.0 and serves the workspace package's greeting | 2026-12-08 | Pass, after a fix |
 
 ### 1. A static site
 
@@ -3526,3 +3527,22 @@ since the service was not there to take the start, and a start of a running app 
 agent that takes a restart for its apps stopping is wrong. The agent's calls now wait for the service to answer again,
 15 s at most, and the service, about to exit, waits for the calls under way. Moved to 0.0.3 the same way, the agent
 said nothing at all, and the app answered "hit 4".
+
+### 107. An app in a folder of a workspace
+
+The conformance corpus found a monorepo's app failing on npm (`solutions/testing/apps/main-site`): an app folder deployed
+on its own has no lockfile or `packageManager` of its own, its workspace has them at its top, and Weft read only the
+folder, so it ran `npm install`, which cannot install a `workspace:` dependency. The detector now reads each folder above
+the app up to the repository's top, as Vercel reads a monorepo, and takes the first that names a manager. acme/workspace is
+a pnpm workspace: its root `package.json` names `pnpm@12.26.0`, `apps/web` depends on `packages/greeting` through
+`workspace:*`, and its build writes the user agent it ran under.
+
+```sh
+$W projects create workspace --repo acme/workspace --root-directory apps/web && $W deploy workspace && ready workspace
+# before the fix: failed, "$ npm install", "npm error Unsupported URL Type "workspace:": workspace:*"
+$W deployments list workspace | grep 'runs'   # runs: a web process, `pnpm run start`; runs on Node 26.14.0 with pnpm 12.26.0
+$W logs workspace | grep -E 'pnpm|Done in'    # pnpm 12.26.0, kept on this server; $ pnpm install; Done in 43ms using pnpm v12.26.0
+r workspace.weft.localhost /                   # hello from a workspace package; built with pnpm/12.26.0 npm/? node/? linux x64
+```
+
+Last run 8 December 2026: the first deploy with the agent before the fix, the second with it.

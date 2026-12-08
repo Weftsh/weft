@@ -163,7 +163,9 @@ impl Agent {
             Some(folder) => folder,
             None => &*self.source,
         };
-        let open = |dir: &Path| -> Box<dyn RepoFiles> { Box::new(FsRepo::new(dir)) };
+        // The project's folder, seeing the folders above it in the checkout: a monorepo's app takes its workspace's
+        // package manager.
+        let open = |dir: &Path| -> Box<dyn RepoFiles> { Box::new(FsRepo::within(workdir, dir)) };
         let cache = self.project_cache(project, *production, env, log);
         let tools = BuildTools {
             source,
