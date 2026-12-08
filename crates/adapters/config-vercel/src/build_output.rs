@@ -4,7 +4,8 @@
 //! them; edge functions run there too, as web-standard handlers, until workerd runs them (decision 0027).
 //! A route's `middlewarePath` has the router call that function before it goes on (the build's middleware).
 //! A function with a `.prerender-config.json` has its answers kept by the router (`prerender`, decision 0148).
-//! What Weft does not run yet (route conditions) is named in a warning.
+//! A route's `transforms` change the request and the response as it matches (`transforms`, decision 0149). What Weft does
+//! not run yet (route conditions) is named in a warning.
 
 use std::collections::BTreeMap;
 
@@ -58,7 +59,7 @@ fn route(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<OutputRoute, 
     // `check` is how every later phase runs here: the filesystem is looked at after each destination.
     // `middlewareRawSrc` (the matchers as written) and `override` (a hint for merging route lists) change
     // nothing the router does.
-    const READ: [&str; 10] = [
+    const READ: [&str; 11] = [
         "src",
         "dest",
         "headers",
@@ -69,6 +70,7 @@ fn route(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<OutputRoute, 
         "middlewarePath",
         "middlewareRawSrc",
         "override",
+        "transforms",
     ];
     for key in entry.keys() {
         if !READ.contains(&key.as_str()) {
@@ -83,6 +85,10 @@ fn route(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<OutputRoute, 
         methods,
         continue_after: entry.get("continue").and_then(Value::as_bool).unwrap_or(false),
         middleware: text(entry, "middlewarePath").map(|path| path.trim_start_matches('/').to_owned()),
+        transforms: entry
+            .get("transforms")
+            .map(|t| crate::transforms::transforms(spec, at, t))
+            .unwrap_or_default(),
     }))
 }
 

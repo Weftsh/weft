@@ -1,68 +1,68 @@
-//! The query a build output's routes add on the way to a function: each destination's own, as SvelteKit's Vercel
-//! adapter names the page an ISR function renders (`/blog/[slug]?__pathname=$1`), which its `allowQuery` keeps
-//! answers by. Vercel merges a destination's query under the request's: a parameter the request has keeps the
-//! request's value, and one an earlier destination added keeps that one's. The router gives the function
-//! `merge_query(added, the visitor's)`. A name is compared as it is written, so one encoded another way is another
-//! parameter.
+//! What a build output's routes do to the request on the way to a function. Each destination's query goes under
+//! the request's, as SvelteKit's Vercel adapter names the page an ISR function renders
+//! (`/blog/[slug]?__pathname=$1`), which its `allowQuery` keeps answers by: a parameter the request has keeps the
+//! request's value, and one an earlier destination added keeps that one's. A merge compares names as they are
+//! written. Each matching route's transforms (decision 0149) change the query and the function's path as the walk
+//! passes it, so SvelteKit's first route takes a visitor's own `__pathname` away before its ISR routes add theirs;
+//! those of the headers go to the router, in order.
 
 use super::{OutputOutcome, OutputResolution, Walk};
-use crate::merge_query;
+use crate::{Transform, TransformScope, merge_query};
+
+/// What the walk has done to the request so far.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Changes {
+    pub(super) query: Option<String>,
+    pub(super) path: Option<String>,
+    pub(super) transforms: Vec<Transform>,
+}
+
+impl Changes {
+    /// Applies a matching route's transforms: the query's and the path's now, the headers' kept for the router.
+    pub(super) fn transform(&mut self, transforms: Vec<Transform>) {
+        for transform in transforms {
+            match transform.scope {
+                TransformScope::RequestQuery => self.query = transform.query(self.query.as_deref()),
+                TransformScope::RequestPath => self.path = transform.path(self.path.take()),
+                TransformScope::RequestHeaders | TransformScope::ResponseHeaders => {
+                    self.transforms.push(transform);
+                }
+            }
+        }
+    }
+}
 
 impl Walk {
     /// Takes `dest`'s query, under what the walk already has.
     pub(super) fn add_query(&mut self, dest: &str) {
         if let Some((_, query)) = dest.split_once('?').filter(|(_, query)| !query.is_empty()) {
-            self.query = merge_query(Some(query), self.query.as_deref());
+            self.changes.query = merge_query(Some(query), self.changes.query.as_deref());
         }
     }
 
-    /// Where the walk ends: `outcome`, with the headers and query it gathered.
+    /// The transforms of the request's headers gathered so far, which the router applies before it calls the
+    /// middleware: what is taken is not applied again.
+    pub fn take_request_transforms(&mut self) -> Vec<Transform> {
+        let transforms = std::mem::take(&mut self.changes.transforms);
+        let (taken, kept) = transforms.into_iter().partition(|t| t.scope == TransformScope::RequestHeaders);
+        self.changes.transforms = kept;
+        taken
+    }
+
+    /// The transforms of the response's headers gathered so far, for an answer the middleware gave itself.
+    #[must_use]
+    pub fn response_transforms(&self) -> Vec<Transform> {
+        let response = |t: &&Transform| t.scope == TransformScope::ResponseHeaders;
+        self.changes.transforms.iter().filter(response).cloned().collect()
+    }
+
+    /// Where the walk ends: `outcome`, with the headers and the changes to the request it gathered.
     pub(super) fn resolved(self, outcome: OutputOutcome) -> OutputResolution {
-        OutputResolution { outcome, headers: self.headers, query: self.query }
+        let Changes { query, path, transforms } = self.changes;
+        OutputResolution { outcome, headers: self.headers, query, path, transforms }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::{BuildOutput, OutputOutcome, OutputRoute, OutputRoutes, RouteEntry, merge_query};
-
-    #[test]
-    fn the_visitors_parameters_win_a_clash_and_the_routes_fill_the_rest() {
-        // As the router gives a function its query: the routes' added under the visitor's own.
-        let both = merge_query(Some("__pathname=/a&page=1"), Some("page=2&utm=x"));
-        assert_eq!(both.as_deref(), Some("__pathname=/a&page=2&utm=x"));
-        assert_eq!(merge_query(Some("__pathname=/a"), None).as_deref(), Some("__pathname=/a"));
-        // Encoded another way, a name is another parameter, which `allowQuery` does not read as the one it decodes to.
-        let encoded = merge_query(Some("__pathname=/a"), Some("%5F%5Fpathname=/b"));
-        assert_eq!(encoded.as_deref(), Some("__pathname=/a&%5F%5Fpathname=/b"));
-    }
-
-    fn routes(entries: &[(&str, &str)], functions: &[&str]) -> OutputRoutes {
-        let routes = entries
-            .iter()
-            .map(|(src, dest)| {
-                let (src, dest) = ((*src).to_owned(), Some((*dest).to_owned()));
-                OutputRoute::Route(RouteEntry { src, dest, continue_after: true, ..RouteEntry::default() })
-            })
-            .collect();
-        let functions = functions.iter().map(|f| (*f).to_owned()).collect();
-        BuildOutput { routes, functions, ..BuildOutput::default() }.compile().0
-    }
-
-    #[test]
-    fn a_function_is_given_the_query_its_route_adds() {
-        let isr = routes(&[("^(/blog/[^/]+?)$", "/blog/[slug]?__pathname=$1")], &["blog/[slug]"]);
-        let resolution = isr.resolve("GET", "/blog/hello", |_| false);
-        assert_eq!(resolution.outcome, OutputOutcome::Function("blog/[slug]".to_owned()));
-        assert_eq!(resolution.query.as_deref(), Some("__pathname=/blog/hello"));
-        assert_eq!(isr.resolve("GET", "/elsewhere", |_| false).query, None);
-    }
-
-    #[test]
-    fn an_earlier_destinations_parameter_wins_over_a_later_ones() {
-        let entries = [("^/a$", "/b?from=a&x=1"), ("^/b$", "/fn?from=b&y=2")];
-        let resolution = routes(&entries, &["fn"]).resolve("GET", "/a", |_| false);
-        assert_eq!(resolution.outcome, OutputOutcome::Function("fn".to_owned()));
-        assert_eq!(resolution.query.as_deref(), Some("y=2&from=a&x=1"));
-    }
-}
+#[path = "build_output_query_tests.rs"]
+mod tests;

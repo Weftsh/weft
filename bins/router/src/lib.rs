@@ -64,6 +64,7 @@ mod smoke;
 mod state;
 pub mod stopping;
 pub mod tls;
+mod transforms;
 mod waking;
 mod watched;
 mod whole;

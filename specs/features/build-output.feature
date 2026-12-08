@@ -49,7 +49,7 @@ Feature: Apps built for Vercel's Build Output API
     And the router on that server answers "shop.weft.test/api/stuck" with status 504
     And the router on that server answers "shop.weft.test/blog" with "Rendered by the function at /blog"
 
-  Scenario: A page an ISR function renders is kept and served again, each page of its route kept apart
+  Scenario: A page an ISR function renders is kept and served again, each page of its route kept apart, whatever a visitor adds
     Given the repository acme/shop is a SvelteKit app built with its Vercel adapter, with its blog posts kept for 60 seconds
     And a server is connected
     When I run `weft deploy shop`
@@ -59,6 +59,7 @@ Feature: Apps built for Vercel's Build Output API
     And the router on that server answers "shop.weft.test/blog/hello" with "Render 1 of /blog/hello", which x-vercel-cache calls "HIT"
     And the router on that server answers "shop.weft.test/blog/other" with "Render 2 of /blog/other", which x-vercel-cache calls "MISS"
     And the router on that server answers "shop.weft.test/blog/hello?utm=mail" with "Render 1 of /blog/hello", which x-vercel-cache calls "HIT"
+    And the router on that server answers "shop.weft.test/blog/other?__pathname=/blog/hello" with "Render 2 of /blog/other", which x-vercel-cache calls "HIT"
 
   Scenario: Middleware runs before the routes on the paths its matcher names: on with a header, rewritten, or answered
     Given the repository acme/shop is a SvelteKit app built with its Vercel adapter, with middleware

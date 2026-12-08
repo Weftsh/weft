@@ -7,18 +7,17 @@
 use super::{Matched, OutputOutcome, OutputResolution, OutputRoutes, Phase, Walk};
 
 impl OutputRoutes {
-    /// A file found: with the headers of the `hit` routes that match its path.
+    /// A file found: with the headers and transforms of the `hit` routes that match its path.
     pub(super) fn hit(&self, found: OutputOutcome, method: &str, mut walk: Walk) -> OutputResolution {
         let hits = self.routes.iter().filter(|r| r.phase == Phase::Hit && r.allows(method));
         for route in hits {
-            let filled = match route.matched(&walk.current) {
+            let captures = match route.matched(&walk.current) {
                 Matched::No => continue,
-                Matched::Captured(captures) => {
-                    super::filled_headers(route, Some(&captures)).collect::<Vec<_>>()
-                }
-                Matched::Everything => super::filled_headers(route, None).collect(),
+                Matched::Captured(captures) => Some(captures),
+                Matched::Everything => None,
             };
-            walk.headers.extend(filled);
+            walk.headers.extend(super::filled_headers(route, captures.as_ref()));
+            walk.changes.transform(super::fill::filled_transforms(route, captures.as_ref()));
         }
         walk.resolved(found)
     }

@@ -20,6 +20,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::Transform;
+use fill::{ends, fill, filled_headers};
+
 /// One entry of `config.json`'s `routes`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OutputRoute {
@@ -40,6 +43,9 @@ pub struct RouteEntry {
     /// The function to call before going on (`middlewarePath`): the build's middleware.
     #[serde(default)]
     pub middleware: Option<String>,
+    /// What the route does to the request and the response as it matches (decision 0149).
+    #[serde(default)]
+    pub transforms: Vec<Transform>,
 }
 
 /// What `.vercel/output` holds that the router acts on.
@@ -94,8 +100,13 @@ pub enum OutputOutcome {
 pub struct OutputResolution {
     pub outcome: OutputOutcome,
     pub headers: Vec<(String, String)>,
-    /// What the destinations on the way added to the query, which a function is given under the visitor's own.
+    /// The query a function is given: the visitor's, as the routes' transforms left it, with what their destinations
+    /// added under it.
     pub query: Option<String>,
+    /// The path a function is given in place of the visitor's: one the middleware rewrote to, or a transform set.
+    pub path: Option<String>,
+    /// The routes' transforms of the request's headers and the response's, in the order they matched.
+    pub transforms: Vec<Transform>,
 }
 
 /// Where a walk through the routes stands: the route it goes on from, and what the routes before it did.
@@ -106,7 +117,7 @@ pub struct Walk {
     current: String,
     stopped_in: Option<usize>,
     checked: bool,
-    query: Option<String>,
+    changes: query::Changes,
 }
 
 /// How far a walk got.
@@ -198,20 +209,6 @@ fn anchored(src: &str) -> String {
     format!("{start}{src}{end}")
 }
 
-/// `dest` with `$1`… and `$name` from what `route` captured.
-fn fill(dest: &str, captures: &fancy_regex::Captures<'_, str>, route: &Compiled) -> String {
-    let mut out = dest.to_owned();
-    for name in route.pattern.iter().flat_map(|pattern| pattern.capture_names().flatten()) {
-        let value = captures.name(name).map_or("", |m| m.as_str());
-        out = out.replace(&format!("${name}"), value);
-    }
-    for i in (1..captures.len()).rev() {
-        let value = captures.get(i).map_or("", |m| m.as_str());
-        out = out.replace(&format!("${i}"), value);
-    }
-    out
-}
-
 impl BuildOutput {
     /// Compiles every route. A source the router cannot read is named in the error list and left out, unless
     /// it names middleware: then it matches every path, so the middleware is never stepped around.
@@ -280,13 +277,17 @@ impl OutputRoutes {
         }
     }
 
-    /// Walks the routes for `path`, asked for with `method`, until it ends up somewhere or a route asks for
-    /// the build's middleware.
+    /// Walks the routes for `path` (with the visitor's query after a `?`, if any), asked for with `method`, until it
+    /// ends up somewhere or a route asks for the build's middleware.
     pub fn begin(&self, method: &str, path: &str, exists: impl Fn(&str) -> bool) -> OutputStep {
-        self.walk(Walk { current: path.to_owned(), ..Walk::default() }, method, &exists)
+        let (current, query) = path.split_once('?').map_or((path, None), |(path, query)| (path, Some(query)));
+        let query = query.filter(|query| !query.is_empty()).map(str::to_owned);
+        let changes = query::Changes { query, ..query::Changes::default() };
+        self.walk(Walk { current: current.to_owned(), changes, ..Walk::default() }, method, &exists)
     }
 
-    /// Goes on from where the middleware was called, at the path it rewrote to (its query left off) if it did.
+    /// Goes on from where the middleware was called, at the path it rewrote to if it did, whose query becomes the
+    /// request's.
     pub fn resume(
         &self,
         mut walk: Walk,
@@ -294,8 +295,10 @@ impl OutputRoutes {
         rewrite: Option<&str>,
         exists: impl Fn(&str) -> bool,
     ) -> OutputStep {
-        if let Some(path) = rewrite {
-            walk.current = path.split('?').next().unwrap_or(path).to_owned();
+        if let Some(rewrite) = rewrite {
+            let (path, query) = rewrite.split_once('?').map_or((rewrite, None), |(p, q)| (p, Some(q)));
+            (walk.current, walk.changes.path) = (path.to_owned(), Some(path.to_owned()));
+            walk.changes.query = query.filter(|query| !query.is_empty()).map(str::to_owned);
         }
         self.walk(walk, method, &exists)
     }
@@ -320,6 +323,7 @@ impl OutputRoutes {
                 Matched::Everything => None,
             };
             walk.headers.extend(filled_headers(route, captures.as_ref()));
+            walk.changes.transform(fill::filled_transforms(route, captures.as_ref()));
             if !route.entry.continue_after {
                 walk.stopped_in = Some(route.index);
             }
@@ -365,27 +369,8 @@ impl OutputRoutes {
     }
 }
 
-/// `route`'s headers, each with what its source captured filled in, as Vercel fills them (a redirect's `Location`
-/// among them, which the router sends with the rest).
-fn filled_headers<'a>(
-    route: &'a Compiled,
-    captures: Option<&'a fancy_regex::Captures<'_, str>>,
-) -> impl Iterator<Item = (String, String)> + 'a {
-    let fill = move |value: &str| captures.map_or_else(|| value.to_owned(), |c| fill(value, c, route));
-    route.entry.headers.iter().map(move |(name, value)| (name.clone(), fill(value)))
-}
-
-/// What a matching route ends on by itself: a redirect, or a status with no destination.
-fn ends(route: &Compiled, captures: &fancy_regex::Captures<'_, str>) -> Option<OutputOutcome> {
-    let status = route.entry.status?;
-    let location = route.entry.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("location"));
-    if let Some((_, location)) = location {
-        let location = fill(location, captures, route);
-        return Some(OutputOutcome::Redirect { location, status });
-    }
-    route.entry.dest.is_none().then_some(OutputOutcome::Status(status))
-}
-
+#[path = "build_output_fill.rs"]
+mod fill;
 #[path = "build_output_found.rs"]
 mod found;
 #[path = "build_output_query.rs"]

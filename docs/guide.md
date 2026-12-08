@@ -265,8 +265,11 @@ Gatsby's deferred pages) has its answers kept by the router, as Vercel keeps the
 once (each page of a route by the query its route adds, as SvelteKit's `?__pathname=`), answered again until its
 `expiration`, and rendered again behind the stale page after that, one render at a time; its `bypassToken` skips the cache as a `__prerender_bypass` cookie and renders the page again now as an
 `x-prerender-revalidate` header; every answer says how it was found in `x-vercel-cache` (`HIT`, `STALE`, `MISS`,
-`PRERENDER`, `BYPASS`, `REVALIDATED`). The kept pages go to the team's bucket with its other caches. Route
-conditions are named on the deploy as not run yet.
+`PRERENDER`, `BYPASS`, `REVALIDATED`). The kept pages go to the team's bucket with its other caches. A route's
+`transforms` change the request's headers, its query and the path its function is given, and the response's headers,
+as the route matches (decision 0149): SvelteKit's first route takes a visitor's own `__pathname` away, so a page is
+kept by the page its route names. The headers that say who signed in and that frame a message are never changed. Route
+conditions, and a transform that names environment variables, are named on the deploy as not run yet.
 
 ### Functions in api/
 

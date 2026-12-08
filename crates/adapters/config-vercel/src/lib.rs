@@ -12,6 +12,7 @@ mod prerender;
 mod routes;
 mod schema;
 mod settings;
+mod transforms;
 
 use serde_json::Value;
 use weft_domain::{ConfigKind, DeploySpec, bun_major};
