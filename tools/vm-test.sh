@@ -101,7 +101,7 @@ cleanup() {
   local status=$?
   set +e
   if [ "$status" != 0 ] && [ -f "$R/owner" ]; then
-    on_vm 'journalctl -u weft-agent -u weft-router --no-pager; tail -n 200 /var/log/cloud-init-output.log' \
+    on_vm 'journalctl -u weft-agent -u weft-runtime -u weft-router --no-pager; tail -n 200 /var/log/cloud-init-output.log' \
       > "$LOG/server.log" 2>&1
     # What the agent said last, in the run's own log too: the machine's logs are an artifact, read after.
     on_vm 'journalctl -u weft-agent --no-pager -o cat -n 40' 2>&1 | grep -iv token | sed 's/^/the agent said: /' >&2
@@ -176,19 +176,23 @@ sys.exit(0 if any(s["id"] == sys.argv[1] and s["status"] == "online" for s in js
 wait_for "$server's agent calling in" 300 online
 say "installed, its agent calling in, $(since "$start") s after the install began"
 # How the agent runs apps and builds here, in its own words: in containers, held to limits, or why not.
-on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -E "^(apps|builds|Dockerfiles|snapshots) "' \
+on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -E "^(apps|builds|Dockerfiles|frozen) "' \
   | while read -r line; do say "the agent: $line"; done || true
+on_vm 'journalctl -u weft-runtime --no-pager -o cat | grep -E "^(weft runtime|apps|frozen|answering) "' \
+  | while read -r line; do say "its runtime service: $line"; done || true
 holds "Then its agent calls in"
 
-# An app that answers with the system it runs on.
+# An app that answers with the system it runs on, and a mark it made as it started: the same mark after a wake is
+# the same process, restored from its snapshot.
 system=$PART
 mkdir -p "$R/app"
 echo 'web: python3 server.py' > "$R/app/Procfile"
 cat > "$R/app/server.py" << PY
 import http.server, os
+started = os.urandom(8).hex()
 class Answer(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        body = b"hello from $system\n"
+        body = f"hello from $system, started {started}\n".encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/plain")
         self.send_header("Content-Length", str(len(body)))
@@ -212,7 +216,12 @@ on_vm 'pid=$(pgrep -f "python3 [s]erver.py" | head -n 1); [ -n "$pid" ] || { ech
   [ "$max" != max ] || { echo "the app has no memory limit ($cgroup)"; exit 1; }
   echo "the app (pid $pid) in a mount namespace of its own, in $cgroup, memory.max $max"' |
   while IFS= read -r line; do say "$line"; done
+on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -q "^apps run in the runtime service at "' ||
+  fail "the agent runs its apps in its own runtime, not in the runtime service the install set up"
 holds "Then the app answers through the server's router, from a container of its own held to its limits"
+mark() { curl -fsS --noproxy '*' --max-time "${1:-5}" -H "Host: hello.weft.localhost" "http://127.0.0.1:$HTTP/" |
+  sed -n 's/.*, started //p'; }
+before=$(mark) || fail "the app stopped answering"
 
 weft projects update hello --freeze-production 1 > /dev/null
 holds "When nobody opens the app for a minute"
@@ -227,6 +236,14 @@ holds "Then the app is frozen"
 
 holds "When a visitor opens it"
 start=$(now)
-answers 60 || fail "the frozen app did not answer its visitor"
+after=$(mark 60) || fail "the frozen app did not answer its visitor"
 say "the frozen app woke and answered $(since "$start") s after its visitor asked"
 holds "Then the app wakes and answers them"
+if on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -q "^frozen apps are snapshotted with CRIU"'; then
+  [ -n "$before" ] && [ "$after" = "$before" ] ||
+    fail "the app was started afresh ($before, then $after), where the runtime service said it snapshots"
+  say "the app woke as the process it was ($after), restored from its snapshot"
+else
+  say "frozen apps are stopped here, as the agent said: the app woke started afresh ($after)"
+fi
+holds "And where the system has CRIU, it wakes as the process it was, restored from its snapshot"

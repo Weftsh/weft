@@ -91,6 +91,9 @@ apt-get update -qq
 # apps' ports are closed to everything but this server (decision 0076). buildah, passt and uidmap: an app with a
 # Dockerfile is built into an image here, and runs in a network of its own (decision 0077).
 apt-get install -y -qq ca-certificates curl git iproute2 nftables runc buildah passt uidmap >/dev/null
+# CRIU: the runtime service snapshots a frozen app with it, which wakes where it was (decision 0132), where this
+# system's archive has it; where it does not, a frozen app is stopped, and started afresh when woken.
+apt-get install -y -qq criu >/dev/null 2>&1 || echo "CRIU is not in this system's archive: frozen apps will be started afresh when woken" >&2
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 release="{releases}/v{version}"
@@ -164,6 +167,7 @@ WEFT_CONTROL_PLANE={control_plane}
 WEFT_SERVER_ID={server}
 WEFT_AGENT_TOKEN={agent_token}
 WEFT_DATA_DIR=/var/lib/weft
+WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
 WEFT_SETTINGS
 echo "WEFT_ROUTER_URL=http://127.0.0.1:$http_port" >> /etc/weft/agent.env
 chown root:weft /etc/weft/agent.env
@@ -198,8 +202,8 @@ WEFT_UNIT
 cat > /etc/systemd/system/weft-agent.service <<'WEFT_UNIT'
 [Unit]
 Description=Weft agent: builds and runs this server's apps
-After=network-online.target weft-firewall.service
-Wants=network-online.target
+After=network-online.target weft-firewall.service weft-runtime.service
+Wants=network-online.target weft-runtime.service
 # No app starts on a server whose apps' ports are open.
 Requires=weft-firewall.service
 # Never given up on: a release that will not start goes back by itself before the next start.
@@ -223,7 +227,7 @@ RestartSec=2
 [Install]
 WantedBy=multi-user.target
 WEFT_UNIT
-cat > /etc/systemd/system/weft-router.service <<'WEFT_UNIT'
+{runtime}cat > /etc/systemd/system/weft-router.service <<'WEFT_UNIT'
 [Unit]
 Description=Weft router: serves this server's apps
 After=network-online.target
@@ -277,9 +281,9 @@ cat > /usr/local/bin/weft-uninstall <<'WEFT_UNINSTALL'
 {uninstall}WEFT_UNINSTALL
 chmod 0755 /usr/local/bin/weft-uninstall
 systemctl daemon-reload
-systemctl enable weft-firewall weft-agent weft-router weft-edge.path weft-edge.service >/dev/null 2>&1
+systemctl enable weft-firewall weft-runtime weft-agent weft-router weft-edge.path weft-edge.service >/dev/null 2>&1
 # A new release takes over at once: the agent's apps keep serving through its restart (KillMode=process).
-systemctl restart weft-firewall weft-agent weft-router weft-edge.path
+systemctl restart weft-firewall weft-runtime weft-agent weft-router weft-edge.path
 systemctl start weft-edge.service || echo "this server cannot hold an edge address: journalctl -u weft-edge says why" >&2
 echo "Weft is installed: this server's agent calls {control_plane} as {server}"
 if [ "$http_port" != 80 ] || [ "$https_port" != 443 ]; then
@@ -303,7 +307,9 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
             return Err(UnsafeSetting(name));
         }
     }
+    // First, so the release it names is this one.
     Ok(SCRIPT
+        .replace("{runtime}", crate::install_runtime::RUNTIME)
         .replace("{releases}", settings.releases.trim_end_matches('/'))
         .replace("{version}", settings.version)
         .replace("{control_plane}", settings.control_plane.trim_end_matches('/'))
@@ -328,3 +334,7 @@ mod uninstall_tests;
 #[cfg(test)]
 #[path = "install_lockdown_tests.rs"]
 mod lockdown_tests;
+
+#[cfg(test)]
+#[path = "install_runtime_tests.rs"]
+mod runtime_tests;

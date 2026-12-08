@@ -2,7 +2,8 @@
 Feature: Weft runs on every system it supports
   Weft supports Ubuntu 24.04 or later and Debian 13 or later (decision 0091). Before each release it is tried on a
   fresh virtual machine of each, made from that system's own cloud image, the whole way a server meets Weft: installed
-  over SSH, an app built and served through its router, frozen once nobody opens it, and woken by the next visitor.
+  over SSH, an app built and served through its router, frozen once nobody opens it, and woken by the next visitor:
+  from its snapshot where the system has CRIU, which the install puts in (decision 0132).
 
   This is run by tools/vm-test.sh, once for each system, in the heavy suites (decision 0124), not with the other
   features: it boots a machine and installs what a server installs, which takes longer than a push may.
@@ -17,3 +18,4 @@ Feature: Weft runs on every system it supports
     Then the app is frozen
     When a visitor opens it
     Then the app wakes and answers them
+    And where the system has CRIU, it wakes as the process it was, restored from its snapshot

@@ -38,6 +38,8 @@ The first release, 0.1.0, will hold everything below.
   configured by, its own files and nothing else on the server, whatever links it leaves.
 - Idle apps freeze and wake on the next request, so one server holds many. Fifty visitors arriving at once at a
   frozen app are all answered by it once it wakes.
+- On a server Weft installs, a frozen app keeps what it had in memory and wakes where it was, where the system has
+  CRIU: its apps run in a runtime service of root's beside the agent, which only the agent may ask.
 - Measured on real binaries by `tools/load-test.sh`, which holds each release to these targets: the router adds
   under a millisecond to an app's answers at the 95th percentile, a frozen app's visitors wait under a second,
   and the agent peaked at 11 MB serving nine apps.
