@@ -29,6 +29,7 @@ tools/load-test.sh         # the PRD's targets on release binaries: router overh
 tools/zap-scan.sh          # ZAP on the API, the dashboard and what the router serves; medium risk or more fails it (decision 0120)
 tools/chaos-test.sh        # the control plane down, the bucket out of reach, a partition and a reboot, every app serving (decision 0121)
 tools/timed-test.sh build && sudo tools/timed-test.sh ssh-install   # on a fresh server: installed over SSH in under 2 minutes, `self-host` a first deploy in under 10 (decision 0123)
+tools/vm-test.sh build && tools/vm-test.sh ubuntu-24.04   # a fresh VM of a supported system (ubuntu-26.04, debian-13): SSH install to wake (decision 0124)
 cargo nextest run -p weft-domain    # one crate's tests
 INSTA_UPDATE=always cargo nextest run -p weft-features snapshots   # after changing what the CLI prints or the API answers: rewrite their snapshots, then read the diff (decision 0122)
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
@@ -51,7 +52,7 @@ Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `carg
 the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (decision 0113), `cargo-mutants` for the
 domain's mutation score (decision 0114), `cargo-fuzz` and the nightly toolchain `xtask/src/fuzz.rs` pins for fuzzing
 (decision 0117), Semgrep at the release `.semgrep/requirements.txt` pins (`python3 -m venv ~/.cache/weft-semgrep &&
-~/.cache/weft-semgrep/bin/pip install -r .semgrep/requirements.txt`, then that folder's `bin` on `PATH`; decision 0119), docker for ZAP's image in `tools/zap-scan.sh` (decision 0120), moto's server for `tools/chaos-test.sh` (`pip install 'moto[server]'`, decision 0121), Java 11+ for TLC,
+~/.cache/weft-semgrep/bin/pip install -r .semgrep/requirements.txt`, then that folder's `bin` on `PATH`; decision 0119), docker for ZAP's image in `tools/zap-scan.sh` (decision 0120), moto's server for `tools/chaos-test.sh` (`pip install 'moto[server]'`, decision 0121), QEMU (`qemu-system-x86`, `qemu-utils`) and the musl target for `tools/vm-test.sh` (decision 0124), Java 11+ for TLC,
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
 for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
 root: under `sudo -n` when the gates are not root (decision 0047), with nftables (`nft`) for the test that closes an
@@ -540,7 +541,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Snapshot | What the CLI prints and the API answers, word for word (insta, decision 0122) | `crates/features/src/snapshots.rs`, held in `src/snapshots/` | Every CI run that can affect them |
 | Contract | Every adapter of a port behaves the same | Suites in `crates/testkit`, run once per adapter | Fakes and Postgres every affected run; other real vendors on demand |
 | Behaviour | A user promise holds | `specs/features/*.feature`, steps in `crates/features` (cucumber-rs; Playwright for UI) | Every CI run that can affect them, against the real control plane and CLI with fakes behind them |
-| Integration | SSH install → agent → build → route → freeze → wake on real VMs | VM matrix | On demand, then before release |
+| Integration | SSH install → agent → build → route → freeze → wake on real VMs | The VM matrix, `tools/vm-test.sh` (decision 0124) | On demand, then before release |
 
 - **Test through the public interface**: a crate's `lib.rs` exports, an HTTP route, the CLI.
 - **No vendor in a test.** Use the fakes. Real S3, SSH and cloud APIs run only in the on-demand contract job.
@@ -600,9 +601,11 @@ serves, failing on any alert of medium risk or more that `tools/zap/accepted.tsv
 cuts the server off and restarts it with every app serving (`tools/chaos-test.sh`, decision 0121, its scenario `@chaos`
 in `specs/features/chaos.feature`), the timed setup scenarios, each on a fresh runner of its own: a server connected over
 SSH running its agent in under 2 minutes, and self-hosting reaching a first deploy in under 10 (`tools/timed-test.sh`,
-decision 0123, its scenarios `@timed` in `specs/features/timed.feature`), and the lockfile against RustSec's advisories as they are today. Each runs alone
-with `-f suites=<name>`. Planned there as the code arrives (PRD, "Quality gates"): the VM matrix and
-real-vendor contracts.
+decision 0123, its scenarios `@timed` in `specs/features/timed.feature`), the VM matrix, a fresh machine of each
+supported system booted from its own cloud image and taken from an install over SSH to a frozen app woken
+(`tools/vm-test.sh`, decision 0124, its scenario `@vms` in `specs/features/vms.feature`), and the lockfile against
+RustSec's advisories as they are today. Each runs alone with `-f suites=<name>`. Planned there as the code arrives
+(PRD, "Quality gates"): real-vendor contracts.
 
 ## CI budget
 
