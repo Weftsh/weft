@@ -23,6 +23,17 @@ pub(crate) struct Serving {
 #[derive(Debug)]
 pub(crate) struct Down(tokio::net::TcpSocket);
 
+/// A listener for a control plane that may go down. It shares its port (`SO_REUSEPORT`), so the socket that holds the
+/// port while it is down is bound beside it before it stops, and the port is never free: once it was, between the
+/// listener going and that socket's bind, and another scenario binding port 0 was given it. Linux gives port 0 only
+/// ports nothing holds, so no other socket shares this one.
+pub(crate) fn listener() -> tokio::net::TcpListener {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_reuseport(true).unwrap();
+    socket.bind(std::net::SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+    socket.listen(1024).unwrap()
+}
+
 /// Serves `state` on `listener` until a scenario stops it. A scenario that never does leaves it serving, as a
 /// control plane that never goes down does.
 pub(crate) fn serve(listener: tokio::net::TcpListener, state: AppState<InMemory>) -> Serving {
@@ -51,16 +62,17 @@ fn address(world: &Weft) -> std::net::SocketAddr {
 
 #[when("the control plane goes down")]
 async fn goes_down(world: &mut Weft) {
+    let address = address(world);
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_reuseaddr(true).unwrap();
+    socket.set_reuseport(true).unwrap();
+    socket.bind(address).expect("the control plane's port could not be held beside it");
     let serving = world.serving.take().expect("the control plane is not running");
     let _ = serving.stop.send(());
     tokio::time::timeout(Duration::from_secs(15), serving.served)
         .await
         .expect("the control plane still had a connection open after 15 s")
         .expect("the control plane's task failed");
-    let address = address(world);
-    let socket = tokio::net::TcpSocket::new_v4().unwrap();
-    socket.set_reuseaddr(true).unwrap();
-    socket.bind(address).expect("the control plane's port was taken as it went down");
     world.down = Some(Down(socket));
     let refused = tokio::net::TcpStream::connect(address).await;
     assert!(refused.is_err(), "something still answers at {address}");
