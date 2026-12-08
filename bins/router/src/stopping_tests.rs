@@ -24,8 +24,7 @@ fn answered(router: &RouterState, requests: u64, at: u64) {
 /// The requests in `dir`'s kept minutes and the router's not yet kept, as `/.weft/metrics` reads them.
 fn read(dir: &TempDir, router: &RouterState) -> u64 {
     let project = ProjectId::parse("prj_shop").unwrap();
-    let files = crate::kept_metrics::read(dir.path(), &project, 0);
-    let kept = crate::kept_metrics::together(files, router.meter.unkept("prj_shop"));
+    let kept = router.meter.read_kept(dir.path(), &project, 0);
     kept.iter().map(|minute| minute.all.totals.requests).sum()
 }
 
@@ -43,8 +42,7 @@ fn leaves_every_minute_it_counted_for_the_router_after_it_when_stopped() {
     let [reported] = second.meter.report(TWO + 40_000).try_into().unwrap();
     assert_eq!(reported.totals.requests, 5, "the agent is told the minute's whole count");
     assert_eq!(read(&dir, &second), 5, "the first router's line and the second's count, each once");
-    let ended = second.meter.ended(TWO + 2 * MINUTE_MS);
-    crate::kept_metrics::keep(dir.path(), ended, TWO + 2 * MINUTE_MS).unwrap();
+    second.meter.keep_ended(dir.path(), TWO + 2 * MINUTE_MS).unwrap();
     assert_eq!(read(&dir, &second), 5, "and once both are kept");
 }
 

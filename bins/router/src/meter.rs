@@ -5,6 +5,7 @@
 //! requests, and is handed over to be kept on the server once it has been over for a minute (decision 0099).
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -14,7 +15,7 @@ use axum::middleware::Next;
 use axum::response::Response;
 use http_body_util::BodyExt;
 use weft_contracts::{RouterMinute, SlowRequest};
-use weft_domain::{MinuteTotals, OTHER_ROUTES, metric_route, shortened};
+use weft_domain::{MinuteTotals, OTHER_ROUTES, ProjectId, metric_route, shortened};
 
 use crate::kept_minute::{Counted, KeptMinute, note_slow};
 use crate::state::RouterState;
@@ -65,6 +66,10 @@ pub(crate) struct Meter {
     before: Mutex<Vec<RouterMinute>>,
     /// What marks the minutes this meter keeps (`KeptMinute::by`), never 0 once it has a router before it.
     mark: u64,
+    /// Held from a minute's hand-over to its line in its file, and across a read of memory and files: a minute
+    /// handed over is out of memory's unkept ones before its line is written, so a read between the two found it in
+    /// neither place.
+    keeping: Mutex<()>,
 }
 
 impl Meter {
@@ -72,7 +77,12 @@ impl Meter {
     /// a router started again counts from nothing, and the control plane keeps the last count the agent sends
     /// (decision 0054), so without it a minute would lose every request counted before the restart.
     pub(crate) fn after(before: Vec<RouterMinute>) -> Self {
-        Self { minutes: Mutex::default(), before: Mutex::new(before), mark: mark() }
+        Self {
+            minutes: Mutex::default(),
+            before: Mutex::new(before),
+            mark: mark(),
+            keeping: Mutex::default(),
+        }
     }
 
     /// Carries on from `before` in place of what it carried on from: a router that took over from another while it
@@ -134,15 +144,36 @@ impl Meter {
         report.into_iter().map(|((minute, app), totals)| RouterMinute { app, minute, totals }).collect()
     }
 
+    /// Keeps on the server, in `data_dir`, each minute that has been over for a minute at `now_ms` (decision 0099).
+    pub(crate) fn keep_ended(&self, data_dir: &Path, now_ms: u64) -> std::io::Result<()> {
+        let _keeping = self.keeping.lock().unwrap_or_else(PoisonError::into_inner);
+        crate::kept_metrics::keep(data_dir, self.ended(now_ms), now_ms)
+    }
+
+    /// Keeps on the server, in `data_dir`, every minute not yet kept, the one in progress too: the router is stopping.
+    pub(crate) fn keep_all(&self, data_dir: &Path, now_ms: u64) -> std::io::Result<()> {
+        let _keeping = self.keeping.lock().unwrap_or_else(PoisonError::into_inner);
+        crate::kept_metrics::keep(data_dir, self.all_unkept(), now_ms)
+    }
+
+    /// `project`'s minutes from `from_ms`, those kept in `data_dir` and those not yet, with no minute being kept
+    /// meanwhile. It reads files: never on a thread that answers requests.
+    pub(crate) fn read_kept(&self, data_dir: &Path, project: &ProjectId, from_ms: u64) -> Vec<KeptMinute> {
+        let _keeping = self.keeping.lock().unwrap_or_else(PoisonError::into_inner);
+        let memory = self.unkept(project.as_str());
+        let files = crate::kept_metrics::read(data_dir, project, from_ms);
+        crate::kept_metrics::together(files, memory)
+    }
+
     /// Each minute that has been over for a minute at `now_ms` and is not yet kept, by project, now handed over: a
     /// long answer's bytes have had a minute to be counted.
-    pub(crate) fn ended(&self, now_ms: u64) -> Vec<(String, KeptMinute)> {
+    fn ended(&self, now_ms: u64) -> Vec<(String, KeptMinute)> {
         self.hand_over(|minute| minute.saturating_add(2 * MINUTE_MS) <= now_ms)
     }
 
     /// Every minute not yet kept, the one in progress too, now handed over: the router is stopping, and the next
     /// one keeps what it counts of the same minute beside it.
-    pub(crate) fn all_unkept(&self) -> Vec<(String, KeptMinute)> {
+    fn all_unkept(&self) -> Vec<(String, KeptMinute)> {
         self.hand_over(|_| true)
     }
 
@@ -158,7 +189,7 @@ impl Meter {
     }
 
     /// `project`'s minutes not yet kept, as they would be.
-    pub(crate) fn unkept(&self, project: &str) -> Vec<KeptMinute> {
+    fn unkept(&self, project: &str) -> Vec<KeptMinute> {
         let minutes = self.minutes();
         let of_project = minutes.iter().filter(|((_, app), counted)| {
             !counted.kept && app.split_once('/').is_some_and(|(owner, _)| owner == project)

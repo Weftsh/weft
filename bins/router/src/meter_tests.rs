@@ -175,3 +175,43 @@ fn reports_what_the_router_before_it_counted_in_each_minute_with_its_own() {
     assert_eq!(seen(third.meter.report(TWO + 50_000))[1], ("prj_a/rev_1".to_owned(), 6, 4, 1), "and so on");
     assert_eq!(third.meter.report(TWO + 4 * MINUTE_MS).len(), 2, "until the window moves past them");
 }
+
+#[test]
+fn a_read_beside_its_minutes_being_kept_finds_every_answer_in_memory_or_in_a_file() {
+    // Kept between a hand-over and the write of its file, a minute was in neither place, and a read then found
+    // nothing: a features run read "Nothing counted" from a server whose report loop kept the minute beside it.
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let project = weft_domain::ProjectId::parse("prj_a").unwrap();
+    let later = TWO + 3 * 24 * 60 * MINUTE_MS;
+    let mut missed = Vec::new();
+    for round in 0..50 {
+        let dir = weft_testkit::TempDir::new("kept-beside");
+        let meter = Arc::new(Meter::after(Vec::new()));
+        for _ in 0..4 {
+            meter.answered("prj_a/rev_1", &home(), TWO, 200, 10);
+        }
+        let done = Arc::new(AtomicBool::new(false));
+        let keeper = {
+            let (meter, done, data) = (Arc::clone(&meter), Arc::clone(&done), dir.path().to_path_buf());
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                meter.keep_ended(&data, later).unwrap();
+                done.store(true, Ordering::SeqCst);
+            })
+        };
+        while !done.load(Ordering::SeqCst) {
+            let seen: u64 =
+                meter.read_kept(dir.path(), &project, TWO).iter().map(|m| m.all.totals.requests).sum();
+            if seen != 4 {
+                missed.push((round, seen));
+            }
+        }
+        keeper.join().unwrap();
+    }
+    let first: Vec<_> = missed.iter().take(5).collect();
+    assert!(
+        missed.is_empty(),
+        "{} reads found other than the 4 answers, first (round, seen): {first:?}",
+        missed.len()
+    );
+}

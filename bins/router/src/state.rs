@@ -310,7 +310,7 @@ impl RouterState {
     pub fn report_load(&self, at_ms: u64) -> std::io::Result<()> {
         // Minutes over are kept on the server before the report lets go of them (decision 0099).
         let now = self.clock.now().as_millis();
-        crate::kept_metrics::keep(&self.data_dir, self.meter.ended(now), now)?;
+        self.meter.keep_ended(&self.data_dir, now)?;
         let report = {
             let table = self.routes.current(&self.data_dir.join("routes.json"));
             // An app moving through this server and not served here is sent nothing from here (decision 0071).
