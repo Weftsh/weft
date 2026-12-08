@@ -461,7 +461,9 @@ never as an empty shell.
 Hexagonal, enforced by machines, so reviews can be about intent. `architecture.json` gives every crate a layer
 and every layer what it may depend on; `cargo xtask check` reads `cargo metadata` and fails on any declared
 dependency the file does not allow. Cargo refuses an undeclared dependency, so checking declarations is
-checking the code. `std` is always available, so the pure layers (domain, ports, application, contracts) also
+checking the code. The pnpm workspace in `web/` is held to the same file: its `packages` section names each package, the
+workspace packages it may use and the files outside its folder it may read, and the check reads every package.json and
+import against it (decision 0127). `std` is always available, so the pure layers (domain, ports, application, contracts) also
 list `forbiddenCode` (`std::fs`, `std::net`, `std::process`, `std::env`, `SystemTime::now`, `Instant::now`,
 `thread::sleep`, `tokio::`, printing), which the check finds in their non-test code.
 
@@ -579,7 +581,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Gate | Pre-commit hook | CI (pull request and `main`) |
 | --- | --- | --- |
 | rustfmt | Yes | Yes |
-| Architecture (dependencies, and no I/O calls in pure layers), file sizes, crate map, secret scan, migration lint (`cargo xtask check`) | Yes | Yes |
+| Architecture (dependencies, the pnpm workspace's packages and imports, and no I/O calls in pure layers), file sizes, crate map, secret scan, migration lint (`cargo xtask check`) | Yes | Yes |
 | No migration the base has edited or removed (decision 0112) | | Yes |
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |
 | Unit, property, contract (fakes, and Postgres on a throwaway server), conformance tests (nextest) | | Affected crates |

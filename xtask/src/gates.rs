@@ -12,7 +12,7 @@ use crate::metadata::{self, cargo};
 use crate::specs::Specs;
 use crate::{
     Result, app_sdk, changelog, coverage, dashboard, map, migrations, rust_tests, scan, semgrep, site, tlc,
-    web_rules,
+    web_graph, web_rules,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,6 +138,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(scan::oversized_files(root, &files));
     problems.extend(scan::secrets(root, &files));
     problems.extend(web_rules::violations(root, &files));
+    problems.extend(web_graph::violations(root, &files));
     problems.extend(changelog::shape(root));
     problems.extend(migrations::shape(root));
     problems.extend(packages.iter().filter(|p| p.description.is_none()).map(|p| {
