@@ -9,6 +9,10 @@ use crate::deploy_spec::{
 };
 use crate::toolchain::{ManagerAsk, called_manager};
 
+/// Where a build keeps Weft's host for a server made for Vercel (decision 0133), which its web process starts with
+/// the file that imports its framework: `node .weft/server-host.mjs src/index.ts`.
+pub const SERVER_HOST: &str = ".weft/server-host.mjs";
+
 /// The settings a framework's preset gives a repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preset {
@@ -31,9 +35,11 @@ impl DeploySpec {
 
     /// Fills each build setting this spec left unset from `preset`. The files it serves or the app it runs
     /// come from the preset only when the spec chose neither: a Procfile's processes and an
-    /// `outputDirectory` stay as written.
+    /// `outputDirectory` stay as written. The preset's `bun` is `engines.bun`'s, which decides with the config's
+    /// `bunVersion` whether the app runs on Bun.
     pub fn fill_from(&mut self, preset: Preset) {
         let Preset { build, services, warnings } = preset;
+        let engines_bun = build.bun;
         let chose_how_to_serve = self.build.output_directory.is_some() || self.web().is_some();
         let own = &mut self.build;
         for (mine, theirs) in [
@@ -60,6 +66,8 @@ impl DeploySpec {
             ask.manager.get_or_insert(ManagerAsk::latest(tool));
         }
         self.warnings.extend(warnings);
+        // After the manager a command calls is found: Bun that only runs the app is fetched beside npm, not for it.
+        self.run_on_bun(engines_bun);
     }
 }
 

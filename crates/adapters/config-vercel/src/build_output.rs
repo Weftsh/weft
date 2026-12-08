@@ -129,6 +129,10 @@ fn functions(spec: &mut DeploySpec, files: &dyn RepoFiles, dir: &str, prefix: &s
                 "an edge function: run by Node, which has the web APIs edge code uses, until workerd runs it";
             spec.warn(FILE, &at, note);
         }
+        if runtime.starts_with("bun") {
+            let at = format!("functions/{function}.func");
+            spec.warn(FILE, &at, "a Bun function: run by Node through Weft's function host (decision 0134)");
+        }
         if files.exists(&format!("{dir}/{}.prerender-config.json", name.trim_end_matches(".func"))) {
             let at = format!("functions/{function}.prerender-config.json");
             spec.warn(FILE, &at, "not cached yet: the function runs on every request");

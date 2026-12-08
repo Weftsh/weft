@@ -16,6 +16,8 @@ pub(crate) struct Package {
     pub(crate) manager: Option<String>,
     /// `engines.node`: the Node it asks for (decision 0090).
     pub(crate) node: Option<String>,
+    /// `engines.bun`: the Bun it runs on (decision 0134).
+    pub(crate) bun: Option<String>,
 }
 
 impl Package {
@@ -35,11 +37,8 @@ impl Package {
             scripts: keys("scripts")?.into_iter().collect(),
             dependencies,
             manager: string(&object, "packageManager")?,
-            node: object
-                .get("engines")
-                .and_then(|engines| engines.get("node"))
-                .and_then(Value::as_str)
-                .map(str::to_owned),
+            node: engine(&object, "node"),
+            bun: engine(&object, "bun"),
         })
     }
 
@@ -55,6 +54,11 @@ impl Package {
     pub(crate) fn depends_on_any(&self, prefix: &str) -> bool {
         self.dependencies.iter().any(|name| name.starts_with(prefix))
     }
+}
+
+/// What `engines` says of `name`, where it says it in words.
+fn engine(object: &Map<String, Value>, name: &str) -> Option<String> {
+    object.get("engines").and_then(|engines| engines.get(name)).and_then(Value::as_str).map(str::to_owned)
 }
 
 fn string(object: &Map<String, Value>, field: &str) -> Result<Option<String>, ConfigError> {

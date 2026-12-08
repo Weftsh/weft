@@ -67,6 +67,36 @@ Feature: Framework detection
     Then the framework is "node"
     And the app starts with "node .weft/server-host.mjs server.js"
 
+  Scenario: A server made for Vercel that asks for Bun runs on Bun, installed by its own package manager
+    Given a repository whose package.json is
+      """
+      { "dependencies": { "elysia": "1.0.0" } }
+      """
+    And it has the file "src/index.ts" importing "elysia"
+    And its vercel.json is
+      """
+      { "bunVersion": "1.x" }
+      """
+    When Weft reads its deploy configuration
+    Then the app starts with "bun .weft/server-host.mjs src/index.ts"
+    And the install command is "npm install"
+    And it runs on Bun, fetched beside its package manager
+    And there are no warnings
+
+  Scenario: engines.node keeps a server on Node whatever bunVersion says, as on Vercel
+    Given a repository whose package.json is
+      """
+      { "dependencies": { "express": "5.0.0" }, "engines": { "node": "22.x" } }
+      """
+    And it has the file "index.js" importing "express"
+    And its vercel.json is
+      """
+      { "bunVersion": "1.x" }
+      """
+    When Weft reads its deploy configuration
+    Then the app starts with "node .weft/server-host.mjs index.js"
+    And there is a warning about "bunVersion" saying "names Node, so the app runs on Node"
+
   Scenario: An app in a folder of a workspace builds with the workspace's package manager
     Given a repository whose package.json is
       """

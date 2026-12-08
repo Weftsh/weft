@@ -117,6 +117,18 @@ impl Range {
         self.sets.iter().any(|set| set.iter().all(|bound| bound.holds(version)))
     }
 
+    /// Whether it allows any release of `major` (`>=1.2 <3` allows some 2.x.y), as npm's `intersects` with `major.x`
+    /// answers. Within one major a set allows an unbroken run of releases, which starts at `major.0.0`, at one of its
+    /// lower bounds, or just past one: trying those is enough.
+    pub fn allows_major(&self, major: u64) -> bool {
+        let mut tries = vec![Version::new(major, 0, 0)];
+        for bound in self.sets.iter().flatten() {
+            let (Bound::AtLeast(at) | Bound::Above(at) | Bound::Below(at) | Bound::AtMost(at)) = *bound;
+            tries.extend([at, Version::new(at.major, at.minor, at.patch.saturating_add(1))]);
+        }
+        tries.iter().filter(|version| version.major == major).any(|version| self.matches(version))
+    }
+
     /// As it was written.
     pub fn as_str(&self) -> &str {
         &self.text

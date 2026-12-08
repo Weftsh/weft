@@ -23,8 +23,11 @@ The first release, 0.1.0, will hold everything below.
   in, as Vercel's builds find them.
 - Express, Hono, Fastify, Koa, H3, Elysia and NestJS servers made for Vercel deploy with no `start` script and no
   edits: Weft runs the file that imports the framework, as Vercel does, in JavaScript or TypeScript, whether it exports
-  its app or listens on a port of its own (Elysia's own `listen` needs Bun: export the app), with the files in `public`
-  served first. A `server.js` with no `start` script runs the same way.
+  its app or listens on a port of its own, with the files in `public` served first. A `server.js` with no `start`
+  script runs the same way.
+- `bunVersion` in `vercel.json` or `platform.json`, and `engines.bun` in `package.json`, run such a server on Bun, as
+  on Vercel: Weft fetches the newest Bun beside the package manager that installs the app, and `engines.node` keeps
+  the app on Node, with a warning that says so. An Elysia server that only calls `listen` now runs.
 - A preview for every branch, behind GitHub sign-in, linked from its pull request with a smoke test and a
   screenshot; share links for reviewers without GitHub, and bypass tokens for CI and coding agents.
 - Production on your own domain, with HTTPS certificates each server gets for itself, a check of the DNS record it

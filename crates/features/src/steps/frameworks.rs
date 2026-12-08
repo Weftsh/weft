@@ -50,6 +50,14 @@ fn it_asks_for_the_manager(world: &mut Weft, tool: String, version: String) {
     assert_eq!(said, Some((tool, Some(version))), "{ask:?}");
 }
 
+#[then("it runs on Bun, fetched beside its package manager")]
+fn it_runs_on_bun(world: &mut Weft) {
+    let build = &world.spec().build;
+    assert_eq!(build.bun, Some(weft_domain::BUN_MAJOR));
+    let bun = build.toolchain_ask.as_ref().and_then(|ask| ask.bun.as_ref());
+    assert_eq!(bun, Some(&weft_domain::ManagerAsk::latest(weft_domain::ManagerTool::Bun)), "{build:?}");
+}
+
 #[then("the configuration comes from the Procfile")]
 fn it_comes_from_the_procfile(world: &mut Weft) {
     assert_eq!(world.spec().source, ConfigKind::Procfile);

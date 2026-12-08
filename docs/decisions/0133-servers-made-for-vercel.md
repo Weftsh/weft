@@ -47,5 +47,5 @@ does, on a server that runs a long-lived process rather than functions?
   TypeScript entry, with its `public` files beside it. An entry that only listens and exports nothing works where
   Vercel's own host would.
 - Elysia's `listen` needs Bun, which Weft does not yet run apps on: an Elysia entry that exports its app works, one
-  that only calls `listen` fails with Elysia's own message until `bunVersion` is honoured.
+  that only calls `listen` fails with Elysia's own message until `bunVersion` is honoured (decision 0134 honours it).
 - What `weft dev` runs is unchanged: the repository's dev script, as before.

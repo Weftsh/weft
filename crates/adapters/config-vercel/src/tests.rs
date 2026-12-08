@@ -113,6 +113,14 @@ fn honours_deployment_switches_per_branch_and_the_ignore_command() {
 }
 
 #[test]
+fn reads_the_bun_an_app_runs_on() {
+    assert_eq!(spec(r#"{"bunVersion": "1.x"}"#).build.bun, Some(1));
+    assert_eq!(spec(r#"{"bunVersion": null}"#).build.bun, None);
+    assert_eq!(spec("{}").build.bun, None);
+    assert!(warned_keys(&spec(r#"{"bunVersion": "1.x"}"#)).is_empty());
+}
+
+#[test]
 fn reads_image_settings_for_the_optimiser() {
     let s = spec(
         r#"{"images": {"sizes": [640, 1080], "domains": ["cdn.example.com"],
@@ -173,4 +181,10 @@ fn stops_with_the_key_path_when_a_supported_key_is_malformed() {
          such as MON or JAN are not supported)"
     );
     assert_eq!(message("[]"), "`(top level)` must be an object");
+    assert_eq!(
+        message(r#"{"bunVersion": "2.x"}"#),
+        "`bunVersion` must name a Bun Weft runs, as `1.x` does: `2.x` allows no release of Bun 1, the only Bun Vercel \
+         and Weft run"
+    );
+    assert_eq!(message(r#"{"bunVersion": 1}"#), "`bunVersion` must be a string");
 }
