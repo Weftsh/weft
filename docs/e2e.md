@@ -150,6 +150,7 @@ it, as its ACME client would have.
 | 102 | The upgrade test (decision 0116): 07d2d2e, 2ebeafb and this tree built as signed releases; Weft installed at the first, its agent taking each next release itself from the control plane that names it, each control plane started beside the one before (which still answered, wrote, and started again on the migrated database); 34,367 visitors to each app answered and none not, through two upgrades; from 2ebeafb alone, its router handed over as well, 16,802 and 16,804 answered and none not | 2026-12-07 | Pass, after a fix to the test |
 | 103 | The PRD's targets under load (decision 0118): `tools/load-test.sh`, this tree built as a release, a control plane, an agent and a router on :4770 and :8170, a static site and nine apps deployed through the CLI; an app asked directly and through the router, 2000 requests one at a time and 2000 sixteen at a time, overhead at the 95th percentile 0.16 ms and 0.71 ms, the static site 0.29 ms; the shop set to freeze after a minute and fifty visitors at once each time it froze, three times, all 150 answered by the app, 817 ms at the 95th percentile (a cold start); the agent's peak 11 MB, the router's 16 MB | 2026-12-07 | Pass, after two fixes in the router: Nagle's algorithm held a proxied body behind the visitor's delayed acknowledgement (41 ms at the 95th percentile), and requests a wake let go together could be handed upstreams from before it, no replica (503) or the one stopped as it froze (502) |
 | 104 | pnpm from 12 (decision 0090): acme/pnpm12, `packageManager: pnpm@12.26.0`, built in runc on pnpm 12.26.0 fetched from the npm registry with its program for the server, `@pnpm/exe.linux-x64`, put in place of the package's four placeholders; `pnpm install`, the build, the app's own `pnpm --version` and `pn --version`, and `weft run`'s `pnpx --version` all on 12.26.0; a pnpm kept without its program, as a server kept one before, fetched again on the next deploy, and kept after | 2026-12-08 | Pass |
+| 105 | A package manager a command runs (decision 0090): acme/monoapp, with no lockfile and no `packageManager`, its `vercel.json` running `pnpm install` and `pnpm run build`, built in runc on pnpm 12.26.0, the registry's latest; the page it built says pnpm/12.26.0 ran it | 2026-12-08 | Pass |
 
 ### 1. A static site
 
@@ -3478,3 +3479,20 @@ In `data-a/toolchains/pnpm/12.26.0`, `package/pnpm`, `pn`, `pnpx` and `pnx` are 
 folder was made as a server kept it before: `package/node_modules` removed and the four programs replaced with
 placeholders that fail. The next deploy's log said "pnpm 12.26.0, fetched from registry.npmjs.org", not "kept on this
 server", and the build passed; the deploy after it said "kept on this server". Last run 8 December 2026.
+
+### 105. A package manager a command runs
+
+The conformance corpus found four monorepo app folders failing with "sh: 1: pnpm: not found": each one's `vercel.json`
+runs pnpm, but the folder, deployed on its own, has neither pnpm's lockfile (at the repository's root) nor
+`packageManager`, so Weft gave it npm alone. Vercel's build image has every manager. The manager a deploy's commands run
+first is now provided at its latest (decision 0090). acme/monoapp has a `package.json` naming no manager and a
+`vercel.json` whose install and build commands run pnpm; its build writes the user agent it ran under.
+
+```sh
+$W projects create monoapp --repo acme/monoapp && $W deploy monoapp && ready monoapp
+$W deployments list monoapp | grep 'runs on'   # runs on Node 26.14.0 with pnpm 12.26.0
+$W logs monoapp | grep -E 'pnpm|Done in'       # pnpm 12.26.0, kept on this server; $ pnpm install; Done in 28ms using pnpm v12.26.0
+r monoapp.weft.localhost /                      # built with pnpm/12.26.0 npm/? node/? linux x64
+```
+
+Last run 8 December 2026, with pnpm 12.26.0 already kept on srv_a by flow 104.

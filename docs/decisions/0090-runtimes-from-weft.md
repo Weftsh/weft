@@ -29,6 +29,13 @@ runtime come from, and which version?
   integrity, unpacks it where the install script finds it (`node_modules/@pnpm/exe.linux-x64` in the `pnpm` package)
   and puts its program in place of each placeholder. A pnpm a server kept without its program is fetched again.
   (Added 8 December 2026, after the conformance corpus, decision 0131, found every build on pnpm 12 failing.)
+- **A manager a command runs.** A repository that names no package manager (no `packageManager`, no lockfile of one)
+  builds with npm, but a command it runs may call another: a monorepo's app folder, deployed on its own, often has a
+  `vercel.json` whose `installCommand` is `pnpm install` while the lockfile stays at the repository's root. Vercel's
+  build image has every manager, so it builds there. Here the manager the deploy's commands run first (its install,
+  build, dev and release commands, its processes and its command crons, each step's first program) is provided too,
+  at the registry's latest; what the repository names always wins. A script in `package.json` that calls one is not
+  read. (Added 8 December 2026, after the conformance corpus found four such folders failing with "pnpm: not found".)
 - **Which Node.** `engines.node` in `package.json` (what Vercel reads), else `.nvmrc`, else `.node-version`: an npm
   version range (`20`, `20.x`, `^20.11`, `>=18 <23`, `18 || 20`), `lts/*`, `lts/<codename>`, or `node` for the newest.
   The newest LTS release that satisfies it is chosen, else the newest release that does; with nothing asked, the newest
