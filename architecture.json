@@ -162,5 +162,13 @@
     "weft-fuzz": "fuzz",
     "weft-load": "tool",
     "xtask": "tool"
+  },
+  "packages": {
+    "$comment": "The pnpm workspace in web/ (decision 0127), held by `cargo xtask check` as the crates are held through cargo metadata: every folder web/pnpm-workspace.yaml lists has an entry here by its package.json name; mayUse names the workspace packages it may depend on; reads names the files outside its folder it may import, from the repo's root. A new dependency between web packages, or a file read from outside one, is a change to this file in the same commit.",
+    "@weft/sdk": { "path": "web/sdk", "mayUse": [] },
+    "@weft/ui": { "path": "web/ui", "mayUse": [] },
+    "@weft/dashboard": { "path": "web/dashboard", "mayUse": ["@weft/sdk", "@weft/ui"] },
+    "@weft/app": { "path": "web/app-sdk", "mayUse": [] },
+    "@weft/site": { "path": "web/site", "mayUse": [], "reads": ["skills/weft/", "docs/"] }
   }
 }
