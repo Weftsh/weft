@@ -2808,7 +2808,7 @@
             "type": "array"
           },
           "last_seen": {
-            "description": "When its agent last called; 0 when it never did (a server removed before it was installed).",
+            "description": "When its agent last called; 0 when it never has (a server not installed yet, still being made, or removed\nbefore either).",
             "format": "int64",
             "minimum": 0,
             "type": "integer"

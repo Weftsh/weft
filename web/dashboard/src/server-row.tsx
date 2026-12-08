@@ -52,12 +52,19 @@ const TONES: Record<string, Tone> = {
   draining: "busy",
 };
 
+/** When the server was last heard of: made or connected, until its agent first calls. */
+function seenAt(server: Server): number {
+  const called =
+    server.status !== "not installed" && server.status !== "provisioning";
+  return called ? server.last_seen : server.first_seen;
+}
+
 /** When the server was last heard of, in the words its state calls for. */
 function seen(server: Server): string {
   if (server.status === "not installed")
-    return `connected ${ago(server.first_seen)}`;
-  if (server.status === "provisioning") return `made ${ago(server.first_seen)}`;
-  return `last called ${ago(server.last_seen)}`;
+    return `connected ${ago(seenAt(server))}`;
+  if (server.status === "provisioning") return `made ${ago(seenAt(server))}`;
+  return `last called ${ago(seenAt(server))}`;
 }
 
 function Memory({ room }: { room: Room }) {
@@ -212,7 +219,7 @@ export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
         </div>
         <span
           className="text-xs text-muted-foreground"
-          title={at(server.last_seen)}
+          title={at(seenAt(server))}
         >
           {seen(server)}
         </span>
