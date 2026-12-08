@@ -1,7 +1,8 @@
-// The dashboard's features in shards side by side (`WEFT_TEST_SHARDS`, two unless set): each a Playwright run of its
+// The dashboard's features in shards side by side (`WEFT_TEST_SHARDS`, three unless set): each a Playwright run of its
 // own, with its own control planes and stand-ins on ports of its own (playwright.config.ts, `WEFT_TEST_SHARD`), so no
-// scenario sees another shard's team. A scenario mostly waits on the browser: here two took 110 s where one took
-// 189 s, on the same processor time. Each line a shard prints comes with its number; the run fails if any shard does.
+// scenario sees another shard's team. A scenario mostly waits on the browser: here, on four processors as CI's runner
+// has, two took 110 s where one took 189 s, three 93 s where two took 116 s, and four 86 s, the processors then all
+// busy, which is where races show. Each line a shard prints comes with its number; the run fails if any shard does.
 // Arguments are passed to every shard (`-- --grep "..."`), and a shard none of whose scenarios match passes.
 
 import { spawn } from "node:child_process";
@@ -11,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const playwright = join(here, "..", "node_modules", ".bin", "playwright");
-const shards = Number(process.env.WEFT_TEST_SHARDS ?? "2");
+const shards = Number(process.env.WEFT_TEST_SHARDS ?? "3");
 const asked = process.argv.slice(2).filter((arg) => arg !== "--");
 const extra = asked.length > 0 ? ["--pass-with-no-tests", ...asked] : [];
 

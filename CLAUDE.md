@@ -294,7 +294,7 @@ down gets paid for again.
   this cloud sandbox an exited process stays a zombie until it is reaped, and `kill -0` still finds it. Time an exit by
   `/proc/<pid>/stat`'s state reaching `Z` (18 ms for the router).
 - The dashboard gate failed with "EADDRINUSE 127.0.0.1:4711": a control plane started by hand held the port its
-  Playwright features start their own on (4710 to 4739, ten for each shard). Start a hand-run control plane on another
+  Playwright features start their own on (4710 to 4769, twenty for each shard). Start a hand-run control plane on another
   port (4790, say).
 - The gates failed with "No space left on device" (Postgres first) while `df` showed room: the session's disk
   allowance was spent, 18 GB of it in `target/debug/build/<crate>/<hash>/`, one folder per build ever made. Free
@@ -357,6 +357,13 @@ down gets paid for again.
   and an xtask command (`fuzz`), and any `.github/` or `xtask/` change ran the marketing site's and the dashboard's
   gates too (310 s). Only `ci.yml` and the xtask files that run the web gates start them now; `heavy.yml` and the
   rest of `.github/` start nothing. A change that adds a crate lands apart from one to how the gates run.
+- A run was cancelled at its ten-minute limit a fifth time (`b47a2e4`), 2 s before its last dashboard scenario ended:
+  the commit put the web lint (15 s) into `gates.rs`, so every gate ran. Its log (`gh api
+  repos/Weftsh/weft/actions/jobs/<id>/logs` has each line's time) showed the dashboard's two shards at 148 s, one of
+  them waiting on whole files the other did not have. The web lint now runs beside clippy and the tests, the shards are
+  three, split scenario by scenario (116 s to 93 s here, on four processors as the runner has), and Next's own type
+  pass is off where the gate's `tsc` checks the same files after the build (8.5 s on the runner). Before adding a gate
+  that a full run takes, read the last full run's log for how near its limit it ended.
 - The marketing site's gate failed on CI with /pricing at LCP 1653 ms (753 on its first run, nothing changed): Chrome had
   painted the header before the page's content (a page that arrives in two pieces, as over 4G or to a busy machine's
   parser), and Lighthouse's simulation then counts every request that ended before the largest paint, all four fonts,
@@ -608,8 +615,8 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | cargo-deny: licences, advisories (cargo-audit's RustSec database, decision 0119), bans, sources | | When a manifest changed |
 | cargo-machete: no crate declares a dependency it never uses (decision 0126) | | Yes |
 | TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`), and `CloudLimit` when `.github/workflows/ci.yml` or `xtask/` changed; every model when `tools/check-specs.sh` changed |
-| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in two shards, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, or how the web gates run changed |
-| Web lint (decision 0128): ESLint (JavaScript's, typescript-eslint's, Astro's and React's hooks rules) and Prettier's layout on every web package, `pnpm --dir web run lint`, in seconds before the web gates that take minutes | | When anything in `web/` or how the web gates run changed |
+| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in three shards, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, or how the web gates run changed |
+| Web lint (decision 0128): ESLint (JavaScript's, typescript-eslint's, Astro's and React's hooks rules) and Prettier's layout on every web package, `pnpm --dir web run lint`, beside clippy and the tests as Semgrep is | | When anything in `web/` or how the web gates run changed |
 | App SDK (`web/app-sdk`, decision 0105): its tests (its routes held to the contract's), its types and the declarations it ships checked as an app would import them, and what `npm pack` would publish | | When `web/app-sdk/`, `web/sdk/src/operations.ts`, what the web packages share, or how the web gates run changed |
 | Marketing site (`web/site`) and the docs it renders at /docs: build, Playwright (every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll), Lighthouse on every page as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) | | When `web/`, `skills/`, `docs/guide.md`, `docs/self-hosting.md`, or how the web gates run changed |
 
@@ -653,8 +660,8 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
   reads no code: whether the author signed `CLA.md` (decision 0110). The gates run in order and the first red one stops the run. Nothing
   runs beside TLC: beside the dashboard's browser features it slowed them 2.3 times on the runner. Semgrep runs beside clippy and
   the tests, where installing it on a cold cache costs no time (decision 0119). The browser
-  features run in two shards side by side, each with its own control planes and stand-ins
-  (`web/dashboard/tests/shards.mjs`).
+  features run in three shards side by side, split scenario by scenario, each with its own control planes and stand-ins
+  (`web/dashboard/tests/shards.mjs`), and the web lint runs beside clippy and the tests as Semgrep does.
 - Coverage measures only the gated crates a change has files of, last, in place of their plain test run; a change
   to `xtask/` or `.github/` measures none, so it lands apart from a change to a gated crate, which would otherwise
   be measured on top of a full run.

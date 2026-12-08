@@ -1,6 +1,6 @@
 //! The gates, in the order CI runs them. The first red gate stops the run: a failure costs no more minutes
-//! than it has to. Each gate has the machine to itself (`tlc.rs` says why), but for Semgrep, a few seconds of one
-//! processor, which runs beside clippy and the tests.
+//! than it has to. Each gate has the machine to itself (`tlc.rs` says why), but for Semgrep and the web lint, each a
+//! few seconds of one processor, which run beside clippy and the tests.
 
 use std::path::Path;
 use std::process::Command;
@@ -62,6 +62,9 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     } else {
         None
     };
+    // The same for ESLint and Prettier, whose rule broken or file out of layout then fails before the browsers start.
+    let web_lint =
+        if plan.web_lint { step("web lint, started", || web_lint::start(root, mode))? } else { None };
     step("clippy", || clippy(root, &plan.rust))?;
     // On every run: a dependency goes unused when code stops using it as often as when a manifest changes.
     step("unused dependencies", || machete(root, mode))?;
@@ -72,16 +75,15 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     if semgrep.is_some() {
         step("Semgrep", || semgrep::finish(semgrep))?;
     }
+    if web_lint.is_some() {
+        step("web lint", || web_lint::finish(web_lint))?;
+    }
     if plan.deny {
         step("licences, advisories, bans", || deny(root, mode))?;
     }
     // On a machine of its own: beside the browser features, TLC slowed them 2.3 times on CI's runner.
     if plan.specs.runs() {
         step("TLA+ specs", || tlc::check(root, mode, &plan.specs))?;
-    }
-    // Before the web gates that take minutes: a rule broken or a file out of Prettier's layout fails in seconds.
-    if plan.web_lint {
-        step("web lint", || web_lint::gate(root, mode))?;
     }
     if plan.app_sdk {
         step("app SDK", || app_sdk::gate(root, mode))?;

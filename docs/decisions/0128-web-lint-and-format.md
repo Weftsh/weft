@@ -24,9 +24,10 @@ what, and how does a first run land on a tree that was never held to them?
 - **What a build or a tool writes is left out** of both, as each package's `.gitignore` leaves it out of git.
 - **`pnpm --dir web run lint`** runs both (`eslint . && prettier --check .`); `pnpm --dir web run format` writes
   Prettier's layout and ESLint's fixes.
-- **In the gates, a step of its own** (`web lint`, `xtask/src/web_lint.rs`): before the app SDK's, the site's and the
-  dashboard's gates, so a broken rule or a file out of layout fails a run in seconds rather than after minutes of
-  browsers. It runs when anything in `web/` changed (its configuration is there) or how the web gates run did; a
+- **In the gates, a step of its own** (`web lint`, `xtask/src/web_lint.rs`), started beside clippy and the tests as
+  Semgrep is and waited for after them, so a broken rule or a file out of layout fails a run before minutes of
+  browsers. Run alone after the tests, its 15 seconds took the first run with every gate past its ten minutes, 2
+  seconds short of its last scenario (`b47a2e4`); beside them it costs none. It runs when anything in `web/` changed (its configuration is there) or how the web gates run did; a
   Rust-wide input, or the control plane's HTTP layer the dashboard's features run against, leaves it alone, since
   neither tool reads them. Both take about 11 seconds over the workspace, too little to be worth reading only the
   files a change has.
