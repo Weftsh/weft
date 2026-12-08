@@ -107,15 +107,26 @@ impl Toolchains for ServerToolchains {
             }
             None => None,
         };
-        Ok(Provided { toolchain: Toolchain { node: release.version, manager }, parts })
+        // Where Bun is the package manager, its program runs the app too.
+        let bun = match &ask.bun {
+            Some(_) if manager.is_some_and(|m| m.tool == ManagerTool::Bun) => None,
+            Some(ask) => {
+                let (bun, part) = self.manager(ask)?;
+                parts.push(part);
+                Some(bun.version)
+            }
+            None => None,
+        };
+        Ok(Provided { toolchain: Toolchain { node: release.version, manager, bun }, parts })
     }
 
     fn prune(&self, keep: &[Toolchain], unused_for: Duration) -> Result<Vec<String>, ToolchainError> {
         let kept_by = |tool: &str, version| {
-            keep.iter().any(|toolchain| match toolchain.manager {
-                _ if tool == "node" => toolchain.node == version,
-                Some(manager) => manager.tool.folder() == tool && manager.version == version,
-                None => false,
+            keep.iter().any(|toolchain| {
+                let manager =
+                    toolchain.manager.is_some_and(|m| m.tool.folder() == tool && m.version == version);
+                let bun = tool == ManagerTool::Bun.folder() && toolchain.bun == Some(version);
+                if tool == "node" { toolchain.node == version } else { manager || bun }
             })
         };
         let removed = self.kept.prune(kept_by, unused_for)?;

@@ -105,10 +105,14 @@ export type Cron =
   | { readonly path: string; readonly command?: never; readonly schedule: string }
   | { readonly command: string; readonly path?: never; readonly schedule: string };
 
-/** `Toolchain`: a Node release and the package manager beside it; none means npm, which comes with Node. */
+/**
+ * `Toolchain`: a Node release and the package manager beside it, where none means npm, which comes with Node; and the
+ * Bun release its app runs on beside a package manager that is not Bun (`vercel.json`'s `bunVersion`).
+ */
 export interface Toolchain {
   readonly node: string;
   readonly manager?: { readonly tool: "pnpm" | "yarn" | "yarn-berry" | "bun"; readonly version: string };
+  readonly bun?: string;
 }
 
 /** `DiskWrites`: what an app wrote to its server's disk since its build was kept there (decision 0082). */

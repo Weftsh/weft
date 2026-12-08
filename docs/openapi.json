@@ -3356,6 +3356,13 @@
       "Toolchain": {
         "description": "`weft_domain::Toolchain`: the exact runtime a build ran on.",
         "properties": {
+          "bun": {
+            "description": "The Bun release its app runs on beside a package manager that is not Bun (`vercel.json`'s `bunVersion`):\n`1.3.4`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "manager": {
             "oneOf": [
               {

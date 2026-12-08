@@ -119,9 +119,14 @@ impl Toolchains for MemoryToolchains {
             return Err(ToolchainError::Mismatch { what, against: "SHASUMS256.txt".to_owned() });
         }
         let manager = ask.manager.as_ref().map(|ask| self.manager(ask)).transpose()?;
+        // Where Bun is the package manager, its program runs the app too.
+        let bun = match &ask.bun {
+            Some(_) if manager.is_some_and(|m| m.tool == ManagerTool::Bun) => None,
+            bun => bun.as_ref().map(|ask| self.manager(ask)).transpose()?,
+        };
         let mut parts = vec![self.take((None, node))];
-        parts.extend(manager.map(|m| self.take((Some(m.tool), m.version))));
-        Ok(Provided { toolchain: Toolchain { node, manager }, parts })
+        parts.extend([manager, bun].into_iter().flatten().map(|m| self.take((Some(m.tool), m.version))));
+        Ok(Provided { toolchain: Toolchain { node, manager, bun: bun.map(|bun| bun.version) }, parts })
     }
 
     fn prune(&self, keep: &[Toolchain], unused_for: Duration) -> Result<Vec<String>, ToolchainError> {
@@ -130,7 +135,10 @@ impl Toolchains for MemoryToolchains {
         let kept_by = |part: &Part| {
             keep.iter().any(|t| match part.0 {
                 None => t.node == part.1,
-                Some(tool) => t.manager == Some(ManagerVersion { tool, version: part.1 }),
+                Some(tool) => {
+                    t.manager == Some(ManagerVersion { tool, version: part.1 })
+                        || (tool == ManagerTool::Bun && t.bun == Some(part.1))
+                }
             })
         };
         let mut kept = lock(&self.kept);
@@ -167,7 +175,7 @@ mod tests {
         let clock = Arc::new(ManualClock::at(0));
         let (fake, ()) = make(&Published::usual());
         let fake = fake.with_clock(clock.clone());
-        fake.provide(&ToolchainAsk { node: None, manager: None }).unwrap();
+        fake.provide(&ToolchainAsk { node: None, manager: None, bun: None }).unwrap();
         let month = Duration::from_secs(30 * 86_400);
         clock.advance(month - Duration::from_secs(1));
         assert!(fake.prune(&[], month).unwrap().is_empty());

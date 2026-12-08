@@ -53,6 +53,8 @@ test("says which Node and package manager it runs on, npm when the repository na
     toolchain: { node: "22.11.0", manager: { tool: "yarn-berry", version: "4.5.3" } },
   };
   assert.equal(runningLines(berry)[1], "On Node 22.11.0 with Yarn 4.5.3");
+  const bun: Running = { site: { kind: "output" }, toolchain: { node: "22.11.0", bun: "1.3.4" } };
+  assert.equal(runningLines(bun)[1], "On Node 22.11.0 with npm and Bun 1.3.4");
 });
 
 test("names five functions and counts the rest", () => {

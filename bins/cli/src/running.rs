@@ -66,10 +66,10 @@ mod tests {
     #[test]
     fn says_which_node_and_package_manager_it_runs_on() {
         let mut node = running(Site::Server { command: "node server.js".to_owned(), framework: None });
-        node.toolchain = Some(Toolchain { node: Version::new(22, 11, 0), manager: None });
+        node.toolchain = Some(Toolchain { node: Version::new(22, 11, 0), manager: None, bun: None });
         assert_eq!(lines(&node), ["runs: a web process, `node server.js`", "runs on Node 22.11.0 with npm"]);
         let pnpm = ManagerVersion { tool: ManagerTool::Pnpm, version: Version::new(9, 15, 0) };
-        node.toolchain = Some(Toolchain { node: Version::new(20, 18, 1), manager: Some(pnpm) });
+        node.toolchain = Some(Toolchain { node: Version::new(20, 18, 1), manager: Some(pnpm), bun: None });
         assert_eq!(lines(&node).last().unwrap(), "runs on Node 20.18.1 with pnpm 9.15.0");
     }
 

@@ -70,6 +70,7 @@ fn a_running_deployment_is_written_as_its_shape_says() {
                         tool,
                         version: Version { major: 9, minor: 12, patch: 0 },
                     }),
+                    bun: None,
                 }),
                 functions: vec!["api/hello".into()],
                 workers: vec![Worker { name: "queue".into(), command: "node queue.js".into() }],
@@ -83,7 +84,8 @@ fn a_running_deployment_is_written_as_its_shape_says() {
         let bare = Running { site, toolchain: None, functions: vec![], workers: vec![], crons: vec![] };
         same::<_, RunningShape>(&bare);
     }
-    same::<_, ToolchainShape>(&Toolchain { node: version(), manager: None });
+    same::<_, ToolchainShape>(&Toolchain { node: version(), manager: None, bun: None });
+    same::<_, ToolchainShape>(&Toolchain { node: version(), manager: None, bun: Some(version()) });
 }
 
 #[test]

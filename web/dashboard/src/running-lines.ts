@@ -28,9 +28,10 @@ function siteLine(site: Site): string {
 /** The package managers as a person writes them, as `weft deployments list` says them. */
 const MANAGERS = { pnpm: "pnpm", yarn: "Yarn", "yarn-berry": "Yarn", bun: "Bun" } as const;
 
-/** The Node and package manager it runs on: "On Node 22.11.0 with pnpm 9.15.0". */
-function toolchainLine({ node, manager }: Toolchain): string {
-  return `On Node ${node} with ${manager ? `${MANAGERS[manager.tool]} ${manager.version}` : "npm"}`;
+/** The Node and package manager it runs on, and Bun when its app runs on it: "On Node 22.11.0 with pnpm 9.15.0". */
+function toolchainLine({ node, manager, bun }: Toolchain): string {
+  const tools = `On Node ${node} with ${manager ? `${MANAGERS[manager.tool]} ${manager.version}` : "npm"}`;
+  return bun ? `${tools} and Bun ${bun}` : tools;
 }
 
 /** The paths the app's background jobs are sent to, five at most by name: "Background jobs to `/api/email`". */

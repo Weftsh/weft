@@ -149,6 +149,10 @@ pub(crate) struct ToolchainShape {
     pub node: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manager: Option<ManagerVersionShape>,
+    /// The Bun release its app runs on beside a package manager that is not Bun (`vercel.json`'s `bunVersion`):
+    /// `1.3.4`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bun: Option<String>,
 }
 
 /// `weft_domain::ManagerVersion`: the package manager a build ran with, at its version.

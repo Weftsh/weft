@@ -189,7 +189,7 @@ impl Agent {
             pushed: *pushed,
             production: *production,
             image: &image,
-            toolchain: toolchain.as_ref(),
+            toolchain: toolchain.as_deref(),
             settings: Some(&**build),
         };
         let outcome = run_build(&request, &tools);
