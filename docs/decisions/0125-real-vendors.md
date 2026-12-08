@@ -33,6 +33,11 @@ stay out of a real account's way?
 ## The first runs that passed
 
 - OpenSSH 9.6 in this cloud sandbox, in a mount namespace of its own: the RemoteShell contract, 9 of 9 cases.
+- On GitHub's runner (OpenSSH 10.2), the first run passed 8 cases and the ninth was refused at connect: the contract
+  fails to sign in on purpose, and OpenSSH from 9.8 refuses an address for a while after a few failures
+  (`PerSourcePenalties`; its log said `activating ipv4 penalty of 16 seconds for penalty: failed authentication`).
+  The run's own address is exempt (`PerSourcePenaltyExemptList 127.0.0.1`), no other. A real vendor has policies a
+  stand-in has not: read what the vendor logged before changing the contract.
 - moto's server as the bucket: the ObjectStore contract, 11 of 11 cases, and 3 of the BlobStore contract's 6. moto
   checks no signature, so the other 3 (a URL refused once it has run out, for another method, or for another key) can
   pass only against a real bucket, which is what they are for.

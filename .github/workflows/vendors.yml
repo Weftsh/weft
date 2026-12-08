@@ -56,7 +56,9 @@ jobs:
         with:
           tool: cargo-nextest
       # A server of the run's own on port 2297, beside whatever the runner has on 22: its PAM checks the password,
-      # its shell runs the commands, and `fail` says `oops` and ends with status 3, as the contract asks.
+      # its shell runs the commands, and `fail` says `oops` and ends with status 3, as the contract asks. The contract
+      # fails to sign in on purpose (a wrong password, a key it does not accept), and OpenSSH from 9.8 refuses an
+      # address a while after a few of those (PerSourcePenalties): the run's own address is exempt, no other.
       - name: OpenSSH's server, with a user made for the contract
         run: |
           sudo apt-get install -y -qq openssh-server > /dev/null
@@ -76,6 +78,7 @@ jobs:
           PasswordAuthentication yes
           KbdInteractiveAuthentication no
           UsePAM yes
+          PerSourcePenaltyExemptList 127.0.0.1
           EOF
           sudo chown root: "$RUNNER_TEMP/host" "$RUNNER_TEMP/sshd_config"
           sudo mkdir -p /run/sshd
