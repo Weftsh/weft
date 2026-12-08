@@ -32,7 +32,11 @@ corpus, how is one entry judged, where does it run, and how does a drop block a 
   entry listed there that has left the corpus, which a person takes out. Entries that deploy and are not listed are
   printed, to add in a commit with the run that showed them. The pass rate is reported against 90 in 100. Holding the
   entries rather than the rate means a new repository in the corpus that deploys badly lowers no bar, and one entry that
-  stops deploying is named, whatever the rest do.
+  stops deploying is named, whatever the rest do. A listed entry that fails is deployed once more before it counts as a
+  drop, and the judge names every entry that needed it with why its first try failed: the first full run on GitHub
+  dropped `solutions/reuse-responses` because its own Next.js prerender once read its cache file empty ("Unexpected end
+  of JSON input"), and the same commit deployed it when the job ran again. An app's own race must not stop a release at
+  random; a second failure in a row is a drop.
 - **It runs in the heavy suites** (`heavy.yml`, `-f suites=conformance`), in ten parts side by side, each a runner of
   its own deploying every tenth entry, then judged together. Not on a push: each entry installs its own dependencies from
   the network, and the corpus takes hours of a runner. Its scenario is `specs/features/conformance.feature`, tagged
