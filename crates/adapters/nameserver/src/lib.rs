@@ -140,7 +140,7 @@ mod tests {
         NameServer::new(Authority::new(&["weft.test"], &["ns1.example.net"]).unwrap())
     }
 
-    weft_testkit::dns_contract!((weft_test(), ()));
+    weft_testkit::dns_contract!((weft_testkit::dns::Domain::stand_in(weft_test()), ()));
 
     #[test]
     fn refuses_to_publish_a_name_it_would_never_be_asked_for() {

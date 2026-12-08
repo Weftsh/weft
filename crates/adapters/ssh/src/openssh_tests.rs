@@ -13,24 +13,16 @@
 //! take turns (`--test-threads 1`). Point it only at a server made for it: the password lets anyone who reads the
 //! run's settings in.
 
-use std::io::Read;
-
 use weft_domain::SshTarget;
 use weft_ports::{Credential, Remote, RemoteShell};
+use weft_testkit::real::{random_hex, setting};
 use weft_testkit::remote_shell::TestServer;
 
 use super::*;
 
-/// A setting the run needs, which the job names.
-fn setting(name: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| panic!("{name}: see this module's doc comment"))
-}
-
 /// An Ed25519 seed from the system's randomness, as the adapter reads a key: 64 hex digits.
 fn fresh_seed() -> String {
-    let mut seed = [0u8; 32];
-    std::fs::File::open("/dev/urandom").and_then(|mut random| random.read_exact(&mut seed)).unwrap();
-    seed.iter().map(|byte| format!("{byte:02x}")).collect()
+    random_hex(32)
 }
 
 fn public_line(seed: &str, comment: &str) -> String {

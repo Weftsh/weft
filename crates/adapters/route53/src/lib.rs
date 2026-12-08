@@ -329,3 +329,7 @@ mod stand_in;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+#[cfg(feature = "route53")]
+#[path = "zone_tests.rs"]
+mod zone_tests;

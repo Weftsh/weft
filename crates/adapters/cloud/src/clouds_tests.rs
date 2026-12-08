@@ -15,26 +15,17 @@
 //! A run spends what about seven of the smallest servers and four addresses cost for a few minutes.
 
 use std::future::Future;
-use std::io::Read;
 
 use weft_ports::ComputeProvider;
 use weft_testkit::compute_provider::Account;
+use weft_testkit::real::{random_hex, setting};
 
 use super::leftovers::Leftovers;
 use super::{DigitalOcean, Hetzner, Vultr};
 
-/// A setting the run needs, which this module's doc comment names.
-fn setting(name: &str) -> String {
-    let set = std::env::var(name).ok().filter(|value| !value.is_empty());
-    set.unwrap_or_else(|| panic!("{name}: see this module's doc comment"))
-}
-
-/// A tag no other case and no other run has, from the system's randomness.
+/// A tag no other case and no other run has.
 fn own_tag() -> String {
-    let mut bytes = [0u8; 8];
-    std::fs::File::open("/dev/urandom").and_then(|mut random| random.read_exact(&mut bytes)).unwrap();
-    let case: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    format!("weft-contract-{case}")
+    format!("weft-contract-{}", random_hex(8))
 }
 
 /// The account `WEFT_<vendor>_*` names, and the guard that removes what its case left.

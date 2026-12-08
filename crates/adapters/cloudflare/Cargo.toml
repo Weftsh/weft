@@ -10,6 +10,10 @@ publish = false
 [lib]
 doctest = false
 
+[features]
+# Runs the Dns contract against a real Cloudflare zone named by the run's settings: see `src/zone_tests.rs`.
+cloudflare = []
+
 [dependencies]
 serde_json.workspace = true
 tokio.workspace = true

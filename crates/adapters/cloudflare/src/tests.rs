@@ -5,7 +5,47 @@ use weft_ports::Dns;
 use super::stand_in::{TOKEN, account, make, run, serve, someone_elses};
 use super::*;
 
-weft_testkit::dns_contract!(async make(), run);
+/// The contract's domain, `weft.test`, in the stand-in.
+async fn contract() -> (weft_testkit::dns::Domain<Cloudflare>, super::stand_in::Shared) {
+    let (dns, account) = make().await;
+    (weft_testkit::dns::Domain::stand_in(dns), account)
+}
+
+weft_testkit::dns_contract!(async contract(), run);
+
+/// The contract under a domain of its own inside the zone, as a run against a real zone has it (decision 0125).
+mod under_a_domain_deep_in_its_zone {
+    use super::*;
+
+    const NESTED: &str = "c1.weft-contract.weft.test";
+
+    async fn contract() -> (weft_testkit::dns::Domain<Cloudflare>, super::super::stand_in::Shared) {
+        let account = account(&[("z-weft", "weft.test"), ("z-other", "other.test")]);
+        let dns = Cloudflare::at(&serve(Arc::clone(&account)).await, TOKEN, &[NESTED]);
+        (weft_testkit::dns::Domain::new(dns, NESTED), account)
+    }
+
+    weft_testkit::dns_contract!(async contract(), run);
+
+    /// What a real zone's guard does when a case ends half-way (decision 0125), proved where it costs nothing.
+    #[test]
+    fn a_cases_guard_removes_what_it_left_under_its_domain_alone() {
+        run(async {
+            let (domain, account) = contract().await;
+            let beside = Cloudflare::at(&serve(Arc::clone(&account)).await, TOKEN, &["weft.test"]);
+            beside.publish("shop.weft.test", &at(&["198.51.100.8"])).await.unwrap();
+            domain.dns.publish(&domain.under("shop"), &at(&["198.51.100.7"])).await.unwrap();
+            let proved = domain.under("_acme-challenge");
+            domain.dns.add_challenge(&proved, &format!("{}A", "a".repeat(42))).await.unwrap();
+
+            drop(weft_testkit::dns::Leftovers::new(&domain, run));
+
+            let kept: Vec<_> = beside.published().await.unwrap().into_iter().collect();
+            assert_eq!(kept, [("shop.weft.test".to_owned(), at(&["198.51.100.8"]))], "only the case's own");
+            assert!(beside.challenges().await.unwrap().is_empty());
+        });
+    }
+}
 
 fn at(addresses: &[&str]) -> BTreeSet<IpAddr> {
     addresses.iter().map(|a| a.parse().unwrap()).collect()

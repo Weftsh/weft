@@ -19,7 +19,8 @@ stay out of a real account's way?
   They are not in `heavy.yml`: those suites need nothing but a runner, and these need the maintainer's accounts and
   secrets, and some spend money in them. A vendor whose settings are not in the repository's secrets fails, naming
   each secret it lacks; nothing is skipped.
-- **The same contract, behind a cargo feature.** Each adapter's crate has a feature (`openssh`, `bucket`) that adds a
+- **The same contract, behind a cargo feature.** Each adapter's crate has a feature (`openssh`, `bucket`, `clouds`,
+  `cloudflare`, `route53`) that adds a
   test module running the port's contract macro, unchanged, against the real vendor named by the run's settings. Off,
   nothing of it is built, so no gate and no developer's run reaches a vendor by accident.
 - **A run never meets another, or a customer.** Each case works in a place of its own: under a prefix made for the run
@@ -56,11 +57,26 @@ is still making may refuse to go), and names in the log whatever is still there.
 DigitalOcean stand-in on every push, and fails with its sweep of the tag taken out. No run has met a real cloud yet:
 each needs the account's token as a secret, and its region and size as variables.
 
+## DNS
+
+`Dns`'s contract took a domain rather than publishing under `weft.test` (`weft_testkit::dns::Domain`): the stand-ins
+and the fake keep `weft.test`, and a run against a real zone takes a domain of the run's own beneath one the
+maintainer names (`c<16 random hex>.<WEFT_CLOUDFLARE_DOMAIN>`), which it gives the adapter as Weft's only domain. Both
+adapters list and change only what is under the domains they were given, so a case sees nothing else in the zone,
+not even another case's; each case ends by removing what it published and checking nothing is left. Its guard
+(`weft_testkit::dns::Leftovers`) removes, however the case ended, every name and challenge value under the case's
+domain, and names in the log what it could not. Tests hold the guard against both stand-ins on every push, with a
+name beside the case's domain that it must leave, and fail with the guard taken out. Running the contract under such
+a nested domain against the stand-ins found that it took for granted which of two challenge names sorts first, true
+under `weft.test` alone: challenges come back in name order, and the contract now sorts what it expects. The jobs `cloudflare` and `route53` run it with what an
+operator gives the control plane (a Cloudflare token with Zone → DNS → Edit; a Route 53 key allowed the three calls
+self-hosting names), one case at a time. No run has met a real zone yet: each needs its credentials as secrets and its
+domain as a variable.
+
 ## Consequences
 
-- The rest of the ports come next, each needing a change to its contract before it can meet a real account: `Dns` (a
-  zone of the run's choosing, names of the run's own under it, removed when it ends) and `Analytics` (PostHog's
-  capture answers alone).
+- `Analytics` comes next (PostHog's capture answers alone), needing a change to its contract before it can meet a
+  real project.
 - Some contracts drive the vendor through doors only the stand-in has: Stripe's payments and a subscription's standing
   (`StripeHost::pay`, `set_status`, `expire`), GitHub's sign-in (a browser), an App's installation (made on GitHub's
   site), the mail a relay delivered (`Inbox`), Web Risk's listings and a Vercel project's fixtures. Each needs a way

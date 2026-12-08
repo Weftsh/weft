@@ -107,5 +107,5 @@ impl Dns for MemoryDns {
 mod tests {
     use super::*;
 
-    weft_testkit::dns_contract!((MemoryDns::default(), ()));
+    weft_testkit::dns_contract!((weft_testkit::dns::Domain::stand_in(MemoryDns::default()), ()));
 }
