@@ -148,6 +148,21 @@ wait_for "the agent calling in" 60 agent_online
 holds "Given Weft built as a release and running"
 
 # The corpus: each source fetched at its commit, and every folder below its path holding a vercel.json.
+# An entry's repository is the folder its example is cloned from: the nearest workspace around it (a folder holding
+# pnpm-workspace.yaml, nx.json, lerna.json or a package.json with workspaces), as the examples' own Deploy
+# buttons clone a monorepo and set its app as the root directory, or else the entry's folder alone. Never the source's
+# top: a repository of many examples is not one app's.
+workspace_of() { # <source> <folder>: the folder the entry's repository holds
+  local at=$2
+  while [ "$at" != . ]; do
+    for marker in pnpm-workspace.yaml nx.json lerna.json; do
+      git -C "$1" cat-file -e "FETCH_HEAD:$at/$marker" 2> /dev/null && echo "$at" && return
+    done
+    git -C "$1" show "FETCH_HEAD:$at/package.json" 2> /dev/null | grep -q '"workspaces"' && echo "$at" && return
+    at=$(dirname "$at")
+  done
+  echo "$2"
+}
 n=0
 : > "$R/entries.tsv"
 while IFS=$'\t' read -r url commit below; do
@@ -162,7 +177,7 @@ while IFS=$'\t' read -r url commit below; do
   git -C "$src" ls-tree -r --name-only FETCH_HEAD -- "$below" | grep -E '(^|/)vercel\.json$' |
     grep -vE '(^|/)node_modules/' | while read -r file; do
     folder=$(dirname "$file")
-    printf '%s\t%s\t%s\n' "$name#$folder" "$src" "$folder"
+    printf '%s\t%s\t%s\t%s\n' "$name#$folder" "$src" "$(workspace_of "$src" "$folder")" "$folder"
   done >> "$R/entries.tsv"
 done < "$SOURCES"
 sort -o "$R/entries.tsv" "$R/entries.tsv"
@@ -171,16 +186,15 @@ TOTAL=$(wc -l < "$R/entries.tsv")
 awk -v part="$PART" -v parts="$PARTS" '(NR - 1) % parts == part' "$R/entries.tsv" > "$R/mine.tsv"
 say "  the corpus holds $TOTAL entries; this run deploys $(wc -l < "$R/mine.tsv") of them (part $PART of $PARTS)"
 
-# Each entry as a repository of its own: the source's tree at that commit with only the entry's folder in it.
+# Each entry as a repository of its own: the folder its repository holds, at the source's commit.
 i=0
-while IFS=$'\t' read -r entry src folder; do
+while IFS=$'\t' read -r entry src top folder; do
   i=$((i + 1))
   bare=$R/git/corpus/c$i.git
   git init -q --bare "$bare"
-  if [ "$folder" = . ]; then tree=$(git -C "$src" rev-parse 'FETCH_HEAD^{tree}'); else
-    sub=$(git -C "$src" rev-parse "FETCH_HEAD:$folder")
-    tree=$(cd "$src" && GIT_INDEX_FILE=$R/index-$i git read-tree --prefix="$folder/" "$sub" &&
-      GIT_INDEX_FILE=$R/index-$i git write-tree) && rm -f "$R/index-$i"
+  # At the repository's top, as a Deploy button's clone has it.
+  if [ "$top" = . ]; then tree=$(git -C "$src" rev-parse 'FETCH_HEAD^{tree}'); else
+    tree=$(git -C "$src" rev-parse "FETCH_HEAD:$top")
   fi
   made=$(git -C "$src" -c user.name=conformance -c user.email=conformance@example.com commit-tree "$tree" -m "$entry")
   # A shallow fetch has no history to negotiate with: a push that tries to says so on every entry.
@@ -211,8 +225,9 @@ fallback = "the build printed nothing" if said is not None else "its log could n
 print((lines[-1] if lines else why or fallback).replace("\t", " ").replace("\n", " ")[:200])
 PY
 }
-explain() { # <entry's folder>: after last_line, the build's last lines and the entry's vercel.json, for the job's log alone
-  python3 - "$R/said.json" "$1/vercel.json" << 'PY'
+explain() { # <source> <folder>: after last_line, the build's last lines and the entry's vercel.json, for the job's log alone
+  git -C "$1" show "FETCH_HEAD:$2/vercel.json" > "$R/config.json" 2> /dev/null || : > "$R/config.json"
+  python3 - "$R/said.json" "$R/config.json" << 'PY'
 import json, sys
 def load(path):
     try:
@@ -229,11 +244,11 @@ if config is not None:
 PY
 }
 i=0
-while IFS=$'\t' read -r entry src folder; do
+while IFS=$'\t' read -r entry src top folder; do
   i=$((i + 1))
   name=c$i
   root=()
-  [ "$folder" = . ] || root=(--root-directory "$folder")
+  [ "$folder" = "$top" ] || root=(--root-directory "${folder#"$top"/}")
   weft projects create "$name" --repo "corpus/$name" "${root[@]}" --production-branch main > /dev/null
   weft projects update "$name" --freeze-production 1 > /dev/null
   weft deploy "$name" > /dev/null
@@ -257,7 +272,7 @@ while IFS=$'\t' read -r entry src folder; do
     *) why="not built within $MINUTES minutes" ;;
   esac
   printf '%s\t%s\t%s\t%s\n' "$entry" "$outcome" "$code" "$why" | tee -a "$U/results.tsv" | cut -c1-240
-  [ "$status" != failed ] || explain "$src/$folder"
+  [ "$status" != failed ] || explain "$src" "$folder"
 done < "$R/mine.tsv"
 holds "When each entry of the corpus is deployed with no edits, as production"
 if [ "$PARTS" = 1 ]; then
