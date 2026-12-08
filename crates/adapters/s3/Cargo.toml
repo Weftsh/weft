@@ -10,6 +10,10 @@ publish = false
 [lib]
 doctest = false
 
+[features]
+# Runs the contracts against a real bucket named by the run's settings: see `src/bucket_tests.rs`.
+bucket = []
+
 [dependencies]
 jiff.workspace = true
 rusty-s3.workspace = true

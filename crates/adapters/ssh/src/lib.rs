@@ -201,3 +201,8 @@ impl RemoteShell for SshShell {
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[cfg(feature = "openssh")]
+#[path = "openssh_tests.rs"]
+mod openssh_tests;

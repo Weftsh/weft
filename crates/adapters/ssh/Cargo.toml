@@ -10,6 +10,10 @@ publish = false
 [lib]
 doctest = false
 
+[features]
+# Runs the contract against a real OpenSSH server named by the run's settings: see `src/openssh_tests.rs`.
+openssh = []
+
 [dependencies]
 russh.workspace = true
 tokio.workspace = true
