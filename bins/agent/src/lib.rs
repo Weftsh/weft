@@ -27,6 +27,7 @@ mod edge;
 mod equip;
 mod folder;
 mod held;
+mod hosts;
 mod keeping;
 mod listener;
 mod missing;

@@ -32,6 +32,11 @@ fn it_has_the_file(world: &mut Weft, path: String) {
     world.files.push((path, String::new()));
 }
 
+#[given(expr = "it has the file {string} importing {string}")]
+fn it_has_the_file_importing(world: &mut Weft, path: String, package: String) {
+    world.files.push((path, format!("import app from '{package}';\nexport default app;\n")));
+}
+
 #[then("the configuration comes from framework detection")]
 fn it_comes_from_detection(world: &mut Weft) {
     assert_eq!(world.spec().source, ConfigKind::Detected);
@@ -64,6 +69,12 @@ fn the_install_command_is(world: &mut Weft, command: String) {
 fn the_app_starts_with(world: &mut Weft, command: String) {
     assert_eq!(world.spec().web().map(|s| s.command.as_str()), Some(command.as_str()), "{:?}", world.spec());
     assert_eq!(world.spec().build.output_directory, None);
+}
+
+#[then(expr = "the files in {string} are served before the app, which starts with {string}")]
+fn the_files_are_served_before_the_app(world: &mut Weft, directory: String, command: String) {
+    assert_eq!(world.spec().build.output_directory.as_deref(), Some(directory.as_str()));
+    assert_eq!(world.spec().web().map(|s| s.command.as_str()), Some(command.as_str()));
 }
 
 #[then(expr = "the files are served from {string}")]

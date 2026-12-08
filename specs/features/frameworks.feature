@@ -25,6 +25,48 @@ Feature: Framework detection
       | vite                   | bun.lock          | vite       | bun install  | bun run build  | the files are served from "dist"          |
       | express                | package-lock.json | node       | npm install  | npm run build  | the app starts with "npm run start"       |
 
+  Scenario Outline: A server made for Vercel, with no start script, runs from the entry that imports its framework
+    Given a repository whose package.json is
+      """
+      { "dependencies": { "<dependency>": "1.0.0" } }
+      """
+    And it has the file "<entry>" importing "<dependency>"
+    When Weft reads its deploy configuration
+    Then the configuration comes from framework detection
+    And the framework is "<framework>"
+    And the app starts with "node .weft/server-host.mjs <entry>"
+
+    Examples:
+      | dependency   | entry         | framework |
+      | express      | index.js      | express   |
+      | hono         | src/index.ts  | hono      |
+      | fastify      | server.mjs    | fastify   |
+      | koa          | app.js        | koa       |
+      | h3           | src/app.ts    | h3        |
+      | elysia       | src/index.ts  | elysia    |
+      | @nestjs/core | src/main.ts   | nestjs    |
+
+  Scenario: A server made for Vercel has the files in its public folder served before it
+    Given a repository whose package.json is
+      """
+      { "dependencies": { "express": "5.0.0" } }
+      """
+    And it has the file "src/index.ts" importing "express"
+    And it has the file "public/logo.svg"
+    When Weft reads its deploy configuration
+    Then the framework is "express"
+    And the files in "public" are served before the app, which starts with "node .weft/server-host.mjs src/index.ts"
+
+  Scenario: A plain Node server with no start script runs from its server file, as on Vercel
+    Given a repository whose package.json is
+      """
+      { "name": "api" }
+      """
+    And it has the file "server.js"
+    When Weft reads its deploy configuration
+    Then the framework is "node"
+    And the app starts with "node .weft/server-host.mjs server.js"
+
   Scenario: An app in a folder of a workspace builds with the workspace's package manager
     Given a repository whose package.json is
       """
@@ -104,6 +146,23 @@ Feature: Framework detection
     And the server takes its next job
     Then the server built it and reported back
     And the router on that server answers "shop.weft.test/hi" with "Hello from Node at /hi"
+
+  Scenario Outline: A server made for Vercel runs on Weft however it hands over its app
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop, made for Vercel, runs <framework> from <entry>, which <shape>
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/hi" with "Hello from <framework> at /hi"
+    And the router on that server answers "shop.weft.test/logo.txt" with "a file from public"
+
+    Examples:
+      | framework | entry         | shape                           |
+      | Express   | index.js      | exports its app                 |
+      | Hono      | src/index.mjs | exports an app with a fetch     |
+      | Express   | server.js     | listens on port 3000 of its own |
 
   Scenario: A Next.js app with no deploy config is built with `next build` and served by `next start`
     Given the control plane is running

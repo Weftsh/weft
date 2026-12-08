@@ -75,5 +75,6 @@ mod ssh_keys;
 mod storage;
 pub(crate) mod taking;
 mod uptime;
+mod vercel_servers;
 mod whole_logs;
 mod wildcard;

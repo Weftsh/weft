@@ -298,3 +298,46 @@ fn asks_for_the_pnpm_its_lockfile_s_version_was_written_by_when_nothing_names_on
         .and_then(|ask| ask.manager);
     assert_eq!(workspace, Some(ManagerAsk::newest_of(ManagerTool::Pnpm, 8)), "the workspace's lockfile says");
 }
+
+#[test]
+fn runs_a_server_made_for_vercel_from_its_entry_through_the_host_with_public_served_first() {
+    let package = r#"{"dependencies":{"hono":"4"},"scripts":{"build":"tsc"}}"#;
+    let entry = "import { Hono } from 'hono'\nexport default new Hono()";
+    let preset = detect(&[("package.json", package), ("src/index.ts", entry), ("public/logo.svg", "<svg/>")]);
+    assert_eq!(preset.build.framework.as_deref(), Some("hono"));
+    assert_eq!(web(&preset), Some("node .weft/server-host.mjs src/index.ts"));
+    assert_eq!(output(&preset), Some("public"));
+    assert_eq!(preset.build.build_command.as_deref(), Some("npm run build"));
+    let bare = detect(&[("package.json", package), ("src/index.ts", entry)]);
+    assert_eq!(output(&bare), None);
+}
+
+#[test]
+fn keeps_a_start_script_over_the_entry_vercel_would_run() {
+    let package = r#"{"dependencies":{"express":"5"},"scripts":{"start":"node dist/server.js"}}"#;
+    let preset = detect(&[("package.json", package), ("src/server.ts", "import express from 'express'")]);
+    assert_eq!(preset.build.framework.as_deref(), Some("node"));
+    assert_eq!(web(&preset), Some("npm run start"));
+    let named =
+        named(&[("package.json", package), ("src/server.ts", "import express from 'express'")], "express");
+    assert_eq!(web(&named), Some("node .weft/server-host.mjs src/server.ts"));
+}
+
+#[test]
+fn says_what_to_add_when_vercel_json_names_a_server_framework_with_no_entry() {
+    let preset =
+        named(&[("package.json", r#"{"dependencies":{"fastify":"5"}}"#), ("lib/main.js", "")], "fastify");
+    assert_eq!(web(&preset), None);
+    let keys: Vec<&str> = preset.warnings.iter().map(|w| w.key.as_str()).collect();
+    assert_eq!(keys, ["fastify"]);
+    assert!(preset.warnings[0].message.contains("start script"), "{:?}", preset.warnings);
+}
+
+#[test]
+fn runs_a_plain_server_file_with_no_start_script_as_vercels_node_preset_does() {
+    let preset = detect(&[("package.json", r#"{"name":"api"}"#), ("src/server.mjs", "")]);
+    assert_eq!(preset.build.framework.as_deref(), Some("node"));
+    assert_eq!(web(&preset), Some("node .weft/server-host.mjs src/server.mjs"));
+    let entryless = detect(&[("package.json", r#"{"name":"api"}"#), ("index.js", "")]);
+    assert_eq!(entryless.build.framework.as_deref(), Some("other"));
+}

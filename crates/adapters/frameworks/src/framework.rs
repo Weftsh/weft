@@ -2,6 +2,7 @@
 
 use weft_ports::RepoFiles;
 
+use crate::backend::{self, Backend};
 use crate::manager::Manager;
 use crate::package::Package;
 
@@ -16,8 +17,10 @@ pub(crate) enum Framework {
     Gatsby,
     CreateReactApp,
     Vite,
-    /// A Node or Bun HTTP server with a `start` script (Express, Hono, Fastify).
+    /// A Node or Bun HTTP server: its `start` script, or else its `server.js`, as Vercel's `node` preset runs it.
     Node,
+    /// A server on a framework Vercel runs from the entry that imports it, with no start script (decision 0133).
+    Backend(Backend),
     /// No framework: the build script, if any, and the files.
     Other,
 }
@@ -29,6 +32,9 @@ pub(crate) enum Serve {
     Files(String),
     /// An app started with this command.
     App(String),
+    /// A server started through Weft's host from this entry, with the files in `public` served before it, as
+    /// Vercel's backends serve them (decision 0133).
+    Server(String),
     /// The checkout as it is.
     Checkout,
 }
@@ -64,6 +70,7 @@ impl Framework {
             Self::CreateReactApp => "create-react-app",
             Self::Vite => "vite",
             Self::Node => "node",
+            Self::Backend(backend) => backend.id(),
             Self::Other => "other",
         }
     }
@@ -86,12 +93,15 @@ impl Framework {
         if id == "sveltekit-1" {
             return Some(Self::SvelteKit);
         }
-        ALL.into_iter().find(|framework| framework.id() == id)
+        ALL.into_iter()
+            .find(|framework| framework.id() == id)
+            .or_else(|| Backend::from_id(id).map(Self::Backend))
     }
 
     /// What `package.json` says, most specific first: Remix and React Router run on Vite, and an app with
-    /// a framework often has a `start` script too.
-    pub(crate) fn detect(package: &Package) -> Self {
+    /// a framework often has a `start` script too. A start script says how a server starts; one with none, made for
+    /// Vercel, starts from the entry that imports its framework, or its `server.js`.
+    pub(crate) fn detect(package: &Package, files: &dyn RepoFiles) -> Self {
         let by_dependency = [
             ("next", Self::NextJs),
             ("nuxt", Self::Nuxt),
@@ -110,6 +120,10 @@ impl Framework {
         } else if package.depends_on("vite") {
             Self::Vite
         } else if package.has_script("start") {
+            Self::Node
+        } else if let Some(backend) = Backend::detect(package, files) {
+            Self::Backend(backend)
+        } else if backend::server_entry(files).is_some() {
             Self::Node
         } else {
             Self::Other
@@ -157,7 +171,27 @@ impl Framework {
             Self::Gatsby => ("gatsby build", files_in("public")),
             Self::CreateReactApp => ("react-scripts build", files_in("build")),
             Self::Vite => ("vite build", files_in("dist")),
-            Self::Node => return Plan { build: None, serve: Serve::App(manager.run("start")), problems },
+            Self::Node => {
+                let entry = backend::server_entry(files).filter(|_| !package.has_script("start"));
+                let serve = entry.map_or_else(|| Serve::App(manager.run("start")), Serve::Server);
+                return Plan { build: None, serve, problems };
+            }
+            Self::Backend(framework) => {
+                let serve = match framework.entry(files) {
+                    Some(entry) => Serve::Server(entry),
+                    None if package.has_script("start") => Serve::App(manager.run("start")),
+                    None => {
+                        problems.push(Problem {
+                            file: "package.json",
+                            key: framework.id(),
+                            message: "has no entry that imports it in app, index, server, src/index, src/app or \
+                                      src/server (.js, .cjs, .mjs, .ts, .cts or .mts), and no start script: add one",
+                        });
+                        Serve::Checkout
+                    }
+                };
+                return Plan { build: None, serve, problems };
+            }
             Self::Other => {
                 let serve = if files.exists("public") { files_in("public") } else { Serve::Checkout };
                 return Plan { build: None, serve, problems };
