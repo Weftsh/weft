@@ -17,6 +17,32 @@ impl RepoFiles for Files<'_> {
     }
 }
 
+/// The same, read from one of its folders (a monorepo's app), with the folders above it as parents.
+struct InFolder<'a>(&'a [(&'a str, &'a str)], &'a str);
+
+impl RepoFiles for InFolder<'_> {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        Files(self.0).read(&self.at(path))
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        Files(self.0).exists(&self.at(path))
+    }
+
+    fn parent(&self) -> Option<Box<dyn RepoFiles + '_>> {
+        if self.1.is_empty() {
+            return None;
+        }
+        Some(Box::new(InFolder(self.0, self.1.rsplit_once('/').map_or("", |(above, _)| above))))
+    }
+}
+
+impl InFolder<'_> {
+    fn at(&self, path: &str) -> String {
+        if self.1.is_empty() { path.to_owned() } else { format!("{}/{path}", self.1) }
+    }
+}
+
 pub fn finds_nothing_without_a_package_json(detector: &impl FrameworkDetector) {
     let site = [("index.html", "<h1>hi</h1>"), ("vercel.json", "{}")];
     assert_eq!(detector.detect(&Files(&site), None), Ok(None));
@@ -58,6 +84,16 @@ pub fn names_package_json_when_it_is_garbage(detector: &impl FrameworkDetector) 
     }
 }
 
+pub fn takes_the_package_manager_of_the_workspace_an_app_is_in(detector: &impl FrameworkDetector) {
+    let workspace = [
+        ("package.json", "{\"private\":true,\"packageManager\":\"pnpm@9.15.0\"}"),
+        ("pnpm-lock.yaml", ""),
+        ("apps/web/package.json", "{\"name\":\"web\"}"),
+    ];
+    let preset = detector.detect(&InFolder(&workspace, "apps/web"), None).unwrap().expect("apps/web has one");
+    assert_eq!(preset.build.install_command.as_deref(), Some("pnpm install"), "{preset:?}");
+}
+
 #[macro_export]
 macro_rules! framework_detector_contract {
     ($detector:expr) => {
@@ -88,6 +124,13 @@ macro_rules! framework_detector_contract {
             #[test]
             fn names_package_json_when_it_is_garbage() {
                 $crate::framework_detector::names_package_json_when_it_is_garbage(&$detector);
+            }
+
+            #[test]
+            fn takes_the_package_manager_of_the_workspace_an_app_is_in() {
+                $crate::framework_detector::takes_the_package_manager_of_the_workspace_an_app_is_in(
+                    &$detector,
+                );
             }
         }
     };

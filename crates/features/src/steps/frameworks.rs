@@ -17,6 +17,11 @@ fn its_package_json_is(world: &mut Weft, step: &Step) {
     world.files.push(("package.json".to_owned(), docstring(step)));
 }
 
+#[given(expr = "its folder {string} holds the package.json")]
+fn its_folder_holds_a_package_json(world: &mut Weft, folder: String, step: &Step) {
+    world.files.push((format!("{folder}/package.json"), docstring(step)));
+}
+
 #[given("a repository whose Procfile is")]
 fn a_repository_whose_procfile_is(world: &mut Weft, step: &Step) {
     world.files.push(("Procfile".to_owned(), docstring(step)));
@@ -30,6 +35,14 @@ fn it_has_the_file(world: &mut Weft, path: String) {
 #[then("the configuration comes from framework detection")]
 fn it_comes_from_detection(world: &mut Weft) {
     assert_eq!(world.spec().source, ConfigKind::Detected);
+}
+
+#[then(regex = r"^it asks for (pnpm|yarn|bun) (\S+)$")]
+fn it_asks_for_the_manager(world: &mut Weft, tool: String, version: String) {
+    let ask = world.spec().build.toolchain_ask.as_ref().and_then(|ask| ask.manager.as_ref());
+    let said = ask
+        .map(|ask| (format!("{:?}", ask.tool).to_lowercase(), ask.version.as_ref().map(ToString::to_string)));
+    assert_eq!(said, Some((tool, Some(version))), "{ask:?}");
 }
 
 #[then("the configuration comes from the Procfile")]

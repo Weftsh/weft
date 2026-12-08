@@ -15,6 +15,12 @@ pub trait RepoFiles {
     fn list(&self, _dir: &str) -> Vec<String> {
         Vec::new()
     }
+
+    /// The folder above this one, while it is still in the repository: where a workspace keeps what its apps share
+    /// (the lockfile, `packageManager`) for an app in one of its folders. `None` at the repository's top.
+    fn parent(&self) -> Option<Box<dyn RepoFiles + '_>> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -43,6 +49,8 @@ pub trait ConfigSource {
 ///   for none): its preset is used, whatever the dependencies suggest.
 /// - What will not work here (a framework set up for another host) is a warning that says what to change.
 /// - A `package.json` that is not JSON is an error that names it.
+/// - An app in a folder of a workspace uses the package manager the workspace names, or its lockfile says, in the
+///   nearest folder above that says one, as Vercel reads a monorepo.
 pub trait FrameworkDetector {
     fn detect(&self, files: &dyn RepoFiles, named: Option<&str>) -> Result<Option<Preset>, ConfigError>;
 }

@@ -14,7 +14,9 @@ The first release, 0.1.0, will hold everything below.
 - Each repository builds on the Node and package manager it asks for, which the server fetches and checks against
   what nodejs.org and the npm registry publish: npm, pnpm (from pnpm 12, its own program for the server, which pnpm's
   install script would put in place), Yarn and Bun. A command that runs pnpm, Yarn or Bun in a repository that
-  names no package manager, as a monorepo's app folder deployed on its own may, gets it at its latest.
+  names no package manager, as a monorepo's app folder deployed on its own may, gets it at its latest. An app in a
+  folder of a workspace builds with the workspace's package manager, at the version its `packageManager` names, as
+  `weft dev` runs it.
 - A preview for every branch, behind GitHub sign-in, linked from its pull request with a smoke test and a
   screenshot; share links for reviewers without GitHub, and bypass tokens for CI and coding agents.
 - Production on your own domain, with HTTPS certificates each server gets for itself, a check of the DNS record it

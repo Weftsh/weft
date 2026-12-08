@@ -21,18 +21,47 @@ const LOCKFILES: [(&str, Manager); 6] = [
 ];
 
 impl Manager {
-    /// From `package.json`'s `packageManager` (Corepack's `pnpm@10.28.0`), else the lockfile, else npm.
-    pub(crate) fn detect(field: Option<&str>, files: &dyn RepoFiles) -> Self {
-        let named = field.and_then(|field| field.split('@').next()).and_then(|name| match name {
+    /// From `package.json`'s `packageManager` (Corepack's `pnpm@10.28.0`), else the lockfile, else, for an app in a
+    /// folder of a workspace, the nearest folder above that has either, up to the repository's top (as Vercel reads a
+    /// monorepo), else npm. With the `packageManager` it was read from, whose version is the one to fetch.
+    pub(crate) fn detect(field: Option<&str>, files: &dyn RepoFiles) -> (Self, Option<String>) {
+        if let Some(named) = field.and_then(Self::named) {
+            return (named, field.map(str::to_owned));
+        }
+        Self::locked(files)
+            .map(|locked| (locked, None))
+            .or_else(|| files.parent().and_then(|above| Self::above(&*above)))
+            .unwrap_or((Self::Npm, None))
+    }
+
+    /// What a folder above the app says: its `package.json`'s `packageManager`, else its lockfile, else the next one up.
+    fn above(files: &dyn RepoFiles) -> Option<(Self, Option<String>)> {
+        let field = files
+            .read(crate::package::FILE)
+            .and_then(|bytes| crate::package::Package::parse(&bytes).ok())
+            .and_then(|package| package.manager);
+        if let Some(named) = field.as_deref().and_then(Self::named) {
+            return Some((named, field));
+        }
+        Self::locked(files)
+            .map(|locked| (locked, None))
+            .or_else(|| files.parent().and_then(|next| Self::above(&*next)))
+    }
+
+    /// The manager Corepack's `packageManager` names.
+    fn named(field: &str) -> Option<Self> {
+        match field.split('@').next()? {
             "npm" => Some(Self::Npm),
             "pnpm" => Some(Self::Pnpm),
             "yarn" => Some(Self::Yarn),
             "bun" => Some(Self::Bun),
             _ => None,
-        });
-        named.unwrap_or_else(|| {
-            LOCKFILES.iter().find(|(file, _)| files.exists(file)).map_or(Self::Npm, |(_, manager)| *manager)
-        })
+        }
+    }
+
+    /// The manager a lockfile in this folder belongs to.
+    fn locked(files: &dyn RepoFiles) -> Option<Self> {
+        LOCKFILES.iter().find(|(file, _)| files.exists(file)).map(|(_, manager)| *manager)
     }
 
     const fn name(self) -> &'static str {
