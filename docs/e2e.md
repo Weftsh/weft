@@ -152,6 +152,7 @@ it, as its ACME client would have.
 | 105 | A package manager a command runs (decision 0090): acme/monoapp, with no lockfile and no `packageManager`, its `vercel.json` running `pnpm install` and `pnpm run build`, built in runc on pnpm 12.26.0, the registry's latest; the page it built says pnpm/12.26.0 ran it | 2026-12-08 | Pass |
 | 106 | An agent that is not root, through the runtime service (decision 0132): the service as root, the agent and the router as `ubuntu`; a Procfile app in a container of the service's, root's, held to its limits; frozen and woken (started afresh, as this sandbox's root cannot snapshot); the agent restarted with the app untouched. Then the service moving to each release the agent moves to: built as 0.0.1 from its own copy, the agent's link moved to 0.0.2 and then 0.0.3, each fetched and checked by the service itself, the copy before removed, the app's process the same throughout and the agent saying nothing of the restart (after a fix); the agent's link back to 0.0.2 left the service on 0.0.3, and a 0.0.4 signed with another key was refused | 2026-12-08 | Pass, after a fix |
 | 107 | An app in a folder of a workspace (decision 0090): acme/workspace, a pnpm workspace whose root `package.json` names pnpm 12.26.0 and whose `apps/web` depends on `@acme/greeting` through `workspace:*`, deployed with `--root-directory apps/web`. Before the fix it failed on `npm install` ("Unsupported URL Type workspace:"); after, it built with `pnpm install` on pnpm 12.26.0 and serves the workspace package's greeting | 2026-12-08 | Pass, after a fix |
+| 108 | Which pnpm, by its lockfile (decision 0090): acme/pnpmlock, a `pnpm-lock.yaml` at '9.0' and no `packageManager`, depending on esbuild, whose install script nobody approved. Before the fix it took pnpm 12.26.0, the registry's latest, which stopped with `ERR_PNPM_IGNORED_BUILDS`; after, it fetched pnpm 10.34.9 by pnpm's `latest-10` dist-tag, which skipped the script with a warning, and the page it built says pnpm/10.34.9 ran it. acme/workspace, which names pnpm 12.26.0, still built on 12.26.0 | 2026-12-08 | Pass, after a fix |
 
 ### 1. A static site
 
@@ -3543,6 +3544,25 @@ $W projects create workspace --repo acme/workspace --root-directory apps/web && 
 $W deployments list workspace | grep 'runs'   # runs: a web process, `pnpm run start`; runs on Node 26.14.0 with pnpm 12.26.0
 $W logs workspace | grep -E 'pnpm|Done in'    # pnpm 12.26.0, kept on this server; $ pnpm install; Done in 43ms using pnpm v12.26.0
 r workspace.weft.localhost /                   # hello from a workspace package; built with pnpm/12.26.0 npm/? node/? linux x64
+```
+
+Last run 8 December 2026: the first deploy with the agent before the fix, the second with it.
+
+### 108. Which pnpm, by its lockfile
+
+The conformance corpus found 61 of its 96 folders failing with pnpm 12's "Run pnpm approve-builds": they have a pnpm
+lockfile and no `packageManager`, so Weft took the registry's latest pnpm, which stops at any dependency's build script
+nobody approved, where Vercel takes the pnpm major the lockfile's version asks for (pnpm 10 for '9.0'), which skips such
+scripts with a warning. acme/pnpmlock has a `pnpm-lock.yaml` written by pnpm 10.28.0 ('9.0'), no `packageManager`, and
+esbuild 0.24.2, whose install script is one nobody approved; its build writes the user agent it ran under.
+
+```sh
+$W projects create pnpmlock --repo acme/pnpmlock && $W deploy pnpmlock && ready pnpmlock
+# before the fix: failed, "pnpm 12.26.0, kept on this server", "Error: ERR_PNPM_IGNORED_BUILDS", "Ignored build scripts: esbuild@0.24.2"
+$W deployments list pnpmlock | grep 'runs on'   # runs on Node 26.14.0 with pnpm 10.34.9
+$W logs pnpmlock | grep -E 'pnpm 10|Ignored|Done in'   # pnpm 10.34.9, fetched from registry.npmjs.org; Ignored build scripts: esbuild@0.24.2.; Done in 991ms using pnpm v10.34.9
+r pnpmlock.weft.localhost /                      # built with pnpm/10.34.9 npm/? node/v26.14.0 linux x64; esbuild 0.24.2
+$W deploy workspace && ready workspace && $W deployments list workspace | grep 'runs on'   # packageManager wins: pnpm 12.26.0
 ```
 
 Last run 8 December 2026: the first deploy with the agent before the fix, the second with it.

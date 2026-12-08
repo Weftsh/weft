@@ -180,8 +180,11 @@ pub fn choose_node(releases: &[NodeRelease], ask: Option<&NodeAsk>) -> Result<Ve
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManagerAsk {
     pub tool: ManagerTool,
-    /// From `packageManager`; none: the registry's `latest`.
+    /// From `packageManager`; none: the newest release of `major`, else the registry's `latest`.
     pub version: Option<Version>,
+    /// The major release a repository's lockfile asks for when nothing names a version (pnpm's `lockfileVersion`):
+    /// its newest release is the one fetched, as Vercel chooses it.
+    pub major: Option<u64>,
     /// The hash `packageManager` carries after a `+` (`sha512.<hex>`), which the package must match.
     pub hash: Option<String>,
 }
@@ -195,12 +198,45 @@ impl ManagerAsk {
             None => (rest, None),
         };
         let version = Version::parse(version)?;
-        Some(Self { tool: ManagerTool::named(name, Some(&version))?, version: Some(version), hash })
+        Some(Self {
+            tool: ManagerTool::named(name, Some(&version))?,
+            version: Some(version),
+            major: None,
+            hash,
+        })
     }
 
     /// `tool` at the registry's `latest`.
     pub const fn latest(tool: ManagerTool) -> Self {
-        Self { tool, version: None, hash: None }
+        Self { tool, version: None, major: None, hash: None }
+    }
+
+    /// The newest release of `tool`'s `major` line.
+    pub const fn newest_of(tool: ManagerTool, major: u64) -> Self {
+        Self { tool, version: None, major: Some(major), hash: None }
+    }
+
+    /// What is fetched, in words: `pnpm 9.15.0`, `pnpm 10`, or `pnpm`.
+    pub fn wanted(&self) -> String {
+        match (self.version, self.major) {
+            (Some(version), _) => format!("{} {version}", self.tool.name()),
+            (None, Some(major)) => format!("{} {major}", self.tool.name()),
+            (None, None) => self.tool.name().to_owned(),
+        }
+    }
+}
+
+/// The pnpm major a `pnpm-lock.yaml` of this `lockfileVersion` asks for, as Vercel chooses it for a project made since
+/// 27 February 2025: 5.3 pnpm 6, 5.4 pnpm 7, 6.0 and 6.1 pnpm 8, 7.0 pnpm 9, and 9.0, which pnpm 9 to 12 all write,
+/// pnpm 10. None for a version Vercel does not read: the newest pnpm then.
+pub fn pnpm_for_lockfile(lockfile_version: &str) -> Option<u64> {
+    match lockfile_version.trim().trim_matches(['\'', '"']) {
+        "5.3" => Some(6),
+        "5.4" => Some(7),
+        "6" | "6.0" | "6.1" => Some(8),
+        "7" | "7.0" => Some(9),
+        "9" | "9.0" => Some(10),
+        _ => None,
     }
 }
 
@@ -251,7 +287,9 @@ impl Toolchain {
     pub fn ask(&self) -> ToolchainAsk {
         ToolchainAsk {
             node: Some(NodeAsk::exactly(self.node)),
-            manager: self.manager.map(|m| ManagerAsk { tool: m.tool, version: Some(m.version), hash: None }),
+            manager: self
+                .manager
+                .map(|m| ManagerAsk { version: Some(m.version), ..ManagerAsk::latest(m.tool) }),
         }
     }
 }

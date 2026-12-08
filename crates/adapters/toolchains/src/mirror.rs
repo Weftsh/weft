@@ -156,6 +156,11 @@ impl Mirror {
         if latest {
             std::fs::write(folder.join("latest"), &doc)?;
         }
+        // The newest of each major, as pnpm's dist-tags (`latest-10`) name it.
+        let line = folder.join(format!("latest-{}", version.major));
+        if published_version(&line).is_none_or(|newest| newest < version) {
+            std::fs::write(line, &doc)?;
+        }
         Ok(format!("sha512.{}", hex(&sha512)))
     }
 
@@ -188,4 +193,10 @@ pub fn tar_gz(top: &str, files: &[File<'_>]) -> std::io::Result<Vec<u8>> {
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The version a published document in the mirror names, if there is one.
+fn published_version(doc: &Path) -> Option<Version> {
+    let doc: serde_json::Value = serde_json::from_slice(&std::fs::read(doc).ok()?).ok()?;
+    Version::parse(doc.get("version")?.as_str()?)
 }

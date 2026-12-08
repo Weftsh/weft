@@ -25,7 +25,8 @@ impl FrameworkDetector for PackageJson {
     fn detect(&self, files: &dyn RepoFiles, named: Option<&str>) -> Result<Option<Preset>, ConfigError> {
         let Some(bytes) = files.read(package::FILE) else { return Ok(None) };
         let package = Package::parse(&bytes)?;
-        let (manager, named_manager) = Manager::detect(package.manager.as_deref(), files);
+        let found = Manager::detect(package.manager.as_deref(), files);
+        let manager = found.manager;
         let mut warnings = Vec::new();
         let detected = Framework::detect(&package);
         let framework = match named {
@@ -45,7 +46,7 @@ impl FrameworkDetector for PackageJson {
         let plan = framework.plan(&package, manager, files);
         warnings.extend(plan.problems.iter().map(|p| warning(p.file, p.key, p.message)));
         let build_command = if package.has_script("build") { Some(manager.run("build")) } else { plan.build };
-        let (toolchain_ask, unread) = runtime::ask(&package, (manager, named_manager.as_deref()), files);
+        let (toolchain_ask, unread) = runtime::ask(&package, &found, files);
         warnings.extend(unread);
         let mut build = BuildSettings {
             toolchain_ask: Some(toolchain_ask),

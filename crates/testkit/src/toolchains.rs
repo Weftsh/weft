@@ -20,7 +20,7 @@ pub struct Published {
 }
 
 impl Published {
-    /// Node 20.18.1 (LTS, Iron), 22.11.0 (LTS, Jod) and 23.3.0; pnpm 9.14.4 and 9.15.0; Yarn 1.22.22.
+    /// Node 20.18.1 (LTS, Iron), 22.11.0 (LTS, Jod) and 23.3.0; pnpm 8.15.9, 9.14.4 and 9.15.0; Yarn 1.22.22.
     pub fn usual() -> Self {
         let release = |version, lts: Option<&str>| NodeRelease { version, lts: lts.map(str::to_owned) };
         let manager = |tool, version| ManagerVersion { tool, version };
@@ -31,6 +31,7 @@ impl Published {
                 release(Version::new(23, 3, 0), None),
             ],
             managers: vec![
+                manager(ManagerTool::Pnpm, Version::new(8, 15, 9)),
                 manager(ManagerTool::Pnpm, Version::new(9, 14, 4)),
                 manager(ManagerTool::Pnpm, Version::new(9, 15, 0)),
                 manager(ManagerTool::Yarn, Version::new(1, 22, 22)),
@@ -49,7 +50,10 @@ fn nothing() -> ToolchainAsk {
 }
 
 fn manager(tool: ManagerTool, version: Option<Version>, hash: Option<&str>) -> ToolchainAsk {
-    ToolchainAsk { node: None, manager: Some(ManagerAsk { tool, version, hash: hash.map(str::to_owned) }) }
+    ToolchainAsk {
+        node: None,
+        manager: Some(ManagerAsk { tool, version, major: None, hash: hash.map(str::to_owned) }),
+    }
 }
 
 fn names(provided: &Provided) -> Vec<&str> {
@@ -79,6 +83,24 @@ pub fn provides_the_package_manager_at_the_version_asked_or_its_latest(toolchain
     let latest = toolchains.provide(&manager(ManagerTool::Yarn, None, None)).unwrap();
     let yarn = ManagerVersion { tool: ManagerTool::Yarn, version: Version::new(1, 22, 22) };
     assert_eq!(latest.toolchain.manager, Some(yarn));
+}
+
+pub fn provides_the_newest_release_of_the_major_asked(toolchains: &impl Toolchains) {
+    let line =
+        |major| ToolchainAsk { node: None, manager: Some(ManagerAsk::newest_of(ManagerTool::Pnpm, major)) };
+    let eight = toolchains.provide(&line(8)).unwrap();
+    assert_eq!(
+        eight.toolchain.manager,
+        Some(ManagerVersion { tool: ManagerTool::Pnpm, version: Version::new(8, 15, 9) })
+    );
+    assert_eq!(names(&eight), ["Node 22.11.0", "pnpm 8.15.9"]);
+    let nine = toolchains.provide(&line(9)).unwrap();
+    assert_eq!(
+        nine.toolchain.manager,
+        Some(ManagerVersion { tool: ManagerTool::Pnpm, version: Version::new(9, 15, 0) })
+    );
+    let never = toolchains.provide(&line(3)).unwrap_err();
+    assert_eq!(never, ToolchainError::NoMatch("pnpm 3 is not published".to_owned()));
 }
 
 pub fn keeps_what_it_fetched_for_the_next_build(toolchains: &impl Toolchains) {
@@ -150,6 +172,7 @@ macro_rules! toolchains_contract {
                 provides_the_newest_lts_node_with_npm_when_nothing_is_asked,
                 provides_the_newest_release_a_range_allows,
                 provides_the_package_manager_at_the_version_asked_or_its_latest,
+                provides_the_newest_release_of_the_major_asked,
                 keeps_what_it_fetched_for_the_next_build,
                 provides_exactly_a_toolchain_a_build_ran_on,
                 says_what_was_asked_when_no_release_matches,
