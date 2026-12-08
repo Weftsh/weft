@@ -24,6 +24,7 @@ mod site;
 mod specs;
 mod tlc;
 mod web_graph;
+mod web_lint;
 mod web_rules;
 
 use std::path::{Path, PathBuf};
