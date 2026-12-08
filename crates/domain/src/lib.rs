@@ -98,6 +98,7 @@ pub mod smoke;
 pub mod storage;
 pub mod time;
 pub mod toolchain;
+pub mod transforms;
 pub mod upload;
 pub mod uptime;
 pub mod url_style;
@@ -257,6 +258,7 @@ pub use toolchain::{
     ManagerAsk, ManagerTool, ManagerVersion, NodeAsk, NodeRelease, NodeWanted, Toolchain, ToolchainAsk,
     choose_node, node_platform, pnpm_for_lockfile,
 };
+pub use transforms::{KeyTest, Transform, TransformKey, TransformOp, TransformScope};
 pub use upload::{Upload, UploadPlace, UploadRefused};
 pub use uptime::{
     Applied, CHECK_MINUTE_MS, CHECK_TIMEOUT, Check, DOWN_AFTER, Found, KEPT_OUTAGES, KEPT_UPTIME_CHECKS,

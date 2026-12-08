@@ -21,7 +21,8 @@ enum Extra<'a> {
     /// The root rendered on request, not prerendered: `/` routed to `dest: "/"`, which is `functions/index.func`.
     RenderedRoot,
     /// Blog posts rendered on request and kept for 60 seconds (ISR), as the adapter writes a route with `isr`: a
-    /// link to the function named for the route, its prerender config, and a route naming the page in the query.
+    /// link to the function named for the route, its prerender config, a route naming the page in the query, and the
+    /// adapter's first route, whose transform takes a visitor's own `__pathname` away.
     Isr,
 }
 
@@ -30,9 +31,11 @@ fn config(extra: Extra<'_>) -> String {
     let (to_edge, middleware) = match extra {
         Extra::Nothing => (String::new(), ""),
         Extra::RenderedRoot => (r#"{"src": "^/?(?:/__data.json)?$", "dest": "/"},"#.to_owned(), ""),
-        Extra::Isr => {
-            (r#"{"src": "^(/blog/[^/]+?)$", "dest": "/blog/[slug]?__pathname=$1"},"#.to_owned(), "")
-        }
+        Extra::Isr => (
+            r#"{"src": "^(/blog/[^/]+?)$", "dest": "/blog/[slug]?__pathname=$1"},"#.to_owned(),
+            r#"{"src": ".*", "continue": true,
+                "transforms": [{"type": "request.query", "op": "delete", "target": {"key": "__pathname"}}]},"#,
+        ),
         Extra::Edge(path) | Extra::Stuck(path) => {
             (format!(r#"{{"src": "^/{path}$", "dest": "/{path}"}},"#), "")
         }

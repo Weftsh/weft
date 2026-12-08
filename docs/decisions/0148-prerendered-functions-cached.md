@@ -76,9 +76,9 @@ builders that make one (`@vercel/next`, `@vercel/gatsby-plugin-vercel-builder`):
   how far a group reaches, and this way no page is rendered again for another's sake.
 - The cache is one server's: an app's replicas run on one server (decision 0035), and a move carries the cache through
   the bucket.
-- SvelteKit's adapter also deletes a `__pathname` the visitor sends, with a route's `transforms`, which Weft does not
-  apply yet and names on the deploy. Until it does, a visitor's `__pathname` wins, and the page it names is rendered
-  and kept under the key that names it: a link made that way shows that page under another page's address.
+- SvelteKit's adapter also deletes a `__pathname` the visitor sends, with a route's `transforms`. Until Weft applied
+  them, a visitor's `__pathname` won, and the page it named was rendered and kept under the key that named it: a link
+  made that way showed that page under another page's address. Decision 0149 applies them, so it no longer does.
 
 ## Why
 

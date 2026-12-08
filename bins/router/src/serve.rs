@@ -134,6 +134,16 @@ pub(crate) async fn for_route(
 
 /// The deploy's headers for this path, and the cookies the router sets, on whatever answered.
 fn finish(response: &mut Response, headers: Vec<(String, String)>, set_cookies: Vec<String>) {
+    put_headers(response, headers);
+    for cookie in set_cookies {
+        if let Ok(cookie) = HeaderValue::try_from(cookie) {
+            response.headers_mut().append(header::SET_COOKIE, cookie);
+        }
+    }
+}
+
+/// The deploy's headers for this path on whatever answered.
+pub(crate) fn put_headers(response: &mut Response, headers: Vec<(String, String)>) {
     for (name, value) in headers {
         match (HeaderName::try_from(name), HeaderValue::try_from(value)) {
             // Each cookie a build's middleware sets is kept; any other header a route gives replaces the answer's.
@@ -144,11 +154,6 @@ fn finish(response: &mut Response, headers: Vec<(String, String)>, set_cookies: 
                 response.headers_mut().insert(name, value);
             }
             _ => {}
-        }
-    }
-    for cookie in set_cookies {
-        if let Ok(cookie) = HeaderValue::try_from(cookie) {
-            response.headers_mut().append(header::SET_COOKIE, cookie);
         }
     }
 }

@@ -12,7 +12,8 @@ use serde_json::json;
 use tower::ServiceExt;
 use weft_adapter_fakes::ManualClock;
 use weft_domain::{
-    BuildOutput, ConfigKind, DeploySpec, OutputRoute, Prerender, RouteEntry, Service, ServiceKind,
+    BuildOutput, ConfigKind, DeploySpec, OutputRoute, Prerender, RouteEntry, Service, ServiceKind, Transform,
+    TransformKey, TransformOp, TransformScope,
 };
 use weft_testkit::TempDir;
 
@@ -62,12 +63,11 @@ fn server(upstream: &str, prerenders: &[(&str, Prerender)]) -> (TempDir, Arc<Man
     let command = "node .weft/function-host.mjs".to_owned();
     spec.services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
     let names = ["blog", "data", "page"];
-    let mut routes: Vec<OutputRoute> = names
-        .map(|name| {
-            let (src, dest) = (format!("^/{name}$"), Some(format!("/{name}")));
-            OutputRoute::Route(RouteEntry { src, dest, ..RouteEntry::default() })
-        })
-        .to_vec();
+    let mut routes = vec![OutputRoute::Route(sveltekits_first_route())];
+    routes.extend(names.map(|name| {
+        let (src, dest) = (format!("^/{name}$"), Some(format!("/{name}")));
+        OutputRoute::Route(RouteEntry { src, dest, ..RouteEntry::default() })
+    }));
     // As SvelteKit's Vercel adapter routes every page of an ISR route to one function: by the query it adds.
     let (src, dest) = ("^(/posts/[^/]+?)$".to_owned(), Some("/blog?__pathname=$1".to_owned()));
     routes.push(OutputRoute::Route(RouteEntry { src, dest, ..RouteEntry::default() }));
@@ -99,6 +99,24 @@ fn server(upstream: &str, prerenders: &[(&str, Prerender)]) -> (TempDir, Arc<Man
     (dir, clock, state)
 }
 
+/// SvelteKit's Vercel adapter's first route, which takes a visitor's own `__pathname` away, and two transforms more:
+/// one of the request's headers and one of the response's.
+fn sveltekits_first_route() -> RouteEntry {
+    let transform = |scope, op, key: &str, args: &[&str]| Transform {
+        scope,
+        op,
+        key: Some(TransformKey::Named(key.to_owned())),
+        args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+        fallback: false,
+    };
+    let transforms = vec![
+        transform(TransformScope::RequestQuery, TransformOp::Delete, "__pathname", &[]),
+        transform(TransformScope::RequestHeaders, TransformOp::Set, "x-kit-route", &["isr"]),
+        transform(TransformScope::ResponseHeaders, TransformOp::Set, "x-served-by", &["kit"]),
+    ];
+    RouteEntry { src: ".*".to_owned(), continue_after: true, transforms, ..RouteEntry::default() }
+}
+
 /// What the router answers `method path`, with `headers`: its status, `x-vercel-cache`, `Age` and body.
 async fn send(state: &Arc<RouterState>, method: &str, path: &str, headers: &[(&str, &str)]) -> Sent {
     let mut request = Request::builder().method(method).uri(path).header("host", "kit.weft.test");
@@ -110,8 +128,9 @@ async fn send(state: &Arc<RouterState>, method: &str, path: &str, headers: &[(&s
     let header = |name: &str| parts.headers.get(name).map(|v| v.to_str().unwrap().to_owned());
     let (status, cache, age, cookie) =
         (parts.status, header("x-vercel-cache"), header("age"), header("set-cookie"));
+    let served = header("x-served-by");
     let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
-    Sent { status, cache, age, cookie, body: String::from_utf8(body.to_vec()).unwrap() }
+    Sent { status, cache, age, cookie, served, body: String::from_utf8(body.to_vec()).unwrap() }
 }
 
 #[derive(Debug)]
@@ -120,6 +139,8 @@ struct Sent {
     cache: Option<String>,
     age: Option<String>,
     cookie: Option<String>,
+    /// What the route's transform of the response put on it.
+    served: Option<String>,
     body: String,
 }
 
@@ -345,4 +366,24 @@ async fn pages_routed_to_one_function_are_kept_apart_by_the_query_their_route_ad
         "/posts/a?__pathname=/posts/a&page=2",
     ];
     assert_eq!(asked, told);
+}
+
+/// A visitor's own `__pathname`, however it is written, never picks the page that is rendered or kept: SvelteKit's first
+/// route takes it away before the ISR route adds its own (decision 0149).
+#[tokio::test]
+async fn a_visitors_own_pathname_never_picks_the_page_kept_or_rendered() {
+    let (address, host) = host().await;
+    let isr =
+        Prerender { allow_query: Some(vec!["__pathname".to_owned()]), pass_query: true, ..expiring(60) };
+    let (_dir, _clock, state) = server(&address, &[("blog", isr)]);
+    let first = send(&state, "GET", "/posts/a", &[]).await;
+    assert_eq!((first.said(), first.served.as_deref()), (("MISS", "render 1 of blog"), Some("kit")));
+    let forged = send(&state, "GET", "/posts/b?__pathname=/posts/a", &[]).await;
+    assert_eq!(forged.said(), ("MISS", "render 2 of blog"), "not /posts/a's page");
+    let encoded = send(&state, "GET", "/posts/a?%5F%5Fpathname=/posts/b", &[]).await;
+    assert_eq!((encoded.said(), encoded.served.as_deref()), (("HIT", "render 1 of blog"), Some("kit")));
+    let asked = host.asked.lock().unwrap().clone();
+    let uris: Vec<&str> = asked.iter().map(|(_, uri, _)| uri.as_str()).collect();
+    assert_eq!(uris, ["/posts/a?__pathname=/posts/a", "/posts/b?__pathname=/posts/b"]);
+    assert!(asked.iter().all(|(_, _, headers)| headers.get("x-kit-route").is_some_and(|v| v == "isr")));
 }
