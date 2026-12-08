@@ -78,7 +78,7 @@ impl Running {
         Self {
             site,
             toolchain: spec.build.toolchain.filter(|_| spec.build.dockerfile.is_none()),
-            functions: match (&spec.output, &spec.api) {
+            functions: match (&spec.output, spec.api_functions()) {
                 (Some(output), _) => output.functions.clone(),
                 (None, Some(api)) => api.functions.iter().map(|function| function.name.clone()).collect(),
                 (None, None) => Vec::new(),

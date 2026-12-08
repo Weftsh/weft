@@ -7,11 +7,14 @@ import * as modules from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const typescript = /\.[cm]?tsx?$/;
+/** Set once the hooks are in place: a server and the functions beside it share a process, and ask for them once each. */
+let registered = false;
 
 /** Relative imports found as a bundler finds them, and TypeScript compiled by the project's own compiler, which is
  * looked for from `from`, a file in the project. */
 export function typescriptHooks(from) {
-  if (globalThis.Bun || typeof modules.registerHooks !== 'function') return;
+  if (registered || globalThis.Bun || typeof modules.registerHooks !== 'function') return;
+  registered = true;
   let compiler;
   try {
     compiler = modules.createRequire(from)('typescript');

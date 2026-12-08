@@ -257,9 +257,11 @@ with `NODEJS_HELPERS=0`), or web-standard handlers (`export function GET(request
 folder, or with a name, that starts with `_` or `.` are not functions, so `api/_lib/db.js` is for them to import.
 Nothing in `api/`, nor `package.json`, the lockfiles or `README.md`, is ever served as a file. Two functions that would
 answer the same path (`api/user.js` and `api/user.ts`) stop the deploy, in Vercel's words. Weft runs the Node ones:
-a Go, Python, Ruby or Rust function is named on the deploy and answers 404 (run such an app from its Dockerfile), and
-an app with a server of its own (Next.js, a Procfile, a server made for Vercel) keeps it, with `api/` named on the
-deploy as not run.
+a Go, Python, Ruby or Rust function is named on the deploy and answers 404 (run such an app from its Dockerfile).
+Beside a server made for Vercel (an Express or Hono app, or any server above), the functions run in the server's own
+process, on Node or Bun as the server does, and answer their paths, with the rest of `/api` answered 404 and every
+other path left to the server, as on Vercel (decision 0136). An app with another server of its own (Next.js, a
+Procfile) keeps it, with `api/` named on the deploy as not run.
 
 ### Procfiles and Dockerfiles
 

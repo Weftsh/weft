@@ -155,6 +155,11 @@ async fn the_router_answers_with_status(world: &mut Weft, url: String, status: u
     assert_eq!(through_the_router(world, &url).await.0, status);
 }
 
+#[then(expr = "the router on that server answers {string} with status {int} and {string}")]
+async fn the_router_answers_with_status_and(world: &mut Weft, url: String, status: u16, body: String) {
+    assert_eq!(through_the_router(world, &url).await, (status, body));
+}
+
 #[then(expr = "the router on that server redirects {string} to {string}")]
 async fn the_router_redirects(world: &mut Weft, url: String, location: String) {
     let (status, headers, _) = answer(world, &url, &[]).await;

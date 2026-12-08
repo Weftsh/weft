@@ -243,3 +243,19 @@ fn with_clean_urls_redirects_a_functions_source_name_to_its_path() {
     );
     assert_eq!(at(&table, "/api/hello", &[]), function("api/hello", None));
 }
+
+#[test]
+fn calls_the_functions_beside_a_server_and_leaves_every_other_path_to_it() {
+    let mut spec = DeploySpec::empty(ConfigKind::Detected);
+    let files = ["api/hello.ts".to_owned(), "api/users/[id].js".to_owned()];
+    spec.api_in_server = crate::api_functions::find(&files).ok().flatten().map(|found| found.api);
+    let table = RouteTable::compile(&spec).expect("compiles");
+    assert_eq!(at(&table, "/api/hello", &[]), function("api/hello", None));
+    assert_eq!(at(&table, "/api/users/42", &[]), function("api/users/[id]", Some("id=42")));
+    assert_eq!(
+        at(&table, "/api/nothing", &[]),
+        RouteOutcome::NotFound,
+        "Vercel's 404 under /api comes first"
+    );
+    assert_eq!(at(&table, "/hi", &[]), RouteOutcome::Serve, "the server answers the rest");
+}

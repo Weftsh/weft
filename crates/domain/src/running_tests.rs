@@ -60,6 +60,18 @@ fn says_the_router_serves_the_files_of_a_site_whose_functions_are_in_api() {
 }
 
 #[test]
+fn says_a_server_runs_with_its_functions_in_api_beside_it() {
+    let mut spec = DeploySpec::empty(ConfigKind::Detected);
+    spec.services.push(service("web", "node .weft/server-host.mjs index.js", ServiceKind::Web));
+    let files = ["api/hello.ts".to_owned()];
+    spec.api_in_server = crate::api_functions::find(&files).ok().flatten().map(|found| found.api);
+    let running = Running::of(&spec);
+    let command = "node .weft/server-host.mjs index.js".to_owned();
+    assert_eq!(running.site, Site::Server { command, framework: None });
+    assert_eq!(running.functions, ["api/hello"]);
+}
+
+#[test]
 fn says_a_dockerfile_s_image_runs_whatever_else_the_spec_holds() {
     let mut spec = DeploySpec::empty(ConfigKind::Dockerfile);
     spec.build.dockerfile = Some("Dockerfile".to_owned());

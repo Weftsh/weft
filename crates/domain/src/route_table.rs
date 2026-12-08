@@ -93,7 +93,7 @@ impl RouteTable {
                 .iter()
                 .map(|r| Ok((matcher(&r.source, &r.when)?, r.destination.clone())))
                 .collect::<Result<_, PatternError>>()?,
-            api: spec.api.as_ref().map(|api| ApiRoutes::compile(api, spec.url_style.clean_urls)),
+            api: spec.api_functions().map(|api| ApiRoutes::compile(api, spec.url_style.clean_urls)),
         })
     }
 
