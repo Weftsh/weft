@@ -206,7 +206,7 @@ fn vultr_error(status: StatusCode, said: &str) -> Answer {
 fn vultr_ip(ip: &Ip) -> Value {
     let on = ip.on.map(|id| id.to_string()).unwrap_or_default();
     json!({"reserved_ip": {"id": format!("cb676a46-66fd-4dfb-b839-44{}", ip.id), "region": "fra1", "ip_type": "v4",
-           "subnet": ip.address, "subnet_size": 32, "label": "weft-edge", "instance_id": on}})
+           "subnet": ip.address, "subnet_size": 32, "label": "weft-contract", "instance_id": on}})
 }
 
 /// Vultr's ids end in the stand-in's number.
@@ -219,7 +219,7 @@ pub(super) fn vultr(servers: Servers) -> Router {
         if !allowed(&h) {
             return vultr_error(StatusCode::UNAUTHORIZED, "Invalid API token.");
         }
-        assert_eq!((body["ip_type"].as_str(), body["label"].as_str()), (Some("v4"), Some("weft-edge")));
+        assert_eq!((body["ip_type"].as_str(), body["label"].as_str()), (Some("v4"), Some("weft-contract")));
         if body["region"] != "fra1" {
             return vultr_error(StatusCode::BAD_REQUEST, "Invalid region.");
         }

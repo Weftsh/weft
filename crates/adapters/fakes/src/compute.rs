@@ -178,8 +178,8 @@ impl ComputeProvider for FakeCloud {
 mod tests {
     use super::*;
 
-    async fn make() -> (FakeCloud, ()) {
-        (FakeCloud::for_token("provider-token"), ())
+    async fn make() -> (weft_testkit::compute_provider::Account<FakeCloud>, ()) {
+        (weft_testkit::compute_provider::Account::stand_in(FakeCloud::for_token("provider-token")), ())
     }
 
     weft_testkit::compute_provider_contract!(async make(), weft_testkit::block_on);

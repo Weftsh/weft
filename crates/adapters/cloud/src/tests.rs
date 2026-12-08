@@ -9,6 +9,7 @@ use axum::routing::{delete, get};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use weft_ports::{ComputeProvider, NewMachine, ProviderError};
+use weft_testkit::compute_provider::Account;
 
 use super::*;
 
@@ -20,6 +21,10 @@ mod addresses;
 
 #[path = "tests_redirect.rs"]
 mod redirect;
+
+#[path = "tests_servers.rs"]
+mod servers;
+use servers::{digitalocean, droplet, hetzner, instance, server, vultr};
 
 #[derive(Clone, Debug)]
 struct Stored {
@@ -71,205 +76,6 @@ fn tagged(servers: &Servers, tag: &str) -> Vec<Stored> {
 
 // DigitalOcean: https://docs.digitalocean.com/reference/api/digitalocean/#tag/Droplets
 
-fn droplet(s: &Stored) -> Value {
-    json!({"id": s.id, "name": s.name, "region": {"slug": s.region},
-           "networks": {"v4": [{"ip_address": "10.0.0.2", "type": "private"}, {"ip_address": "203.0.113.7", "type": "public"}]}})
-}
-
-fn digitalocean(servers: Servers) -> Router {
-    async fn create(
-        State(s): State<Servers>,
-        headers: HeaderMap,
-        Json(body): Json<Value>,
-    ) -> (StatusCode, Json<Value>) {
-        if !allowed(&headers) {
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({"id": "unauthorized", "message": "Unable to authenticate you"})),
-            );
-        }
-        assert_eq!(field(&body, "image"), "ubuntu-24-04-x64");
-        let tag = body["tags"][0].as_str().unwrap_or_default().to_owned();
-        match keep(
-            &s,
-            field(&body, "name"),
-            field(&body, "region"),
-            &field(&body, "size"),
-            tag,
-            field(&body, "user_data"),
-        ) {
-            Ok(stored) => (StatusCode::ACCEPTED, Json(json!({"droplet": droplet(&stored)}))),
-            Err(()) => (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(json!({"id": "unprocessable_entity", "message": "Region is not available"})),
-            ),
-        }
-    }
-    async fn list(
-        State(s): State<Servers>,
-        headers: HeaderMap,
-        Query(q): Query<std::collections::HashMap<String, String>>,
-    ) -> (StatusCode, Json<Value>) {
-        if !allowed(&headers) {
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({"id": "unauthorized", "message": "Unable to authenticate you"})),
-            );
-        }
-        let droplets: Vec<Value> =
-            tagged(&s, q.get("tag_name").map_or("", String::as_str)).iter().map(droplet).collect();
-        (StatusCode::OK, Json(json!({"droplets": droplets})))
-    }
-    async fn destroy(State(s): State<Servers>, headers: HeaderMap, Path(id): Path<String>) -> StatusCode {
-        match (allowed(&headers), remove(&s, &id)) {
-            (false, _) => StatusCode::UNAUTHORIZED,
-            (true, true) => StatusCode::NO_CONTENT,
-            (true, false) => StatusCode::NOT_FOUND,
-        }
-    }
-    Router::new()
-        .route("/v2/droplets", get(list).post(create))
-        .route("/v2/droplets/{id}", delete(destroy))
-        .with_state(servers)
-}
-
-// Hetzner: https://docs.hetzner.cloud/#servers
-
-fn server(s: &Stored) -> Value {
-    json!({"id": s.id, "name": s.name, "public_net": {"ipv4": {"ip": "203.0.113.8"}},
-           "datacenter": {"name": format!("{}-dc14", s.region), "location": {"name": s.region}}})
-}
-
-fn hetzner(servers: Servers) -> Router {
-    fn refused() -> (StatusCode, Json<Value>) {
-        (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"error": {"code": "unauthorized", "message": "unable to authenticate"}})),
-        )
-    }
-    async fn create(
-        State(s): State<Servers>,
-        headers: HeaderMap,
-        Json(body): Json<Value>,
-    ) -> (StatusCode, Json<Value>) {
-        if !allowed(&headers) {
-            return refused();
-        }
-        assert_eq!(field(&body, "image"), "ubuntu-24.04");
-        let tag = body["labels"].as_object().and_then(|l| l.keys().next().cloned()).unwrap_or_default();
-        match keep(
-            &s,
-            field(&body, "name"),
-            field(&body, "location"),
-            &field(&body, "server_type"),
-            tag,
-            field(&body, "user_data"),
-        ) {
-            Ok(stored) => (
-                StatusCode::CREATED,
-                Json(json!({"server": server(&stored), "action": {"id": 1}, "root_password": null})),
-            ),
-            Err(()) => (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(json!({"error": {"code": "invalid_input", "message": "location not found"}})),
-            ),
-        }
-    }
-    async fn list(
-        State(s): State<Servers>,
-        headers: HeaderMap,
-        Query(q): Query<std::collections::HashMap<String, String>>,
-    ) -> (StatusCode, Json<Value>) {
-        if !allowed(&headers) {
-            return refused();
-        }
-        let servers: Vec<Value> =
-            tagged(&s, q.get("label_selector").map_or("", String::as_str)).iter().map(server).collect();
-        (StatusCode::OK, Json(json!({"servers": servers, "meta": {"pagination": {"page": 1}}})))
-    }
-    async fn destroy(
-        State(s): State<Servers>,
-        headers: HeaderMap,
-        Path(id): Path<String>,
-    ) -> (StatusCode, Json<Value>) {
-        match (allowed(&headers), remove(&s, &id)) {
-            (false, _) => refused(),
-            (true, true) => (StatusCode::OK, Json(json!({"action": {"id": 2, "command": "delete_server"}}))),
-            (true, false) => (
-                StatusCode::NOT_FOUND,
-                Json(json!({"error": {"code": "not_found", "message": "server not found"}})),
-            ),
-        }
-    }
-    Router::new()
-        .route("/v1/servers", get(list).post(create))
-        .route("/v1/servers/{id}", delete(destroy))
-        .with_state(servers)
-}
-
-// Vultr: https://www.vultr.com/api/#tag/instances
-
-fn instance(s: &Stored) -> Value {
-    json!({"id": format!("{}", s.id), "label": s.name, "region": s.region, "main_ip": "0.0.0.0", "status": "pending"})
-}
-
-fn vultr(servers: Servers) -> Router {
-    fn refused() -> (StatusCode, Json<Value>) {
-        (StatusCode::UNAUTHORIZED, Json(json!({"error": "Invalid API token.", "status": 401})))
-    }
-    async fn create(
-        State(s): State<Servers>,
-        headers: HeaderMap,
-        Json(body): Json<Value>,
-    ) -> (StatusCode, Json<Value>) {
-        if !allowed(&headers) {
-            return refused();
-        }
-        assert_eq!(body["os_id"], 2284);
-        let tag = body["tags"][0].as_str().unwrap_or_default().to_owned();
-        match keep(
-            &s,
-            field(&body, "label"),
-            field(&body, "region"),
-            &field(&body, "plan"),
-            tag,
-            field(&body, "user_data"),
-        ) {
-            Ok(stored) => (StatusCode::ACCEPTED, Json(json!({"instance": instance(&stored)}))),
-            Err(()) => (StatusCode::BAD_REQUEST, Json(json!({"error": "Invalid region.", "status": 400}))),
-        }
-    }
-    async fn list(
-        State(s): State<Servers>,
-        headers: HeaderMap,
-        Query(q): Query<std::collections::HashMap<String, String>>,
-    ) -> (StatusCode, Json<Value>) {
-        if !allowed(&headers) {
-            return refused();
-        }
-        let instances: Vec<Value> =
-            tagged(&s, q.get("tag").map_or("", String::as_str)).iter().map(instance).collect();
-        (StatusCode::OK, Json(json!({"instances": instances, "meta": {"total": instances.len()}})))
-    }
-    async fn destroy(
-        State(s): State<Servers>,
-        headers: HeaderMap,
-        Path(id): Path<String>,
-    ) -> (StatusCode, Json<Value>) {
-        match (allowed(&headers), remove(&s, &id)) {
-            (false, _) => refused(),
-            (true, true) => (StatusCode::NO_CONTENT, Json(Value::Null)),
-            (true, false) => {
-                (StatusCode::NOT_FOUND, Json(json!({"error": "Invalid instance-id.", "status": 404})))
-            }
-        }
-    }
-    Router::new()
-        .route("/v2/instances", get(list).post(create))
-        .route("/v2/instances/{id}", delete(destroy))
-        .with_state(servers)
-}
-
 async fn serve(app: Router) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -279,6 +85,12 @@ async fn serve(app: Router) -> String {
 
 fn run<F: std::future::Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(future)
+}
+
+/// The contract's account in a stand-in made by `make`.
+async fn stand_in<P: ComputeProvider>(make: impl Future<Output = (P, Servers)>) -> (Account<P>, Servers) {
+    let (provider, servers) = make.await;
+    (Account::stand_in(provider), servers)
 }
 
 mod on_digitalocean {
@@ -299,7 +111,36 @@ mod on_digitalocean {
         )
     }
 
-    weft_testkit::compute_provider_contract!(async make(), run);
+    weft_testkit::compute_provider_contract!(async stand_in(make()), run);
+
+    /// What a real account's guard does when a case ends half-way (decision 0125), proved where it costs nothing.
+    #[test]
+    fn a_cases_guard_removes_what_it_left_and_every_server_under_its_tag_alone() {
+        run(async {
+            let (account, servers) = stand_in(make()).await;
+            let left = account.create(1, "").await;
+            let address = account.create_address().await;
+            account.provider.route_address(&account.token, &address.id, &left.id).await.unwrap();
+            let untold =
+                NewMachine { name: "x", region: "fra1", size: "small", user_data: "", tag: &account.tag };
+            account.provider.create(&account.token, &untold).await.unwrap();
+            let weft = NewMachine { name: "weft-srv-1", tag: "weft", ..untold };
+            account.provider.create(&account.token, &weft).await.unwrap();
+
+            drop(crate::leftovers::Leftovers::new(
+                account.provider.clone(),
+                &account.token,
+                &account.tag,
+                account.made(),
+            ));
+
+            let kept: Vec<String> =
+                servers.lock().unwrap().iter().map(|server| server.name.clone()).collect();
+            assert_eq!(kept, ["weft-srv-1"], "the case's servers, told or not, and no other");
+            let gone = account.provider.address(&account.token, &address.id).await;
+            assert!(matches!(gone, Err(ProviderError::NotFound(_))), "{gone:?}");
+        });
+    }
 
     #[test]
     fn gives_the_droplet_its_cloud_init_and_reads_its_public_address() {
@@ -341,7 +182,7 @@ mod on_hetzner {
         (Hetzner::at(&serve(stand_in.merge(addresses::hetzner(Arc::clone(&servers)))).await), servers)
     }
 
-    weft_testkit::compute_provider_contract!(async make(), run);
+    weft_testkit::compute_provider_contract!(async stand_in(make()), run);
 
     #[test]
     fn prices_a_server_type_where_it_is_with_tax_in_the_accounts_currency() {
@@ -364,7 +205,7 @@ mod on_vultr {
         (Vultr::at(&serve(stand_in.merge(addresses::vultr(Arc::clone(&servers)))).await), servers)
     }
 
-    weft_testkit::compute_provider_contract!(async make(), run);
+    weft_testkit::compute_provider_contract!(async stand_in(make()), run);
 
     #[test]
     fn sends_cloud_init_in_base64_and_has_no_address_until_vultr_assigns_one() {

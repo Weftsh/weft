@@ -1,96 +1,218 @@
-//! The `ComputeProvider` contract: `weft_testkit::compute_provider_contract!(async make(), run)`, where
-//! `make` gives `(provider, guard)` for an account the token `provider-token` may use, in the region `fra1`
-//! with the size `small`, holding no servers or floating addresses yet, which prices that size there.
+//! The `ComputeProvider` contract: `weft_testkit::compute_provider_contract!(async make(), run)`, where `make` gives
+//! `(account, guard)`: an [`Account`] whose token may use the provider, in a region that has its size and floating
+//! addresses, with a tag no server of the account carries yet. A stand-in's is `Account::stand_in(provider)`: the
+//! token `provider-token`, the region `fra1`, the size `small` and the tag `weft-contract`.
+//!
+//! Every server a case makes carries the account's tag and is named after it, and every case removes what it made
+//! before it ends. What it made is kept in [`Account::made`] as it is made, so the guard of a real account (decision
+//! 0125) can remove what a case that failed half-way left.
 
-use weft_ports::{ComputeProvider, NewMachine, ProviderError};
+use std::sync::{Arc, Mutex, PoisonError};
 
-const TOKEN: &str = "provider-token";
+use weft_ports::{ComputeProvider, FloatingAddress, Machine, NewMachine, ProviderError};
 
-fn machine<'a>(name: &'a str, user_data: &'a str) -> NewMachine<'a> {
-    NewMachine { name, region: "fra1", size: "small", user_data, tag: "weft" }
+/// An account to run the contract in.
+pub struct Account<P> {
+    pub provider: P,
+    pub token: String,
+    pub region: String,
+    pub size: String,
+    /// On every server a case makes, in its name, and the label of every address.
+    pub tag: String,
+    made: Arc<Mutex<Made>>,
 }
 
-pub async fn creates_a_server_and_lists_it_by_its_tag(provider: &impl ComputeProvider) {
-    let made = provider.create(TOKEN, &machine("weft-srv-1", "#!/bin/bash\necho hi\n")).await.unwrap();
-    assert_eq!((made.name.as_str(), made.region.as_str()), ("weft-srv-1", "fra1"));
+/// Its token is a real account's in a run against the vendor (decision 0125), so it is never shown.
+impl<P> std::fmt::Debug for Account<P> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Account")
+            .field("region", &self.region)
+            .field("size", &self.size)
+            .field("tag", &self.tag)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The servers and addresses the cases made in an account, by id, as they made them.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Made {
+    pub servers: Vec<String>,
+    pub addresses: Vec<String>,
+}
+
+impl<P: ComputeProvider> Account<P> {
+    pub fn new(provider: P, token: &str, region: &str, size: &str, tag: &str) -> Self {
+        let made = Arc::default();
+        Self {
+            provider,
+            token: token.into(),
+            region: region.into(),
+            size: size.into(),
+            tag: tag.into(),
+            made,
+        }
+    }
+
+    /// The account a stand-in or the fake keeps.
+    pub fn stand_in(provider: P) -> Self {
+        Self::new(provider, "provider-token", "fra1", "small", "weft-contract")
+    }
+
+    /// What its cases made, shared with whatever removes it.
+    pub fn made(&self) -> Arc<Mutex<Made>> {
+        Arc::clone(&self.made)
+    }
+
+    fn record(&self, change: impl FnOnce(&mut Made)) {
+        change(&mut self.made.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+
+    /// A server of the account's own, its `n`th in this case.
+    pub async fn create(&self, n: u32, user_data: &str) -> Machine {
+        let name = format!("{}-{n}", self.tag);
+        let made = self.provider.create(&self.token, &self.machine(&name, user_data)).await.unwrap();
+        self.record(|kept| kept.servers.push(made.id.clone()));
+        made
+    }
+
+    fn machine<'a>(&'a self, name: &'a str, user_data: &'a str) -> NewMachine<'a> {
+        NewMachine { name, region: &self.region, size: &self.size, user_data, tag: &self.tag }
+    }
+
+    /// An address in the account's region, routed to nothing.
+    pub async fn create_address(&self) -> FloatingAddress {
+        let made = self.provider.create_address(&self.token, &self.region, &self.tag).await.unwrap();
+        self.record(|kept| kept.addresses.push(made.id.clone()));
+        made
+    }
+
+    /// Removes everything the cases made that is still there: its addresses first, then its servers. Each is
+    /// forgotten only once it is gone, so what a removal the provider refused left is still in [`Account::made`].
+    pub async fn clean(&self) {
+        let Made { servers, addresses } = self.made.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        for id in addresses {
+            gone(&self.provider.delete_address(&self.token, &id).await);
+            self.record(|made| made.addresses.retain(|kept| *kept != id));
+        }
+        for id in servers {
+            gone(&self.provider.destroy(&self.token, &id).await);
+            self.record(|made| made.servers.retain(|kept| *kept != id));
+        }
+    }
+}
+
+/// A removal that found nothing to remove is as good as one that removed it.
+fn gone(removed: &Result<(), ProviderError>) {
+    assert!(matches!(removed, Ok(()) | Err(ProviderError::NotFound(_))), "{removed:?}");
+}
+
+fn ids(machines: &[Machine]) -> Vec<&str> {
+    machines.iter().map(|m| m.id.as_str()).collect()
+}
+
+pub async fn creates_a_server_and_lists_it_by_its_tag(account: &Account<impl ComputeProvider>) {
+    let (provider, token, tag) = (&account.provider, account.token.as_str(), account.tag.as_str());
+    let made = account.create(1, "#!/bin/bash\necho hi\n").await;
+    assert_eq!((made.name.clone(), made.region.as_str()), (format!("{tag}-1"), account.region.as_str()));
     assert!(!made.id.is_empty());
-    let listed = provider.list(TOKEN, "weft").await.unwrap();
-    assert_eq!(listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), [made.id.as_str()]);
-    assert!(provider.list(TOKEN, "someone-else").await.unwrap().is_empty(), "only servers with the tag");
+    assert_eq!(ids(&provider.list(token, tag).await.unwrap()), [made.id.as_str()]);
+    let other = format!("{tag}-someone-else");
+    assert!(provider.list(token, &other).await.unwrap().is_empty(), "only servers with the tag");
+    account.clean().await;
 }
 
-pub async fn destroys_a_server_it_made(provider: &impl ComputeProvider) {
-    let made = provider.create(TOKEN, &machine("weft-srv-2", "")).await.unwrap();
-    provider.destroy(TOKEN, &made.id).await.unwrap();
-    assert!(provider.list(TOKEN, "weft").await.unwrap().is_empty());
-    let again = provider.destroy(TOKEN, &made.id).await;
+pub async fn destroys_a_server_it_made(account: &Account<impl ComputeProvider>) {
+    let (provider, token) = (&account.provider, account.token.as_str());
+    let made = account.create(2, "").await;
+    provider.destroy(token, &made.id).await.unwrap();
+    assert!(provider.list(token, &account.tag).await.unwrap().is_empty());
+    let again = provider.destroy(token, &made.id).await;
     assert!(matches!(again, Err(ProviderError::NotFound(_))), "{again:?}");
+    account.clean().await;
 }
 
-pub async fn refuses_a_wrong_token(provider: &impl ComputeProvider) {
-    let created = provider.create("not-the-token", &machine("weft-srv-3", "")).await;
+pub async fn refuses_a_wrong_token(account: &Account<impl ComputeProvider>) {
+    let (provider, wrong) = (&account.provider, "not-the-token");
+    let name = format!("{}-3", account.tag);
+    let created = provider.create(wrong, &account.machine(&name, "")).await;
     assert!(matches!(created, Err(ProviderError::Refused(_))), "{created:?}");
-    let listed = provider.list("not-the-token", "weft").await;
+    let listed = provider.list(wrong, &account.tag).await;
     assert!(matches!(listed, Err(ProviderError::Refused(_))), "{listed:?}");
-    let priced = provider.monthly_price("not-the-token", "fra1", "small").await;
+    let priced = provider.monthly_price(wrong, &account.region, &account.size).await;
     assert!(matches!(priced, Err(ProviderError::Refused(_))), "{priced:?}");
-    let address = provider.create_address("not-the-token", "fra1", "weft-edge").await;
+    let address = provider.create_address(wrong, &account.region, &account.tag).await;
     assert!(matches!(address, Err(ProviderError::Refused(_))), "{address:?}");
 }
 
-pub async fn makes_an_address_and_routes_it_to_one_server_then_another(provider: &impl ComputeProvider) {
-    let one = provider.create(TOKEN, &machine("weft-srv-5", "")).await.unwrap();
-    let two = provider.create(TOKEN, &machine("weft-srv-6", "")).await.unwrap();
-    let made = provider.create_address(TOKEN, "fra1", "weft-edge").await.unwrap();
+pub async fn makes_an_address_and_routes_it_to_one_server_then_another(
+    account: &Account<impl ComputeProvider>,
+) {
+    let (provider, token) = (&account.provider, account.token.as_str());
+    let one = account.create(5, "").await;
+    let two = account.create(6, "").await;
+    let made = account.create_address().await;
     assert!(!made.id.is_empty() && made.address.is_ipv4(), "{made:?}");
     assert_eq!(made.routed_to, None, "routed to no server yet");
-    provider.route_address(TOKEN, &made.id, &one.id).await.unwrap();
-    let read = provider.address(TOKEN, &made.id).await.unwrap();
+    provider.route_address(token, &made.id, &one.id).await.unwrap();
+    let read = provider.address(token, &made.id).await.unwrap();
     assert_eq!((read.address, read.routed_to.as_deref()), (made.address, Some(one.id.as_str())));
-    provider.route_address(TOKEN, &made.id, &two.id).await.unwrap();
-    let moved = provider.address(TOKEN, &made.id).await.unwrap();
+    provider.route_address(token, &made.id, &two.id).await.unwrap();
+    let moved = provider.address(token, &made.id).await.unwrap();
     assert_eq!(moved.routed_to.as_deref(), Some(two.id.as_str()), "from the server it was routed to");
+    account.clean().await;
 }
 
-pub async fn gives_an_address_back_routed_or_not(provider: &impl ComputeProvider) {
-    let server = provider.create(TOKEN, &machine("weft-srv-7", "")).await.unwrap();
-    let routed = provider.create_address(TOKEN, "fra1", "weft-edge").await.unwrap();
-    provider.route_address(TOKEN, &routed.id, &server.id).await.unwrap();
-    provider.delete_address(TOKEN, &routed.id).await.unwrap();
-    let gone = provider.address(TOKEN, &routed.id).await;
+pub async fn gives_an_address_back_routed_or_not(account: &Account<impl ComputeProvider>) {
+    let (provider, token) = (&account.provider, account.token.as_str());
+    let server = account.create(7, "").await;
+    let routed = account.create_address().await;
+    provider.route_address(token, &routed.id, &server.id).await.unwrap();
+    provider.delete_address(token, &routed.id).await.unwrap();
+    let gone = provider.address(token, &routed.id).await;
     assert!(matches!(gone, Err(ProviderError::NotFound(_))), "{gone:?}");
-    let again = provider.delete_address(TOKEN, &routed.id).await;
+    let again = provider.delete_address(token, &routed.id).await;
     assert!(matches!(again, Err(ProviderError::NotFound(_))), "{again:?}");
-    let unrouted = provider.create_address(TOKEN, "fra1", "weft-edge").await.unwrap();
-    provider.delete_address(TOKEN, &unrouted.id).await.unwrap();
+    let unrouted = account.create_address().await;
+    provider.delete_address(token, &unrouted.id).await.unwrap();
+    account.clean().await;
 }
 
-pub async fn routes_no_address_to_a_server_it_does_not_have(provider: &impl ComputeProvider) {
-    let made = provider.create_address(TOKEN, "fra1", "weft-edge").await.unwrap();
-    let nowhere = provider.route_address(TOKEN, &made.id, "999999").await;
+pub async fn routes_no_address_to_a_server_it_does_not_have(account: &Account<impl ComputeProvider>) {
+    let (provider, token) = (&account.provider, account.token.as_str());
+    let made = account.create_address().await;
+    let nowhere = provider.route_address(token, &made.id, "999999").await;
     assert!(matches!(nowhere, Err(ProviderError::NotFound(_))), "{nowhere:?}");
-    let server = provider.create(TOKEN, &machine("weft-srv-8", "")).await.unwrap();
-    let no_address = provider.route_address(TOKEN, "999998", &server.id).await;
+    let server = account.create(8, "").await;
+    let no_address = provider.route_address(token, "999998", &server.id).await;
     assert!(matches!(no_address, Err(ProviderError::NotFound(_))), "{no_address:?}");
-    let atlantis = provider.create_address(TOKEN, "atlantis", "weft-edge").await;
+    let atlantis = provider.create_address(token, "atlantis", &account.tag).await;
+    if let Ok(made) = &atlantis {
+        account.record(|kept| kept.addresses.push(made.id.clone()));
+    }
     assert!(matches!(atlantis, Err(ProviderError::Rejected(_))), "{atlantis:?}");
+    account.clean().await;
 }
 
-pub async fn says_what_a_server_costs_a_month(provider: &impl ComputeProvider) {
-    let price = provider.monthly_price(TOKEN, "fra1", "small").await.unwrap();
+pub async fn says_what_a_server_costs_a_month(account: &Account<impl ComputeProvider>) {
+    let price = account.provider.monthly_price(&account.token, &account.region, &account.size).await.unwrap();
     assert!(price.cents > 0, "{price:?}");
     assert!(price.currency.len() == 3 && price.currency.bytes().all(|b| b.is_ascii_uppercase()), "{price:?}");
 }
 
-pub async fn has_no_price_in_a_region_it_does_not_have(provider: &impl ComputeProvider) {
-    let priced = provider.monthly_price(TOKEN, "atlantis", "small").await;
+pub async fn has_no_price_in_a_region_it_does_not_have(account: &Account<impl ComputeProvider>) {
+    let priced = account.provider.monthly_price(&account.token, "atlantis", &account.size).await;
     assert!(matches!(priced, Err(ProviderError::NotFound(_))), "{priced:?}");
 }
 
-pub async fn rejects_a_region_it_does_not_have(provider: &impl ComputeProvider) {
-    let nowhere = NewMachine { region: "atlantis", ..machine("weft-srv-4", "") };
-    let created = provider.create(TOKEN, &nowhere).await;
+pub async fn rejects_a_region_it_does_not_have(account: &Account<impl ComputeProvider>) {
+    let name = format!("{}-4", account.tag);
+    let nowhere = NewMachine { region: "atlantis", ..account.machine(&name, "") };
+    let created = account.provider.create(&account.token, &nowhere).await;
+    if let Ok(made) = &created {
+        account.record(|kept| kept.servers.push(made.id.clone()));
+    }
     assert!(matches!(created, Err(ProviderError::Rejected(_))), "{created:?}");
+    account.clean().await;
 }
 
 #[macro_export]

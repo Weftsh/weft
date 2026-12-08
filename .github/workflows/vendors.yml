@@ -11,13 +11,18 @@
 #   that holds Weft's least-privilege policy (`weft storage policy`) for it and the prefix `weft-contract/`. Secrets:
 #   WEFT_BUCKET_ENDPOINT, WEFT_BUCKET_REGION, WEFT_BUCKET_NAME, WEFT_BUCKET_KEY, WEFT_BUCKET_SECRET. Each run works
 #   under `weft-contract/<run>/` and removes it when it ends.
+# - digitalocean, hetzner, vultr: the ComputeProvider contract in a real account, which spends what about seven of the
+#   provider's smallest servers and four addresses cost for a few minutes. Secret: WEFT_<CLOUD>_TOKEN; variables:
+#   WEFT_<CLOUD>_REGION (one with floating addresses) and WEFT_<CLOUD>_SIZE (its smallest size there), where <CLOUD> is
+#   DIGITALOCEAN, HETZNER or VULTR. Every server and address a case makes is named `weft-contract-<random>`, and the
+#   case removes it when it ends, however it ended; what it could not remove it names in the log.
 name: Vendors
 
 on:
   workflow_dispatch:
     inputs:
       vendors:
-        description: "The vendors to run, space-separated (openssh bucket), or all"
+        description: "The vendors to run, space-separated (openssh bucket digitalocean hetzner vultr), or all"
         required: false
         default: all
 
@@ -140,3 +145,114 @@ jobs:
         run: |
           aws s3 rm --recursive --only-show-errors "s3://$WEFT_BUCKET_NAME/$WEFT_BUCKET_PREFIX/" \
             --endpoint-url "$WEFT_BUCKET_ENDPOINT" --region "$WEFT_BUCKET_REGION"
+
+  digitalocean:
+    if: inputs.vendors == 'all' || contains(inputs.vendors, 'digitalocean')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WEFT_DIGITALOCEAN_TOKEN: ${{ secrets.WEFT_DIGITALOCEAN_TOKEN }}
+      WEFT_DIGITALOCEAN_REGION: ${{ vars.WEFT_DIGITALOCEAN_REGION }}
+      WEFT_DIGITALOCEAN_SIZE: ${{ vars.WEFT_DIGITALOCEAN_SIZE }}
+    steps:
+      - name: The account's settings
+        run: |
+          missing=""
+          for name in WEFT_DIGITALOCEAN_TOKEN WEFT_DIGITALOCEAN_REGION WEFT_DIGITALOCEAN_SIZE; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          [ -z "$missing" ] || { echo "::error::set these to run the contract in DigitalOcean (the token a secret, the rest variables):$missing"; exit 1; }
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # One case at a time: a new account may hold only a few servers at once, and a case makes two at most.
+      - name: The contract
+        run: cargo nextest run -p weft-adapter-cloud --features clouds --test-threads 1 on_real_digitalocean
+
+  hetzner:
+    if: inputs.vendors == 'all' || contains(inputs.vendors, 'hetzner')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WEFT_HETZNER_TOKEN: ${{ secrets.WEFT_HETZNER_TOKEN }}
+      WEFT_HETZNER_REGION: ${{ vars.WEFT_HETZNER_REGION }}
+      WEFT_HETZNER_SIZE: ${{ vars.WEFT_HETZNER_SIZE }}
+    steps:
+      - name: The account's settings
+        run: |
+          missing=""
+          for name in WEFT_HETZNER_TOKEN WEFT_HETZNER_REGION WEFT_HETZNER_SIZE; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          [ -z "$missing" ] || { echo "::error::set these to run the contract in Hetzner (the token a secret, the rest variables):$missing"; exit 1; }
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # One case at a time: a new account may hold only a few servers at once, and a case makes two at most.
+      - name: The contract
+        run: cargo nextest run -p weft-adapter-cloud --features clouds --test-threads 1 on_real_hetzner
+
+  vultr:
+    if: inputs.vendors == 'all' || contains(inputs.vendors, 'vultr')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WEFT_VULTR_TOKEN: ${{ secrets.WEFT_VULTR_TOKEN }}
+      WEFT_VULTR_REGION: ${{ vars.WEFT_VULTR_REGION }}
+      WEFT_VULTR_SIZE: ${{ vars.WEFT_VULTR_SIZE }}
+    steps:
+      - name: The account's settings
+        run: |
+          missing=""
+          for name in WEFT_VULTR_TOKEN WEFT_VULTR_REGION WEFT_VULTR_SIZE; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          [ -z "$missing" ] || { echo "::error::set these to run the contract in Vultr (the token a secret, the rest variables):$missing"; exit 1; }
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # One case at a time: a new account may hold only a few servers at once, and a case makes two at most.
+      - name: The contract
+        run: cargo nextest run -p weft-adapter-cloud --features clouds --test-threads 1 on_real_vultr
