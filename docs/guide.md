@@ -172,8 +172,13 @@ from source on another server: with a bucket its build is kept there, as every b
 
 A repository needs no deploy config. Weft reads `package.json` and the lockfile, picks the package manager
 (npm, pnpm, Yarn or Bun) and the framework (Next.js, Astro, SvelteKit, React Router, Nuxt, Nitro, Remix, Hydrogen, Vite,
-Gatsby, Create React App, or a Node server with a `start` script), then installs, builds and serves it with that
-framework's preset, as Vercel does. A server made for Vercel needs no `start` script either: with Express, Hono,
+any of Vercel's static-site generators, or a Node server with a `start` script), then installs, builds and serves it with that
+framework's preset, as Vercel does. The static-site generators are Vercel's, found in Vercel's order: Gatsby, Hexo, Eleventy,
+Docusaurus, Preact, Dojo, Ember, Vue, Scully, Angular, Ionic, Polymer, Svelte, Create React App, Gridsome, UmiJS, Sapper,
+Saber, Stencil, Brunch, VitePress, VuePress, Parcel, Sanity and Storybook. Each builds with the `build` script, or its
+own command where there is none (Storybook always with `storybook build`), and is served from its framework's folder; for
+Docusaurus, Angular and Polymer, that is the folder in it the build leaves, as on Vercel (decision 0145). Hugo, Jekyll and
+Zola, whose programs are not Node packages, are not presets yet: name their build command and output directory. A server made for Vercel needs no `start` script either: with Express, Hono,
 Fastify, Koa, H3, Elysia or NestJS among its dependencies, Weft runs the first of `app`, `index`, `server`,
 `src/index`, `src/app` and `src/server` (`.js`, `.ts` and their kin; NestJS looks in `src/main` first) that imports
 it, through a small host that serves whatever the file exports, an app or a `fetch`, or holds a `listen` of its own

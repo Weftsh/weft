@@ -11,6 +11,7 @@ mod framework;
 mod manager;
 mod package;
 mod runtime;
+mod statics;
 
 use weft_domain::{BuildSettings, ConfigKind, ConfigWarning, Preset, Service, ServiceKind};
 use weft_ports::{ConfigError, FrameworkDetector, RepoFiles};
@@ -50,7 +51,11 @@ impl FrameworkDetector for PackageJson {
         };
         let plan = framework.plan(&package, manager, files);
         warnings.extend(plan.problems.iter().map(|p| warning(p.file, p.key, p.message)));
-        let build_command = if package.has_script("build") { Some(manager.run("build")) } else { plan.build };
+        let build_command = if package.has_script("build") && !plan.build_always {
+            Some(manager.run("build"))
+        } else {
+            plan.build
+        };
         let (toolchain_ask, unread) = runtime::ask(&package, &found, files);
         warnings.extend(unread);
         let (bun, unread) = runtime::bun(&package);
@@ -67,7 +72,10 @@ impl FrameworkDetector for PackageJson {
         };
         let mut services = Vec::new();
         match plan.serve {
-            Serve::Files(dir) => build.output_directory = Some(dir),
+            Serve::Files(dir) => {
+                build.output_directory = Some(dir);
+                build.output_within = plan.within;
+            }
             Serve::App(command) => {
                 services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
             }
@@ -95,3 +103,7 @@ fn warning(file: &str, key: &str, message: &str) -> ConfigWarning {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "statics_tests.rs"]
+mod statics_tests;

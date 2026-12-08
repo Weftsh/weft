@@ -66,6 +66,7 @@ impl DeploySpec {
         own.off_vercel |= build.off_vercel;
         if !chose_how_to_serve {
             own.output_directory = build.output_directory;
+            own.output_within = build.output_within;
             self.services.extend(services.into_iter().filter(|s| s.kind == ServiceKind::Web));
         }
         // A command that runs pnpm, Yarn or Bun in a repository that names no manager (a monorepo's app folder,

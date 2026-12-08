@@ -180,7 +180,7 @@ fn serves_public_or_the_checkout_when_there_is_no_framework() {
 fn uses_the_framework_vercel_json_names() {
     let vite = r#"{"dependencies":{"vite":"6"}}"#;
     let preset = named(&[("package.json", vite)], "create-react-app");
-    assert_eq!(preset.build.build_command.as_deref(), Some("npx react-scripts build"));
+    assert_eq!(preset.build.build_command.as_deref(), Some("react-scripts build"));
     assert_eq!(output(&preset), Some("build"));
     assert_eq!(named(&[("package.json", vite)], "sveltekit-1").build.framework.as_deref(), Some("sveltekit"));
 }

@@ -1,6 +1,6 @@
 //! The parts of `package.json` detection reads.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 use weft_ports::ConfigError;
@@ -10,8 +10,9 @@ pub(crate) const FILE: &str = "package.json";
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Package {
     scripts: BTreeSet<String>,
-    /// `dependencies` and `devDependencies` together.
-    dependencies: BTreeSet<String>,
+    /// `dependencies` and `devDependencies` together, each with the version it asks for (empty where that is not a
+    /// string).
+    dependencies: BTreeMap<String, String>,
     /// Corepack's `packageManager`.
     pub(crate) manager: Option<String>,
     /// `engines.node`: the Node it asks for (decision 0090).
@@ -31,8 +32,18 @@ impl Package {
                 Some(_) => Err(invalid(&format!("`{field}` is not an object"))),
             }
         };
-        let mut dependencies: BTreeSet<String> = keys("dependencies")?.into_iter().collect();
-        dependencies.extend(keys("devDependencies")?);
+        let versions = |field: &str| -> Result<BTreeMap<String, String>, ConfigError> {
+            match object.get(field) {
+                None | Some(Value::Null) => Ok(BTreeMap::new()),
+                Some(Value::Object(map)) => Ok(map
+                    .iter()
+                    .map(|(name, version)| (name.clone(), version.as_str().unwrap_or_default().to_owned()))
+                    .collect()),
+                Some(_) => Err(invalid(&format!("`{field}` is not an object"))),
+            }
+        };
+        let mut dependencies = versions("devDependencies")?;
+        dependencies.extend(versions("dependencies")?);
         Ok(Self {
             scripts: keys("scripts")?.into_iter().collect(),
             dependencies,
@@ -47,12 +58,17 @@ impl Package {
     }
 
     pub(crate) fn depends_on(&self, name: &str) -> bool {
-        self.dependencies.contains(name)
+        self.dependencies.contains_key(name)
+    }
+
+    /// The version a dependency asks for.
+    pub(crate) fn version(&self, name: &str) -> Option<&str> {
+        self.dependencies.get(name).map(String::as_str)
     }
 
     /// Whether any dependency's name starts with `prefix` (`@sveltejs/adapter-`).
     pub(crate) fn depends_on_any(&self, prefix: &str) -> bool {
-        self.dependencies.iter().any(|name| name.starts_with(prefix))
+        self.dependencies.keys().any(|name| name.starts_with(prefix))
     }
 }
 

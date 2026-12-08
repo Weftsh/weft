@@ -1,11 +1,12 @@
 //! The frameworks Weft has presets for: how each is recognised, built and served, as Vercel's presets do.
 
-use weft_domain::NITRO_SERVER;
+use weft_domain::{NITRO_SERVER, OutputWithin};
 use weft_ports::RepoFiles;
 
 use crate::backend::{self, Backend};
 use crate::manager::Manager;
 use crate::package::Package;
+use crate::statics::{self, StaticSite};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Framework {
@@ -18,8 +19,9 @@ pub(crate) enum Framework {
     ReactRouter,
     SvelteKit,
     Astro,
-    Gatsby,
-    CreateReactApp,
+    /// A site its build turns into files, by one of Vercel's presets for them (Gatsby, Create React App, Docusaurus,
+    /// Angular, Storybook and the rest).
+    Static(&'static StaticSite),
     Vite,
     /// A server on Nitro (`nitropack`, or `nitro` from its third release), built for Node as Nitro builds it when no
     /// host is named.
@@ -67,6 +69,16 @@ pub(crate) struct Plan {
     /// Its build is not told it is on Vercel (decision 0138): Nitro's and Nuxt's tools read `VERCEL` or `VERCEL_ENV`,
     /// through std-env, as a reason to build for Vercel's platform rather than the Node server Weft runs.
     pub(crate) off_vercel: bool,
+    /// Its build command runs even where `package.json` has a `build` script (Storybook's).
+    pub(crate) build_always: bool,
+    /// Where in its output directory its files are, when only its build can say (decision 0145).
+    pub(crate) within: Option<OutputWithin>,
+}
+
+impl Plan {
+    const fn new(build: Option<String>, serve: Serve, problems: Vec<Problem>) -> Self {
+        Self { build, serve, problems, off_vercel: false, build_always: false, within: None }
+    }
 }
 
 impl Framework {
@@ -80,8 +92,7 @@ impl Framework {
             Self::ReactRouter => "react-router",
             Self::SvelteKit => "sveltekit",
             Self::Astro => "astro",
-            Self::Gatsby => "gatsby",
-            Self::CreateReactApp => "create-react-app",
+            Self::Static(site) => site.id,
             Self::Vite => "vite",
             Self::Nitro => "nitro",
             Self::Node => "node",
@@ -92,7 +103,7 @@ impl Framework {
 
     /// The framework `vercel.json` names, by Vercel's ids (`sveltekit-1` is SvelteKit's).
     pub(crate) fn from_id(id: &str) -> Option<Self> {
-        const ALL: [Framework; 13] = [
+        const ALL: [Framework; 11] = [
             Framework::NextJs,
             Framework::Nuxt,
             Framework::Remix,
@@ -100,8 +111,6 @@ impl Framework {
             Framework::ReactRouter,
             Framework::SvelteKit,
             Framework::Astro,
-            Framework::Gatsby,
-            Framework::CreateReactApp,
             Framework::Vite,
             Framework::Nitro,
             Framework::Node,
@@ -112,12 +121,14 @@ impl Framework {
         }
         ALL.into_iter()
             .find(|framework| framework.id() == id)
+            .or_else(|| statics::named(id).map(Self::Static))
             .or_else(|| Backend::from_id(id).map(Self::Backend))
     }
 
-    /// What `package.json` says, most specific first: Remix and React Router run on Vite, and an app with
-    /// a framework often has a `start` script too. A start script says how a server starts; one with none, made for
-    /// Vercel, starts from the entry that imports its framework, or its `server.js`.
+    /// What `package.json` says, most specific first, in the order Vercel tries its presets: Remix and React Router run
+    /// on Vite, Nitro supersedes it, and an app with a framework often has a `start` script too. A start script says
+    /// how a server starts; one with none, made for Vercel, starts from the entry that imports its framework, or its
+    /// `server.js`.
     pub(crate) fn detect(package: &Package, files: &dyn RepoFiles) -> Self {
         let by_dependency = [
             ("next", Self::NextJs),
@@ -128,19 +139,24 @@ impl Framework {
             ("@react-router/dev", Self::ReactRouter),
             ("@sveltejs/kit", Self::SvelteKit),
             ("astro", Self::Astro),
-            ("gatsby", Self::Gatsby),
-            ("react-scripts", Self::CreateReactApp),
-            // Nitro comes after every framework built on it (Nuxt) and before Vite, which it supersedes on Vercel.
-            ("nitropack", Self::Nitro),
-            ("nitro", Self::Nitro),
         ];
         if let Some((_, framework)) = by_dependency.iter().find(|(name, _)| package.depends_on(name)) {
             return *framework;
         }
+        let site = |sites| statics::detect(sites, package, files).map(Self::Static);
+        if let Some(found) = site(statics::BEFORE_CRA).or_else(|| site(statics::BEFORE_VITE)) {
+            return found;
+        }
+        // Nitro comes after every framework built on it (Nuxt) and supersedes Vite on Vercel.
+        let nitro = package.depends_on("nitropack") || package.depends_on("nitro");
         if package.depends_on_any("@sveltejs/adapter-") {
             Self::SvelteKit
-        } else if package.depends_on("vite") {
+        } else if package.depends_on("vite") && !nitro {
             Self::Vite
+        } else if let Some(found) = site(statics::AFTER_VITE) {
+            found
+        } else if nitro {
+            Self::Nitro
         } else if package.has_script("start") {
             Self::Node
         } else if let Some(backend) = Backend::detect(package, files) {
@@ -202,13 +218,18 @@ impl Framework {
                 };
                 ("astro build", serve)
             }
-            Self::Gatsby => ("gatsby build", files_in("public")),
-            Self::CreateReactApp => ("react-scripts build", files_in("build")),
+            // As Vercel writes it: the build finds the dependencies' programs on its `PATH`, and some run two
+            // (`ng build && scully`) or run through `npx` already.
+            Self::Static(site) => {
+                let (build, serve) = (Some(site.build.to_owned()), files_in(site.output));
+                let (build_always, within) = (site.build_always, site.within);
+                return Plan { build_always, within, ..Plan::new(build, serve, problems) };
+            }
             Self::Vite => ("vite build", files_in("dist")),
             Self::Node => {
                 let entry = backend::server_entry(files).filter(|_| !package.has_script("start"));
                 let serve = entry.map_or_else(|| Serve::App(manager.run("start")), Serve::Server);
-                return Plan { build: None, serve, problems, off_vercel: false };
+                return Plan::new(None, serve, problems);
             }
             Self::Backend(framework) => {
                 let serve = match framework.entry(files) {
@@ -224,15 +245,15 @@ impl Framework {
                         Serve::Checkout
                     }
                 };
-                return Plan { build: None, serve, problems, off_vercel: false };
+                return Plan::new(None, serve, problems);
             }
             Self::Other => {
                 let serve = if files.exists("public") { files_in("public") } else { Serve::Checkout };
-                return Plan { build: None, serve, problems, off_vercel: false };
+                return Plan::new(None, serve, problems);
             }
         };
         let off_vercel = matches!(self, Self::Nuxt | Self::Nitro);
-        Plan { build: Some(manager.exec(build)), serve, problems, off_vercel }
+        Plan { off_vercel, ..Plan::new(Some(manager.exec(build)), serve, problems) }
     }
 }
 

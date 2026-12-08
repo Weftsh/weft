@@ -46,6 +46,10 @@ pub struct BuildSettings {
     pub install_command: Option<String>,
     pub build_command: Option<String>,
     pub output_directory: Option<String>,
+    /// Where in `output_directory` the files are, when the preset that named it can say only once the build has run
+    /// (Docusaurus, Angular, Polymer). The build settles it into `output_directory`, so it is never kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_within: Option<crate::output_within::OutputWithin>,
     pub dev_command: Option<String>,
     pub framework: Option<String>,
     /// Runs before a revision takes traffic (migrations); a failure aborts the release.

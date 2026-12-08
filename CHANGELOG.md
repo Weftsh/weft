@@ -11,6 +11,10 @@ The first release, 0.1.0, will hold everything below.
 
 - Deploy from GitHub: a push builds on your own server. Next.js, Astro, SvelteKit, Nuxt, Remix, React Router, Vite
   and Node servers need no config; `vercel.json`, `platform.json`, a Procfile or a Dockerfile work too.
+- A static site needs no config either, with any of Vercel's presets for one: Eleventy, Docusaurus, Hexo, Gatsby, Vue,
+  Angular, Ember, Preact, Svelte, Create React App, Gridsome, VitePress, VuePress, Parcel, Sanity, Storybook and the
+  rest. It is found, built and served from its framework's folder as on Vercel, an Angular app from the `browser`
+  folder its build leaves.
 - Each repository builds on the Node and package manager it asks for, which the server fetches and checks against
   what nodejs.org and the npm registry publish: npm, pnpm (from pnpm 12, its own program for the server, which pnpm's
   install script would put in place), Yarn and Bun. A command that runs pnpm, Yarn or Bun in a repository that
