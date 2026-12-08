@@ -22,13 +22,15 @@
 #   each a variable, WEFT_CLOUDFLARE_DOMAIN or WEFT_ROUTE53_DOMAIN, naming a domain in the zone the run may publish
 #   under (`weft-contract.example.com`). Each case publishes under `c<random>.<domain>` alone and removes what it
 #   published when it ends, however it ended; what it could not remove it names in the log. Costs nothing.
+# - posthog: the Analytics contract in a real project. Secret: WEFT_POSTHOG_KEY (the project's API key); variable:
+#   WEFT_POSTHOG_HOST when it is not PostHog's US instance. Sends two events by `weft-contract`, dated 1970.
 name: Vendors
 
 on:
   workflow_dispatch:
     inputs:
       vendors:
-        description: "The vendors to run, space-separated (openssh bucket digitalocean hetzner vultr cloudflare route53), or all"
+        description: "The vendors to run, space-separated (openssh bucket digitalocean hetzner vultr cloudflare route53 posthog), or all"
         required: false
         default: all
 
@@ -336,3 +338,34 @@ jobs:
       # another change to it is on its way.
       - name: The contract
         run: cargo nextest run -p weft-adapter-route53 --features route53 --test-threads 1 zone_tests
+
+  posthog:
+    if: inputs.vendors == 'all' || contains(inputs.vendors, 'posthog')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WEFT_POSTHOG_KEY: ${{ secrets.WEFT_POSTHOG_KEY }}
+      WEFT_POSTHOG_HOST: ${{ vars.WEFT_POSTHOG_HOST }}
+    steps:
+      - name: The project's settings
+        run: |
+          [ -n "$WEFT_POSTHOG_KEY" ] || { echo "::error::set the repository secret WEFT_POSTHOG_KEY to run the contract in a PostHog project"; exit 1; }
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: The contract
+        run: cargo nextest run -p weft-adapter-posthog --features posthog project_tests

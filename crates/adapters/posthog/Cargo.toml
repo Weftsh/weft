@@ -10,6 +10,11 @@ publish = false
 [lib]
 doctest = false
 
+[features]
+# Runs the Analytics contract against a real PostHog project named by the run's settings: see
+# `src/project_tests.rs`.
+posthog = []
+
 [dependencies]
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt"] }

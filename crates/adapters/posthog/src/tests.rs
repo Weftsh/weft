@@ -57,7 +57,7 @@ fn sends_a_batch_with_the_key_by_team_with_its_properties_and_time() {
         let sent = &body["batch"][0];
         assert_eq!(
             (sent["event"].as_str(), sent["distinct_id"].as_str()),
-            (Some("signed_in"), Some("team_1"))
+            (Some("signed_in"), Some("weft-contract"))
         );
         assert_eq!(sent["properties"]["utm_source"], "x");
         assert_eq!(sent["timestamp"], "1970-01-01T00:00:01.000Z");

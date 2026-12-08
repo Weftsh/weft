@@ -1,4 +1,5 @@
-//! The `Analytics` contract: `weft_testkit::analytics_contract!((analytics, guard))`.
+//! The `Analytics` contract: `weft_testkit::analytics_contract!((analytics, guard))`. Its events are by
+//! `weft-contract` and dated 1970, so a real project's can be found and left out (decision 0125).
 
 use std::collections::BTreeMap;
 
@@ -8,7 +9,7 @@ use weft_ports::Analytics;
 pub fn event(name: &str) -> Captured {
     Captured {
         event: name.to_owned(),
-        distinct_id: "team_1".to_owned(),
+        distinct_id: "weft-contract".to_owned(),
         properties: BTreeMap::from([("utm_source".to_owned(), "x".to_owned())]),
         at: Timestamp::from_millis(1_000),
     }
