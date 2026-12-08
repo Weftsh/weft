@@ -1,3 +1,23 @@
 # The entries of the vercel.json conformance corpus that deployed with no edits on the last judged run (decision 0131),
 # one per line as tools/conformance-test.sh names them: <repository>#<folder>. One of these that does not deploy fails
 # the run, which blocks a release. A run prints each entry that deployed and is not listed here: add it.
+github.com/vercel/examples#cdn/custom-error-pages-app-dir
+github.com/vercel/examples#cdn/custom-error-pages-public-dir
+github.com/vercel/examples#framework-boilerplates/bun
+github.com/vercel/examples#framework-boilerplates/express-bun
+github.com/vercel/examples#framework-boilerplates/hono-bun
+github.com/vercel/examples#framework-boilerplates/nitro-bun
+github.com/vercel/examples#framework-boilerplates/zola
+github.com/vercel/examples#python/flask2
+github.com/vercel/examples#python/flask3
+github.com/vercel/examples#python/hello-world
+github.com/vercel/examples#python/litellm-gateway
+github.com/vercel/examples#rust/axum
+github.com/vercel/examples#rust/wait-until
+github.com/vercel/examples#rust/websocket
+github.com/vercel/examples#solutions/nx-monorepo/apps/app
+github.com/vercel/examples#starter/mcp-api-wrapper
+github.com/vercel/examples#storage/blob-starter
+github.com/vercel/examples#websockets/bun
+github.com/vercel/vercel#examples/elysia
+github.com/vercel/vercel#examples/zola
