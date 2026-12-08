@@ -60,6 +60,8 @@ The first release, 0.1.0, will hold everything below.
 - Servers are reached over SSH only at public addresses, unless a self-hosted control plane is told otherwise
   (`WEFT_SSH_PRIVATE_ADDRESSES=1`).
 - A self-hosted control plane logs, as it starts, every host it will reach, so a firewall can let out only those.
+- The dashboard runs only the code it was built with: each page's policy names its own inline scripts, so a script
+  slipped into a page does not run, and no other site can frame it.
 
 ### Ways in
 

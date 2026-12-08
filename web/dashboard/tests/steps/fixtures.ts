@@ -16,7 +16,15 @@ export const SERVER_ADDRESS = "203.0.113.20";
 /** The S3 stand-in's endpoint (tools/e2e/s3.mjs). */
 export const S3 = process.env.WEFT_TEST_S3 ?? "";
 
+/** What a page's Content-Security-Policy refused (decision 0120), and whether the scenario slipped a script in itself. */
+export interface Refused {
+  readonly said: string[];
+  slipped: boolean;
+}
+
 export interface Fixtures {
+  /** Every page runs under its policy: a scenario fails on anything it refused, unless the scenario slipped it in. */
+  readonly policy: Refused;
   /** Narrows what the test server takes ("preview,build") for this scenario alone. */
   readonly narrowServer: (labels: string) => Promise<void>;
   /** Every server's router, as the metrics tab fetches it: keeping nothing, unless a scenario says it does. */
@@ -24,6 +32,17 @@ export interface Fixtures {
 }
 
 export const test = base.extend<Fixtures>({
+  policy: [
+    async ({ page }, use) => {
+      const refused: Refused = { said: [], slipped: false };
+      page.on("console", (message) => {
+        if (message.type() === "error" && message.text().includes("Content Security Policy")) refused.said.push(message.text());
+      });
+      await use(refused);
+      if (!refused.slipped) expect(refused.said, "what the dashboard's policy refused").toEqual([]);
+    },
+    { auto: true },
+  ],
   // Whatever a scenario narrows the test server to, it takes everything it took before once the scenario ends,
   // passed or failed, so the scenarios after it still find a server for every app.
   narrowServer: async ({ request }, use) => {

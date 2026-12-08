@@ -52,27 +52,38 @@ pub(crate) fn still_moving() -> Response {
     retry_after(plain(StatusCode::SERVICE_UNAVAILABLE, message), "2")
 }
 
-/// A page titled `title`, saying `said`, that reloads itself every two seconds.
+/// The waking page's style: the one thing inline its policy lets it apply.
+const STYLE: &str = ":root{color-scheme:light dark;--bg:#f6f7f9;--fg:#14161c;--muted:#5b6170;--accent:#4f5bd5}\
+     @media (prefers-color-scheme:dark){:root{--bg:#0d0f14;--fg:#e8eaf0;--muted:#a3a9b8;--accent:#8c97ff}}\
+     body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);\
+     font:16px/1.5 system-ui,-apple-system,sans-serif}main{max-width:32rem;padding:2rem 1rem;text-align:center}\
+     h1{font-size:1.4rem;margin:.75rem 0;overflow-wrap:anywhere}p{color:var(--muted);margin:.5rem 0}\
+     .dot{display:inline-block;width:.7rem;height:.7rem;border-radius:50%;background:var(--accent);\
+     animation:pulse 1s ease-in-out infinite}@keyframes pulse{50%{opacity:.3}}\
+     @media (prefers-reduced-motion:reduce){.dot{animation:none}}";
+
+/// A page titled `title`, saying `said`, that reloads itself every two seconds. It is Weft's, not the app's, so it
+/// runs nothing, applies only its own style and is never framed (decision 0120).
 fn reloading(title: &str, said: &str) -> Response {
     let (title, said) = (escape(title), escape(said));
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <meta http-equiv=\"refresh\" content=\"2\"><title>{title}</title><style>\
-         :root{{color-scheme:light dark;--bg:#f6f7f9;--fg:#14161c;--muted:#5b6170;--accent:#4f5bd5}}\
-         @media (prefers-color-scheme:dark){{:root{{--bg:#0d0f14;--fg:#e8eaf0;--muted:#a3a9b8;--accent:#8c97ff}}}}\
-         body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);\
-         font:16px/1.5 system-ui,-apple-system,sans-serif}}main{{max-width:32rem;padding:2rem 1rem;text-align:center}}\
-         h1{{font-size:1.4rem;margin:.75rem 0;overflow-wrap:anywhere}}p{{color:var(--muted);margin:.5rem 0}}\
-         .dot{{display:inline-block;width:.7rem;height:.7rem;border-radius:50%;background:var(--accent);\
-         animation:pulse 1s ease-in-out infinite}}@keyframes pulse{{50%{{opacity:.3}}}}\
-         @media (prefers-reduced-motion:reduce){{.dot{{animation:none}}}}</style></head><body><main>\
+         <meta http-equiv=\"refresh\" content=\"2\"><title>{title}</title><style>{STYLE}</style></head><body><main>\
          <span class=\"dot\" aria-hidden=\"true\"></span><h1>{title}</h1>\
          <p>{said}</p><p><small>Weft</small></p></main></body></html>"
     );
-    let response =
+    let policy = format!(
+        "default-src 'none'; style-src '{}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        weft_adapter_crypto::csp_hash(STYLE)
+    );
+    let mut response =
         (StatusCode::SERVICE_UNAVAILABLE, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html)
             .into_response();
+    if let Ok(policy) = HeaderValue::from_str(&policy) {
+        response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, policy);
+    }
+    response.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     retry_after(response, "2")
 }
 

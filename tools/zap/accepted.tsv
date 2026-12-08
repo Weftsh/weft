@@ -1,2 +1,6 @@
-# ZAP's alerts of medium risk or more that tools/zap-scan.sh accepts, one a line: its plugin id, a tab, and why it
-# is not a fault in Weft. Anything else of medium risk or more fails the scan; a fix comes before a line here.
+# ZAP's alerts of medium risk or more that tools/zap-scan.sh accepts, one a line, tab-separated: the alert (its plugin
+# id, or its alertRef, such as 10055-4, for one of a plugin's alerts), the hosts it is accepted on (a glob, matched
+# against the host ZAP reports), and why it is not a fault in Weft. Anything else of medium risk or more fails the
+# scan; a fix comes before a line here.
+10038	*.weft.localhost	An app's own pages carry the Content-Security-Policy the app gives them, as on Vercel: Weft adds none to what an app serves (it cannot know what the app loads), and a project sets one with `headers` in vercel.json or platform.json.
+10020	*.weft.localhost	Whether an app's pages may be framed is the app's to say, as on Vercel: Weft adds no X-Frame-Options to what an app serves, and a project sets one (or CSP's frame-ancestors) with `headers` in vercel.json or platform.json.

@@ -370,6 +370,11 @@ down gets paid for again.
 - `pip install --user semgrep` replaced packages the system's Python tools pin (openapi-spec-validator's `jsonschema`),
   which then failed: never install into the system's Python. Semgrep lives in a virtualenv, `~/.cache/weft-semgrep` as
   CI's does.
+- Every dashboard scenario failed with "Applying inline style violates the following Content Security Policy directive":
+  the UI SDK writes its styles as `<style>` elements unless the page has `<meta property="csp-nonce">`, with which it
+  hands them over as constructed style sheets, which a policy allows. The dashboard's layout carries it (decision 0120);
+  a library that adds styles or scripts at run time is found with a `securitypolicyviolation` listener that logs each
+  event's `sourceFile`, `lineNumber` and `columnNumber`.
 - CI's coverage gate read `weft-adapter-runc` at 0.00% while all 96 of its tests passed: GitHub's runners are Ubuntu
   26.04, whose `sudo` is sudo-rs, which ignores `-E` from 0.2.8 (it prints a warning, which nextest hides) and runs
   the command with a reset environment, so the tests run as root never saw `LLVM_PROFILE_FILE` and wrote their counts

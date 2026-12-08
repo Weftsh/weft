@@ -9,8 +9,8 @@ use weft_ports::{SshKeyPair, SshKeys};
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Ed25519SshKeys;
 
-/// Standard base64 with padding, as OpenSSH writes keys.
-fn base64(bytes: &[u8]) -> String {
+/// Standard base64 with padding, as OpenSSH writes keys (and a Content-Security-Policy names a hash).
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {

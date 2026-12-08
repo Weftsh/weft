@@ -231,11 +231,21 @@ async fn shows_a_browser_the_waking_page_while_the_app_starts() {
     state.say_hello().await;
     let page = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", true)).await.unwrap();
     assert_eq!(page.headers()["retry-after"], "2");
+    let policy = page.headers()["content-security-policy"].to_str().unwrap().to_owned();
     let (status, body) = text(page).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert!(
         body.contains("Waking feature--shop.weft.test") && body.contains("http-equiv=\"refresh\""),
         "{body}"
+    );
+    // The page is Weft's: it runs nothing, applies only its own style, and no site frames it (decision 0120).
+    let style = body.split("<style>").nth(1).and_then(|rest| rest.split("</style>").next()).unwrap();
+    let hash = weft_adapter_crypto::csp_hash(style);
+    assert_eq!(
+        policy,
+        format!(
+            "default-src 'none'; style-src '{hash}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        )
     );
     // The wake goes on without the browser; its reload finds the app, and nothing woke it twice.
     let again = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", true)).await.unwrap();

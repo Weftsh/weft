@@ -14,6 +14,11 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
+      <head>
+        {/* The page's policy allows no inline style (decision 0120): this tells @ui-sdk to hand the browser its
+            styles as constructed style sheets, which the policy allows, rather than as <style> elements. */}
+        <meta property="csp-nonce" />
+      </head>
       <body className="min-h-dvh font-sans antialiased">{children}</body>
     </html>
   );
