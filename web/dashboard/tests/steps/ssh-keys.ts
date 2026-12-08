@@ -58,9 +58,7 @@ When("I revoke that server's SSH key", async ({ page }) => {
 
 When("I open the password form for that server", async ({ page }) => {
   const { id } = thatServer();
-  await row(page, id)
-    .getByRole("button", { name: "Use a password instead" })
-    .click();
+  await row(page, id).getByRole("button", { name: "Use a password instead" }).click();
   await expect(
     row(page, id).getByRole("form", {
       name: `Install on ${id} with a password`,
@@ -68,26 +66,17 @@ When("I open the password form for that server", async ({ page }) => {
   ).toBeVisible();
 });
 
-When(
-  "I install Weft on that server with the password {string}",
-  async ({ page }, password: string) => {
-    const { id } = thatServer();
-    await row(page, id)
-      .getByRole("button", { name: "Use a password instead" })
-      .click();
-    const form = row(page, id).getByRole("form", {
-      name: `Install on ${id} with a password`,
-    });
-    await form.getByLabel("root's password on the server").fill(password);
-    await form
-      .getByRole("button", { name: "Install with the password" })
-      .click();
-    // Emptied the moment it is sent, before Weft has answered.
-    await expect(
-      form.getByLabel("root's password on the server"),
-    ).toHaveValue("");
-  },
-);
+When("I install Weft on that server with the password {string}", async ({ page }, password: string) => {
+  const { id } = thatServer();
+  await row(page, id).getByRole("button", { name: "Use a password instead" }).click();
+  const form = row(page, id).getByRole("form", {
+    name: `Install on ${id} with a password`,
+  });
+  await form.getByLabel("root's password on the server").fill(password);
+  await form.getByRole("button", { name: "Install with the password" }).click();
+  // Emptied the moment it is sent, before Weft has answered.
+  await expect(form.getByLabel("root's password on the server")).toHaveValue("");
+});
 
 Then("that server says {string}", async ({ page }, words: string) => {
   await expect(row(page, keyedServer()).getByText(words)).toBeVisible();
@@ -101,30 +90,20 @@ Then("I am told Weft could not reach that server", async ({ page }) => {
   await expect(row(page, id).getByText(/^Rotated /)).toHaveCount(0);
 });
 
-Then(
-  "I am told Weft holds no SSH key for that server now",
-  async ({ page }) => {
-    const id = keyedServer();
-    const said = row(page, id)
-      .getByRole("status")
-      .filter({ hasText: `Weft holds no SSH key for ${id} now.` });
-    await expect(said).toBeVisible({ timeout: 30_000 });
-  },
-);
+Then("I am told Weft holds no SSH key for that server now", async ({ page }) => {
+  const id = keyedServer();
+  const said = row(page, id)
+    .getByRole("status")
+    .filter({ hasText: `Weft holds no SSH key for ${id} now.` });
+  await expect(said).toBeVisible({ timeout: 30_000 });
+});
 
-Then(
-  "I see the line to remove from that server's authorized_keys, as a command to copy",
-  async ({ page }) => {
-    const id = keyedServer();
-    const figure = row(page, id)
-      .getByRole("figure")
-      .filter({ hasText: "authorized_keys" });
-    await expect(figure.locator("pre")).toHaveText(
-      new RegExp(`^ssh-ed25519 \\S+ weft@${id}$`),
-    );
-    await expect(figure.getByRole("button", { name: "Copy" })).toBeVisible();
-  },
-);
+Then("I see the line to remove from that server's authorized_keys, as a command to copy", async ({ page }) => {
+  const id = keyedServer();
+  const figure = row(page, id).getByRole("figure").filter({ hasText: "authorized_keys" });
+  await expect(figure.locator("pre")).toHaveText(new RegExp(`^ssh-ed25519 \\S+ weft@${id}$`));
+  await expect(figure.getByRole("button", { name: "Copy" })).toBeVisible();
+});
 
 Then("I see the command that adds that server's new key", async ({ page }) => {
   const id = keyedServer();
@@ -135,28 +114,15 @@ Then("I see the command that adds that server's new key", async ({ page }) => {
   ).toBeVisible({
     timeout: 30_000,
   });
-  const command = row(page, id)
-    .locator("pre")
-    .filter({ hasText: ">> ~/.ssh/authorized_keys" });
-  await expect(command).toContainText(
-    `ssh -p 1 root@127.0.0.1 "mkdir -p ~/.ssh && echo 'ssh-ed25519 `,
-  );
+  const command = row(page, id).locator("pre").filter({ hasText: ">> ~/.ssh/authorized_keys" });
+  await expect(command).toContainText(`ssh -p 1 root@127.0.0.1 "mkdir -p ~/.ssh && echo 'ssh-ed25519 `);
   await expect(command).toContainText(` weft@${id}'`);
 });
 
-Then(
-  "the API says that server's SSH key is {string}",
-  async ({ request }, state: string) => {
-    const servers = (await asOperator(
-      request,
-      "GET",
-      "/v1/servers",
-    )) as ServerView[];
-    expect(servers.find((server) => server.id === keyedServer())?.ssh_key).toBe(
-      state,
-    );
-  },
-);
+Then("the API says that server's SSH key is {string}", async ({ request }, state: string) => {
+  const servers = (await asOperator(request, "GET", "/v1/servers")) as ServerView[];
+  expect(servers.find((server) => server.id === keyedServer())?.ssh_key).toBe(state);
+});
 
 Then("no field on the page holds {string}", async ({ page }, value: string) => {
   expect(await heldByAField(page, value)).toBe(false);

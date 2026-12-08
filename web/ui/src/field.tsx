@@ -41,7 +41,11 @@ export const inputClass = cx(
 export function TextField(props: TextFieldProps) {
   const { name, label, description, error, onEdit, secret, hint, className, ...input } = props;
   return (
-    <Field name={name} invalid={error ? true : undefined} className={cx("grid min-w-0 content-start gap-1.5", className)}>
+    <Field
+      name={name}
+      invalid={error ? true : undefined}
+      className={cx("grid min-w-0 content-start gap-1.5", className)}
+    >
       <FieldLabel className="text-sm font-medium text-foreground">{label}</FieldLabel>
       <Input
         {...input}
@@ -49,7 +53,9 @@ export function TextField(props: TextFieldProps) {
         className={inputClass}
         onValueChange={() => onEdit?.()}
       />
-      {description ? <FieldDescription className="text-xs text-muted-foreground">{description}</FieldDescription> : null}
+      {description ? (
+        <FieldDescription className="text-xs text-muted-foreground">{description}</FieldDescription>
+      ) : null}
       {error ? (
         <FieldError match className="text-sm text-danger">
           {error}

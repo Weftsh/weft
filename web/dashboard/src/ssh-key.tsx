@@ -12,13 +12,7 @@ import { useState } from "react";
 import { revokedKey, rotatedKey, type KeySaid } from "./server-words.ts";
 import { asApiError } from "./use-operation.ts";
 
-export function SshKey({
-  server,
-  onChanged,
-}: {
-  server: Server;
-  onChanged: () => void;
-}) {
+export function SshKey({ server, onChanged }: { server: Server; onChanged: () => void }) {
   const [said, setSaid] = useState<KeySaid>();
   const [refused, setRefused] = useState<string>();
   const { id } = server;
@@ -34,42 +28,24 @@ export function SshKey({
       setRefused(asApiError(thrown).message);
     }
   }
-  const rotate = () =>
-    change(async () => rotatedKey(await call("servers.rotate_key", { id })));
-  const revoke = () =>
-    change(async () => revokedKey(await call("servers.revoke_key", { id })));
+  const rotate = () => change(async () => rotatedKey(await call("servers.rotate_key", { id })));
+  const revoke = () => change(async () => revokedKey(await call("servers.revoke_key", { id })));
 
   return (
     <div className="grid gap-2">
       <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
-        {held
-          ? "Weft holds an SSH key of its own for it"
-          : "Weft holds no SSH key for it"}
-        <Button
-          variant="link"
-          onClick={rotate}
-          aria-label={
-            held ? `Rotate key for ${id}` : `Make a new key for ${id}`
-          }
-        >
-          {(state) =>
-            state.pending ? "Working…" : held ? "Rotate key" : "Make a new key"
-          }
+        {held ? "Weft holds an SSH key of its own for it" : "Weft holds no SSH key for it"}
+        <Button variant="link" onClick={rotate} aria-label={held ? `Rotate key for ${id}` : `Make a new key for ${id}`}>
+          {(state) => (state.pending ? "Working…" : held ? "Rotate key" : "Make a new key")}
         </Button>
         {held ? (
-          <Button
-            variant="link"
-            onClick={revoke}
-            aria-label={`Revoke the key for ${id}`}
-          >
+          <Button variant="link" onClick={revoke} aria-label={`Revoke the key for ${id}`}>
             {(state) => (state.pending ? "Revoking…" : "Revoke")}
           </Button>
         ) : null}
       </p>
       {said ? <Notice>{said.text}</Notice> : null}
-      {said?.command ? (
-        <Command caption={said.caption ?? ""} text={said.command} />
-      ) : null}
+      {said?.command ? <Command caption={said.caption ?? ""} text={said.command} /> : null}
       {refused ? (
         <div className="whitespace-pre-line">
           <Notice tone="error">{refused}</Notice>

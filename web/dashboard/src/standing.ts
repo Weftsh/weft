@@ -24,7 +24,8 @@ export function source(deployment: Deployment): string {
 }
 
 function since(newest: Deployment | undefined): Standing["since"] {
-  if (newest?.status === "building" && newest.waits) return { tone: "busy", text: `${newest.branch} waits for a server` };
+  if (newest?.status === "building" && newest.waits)
+    return { tone: "busy", text: `${newest.branch} waits for a server` };
   if (newest?.status === "building") return { tone: "busy", text: `Building ${newest.branch}` };
   if (newest?.status === "failed") return { tone: "bad", text: `${newest.branch} failed` };
   return undefined;

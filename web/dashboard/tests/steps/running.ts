@@ -20,7 +20,9 @@ Given(
     if (!job) throw new Error("no build was waiting");
     const running = {
       site: { kind: "server", command: "python3 server.py" },
-      workers: [{ name: worker, command: `python3 ${worker}.py --queue=transactional-and-marketing-email-for-every-customer` }],
+      workers: [
+        { name: worker, command: `python3 ${worker}.py --queue=transactional-and-marketing-email-for-every-customer` },
+      ],
       crons: [{ path, schedule: "0 3 * * *" }],
     };
     await report(request, job, { succeeded: true, commit: "c".repeat(40), running });
@@ -32,12 +34,24 @@ Then("the newest deployment says {string}", async ({ page }, text: string) => {
 });
 
 Then("the deployment before the newest says nothing of what it runs", async ({ page }) => {
-  await expect(newest(page).locator("summary").filter({ hasText: /^Runs / })).toBeVisible();
-  await expect(rows(page).nth(1).locator("summary").filter({ hasText: /^(Runs|Serves) / })).toHaveCount(0);
+  await expect(
+    newest(page)
+      .locator("summary")
+      .filter({ hasText: /^Runs / }),
+  ).toBeVisible();
+  await expect(
+    rows(page)
+      .nth(1)
+      .locator("summary")
+      .filter({ hasText: /^(Runs|Serves) / }),
+  ).toHaveCount(0);
 });
 
 When("I open what the newest deployment runs", async ({ page }) => {
-  await newest(page).locator("summary").filter({ hasText: /^(Runs|Serves) / }).click();
+  await newest(page)
+    .locator("summary")
+    .filter({ hasText: /^(Runs|Serves) / })
+    .click();
 });
 
 Then("it lists {string}", async ({ page }, text: string) => {

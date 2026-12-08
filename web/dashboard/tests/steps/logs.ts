@@ -41,7 +41,10 @@ Then(
   async ({ page }, name: string) => {
     const link = page.getByRole("link", { name: "Open the whole log" });
     const grant = String.raw`[0-9a-f]+\.[0-9a-f]+`;
-    await expect(link).toHaveAttribute("href", new RegExp(String.raw`^https://${name}\.[^/]+/\.weft/logs\?grant=${grant}$`));
+    await expect(link).toHaveAttribute(
+      "href",
+      new RegExp(String.raw`^https://${name}\.[^/]+/\.weft/logs\?grant=${grant}$`),
+    );
     await expect(link).toHaveAttribute("target", "_blank");
     await expect(link).toHaveAttribute("rel", "noreferrer");
   },

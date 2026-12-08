@@ -15,7 +15,9 @@ const { start, forPeople, forAgents } = DOCS;
   </section>
 
   <section class="wrap docs-start" aria-labelledby="quick-start">
-    <h2 id="quick-start" class="docs-group">{start.title}</h2>
+    <h2 id="quick-start" class="docs-group">
+      {start.title}
+    </h2>
     <div class="docs-ways">
       <article aria-labelledby="hosted-title">
         <h3 id="hosted-title">{start.hosted.name}</h3>
@@ -33,23 +35,21 @@ const { start, forPeople, forAgents } = DOCS;
     </div>
   </section>
 
-  {
-    [forPeople, forAgents].map((group, i) => (
-      <section class="wrap docs-list" aria-labelledby={`docs-group-${i}`}>
-        <h2 id={`docs-group-${i}`} class="docs-group">
-          {group.title}
-        </h2>
-        <ul>
-          {group.items.map((item) => (
-            <li>
-              <a class="link" href={item.href}>
-                {item.name}
-              </a>
-              <p>{item.body}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
-    ))
-  }
+  {[forPeople, forAgents].map((group, i) => (
+    <section class="wrap docs-list" aria-labelledby={`docs-group-${i}`}>
+      <h2 id={`docs-group-${i}`} class="docs-group">
+        {group.title}
+      </h2>
+      <ul>
+        {group.items.map((item) => (
+          <li>
+            <a class="link" href={item.href}>
+              {item.name}
+            </a>
+            <p>{item.body}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ))}
 </Base>

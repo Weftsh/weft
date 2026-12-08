@@ -46,7 +46,15 @@ export function MakeToken({ onMade }: { onMade: () => void }) {
   return (
     <form onSubmit={submit} aria-label="Make a token for an agent" className="grid gap-4">
       <div className="grid gap-3 sm:grid-cols-2">
-        <TextField name="name" label="Name" required autoComplete="off" spellCheck={false} placeholder="claude" hint="Say what the agent is called." />
+        <TextField
+          name="name"
+          label="Name"
+          required
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="claude"
+          hint="Say what the agent is called."
+        />
         <SelectField
           name="project"
           label="Project"
@@ -57,7 +65,14 @@ export function MakeToken({ onMade }: { onMade: () => void }) {
         />
       </div>
       <Advanced defaults="it stops in 30 days">
-        <TextField name="days" label="Days" defaultValue="30" inputMode="numeric" pattern="[0-9]+" hint="A number of days, at most 365." />
+        <TextField
+          name="days"
+          label="Days"
+          defaultValue="30"
+          inputMode="numeric"
+          pattern="[0-9]+"
+          hint="A number of days, at most 365."
+        />
       </Advanced>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <CheckboxField name="production" value="yes" label="Production too" />

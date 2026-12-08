@@ -55,7 +55,14 @@ export function ConnectServer({ onConnected }: { onConnected: (said: string) => 
           placeholder="root"
           description="root, or a user with sudo."
         />
-        <TextField name="port" label="Port" autoComplete="off" inputMode="numeric" placeholder="22" description="SSH's." />
+        <TextField
+          name="port"
+          label="Port"
+          autoComplete="off"
+          inputMode="numeric"
+          placeholder="22"
+          description="SSH's."
+        />
       </Advanced>
       <div>
         <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>

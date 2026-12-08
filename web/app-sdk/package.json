@@ -11,7 +11,10 @@
       "default": "./src/index.mjs"
     }
   },
-  "files": ["src", "types"],
+  "files": [
+    "src",
+    "types"
+  ],
   "engines": {
     "node": ">=18"
   },
@@ -21,7 +24,13 @@
     "directory": "web/app-sdk"
   },
   "homepage": "https://weft.sh/docs/guide#from-your-apps-code",
-  "keywords": ["weft", "blobs", "s3", "signed-urls", "background-jobs"],
+  "keywords": [
+    "weft",
+    "blobs",
+    "s3",
+    "signed-urls",
+    "background-jobs"
+  ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.types.json && tsc -p test/types/tsconfig.json",

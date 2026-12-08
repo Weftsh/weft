@@ -27,7 +27,9 @@ export function perWindow(limit: RateLimit): string {
 }
 
 export function rateLimit(limit: RateLimit | undefined): string {
-  return limit ? `Each address may send ${perWindow(limit)}.` : "Off: an address may send as many requests as it likes.";
+  return limit
+    ? `Each address may send ${perWindow(limit)}.`
+    : "Off: an address may send as many requests as it likes.";
 }
 
 /** Whether Cloudflare is in front of the project's custom domains (decision 0102), as the Access tab's row says it. */

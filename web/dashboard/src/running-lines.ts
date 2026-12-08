@@ -13,7 +13,9 @@ function siteLine(site: Site): string {
   const name = framework(site);
   switch (site.kind) {
     case "files":
-      return site.directory ? `The router, serving the files in \`${site.directory}\`` : "The router, serving the build's files";
+      return site.directory
+        ? `The router, serving the files in \`${site.directory}\``
+        : "The router, serving the build's files";
     case "server":
       return name ? `${name}'s server, \`${site.command}\`` : `A web process, \`${site.command}\``;
     case "image":

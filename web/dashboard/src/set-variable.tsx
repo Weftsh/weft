@@ -44,7 +44,14 @@ export function SetVariable({ name, onSet }: { name: string; onSet: () => void }
 
   return (
     <form onSubmit={submit} aria-label="Set a variable" className="grid gap-4 sm:grid-cols-2">
-      <TextField name="key" label="Name" required autoComplete="off" placeholder="DATABASE_URL" hint="Name the variable." />
+      <TextField
+        name="key"
+        label="Name"
+        required
+        autoComplete="off"
+        placeholder="DATABASE_URL"
+        hint="Name the variable."
+      />
       <TextField
         name="value"
         label="Value"

@@ -10,7 +10,13 @@ const over = at.flatMap((y, r) => at.filter((_, c) => (r + c) % 2 === 0).map((x)
 ---
 
 <svg class="mark" width={size} height={size} viewBox="0 0 21 21" aria-hidden="true" focusable="false">
-  {at.map((y) => <rect x="0.5" y={y - 1.4} width="20" height="2.8" rx="1.4" fill="var(--clay)" />)}
-  {at.map((x) => <rect x={x - 1.4} y="0.5" width="2.8" height="20" rx="1.4" fill="var(--ink)" />)}
-  {over.map(({ x, y }) => <rect x={x - 2.2} y={y - 1.4} width="4.4" height="2.8" fill="var(--clay)" />)}
+  {at.map((y) => (
+    <rect x="0.5" y={y - 1.4} width="20" height="2.8" rx="1.4" fill="var(--clay)" />
+  ))}
+  {at.map((x) => (
+    <rect x={x - 1.4} y="0.5" width="2.8" height="20" rx="1.4" fill="var(--ink)" />
+  ))}
+  {over.map(({ x, y }) => (
+    <rect x={x - 2.2} y={y - 1.4} width="4.4" height="2.8" fill="var(--clay)" />
+  ))}
 </svg>

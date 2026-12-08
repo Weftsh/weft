@@ -37,7 +37,9 @@ test("sends an idempotency key with every write, and none with a read", async ()
 
 test("throws what the API said when it refuses", async () => {
   globalThis.fetch = (async () =>
-    new Response(JSON.stringify({ code: "not_found", message: "no project called shop" }), { status: 404 })) as typeof fetch;
+    new Response(JSON.stringify({ code: "not_found", message: "no project called shop" }), {
+      status: 404,
+    })) as typeof fetch;
   await assert.rejects(call("projects.get", { name: "shop" }), (error: unknown) => {
     assert.ok(error instanceof ApiError);
     assert.equal(error.code, "not_found");

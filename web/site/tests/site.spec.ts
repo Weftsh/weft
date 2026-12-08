@@ -21,7 +21,9 @@ test("every page has its own title and description, short enough to show whole i
   }
 });
 
-test("llms.txt says what Weft is, and every doc it links is served, platform.json's schema at its $id", async ({ request }) => {
+test("llms.txt says what Weft is, and every doc it links is served, platform.json's schema at its $id", async ({
+  request,
+}) => {
   const llms = await request.get("/llms.txt");
   expect(llms.ok()).toBe(true);
   const text = await llms.text();
@@ -88,7 +90,10 @@ for (const path of PATHS) {
     // PRD: "a public changelog and roadmap" (decision 0110), files in the repository the footer leads to.
     test("every page's footer leads to the changelog and the roadmap", async ({ page }) => {
       await page.goto(path);
-      for (const [name, file] of [["Changelog", "CHANGELOG.md"], ["Roadmap", "ROADMAP.md"]]) {
+      for (const [name, file] of [
+        ["Changelog", "CHANGELOG.md"],
+        ["Roadmap", "ROADMAP.md"],
+      ]) {
         const link = page.locator("footer").getByRole("link", { name, exact: true });
         await expect(link).toHaveAttribute("href", `https://github.com/weftsh/weft/blob/main/${file}`);
         expect(existsSync(new URL(`../../../${file}`, import.meta.url)), file).toBe(true);
@@ -98,11 +103,13 @@ for (const path of PATHS) {
     // A link to sign-in by where it goes, not by its words: a guide links its own section on GitHub sign-in.
     test("every link to sign-in is a tracked call to action", async ({ page }) => {
       await page.goto(path);
-      const links = await page.locator("a").evaluateAll((all) =>
-        all
-          .filter((a) => new URL(a.href).pathname.endsWith("/sign-in"))
-          .map((a) => ({ cta: a.hasAttribute("data-cta"), signup: a.hasAttribute("data-signup"), href: a.href })),
-      );
+      const links = await page
+        .locator("a")
+        .evaluateAll((all) =>
+          all
+            .filter((a) => new URL(a.href).pathname.endsWith("/sign-in"))
+            .map((a) => ({ cta: a.hasAttribute("data-cta"), signup: a.hasAttribute("data-signup"), href: a.href })),
+        );
       expect(links.length).toBeGreaterThan(0);
       for (const link of links) expect(link, link.href).toEqual({ cta: true, signup: true, href: link.href });
     });
@@ -153,7 +160,10 @@ test("the home page shows the price and answers the five objections", async ({ p
   const questions = await page.locator("#faq summary").allTextContents();
   expect(questions).toHaveLength(5);
   for (const topic of [/SSH/, /Weft goes away/, /DigitalOcean/, /Next\.js/, /pay in total/]) {
-    expect(questions.some((q) => topic.test(q)), `no question about ${topic}`).toBe(true);
+    expect(
+      questions.some((q) => topic.test(q)),
+      `no question about ${topic}`,
+    ).toBe(true);
   }
 });
 

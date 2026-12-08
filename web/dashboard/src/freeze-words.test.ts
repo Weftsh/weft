@@ -3,7 +3,12 @@ import { test } from "node:test";
 
 import { freezes, previewChoices, productionChange, productionChoice, savedFreeze } from "./freeze-words.ts";
 
-const weft = { previews: "default", production: "default", previews_after_minutes: 15, default_previews_after_minutes: 15 };
+const weft = {
+  previews: "default",
+  production: "default",
+  previews_after_minutes: 15,
+  default_previews_after_minutes: 15,
+};
 
 test("says when each environment freezes, in one line", () => {
   assert.equal(freezes(weft), "Previews freeze after 15 idle minutes; production stays on.");
@@ -23,7 +28,10 @@ test("says when each environment freezes, in one line", () => {
 });
 
 test("says a change applies at once", () => {
-  assert.equal(savedFreeze({ previews: "never", production: "default" }), "Saved: from now, previews and production stay on.");
+  assert.equal(
+    savedFreeze({ previews: "never", production: "default" }),
+    "Saved: from now, previews and production stay on.",
+  );
 });
 
 test("names Weft's default for previews as it is on this platform, whatever the project chose", () => {

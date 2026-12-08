@@ -12,7 +12,8 @@ export function added(project: string, domain: Domain): string {
 }
 
 /** Said in the row of a domain that has no record yet. */
-export const waiting = (project: string): string => `Once ${project} runs on a server, this says which DNS record to make.`;
+export const waiting = (project: string): string =>
+  `Once ${project} runs on a server, this says which DNS record to make.`;
 
 /** Where a domain's records go. */
 export const where = (domain: Domain): string =>
@@ -30,9 +31,17 @@ export function standing(domain: Domain): Standing | undefined {
   const detail = domain.status_detail ?? "";
   switch (domain.status) {
     case "waiting":
-      return { badge: "Waiting for DNS", tone: "neutral", said: "DNS has no record for it yet: make the record shown." };
+      return {
+        badge: "Waiting for DNS",
+        tone: "neutral",
+        said: "DNS has no record for it yet: make the record shown.",
+      };
     case "elsewhere":
-      return { badge: "Points elsewhere", tone: "busy", said: `It points at ${detail}: change it to the record shown.` };
+      return {
+        badge: "Points elsewhere",
+        tone: "busy",
+        said: `It points at ${detail}: change it to the record shown.`,
+      };
     case "certificate":
       return {
         badge: "No certificate yet",

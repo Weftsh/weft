@@ -57,7 +57,12 @@ export function Confirm({ verb, subject, title, consequence, action }: ConfirmPr
           <FieldLabel className="text-sm font-medium">
             Type <span className="font-mono">{subject}</span> to confirm
           </FieldLabel>
-          <Input className={inputClass} autoComplete="off" spellCheck={false} onValueChange={(value) => setTyped(value)} />
+          <Input
+            className={inputClass}
+            autoComplete="off"
+            spellCheck={false}
+            onValueChange={(value) => setTyped(value)}
+          />
         </Field>
         <AlertDialogClose
           value="confirm"

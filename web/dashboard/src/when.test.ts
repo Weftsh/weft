@@ -13,7 +13,7 @@ test("says how long ago a time the API gave was, in the unit a person would use"
   assert.equal(ago(NOW - 86_400_000, NOW), "yesterday");
 });
 
-test("says a time in the last few seconds was just now, which reads after a verb (\"set just now\")", () => {
+test('says a time in the last few seconds was just now, which reads after a verb ("set just now")', () => {
   assert.equal(ago(NOW, NOW), "just now");
   assert.equal(ago(NOW - 4_000, NOW), "just now");
   assert.equal(ago(NOW + 2_000, NOW), "just now", "a server's clock a little ahead of the browser's");

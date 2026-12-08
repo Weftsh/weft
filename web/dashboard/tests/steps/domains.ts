@@ -60,12 +60,16 @@ Then("{string} says {string}", async ({ page }, domain: string, words: string) =
 
 Given("DNS points {string} at {string}", async ({ request }, domain: string, name: string) => {
   // The DNS stand-in the control plane checks domains against (decision 0098), as the domain's own provider answers.
-  const made = await request.post(`${process.env.WEFT_TEST_DNS}/_stand-in/records`, { data: { name: domain, cname: name } });
+  const made = await request.post(`${process.env.WEFT_TEST_DNS}/_stand-in/records`, {
+    data: { name: domain, cname: name },
+  });
   expect(made.status()).toBe(200);
 });
 
 Given("DNS answers {string} with the address {string}", async ({ request }, domain: string, address: string) => {
-  const made = await request.post(`${process.env.WEFT_TEST_DNS}/_stand-in/records`, { data: { name: domain, a: [address] } });
+  const made = await request.post(`${process.env.WEFT_TEST_DNS}/_stand-in/records`, {
+    data: { name: domain, a: [address] },
+  });
   expect(made.status()).toBe(200);
 });
 

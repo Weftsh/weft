@@ -21,8 +21,14 @@ test("says where a build comes from, with or without the project's own settings"
 });
 
 test("says what a save kept, and when it cleared them all", () => {
-  assert.equal(savedBuild("site", { install_command: "npm ci" }), "Saved: the next build of site uses its own install command `npm ci`.");
-  assert.equal(savedBuild("site", undefined), "Saved: the next build of site runs what its repository or framework says.");
+  assert.equal(
+    savedBuild("site", { install_command: "npm ci" }),
+    "Saved: the next build of site uses its own install command `npm ci`.",
+  );
+  assert.equal(
+    savedBuild("site", undefined),
+    "Saved: the next build of site runs what its repository or framework says.",
+  );
 });
 
 test("names what an import carried from Vercel's dashboard, and says nothing when it carried nothing", () => {

@@ -16,19 +16,27 @@ for (const guide of GUIDES) {
     await page.goto(guide.page);
     const title = (await request.get(guide.markdown).then((r) => r.text())).split("\n")[0]?.replace(/^# /, "");
     await expect(page.locator("article h1")).toHaveText(title ?? "");
-    const hrefs = await page.locator("article a").evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? ""));
+    const hrefs = await page
+      .locator("article a")
+      .evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? ""));
     expect(hrefs.length).toBeGreaterThan(0);
     for (const href of hrefs) {
       const [path = "", id] = href.split("#");
       if (href.startsWith(REPO)) {
-        expect(existsSync(new URL(href.slice(REPO.length).split("#")[0] ?? "", ROOT)), `${href}: not in the repository`).toBe(true);
+        expect(
+          existsSync(new URL(href.slice(REPO.length).split("#")[0] ?? "", ROOT)),
+          `${href}: not in the repository`,
+        ).toBe(true);
         continue;
       }
       expect(href.startsWith("/") || href.startsWith("#"), `${href}: a link the site cannot follow`).toBe(true);
-      const html = path === "" ? await page.content() : await request.get(path).then(async (r) => {
-        expect(r.ok(), `${href}: ${r.status()}`).toBe(true);
-        return r.text();
-      });
+      const html =
+        path === ""
+          ? await page.content()
+          : await request.get(path).then(async (r) => {
+              expect(r.ok(), `${href}: ${r.status()}`).toBe(true);
+              return r.text();
+            });
       if (id) expect(html, `${href}: no such section`).toContain(`id="${id}"`);
     }
   });
@@ -55,10 +63,18 @@ test("/docs starts a reader hosted or on their own server, and leads to every gu
   await page.goto(PAGES.docs.path);
   await expect(page.locator("#quick-start")).toBeVisible();
   await expect(page.locator("main code")).toContainText("self-host.sh | sudo bash");
-  for (const href of await page.locator("main li a").evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? ""))) {
+  for (const href of await page
+    .locator("main li a")
+    .evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? ""))) {
     expect((await request.get(href)).ok(), href).toBe(true);
   }
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Docs" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Docs" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   await page.goto(PAGES.guide.path);
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Docs" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Docs" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
 });

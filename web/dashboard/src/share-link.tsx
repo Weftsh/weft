@@ -71,9 +71,23 @@ export function ShareLink({ name, branch, onChanged }: { name: string; branch: s
   return (
     <div className="grid gap-4">
       <form onSubmit={submit} aria-label="Make a share link" className="grid gap-4">
-        <TextField name="branch" label="Branch" autoComplete="off" spellCheck={false} placeholder={branch} description="Whose preview it opens." />
+        <TextField
+          name="branch"
+          label="Branch"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={branch}
+          description="Whose preview it opens."
+        />
         <Advanced defaults="it lasts 7 days">
-          <TextField name="days" label="Days" autoComplete="off" inputMode="numeric" placeholder="7" description="How long it lasts, up to 30." />
+          <TextField
+            name="days"
+            label="Days"
+            autoComplete="off"
+            inputMode="numeric"
+            placeholder="7"
+            description="How long it lasts, up to 30."
+          />
         </Advanced>
         <div>
           <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
@@ -81,7 +95,12 @@ export function ShareLink({ name, branch, onChanged }: { name: string; branch: s
           </Button>
         </div>
         {error ? <Notice tone="error">{error}</Notice> : null}
-        {link ? <Command caption={`Anyone with this link can open the preview for ${lasts(link.expires_at)}.`} text={link.url} /> : null}
+        {link ? (
+          <Command
+            caption={`Anyone with this link can open the preview for ${lasts(link.expires_at)}.`}
+            text={link.url}
+          />
+        ) : null}
       </form>
       <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
         Every link stops at once when share links are off.

@@ -21,8 +21,20 @@ Given(
     if (!newest || !before) throw new Error(`${name} has fewer than two deployments`);
     const freeze_after_seconds = after * 60;
     const apps = [
-      { project: project.id, revision: newest.id, state: "running", last_visit: Date.now() - ago * MINUTE, freeze_after_seconds },
-      { project: project.id, revision: before.id, state: "frozen", last_visit: Date.now() - 2 * after * MINUTE, freeze_after_seconds },
+      {
+        project: project.id,
+        revision: newest.id,
+        state: "running",
+        last_visit: Date.now() - ago * MINUTE,
+        freeze_after_seconds,
+      },
+      {
+        project: project.id,
+        revision: before.id,
+        state: "frozen",
+        last_visit: Date.now() - 2 * after * MINUTE,
+        freeze_after_seconds,
+      },
     ];
     await asAgent(request, "/v1/agent/apps", { server: SERVER, apps });
   },
@@ -34,11 +46,14 @@ Then("the newest deployment is {string}, and says {string}", async ({ page }, st
   await expect(newest.getByText(words, { exact: true })).toBeVisible();
 });
 
-Then("the deployment before the newest is {string}, and says {string}", async ({ page }, state: string, words: string) => {
-  const before = rows(page).nth(1);
-  await expect(before.getByText(state, { exact: true })).toBeVisible();
-  await expect(before.getByText(words, { exact: true })).toBeVisible();
-});
+Then(
+  "the deployment before the newest is {string}, and says {string}",
+  async ({ page }, state: string, words: string) => {
+    const before = rows(page).nth(1);
+    await expect(before.getByText(state, { exact: true })).toBeVisible();
+    await expect(before.getByText(words, { exact: true })).toBeVisible();
+  },
+);
 
 Then("the server {string} says how many more productions and projects' previews fit", async ({ page }, id: string) => {
   await expect(row(page, id)).toContainText(/ · room for [\d,]+ more productions or [\d,]+ more projects' previews/);

@@ -68,7 +68,10 @@ export function NewProject({ onMade, other }: { onMade: () => void; other?: Reac
           hint="Give the project a name."
         />
         <RepositoryField />
-        <Advanced defaults="the repository's default branch deploys to production, built from its root" className="sm:col-span-2">
+        <Advanced
+          defaults="the repository's default branch deploys to production, built from its root"
+          className="sm:col-span-2"
+        >
           <TextField
             name="root_directory"
             label="Root directory"

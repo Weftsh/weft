@@ -49,7 +49,11 @@ h1{align-self:center;font-family:S;font-weight:400;font-size:86px;line-height:1;
 ${[3, 9, 15].map((y) => `<rect x="0.5" y="${y - 1.4}" width="20" height="2.8" rx="1.4" fill="#c96442"/>`).join("")}
 ${[3, 9, 15].map((x) => `<rect x="${x - 1.4}" y="0.5" width="2.8" height="20" rx="1.4" fill="#1f1e1b"/>`).join("")}
 ${[3, 9, 15]
-  .flatMap((y, r) => [3, 9, 15].filter((_, c) => (r + c) % 2 === 0).map((x) => `<rect x="${x - 2.2}" y="${y - 1.4}" width="4.4" height="2.8" fill="#c96442"/>`))
+  .flatMap((y, r) =>
+    [3, 9, 15]
+      .filter((_, c) => (r + c) % 2 === 0)
+      .map((x) => `<rect x="${x - 2.2}" y="${y - 1.4}" width="4.4" height="2.8" fill="#c96442"/>`),
+  )
   .join("")}
 </svg>${escape(SITE.name)}</div>
 <h1>${HOME.headline.map(escape).join("<br>")}</h1>

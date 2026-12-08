@@ -18,7 +18,9 @@ export async function startConfirming(page: Page, verb: string, subject: string)
 
 export async function typeAndConfirm(page: Page, verb: string, subject: string): Promise<void> {
   await dialog(page).getByLabel(`Type ${subject} to confirm`).fill(subject);
-  await dialog(page).getByRole("button", { name: `${verb} ${subject}` }).click();
+  await dialog(page)
+    .getByRole("button", { name: `${verb} ${subject}` })
+    .click();
   await expect(dialog(page)).toHaveCount(0);
 }
 

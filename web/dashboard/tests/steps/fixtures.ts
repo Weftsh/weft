@@ -36,7 +36,8 @@ export const test = base.extend<Fixtures>({
     async ({ page }, use) => {
       const refused: Refused = { said: [], slipped: false };
       page.on("console", (message) => {
-        if (message.type() === "error" && message.text().includes("Content Security Policy")) refused.said.push(message.text());
+        if (message.type() === "error" && message.text().includes("Content Security Policy"))
+          refused.said.push(message.text());
       });
       await use(refused);
       if (!refused.slipped) expect(refused.said, "what the dashboard's policy refused").toEqual([]);
@@ -92,7 +93,10 @@ export function holdsAToken(text: string): boolean {
 
 /** The test server's agent posts `body` to `path`, failing on anything but success. */
 export async function asAgent(request: APIRequestContext, path: string, body: unknown): Promise<unknown> {
-  const response = await request.post(`${URL}${path}`, { headers: { authorization: `Bearer ${AGENT_TOKEN}` }, data: body });
+  const response = await request.post(`${URL}${path}`, {
+    headers: { authorization: `Bearer ${AGENT_TOKEN}` },
+    data: body,
+  });
   if (!response.ok()) throw new Error(`POST ${path} answered ${response.status()}: ${await response.text()}`);
   return (await response.json()) as unknown;
 }
@@ -131,7 +135,10 @@ export async function buildEverything(request: APIRequestContext): Promise<numbe
 /** Opens the form a page's action button (`Reveal`) offers, unless it is open already: "New project". */
 /** Whether any field on the page holds `value` as typed: a secret is never kept in one once it is sent. */
 export async function heldByAField(page: Page, value: string): Promise<boolean> {
-  return page.evaluate((v) => [...document.querySelectorAll("input, textarea")].some((f) => (f as HTMLInputElement).value === v), value);
+  return page.evaluate(
+    (v) => [...document.querySelectorAll("input, textarea")].some((f) => (f as HTMLInputElement).value === v),
+    value,
+  );
 }
 
 export async function reveal(page: Page, action: string): Promise<void> {

@@ -38,7 +38,9 @@ function Policy({ bucket, prefix }: { bucket: string; prefix: string }) {
     <details className="grid gap-3 text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer font-medium">The policy the key needs</summary>
       <div className="mt-3 grid gap-3">
-        {!bucket ? <p className="text-muted-foreground">Type the bucket&apos;s name, and its policy shows here.</p> : null}
+        {!bucket ? (
+          <p className="text-muted-foreground">Type the bucket&apos;s name, and its policy shows here.</p>
+        ) : null}
         {bucket && error ? <Notice tone="error">{error}</Notice> : null}
         {bucket && policy ? (
           <>

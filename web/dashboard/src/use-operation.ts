@@ -59,7 +59,11 @@ function shares(latest: Latest | undefined, sharing: Sharing, now: number): late
 }
 
 /** Reads `id`, or shares a read of the same inputs as `sharing` allows, and keeps the newest read's answer. */
-export function read<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id], sharing: Sharing): Promise<Outputs[Id]> {
+export function read<Id extends SessionOperationId>(
+  id: Id,
+  inputs: Inputs[Id],
+  sharing: Sharing,
+): Promise<Outputs[Id]> {
   const key = keyOf(id, inputs);
   const was = kept.get(key);
   const now = Date.now();

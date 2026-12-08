@@ -19,10 +19,7 @@ import {
   undrained,
 } from "./server-words.ts";
 
-const server = (
-  memory_mb: number | undefined,
-  reserved_mb: number,
-): Server => ({
+const server = (memory_mb: number | undefined, reserved_mb: number): Server => ({
   id: "srv_a",
   agent_version: "0.0.0",
   status: "online",
@@ -47,7 +44,10 @@ test("a server with less free than the smallest app is full: new apps wait for a
 });
 
 test("a server the API counts the room on says how many more fit, by what it takes, or that it is full", () => {
-  const counted = (productions: number, previews: number) => ({ ...server(4096, 768), room: { productions, previews } });
+  const counted = (productions: number, previews: number) => ({
+    ...server(4096, 768),
+    room: { productions, previews },
+  });
   assert.deepEqual(roomOn(counted(6, 13)), {
     text: "768 MB of 4,096 MB set aside",
     used: 0.1875,
@@ -68,10 +68,7 @@ test("a server whose size is not known yet says only what is set aside, or nothi
 });
 
 test("what a server takes reads as one phrase, in a fixed order", () => {
-  assert.equal(
-    takes(["build", "prod", "preview"]),
-    "Takes production apps, previews and builds",
-  );
+  assert.equal(takes(["build", "prod", "preview"]), "Takes production apps, previews and builds");
   assert.equal(takes(["preview", "build"]), "Takes previews and builds");
   assert.equal(takes(["prod"]), "Takes production apps");
 });
@@ -85,13 +82,9 @@ test("a removed server is the team's no more, though the API still lists it", ()
 });
 
 test("removing a server says what Weft did, and what is left to run there when it could not take itself off", () => {
-  assert.equal(
-    removed({ id: "srv_a", taken_off: true }),
-    "Removed srv_a and took Weft off it.",
-  );
+  assert.equal(removed({ id: "srv_a", taken_off: true }), "Removed srv_a and took Weft off it.");
   assert.equal(removed({ id: "srv_a", taken_off: false }), "Removed srv_a.");
-  const left =
-    "Weft could not take itself off srv_a (no route to host): run `sudo weft-uninstall` on it";
+  const left = "Weft could not take itself off srv_a (no route to host): run `sudo weft-uninstall` on it";
   assert.equal(
     removed({ id: "srv_a", taken_off: false, left }),
     `Removed srv_a: its agent is answered no more. ${left}.`,
@@ -146,24 +139,15 @@ test("revoking a key says it is forgotten, and the line to remove by hand when W
     revokedKey({ id: "srv_a", taken_off: true }).text,
     /^Weft holds no SSH key for srv_a now, and the key is off the server\./,
   );
-  assert.equal(
-    revokedKey({ id: "srv_a", taken_off: false }).text,
-    "Weft held no SSH key for srv_a already.",
-  );
+  assert.equal(revokedKey({ id: "srv_a", taken_off: false }).text, "Weft held no SSH key for srv_a already.");
   const left = revokedKey({ id: "srv_a", taken_off: false, left: LEFT });
-  assert.equal(
-    left.text,
-    "Weft holds no SSH key for srv_a now. Its agent carries on over its own connection.",
-  );
+  assert.equal(left.text, "Weft holds no SSH key for srv_a now. Its agent carries on over its own connection.");
   assert.equal(left.command, LINE);
 });
 
 test("a move says where the app goes and what it waits for now, as `weft servers list` says it", () => {
   const move = { id: "mov_1", app: "shop", from: "srv_a", to: "srv_b" } as const;
-  assert.equal(
-    moving({ ...move, phase: "booked" }),
-    "Moving shop from srv_a to srv_b: srv_b is getting its build.",
-  );
+  assert.equal(moving({ ...move, phase: "booked" }), "Moving shop from srv_a to srv_b: srv_b is getting its build.");
   assert.equal(moving({ ...move, phase: "staged" }), "Moving shop from srv_a to srv_b: srv_a is handing it over.");
   assert.equal(moving({ ...move, phase: "switched" }), "Moving shop from srv_a to srv_b: srv_b is starting it.");
   assert.equal(

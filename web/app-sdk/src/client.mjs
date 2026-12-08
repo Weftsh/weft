@@ -122,7 +122,8 @@ export async function call(settings, id, inputs, options = {}) {
   }
   if (!response.ok) {
     const code = typeof answer?.code === "string" ? answer.code : "internal";
-    const message = typeof answer?.message === "string" ? answer.message : response.statusText || `status ${response.status}`;
+    const message =
+      typeof answer?.message === "string" ? answer.message : response.statusText || `status ${response.status}`;
     throw new WeftError(response.status, code, message);
   }
   return answer;
@@ -137,5 +138,9 @@ export async function call(settings, id, inputs, options = {}) {
 export async function bucketRefused(response, what) {
   const text = await response.text().catch(() => "");
   const code = /<Code>([A-Za-z]+)<\/Code>/.exec(text)?.[1];
-  return new WeftError(response.status, "bucket", `the bucket refused ${what} (${response.status}${code ? ` ${code}` : ""})`);
+  return new WeftError(
+    response.status,
+    "bucket",
+    `the bucket refused ${what} (${response.status}${code ? ` ${code}` : ""})`,
+  );
 }

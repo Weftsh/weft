@@ -23,20 +23,22 @@ const sections = doc.getHeadings().filter((heading) => heading.depth === 2);
 <Base page={page}>
   <div class="wrap guide">
     <nav class="guide-toc" aria-label={DOCS.onThisPage}>
-      <a class="guide-up" href={PAGES.docs.path}>← {DOCS.headline}</a>
+      <a class="guide-up" href={PAGES.docs.path}>
+        ← {DOCS.headline}
+      </a>
       <p class="docs-group">{DOCS.onThisPage}</p>
       <ul>
-        {
-          sections.map((section) => (
-            <li>
-              <a href={`#${section.slug}`}>{section.text}</a>
-            </li>
-          ))
-        }
+        {sections.map((section) => (
+          <li>
+            <a href={`#${section.slug}`}>{section.text}</a>
+          </li>
+        ))}
       </ul>
     </nav>
     <article class="prose">
-      <DocBody><Content /></DocBody>
+      <DocBody>
+        <Content />
+      </DocBody>
     </article>
   </div>
   <FinalCta title={DOCS.final} note={NO_CARD} />

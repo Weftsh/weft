@@ -75,18 +75,21 @@ When("I add {string} to the team", async ({ page }, login: string) => {
   await expect(form.getByRole("status").or(form.getByRole("alert"))).toBeVisible();
 });
 
-When("I make a token {string} for {string} that lasts {int} days", async ({ page }, name: string, project: string, days: number) => {
-  await reveal(page, "New token");
-  const form = page.getByRole("form", { name: "Make a token for an agent" });
-  await form.getByRole("textbox", { name: "Name" }).fill(name);
-  await form.getByRole("combobox", { name: "Project" }).selectOption(project);
-  await advanced(form);
-  await form.getByRole("textbox", { name: "Days" }).fill(String(days));
-  await form.getByRole("button", { name: "Make a token" }).click();
-  await expect(form.locator("pre").or(form.getByRole("alert"))).toBeVisible();
-  const shown = form.locator("pre");
-  if ((await shown.count()) > 0) made = { id: "", token: (await shown.innerText()).trim() };
-});
+When(
+  "I make a token {string} for {string} that lasts {int} days",
+  async ({ page }, name: string, project: string, days: number) => {
+    await reveal(page, "New token");
+    const form = page.getByRole("form", { name: "Make a token for an agent" });
+    await form.getByRole("textbox", { name: "Name" }).fill(name);
+    await form.getByRole("combobox", { name: "Project" }).selectOption(project);
+    await advanced(form);
+    await form.getByRole("textbox", { name: "Days" }).fill(String(days));
+    await form.getByRole("button", { name: "Make a token" }).click();
+    await expect(form.locator("pre").or(form.getByRole("alert"))).toBeVisible();
+    const shown = form.locator("pre");
+    if ((await shown.count()) > 0) made = { id: "", token: (await shown.innerText()).trim() };
+  },
+);
 
 When("I start revoking the token {string}", async ({ page }, _name: string) => {
   await startConfirming(page, "Revoke", thatToken().id);
@@ -101,7 +104,9 @@ Then("revoking stays shut until its id is typed", async ({ page }) => {
 });
 
 Then("the members list has {string}", async ({ page }, login: string) => {
-  await expect(page.getByRole("list", { name: "Members" }).getByRole("listitem").filter({ hasText: login })).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Members" }).getByRole("listitem").filter({ hasText: login }),
+  ).toBeVisible();
 });
 
 Then("the API lists {string} as a member", async ({ request }, login: string) => {

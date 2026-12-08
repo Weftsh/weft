@@ -156,7 +156,9 @@ Given("a server built {string}, warning {string}", async ({ request }, name: str
 });
 
 When("I open the newest deployment's configuration warnings", async ({ page }) => {
-  await newest(page).getByText(/configuration warnings?$/).click();
+  await newest(page)
+    .getByText(/configuration warnings?$/)
+    .click();
 });
 
 Then("its warnings list {string}", async ({ page }, warning: string) => {

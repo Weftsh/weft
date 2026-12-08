@@ -6,7 +6,15 @@ import type { Job } from "@weft/sdk";
 import { jobSaid, size } from "./job-words.ts";
 
 const NOW = 1_800_000_000_000;
-const job: Job = { id: "bgj_one", path: "/api/email", state: "waiting", size: 14, attempts: 0, max_attempts: 5, created_at: NOW };
+const job: Job = {
+  id: "bgj_one",
+  path: "/api/email",
+  state: "waiting",
+  size: 14,
+  attempts: 0,
+  max_attempts: 5,
+  created_at: NOW,
+};
 
 test("says a queued job waits, and when it is due", () => {
   assert.deepEqual(jobSaid({ ...job, due: NOW + 3_600_000 }, NOW), {
@@ -14,7 +22,10 @@ test("says a queued job waits, and when it is due", () => {
     tone: "neutral",
     details: ["due in 1 hour", "0 of 5 deliveries", "14 bytes"],
   });
-  assert.deepEqual(jobSaid({ ...job, size: 0, due: NOW + 60_000 }, NOW).details, ["due in 1 minute", "0 of 5 deliveries"]);
+  assert.deepEqual(jobSaid({ ...job, size: 0, due: NOW + 60_000 }, NOW).details, [
+    "due in 1 minute",
+    "0 of 5 deliveries",
+  ]);
   assert.deepEqual(jobSaid({ ...job, due: NOW + 2_000 }, NOW).details[0], "due now");
 });
 
@@ -42,5 +53,12 @@ test("says a done job is done, and a dead one dead with why no answer came, and 
 });
 
 test("says a payload's size as the CLI does", () => {
-  assert.deepEqual([0, 1, 14, 1_023, 1_024, 2_000].map(size), ["0 bytes", "1 byte", "14 bytes", "1023 bytes", "1 KiB", "2 KiB"]);
+  assert.deepEqual([0, 1, 14, 1_023, 1_024, 2_000].map(size), [
+    "0 bytes",
+    "1 byte",
+    "14 bytes",
+    "1023 bytes",
+    "1 KiB",
+    "2 KiB",
+  ]);
 });

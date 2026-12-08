@@ -11,13 +11,19 @@ const allow = (range: string): IpRule => ({ range, action: "allow" });
 test("with no rules every address is let in, and blocks are named while there are few", () => {
   assert.equal(addresses([]), "Every address is let in.");
   assert.equal(addresses([block("203.0.113.0/24")]), "Every address but 203.0.113.0/24.");
-  assert.equal(addresses([block("203.0.113.7"), block("2001:db8::/32")]), "Every address but 203.0.113.7 and 2001:db8::/32.");
+  assert.equal(
+    addresses([block("203.0.113.7"), block("2001:db8::/32")]),
+    "Every address but 203.0.113.7 and 2001:db8::/32.",
+  );
   assert.equal(addresses([block("a"), block("b"), block("c")]), "Every address but 3 ranges.");
 });
 
 test("once a range is let in, only those are, less what is blocked", () => {
   assert.equal(addresses([allow("198.51.100.0/24")]), "Only 198.51.100.0/24.");
-  assert.equal(addresses([block("198.51.100.66"), allow("198.51.100.0/24")]), "Only 198.51.100.0/24, less 198.51.100.66.");
+  assert.equal(
+    addresses([block("198.51.100.66"), allow("198.51.100.0/24")]),
+    "Only 198.51.100.0/24, less 198.51.100.66.",
+  );
   assert.equal(addresses([allow("a"), allow("b"), allow("c"), block("d")]), "Only 3 ranges, less d.");
 });
 

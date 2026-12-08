@@ -45,7 +45,13 @@ export function WholeLog({ name }: { name: string }) {
     return (
       <p className="flex flex-wrap items-baseline gap-x-3 text-sm" title="Each link opens the log for five minutes">
         {links.map((link) => (
-          <a key={link.server} href={link.url} target="_blank" rel="noreferrer" className="text-accent underline-offset-4 hover:underline">
+          <a
+            key={link.server}
+            href={link.url}
+            target="_blank"
+            rel="noreferrer"
+            className="text-accent underline-offset-4 hover:underline"
+          >
             {links.length === 1 ? "Open the whole log" : `Whole log on ${link.server}`}
           </a>
         ))}

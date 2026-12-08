@@ -14,7 +14,14 @@ const www: Domain = {
 };
 
 const report = (more: Partial<ImportReport>): ImportReport => ({
-  project: { id: "prj_1", name: "storefront", repo: "acme/storefront", production_branch: "main", url: "https://storefront.weft.test", created_at: 1 },
+  project: {
+    id: "prj_1",
+    name: "storefront",
+    repo: "acme/storefront",
+    production_branch: "main",
+    url: "https://storefront.weft.test",
+    created_at: 1,
+  },
   created: true,
   variables: ["DATABASE_URL"],
   domains: ["www.storefront.com"],

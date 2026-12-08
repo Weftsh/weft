@@ -33,16 +33,24 @@ Then(
   },
 );
 
-Then("the form {string} asks for {string}, and keeps the rest under {string}", async ({ page }, name: string, field: string, _advanced: string) => {
-  await asksFor(page.getByRole("form", { name }), [field]);
-});
+Then(
+  "the form {string} asks for {string}, and keeps the rest under {string}",
+  async ({ page }, name: string, field: string, _advanced: string) => {
+    await asksFor(page.getByRole("form", { name }), [field]);
+  },
+);
 
 Then("its {string} says {string}", async ({ page }, _advanced: string, text: string) => {
   await expect(summary(page)).toContainText(text);
 });
 
 When("I open its {string}", async ({ page }, _advanced: string) => {
-  await advanced(page.locator("form").filter({ has: summary(page) }).first());
+  await advanced(
+    page
+      .locator("form")
+      .filter({ has: summary(page) })
+      .first(),
+  );
 });
 
 When(

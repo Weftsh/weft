@@ -19,7 +19,8 @@ const told = new WeakMap<Page, unknown[]>();
 async function tool(page: Page, name: string, input: unknown): Promise<unknown> {
   const answer = await page.evaluate(
     async ([name, input]) => {
-      const tools = (window as unknown as { weftTools?: Record<string, { execute: (i: unknown) => unknown }> }).weftTools;
+      const tools = (window as unknown as { weftTools?: Record<string, { execute: (i: unknown) => unknown }> })
+        .weftTools;
       const found = tools?.[name as string];
       if (!found) throw new Error(`the page registered no ${name as string} tool`);
       return JSON.parse(JSON.stringify(await found.execute(input))) as unknown;
@@ -52,7 +53,9 @@ Given("a browser that offers WebMCP", async ({ page }) => {
 When(
   "the browser's agent sets {string} to {string} and {string} to {string}, then presses {string}",
   async ({ page }, a: string, first: string, b: string, second: string, button: string) => {
-    await expect.poll(() => page.evaluate(() => Object.keys((window as { weftTools?: object }).weftTools ?? {}))).toContain("act");
+    await expect
+      .poll(() => page.evaluate(() => Object.keys((window as { weftTools?: object }).weftTools ?? {})))
+      .toContain("act");
     await act(page, [
       { ref: a, action: "setValue", args: [first] },
       { ref: b, action: "setValue", args: [second] },
@@ -62,12 +65,16 @@ When(
 );
 
 When("the browser's agent sets {string} to {string}", async ({ page }, field: string, value: string) => {
-  await expect.poll(() => page.evaluate(() => Object.keys((window as { weftTools?: object }).weftTools ?? {}))).toContain("act");
+  await expect
+    .poll(() => page.evaluate(() => Object.keys((window as { weftTools?: object }).weftTools ?? {})))
+    .toContain("act");
   await act(page, [{ ref: field, action: "setValue", args: [value] }]);
 });
 
 When("the browser's agent tries to remove {string}", async ({ page }, name: string) => {
-  await expect.poll(() => page.evaluate(() => Object.keys((window as { weftTools?: object }).weftTools ?? {}))).toContain("act");
+  await expect
+    .poll(() => page.evaluate(() => Object.keys((window as { weftTools?: object }).weftTools ?? {})))
+    .toContain("act");
   await act(page, [
     { ref: `Remove ${name}`, action: "press" },
     { ref: `Type ${name} to confirm`, action: "setValue", args: [name] },
@@ -76,7 +83,9 @@ When("the browser's agent tries to remove {string}", async ({ page }, name: stri
 });
 
 When("the browser's agent presses {string}", async ({ page }, button: string) => {
-  await expect.poll(() => page.evaluate(() => Object.keys((window as { weftTools?: object }).weftTools ?? {}))).toContain("act");
+  await expect
+    .poll(() => page.evaluate(() => Object.keys((window as { weftTools?: object }).weftTools ?? {})))
+    .toContain("act");
   await act(page, [{ ref: button, action: "press" }]);
 });
 
@@ -106,7 +115,12 @@ Then("the agent reads the field {string} as {string}", async ({ page }, label: s
 });
 
 Then("the page loaded no code for a browser's agent", async ({ page }) => {
-  const scripts = await page.evaluate(() => performance.getEntriesByType("resource").map((e) => e.name).filter((n) => n.endsWith(".js")));
+  const scripts = await page.evaluate(() =>
+    performance
+      .getEntriesByType("resource")
+      .map((e) => e.name)
+      .filter((n) => n.endsWith(".js")),
+  );
   const bodies = await Promise.all(scripts.map(async (src) => (await page.request.get(src)).text()));
   // The bridge's tool descriptions are in its code and nowhere else.
   expect(bodies.some((body) => body.includes("untrustedContentHint"))).toBe(false);
