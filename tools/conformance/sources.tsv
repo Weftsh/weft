@@ -1,5 +1,5 @@
 # The repositories the vercel.json conformance corpus is read from (tools/conformance-test.sh, decision 0131): a git
 # URL, the commit to read it at, and the path below which every folder holding a vercel.json is an entry (. for all).
 # A commit given as HEAD is read as the repository is now, and the run says the commit it read, to pin here.
-https://github.com/vercel/examples	HEAD	.
-https://github.com/vercel/vercel	HEAD	examples
+https://github.com/vercel/examples	687afb4fba21d554e5fd93fac549555722d3d56f	.
+https://github.com/vercel/vercel	155eacfa16840e68ae54bc50ee72fc8e16733857	examples

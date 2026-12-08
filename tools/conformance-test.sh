@@ -192,12 +192,24 @@ holds "And the corpus: every folder holding a vercel.json in the repositories it
 status_of() { # <project>: the newest deployment's id and status
   weft --json deployments list "$1" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(*((d[0]["id"], d[0]["status"]) if d else ("-", "none")))'
 }
-last_line() { # <project> <deployment>: the build's last line, on one line and short
-  weft --json deployments logs "$1" "$2" --lines 40 2> /dev/null | python3 -c '
+last_line() { # <project> <deployment>: the build's last line, on one line and short, or else why its deployment failed
+  weft --json deployments logs "$1" "$2" --lines 40 > "$R/said.json" 2> /dev/null || : > "$R/said.json"
+  weft --json deployments list "$1" > "$R/listed.json" 2> /dev/null || : > "$R/listed.json"
+  python3 - "$2" "$R/said.json" "$R/listed.json" << 'PY'
 import json, sys
-lines = [l.get("text", "") for l in json.load(sys.stdin).get("lines", [])]
-said = [l.strip() for l in lines if l.strip()]
-print((said[-1] if said else "the build printed nothing").replace("\t", " ")[:200])' || echo "its log could not be read"
+def load(path):
+    try:
+        with open(path) as file:
+            return json.load(file)
+    except ValueError:
+        return None
+deployment, said, listed = sys.argv[1], load(sys.argv[2]), load(sys.argv[3]) or []
+lines = [line.get("text", "").strip() for line in (said or {}).get("lines", [])]
+lines = [line for line in lines if line]
+why = next((d.get("error") for d in listed if d.get("id") == deployment), None)
+fallback = "the build printed nothing" if said is not None else "its log could not be read"
+print((lines[-1] if lines else why or fallback).replace("\t", " ").replace("\n", " ")[:200])
+PY
 }
 i=0
 while IFS=$'\t' read -r entry src folder; do
