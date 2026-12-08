@@ -20,7 +20,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::Transform;
+use crate::{OutputCondition, Seen, Transform};
+use check::{Compiled, Matched};
 use fill::{ends, fill, filled_headers};
 
 /// One entry of `config.json`'s `routes`.
@@ -46,6 +47,11 @@ pub struct RouteEntry {
     /// What the route does to the request and the response as it matches (decision 0149).
     #[serde(default)]
     pub transforms: Vec<Transform>,
+    /// What the request must hold for the route to match, and what it must not (decision 0150).
+    #[serde(default)]
+    pub has: Vec<OutputCondition>,
+    #[serde(default)]
+    pub missing: Vec<OutputCondition>,
 }
 
 /// What `.vercel/output` holds that the router acts on.
@@ -155,39 +161,6 @@ impl Phase {
     }
 }
 
-struct Compiled {
-    /// Counts `handle`s: a route that does not `continue` ends its own phase only.
-    index: usize,
-    phase: Phase,
-    /// `None` for a middleware route whose source could not be read: it matches every path.
-    pattern: Option<fancy_regex::Regex>,
-    entry: RouteEntry,
-}
-
-/// Whether a route matches a path, and what it captured.
-enum Matched<'t> {
-    No,
-    Captured(fancy_regex::Captures<'t, str>),
-    /// A middleware route whose source could not be read, or that gave up on this path.
-    Everything,
-}
-
-impl Compiled {
-    fn matched<'t>(&self, path: &'t str) -> Matched<'t> {
-        let Some(pattern) = &self.pattern else { return Matched::Everything };
-        match pattern.captures(path) {
-            Ok(Some(captures)) => Matched::Captured(captures),
-            // It backtracked past its limit on a path a visitor chose: middleware runs, any other route is passed.
-            Err(_) if self.entry.middleware.is_some() => Matched::Everything,
-            Ok(None) | Err(_) => Matched::No,
-        }
-    }
-
-    fn allows(&self, method: &str) -> bool {
-        self.entry.methods.is_empty() || self.entry.methods.iter().any(|m| m == method)
-    }
-}
-
 /// The routes, compiled once per deployment.
 pub struct OutputRoutes {
     routes: Vec<Compiled>,
@@ -202,37 +175,16 @@ impl std::fmt::Debug for OutputRoutes {
     }
 }
 
-/// `src` as a whole-path pattern: Vercel matches it against the whole path.
-fn anchored(src: &str) -> String {
-    let start = if src.starts_with('^') { "" } else { "^" };
-    let end = if src.ends_with('$') { "" } else { "$" };
-    format!("{start}{src}{end}")
-}
-
 impl BuildOutput {
-    /// Compiles every route. A source the router cannot read is named in the error list and left out, unless
-    /// it names middleware: then it matches every path, so the middleware is never stepped around.
+    /// Compiles every route. A pattern the router cannot read (a source's, a condition's) is named in the error list
+    /// and its route left out, unless it names middleware, which then runs regardless: it is never stepped around.
     pub fn compile(&self) -> (OutputRoutes, Vec<String>) {
         let (mut index, mut phase, mut routes, mut skipped) = (0, Phase::Main, Vec::new(), Vec::new());
         for route in &self.routes {
             match route {
                 OutputRoute::Phase(handle) => (index, phase) = (index + 1, Phase::named(handle)),
                 OutputRoute::Route(entry) => {
-                    let pattern = fancy_regex::Regex::new(&anchored(&entry.src));
-                    if let Err(error) = &pattern {
-                        let error = error.to_string();
-                        let why = error.lines().last().unwrap_or("not a pattern it reads").trim();
-                        let middleware = if entry.middleware.is_some() {
-                            ", so its middleware runs on every path"
-                        } else {
-                            ""
-                        };
-                        skipped.push(format!("`{}` ({why}){middleware}", entry.src));
-                    }
-                    if pattern.is_ok() || entry.middleware.is_some() {
-                        let entry = entry.clone();
-                        routes.push(Compiled { index, phase, pattern: pattern.ok(), entry });
-                    }
+                    routes.extend(check::compiled((index, phase), entry, &mut skipped));
                 }
             }
         }
@@ -280,9 +232,20 @@ impl OutputRoutes {
     /// Walks the routes for `path` (with the visitor's query after a `?`, if any), asked for with `method`, until it
     /// ends up somewhere or a route asks for the build's middleware.
     pub fn begin(&self, method: &str, path: &str, exists: impl Fn(&str) -> bool) -> OutputStep {
+        self.begin_seen(method, path, Seen::default(), exists)
+    }
+
+    /// `begin`, with the host and headers the routes' conditions read (decision 0150).
+    pub fn begin_seen(
+        &self,
+        method: &str,
+        path: &str,
+        seen: Seen,
+        exists: impl Fn(&str) -> bool,
+    ) -> OutputStep {
         let (current, query) = path.split_once('?').map_or((path, None), |(path, query)| (path, Some(query)));
         let query = query.filter(|query| !query.is_empty()).map(str::to_owned);
-        let changes = query::Changes { query, ..query::Changes::default() };
+        let changes = query::Changes { query, seen, ..query::Changes::default() };
         self.walk(Walk { current: current.to_owned(), changes, ..Walk::default() }, method, &exists)
     }
 
@@ -317,7 +280,7 @@ impl OutputRoutes {
             if matches!(route.phase, Phase::Hit | Phase::Error) || stopped || !route.allows(method) {
                 continue;
             }
-            let captures = match route.matched(&walk.current) {
+            let captures = match route.matched(&walk.current, &walk.changes) {
                 Matched::No => continue,
                 Matched::Captured(captures) => Some(captures),
                 Matched::Everything => None,
@@ -350,16 +313,18 @@ impl OutputRoutes {
         match self.found(&walk.current, exists).filter(|_| !walk.checked) {
             Some(found) => done(self.hit(found, method, walk)),
             None => {
-                let outcome = self.error_page(&walk.current, exists).unwrap_or(OutputOutcome::NotFound);
+                let outcome = self.error_page(&walk, exists).unwrap_or(OutputOutcome::NotFound);
                 done(walk.resolved(outcome))
             }
         }
     }
 
-    /// The page the first `error` route matching `path` names, when the build has that file.
-    fn error_page(&self, path: &str, exists: &impl Fn(&str) -> bool) -> Option<OutputOutcome> {
+    /// The page the first `error` route matching where `walk` ended names, when the build has that file.
+    fn error_page(&self, walk: &Walk, exists: &impl Fn(&str) -> bool) -> Option<OutputOutcome> {
         let (route, captures) = self.routes.iter().filter(|r| r.phase == Phase::Error).find_map(|route| {
-            let Matched::Captured(captures) = route.matched(path) else { return None };
+            let Matched::Captured(captures) = route.matched(&walk.current, &walk.changes) else {
+                return None;
+            };
             Some((route, captures))
         })?;
         let dest = fill(route.entry.dest.as_deref()?, &captures, route);
@@ -369,6 +334,8 @@ impl OutputRoutes {
     }
 }
 
+#[path = "build_output_check.rs"]
+mod check;
 #[path = "build_output_fill.rs"]
 mod fill;
 #[path = "build_output_found.rs"]

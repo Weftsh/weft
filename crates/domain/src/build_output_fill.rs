@@ -1,20 +1,44 @@
-//! What a matching route fills in from what its source captured: its destination, its headers, its transforms'
-//! arguments, and what it ends on by itself.
+//! What a matching route fills in from what its source and its conditions captured: its destination, its headers, its
+//! transforms' arguments, and what it ends on by itself.
 
-use super::{Compiled, OutputOutcome};
+use super::{Compiled, OutputOutcome, check::Captured};
 use crate::Transform;
 
-/// `dest` with `$1`… and `$name` from what `route` captured.
-pub(super) fn fill(dest: &str, captures: &fancy_regex::Captures<'_, str>, route: &Compiled) -> String {
-    let mut out = dest.to_owned();
+/// `text` with `$1`… and `$name` filled from what `route` captured, its conditions' named groups before its source's
+/// of the same name, in one pass: what a request's value brings in is never read for more of them.
+pub(super) fn fill(text: &str, captured: &Captured<'_>, route: &Compiled) -> String {
+    let mut names: Vec<(&str, &str)> = captured.named.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
     for name in route.pattern.iter().flat_map(|pattern| pattern.capture_names().flatten()) {
-        let value = captures.name(name).map_or("", |m| m.as_str());
-        out = out.replace(&format!("${name}"), value);
+        if !names.iter().any(|(known, _)| *known == name) {
+            names.push((name, captured.source.name(name).map_or("", |m| m.as_str())));
+        }
     }
-    for i in (1..captures.len()).rev() {
-        let value = captures.get(i).map_or("", |m| m.as_str());
-        out = out.replace(&format!("${i}"), value);
+    names.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        if let Some((name, value)) = names.iter().find(|(name, _)| after.starts_with(name)) {
+            out.push_str(value);
+            rest = &after[name.len()..];
+            continue;
+        }
+        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+        let group = (1..=digits).rev().find_map(|len| {
+            let index =
+                after[..len].parse::<usize>().ok().filter(|i| (1..captured.source.len()).contains(i))?;
+            Some((len, captured.source.get(index).map_or("", |m| m.as_str())))
+        });
+        if let Some((len, value)) = group {
+            out.push_str(value);
+            rest = &after[len..];
+        } else {
+            out.push('$');
+            rest = after;
+        }
     }
+    out.push_str(rest);
     out
 }
 
@@ -22,14 +46,14 @@ pub(super) fn fill(dest: &str, captures: &fancy_regex::Captures<'_, str>, route:
 /// among them, which the router sends with the rest).
 pub(super) fn filled_headers<'a>(
     route: &'a Compiled,
-    captures: Option<&'a fancy_regex::Captures<'_, str>>,
+    captures: Option<&'a Captured<'_>>,
 ) -> impl Iterator<Item = (String, String)> + 'a {
     let fill = move |value: &str| captures.map_or_else(|| value.to_owned(), |c| fill(value, c, route));
     route.entry.headers.iter().map(move |(name, value)| (name.clone(), fill(value)))
 }
 
 /// What a matching route ends on by itself: a redirect, or a status with no destination.
-pub(super) fn ends(route: &Compiled, captures: &fancy_regex::Captures<'_, str>) -> Option<OutputOutcome> {
+pub(super) fn ends(route: &Compiled, captures: &Captured<'_>) -> Option<OutputOutcome> {
     let status = route.entry.status?;
     let location = route.entry.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("location"));
     if let Some((_, location)) = location {
@@ -40,10 +64,7 @@ pub(super) fn ends(route: &Compiled, captures: &fancy_regex::Captures<'_, str>) 
 }
 
 /// `route`'s transforms, each argument with what its source captured filled in.
-pub(super) fn filled_transforms(
-    route: &Compiled,
-    captures: Option<&fancy_regex::Captures<'_, str>>,
-) -> Vec<Transform> {
+pub(super) fn filled_transforms(route: &Compiled, captures: Option<&Captured<'_>>) -> Vec<Transform> {
     let fill = |value: &String| captures.map_or_else(|| value.clone(), |c| fill(value, c, route));
     route
         .entry

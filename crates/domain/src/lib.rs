@@ -69,6 +69,7 @@ pub mod moves;
 pub mod names;
 pub mod negotiation;
 pub mod never_served;
+pub mod output_conditions;
 pub mod output_within;
 pub mod placement;
 pub mod prebuild;
@@ -217,6 +218,7 @@ pub use metrics::{Latencies, MinuteTotals};
 pub use moves::{FORWARD_WINDOW, Move, MoveCause, MoveEvent, MovePart, MovePhase, SWITCH_DEADLINE};
 pub use names::{BranchLabel, NameError, ProjectSlug};
 pub use never_served::never_served;
+pub use output_conditions::{ConditionField, ConditionValue, OutputCondition, Seen};
 pub use output_within::OutputWithin;
 pub use placement::{
     LabelError, Need, NoPlacement, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB, Placement, ServerCapacity,

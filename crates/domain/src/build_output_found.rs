@@ -11,7 +11,7 @@ impl OutputRoutes {
     pub(super) fn hit(&self, found: OutputOutcome, method: &str, mut walk: Walk) -> OutputResolution {
         let hits = self.routes.iter().filter(|r| r.phase == Phase::Hit && r.allows(method));
         for route in hits {
-            let captures = match route.matched(&walk.current) {
+            let captures = match route.matched(&walk.current, &walk.changes) {
                 Matched::No => continue,
                 Matched::Captured(captures) => Some(captures),
                 Matched::Everything => None,

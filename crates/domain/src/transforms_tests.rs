@@ -97,3 +97,28 @@ fn reads_a_parameter_as_an_app_does() {
     assert_eq!(decoded("caf%C3%A9"), "café");
     assert_eq!(encoded("a b/é"), "a%20b%2F%C3%A9");
 }
+
+#[test]
+fn a_header_transform_changes_what_the_later_routes_read_as_the_router_changes_the_request() {
+    let headers = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+        pairs.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned())).collect()
+    };
+    let named = |op, key: &str, args: &[&str]| Transform {
+        scope: TransformScope::RequestHeaders,
+        op,
+        key: Some(TransformKey::Named(key.to_owned())),
+        args: args.iter().map(|a| (*a).to_owned()).collect(),
+        fallback: false,
+    };
+    let mut seen = headers(&[("x-kit", "visitor"), ("accept", "*/*")]);
+    named(TransformOp::Set, "X-Kit", &["isr"]).headers(&mut seen);
+    assert_eq!(seen, headers(&[("accept", "*/*"), ("x-kit", "isr")]));
+    named(TransformOp::Append, "x-kit", &["two", "three"]).headers(&mut seen);
+    assert_eq!(seen, headers(&[("accept", "*/*"), ("x-kit", "isr"), ("x-kit", "two"), ("x-kit", "three")]));
+    let debug = Transform {
+        key: Some(TransformKey::Where(vec![KeyTest::Prefix("x-".to_owned())])),
+        ..named(TransformOp::Delete, "", &[])
+    };
+    debug.headers(&mut seen);
+    assert_eq!(seen, headers(&[("accept", "*/*")]));
+}

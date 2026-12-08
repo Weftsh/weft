@@ -24,6 +24,10 @@ enum Extra<'a> {
     /// link to the function named for the route, its prerender config, a route naming the page in the query, and the
     /// adapter's first route, whose transform takes a visitor's own `__pathname` away.
     Isr,
+    /// Routes that match only some requests, by `has` and `missing`: Next.js's flight data for a request with its
+    /// `rsc` header, a page named by the host, members' pages refused with no session, and a route whose condition's
+    /// pattern the router cannot read.
+    Conditions,
 }
 
 /// `config.json`, with a route to the edge function or the middleware when there is one.
@@ -35,6 +39,14 @@ fn config(extra: Extra<'_>) -> String {
             r#"{"src": "^(/blog/[^/]+?)$", "dest": "/blog/[slug]?__pathname=$1"},"#.to_owned(),
             r#"{"src": ".*", "continue": true,
                 "transforms": [{"type": "request.query", "op": "delete", "target": {"key": "__pathname"}}]},"#,
+        ),
+        Extra::Conditions => (
+            r#"{"src": "^(/.*)$", "has": [{"type": "header", "key": "rsc"}], "dest": "/fn?flight=1"},
+               {"src": "^/whose$", "has": [{"type": "host", "value": "(?<app>[a-z]+)\\.weft\\.test"}], "dest": "/fn?site=$app"},
+               {"src": "^/members$", "missing": [{"type": "cookie", "key": "session", "value": "[a-z0-9]+"}], "status": 403},
+               {"src": "^/odd$", "has": [{"type": "header", "key": "x-odd", "value": "(unclosed"}], "dest": "/fn?odd=1"},"#
+                .to_owned(),
+            "",
         ),
         Extra::Edge(path) | Extra::Stuck(path) => {
             (format!(r#"{{"src": "^/{path}$", "dest": "/{path}"}},"#), "")
@@ -110,7 +122,7 @@ fn build_script(extra: Extra<'_>) -> String {
          cat > {out}/functions/fn.func/index.js <<'JS'\n{FUNCTION}\nJS\n"
     );
     let (name, code, runtime) = match extra {
-        Extra::Nothing => return script,
+        Extra::Nothing | Extra::Conditions => return script,
         Extra::RenderedRoot => {
             script.push_str(&format!(
                 "rm {out}/static/index.html\ncp -r {out}/functions/fn.func {out}/functions/index.func\n"
@@ -216,6 +228,31 @@ fn a_sveltekit_app_with_middleware(world: &mut Weft, repo: String) {
 )]
 fn a_sveltekit_app_with_isr(world: &mut Weft, repo: String) {
     adapter_vercel(world, repo, Extra::Isr);
+}
+
+#[given(
+    regex = r"^the repository (\S+) is a SvelteKit app built with its Vercel adapter, with routes that ask for a header, a host and a cookie$"
+)]
+fn a_sveltekit_app_with_conditions(world: &mut Weft, repo: String) {
+    adapter_vercel(world, repo, Extra::Conditions);
+}
+
+#[then(expr = "the router on that server answers {string} sent with {string} with {string}")]
+async fn the_router_answers_a_request_sent_with(world: &mut Weft, url: String, header: String, body: String) {
+    let (name, value) = header.split_once(": ").expect("a header is written `name: value`");
+    let (status, _, said) = answer(world, &url, &[(name, value)]).await;
+    assert_eq!((status, said.as_str()), (200, body.as_str()));
+}
+
+#[then(expr = "the router on that server answers {string} sent with {string} with status {int}")]
+async fn the_router_answers_a_request_sent_with_status(
+    world: &mut Weft,
+    url: String,
+    header: String,
+    status: u16,
+) {
+    let (name, value) = header.split_once(": ").expect("a header is written `name: value`");
+    assert_eq!(answer(world, &url, &[(name, value)]).await.0, status);
 }
 
 #[then(

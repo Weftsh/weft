@@ -63,7 +63,8 @@ pub struct Transform {
 }
 
 impl KeyTest {
-    fn passes(&self, key: &str, any_case: bool) -> bool {
+    /// Whether `key` (a key's name, or a condition's value) passes the test.
+    pub(crate) fn passes(&self, key: &str, any_case: bool) -> bool {
         let same = |a: &str, b: &str| if any_case { a.eq_ignore_ascii_case(b) } else { a == b };
         let folded = |text: &str| if any_case { text.to_ascii_lowercase() } else { text.to_owned() };
         let number = |bound: &str| Some((key.parse::<f64>().ok()?, bound.parse::<f64>().ok()?));
@@ -131,6 +132,25 @@ impl Transform {
             }
         }
         (!kept.is_empty()).then(|| kept.join("&"))
+    }
+
+    /// This transform of the request's headers applied to `headers` (names in lower case), as the router applies it
+    /// to the request: what the routes after it read.
+    pub fn headers(&self, headers: &mut Vec<(String, String)>) {
+        let Some(key) = &self.key else { return };
+        let keys = match key {
+            TransformKey::Named(name) => vec![name.to_ascii_lowercase()],
+            TransformKey::Where(_) => key.keys(headers.iter().map(|(name, _)| name.as_str()), true),
+        };
+        if matches!(self.op, TransformOp::Set | TransformOp::Delete) {
+            headers.retain(|(name, _)| !keys.iter().any(|key| key.eq_ignore_ascii_case(name)));
+        }
+        if matches!(self.op, TransformOp::Set | TransformOp::Append) {
+            let added = keys
+                .iter()
+                .flat_map(|key| self.args.iter().map(|arg| (key.to_ascii_lowercase(), arg.clone())));
+            headers.extend(added.collect::<Vec<_>>());
+        }
     }
 
     /// The path a function is given once this transform has run, `earlier` being what it was given before.

@@ -6,6 +6,7 @@
 //! that is present but malformed stops the deploy with the key's path, as Vercel's validation would.
 
 mod build_output;
+mod conditions;
 mod json;
 mod platform;
 mod prerender;

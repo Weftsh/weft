@@ -27,6 +27,10 @@ The first release, 0.1.0, will hold everything below.
 - A build output's route transforms apply as on Vercel: a route can set, add to or take away the request's headers and
   query parameters and the response's headers, and set the path its function is given, so a visitor's own
   `?__pathname=` never picks which page a SvelteKit site renders and keeps.
+- A build output's routes that ask for a header, a cookie, a query parameter or the host (`has`, `missing`) match only
+  the requests that hold it, as on Vercel, so a route for Next.js's flight data or for signed-in members answers only
+  them, and a condition's named groups fill the destination; a route whose condition cannot be read is left out and
+  named on the deploy, and middleware runs without it.
 - Each repository builds on the Node and package manager it asks for, which the server fetches and checks against
   what nodejs.org and the npm registry publish: npm, pnpm (from pnpm 12, its own program for the server, which pnpm's
   install script would put in place), Yarn and Bun. A command that runs pnpm, Yarn or Bun in a repository that

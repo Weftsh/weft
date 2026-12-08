@@ -59,7 +59,7 @@ directory linked under several names, which the reader and the host follow.
 - Edge functions on workerd (they run under Node meanwhile: decision 0027). Next.js middleware runs since
   decision 0048.
 - Prerender functions (ISR): caching a function's answer and revalidating it.
-- `error` routes, route conditions (`has`, `missing`), `wildcard` domains and `cache`.
+- `error` routes, route conditions (`has`, `missing`, applied since decision 0150), `wildcard` domains and `cache`.
 - Per-function settings from `.vc-config.json`: `environment`, `maxDuration`, `memory`, and `filePathMap`
   for outputs that leave function files outside their `.func` directory.
 - Each function in a container of its own, once the containerd runtime lands.

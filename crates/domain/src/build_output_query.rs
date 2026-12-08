@@ -7,26 +7,30 @@
 //! those of the headers go to the router, in order.
 
 use super::{OutputOutcome, OutputResolution, Walk};
-use crate::{Transform, TransformScope, merge_query};
+use crate::{Seen, Transform, TransformScope, merge_query};
 
-/// What the walk has done to the request so far.
+/// What the walk has done to the request so far, and what the routes' conditions see of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Changes {
     pub(super) query: Option<String>,
     pub(super) path: Option<String>,
     pub(super) transforms: Vec<Transform>,
+    pub(super) seen: Seen,
 }
 
 impl Changes {
-    /// Applies a matching route's transforms: the query's and the path's now, the headers' kept for the router.
+    /// Applies a matching route's transforms: the query's and the path's now, the headers' kept for the router, and
+    /// the request's headers to what later routes' conditions see.
     pub(super) fn transform(&mut self, transforms: Vec<Transform>) {
         for transform in transforms {
             match transform.scope {
                 TransformScope::RequestQuery => self.query = transform.query(self.query.as_deref()),
                 TransformScope::RequestPath => self.path = transform.path(self.path.take()),
-                TransformScope::RequestHeaders | TransformScope::ResponseHeaders => {
+                TransformScope::RequestHeaders => {
+                    transform.headers(&mut self.seen.headers);
                     self.transforms.push(transform);
                 }
+                TransformScope::ResponseHeaders => self.transforms.push(transform),
             }
         }
     }
@@ -49,6 +53,12 @@ impl Walk {
         taken
     }
 
+    /// The request's headers as the middleware left them, for the routes after it to read: its own request headers
+    /// among them.
+    pub fn seen_again(&mut self, headers: Vec<(String, String)>) {
+        self.changes.seen.headers = headers;
+    }
+
     /// The transforms of the response's headers gathered so far, for an answer the middleware gave itself.
     #[must_use]
     pub fn response_transforms(&self) -> Vec<Transform> {
@@ -58,7 +68,7 @@ impl Walk {
 
     /// Where the walk ends: `outcome`, with the headers and the changes to the request it gathered.
     pub(super) fn resolved(self, outcome: OutputOutcome) -> OutputResolution {
-        let Changes { query, path, transforms } = self.changes;
+        let Changes { query, path, transforms, .. } = self.changes;
         OutputResolution { outcome, headers: self.headers, query, path, transforms }
     }
 }
