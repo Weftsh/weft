@@ -44,6 +44,9 @@ pub struct Config {
     pub npm_registry: String,
     /// The root certificates downloads trust in place of Mozilla's (`SSL_CERT_FILE`), behind a proxy that holds its own.
     pub cert_file: Option<PathBuf>,
+    /// The runtime service beside the agent (`WEFT_RUNTIME_SOCKET`, decision 0132), which runs its apps as root so
+    /// they can be snapshotted; none where the agent's own runtime runs them all.
+    pub runtime_socket: Option<PathBuf>,
 }
 
 /// What apps run in.
@@ -140,6 +143,7 @@ impl Config {
                 .filter(|registry| !registry.is_empty())
                 .unwrap_or_else(|| weft_adapter_toolchains::NPM_REGISTRY.to_owned()),
             cert_file: get("SSL_CERT_FILE").filter(|v| !v.is_empty()).map(PathBuf::from),
+            runtime_socket: get("WEFT_RUNTIME_SOCKET").filter(|v| !v.is_empty()).map(PathBuf::from),
         })
     }
 }

@@ -35,11 +35,13 @@ mod moving;
 mod one_off;
 mod release_check;
 pub mod releases;
+mod runtime_service;
 mod runtimes;
 mod screenshot;
 mod shelf;
 mod smoke;
 mod socket;
+mod split_runtime;
 mod toolchains;
 mod work;
 
@@ -56,6 +58,7 @@ use crate::client::Client;
 pub use crate::config::Config;
 use crate::crons::Crons;
 pub use crate::releases::{Moved, Releases};
+pub use crate::runtime_service::serve_runtime;
 
 /// The agent's own readers of what reaches it from outside, which the fuzz targets reach (decision 0117): a folder
 /// someone uploaded to deploy, unpacked, and the sums a release is checked against.

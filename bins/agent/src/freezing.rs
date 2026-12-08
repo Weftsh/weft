@@ -86,7 +86,7 @@ impl Apps {
         let (project, revision) = app.split_once('/').ok_or_else(|| format!("`{app}` is not an app"))?;
         let to_snapshot = self.to_snapshot(project, revision);
         for id in &to_snapshot {
-            self.snapshots.discard(id)?;
+            self.forget_snapshot(id)?;
         }
         self.frozen.change(|apps| {
             apps.insert(app.to_owned());
@@ -126,7 +126,7 @@ impl Apps {
             .and_then(|()| self.runtime.checkpoint(id, &image).map_err(|e| e.to_string()))
             .and_then(|()| self.snapshots.keep(id, port));
         if taken.is_err() {
-            drop(self.snapshots.discard(id));
+            drop(self.forget_snapshot(id));
         }
         taken
     }
@@ -190,8 +190,15 @@ impl Apps {
                 self.start(process)
             }),
         };
-        drop(self.snapshots.discard(&process.id));
+        drop(self.forget_snapshot(&process.id));
         woken
+    }
+
+    /// Forgets a process's snapshot: the agent's record and image, then what the runtime keeps of its own (the runtime
+    /// service keeps the image itself, decision 0132).
+    pub(crate) fn forget_snapshot(&self, id: &str) -> Result<(), String> {
+        self.snapshots.discard(id)?;
+        self.runtime.forget_snapshot(id).map_err(|e| e.to_string())
     }
 
     /// Writes a line of the agent's own into `<project>/<revision>`'s logs.

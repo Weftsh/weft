@@ -41,13 +41,13 @@ const NEEDED: [(u32, &str); 4] =
 /// Whether containers can be snapshotted here, and why not.
 pub(crate) fn probe(root: bool) -> Result<(), String> {
     if !root {
-        return Err("the agent is not root, which CRIU needs".to_owned());
+        return Err("runc runs here as a user other than root, and CRIU needs root".to_owned());
     }
     let status = std::fs::read_to_string("/proc/self/status")
-        .map_err(|e| format!("cannot read the agent's capabilities: {e}"))?;
+        .map_err(|e| format!("cannot read runc's capabilities: {e}"))?;
     let missing = missing_capabilities(&status)?;
     if !missing.is_empty() {
-        return Err(format!("the agent lacks {}, which CRIU needs", missing.join(" and ")));
+        return Err(format!("runc runs here without {}, which CRIU needs", missing.join(" and ")));
     }
     let checked = Command::new("criu").arg("check").stdin(Stdio::null()).output();
     match checked {
@@ -67,7 +67,7 @@ pub(crate) fn missing_capabilities(status: &str) -> Result<Vec<&'static str>, St
         .lines()
         .find_map(|line| line.strip_prefix("CapEff:"))
         .and_then(|hex| u64::from_str_radix(hex.trim(), 16).ok())
-        .ok_or("cannot read the agent's capabilities")?;
+        .ok_or("cannot read runc's capabilities")?;
     Ok(NEEDED.iter().filter(|(bit, _)| effective & (1 << bit) == 0).map(|(_, name)| *name).collect())
 }
 

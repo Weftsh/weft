@@ -146,6 +146,7 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
         node_dist: None,
         npm_registry: String::new(),
         cert_file: None,
+        runtime_socket: None,
     };
     let runtime = ProcessRuntime::new(data.path().join("run")).unwrap();
     let clock = Arc::new(ManualClock::at(0));

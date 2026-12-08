@@ -94,20 +94,30 @@ impl Snapshots {
     }
 
     /// Removes what nothing will restore: images with no record (a checkpoint cut short), and the snapshots of
-    /// processes whose app is no longer frozen. What could not be removed, for the log.
-    pub(crate) fn clean_up(&self, frozen: impl Fn(&str) -> bool) -> Vec<String> {
+    /// processes whose app is no longer frozen, each also `forget`ten where the runtime keeps one of its own. What
+    /// could not be removed, for the log.
+    pub(crate) fn clean_up(
+        &self,
+        frozen: impl Fn(&str) -> bool,
+        forget: impl Fn(&str) -> Result<(), String>,
+    ) -> Vec<String> {
         let mut problems = Vec::new();
         let recorded: BTreeSet<String> = self.records().into_iter().collect();
         for id in recorded.iter().filter(|id| !frozen(id)) {
             problems.extend(self.discard(id).err());
+            problems.extend(forget(id).err());
         }
         let entries = std::fs::read_dir(&self.dir).into_iter().flatten().flatten();
         for entry in entries {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let leftover =
-                if entry.path().is_dir() { !recorded.contains(&name) } else { name.ends_with(".tmp") };
+            let image = entry.path().is_dir();
+            let leftover = if image { !recorded.contains(&name) } else { name.ends_with(".tmp") };
             if leftover && let Err(e) = remove(&entry.path()) {
                 problems.push(format!("cannot remove {}: {e}", entry.path().display()));
+            }
+            // An image with no record: a checkpoint cut short, whose snapshot the runtime may have finished.
+            if leftover && image {
+                problems.extend(forget(&name).err());
             }
         }
         problems
@@ -166,8 +176,20 @@ mod tests {
         image_in(&snapshots, "prj_2.rev_1.web");
         snapshots.keep("prj_2.rev_1.web", Some(12_346)).unwrap();
         std::fs::write(data.path().join("snapshots/prj_3.rev_1.web.json.tmp"), "{").unwrap();
-        let problems = snapshots.clean_up(|id| id.starts_with("prj_1."));
+        let forgotten = std::sync::Mutex::new(Vec::new());
+        let forget = |id: &str| {
+            forgotten.lock().unwrap().push(id.to_owned());
+            Ok(())
+        };
+        let problems = snapshots.clean_up(|id| id.starts_with("prj_1."), forget);
         assert!(problems.is_empty(), "{problems:?}");
+        let mut forgotten = forgotten.into_inner().unwrap();
+        forgotten.sort();
+        assert_eq!(
+            forgotten,
+            ["prj_1.rev_1.worker", "prj_2.rev_1.web"],
+            "what the runtime keeps of each goes too"
+        );
         let mut left: Vec<String> = std::fs::read_dir(data.path().join("snapshots"))
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())

@@ -17,13 +17,14 @@ use weft_ports::{CommandRunner, ImageBuilder, Runtime};
 use crate::config::{Config, RuntimeChoice};
 
 /// Where every container's cgroup is made, under each hierarchy.
-const CGROUPS: &str = "/weft";
+pub(crate) const CGROUPS: &str = "/weft";
 
 type Runner = Box<dyn CommandRunner + Send + Sync>;
 
 /// What apps run in, and what builds' commands run in.
 pub(crate) fn chosen(config: &Config) -> std::io::Result<(Box<dyn Runtime + Send + Sync>, Runner, bool)> {
-    let runtime = pick(config)?;
+    let mut runtime = pick(config)?;
+    runtime.chosen = crate::split_runtime::split(config, runtime.chosen)?;
     match runtime.snapshots() {
         Ok(()) => eprintln!("frozen apps are snapshotted with CRIU, and woken where they were"),
         Err(why) => eprintln!("frozen apps are stopped, and started afresh when woken: {why}"),
