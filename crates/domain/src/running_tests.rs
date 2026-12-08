@@ -97,6 +97,7 @@ fn says_which_node_its_build_ran_on_and_none_for_an_image() {
     let ran = Toolchain {
         node: Version::new(22, 11, 0),
         manager: Some(ManagerVersion { tool: ManagerTool::Pnpm, version: Version::new(9, 15, 0) }),
+        bun: None,
     };
     let mut spec = DeploySpec::empty(ConfigKind::Detected);
     spec.build.toolchain = Some(ran);

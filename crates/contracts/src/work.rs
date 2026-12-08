@@ -37,7 +37,7 @@ pub enum Work {
         token: Option<Box<RepoToken>>,
         /// For a rebuild, the runtime the revision's first build ran on, which it is built on again (decision 0090).
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        toolchain: Option<weft_domain::Toolchain>,
+        toolchain: Option<Box<weft_domain::Toolchain>>,
         /// A prebuild (decision 0094): build it and keep it in the team's bucket before reporting, for the server its
         /// app runs on to take; run nothing of it. Handed only to an agent that says it builds ahead.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -113,7 +113,7 @@ impl AssignedJob {
     #[must_use]
     pub fn on_toolchain(mut self, ran: Option<weft_domain::Toolchain>) -> Self {
         if let Work::Build { toolchain, .. } = &mut self.work {
-            *toolchain = ran;
+            *toolchain = ran.map(Box::new);
         }
         self
     }

@@ -164,7 +164,7 @@ mod tests {
             build.toolchain_ask = Some(ask);
             spec.fill_from(Preset { build, services: Vec::new(), warnings: Vec::new() });
         };
-        let nothing = ToolchainAsk { node: None, manager: None };
+        let nothing = ToolchainAsk { node: None, manager: None, bun: None };
 
         let mut vercel = DeploySpec::empty(ConfigKind::Vercel);
         vercel.build.install_command = Some("cd ../.. && pnpm install".to_owned());
@@ -182,7 +182,8 @@ mod tests {
         assert_eq!(manager(cron), Some(ManagerAsk::latest(ManagerTool::Yarn)));
 
         // What the repository names wins, at its version.
-        let named = ToolchainAsk { node: None, manager: ManagerAsk::from_package_manager("yarn@1.22.22") };
+        let named =
+            ToolchainAsk { node: None, manager: ManagerAsk::from_package_manager("yarn@1.22.22"), bun: None };
         let mut spec = DeploySpec::empty(ConfigKind::Vercel);
         spec.build.build_command = Some("pnpm run build".to_owned());
         fill(&mut spec, named.clone());
@@ -199,6 +200,7 @@ mod tests {
         let ask = crate::toolchain::ToolchainAsk {
             node: Some(crate::toolchain::NodeAsk::parse("20", "engines.node").unwrap()),
             manager: None,
+            bun: None,
         };
         let mut spec = DeploySpec::empty(ConfigKind::Procfile);
         spec.services.push(web("node server.js"));

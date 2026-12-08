@@ -20,7 +20,8 @@ pub struct Published {
 }
 
 impl Published {
-    /// Node 20.18.1 (LTS, Iron), 22.11.0 (LTS, Jod) and 23.3.0; pnpm 8.15.9, 9.14.4 and 9.15.0; Yarn 1.22.22.
+    /// Node 20.18.1 (LTS, Iron), 22.11.0 (LTS, Jod) and 23.3.0; pnpm 8.15.9, 9.14.4 and 9.15.0; Yarn 1.22.22; Bun
+    /// 1.2.23 and 1.3.4.
     pub fn usual() -> Self {
         let release = |version, lts: Option<&str>| NodeRelease { version, lts: lts.map(str::to_owned) };
         let manager = |tool, version| ManagerVersion { tool, version };
@@ -35,6 +36,8 @@ impl Published {
                 manager(ManagerTool::Pnpm, Version::new(9, 14, 4)),
                 manager(ManagerTool::Pnpm, Version::new(9, 15, 0)),
                 manager(ManagerTool::Yarn, Version::new(1, 22, 22)),
+                manager(ManagerTool::Bun, Version::new(1, 2, 23)),
+                manager(ManagerTool::Bun, Version::new(1, 3, 4)),
             ],
             tampered: Vec::new(),
         }
@@ -42,17 +45,18 @@ impl Published {
 }
 
 fn node(text: &str) -> ToolchainAsk {
-    ToolchainAsk { node: Some(NodeAsk::parse(text, "engines.node").unwrap()), manager: None }
+    ToolchainAsk { node: Some(NodeAsk::parse(text, "engines.node").unwrap()), manager: None, bun: None }
 }
 
 fn nothing() -> ToolchainAsk {
-    ToolchainAsk { node: None, manager: None }
+    ToolchainAsk { node: None, manager: None, bun: None }
 }
 
 fn manager(tool: ManagerTool, version: Option<Version>, hash: Option<&str>) -> ToolchainAsk {
     ToolchainAsk {
         node: None,
         manager: Some(ManagerAsk { tool, version, major: None, hash: hash.map(str::to_owned) }),
+        bun: None,
     }
 }
 
@@ -62,7 +66,7 @@ fn names(provided: &Provided) -> Vec<&str> {
 
 pub fn provides_the_newest_lts_node_with_npm_when_nothing_is_asked(toolchains: &impl Toolchains) {
     let provided = toolchains.provide(&nothing()).unwrap();
-    assert_eq!(provided.toolchain, Toolchain { node: Version::new(22, 11, 0), manager: None });
+    assert_eq!(provided.toolchain, Toolchain { node: Version::new(22, 11, 0), manager: None, bun: None });
     assert_eq!(names(&provided), ["Node 22.11.0"]);
     assert!(provided.parts[0].fetched_from.is_some(), "{provided:?}");
     assert!(provided.parts[0].folder.is_absolute(), "{provided:?}");
@@ -86,8 +90,11 @@ pub fn provides_the_package_manager_at_the_version_asked_or_its_latest(toolchain
 }
 
 pub fn provides_the_newest_release_of_the_major_asked(toolchains: &impl Toolchains) {
-    let line =
-        |major| ToolchainAsk { node: None, manager: Some(ManagerAsk::newest_of(ManagerTool::Pnpm, major)) };
+    let line = |major| ToolchainAsk {
+        node: None,
+        manager: Some(ManagerAsk::newest_of(ManagerTool::Pnpm, major)),
+        bun: None,
+    };
     let eight = toolchains.provide(&line(8)).unwrap();
     assert_eq!(
         eight.toolchain.manager,
@@ -115,8 +122,34 @@ pub fn keeps_what_it_fetched_for_the_next_build(toolchains: &impl Toolchains) {
 
 pub fn provides_exactly_a_toolchain_a_build_ran_on(toolchains: &impl Toolchains) {
     let pnpm = ManagerVersion { tool: ManagerTool::Pnpm, version: Version::new(9, 15, 0) };
-    let ran = Toolchain { node: Version::new(20, 18, 1), manager: Some(pnpm) };
+    let ran = Toolchain { node: Version::new(20, 18, 1), manager: Some(pnpm), bun: None };
     assert_eq!(toolchains.provide(&ran.ask()).unwrap().toolchain, ran);
+}
+
+/// For an app that runs on Bun beside another package manager: both, and Bun not twice where it is the
+/// package manager already.
+pub fn provides_bun_beside_the_package_manager_for_an_app_that_runs_on_it(toolchains: &impl Toolchains) {
+    let bun = || Some(ManagerAsk::newest_of(ManagerTool::Bun, 1));
+    let provided =
+        toolchains.provide(&ToolchainAsk { bun: bun(), ..manager(ManagerTool::Pnpm, None, None) }).unwrap();
+    assert_eq!(names(&provided), ["Node 22.11.0", "pnpm 9.15.0", "Bun 1.3.4"]);
+    let pnpm = ManagerVersion { tool: ManagerTool::Pnpm, version: Version::new(9, 15, 0) };
+    let ran =
+        Toolchain { node: Version::new(22, 11, 0), manager: Some(pnpm), bun: Some(Version::new(1, 3, 4)) };
+    assert_eq!(provided.toolchain, ran);
+    assert_eq!(provided.folders().len(), 3);
+    assert_eq!(toolchains.provide(&ran.ask()).unwrap().toolchain, ran);
+    let once =
+        toolchains.provide(&ToolchainAsk { bun: bun(), ..manager(ManagerTool::Bun, None, None) }).unwrap();
+    assert_eq!(names(&once), ["Node 22.11.0", "Bun 1.3.4"]);
+    assert_eq!(once.toolchain.bun, None);
+    assert!(
+        toolchains.prune(&[ran], Duration::ZERO).unwrap().is_empty(),
+        "Bun was kept for the app that runs on it"
+    );
+    let mut removed = toolchains.prune(&[], Duration::ZERO).unwrap();
+    removed.sort();
+    assert_eq!(removed, ["Bun 1.3.4", "Node 22.11.0", "pnpm 9.15.0"]);
 }
 
 pub fn says_what_was_asked_when_no_release_matches(toolchains: &impl Toolchains) {
@@ -175,6 +208,7 @@ macro_rules! toolchains_contract {
                 provides_the_newest_release_of_the_major_asked,
                 keeps_what_it_fetched_for_the_next_build,
                 provides_exactly_a_toolchain_a_build_ran_on,
+                provides_bun_beside_the_package_manager_for_an_app_that_runs_on_it,
                 says_what_was_asked_when_no_release_matches,
                 refuses_a_package_manager_whose_hash_is_not_the_one_asked,
                 prunes_what_nothing_used_but_what_apps_run_on

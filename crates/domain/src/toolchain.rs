@@ -259,12 +259,15 @@ pub fn called_manager(command: &str) -> Option<ManagerTool> {
 }
 
 /// What a repository asks of its runtime, as its build finds it: none for one with no `package.json`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ToolchainAsk {
     /// None: the newest LTS release.
     pub node: Option<NodeAsk>,
     /// None: npm, which comes with Node.
     pub manager: Option<ManagerAsk>,
+    /// Bun, for an app that runs on it beside another package manager (`vercel.json`'s `bunVersion`):
+    /// none where Bun is the package manager, whose program runs the app. Its `tool` is Bun.
+    pub bun: Option<ManagerAsk>,
 }
 
 /// The package manager a build ran with, at its version.
@@ -280,6 +283,9 @@ pub struct Toolchain {
     pub node: Version,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manager: Option<ManagerVersion>,
+    /// The Bun its app runs on beside a package manager that is not Bun (`vercel.json`'s `bunVersion`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bun: Option<Version>,
 }
 
 impl Toolchain {
@@ -290,16 +296,25 @@ impl Toolchain {
             manager: self
                 .manager
                 .map(|m| ManagerAsk { version: Some(m.version), ..ManagerAsk::latest(m.tool) }),
+            bun: self
+                .bun
+                .map(|version| ManagerAsk { version: Some(version), ..ManagerAsk::latest(ManagerTool::Bun) }),
         }
     }
 }
 
-/// `Node 22.11.0 with pnpm 9.15.0`, or `with npm` when it is Node's own.
+/// `Node 22.11.0 with pnpm 9.15.0`, or `with npm` when it is Node's own, and `and Bun 1.3.4` for an app that runs on
+/// Bun beside them.
 impl fmt::Display for Toolchain {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Node {} with ", self.node)?;
         match self.manager {
-            Some(manager) => write!(f, "Node {} with {} {}", self.node, manager.tool.name(), manager.version),
-            None => write!(f, "Node {} with npm", self.node),
+            Some(manager) => write!(f, "{} {}", manager.tool.name(), manager.version)?,
+            None => f.write_str("npm")?,
+        }
+        match self.bun {
+            Some(bun) => write!(f, " and Bun {bun}"),
+            None => Ok(()),
         }
     }
 }

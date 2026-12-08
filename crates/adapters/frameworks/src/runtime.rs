@@ -34,7 +34,7 @@ pub(crate) fn ask(
             None
         }
     });
-    (ToolchainAsk { node, manager: manager_ask(manager) }, warning)
+    (ToolchainAsk { node, manager: manager_ask(manager), bun: None }, warning)
 }
 
 /// The package manager to fetch: none for npm, which comes with Node. At the version `packageManager` names, else, for
