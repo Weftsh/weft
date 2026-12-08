@@ -89,6 +89,15 @@ fn names_each_package_managers_package_on_the_registry() {
 }
 
 #[test]
+fn names_the_package_holding_pnpms_program_for_each_kind_of_server_and_none_for_the_others() {
+    assert_eq!(ManagerTool::Pnpm.native(Arch::X86_64), Some("@pnpm/exe.linux-x64"));
+    assert_eq!(ManagerTool::Pnpm.native(Arch::Aarch64), Some("@pnpm/exe.linux-arm64"));
+    for tool in [ManagerTool::Yarn, ManagerTool::YarnBerry, ManagerTool::Bun] {
+        assert_eq!(tool.native(Arch::X86_64), None, "{tool:?}");
+    }
+}
+
+#[test]
 fn says_a_toolchain_as_a_deployment_shows_it() {
     let npm = Toolchain { node: Version::new(22, 11, 0), manager: None };
     assert_eq!(npm.to_string(), "Node 22.11.0 with npm");

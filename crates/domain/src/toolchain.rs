@@ -39,6 +39,17 @@ impl ManagerTool {
         }
     }
 
+    /// The package holding its program built for this kind of server, where its own package lists one among its
+    /// optional dependencies and holds only placeholders for it (pnpm from 12): `@pnpm/exe.linux-x64`. Weft's servers
+    /// run glibc's builds.
+    pub const fn native(self, arch: Arch) -> Option<&'static str> {
+        match (self, arch) {
+            (Self::Pnpm, Arch::X86_64) => Some("@pnpm/exe.linux-x64"),
+            (Self::Pnpm, Arch::Aarch64) => Some("@pnpm/exe.linux-arm64"),
+            (Self::Yarn | Self::YarnBerry | Self::Bun, _) => None,
+        }
+    }
+
     /// Its folder under a server's toolchains: `pnpm`, `yarn`, `yarn-berry`, `bun`.
     pub const fn folder(self) -> &'static str {
         match self {

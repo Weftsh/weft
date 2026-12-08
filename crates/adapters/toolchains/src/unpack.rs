@@ -23,7 +23,7 @@ fn inside(path: &Path) -> Option<PathBuf> {
 }
 
 /// Whether a folder on the way to `path` in `into` is a link, which an entry would be written through.
-fn through_a_link(into: &Path, path: &Path) -> bool {
+pub(crate) fn through_a_link(into: &Path, path: &Path) -> bool {
     let mut at = into.to_path_buf();
     let parents = path.parent().map(Path::components).into_iter().flatten();
     parents.into_iter().any(|part| {

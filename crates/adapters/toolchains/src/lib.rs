@@ -6,6 +6,7 @@
 mod fetch;
 mod kept;
 pub mod mirror;
+mod native;
 mod node;
 mod packages;
 mod unpack;

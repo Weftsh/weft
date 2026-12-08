@@ -148,6 +148,7 @@ it, as its ACME client would have.
 | 101 | The router moves to the next release (decision 0115): the e2e stack's router started from a releases folder on :8080 and :8443, `current` moved to the next release under four visitors' requests to shop, site and appsdk; 17,309 answered and none refused, both sockets held by the new process running the new release, the old one gone, and the minute's count 17,315 (the load and six checks, each once); a release that exits left the router serving; going back under load, 11,452 answered and none refused; a frozen preview woken through the router two handovers on | 2026-12-07 | Pass, after a fix |
 | 102 | The upgrade test (decision 0116): 07d2d2e, 2ebeafb and this tree built as signed releases; Weft installed at the first, its agent taking each next release itself from the control plane that names it, each control plane started beside the one before (which still answered, wrote, and started again on the migrated database); 34,367 visitors to each app answered and none not, through two upgrades; from 2ebeafb alone, its router handed over as well, 16,802 and 16,804 answered and none not | 2026-12-07 | Pass, after a fix to the test |
 | 103 | The PRD's targets under load (decision 0118): `tools/load-test.sh`, this tree built as a release, a control plane, an agent and a router on :4770 and :8170, a static site and nine apps deployed through the CLI; an app asked directly and through the router, 2000 requests one at a time and 2000 sixteen at a time, overhead at the 95th percentile 0.16 ms and 0.71 ms, the static site 0.29 ms; the shop set to freeze after a minute and fifty visitors at once each time it froze, three times, all 150 answered by the app, 817 ms at the 95th percentile (a cold start); the agent's peak 11 MB, the router's 16 MB | 2026-12-07 | Pass, after two fixes in the router: Nagle's algorithm held a proxied body behind the visitor's delayed acknowledgement (41 ms at the 95th percentile), and requests a wake let go together could be handed upstreams from before it, no replica (503) or the one stopped as it froze (502) |
+| 104 | pnpm from 12 (decision 0090): acme/pnpm12, `packageManager: pnpm@12.26.0`, built in runc on pnpm 12.26.0 fetched from the npm registry with its program for the server, `@pnpm/exe.linux-x64`, put in place of the package's four placeholders; `pnpm install`, the build, the app's own `pnpm --version` and `pn --version`, and `weft run`'s `pnpx --version` all on 12.26.0; a pnpm kept without its program, as a server kept one before, fetched again on the next deploy, and kept after | 2026-12-08 | Pass |
 
 ### 1. A static site
 
@@ -3431,3 +3432,25 @@ From 2ebeafb alone, the router handed over too: "weft router serving in place of
 
 The first run did not build 2ebeafb: one target folder for two source folders let cargo take 07d2d2e's `weft-domain`
 for 2ebeafb's (CLAUDE.md, Known fixes); every release is now built from one folder. Last run 7 December 2026.
+
+### 104. pnpm from 12
+
+The conformance corpus (decision 0131) found every build on pnpm 12, the registry's latest, failing: "Could not download
+the pnpm 12.26.0 binary: EROFS: read-only file system". pnpm from 12 is a program per kind of server, in a package of its
+own that pnpm's install script puts in place of the `pnpm` package's placeholders; Weft runs no package's scripts, so
+the placeholders tried to download it into the toolchain's folder, which a build's container mounts read-only. The
+agent now fetches that package itself (decision 0090). acme/pnpm12 asks for Node `22.x` and `pnpm@12.26.0`; its build
+writes what it ran on, and its server answers with that and what `pnpm --version` and `pn --version` say.
+
+```sh
+$W projects create pnpm12 --repo acme/pnpm12 && $W deploy pnpm12 && ready pnpm12
+$W logs pnpm12 | grep -E 'pnpm 12|Done in'   # pnpm 12.26.0, fetched from registry.npmjs.org; Done in 14ms using pnpm v12.26.0
+r pnpm12.weft.localhost /    # built on v22.23.5 with pnpm/12.26.0 ...; running on v22.23.5, pnpm 12.26.0, pn 12.26.0
+$W run pnpm12 "pnpm --version && pnpx --version"   # 12.26.0, 12.26.0
+```
+
+In `data-a/toolchains/pnpm/12.26.0`, `package/pnpm`, `pn`, `pnpx` and `pnx` are one file with
+`package/node_modules/@pnpm/exe.linux-x64/pnpm` (one inode, five links), a 61 MB x86-64 ELF executable. Then the
+folder was made as a server kept it before: `package/node_modules` removed and the four programs replaced with
+placeholders that fail. The next deploy's log said "pnpm 12.26.0, fetched from registry.npmjs.org", not "kept on this
+server", and the build passed; the deploy after it said "kept on this server". Last run 8 December 2026.

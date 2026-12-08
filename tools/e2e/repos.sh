@@ -166,4 +166,20 @@ require("http").createServer((req, res) => {
 }).listen(Number(process.env.PORT), "127.0.0.1");
 J
 commit $W v1; git clone -q --bare $W $E/git/acme/runtime.git
-echo "repos: acme/site, acme/shop, acme/edge, acme/counter, acme/probe, acme/runtime"
+# pnpm from 12, a program per kind of server that the agent puts in place of its package's placeholders (decision 0090).
+W=$E/work/pnpm12; mkdir -p $W; cd $W; git init -q -b main
+cat > package.json <<'J'
+{ "name": "pnpm12", "private": true, "engines": { "node": "22.x" }, "packageManager": "pnpm@12.26.0",
+  "scripts": { "build": "node -e \"require('fs').writeFileSync('built.txt', process.version + ' with ' + process.env.npm_config_user_agent)\"", "start": "node server.js" } }
+J
+cat > server.js <<'J'
+const fs = require("fs");
+const { execSync } = require("child_process");
+require("http").createServer((req, res) => {
+  const pnpm = execSync("pnpm --version").toString().trim();
+  const pn = execSync("pn --version").toString().trim();
+  res.end(`built on ${fs.readFileSync("built.txt", "utf8")}; running on ${process.version}, pnpm ${pnpm}, pn ${pn}\n`);
+}).listen(Number(process.env.PORT), "127.0.0.1");
+J
+commit $W v1; git clone -q --bare $W $E/git/acme/pnpm12.git
+echo "repos: acme/site, acme/shop, acme/edge, acme/counter, acme/probe, acme/runtime, acme/pnpm12"

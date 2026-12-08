@@ -191,3 +191,67 @@ fn takes_a_pin_to_the_tarball_or_for_yarn_berry_to_its_one_file() {
         );
     }
 }
+
+fn latest_pnpm() -> ToolchainAsk {
+    ToolchainAsk {
+        node: None,
+        manager: Some(ManagerAsk { tool: ManagerTool::Pnpm, version: None, hash: None }),
+    }
+}
+
+/// pnpm 12.26.0 published as the registry has it, as pnpm's latest, its program saying its version.
+fn publish_pnpm_12(mirror: &Mirror) {
+    mirror.pnpm_from_12(Version::new(12, 26, 0), "#!/bin/sh\necho 12.26.0\n", true).unwrap();
+}
+
+#[test]
+fn runs_pnpms_own_program_for_this_server_in_place_of_its_placeholders() {
+    let (toolchains, held) = make(&Published::usual());
+    publish_pnpm_12(&held.mirror);
+    let provided = toolchains.provide(&latest_pnpm()).unwrap();
+    let pnpm = &provided.parts[1];
+    assert_eq!(pnpm.name, "pnpm 12.26.0");
+    for program in ["pnpm", "pn", "pnpx", "pnx"] {
+        assert_eq!(says(&pnpm.folder.join("bin").join(program)), "12.26.0", "{program}");
+    }
+}
+
+#[test]
+fn refuses_a_pnpm_whose_program_is_not_what_the_registry_says() {
+    let (toolchains, held) = make(&Published::usual());
+    publish_pnpm_12(&held.mirror);
+    let native = ManagerTool::Pnpm.native(toolchains.arch).unwrap();
+    let file = format!("{}-12.26.0.tgz", native.rsplit('/').next().unwrap());
+    let tarball = held.folder.path().join("registry").join(native.replace('/', "%2f")).join("-").join(&file);
+    let mut bytes = std::fs::read(&tarball).unwrap();
+    bytes.push(0);
+    std::fs::write(&tarball, bytes).unwrap();
+    let refused = toolchains.provide(&latest_pnpm()).unwrap_err();
+    assert_eq!(refused.to_string(), format!("{file} does not match the npm registry's integrity"));
+    assert!(!held.kept.path().join("toolchains/pnpm/12.26.0").exists());
+}
+
+#[test]
+fn fetches_again_a_pnpm_kept_without_its_program() {
+    let (toolchains, held) = make(&Published::usual());
+    publish_pnpm_12(&held.mirror);
+    let pinned = ToolchainAsk {
+        node: None,
+        manager: Some(ManagerAsk {
+            tool: ManagerTool::Pnpm,
+            version: Some(Version::new(12, 26, 0)),
+            hash: None,
+        }),
+    };
+    for ask in [latest_pnpm(), pinned] {
+        let folder = toolchains.provide(&ask).unwrap().parts[1].folder.clone();
+        // As a server kept it before Weft fetched pnpm's program: its own package alone, placeholders and all.
+        std::fs::remove_dir_all(folder.join("package/node_modules")).unwrap();
+        let placeholder = folder.join("package/pnpm");
+        std::fs::remove_file(&placeholder).unwrap();
+        std::fs::write(&placeholder, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&placeholder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let provided = toolchains.provide(&ask).unwrap();
+        assert_eq!(says(&provided.parts[1].folder.join("bin/pnpm")), "12.26.0");
+    }
+}
