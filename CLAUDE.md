@@ -49,7 +49,7 @@ pnpm --dir web/dashboard test   # its features in Chrome against the real contro
 pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weft/app, the SDK an app imports (decision 0105)
 ```
 
-Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, `cargo-llvm-cov` and
+Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, `cargo-machete` (decision 0126), `cargo-llvm-cov` and
 the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (decision 0113), `cargo-mutants` for the
 domain's mutation score (decision 0114), `cargo-fuzz` and the nightly toolchain `xtask/src/fuzz.rs` pins for fuzzing
 (decision 0117), Semgrep at the release `.semgrep/requirements.txt` pins (`python3 -m venv ~/.cache/weft-semgrep &&
@@ -140,6 +140,9 @@ down gets paid for again.
   `spdx-license-list` (`licenses/FSL-1.1-ALv2.json`), which is how `LICENSE.md` was made.
 - cargo-deny 0.22 takes `--config` before the subcommand: `cargo deny --config .unslop/deny.toml check`.
   `check --config` (in older docs) fails with "unexpected argument".
+- The unused-dependencies gate said "cargo-machete is not installed" where `cargo machete --version` worked: cargo-machete
+  reads itself as a cargo subcommand only where `CARGO_PKG_NAME` is unset, and `cargo xtask` (a `cargo run`) sets it for
+  every process xtask starts, so `machete` and `--version` were read as folders to search. xtask removes the variable.
 - In the cloud sandbox, copying downloaded tool binaries into `~/.cargo/bin` is refused by the permission
   checker. `cargo install --locked cargo-nextest cargo-deny` works (about five minutes; run it in the
   background).
@@ -600,6 +603,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Changelog (decision 0110): `CHANGELOG.md`'s shape in `cargo xtask check`; a change to a scenario or the contract's catalog with no change to it fails the run | Its shape | Yes |
 | Semgrep with Weft's own rules (`.semgrep/`, decision 0119): a secret in a derived `Debug`, a blocking call in async code, TLS checks off, shell or SQL built from values, a world-writable mode, randomness not from the OS, a secret compared with `==`, a workflow running what a pull request wrote, HTML from a string; an exception is a `nosemgrep` that says why | | The files a change touches that it reads, beside clippy and the tests; every file, and each rule against its fixture, when `.semgrep/` or `.semgrepignore` changed |
 | cargo-deny: licences, advisories (cargo-audit's RustSec database, decision 0119), bans, sources | | When a manifest changed |
+| cargo-machete: no crate declares a dependency it never uses (decision 0126) | | Yes |
 | TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`), and `CloudLimit` when `.github/workflows/ci.yml` or `xtask/` changed; every model when `tools/check-specs.sh` changed |
 | Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in two shards, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, or how the web gates run changed |
 | App SDK (`web/app-sdk`, decision 0105): its tests (its routes held to the contract's), its types and the declarations it ships checked as an app would import them, and what `npm pack` would publish | | When `web/app-sdk/`, `web/sdk/src/operations.ts`, what the web packages share, or how the web gates run changed |
