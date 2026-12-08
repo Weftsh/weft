@@ -137,10 +137,10 @@ fn reads_image_settings_for_the_optimiser() {
 }
 
 #[test]
-fn honours_legacy_env_below_project_variables() {
+fn gives_build_env_to_the_build_and_env_to_the_running_app_as_vercel_does() {
     let s = spec(r#"{"build": {"env": {"A": "1"}}, "env": {"B": "2"}}"#);
-    assert_eq!(s.build.env.get("A").map(String::as_str), Some("1"));
-    assert_eq!(s.build.env.get("B").map(String::as_str), Some("2"));
+    assert_eq!(s.build.env.iter().collect::<Vec<_>>(), [(&"A".to_owned(), &"1".to_owned())]);
+    assert_eq!(s.env.iter().collect::<Vec<_>>(), [(&"B".to_owned(), &"2".to_owned())]);
 }
 
 #[test]

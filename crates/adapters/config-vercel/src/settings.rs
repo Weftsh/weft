@@ -137,7 +137,7 @@ pub(crate) fn git(spec: &mut DeploySpec, value: &Value) -> Result<(), ConfigErro
     Ok(())
 }
 
-/// `build.env` and the legacy top-level `env`: honoured, below the project's own environment variables.
+/// `build.env`: the build's, below the project's own environment variables, and never the running app's (decision 0144).
 pub(crate) fn build(spec: &mut DeploySpec, value: &Value) -> Result<(), ConfigError> {
     for (name, setting) in object("build", value)? {
         if name == "env" {
@@ -149,7 +149,9 @@ pub(crate) fn build(spec: &mut DeploySpec, value: &Value) -> Result<(), ConfigEr
     Ok(())
 }
 
+/// The top-level `env`: the running app's, as Vercel gives it to the deployment's functions, below the project's own
+/// environment variables, and never the build's (decision 0144).
 pub(crate) fn env(spec: &mut DeploySpec, value: &Value) -> Result<(), ConfigError> {
-    spec.build.env.extend(string_map("env", value)?);
+    spec.env.extend(string_map("env", value)?);
     Ok(())
 }

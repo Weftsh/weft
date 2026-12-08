@@ -50,7 +50,8 @@ pub struct BuildSettings {
     pub framework: Option<String>,
     /// Runs before a revision takes traffic (migrations); a failure aborts the release.
     pub release_command: Option<String>,
-    /// Build-time environment from the config file. Project environment variables take priority.
+    /// Build-time environment from the config file (`vercel.json`'s `build.env`), which its running app is not given
+    /// (decision 0144). Project environment variables take priority.
     pub env: BTreeMap<String, String>,
     /// The Dockerfile the app's image is built from, relative to the project's directory (decision 0077): the
     /// image says how it runs, and no preset fills anything in.
@@ -252,6 +253,10 @@ pub struct DeploySpec {
     /// server alone, which answers everything, and never serves its checkout as files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_in_server: Option<crate::api_functions::ApiFunctions>,
+    /// Run-time environment from the config file (`vercel.json`'s top-level `env`), which Vercel gives the deployment's
+    /// functions and not its build (decision 0144): over Vercel's own variables, beneath the project's.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
 }
 
 impl DeploySpec {
@@ -274,6 +279,7 @@ impl DeploySpec {
             image: None,
             api: None,
             api_in_server: None,
+            env: BTreeMap::new(),
         }
     }
 

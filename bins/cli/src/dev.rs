@@ -1,8 +1,9 @@
-//! `weft dev`: the app on this machine, with its project's preview variables, at a URL named like its preview
-//! (decision 0033): `http://<branch>--<project>.localhost`, with no port when this machine lets `weft` listen
+//! `weft dev`: the app on this machine, with its project's preview variables over those its config file names for it
+//! (`vercel.json`'s `env`, as `vercel dev` gives them, decision 0144), at a URL named like its preview (decision 0033): `http://<branch>--<project>.localhost`, with no port when this machine lets `weft` listen
 //! on port 80, and with the app's own port otherwise. The command is the one a deploy would find: `vercel.json`'s
 //! `devCommand`, the project's own (decision 0098), or the framework's `dev` script.
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -28,7 +29,7 @@ pub(crate) fn dev(
     out: &mut dyn Write,
 ) -> Result<i32, ApiError> {
     let view: ProjectView = client.get(&format!("/v1/projects/{}", segment(project)))?;
-    let command = dev_command(folder, &view.build)?;
+    let (command, config_env) = dev_command(folder, &view.build)?;
     let values: EnvValues = client.get(&format!("/v1/projects/{}/env/values/preview", segment(project)))?;
     // `symbolic-ref` names the branch even before its first commit; a detached HEAD has none.
     let branch = git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
@@ -43,6 +44,7 @@ pub(crate) fn dev(
         .arg("-c")
         .arg(format!("exec 2>&1; {command}"))
         .current_dir(folder)
+        .envs(&config_env)
         .envs(&values.values)
         .env("PORT", port.to_string())
         .stdout(Stdio::piped())
@@ -69,15 +71,18 @@ fn host(project: &str, branch: Option<&str>, production_branch: &str) -> String 
 }
 
 /// The command a deploy of this folder would run for development: its configuration's, the project's own (decision
-/// 0098), or its framework's.
-fn dev_command(folder: &Path, settings: &ProjectBuild) -> Result<String, ApiError> {
+/// 0098), or its framework's; with the run-time variables its configuration names.
+fn dev_command(
+    folder: &Path,
+    settings: &ProjectBuild,
+) -> Result<(String, BTreeMap<String, String>), ApiError> {
     let sources: [&dyn ConfigSource; 3] = [&PlatformJson, &VercelJson, &Procfile];
     // The folder as part of its git checkout, as a build sees it: a monorepo's app takes its workspace's manager.
     let here = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
     let top = git(&here, &["rev-parse", "--show-toplevel"]).map_or_else(|| here.clone(), PathBuf::from);
     let spec = resolve_deploy(&sources, &PackageJson, &FsRepo::within(&top, &here), settings)
         .map_err(|e| ApiError::new(ErrorCode::InvalidInput, e.to_string()))?;
-    spec.and_then(|spec| spec.build.dev_command).ok_or_else(|| {
+    spec.and_then(|spec| Some((spec.build.dev_command?, spec.env))).ok_or_else(|| {
         ApiError::new(
             ErrorCode::InvalidInput,
             "no dev command here: add a `dev` script to package.json or `devCommand` to platform.json, or set the \
@@ -132,13 +137,24 @@ mod tests {
         std::fs::write(checkout.path().join("pnpm-lock.yaml"), "").unwrap();
         std::fs::write(web.join("package.json"), r#"{"scripts":{"dev":"vite"}}"#).unwrap();
         assert_eq!(
-            dev_command(&web, &ProjectBuild::default()).unwrap(),
+            dev_command(&web, &ProjectBuild::default()).unwrap().0,
             "npm run dev",
             "not a git checkout yet"
         );
         let init = Command::new("git").arg("init").arg("-q").arg(checkout.path()).status().unwrap();
         assert!(init.success());
-        assert_eq!(dev_command(&web, &ProjectBuild::default()).unwrap(), "pnpm run dev");
+        assert_eq!(dev_command(&web, &ProjectBuild::default()).unwrap().0, "pnpm run dev");
+    }
+
+    #[test]
+    fn gives_the_app_the_variables_its_vercel_json_names_as_vercel_dev_does() {
+        let folder = weft_testkit::TempDir::new("dev-env");
+        let config =
+            r#"{"devCommand": "vite", "env": {"GREETING": "hello"}, "build": {"env": {"BUILT": "1"}}}"#;
+        std::fs::write(folder.path().join("vercel.json"), config).unwrap();
+        let (command, env) = dev_command(folder.path(), &ProjectBuild::default()).unwrap();
+        assert_eq!(command, "vite");
+        assert_eq!(env, BTreeMap::from([("GREETING".to_owned(), "hello".to_owned())]), "not the build's");
     }
 
     #[test]

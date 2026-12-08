@@ -1,7 +1,8 @@
 //! The variables Vercel gives a deployment's running app (decision 0139): `VERCEL`, `VERCEL_ENV`, its URLs, its ids
-//! and its git facts, but not `CI`. They are kept beside the build when it is built, from what the claim and the fetch
-//! said, and apart from the project's own variables: none of them is a secret, so no log hides their values, where
-//! every log hides the project's.
+//! and its git facts, but not `CI`; and those its config file names for it (`vercel.json`'s top-level `env`, decision
+//! 0144), over them. They are kept beside the build when it is built, from what the claim, the fetch and the config
+//! said, and apart from the project's own variables: they are none of the project's secrets, which every log hides,
+//! and the config's are in its repository for anyone who reads it.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -12,29 +13,32 @@ use weft_domain::{DeploySpec, RepoRef, VercelEnv};
 
 use crate::archive::Made;
 
-/// What `work`'s app, built as `spec`, is told, its build having been `made` from a commit: nothing for a run, a repository
-/// that will not read, or an image's app, which is not one made for Vercel and sees the project's variables alone, as
-/// its build does (decision 0138).
+/// What `work`'s app, built as `spec`, is told, its build having been `made` from a commit: the variables its config
+/// file names, over Vercel's. Nothing for a run; and none of Vercel's for a repository that will not read, or an image's
+/// app, which is not one made for Vercel and sees no more than its build does (decision 0138).
 pub(crate) fn of_build(work: &Work, spec: &DeploySpec, made: &Made) -> Vec<(String, String)> {
     let Work::Build { project, revision, repo, branch, production, urls, github, .. } = work else {
         return Vec::new();
     };
-    if spec.image.is_some() {
-        return Vec::new();
-    }
-    let Ok(repo) = RepoRef::parse(repo) else { return Vec::new() };
-    VercelEnv {
-        production: *production,
-        project,
-        deployment: revision,
-        repo: &repo,
-        branch,
-        commit: made.commit.as_deref(),
-        note: made.note.as_ref(),
-        github: github.as_deref(),
-        urls: urls.as_deref(),
-    }
-    .run()
+    let vercel = match RepoRef::parse(repo) {
+        Ok(repo) if spec.image.is_none() => VercelEnv {
+            production: *production,
+            project,
+            deployment: revision,
+            repo: &repo,
+            branch,
+            commit: made.commit.as_deref(),
+            note: made.note.as_ref(),
+            github: github.as_deref(),
+            urls: urls.as_deref(),
+        }
+        .run(),
+        _ => Vec::new(),
+    };
+    let mut vars: Vec<(String, String)> =
+        vercel.into_iter().filter(|(key, _)| !spec.env.contains_key(key)).collect();
+    vars.extend(spec.env.iter().map(|(key, value)| (key.clone(), value.clone())));
+    vars
 }
 
 /// Which deploy `work` builds and where it is reached, for what its build and its `ignoreCommand` are told.

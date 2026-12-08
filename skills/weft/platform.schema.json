@@ -115,7 +115,7 @@
       "type": ["string", "null"]
     },
     "env": {
-      "description": "Variables for the build, below the project's own. Committed in plain text: never a secret.",
+      "description": "Variables for the running app (its processes, its crons' commands, `weft run` and `weft dev`), not its build, below the project's own. Committed in plain text: never a secret.",
       "$ref": "#/$defs/variables"
     },
     "build": {
@@ -123,7 +123,7 @@
       "additionalProperties": false,
       "properties": {
         "env": {
-          "description": "Variables for the build, below the project's own. Committed in plain text: never a secret.",
+          "description": "Variables for the build alone, not the running app, below the project's own. Committed in plain text: never a secret.",
           "$ref": "#/$defs/variables"
         }
       }

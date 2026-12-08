@@ -46,6 +46,42 @@ fn an_app_answering_with_a_variable(world: &mut Weft, repo: String, variable: St
     world.repository = Some((repo, super::apps::app_files(&greeting)));
 }
 
+/// A server made for Vercel, a `server.js` with no framework (decision 0133), that answers with two of its variables, and
+/// a build that writes what it saw of them to `public/build.txt`, which is served before the server; with `vercel.json`
+/// beside them, as the step's docstring says it.
+#[given(
+    regex = r"^the repository (\S+) is a Node server that answers with its (\S+) and (\S+) variables, with this vercel\.json:$"
+)]
+fn a_node_server_with_a_vercel_json(
+    world: &mut Weft,
+    step: &cucumber::gherkin::Step,
+    repo: String,
+    first: String,
+    second: String,
+) {
+    let config = step.docstring.clone().expect("the step needs the file as a docstring");
+    let read = |name: &str| format!("(process.env.{name} ?? \"(unset)\")");
+    let (first, second) = (read(&first), read(&second));
+    let server = format!(
+        "require(\"node:http\").createServer((req, res) => res.end({first} + \" \" + {second} + \" at \" + req.url))\n  \
+         .listen(process.env.PORT);\n"
+    );
+    let build = format!(
+        "const fs = require(\"node:fs\");\nfs.mkdirSync(\"public\", {{ recursive: true }});\n\
+         fs.writeFileSync(\"public/build.txt\", {first} + \" \" + {second});\n"
+    );
+    let package = r#"{ "name": "shop", "private": true, "scripts": { "build": "node build.js" } }"#;
+    let files = vec![
+        ("package.json".to_owned(), package.to_owned()),
+        ("server.js".to_owned(), server),
+        ("build.js".to_owned(), build),
+        ("vercel.json".to_owned(), config),
+        // `public` is served before the server when the checkout has it (decision 0133).
+        ("public/robots.txt".to_owned(), "User-agent: *".to_owned()),
+    ];
+    world.repository = Some((repo, files));
+}
+
 #[given(regex = r#"^its newest commit is by "([^"]+)", saying "([^"]+)"$"#)]
 fn the_newest_commit_says(world: &mut Weft, author: String, message: String) {
     super::builds::repository(world).note_newest(&message, &author);
