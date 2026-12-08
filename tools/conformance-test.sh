@@ -211,6 +211,23 @@ fallback = "the build printed nothing" if said is not None else "its log could n
 print((lines[-1] if lines else why or fallback).replace("\t", " ").replace("\n", " ")[:200])
 PY
 }
+explain() { # <entry's folder>: after last_line, the build's last lines and the entry's vercel.json, for the job's log alone
+  python3 - "$R/said.json" "$1/vercel.json" << 'PY'
+import json, sys
+def load(path):
+    try:
+        with open(path) as file:
+            return json.load(file)
+    except (OSError, ValueError):
+        return None
+lines = [line.get("text", "").rstrip() for line in (load(sys.argv[1]) or {}).get("lines", [])]
+for line in [line for line in lines if line.strip()][-15:]:
+    print("    | " + line[:200])
+config = load(sys.argv[2])
+if config is not None:
+    print("    vercel.json: " + json.dumps(config, separators=(",", ":"))[:600])
+PY
+}
 i=0
 while IFS=$'\t' read -r entry src folder; do
   i=$((i + 1))
@@ -240,6 +257,7 @@ while IFS=$'\t' read -r entry src folder; do
     *) why="not built within $MINUTES minutes" ;;
   esac
   printf '%s\t%s\t%s\t%s\n' "$entry" "$outcome" "$code" "$why" | tee -a "$U/results.tsv" | cut -c1-240
+  [ "$status" != failed ] || explain "$src/$folder"
 done < "$R/mine.tsv"
 holds "When each entry of the corpus is deployed with no edits, as production"
 if [ "$PARTS" = 1 ]; then
