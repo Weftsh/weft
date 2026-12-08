@@ -17,6 +17,7 @@ pub mod billing_stripe;
 pub mod blobs;
 mod build_cache;
 mod build_env;
+mod build_hook;
 pub mod builds;
 pub mod bypass;
 pub mod challenges;

@@ -6,7 +6,9 @@
 //! match), and ends its phase unless it says `continue`. After the routes before any `handle`, a file at the
 //! path is served if there is one (with the headers of the `hit` routes); otherwise the later phases run, and
 //! a file is looked for again after each destination. A destination naming a function sends the request,
-//! with its original path, to that function. `error` routes are not followed yet.
+//! with its original path, to that function, and so does a path a function is at, as Vercel's filesystem step finds it
+//! (decision 0147). Where nothing answers, the first `error` route that matches names the page to answer with, and
+//! its status (Gatsby's builder names `404.html`); with none, the router answers with the build's `404.html`.
 //!
 //! A route naming the build's middleware (`middlewarePath`, as Next.js writes it) stops the walk: the router
 //! calls that function with the request, and goes on (`OutputRoutes::resume`) from the route after it, at
@@ -77,6 +79,11 @@ pub enum OutputOutcome {
     /// A function, given the request's own path and query.
     Function(String),
     Status(u16),
+    /// Nothing answered, and an `error` route names this file under `static/` to answer with, with `status`.
+    ErrorPage {
+        file: String,
+        status: u16,
+    },
     NotFound,
 }
 
@@ -114,7 +121,7 @@ enum Phase {
     Main,
     /// Only on a filesystem hit: their headers are added to the file's.
     Hit,
-    /// Error pages: not followed yet; the build's `404.html` answers a miss.
+    /// Error pages: the first that matches a path nothing answered names the file to answer with.
     Error,
     /// `filesystem`, `miss`, `rewrite`, `resource`: run in order after a miss, the filesystem checked after
     /// each destination.
@@ -292,7 +299,7 @@ impl OutputRoutes {
                 Matched::Captured(captures) => Some(captures),
                 Matched::Everything => None,
             };
-            walk.headers.extend(route.entry.headers.iter().cloned());
+            walk.headers.extend(filled_headers(route, captures.as_ref()));
             if !route.entry.continue_after {
                 walk.stopped_in = Some(route.index);
             }
@@ -318,50 +325,34 @@ impl OutputRoutes {
         }
         match self.found(&walk.current, exists).filter(|_| !walk.checked) {
             Some(found) => done(self.hit(found, method, &walk.current, walk.headers)),
-            None => done(OutputResolution { outcome: OutputOutcome::NotFound, headers: walk.headers }),
+            None => {
+                let outcome = self.error_page(&walk.current, exists).unwrap_or(OutputOutcome::NotFound);
+                done(OutputResolution { outcome, headers: walk.headers })
+            }
         }
     }
 
-    /// A file found: with the headers of the `hit` routes that match its path.
-    fn hit(
-        &self,
-        found: OutputOutcome,
-        method: &str,
-        path: &str,
-        mut headers: Vec<(String, String)>,
-    ) -> OutputResolution {
-        let hits = self.routes.iter().filter(|r| r.phase == Phase::Hit && r.allows(method));
-        for route in hits.filter(|r| !matches!(r.matched(path), Matched::No)) {
-            headers.extend(route.entry.headers.iter().cloned());
-        }
-        OutputResolution { outcome: found, headers }
+    /// The page the first `error` route matching `path` names, when the build has that file.
+    fn error_page(&self, path: &str, exists: &impl Fn(&str) -> bool) -> Option<OutputOutcome> {
+        let (route, captures) = self.routes.iter().filter(|r| r.phase == Phase::Error).find_map(|route| {
+            let Matched::Captured(captures) = route.matched(path) else { return None };
+            Some((route, captures))
+        })?;
+        let dest = fill(route.entry.dest.as_deref()?, &captures, route);
+        let file = format!("/{}", dest.split('?').next().unwrap_or(&dest).trim_start_matches('/'));
+        let status = route.entry.status.unwrap_or(404);
+        exists(&file).then_some(OutputOutcome::ErrorPage { file, status })
     }
+}
 
-    /// The file for `path` under `static/`: the one an override serves there, itself, or its `index.html`.
-    /// A file an override moves is not served at its own path. A trailing slash is not part of the path
-    /// here, as on Vercel: SvelteKit rewrites `/about` to `/about/` for its `about` override to be found.
-    fn found(&self, path: &str, exists: &impl Fn(&str) -> bool) -> Option<OutputOutcome> {
-        let wanted = path.trim_matches('/');
-        let overridden = self.overrides.iter().find(|o| o.path.as_deref() == Some(wanted));
-        if let Some(file) = overridden.map(|o| format!("/{}", o.file)).filter(|file| exists(file)) {
-            return Some(OutputOutcome::Static(file));
-        }
-        let moved = |file: &str| {
-            let file = file.trim_start_matches('/');
-            self.overrides.iter().any(|o| o.file == file && o.path.is_some())
-        };
-        let index = format!("{}/index.html", path.trim_end_matches('/'));
-        [path.to_owned(), index]
-            .into_iter()
-            .find(|file| exists(file) && !moved(file))
-            .map(OutputOutcome::Static)
-    }
-
-    /// The content type an override gives `file` (a path under `static/`).
-    pub fn content_type(&self, file: &str) -> Option<&str> {
-        let file = file.trim_start_matches('/');
-        self.overrides.iter().find(|o| o.file == file).and_then(|o| o.content_type.as_deref())
-    }
+/// `route`'s headers, each with what its source captured filled in, as Vercel fills them (a redirect's `Location`
+/// among them, which the router sends with the rest).
+fn filled_headers<'a>(
+    route: &'a Compiled,
+    captures: Option<&'a fancy_regex::Captures<'_, str>>,
+) -> impl Iterator<Item = (String, String)> + 'a {
+    let fill = move |value: &str| captures.map_or_else(|| value.to_owned(), |c| fill(value, c, route));
+    route.entry.headers.iter().map(move |(name, value)| (name.clone(), fill(value)))
 }
 
 /// What a matching route ends on by itself: a redirect, or a status with no destination.
@@ -374,6 +365,9 @@ fn ends(route: &Compiled, captures: &fancy_regex::Captures<'_, str>) -> Option<O
     }
     route.entry.dest.is_none().then_some(OutputOutcome::Status(status))
 }
+
+#[path = "build_output_found.rs"]
+mod found;
 
 #[cfg(test)]
 #[path = "build_output_tests.rs"]

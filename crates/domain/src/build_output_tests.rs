@@ -103,6 +103,45 @@ fn serves_a_prerendered_page_at_the_path_its_override_names() {
 }
 
 #[test]
+fn fills_in_what_the_source_captured_in_every_header_as_vercel_does() {
+    let output = BuildOutput {
+        routes: vec![
+            OutputRoute::Route(RouteEntry {
+                src: "^/((?:[^/]+/)*[^/\\.]+)$".to_owned(),
+                status: Some(308),
+                headers: vec![("Location".to_owned(), "/$1/".to_owned())],
+                ..RouteEntry::default()
+            }),
+            OutputRoute::Route(RouteEntry {
+                src: "^/docs/(?<page>.*)$".to_owned(),
+                headers: vec![("x-page".to_owned(), "$page and $1".to_owned())],
+                continue_after: true,
+                ..RouteEntry::default()
+            }),
+            OutputRoute::Phase("filesystem".to_owned()),
+            OutputRoute::Phase("hit".to_owned()),
+            OutputRoute::Route(RouteEntry {
+                src: "^/(.*)$".to_owned(),
+                headers: vec![("x-file".to_owned(), "$1".to_owned())],
+                continue_after: true,
+                ..RouteEntry::default()
+            }),
+        ],
+        functions: Vec::new(),
+        overrides: Vec::new(),
+        time_limits: std::collections::BTreeMap::new(),
+    };
+    let (routes, _) = output.compile();
+    // The router sends the headers a walk gathered, so a redirect's own Location among them is filled in too.
+    let moved = routes.resolve("GET", "/about", |_| false);
+    assert_eq!(moved.outcome, OutputOutcome::Redirect { location: "/about/".to_owned(), status: 308 });
+    assert_eq!(moved.headers, [("Location".to_owned(), "/about/".to_owned())]);
+    let page = routes.resolve("GET", "/docs/start/", |p| p == "/docs/start/index.html");
+    let filled = [("x-page", "start/ and start/"), ("x-file", "docs/start/")];
+    assert_eq!(page.headers, filled.map(|(k, v)| (k.to_owned(), v.to_owned())));
+}
+
+#[test]
 fn adds_the_hit_phase_headers_only_to_files() {
     let output = BuildOutput {
         routes: vec![

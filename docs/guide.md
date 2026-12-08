@@ -180,7 +180,10 @@ own command where there is none (Storybook always with `storybook build`), and i
 Docusaurus, Angular and Polymer, that is the folder in it the build leaves, as on Vercel (decision 0145). They route as
 Vercel's presets do, too (decision 0146): a single-page app's every path that no file, function or rewrite of yours takes
 is its `index.html` (a Create React App's missing `/static/` file stays a 404), and its hashed files carry the preset's
-cache headers, beneath any header your `vercel.json` sets. Hugo, Jekyll and
+cache headers, beneath any header your `vercel.json` sets. A Gatsby site on Gatsby 4 or later is built as Vercel builds
+it (decision 0147): its redirects, trailing slash and path prefix route as on Vercel, a miss gets its `404.html`, pages it
+renders on request (SSR, and DSG, rendered on every request for now) render through Gatsby's own engines, and its Gatsby
+Functions answer under `/api/`; its own `onPostBuild` still runs first. Hugo, Jekyll and
 Zola, whose programs are not Node packages, are not presets yet: name their build command and output directory. A server made for Vercel needs no `start` script either: with Express, Hono,
 Fastify, Koa, H3, Elysia or NestJS among its dependencies, Weft runs the first of `app`, `index`, `server`,
 `src/index`, `src/app` and `src/server` (`.js`, `.ts` and their kin; NestJS looks in `src/main` first) that imports

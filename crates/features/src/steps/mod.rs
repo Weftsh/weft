@@ -39,6 +39,7 @@ mod firewall;
 mod folder_deploys;
 mod frameworks;
 mod freeze;
+mod gatsby;
 pub(crate) mod github_app;
 pub(crate) mod held;
 mod https;

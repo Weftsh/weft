@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use weft_domain::{
-    CommitNote, ConfigKind, DeploySpec, DeployUrls, GitHubIds, ProjectBuild, RepoRef, RepoToken,
+    BuildHook, CommitNote, ConfigKind, DeploySpec, DeployUrls, GitHubIds, ProjectBuild, RepoRef, RepoToken,
     RootDirectory, Toolchain,
 };
 use weft_ports::{
@@ -100,6 +100,9 @@ impl BuildOutcome {
     }
 }
 
+/// Puts what a build's hook needs in the project's folder (the second argument), or says why it could not.
+pub type PutHook<'a> = dyn Fn(BuildHook, &Path) -> Result<(), String> + 'a;
+
 /// The ports a build needs. `open` reads the checkout once the code is there.
 pub struct BuildTools<'a> {
     pub source: &'a dyn Source,
@@ -115,6 +118,9 @@ pub struct BuildTools<'a> {
     pub toolchains: Option<&'a dyn Toolchains>,
     /// Adds a line of the build's own to its log, beside its commands' output.
     pub say: &'a dyn Fn(&str),
+    /// Puts what a build's hook needs in place in the project's folder, before its commands run (decision 0147); none:
+    /// a build with a hook fails, saying it cannot be built here.
+    pub hooks: Option<&'a PutHook<'a>>,
 }
 
 impl std::fmt::Debug for BuildTools<'_> {
@@ -198,6 +204,9 @@ fn build_fetched(
     .into_iter()
     .filter_map(|(command, programs)| Some((command.clone()?, programs)))
     .collect();
+    if let Err(reason) = crate::build_hook::put(tools, &spec, &dir) {
+        return failed(reason, Some(spec));
+    }
     let caches = crate::build_cache::restore(request, tools, &spec);
     let env = crate::build_env::for_commands(request, fetched, &spec.build, &env);
     if let Err(reason) = run_commands(request, tools, &commands, &dir, &env, &folders) {
@@ -325,6 +334,8 @@ fn built_output(
         output.images.clone_from(&spec.images);
     }
     output.warnings = spec.warnings.clone();
+    output.build.hook = spec.build.hook;
+    crate::build_hook::routes(tools, files, &mut output)?;
     let file = spec.source.file();
     let dropped = [
         ("redirects", spec.redirects.len()),

@@ -1,6 +1,6 @@
 //! Reading a repository's deploy configuration, whatever host it was written for.
 
-use weft_domain::{ConfigKind, DeploySpec, Preset};
+use weft_domain::{BuildHook, ConfigKind, DeploySpec, Preset, Transformed};
 
 /// Files of one checked-out commit. Paths are relative to the repository root, with `/`.
 pub trait RepoFiles {
@@ -53,4 +53,15 @@ pub trait ConfigSource {
 ///   nearest folder above that says one, as Vercel reads a monorepo.
 pub trait FrameworkDetector {
     fn detect(&self, files: &dyn RepoFiles, named: Option<&str>) -> Result<Option<Preset>, ConfigError>;
+
+    /// The routes what Weft put in place for a build's `hook` left for them, once the build has run (decision 0147),
+    /// with the source Vercel's routing would refuse, if any: none where it left nothing. They go before the routes of
+    /// the build output the build left.
+    fn hooked_routes(
+        &self,
+        _files: &dyn RepoFiles,
+        _hook: BuildHook,
+    ) -> Result<Option<Transformed>, ConfigError> {
+        Ok(None)
+    }
 }

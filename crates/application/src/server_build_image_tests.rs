@@ -56,6 +56,7 @@ fn build_image(
         cache: None,
         toolchains: None,
         say: &|_| {},
+        hooks: None,
     };
     let outcome = run_build(&request, &tools);
     (outcome, runner, dir)

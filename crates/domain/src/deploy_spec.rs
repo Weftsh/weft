@@ -54,6 +54,9 @@ pub struct BuildSettings {
     /// app's fallback to its `index.html`, and headers for its hashed files (decision 0146). Only where files are served.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_routes: Option<crate::default_routes::DefaultRoutes>,
+    /// What Weft puts in place in the checkout before the build runs, as Vercel does for the framework (decision 0147).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook: Option<BuildHook>,
     pub dev_command: Option<String>,
     pub framework: Option<String>,
     /// Runs before a revision takes traffic (migrations); a failure aborts the release.
@@ -82,6 +85,15 @@ pub struct BuildSettings {
     /// Node server Weft runs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub off_vercel: bool,
+}
+
+/// A hook into a framework's build, which Weft puts in place as Vercel puts its own (decision 0147).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BuildHook {
+    /// Gatsby 4 or later: its build ends by writing `.vercel/output` (its pages, its functions, those it renders on
+    /// request) and what its routes are made from, as Vercel's builder plugin does.
+    Gatsby,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

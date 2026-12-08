@@ -48,6 +48,7 @@ fn deploy(source: &FixtureSource, runner: &ScriptedRunner, branch: &str, pushed:
             cache: None,
             toolchains: None,
             say: &|_| {},
+            hooks: None,
         },
     )
 }

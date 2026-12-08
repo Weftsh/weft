@@ -8,13 +8,16 @@
 
 mod backend;
 mod framework;
+mod gatsby;
 mod manager;
 mod package;
 mod routes;
 mod runtime;
 mod statics;
 
-use weft_domain::{BuildSettings, ConfigKind, ConfigWarning, Preset, Service, ServiceKind};
+use weft_domain::{
+    BuildHook, BuildSettings, ConfigKind, ConfigWarning, Preset, Service, ServiceKind, Transformed,
+};
 use weft_ports::{ConfigError, FrameworkDetector, RepoFiles};
 
 pub use crate::backend::{
@@ -22,6 +25,10 @@ pub use crate::backend::{
     TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT,
 };
 use crate::framework::{Framework, Serve};
+pub use crate::gatsby::{
+    GATSBY_HOOK, GATSBY_HOOK_SCRIPT, GATSBY_NODE_FILES, GATSBY_SSR, GATSBY_SSR_SCRIPT, GatsbyNode,
+    gatsby_node,
+};
 use crate::manager::Manager;
 use crate::package::Package;
 
@@ -69,6 +76,9 @@ impl FrameworkDetector for PackageJson {
             dev_command: package.has_script("dev").then(|| manager.run("dev")),
             framework: Some(framework.id().to_owned()),
             off_vercel: plan.off_vercel,
+            hook: (matches!(framework, Framework::Static(site) if site.id == "gatsby")
+                && gatsby::hooked(&package))
+            .then_some(BuildHook::Gatsby),
             ..BuildSettings::default()
         };
         let mut services = Vec::new();
@@ -96,6 +106,16 @@ impl FrameworkDetector for PackageJson {
             Serve::Checkout => {}
         }
         Ok(Some(Preset { build, services, warnings }))
+    }
+
+    fn hooked_routes(
+        &self,
+        files: &dyn RepoFiles,
+        hook: BuildHook,
+    ) -> Result<Option<Transformed>, ConfigError> {
+        match hook {
+            BuildHook::Gatsby => gatsby::routes(files),
+        }
     }
 }
 

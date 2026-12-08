@@ -18,6 +18,9 @@ The first release, 0.1.0, will hold everything below.
 - A single-page app (Create React App, Angular, Vue, Svelte, Ember and the rest) answers a deep link with its
   `index.html`, as on Vercel, after the deploy's own rewrites; Create React App's missing scripts stay 404s, and
   hashed files carry the cache headers Vercel's presets give them.
+- A Gatsby site on Gatsby 4 or later is built as Vercel builds it: its redirects, trailing slash and path prefix
+  route as on Vercel, a page it renders on request renders with its data and headers, and its Gatsby Functions answer
+  under `/api/`. Its own `onPostBuild` still runs, first.
 - Each repository builds on the Node and package manager it asks for, which the server fetches and checks against
   what nodejs.org and the npm registry publish: npm, pnpm (from pnpm 12, its own program for the server, which pnpm's
   install script would put in place), Yarn and Bun. A command that runs pnpm, Yarn or Bun in a repository that
