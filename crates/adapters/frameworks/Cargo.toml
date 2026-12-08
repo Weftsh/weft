@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-frameworks"
-description = "FrameworkDetector over package.json and the lockfile: the package manager, and Vercel's presets for Next.js, Astro, SvelteKit, React Router, Nuxt, Remix, Vite and Node servers, and for the servers Vercel runs from the file that imports their framework (Express, Hono, Fastify, Koa, H3, Elysia, NestJS), run through a host of Weft's that serves whatever that file exports, with the project's functions in `api/` beside it in the same process, and what loads those functions into the Node server of Next.js, Nuxt, Nitro, SvelteKit or Astro before it starts"
+description = "FrameworkDetector over package.json and the lockfile: the package manager, and Vercel's presets for Next.js, Astro, SvelteKit, React Router, Nuxt, Remix (with a Hydrogen storefront's Oxygen worker), Vite and Node servers, and for the servers Vercel runs from the file that imports their framework (Express, Hono, Fastify, Koa, H3, Elysia, NestJS), run through a host of Weft's that serves whatever that file exports, with the project's functions in `api/` beside it in the same process, and what loads those functions into the Node server of Next.js, Nuxt, Nitro, SvelteKit or Astro before it starts"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -54,12 +54,6 @@ fn runs_nextjs_as_a_server_unless_it_exports_files() {
 }
 
 #[test]
-fn runs_nextjs_on_the_port_weft_gives_it_whatever_port_its_start_script_names() {
-    let docs = r#"{"dependencies":{"next":"16"},"scripts":{"start":"next start --port 3001"}}"#;
-    assert_eq!(web(&detect(&[("package.json", docs), ("pnpm-lock.yaml", "")])), Some("pnpm exec next start"));
-}
-
-#[test]
 fn serves_static_frameworks_from_their_output_directory() {
     for (dependency, directory) in
         [("astro", "dist"), ("vite", "dist"), ("gatsby", "public"), ("react-scripts", "build")]
@@ -396,3 +390,6 @@ fn runs_a_plain_server_file_with_no_start_script_as_vercels_node_preset_does() {
     let entryless = detect(&[("package.json", r#"{"name":"api"}"#), ("index.js", "")]);
     assert_eq!(entryless.build.framework.as_deref(), Some("other"));
 }
+
+#[path = "servers_tests.rs"]
+mod servers;

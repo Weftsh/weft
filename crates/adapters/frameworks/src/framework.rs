@@ -12,6 +12,9 @@ pub(crate) enum Framework {
     NextJs,
     Nuxt,
     Remix,
+    /// Shopify's Hydrogen 2, Remix built as an Oxygen worker (`@shopify/remix-oxygen`): a `fetch(request, env, context)`
+    /// handler and its client files, which Vercel's Remix builder runs as an edge function.
+    Hydrogen,
     ReactRouter,
     SvelteKit,
     Astro,
@@ -39,6 +42,9 @@ pub(crate) enum Serve {
     /// A server started through Weft's host from this entry, with the files in `public` served before it, as
     /// Vercel's backends serve them (decision 0133).
     Server(String),
+    /// An Oxygen worker's build (Hydrogen 2): its `fetch` handler served through Weft's host, with no cache, as Vercel
+    /// serves it, and its client files in `dist/client` served before it.
+    Worker(String),
     /// The checkout as it is.
     Checkout,
 }
@@ -70,6 +76,7 @@ impl Framework {
             Self::NextJs => "nextjs",
             Self::Nuxt => "nuxtjs",
             Self::Remix => "remix",
+            Self::Hydrogen => "hydrogen",
             Self::ReactRouter => "react-router",
             Self::SvelteKit => "sveltekit",
             Self::Astro => "astro",
@@ -85,10 +92,11 @@ impl Framework {
 
     /// The framework `vercel.json` names, by Vercel's ids (`sveltekit-1` is SvelteKit's).
     pub(crate) fn from_id(id: &str) -> Option<Self> {
-        const ALL: [Framework; 12] = [
+        const ALL: [Framework; 13] = [
             Framework::NextJs,
             Framework::Nuxt,
             Framework::Remix,
+            Framework::Hydrogen,
             Framework::ReactRouter,
             Framework::SvelteKit,
             Framework::Astro,
@@ -114,6 +122,8 @@ impl Framework {
         let by_dependency = [
             ("next", Self::NextJs),
             ("nuxt", Self::Nuxt),
+            // Hydrogen 2 is Remix built for Shopify's Oxygen, so it comes before Remix, which its apps depend on too.
+            ("@shopify/remix-oxygen", Self::Hydrogen),
             ("@remix-run/dev", Self::Remix),
             ("@react-router/dev", Self::ReactRouter),
             ("@sveltejs/kit", Self::SvelteKit),
@@ -166,6 +176,12 @@ impl Framework {
             Self::Nuxt => ("nuxt build", Serve::App(format!("node {NITRO_SERVER}"))),
             Self::Nitro => ("nitro build", Serve::App(format!("node {NITRO_SERVER}"))),
             Self::Remix => ("remix vite:build", start("remix-serve ./build/server/index.js")),
+            // Its classic compiler builds the worker into `dist/worker`; on Vite, into `dist/server`.
+            Self::Hydrogen => {
+                let vite = ["ts", "js", "mjs"].iter().any(|ext| files.exists(&format!("vite.config.{ext}")));
+                let entry = if vite { "dist/server/index.js" } else { "dist/worker/index.js" };
+                ("shopify hydrogen build", Serve::Worker(entry.to_owned()))
+            }
             Self::ReactRouter => {
                 let spa = config_says(files, "react-router.config", &["ssr: false"]);
                 let serve = if spa {

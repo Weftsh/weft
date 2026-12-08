@@ -107,6 +107,12 @@ pub(crate) fn command(entry: &str) -> String {
     format!("node {SERVER_HOST} {entry}")
 }
 
+/// The command that serves an Oxygen worker's build (Hydrogen 2) from `entry` through Weft's host, which then gives it
+/// the `caches` Vercel's builder leaves it: none, so its storefront asks Shopify each time.
+pub(crate) fn worker_command(entry: &str) -> String {
+    format!("node {SERVER_HOST} {entry} --oxygen")
+}
+
 fn candidates<'a>(stems: &'a [&'a str]) -> impl Iterator<Item = String> + 'a {
     stems.iter().flat_map(|stem| EXTENSIONS.iter().map(move |extension| format!("{stem}.{extension}")))
 }

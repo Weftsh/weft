@@ -1,5 +1,6 @@
 //! `frameworks.feature`'s servers made for Vercel: repositories with no start script whose entry imports Express or
-//! Hono, built and run by the real agent through Weft's server host on the machine's `node`. Installing either would
+//! Hono, and a Hydrogen storefront's Oxygen worker, built and run by the real agent through Weft's server host on the
+//! machine's `node`. Installing either would
 //! need the network, so each is a package in the repository (a `file:` dependency, which npm installs offline)
 //! standing in for it with what the host needs of it; the real frameworks are flow 109 in docs/e2e.md.
 
@@ -79,6 +80,41 @@ fn a_server_made_for_vercel(world: &mut Weft, repo: String, framework: String, e
         (file.to_owned(), module.to_owned()),
         (entry, source.to_owned()),
         ("public/logo.txt".to_owned(), "a file from public".to_owned()),
+    ];
+    world.repository = Some((repo, files));
+}
+
+/// What a Hydrogen 2 build leaves, as Shopify's classic compiler leaves it: an Oxygen worker, whose default export's
+/// `fetch` takes the request, the environment (naming the store it reads from) and a context, and opens its cache with
+/// `caches.open`; and the client's files. Its build writes both, as `shopify hydrogen build` would.
+const HYDROGEN_BUILD: &str = r#"import fs from "node:fs";
+fs.mkdirSync("dist/worker", { recursive: true });
+fs.mkdirSync("dist/client/build", { recursive: true });
+fs.writeFileSync("dist/client/build/entry.js", "client code");
+fs.writeFileSync("dist/worker/index.js", `export default {
+  async fetch(request, env, context) {
+    const cache = await caches.open("hydrogen");
+    context.waitUntil(Promise.resolve());
+    const path = new URL(request.url).pathname;
+    const store = env.PUBLIC_STORE_DOMAIN;
+    return new Response("Storefront of " + store + " at " + path + " in " + env.VERCEL_ENV + ", with " + (cache === undefined ? "no cache" : "a cache"));
+  },
+};
+`);
+"#;
+
+#[given(regex = r"^the repository (\S+) is a Hydrogen storefront whose worker opens a cache$")]
+fn a_hydrogen_storefront(world: &mut Weft, repo: String) {
+    // `@shopify/remix-oxygen` is what makes it Hydrogen; a package in the repository stands in for it, offline.
+    let package = r#"{ "name": "shop", "private": true, "type": "module", "scripts": { "build": "node build.mjs" },
+        "dependencies": { "@shopify/remix-oxygen": "file:./remix-oxygen" } }"#;
+    let files = vec![
+        ("package.json".to_owned(), package.to_owned()),
+        (
+            "remix-oxygen/package.json".to_owned(),
+            r#"{ "name": "@shopify/remix-oxygen", "version": "1.0.4" }"#.to_owned(),
+        ),
+        ("build.mjs".to_owned(), HYDROGEN_BUILD.to_owned()),
     ];
     world.repository = Some((repo, files));
 }

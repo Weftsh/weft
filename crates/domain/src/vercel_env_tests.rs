@@ -204,7 +204,6 @@ fn each_framework_vercel_prefixes_for_has_its_prefix_and_others_have_none() {
         ("blitzjs", Some("NEXT_PUBLIC_")),
         ("nuxtjs", Some("NUXT_ENV_")),
         ("astro", Some("PUBLIC_")),
-        ("hydrogen", Some("PUBLIC_")),
         ("gatsby", Some("GATSBY_")),
         ("create-react-app", Some("REACT_APP_")),
         ("vite", Some("VITE_")),
@@ -216,6 +215,8 @@ fn each_framework_vercel_prefixes_for_has_its_prefix_and_others_have_none() {
         ("sveltekit", None),
         ("sveltekit-1", None),
         ("remix", None),
+        // Hydrogen 2, which Vercel finds as Remix: its `hydrogen`, with `PUBLIC_`, is Hydrogen 1's preset.
+        ("hydrogen", None),
         ("react-router", None),
         ("nitro", None),
         ("node", None),

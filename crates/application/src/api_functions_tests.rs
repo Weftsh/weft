@@ -148,9 +148,15 @@ fn loads_the_functions_into_a_frameworks_own_node_server_and_leaves_the_rest_of_
 
 #[test]
 fn leaves_api_alone_where_the_framework_serves_it_or_the_app_says_how_it_runs() {
-    let mut remix = DeploySpec::empty(ConfigKind::Detected);
-    remix.build.framework = Some("remix".to_owned());
-    for spec in [remix, DeploySpec::empty(ConfigKind::Procfile), DeploySpec::empty(ConfigKind::Dockerfile)] {
+    let framework = |id: &str| {
+        let mut spec = DeploySpec::empty(ConfigKind::Detected);
+        spec.build.framework = Some(id.to_owned());
+        spec
+    };
+    let procfile = DeploySpec::empty(ConfigKind::Procfile);
+    for spec in
+        [framework("remix"), framework("hydrogen"), procfile, DeploySpec::empty(ConfigKind::Dockerfile)]
+    {
         let (result, spec) = found(&[("api/hello.js", "")], spec);
         assert_eq!((result, spec.api, spec.warnings.len()), (Ok(()), None, 0));
     }

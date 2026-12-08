@@ -78,6 +78,11 @@ impl FrameworkDetector for PackageJson {
                     build.output_directory = Some("public".to_owned());
                 }
             }
+            Serve::Worker(entry) => {
+                let command = backend::worker_command(&entry);
+                services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
+                build.output_directory = Some("dist/client".to_owned());
+            }
             Serve::Checkout => {}
         }
         Ok(Some(Preset { build, services, warnings }))

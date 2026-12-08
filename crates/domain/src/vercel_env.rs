@@ -126,12 +126,13 @@ impl VercelEnv<'_> {
 /// The prefix under which a framework's builds see Vercel's variables, from `framework` (`vercel.json`'s id, or
 /// detection's), as Vercel's own list of frameworks names it (decision 0140): what its client code may read, since
 /// each inlines only variables named so. Weft builds every SvelteKit as Kit 1 and later, Vercel's `sveltekit-1`,
-/// which has none; Vercel's `sveltekit`, Kit before 1, has `VITE_`.
+/// which has none; Vercel's `sveltekit`, Kit before 1, has `VITE_`. Weft's `hydrogen` is Hydrogen 2, which Vercel finds
+/// as Remix and gives none; Vercel's own `hydrogen`, with `PUBLIC_`, is Hydrogen 1's preset (decision 0143).
 pub fn env_prefix(framework: &str) -> Option<&'static str> {
     Some(match framework {
         "nextjs" | "blitzjs" => "NEXT_PUBLIC_",
         "nuxtjs" => "NUXT_ENV_",
-        "astro" | "hydrogen" => "PUBLIC_",
+        "astro" => "PUBLIC_",
         "gatsby" => "GATSBY_",
         "create-react-app" => "REACT_APP_",
         "vite" | "solidstart" | "solidstart-1" => "VITE_",
